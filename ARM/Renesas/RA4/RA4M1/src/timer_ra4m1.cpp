@@ -547,8 +547,6 @@ static void TriggerDisable(TimerDev_t *t, int No)
 		NVIC_DisableIRQ(tr.Irq); Ra4m1UnregisterIntHandler(tr.Irq); tr.Irq=(IRQn_Type)-1;
 	}
 }
-static void ExtDisable(TimerDev_t *) {}
-static bool ExtEnable(TimerDev_t *, int, TIMER_EXTTRIG_SENSE) { return false; }
 
 static bool PowerOff(TimerDev_t *t)
 {
@@ -742,7 +740,6 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 						t->Disable=Disable; t->Enable=Enable; t->Reset=Reset; t->GetTickCount=GetCount;
 						t->SetFrequency=Frequency; t->GetMaxTrigger=MaxTrigger; t->FindAvailTrigger=FindTrigger;
 						t->DisableTrigger=TriggerDisable; t->EnableTrigger=TriggerEnable;
-						t->DisableExtTrigger=ExtDisable; t->EnableExtTrigger=ExtEnable;
 						g_Ra4m1TimerError[d.No]=RA4M1_TIMER_OK;
 						startAttempted=true; ok=Start(d);
 					}
@@ -775,3 +772,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 int TimerGetLowFreqDevCount(void) {return RA4M1_TIMER_AGT_COUNT;}
 int TimerGetHighFreqDevCount(void) {return RA4M1_TIMER_GPT_COUNT;}
 int TimerGetHighFreqDevNo(void) {return RA4M1_TIMER_AGT_COUNT;}
+
+// The AGT and GPT drivers have no external trigger
+bool TimerEnableExtTrigger(TimerDev_t *, int, TIMER_EXTTRIG_SENSE) { return false; }
+void TimerDisableExtTrigger(TimerDev_t *) {}

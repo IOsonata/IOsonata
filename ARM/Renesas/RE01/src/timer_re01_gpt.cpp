@@ -376,15 +376,6 @@ static uint64_t Re01GptEnableTrigger(TimerDev_t *pTimer, int TrigNo, uint64_t ns
 	return period;
 }
 
-static void Re01GptDisableExtTrigger(TimerDev_t *pTimer)
-{
-}
-
-static bool Re01GptEnableExtTrigger(TimerDev_t *pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	return false;
-}
-
 bool Re01GptInit(RE01_TimerData_t * const dev, const TimerCfg_t * const pCfg)
 {
 	TimerDev_t *timer = dev->pTimer;
@@ -399,8 +390,6 @@ bool Re01GptInit(RE01_TimerData_t * const dev, const TimerCfg_t * const pCfg)
 	timer->FindAvailTrigger = Re01GptFindAvailTrigger;
 	timer->EnableTrigger = Re01GptEnableTrigger;
 	timer->DisableTrigger = Re01GptDisableTrigger;
-	timer->EnableExtTrigger = Re01GptEnableExtTrigger;
-	timer->DisableExtTrigger = Re01GptDisableExtTrigger;
 	dev->IntPrio = pCfg->IntPrio;
 	dev->BaseFreq = SystemPeriphClockGet(0); // PCLKA = ICLK; register bus uses PCLKB.
 	if (dev->BaseFreq == 0) return false;

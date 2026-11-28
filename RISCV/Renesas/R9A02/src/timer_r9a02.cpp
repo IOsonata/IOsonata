@@ -394,13 +394,18 @@ static uint64_t R9a02MtimerEnableTrigger(TimerDev_t * const pTimer, int TrigNo, 
 	return TimerTickToNanosecond(pTimer, ticks);
 }
 
-static void R9a02TimerDisableExtTrigger(TimerDev_t * const pTimer)
+// The machine timer and TAU drivers have no external trigger
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
 {
+	(void)pTimer;
 }
 
-// No external trigger
-static bool R9a02TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
 {
+	(void)pTimer;
+	(void)TrigDevNo;
+	(void)Sense;
+
 	return false;
 }
 
@@ -865,8 +870,6 @@ static bool R9a02MtimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const 
 	pTimer->FindAvailTrigger = R9a02TimerFindAvailTrigger;
 	pTimer->DisableTrigger = R9a02MtimerDisableTrigger;
 	pTimer->EnableTrigger = R9a02MtimerEnableTrigger;
-	pTimer->DisableExtTrigger = R9a02TimerDisableExtTrigger;
-	pTimer->EnableExtTrigger = R9a02TimerEnableExtTrigger;
 
 	dev->pTimer = pTimer;
 	dev->IntNo = -1;
@@ -959,8 +962,6 @@ static bool R9a02TauInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCf
 	pTimer->FindAvailTrigger = R9a02TimerFindAvailTrigger;
 	pTimer->DisableTrigger = R9a02TauDisableTrigger;
 	pTimer->EnableTrigger = R9a02TauEnableTrigger;
-	pTimer->DisableExtTrigger = R9a02TimerDisableExtTrigger;
-	pTimer->EnableExtTrigger = R9a02TimerEnableExtTrigger;
 
 	dev->pTimer = pTimer;
 	dev->Chan = (uint8_t)chan;

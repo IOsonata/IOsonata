@@ -26,8 +26,6 @@ struct __Timer_Device {
 	int (*GetMaxTrigger)(TimerDev_t *);int (*FindAvailTrigger)(TimerDev_t *);
 	void (*DisableTrigger)(TimerDev_t *,int);
 	uint64_t (*EnableTrigger)(TimerDev_t *,int,uint64_t,TIMER_TRIG_TYPE,TimerTrigEvtHandler_t,void *);
-	void (*DisableExtTrigger)(TimerDev_t *);
-	bool (*EnableExtTrigger)(TimerDev_t *,int,TIMER_EXTTRIG_SENSE);
 	bool (*PowerOff)(TimerDev_t *);
 };
 #pragma pack(pop)
@@ -36,6 +34,7 @@ extern "C" {
 #endif
 bool TimerInit(TimerDev_t *,const TimerCfg_t *);
 int TimerGetLowFreqDevCount(void);int TimerGetHighFreqDevCount(void);int TimerGetHighFreqDevNo(void);
+bool TimerEnableExtTrigger(TimerDev_t *,int,TIMER_EXTTRIG_SENSE);void TimerDisableExtTrigger(TimerDev_t *);
 #ifdef __cplusplus
 }
 #endif

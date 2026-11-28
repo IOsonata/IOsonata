@@ -275,3 +275,18 @@ int TimerGetHighFreqDevNo()
 	return RE01_TIMER_AGT_CNT;
 }
 
+// The AGT, TMR and GPT drivers have no external trigger
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
+{
+	(void)pTimer;
+	(void)TrigDevNo;
+	(void)Sense;
+
+	return false;
+}
+
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
+{
+	(void)pTimer;
+}
+

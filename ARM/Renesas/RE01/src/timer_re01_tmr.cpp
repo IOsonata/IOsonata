@@ -436,42 +436,6 @@ static void Re01TmrDisableTrigger(TimerDev_t * const pTimer, int TrigNo)
 }
 
 /**
- * @brief   Disable timer trigger event.
- *
- * @param   TrigNo : Trigger number to disable. Index value starting at 0
- */
-static void Re01TmrDisableExtTrigger(TimerDev_t * const pTimer)
-{
-}
-
-/**
- * @brief	Enable external timer trigger event.
- *
- * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
- * @param   pContext : Optional pointer to user private data to be passed
- *                     to the callback. This could be a class or structure pointer.
- *
- * @return  true - Success
- */
-static bool Re01TmrEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	switch (Sense)
-	{
-		case TIMER_EXTTRIG_SENSE_LOW_TRANSITION:
-			break;
-		case TIMER_EXTTRIG_SENSE_HIGH_TRANSITION:
-			break;
-		case TIMER_EXTTRIG_SENSE_TOGGLE:
-			break;
-		case TIMER_EXTTRIG_SENSE_DISABLE:
-		default:
-			break;
-	}
-
-	return false;
-}
-
-/**
  * @brief	Get first available timer trigger index.
  *
  * This function returns the first available timer trigger to be used to with
@@ -518,8 +482,6 @@ bool Re01TmrInit(RE01_TimerData_t * const pTimerData, const TimerCfg_t * const p
 	pTimerData->pTimer->FindAvailTrigger = Re01TmrFindAvailTrigger;
 	pTimerData->pTimer->DisableTrigger = Re01TmrDisableTrigger;
 	pTimerData->pTimer->EnableTrigger = Re01TmrEnableTrigger;
-	pTimerData->pTimer->DisableExtTrigger = Re01TmrDisableExtTrigger;
-	pTimerData->pTimer->EnableExtTrigger = Re01TmrEnableExtTrigger;
 
 
 	if (pCfg->ClkSrc == TIMER_CLKSRC_EXT)

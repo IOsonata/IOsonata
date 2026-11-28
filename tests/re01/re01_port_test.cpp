@@ -501,7 +501,7 @@ static void timers()
 	assert(TMR01->TCORA == ((TMR01->TCNT + 120) & 0xFFFF));
 	TMR01->TCNT = g_Re01TimerData[2].Deadline[0];
 	timerIrq(g_Re01TimerData[2].IrqMatch[0]); assert(rearmed == 2 && countRoutes() == 1);
-	assert(!t.EnableExtTrigger(&t, 0, TIMER_EXTTRIG_SENSE_TOGGLE));
+	assert(!TimerEnableExtTrigger(&t, 0, TIMER_EXTTRIG_SENSE_TOGGLE));
 	exhaust();
 	uint16_t cmp = TMR01->TCORA;
 	assert(t.EnableTrigger(&t, 0, 10000, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 0);
@@ -781,7 +781,7 @@ static void gptTimers()
 		assert(timer.SetFrequency(&timer, 48000000) == 48000000 && reg->GTCR != cr && dev.CC[0] == mask);
 		assert(timer.SetFrequency(&timer, 3000000) == 3000000);
 		timer.DisableTrigger(&timer, 0);
-		assert(!timer.EnableExtTrigger(&timer, 0, TIMER_EXTTRIG_SENSE_TOGGLE));
+		assert(!TimerEnableExtTrigger(&timer, 0, TIMER_EXTTRIG_SENSE_TOGGLE));
 		exhaust();
 		uint32_t deadline = reg->GTCCRA;
 		assert(timer.EnableTrigger(&timer, 0, 10000, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 0);

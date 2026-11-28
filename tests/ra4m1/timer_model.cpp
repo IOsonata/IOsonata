@@ -202,7 +202,7 @@ int main()
 		uint64_t cycle=s_Timer[dev].Cycle;step(dev,cycle-19);CHECK(t.GetTickCount(&t)==cycle);serve(dev);CHECK(t.GetTickCount(&t)==cycle&&overflow_calls==1);
 		step(dev,7);CHECK(t.GetTickCount(&t)==cycle+7);t.Disable(&t);uint64_t saved=t.GetTickCount(&t);step(dev,100);CHECK(t.GetTickCount(&t)==saved);
 		CHECK(t.Enable(&t));step(dev,9);CHECK(t.GetTickCount(&t)==saved+9);t.Reset(&t);CHECK(t.GetTickCount(&t)==0);
-		CHECK(!t.EnableExtTrigger(&t,0,TIMER_EXTTRIG_SENSE_TOGGLE));t.DisableExtTrigger(&t);
+		CHECK(!TimerEnableExtTrigger(&t,0,TIMER_EXTTRIG_SENSE_TOGGLE));TimerDisableExtTrigger(&t);
 	}
 	reset_model();
 	CHECK(init(t,1) && lfUsers==1 && !wake);
