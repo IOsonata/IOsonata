@@ -30,6 +30,12 @@ static TimerDev_t *s_SysTick;
 #ifdef RP2040
 // Measured on Pico at 125 MHz, indexed by virtual timer number (alarms, then SysTick).
 static const uint32_t s_TimerSetupNs[] = {149280, 30144, 30176, 30272, 71000};
+#elif defined(RP2350) && defined(__riscv)
+// Pico 2 Hazard3 at 150 MHz, in DevNo order (TIMER0 alarms, then TIMER1).
+static const uint32_t s_TimerSetupNs[RP_TIMER_COUNT] = {
+	30750, 16750, 16500, 16250,
+	16750, 16000, 16000, 16000
+};
 #endif
 
 static uintptr_t RpTimerBase(unsigned dev)
@@ -358,7 +364,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 	}
 	if (ok)
 	{
-#ifdef RP2040
+#if defined(RP2040) || (defined(RP2350) && defined(__riscv))
 		t->nsSetup = s_TimerSetupNs[dev];
 #else
 		t->nsSetup = 0;

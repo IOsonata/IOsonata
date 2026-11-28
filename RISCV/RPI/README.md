@@ -22,4 +22,6 @@ CPU and supplies the reset entry point and stack pointer. Use UART0 at
 ground. For CorePowerTest, momentarily ground GP15 at each button prompt.
 
 CoreClockTest, CorePowerTest, TimerTest, UartPrbsTxTest and UartLoopback
-are available. Board tests and per-timer setup measurements are pending.
+are available. On Pico 2, CoreClockTest passed at 150 and 75 MHz. TimerTest
+passed on all eight alarms at 150 MHz and supplied the per-device setup
+times. The compensated delays, sleep and UART tests await board validation.
