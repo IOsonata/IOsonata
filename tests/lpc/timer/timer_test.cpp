@@ -223,7 +223,7 @@ int main()
 		assert(s_NvicPrio[g_LpcTimer[d].IrqNo] == 3);
 		assert(!TimerInit(&other, &cfg));
 		assert(t.GetMaxTrigger(&t) == 3);
-		assert(!t.EnableExtTrigger(&t, 0, TIMER_EXTTRIG_SENSE_HIGH_TRANSITION));
+		assert(!TimerEnableExtTrigger(&t, 0, TIMER_EXTTRIG_SENSE_HIGH_TRANSITION));
 		uint64_t cycle = (uint64_t)g_LpcTimer[d].CounterMask + 1;
 		ResetCounts();
 		Advance(d, 3 * cycle + 123);

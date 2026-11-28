@@ -238,7 +238,7 @@ int main()
 	cfg.DevNo = 0;
 	assert(!TimerInit(&tx, &cfg));
 	assert(t0.GetMaxTrigger(&t0) == 3 && t0.FindAvailTrigger(&t0) == 0);
-	assert(!t0.EnableExtTrigger(&t0, 0, TIMER_EXTTRIG_SENSE_HIGH_TRANSITION));
+	assert(!TimerEnableExtTrigger(&t0, 0, TIMER_EXTTRIG_SENSE_HIGH_TRANSITION));
 
 	// 64 bit count over three counter wraps
 	Advance(0, 3ULL * 0x100000000ULL + 12345U);

@@ -213,7 +213,7 @@ int main(void)
 		cfg.bTickInt = true;
 		assert(!timers[d].Init(cfg));
 		cfg.bTickInt = false;
-		assert(!timer->EnableExtTrigger(timer, 0, TIMER_EXTTRIG_SENSE_HIGH_TRANSITION));
+		assert(!TimerEnableExtTrigger(timer, 0, TIMER_EXTTRIG_SENSE_HIGH_TRANSITION));
 		// PowerOff powers the timer down, the peripheral divider is kept
 		{
 			uint32_t before = *pclk;

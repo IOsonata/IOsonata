@@ -57,8 +57,6 @@ static void LpcTimerDisableTrigger(TimerDev_t * const pTimer, int TrigNo);
 static uint64_t LpcTimerEnableTrigger(TimerDev_t * const pTimer, int TrigNo, uint64_t nsPeriod,
 										   TIMER_TRIG_TYPE Type, TimerTrigEvtHandler_t const Handler,
 										   void * const pContext);
-static void LpcTimerDisableExtTrigger(TimerDev_t * const pTimer);
-static bool LpcTimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense);
 static bool LpcTimerPowerOff(TimerDev_t * const pTimer);
 
 static LpcTimer_t *LpcTimerData(TimerDev_t * const pTimer)
@@ -557,12 +555,12 @@ static uint64_t LpcTimerEnableTrigger(TimerDev_t * const pTimer, int TrigNo, uin
 }
 
 // Capture inputs are not supported as external trigger
-static void LpcTimerDisableExtTrigger(TimerDev_t * const pTimer)
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
 {
 	(void)pTimer;
 }
 
-static bool LpcTimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
 {
 	(void)pTimer;
 	(void)TrigDevNo;
@@ -649,8 +647,6 @@ bool TimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	pTimer->FindAvailTrigger = LpcTimerFindAvailTrigger;
 	pTimer->DisableTrigger = LpcTimerDisableTrigger;
 	pTimer->EnableTrigger = LpcTimerEnableTrigger;
-	pTimer->DisableExtTrigger = LpcTimerDisableExtTrigger;
-	pTimer->EnableExtTrigger = LpcTimerEnableExtTrigger;
 
 	// Timer mode, no match action other than the match 3 interrupt
 	dev->pReg->TCR = 0;
