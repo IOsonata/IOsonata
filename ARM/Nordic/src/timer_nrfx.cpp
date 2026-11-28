@@ -178,6 +178,22 @@ bool TimerDisablePeiEvent(TimerDev_t *pTimer, PeiDev_t *pPei,
 #endif
 }
 
+// The RTC, GRTC and TIMER drivers have no external trigger. An event can
+// start or stop a TIMER through PEI, see TimerConnectTask.
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
+{
+	(void)pTimer;
+	(void)TrigDevNo;
+	(void)Sense;
+
+	return false;
+}
+
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
+{
+	(void)pTimer;
+}
+
 // The timer is used by the running radio stack
 static bool nRFxTimerStackHeld(int DevNo)
 {
