@@ -171,8 +171,6 @@ static void RpReset(TimerDev_t *t)
 	a.Start = RpTime(t->DevNo);
 	EnableInterrupt(state);
 }
-static bool RpExtTrigger(TimerDev_t *, int, TIMER_EXTTRIG_SENSE) { return false; }
-static void RpDisableExtTrigger(TimerDev_t *) {}
 static int RpMax(TimerDev_t *) { return 1; }
 static int RpAvail(TimerDev_t *t) { return s_Alarm[t->DevNo].Period ? -1 : 0; }
 static uint32_t RpFreq(TimerDev_t *t, uint32_t) { return t->Freq; }
@@ -345,8 +343,6 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 		t->LastCount = 0;
 		t->GetTaskEndpoint = nullptr;
 		t->ExecuteTask = nullptr;
-		t->EnableExtTrigger = RpExtTrigger;
-		t->DisableExtTrigger = RpDisableExtTrigger;
 		t->DevNo = dev;
 		t->Freq = 1000000U;
 #ifdef __riscv
@@ -380,3 +376,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 	EnableInterrupt(state);
 	return ok;
 }
+
+// No external trigger on the timers and SysTick
+bool TimerEnableExtTrigger(TimerDev_t *, int, TIMER_EXTTRIG_SENSE) { return false; }
+void TimerDisableExtTrigger(TimerDev_t *) {}
