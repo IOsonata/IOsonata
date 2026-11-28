@@ -21,7 +21,8 @@ CPU and supplies the reset entry point and stack pointer. Use UART0 at
 1,000,000 baud, 8-N-1, GP0 to adapter RX, GP1 to adapter TX and common
 ground. For CorePowerTest, momentarily ground GP15 at each button prompt.
 
-CoreClockTest, CorePowerTest, TimerTest, UartPrbsTxTest and UartLoopback
-are available. On Pico 2, CoreClockTest passed at 150 and 75 MHz. TimerTest
-passed on all eight alarms at 150 MHz and supplied the per-device setup
-times. The compensated delays, sleep and UART tests await board validation.
+On Pico 2, CoreClockTest passed at 150 and 75 MHz. TimerTest passed on all
+eight alarms at 150 MHz with their measured setup times. CorePowerTest
+passed all 32 checks, including three timer wakes and three GP15 wakes.
+UartPrbsTxTest sustained 99,995 bytes/s at 1 Mbaud after synchronization.
+UartLoopback reported zero errors at the same baud rate.

@@ -13,8 +13,10 @@ Alarms on the same timer block share its 1 MHz counter. Each device owns one com
 The examples use a 3.3 V USB-to-UART adapter at 1,000,000 baud, 8-N-1. Connect GP0 (header pin 1) to adapter RX, GP1 (pin 2) to adapter TX, and GND (pin 3) to adapter GND. For the button wake test connect a momentary switch from GP15 (pin 20) to GND.
 
 * **CoreClockTest** checks shared clocks and measures usDelay, msDelay and nsDelay at both CPU speeds. Use the physical board results for the port's delay factors.
-* **TimerTest** checks each timer, including periodic interrupt timing, Disable/Enable, PowerOff/Init and sDelay with the low-power timers occupied. It also prints the setup compensation for each device using sDelayTimer. On Pico, the warm sDelay(1) measurement on alarm 3 gave 28 us. The SysTick fallback measurement includes probing the four occupied alarms.
+* **TimerTest** checks each timer, including periodic interrupt timing, Disable/Enable, PowerOff/Init and sDelay with the low-power timers occupied. It also prints the setup compensation for each device using sDelayTimer.
 * **CorePowerTest** checks timer and GPIO wake from light sleep, clock and UART rate after wake, and watchdog scratch registers 0–3.
 * **UartLoopback** echoes bytes received on the adapter.
 
-RP2040 CoreClockTest passed on hardware at 125 and 62.5 MHz. The driver uses the loop rates measured at both speeds. Pico 2 Cortex-M33 uses the measured 75 and 150 MHz delay factors. The compiled defaults passed CoreClockTest at both speeds. TimerTest passed on all eight alarms and SysTick at 150 MHz and supplied their setup times. The compensated timer run and sleep current measurements are pending. Dormant mode and UART DMA remain open.
+On Pico, CoreClockTest passed at 125 and 62.5 MHz. TimerTest passed on all five devices with their measured setup times. On Pico 2 Cortex-M33, CoreClockTest passed at 150 and 75 MHz and TimerTest passed on all nine devices with their measured setup times.
+
+CorePowerTest passed 32 checks on each board, including three timer wakes and three GP15 wakes. UART loopback passed at 1 Mbaud on both boards. Pico 2 also passed continuous UART TX at 1 Mbaud. Sleep current has yet to be measured. Dormant mode and UART DMA remain open.
