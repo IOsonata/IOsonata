@@ -338,8 +338,6 @@ static uint64_t TriggerEnable(TimerDev_t *t, int n, uint64_t ns, TIMER_TRIG_TYPE
 	if (!ok) tr.Active = false;
 	EnableInterrupt(state); return ok ? actual : 0;
 }
-static void ExtDisable(TimerDev_t *) {}
-static bool ExtEnable(TimerDev_t *, int, TIMER_EXTTRIG_SENSE) { return false; }
 void Sam4lTimerIRQ(int devno)
 {
 	auto &d = g_Sam4lTimerData[devno];
@@ -450,7 +448,6 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 	t->PowerOff = PowerOff;
 	t->SetFrequency = Frequency; t->GetMaxTrigger = MaxTrigger; t->FindAvailTrigger = FindTrigger;
 	t->DisableTrigger = TriggerDisable; t->EnableTrigger = TriggerEnable;
-	t->DisableExtTrigger = ExtDisable; t->EnableExtTrigger = ExtEnable;
 	Irq(d, false);
 	g_Sam4lTimerInitStage = SAM4L_TIMER_INIT_SETUP;
 	if (d.TcReg)
@@ -480,3 +477,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 int TimerGetLowFreqDevCount(void) { return SAM4L_AST_TIMER_MAXCNT; }
 int TimerGetHighFreqDevCount(void) { return SAM4L_TC_TIMER_MAXCNT; }
 int TimerGetHighFreqDevNo(void) { return SAM4L_AST_TIMER_MAXCNT; }
+
+// The AST and TC drivers have no external trigger
+bool TimerEnableExtTrigger(TimerDev_t *, int, TIMER_EXTTRIG_SENSE) { return false; }
+void TimerDisableExtTrigger(TimerDev_t *) {}

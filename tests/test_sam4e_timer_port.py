@@ -41,7 +41,7 @@ class Sam4eTimerPortTests(unittest.TestCase):
     def test_missing_or_unsupported_features_are_not_fake_success(self):
         source = (PORT / "src" / "timer_sam4e.cpp").read_text()
         self.assertIn("pCfg->bTickInt", source)
-        self.assertIn("Sam4eEnableExtTrigger(", source)
+        self.assertIn("bool TimerEnableExtTrigger(", source)
         self.assertIn("return false;", source)
         self.assertNotIn("new Sam4e", source)
         self.assertNotIn("malloc(", source)
