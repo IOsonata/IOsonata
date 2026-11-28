@@ -159,6 +159,8 @@ if [[ "$MODE" == "uninstall" ]]; then
 	if [[ -L "$BIN/pyocd" && "$(readlink "$BIN/pyocd")" == "$PYOCD" ]]; then
 		sudo rm -f "$BIN/pyocd"
 	fi
+	rm -f "$TOOL_BIN/picotool"
+	rm -rf "$ROOT/Tools/picotool"
 	rm -rf "$PYOCD_DIR"
   echo ">>> Removing IDAP tools..."
 
@@ -617,6 +619,26 @@ EOF
 
 echo
 echo ">>> udev rules file created at: $UDEV_SRC"
+
+# Install picotool for the Pico UF2 post-build step.
+install_picotool() (
+	local helper="" stage
+	local args=(--root "$ROOT")
+	if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
+		helper="$(dirname "${BASH_SOURCE[0]}")/install_picotool.py"
+	fi
+	if [[ ! -f "$helper" ]]; then
+		stage=$(mktemp -d) || exit 1
+		trap 'rm -rf "$stage"' EXIT
+		helper="$stage/install_picotool.py"
+		curl -fL "https://raw.githubusercontent.com/IOsonata/IOsonata/${IOSONATA_INSTALLER_REF:-main}/Installer/install_picotool.py" -o "$helper" || exit 1
+	fi
+	if [[ "$MODE" == "force" ]]; then
+		args+=(--force)
+	fi
+	"$PYTHON3" "$helper" "${args[@]}"
+)
+install_picotool
 
 # Install IDAP tools and download firmware for each supported probe revision.
 install_idap_tools() (
