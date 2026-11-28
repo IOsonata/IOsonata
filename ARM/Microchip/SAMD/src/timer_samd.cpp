@@ -172,6 +172,9 @@ static SamdTimerData_t *s_SamdTimerData[SAMD_TIMER_MAXCNT];
 static TimerDev_t *s_SamdSysTickOwner;
 static bool (*s_SamdSysTickBusy)(void);
 static bool (*s_SamdReleaseHardware)(TimerDev_t *pTimer, int DevNo);
+// Set by TimerEnableExtTrigger: the release of a timer turns off its external
+// trigger without linking that code in the applications that do not use it.
+static void (*s_SamdTimerExtOff)(SamdTimerData_t *pData);
 
 static bool SamdTimerTickOpen(SamdTimerData_t *pData, int IntPrio);
 static void SamdTimerTickClose(SamdTimerData_t *pData);
@@ -912,7 +915,7 @@ static void SamdTimerExtOff(SamdTimerData_t *pData)
 	pData->bExtOn = false;
 }
 
-static void SamdTimerDisableExtTrigger(TimerDev_t * const pTimer)
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
 {
 	SamdTimerData_t *d = SamdTimerGet(pTimer);
 
@@ -924,8 +927,8 @@ static void SamdTimerDisableExtTrigger(TimerDev_t * const pTimer)
 
 // The EIC line TrigDevNo goes through an asynchronous event channel to the
 // capture input of the last compare channel, which is then not a trigger.
-// The RTC has no capture.
-static bool SamdTimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
+// The RTC and SysTick have no capture.
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
 {
 	SamdTimerData_t *d = SamdTimerGet(pTimer);
 	IOPINSENSE sense;
@@ -960,6 +963,7 @@ static bool SamdTimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, 
 	}
 
 	SamdTimerExtOff(d);
+	s_SamdTimerExtOff = SamdTimerExtOff;
 
 	int chan = SamdEvsysOpen(SAMD_EVSYS_GEN_EIC_EXTINT(TrigDevNo), SAMD_EVSYS_PATH_ASYNC, SAMD_EVSYS_EDGE_NONE,
 							 d->EvUser, NULL, NULL, 0);
@@ -1237,7 +1241,10 @@ void SamdTimerIrq(int DevNo)
 // A timer device not bound to any timer, its interrupt off
 static void SamdTimerRelease(SamdTimerData_t *pData)
 {
-	pData->pTimer->DisableExtTrigger(pData->pTimer);
+	if (s_SamdTimerExtOff != NULL)
+	{
+		s_SamdTimerExtOff(pData);
+	}
 	if (pData->pTickOps != NULL)
 	{
 		pData->pTickOps->Close(pData);
@@ -1253,20 +1260,6 @@ static void SamdTimerRelease(SamdTimerData_t *pData)
 	s_SamdTimerData[pData->pTimer->DevNo] = NULL;
 	pData->pTimer = NULL;
 	EnableInterrupt(state);
-}
-
-// RTC has no external capture input.
-static void SamdTimerNoExtDisable(TimerDev_t * const pTimer)
-{
-	(void)pTimer;
-}
-
-static bool SamdTimerNoExtEnable(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	(void)pTimer;
-	(void)TrigDevNo;
-
-	return Sense == TIMER_EXTTRIG_SENSE_DISABLE;
 }
 
 // Release this handle's previous timer, or the selected hardware timer.
@@ -1395,8 +1388,7 @@ static __attribute__((noinline)) bool SamdSysTickInit(TimerDev_t * const pTimer,
 
 static __attribute__((noinline)) bool SamdHardwareTimerInit(TimerDev_t *pTimer,
 	const TimerCfg_t *pCfg, SamdTimerData_t *d, const SamdTimerOps_t *ops,
-	const SamdTimerTickOps_t *tickOps, decltype(pTimer->EnableExtTrigger) enableExt,
-	decltype(pTimer->DisableExtTrigger) disableExt)
+	const SamdTimerTickOps_t *tickOps)
 {
 	int DevNo = pCfg->DevNo;
 
@@ -1491,8 +1483,6 @@ static __attribute__((noinline)) bool SamdHardwareTimerInit(TimerDev_t *pTimer,
 	pTimer->FindAvailTrigger = SamdTimerFindAvailTrigger;
 	pTimer->DisableTrigger = SamdTimerDisableTrigger;
 	pTimer->EnableTrigger = SamdTimerEnableTrigger;
-	pTimer->DisableExtTrigger = disableExt;
-	pTimer->EnableExtTrigger = enableExt;
 
 	d->pTimer = pTimer;
 	s_SamdTimerData[DevNo] = d;
@@ -1535,9 +1525,7 @@ __attribute__((always_inline)) bool TimerInit(TimerDev_t * const pTimer, const T
 	ops = rtc ? &s_SamdRtcOps :
 		(dev < SAMD_RTC_TIMER_MAXCNT + SAMD_TC_TIMER_MAXCNT ? &s_SamdTcOps : &s_SamdTccOps);
 	return SamdHardwareTimerInit(pTimer, pCfg, SamdTimerStorage(dev), ops,
-		pCfg->bTickInt ? &s_SamdTickOps : NULL,
-		rtc ? SamdTimerNoExtEnable : SamdTimerEnableExtTrigger,
-		rtc ? SamdTimerNoExtDisable : SamdTimerDisableExtTrigger);
+		pCfg->bTickInt ? &s_SamdTickOps : NULL);
 }
 #pragma GCC diagnostic pop
 
