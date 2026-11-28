@@ -395,24 +395,30 @@ static inline uint64_t msTimerEnableTrigger(TimerDev_t * const pTimer,  int Trig
 													   Type, Handler, pContext) / 1000000ULL);
 }
 
+// The external trigger functions are implemented by the MCU driver, in the
+// file of its TimerInit. The external trigger code is linked only when the
+// application calls them.
+
 /**
- * @brief   Disable timer trigger event.
+ * @brief   Disable the external trigger of the timer.
+ *
+ * Nothing is done if the timer has no external trigger.
  *
  * @param   pTimerDev   : Pointer to Timer device private data (timer handle)
  */
-static inline void TimerDisableExtTrigger(TimerDev_t * const pTimerDev) { pTimerDev->DisableExtTrigger(pTimerDev); }
+void TimerDisableExtTrigger(TimerDev_t * const pTimerDev);
 
 /**
  * @brief	Enable external timer trigger event.
  *
  * @param	pTimerDev   : Pointer to Timer device private data (timer handle)
  * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
+ * @param	Sense		: Trigger edge, TIMER_EXTTRIG_SENSE_DISABLE to disable
  *
  * @return  true - Success
+ * 			false - Failed, or the timer has no external trigger
  */
-static inline bool TimerEnableExtTrigger(TimerDev_t * const pTimerDev, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense) {
-	return pTimerDev->EnableExtTrigger(pTimerDev, TrigDevNo, Sense);
-}
+bool TimerEnableExtTrigger(TimerDev_t * const pTimerDev, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense);
 
 /**
  * @brief	Convert a tick count to time.
@@ -761,22 +767,22 @@ public:
 	 */
     virtual void DisableTimerTrigger(int TrigNo) { vTimer.DisableTrigger(&vTimer, TrigNo); }
 
-    /**
-     * @brief   Disable timer trigger event.
-     *
-     */
-    void DisableExtTrigger() { vTimer.DisableExtTrigger(&vTimer); }
+	/**
+	 * @brief   Disable timer trigger event.
+	 *
+	 */
+	void DisableExtTrigger() { TimerDisableExtTrigger(&vTimer); }
 
-    /**
-     * @brief	Enable external timer trigger event.
-     *
-     * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
-     *
-     * @return  true - Success
-     */
-    bool EnableExtTrigger(int TrigDevNo, TIMER_EXTTRIG_SENSE Sense) {
-    	return vTimer.EnableExtTrigger(&vTimer, TrigDevNo, Sense);
-    }
+	/**
+	 * @brief	Enable external timer trigger event.
+	 *
+	 * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
+	 *
+	 * @return  true - Success
+	 */
+	bool EnableExtTrigger(int TrigDevNo, TIMER_EXTTRIG_SENSE Sense) {
+		return TimerEnableExtTrigger(&vTimer, TrigDevNo, Sense);
+	}
 
     /**
      * @brief   Get current timer counter in millisecond.
