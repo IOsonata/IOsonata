@@ -20,8 +20,13 @@
 #endif
 
 uint32_t SystemCoreClock;
+#ifndef __riscv
 uint32_t SystemnsDelayFactor;
 extern uint32_t SystemMicroSecLoopCnt;
+#else
+uint64_t SystemCoreClockPeriodns;
+uint64_t SystemCoreClockPeriodus;
+#endif
 __attribute__((weak)) McuOsc_t g_McuOsc = {
 	{OSC_TYPE_XTAL, 12000000U}, {OSC_TYPE_XTAL, 12000000U}
 };
@@ -31,10 +36,15 @@ void SystemCoreClockUpdate(void)
 {
 	uint32_t div = RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_DIV_OFFSET) >> CLOCKS_CLK_SYS_DIV_INT_LSB;
 	SystemCoreClock = div ? RP_SYS_HZ / div : 0U;
-#ifdef RP2350
-	// Initial estimates pending Pico 2 measurements.
-	SystemMicroSecLoopCnt = SystemCoreClock / 13U;
-	SystemnsDelayFactor = SystemCoreClock / 3U;
+#if defined(__riscv)
+	SystemCoreClockPeriodns = SystemCoreClock ? (1000000000U + SystemCoreClock / 2U) / SystemCoreClock : 0;
+	SystemCoreClockPeriodus = SystemCoreClock / 1000000U;
+#elif defined(RP2350)
+	// Pico 2 Cortex-M33 CoreClockTest measurements in loops per second.
+	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
+		75000000UL, 9374307UL, 150000000UL, 18746484UL);
+	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
+		75000000UL, 24999000UL, 150000000UL, 49997000UL);
 #else
 	// Pico CoreClockTest measurements in loops per second.
 	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
@@ -84,14 +94,24 @@ extern void (*const __Vectors[])(void);
 
 void SystemInit(void)
 {
+
+#ifdef __riscv
+	RpCoreInit();
+#else
 	RP_REG(0xe000ed00UL, 8) = (uintptr_t)__Vectors;
 	__DSB();
 	__ISB();
+#endif
 	SystemOscInit();
 #ifdef RP2350
 	RP_REG(TICKS_BASE, TICKS_TIMER0_CYCLES_OFFSET) = 12U;
 	RP_REG(TICKS_BASE, TICKS_TIMER0_CTRL_OFFSET) = TICKS_TIMER0_CTRL_ENABLE_BITS;
+#ifdef __riscv
+	// TIMER1 supplies the high-frequency alarms at 4 MHz from the 12 MHz reference.
+	RP_REG(TICKS_BASE, TICKS_TIMER1_CYCLES_OFFSET) = 3U;
+#else
 	RP_REG(TICKS_BASE, TICKS_TIMER1_CYCLES_OFFSET) = 12U;
+#endif
 	RP_REG(TICKS_BASE, TICKS_TIMER1_CTRL_OFFSET) = TICKS_TIMER1_CTRL_ENABLE_BITS;
 #else
 	RP_REG(WATCHDOG_BASE, WATCHDOG_TICK_OFFSET) = WATCHDOG_TICK_ENABLE_BITS | 12U;
@@ -178,10 +198,12 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE mode)
 	{
 		return false;
 	}
+#ifndef __riscv
 	if (mode != SystemPowerModeGet() && SysTickTimerEnabled && SysTickTimerEnabled())
 	{
 		return false;
 	}
+#endif
 	RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_DIV_OFFSET) =
 		(mode == SYSTEM_POWER_MODE_LOW_POWER ? 2U : 1U) << CLOCKS_CLK_SYS_DIV_INT_LSB;
 	SystemCoreClockUpdate();
@@ -215,7 +237,15 @@ uint32_t SystemPowerCapabilitiesGet(void)
 {
 	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE | SYSTEM_POWER_CAP_RET_REG | SYSTEM_POWER_CAP_WAKE_PIN | SYSTEM_POWER_CAP_LOW_POWER;
 }
-void SystemSleep(void) { __DSB(); __WFI(); }
+void SystemSleep(void)
+{
+#ifdef __riscv
+	__asm volatile ("fence iorw, iorw" ::: "memory");
+#else
+	__DSB();
+#endif
+	__WFI();
+}
 void SystemPowerOff(void) {}
 bool SystemWakePin(int port, int pin, int sense) { (void)port; (void)pin; (void)sense; return false; }
 uint32_t SystemResetReason(void)

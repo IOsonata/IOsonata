@@ -1,6 +1,6 @@
 # Raspberry Pi Pico and Pico 2
 
-Import the library and example projects from the matching MCU directory in IOcomposer. The libraries use the register headers from pico-sdk 2.2.0 in the sibling `external/pico-sdk` directory. Both targets run on Arm core 0. Pico 2 boots a Secure Arm image.
+Import the library and example projects from the matching MCU directory in IOcomposer. The libraries use the register headers from pico-sdk 2.2.0 in the sibling `external/pico-sdk` directory. Both targets run on Arm core 0. Pico 2 boots a Secure Arm image from these projects. The [Hazard3 projects](../../RISCV/RPI/) build RISC-V firmware for the same board.
 
 | | Pico (RP2040) | Pico 2 (RP2350A) |
 |---|---|---|
@@ -17,4 +17,4 @@ The examples use a 3.3 V USB-to-UART adapter at 1,000,000 baud, 8-N-1. Connect G
 * **CorePowerTest** checks timer and GPIO wake from light sleep, clock and UART rate after wake, and watchdog scratch registers 0–3.
 * **UartLoopback** echoes bytes received on the adapter.
 
-RP2040 CoreClockTest passed on hardware at 125 and 62.5 MHz. The driver uses the loop rates measured at both speeds. Pico 2 delay calibration, timer setup measurements, sleep current measurements, dormant mode and UART DMA remain open.
+RP2040 CoreClockTest passed on hardware at 125 and 62.5 MHz. The driver uses the loop rates measured at both speeds. Pico 2 Cortex-M33 uses the measured 75 and 150 MHz delay factors. The measured factors passed at both speeds during calibration. Validation of the rebuilt defaults, Pico 2 timer setup measurements and sleep current measurements are pending. Dormant mode and UART DMA remain open.

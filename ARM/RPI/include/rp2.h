@@ -1,4 +1,4 @@
-// RP2 Arm core 0, using Raspberry Pi pico-sdk hardware_regs.
+// RP2 core 0, using Raspberry Pi pico-sdk hardware_regs.
 #ifndef IOSONATA_RP2_H
 #define IOSONATA_RP2_H
 #include <stdint.h>
@@ -23,6 +23,20 @@ static inline void RpReleaseReset(uint32_t mask)
 	}
 }
 
+#ifdef __riscv
+#ifdef __cplusplus
+extern "C" {
+#endif
+void RpCoreInit(void);
+unsigned RpCurrentIrq(void);
+void RpEnableIrq(unsigned irq, unsigned priority);
+#ifdef __cplusplus
+}
+#endif
+#else
+#include "coredev/interrupt.h"
+static inline unsigned RpCurrentIrq(void) { return __get_IPSR() - 16U; }
+
 static inline void RpEnableIrq(unsigned irq, unsigned priority)
 {
 	unsigned shift = (irq % 4U) * 8U;
@@ -33,4 +47,5 @@ static inline void RpEnableIrq(unsigned irq, unsigned priority)
 	RP_REG(0xe000e400UL, offset) = (word & ~(255UL << shift)) | (field << shift);
 	RP_REG(0xe000e100UL, 4 * (irq / 32)) = 1UL << (irq % 32);
 }
+#endif
 #endif

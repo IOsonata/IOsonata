@@ -105,7 +105,7 @@ static int Rx(DevIntrf_t *i, uint8_t *buf, int len)
 
 extern "C" void RpUartIrq(void)
 {
-	RpUart *p = &s_Port[__get_IPSR() - 16U - UART0_IRQ];
+	RpUart *p = &s_Port[RpCurrentIrq() - UART0_IRQ];
 	UARTDev_t *u = p->Owner;
 	uint32_t mis = RP_REG(p->Base, UART_UARTMIS_OFFSET);
 	int n = 0;

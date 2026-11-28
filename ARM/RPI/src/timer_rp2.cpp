@@ -4,7 +4,9 @@
 #include "coredev/interrupt.h"
 #include "coredev/timer.h"
 #include "coredev/system_core_clock.h"
+#ifndef __riscv
 #include "timer_systick.h"
+#endif
 #ifdef RP2350
 #define RP_TIMER_COUNT 8
 #else
@@ -22,7 +24,9 @@ struct RpAlarm {
 };
 
 static RpAlarm s_Alarm[RP_TIMER_COUNT];
+#ifndef __riscv
 static TimerDev_t *s_SysTick;
+#endif
 #ifdef RP2040
 // Measured on Pico at 125 MHz, indexed by virtual timer number (alarms, then SysTick).
 static const uint32_t s_TimerSetupNs[] = {149280, 30144, 30176, 30272, 71000};
@@ -95,7 +99,7 @@ static bool RpEnable(TimerDev_t *t)
 	bool ok = a.Owner == t;
 	if (ok && !a.Running)
 	{
-		ok = SystemLowFreqClockEnable();
+		ok = t->DevNo < TimerGetLowFreqDevCount() ? SystemLowFreqClockEnable() : SystemHighFreqClockEnable();
 		if (ok)
 		{
 			a.Start = RpTime(t->DevNo);
@@ -120,7 +124,8 @@ static void RpDisable(TimerDev_t *t)
 		a.Base = RpCount(t);
 		RpDisarm(t->DevNo);
 		a.Running = false;
-		SystemLowFreqClockDisable();
+		if (t->DevNo < TimerGetLowFreqDevCount()) SystemLowFreqClockDisable();
+		else SystemHighFreqClockDisable();
 	}
 	EnableInterrupt(state);
 }
@@ -157,7 +162,7 @@ static bool RpExtTrigger(TimerDev_t *, int, TIMER_EXTTRIG_SENSE) { return false;
 static void RpDisableExtTrigger(TimerDev_t *) {}
 static int RpMax(TimerDev_t *) { return 1; }
 static int RpAvail(TimerDev_t *t) { return s_Alarm[t->DevNo].Period ? -1 : 0; }
-static uint32_t RpFreq(TimerDev_t *, uint32_t) { return 1000000U; }
+static uint32_t RpFreq(TimerDev_t *t, uint32_t) { return t->Freq; }
 
 static void RpDisableTrigger(TimerDev_t *t, int trigger)
 {
@@ -180,11 +185,15 @@ static uint64_t RpTrigger(TimerDev_t *t, int trigger, uint64_t ns, TIMER_TRIG_TY
 	{
 		return 0;
 	}
+#ifdef __riscv
+	ticks = ns / t->nsPeriod + (ns % t->nsPeriod >= t->nsPeriod / 2U);
+#else
 	ticks = ns / 1000U + (ns % 1000U >= 500U);
+#endif
 	state = DisableInterrupt();
 	RpDisarm(t->DevNo);
 	a.Period = ticks < 1 ? 1 : ticks > INT32_MAX ? INT32_MAX : (uint32_t)ticks;
-	ns = (uint64_t)a.Period * 1000U;
+	ns = (uint64_t)a.Period * t->nsPeriod;
 	a.Trigger = {type, ns, cb, ctx};
 	if (a.Running)
 	{
@@ -197,7 +206,7 @@ static uint64_t RpTrigger(TimerDev_t *t, int trigger, uint64_t ns, TIMER_TRIG_TY
 
 extern "C" void RpTimerIrq(void)
 {
-	unsigned dev = __get_IPSR() - 16U;
+	unsigned dev = RpCurrentIrq();
 	RpAlarm &a = s_Alarm[dev];
 	TimerTrig_t trig = a.Trigger;
 	TimerDev_t *owner = a.Owner;
@@ -236,6 +245,7 @@ extern "C" void RpTimerIrq(void)
 	}
 }
 
+#ifndef __riscv
 static bool RpSysTickOff(TimerDev_t *t)
 {
 	if (s_SysTick != t || !SysTickTimerPowerOff(t))
@@ -250,19 +260,24 @@ int TimerGetLowFreqDevCount(void) { return RP_TIMER_COUNT; }
 int TimerGetHighFreqDevCount(void) { return 1; }
 int TimerGetHighFreqDevNo(void) { return RP_TIMER_COUNT; }
 
+#else
+int TimerGetLowFreqDevCount(void) { return 4; }
+int TimerGetHighFreqDevCount(void) { return 4; }
+int TimerGetHighFreqDevNo(void) { return 4; }
+#endif
+
 bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 {
 	int dev;
 	uint32_t state;
 	bool ok;
-	if (!t || !cfg || cfg->DevNo < 0 || cfg->DevNo > RP_TIMER_COUNT || cfg->bTickInt)
+	if (!t || !cfg || cfg->DevNo < 0 || cfg->DevNo >= TimerGetLowFreqDevCount() + TimerGetHighFreqDevCount() || cfg->bTickInt)
 	{
 		return false;
 	}
 	dev = cfg->DevNo;
 	state = DisableInterrupt();
-	if ((dev == RP_TIMER_COUNT && s_SysTick && s_SysTick != t) ||
-		(dev < RP_TIMER_COUNT && s_Alarm[dev].Owner && s_Alarm[dev].Owner != t))
+	if (dev < RP_TIMER_COUNT && s_Alarm[dev].Owner && s_Alarm[dev].Owner != t)
 	{
 		EnableInterrupt(state);
 		return false;
@@ -275,11 +290,14 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 			return false;
 		}
 	}
-	if (s_SysTick == t && SysTickTimerEnabled())
+#ifndef __riscv
+	if ((dev == RP_TIMER_COUNT && s_SysTick && s_SysTick != t) ||
+		(s_SysTick == t && SysTickTimerEnabled()))
 	{
 		EnableInterrupt(state);
 		return false;
 	}
+#endif
 	for (int i = 0; i < RP_TIMER_COUNT; i++)
 	{
 		if (s_Alarm[i].Owner == t)
@@ -287,6 +305,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 			RpPowerOff(t);
 		}
 	}
+#ifndef __riscv
 	if (s_SysTick == t)
 	{
 		RpSysTickOff(t);
@@ -302,6 +321,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 		}
 	}
 	else
+#endif
 	{
 #ifdef RP2350
 		RpReleaseReset(dev < 4 ? RESETS_RESET_TIMER0_BITS : RESETS_RESET_TIMER1_BITS);
@@ -316,7 +336,10 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 		t->DisableExtTrigger = RpDisableExtTrigger;
 		t->DevNo = dev;
 		t->Freq = 1000000U;
-		t->nsPeriod = 1000U;
+#ifdef __riscv
+		if (dev >= 4) t->Freq = 4000000U;
+#endif
+		t->nsPeriod = 1000000000U / t->Freq;
 		t->EvtHandler = cfg->EvtHandler;
 		t->Disable = RpDisable;
 		t->Enable = RpEnable;

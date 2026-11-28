@@ -1,0 +1,25 @@
+# RP2350 Hazard3 on Pico 2
+
+Import the IOsonata_RP2350_RISCV library and the desired example from
+RP23/RP2350 into IOcomposer. Build both in the same configuration. The
+projects use xPack riscv-none-elf-gcc and the RP2350 register headers from
+pico-sdk in the sibling external/pico-sdk directory.
+
+Core 0 runs RV32IMAC machine-mode code at 150 MHz or 75 MHz. The machine
+external interrupt handler dispatches GPIO, timer and UART interrupts.
+Short delays read mcycle and use the current CPU frequency. TIMER0 provides
+four 1 MHz alarms (devices 0 through 3). TIMER1 provides four 4 MHz alarms
+(devices 4 through 7). Both use the 12 MHz crystal reference. Light sleep
+uses WFI with timer or GPIO wake. System OFF and UART DMA are unsupported.
+
+From the example build directory, convert the ELF with picotool:
+
+    picotool uf2 convert CoreClockTest.elf CoreClockTest.uf2 --family 0xe48bff5a
+
+Copy the UF2 to the Pico 2 BOOTSEL drive. The image identifies the RISC-V
+CPU and supplies the reset entry point and stack pointer. Use UART0 at
+1,000,000 baud, 8-N-1, GP0 to adapter RX, GP1 to adapter TX and common
+ground. For CorePowerTest, momentarily ground GP15 at each button prompt.
+
+CoreClockTest, CorePowerTest, TimerTest, UartPrbsTxTest and UartLoopback
+are available. Board tests and per-timer setup measurements are pending.
