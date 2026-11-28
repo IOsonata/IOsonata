@@ -342,21 +342,6 @@ static void SystickDisableTrigger(TimerDev_t * const pTimer, int TrigNo)
 	__set_PRIMASK(primask);
 }
 
-// SysTick has no external trigger input
-static void SystickDisableExtTrig(TimerDev_t * const pTimer)
-{
-	(void)pTimer;
-}
-
-static bool SystickEnableExtTrig(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	(void)pTimer;
-	(void)TrigDevNo;
-	(void)Sense;
-
-	return false;
-}
-
 // Stop SysTick, remove its interrupt and clear its timer registration.
 bool SysTickTimerPowerOff(TimerDev_t * const pTimer)
 {
@@ -440,8 +425,6 @@ bool SysTickTimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	pTimer->EnableTrigger = SystickEnableTrigger;
 	pTimer->GetTaskEndpoint = nullptr;
 	pTimer->ExecuteTask = nullptr;
-	pTimer->DisableExtTrigger = SystickDisableExtTrig;
-	pTimer->EnableExtTrigger = SystickEnableExtTrig;
 
 	SystickClock(pTimer, clk);
 	SystickSetPrio(pCfg->IntPrio);
@@ -463,6 +446,21 @@ bool SysTickTimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 bool TimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 {
 	return SysTickTimerInit(pTimer, pCfg);
+}
+
+// SysTick has no external trigger input
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
+{
+	(void)pTimer;
+}
+
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
+{
+	(void)pTimer;
+	(void)TrigDevNo;
+	(void)Sense;
+
+	return false;
 }
 #endif
 
