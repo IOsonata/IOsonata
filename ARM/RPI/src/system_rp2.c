@@ -42,9 +42,9 @@ void SystemCoreClockUpdate(void)
 #elif defined(RP2350)
 	// Pico 2 Cortex-M33 CoreClockTest measurements in loops per second.
 	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		75000000UL, 9374307UL, 150000000UL, 18746484UL);
+		75000000UL, 9374588UL, 150000000UL, 18747796UL);
 	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		75000000UL, 24999000UL, 150000000UL, 49997000UL);
+		75000000UL, 24999000UL, 150000000UL, 49996500UL);
 #else
 	// Pico CoreClockTest measurements in loops per second.
 	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
