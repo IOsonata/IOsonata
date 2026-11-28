@@ -5,6 +5,7 @@
 #include "hardware/regs/rvcsr.h"
 
 extern void RpTimerIrq(void) __attribute__((weak));
+extern void RpUartDmaIrq(void) __attribute__((weak));
 extern void RpUartIrq(void) __attribute__((weak));
 extern void RpPinIrq(void) __attribute__((weak));
 
@@ -34,6 +35,10 @@ static void __attribute__((interrupt("machine"), aligned(4))) RpTrap(void)
 	if (s_CurrentIrq <= TIMER1_IRQ_3 && RpTimerIrq)
 	{
 		RpTimerIrq();
+	}
+	else if ((s_CurrentIrq == DMA_IRQ_0 || s_CurrentIrq == DMA_IRQ_1) && RpUartDmaIrq)
+	{
+		RpUartDmaIrq();
 	}
 	else if (s_CurrentIrq == IO_IRQ_BANK0 && RpPinIrq)
 	{

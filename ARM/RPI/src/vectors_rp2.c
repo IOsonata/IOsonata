@@ -6,6 +6,7 @@ typedef void (*Vector_t)(void);
 extern uint32_t __StackTop;
 extern void ResetEntry(void);
 extern void RpTimerIrq(void);
+extern void RpUartDmaIrq(void);
 extern void RpUartIrq(void);
 extern void RpPinIrq(void);
 extern void SysTick_Handler(void);
@@ -13,6 +14,7 @@ static void DefaultHandler(void) { for (;;) {} }
 
 // Weak handlers let an application that only uses GPIO omit UART and timers.
 #pragma weak RpTimerIrq
+#pragma weak RpUartDmaIrq
 #pragma weak RpUartIrq
 #pragma weak RpPinIrq
 #pragma weak SysTick_Handler
@@ -26,5 +28,6 @@ Vector_t const __Vectors[16 + NUM_IRQS] = {
 	[16 + TIMER_IRQ_0 ... 16 + TIMER_IRQ_3] = RpTimerIrq,
 #endif
 	[16 + IO_IRQ_BANK0] = RpPinIrq,
+	[16 + DMA_IRQ_0] = RpUartDmaIrq, [16 + DMA_IRQ_1] = RpUartDmaIrq,
 	[16 + UART0_IRQ] = RpUartIrq, [16 + UART1_IRQ] = RpUartIrq,
 };

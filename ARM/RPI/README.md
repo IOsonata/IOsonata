@@ -8,7 +8,7 @@ Put `picotool` on the IOcomposer build PATH. Each example writes `<project>.uf2`
 |---|---|---|
 | CPU, performance / low power | 125 / 62.5 MHz | 150 / 75 MHz |
 | Timer device numbers | 0–3 system timer alarms, 4 SysTick | 0–3 TIMER0 alarms, 4–7 TIMER1 alarms, 8 SysTick |
-| UART | UART0 or UART1, polling or interrupt | UART0 or UART1, polling or interrupt |
+| UART | UART0 or UART1, polling or interrupt, optional DMA | UART0 or UART1, polling or interrupt, optional DMA |
 
 Alarms on the same timer block share its 1 MHz counter. Each device owns one compare channel and tracks elapsed time independently across Disable and Enable. The alarm can wake core 0 from light sleep. SysTick uses the CPU clock. Finish or disable a running SysTick timer before changing the CPU frequency.
 
@@ -18,8 +18,10 @@ The examples use a 3.3 V USB-to-UART adapter at 1,000,000 baud, 8-N-1. Connect G
 * **TimerTest** checks each timer, including periodic interrupt timing, Disable/Enable, PowerOff/Init and sDelay with the low-power timers occupied. It also prints the setup compensation for each device using sDelayTimer.
 * **CorePowerTest** checks timer and GPIO wake from light sleep, clock and UART rate after wake, and watchdog scratch registers 0–3.
 * **UartPrbsTxTest** transmits a continuous PRBS stream on GP0. Check it with `python3 Python/uartprbs_rx.py --baud 1000000 --port <port>`.
-* **UartLoopback** echoes bytes received on the adapter.
+* **UartLoopback** echoes bytes received on the adapter. Check it with `python3 Python/uartprbs_lb.py --baud 1000000 --port <port>`.
+
+Both UART examples enable interrupts and DMA. UART0 reserves DMA channels 0 (TX) and 1 (RX), with DMA IRQ 0 for TX completion. UART1 uses channels 2 and 3 and DMA IRQ 1. TX is paced by the UART. RX uses the FIFO level and receive timeout interrupts to transfer bytes already received, including the last partial packet. Polling DMA transfers complete before returning to the caller.
 
 On Pico, CoreClockTest passed at 125 and 62.5 MHz. TimerTest passed on all five devices with their measured setup times. On Pico 2 Cortex-M33, CoreClockTest passed at 150 and 75 MHz and TimerTest passed on all nine devices with their measured setup times.
 
-CorePowerTest passed 32 checks on each board, including three timer wakes and three GP15 wakes. Both boards passed UART loopback and continuous TX at 1 Mbaud and ran Blinky on GP25. Sleep current has yet to be measured. Dormant mode and UART DMA remain open.
+CorePowerTest passed 32 checks on each board, including three timer wakes and three GP15 wakes. Both boards passed UART loopback and continuous TX at 1 Mbaud and ran Blinky on GP25. Sleep current has yet to be measured. Dormant mode remains open.

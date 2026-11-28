@@ -10,7 +10,7 @@ external interrupt handler dispatches GPIO, timer and UART interrupts.
 Short delays read mcycle and use the current CPU frequency. TIMER0 provides
 four 1 MHz alarms (devices 0 through 3). TIMER1 provides four 4 MHz alarms
 (devices 4 through 7). Both use the 12 MHz crystal reference. Light sleep
-uses WFI with timer or GPIO wake. System OFF and UART DMA are unsupported.
+uses WFI with timer or GPIO wake. System OFF is unsupported. Both UART examples use the shared RP2 interrupt and DMA driver.
 
 Put `picotool` on the IOcomposer build PATH. Each example writes
 `<project>.uf2` beside its ELF and BIN in Debug and Release.
