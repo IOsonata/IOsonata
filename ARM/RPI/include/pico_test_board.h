@@ -2,6 +2,8 @@
 #ifndef RP2_PICO_TEST_BOARD_H
 #define RP2_PICO_TEST_BOARD_H
 #include "coredev/iopincfg.h"
+// Onboard LED on the non-wireless Pico and Pico 2.
+#define LED_PINS_MAP { {0, 25, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL} }
 #define UART_DEVNO 0
 #define UART_RX_PORT 0
 #define UART_RX_PIN 1
