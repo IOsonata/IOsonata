@@ -53,6 +53,9 @@ do
 		-c "$ROOT/ARM/Microchip/SAMD/src/iopincfg_samd.c" \
 		-o "$OUT/$DEVICE-gpio.o"
 	"$GCC" $COMMON -std=c11 -D"$PART" $CMSIS $INC -I"$PARTDIR/include" \
+		-c "$ROOT/ARM/Microchip/SAMD/src/eic_samd.c" \
+		-o "$OUT/$DEVICE-eic.o"
+	"$GCC" $COMMON -std=c11 -D"$PART" $CMSIS $INC -I"$PARTDIR/include" \
 		-c "$ROOT/ARM/Microchip/SAMD/src/dmac_samd.c" \
 		-o "$OUT/$DEVICE-dmac.o"
 	"$GXX" $COMMON -std=gnu++23 -Wno-missing-field-initializers \

@@ -7,7 +7,7 @@ import pathlib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-EIC = (ROOT / "ARM/Microchip/SAMD/src/iopincfg_samd.c").read_text(encoding="utf-8")
+EIC = (ROOT / "ARM/Microchip/SAMD/src/eic_samd.c").read_text(encoding="utf-8")
 SLEEP = (ROOT / "ARM/Microchip/SAMD/src/system_sleep_samd.c").read_text(encoding="utf-8")
 CLOCK = (ROOT / "ARM/Microchip/SAMD/src/system_samd.c").read_text(encoding="utf-8")
 RTC = (ROOT / "ARM/Microchip/SAMD/src/timer_samd_rtc.cpp").read_text(encoding="utf-8")
