@@ -488,7 +488,10 @@ static uint32_t SamdUartGetRate(DevIntrf_t * const pDev)
 
 // Closest rate of the arithmetic and fractional generators with 16x, 8x
 // and 3x oversampling. 16x is kept for equal rates, it has the best noise
-// margin.
+// margin. The arithmetic is 32-bit: the M0+ has no divide instruction and
+// the 64-bit division and multiply of the C library would add several
+// hundred bytes. The products fit in 32 bits for a SERCOM clock under
+// 2^27 Hz, the SAM D runs it at 48 MHz at most.
 static uint32_t SamdUartSetRate(DevIntrf_t * const pDev, uint32_t Rate)
 {
 	static const uint8_t sampr[] = {
@@ -503,52 +506,83 @@ static uint32_t SamdUartSetRate(DevIntrf_t * const pDev, uint32_t Rate)
 	uint32_t besterr = UINT32_MAX;
 	uint32_t bestbaud = 0;
 	uint32_t bestsampr = 0;
+	uint32_t target;
+	uint32_t s;
+	uint32_t q;
+	uint32_t n;
+	uint32_t r;
+	uint32_t baud;
+	uint32_t rate;
+	uint32_t err;
+	uint32_t state;
+	bool run;
 
 	if (Rate == 0 || fref == 0)
 	{
 		return 0;
 	}
 
+	// A rate over fref has the settings of fref, the shortest period of
+	// each generator. The error is taken from the rate asked.
+	target = Rate < fref ? Rate : fref;
+
 	for (unsigned i = 0; i < sizeof(sampr); i++)
 	{
-		uint64_t s = over[i];
-		uint32_t baud;
-		uint32_t rate;
+		s = over[i];
+		q = s * target;
 
 		if (sampr[i] & 1U)
 		{
-			// Fractional: fref / (S x (BAUD + FP / 8)), BAUD 1 to 8191
-			uint64_t div8 = ((uint64_t)fref * 8U + (s * Rate) / 2U) / (s * Rate);
-
-			if (div8 < 8U)
+			// Fractional: fref / (S x (BAUD + FP / 8)), BAUD 1 to 8191.
+			// n is 8 x (BAUD + FP / 8).
+			n = (fref * 8U + q / 2U) / q;
+			if (n < 8U)
 			{
-				div8 = 8U;
+				n = 8U;
 			}
-			else if (div8 > 8191U * 8U + 7U)
+			else if (n > 8191U * 8U + 7U)
 			{
-				div8 = 8191U * 8U + 7U;
+				n = 8191U * 8U + 7U;
 			}
-			baud = (uint32_t)((div8 >> 3) | ((div8 & 7U) << 13));
-			rate = (uint32_t)(((uint64_t)fref * 8U + s * div8 / 2U) / (s * div8));
+			baud = (n >> 3) | ((n & 7U) << 13);
+			rate = (fref * 8U + s * n / 2U) / (s * n);
 		}
 		else
 		{
-			// Arithmetic: fref x (65536 - BAUD) / (65536 x S)
-			uint64_t n = ((uint64_t)65536U * s * Rate + fref / 2U) / fref;
+			// Arithmetic: fref x (65536 - BAUD) / (65536 x S). n, which is
+			// 65536 - BAUD, is 65536 x q / fref rounded, 1 to 65536. The
+			// division takes 4 bits at a time: r stays under 16 x fref.
+			n = 65536U;
+			if (q < fref)
+			{
+				r = q;
+				n = 0U;
+				for (unsigned b = 0; b < 4U; b++)
+				{
+					r <<= 4;
+					n = (n << 4) | (r / fref);
+					r %= fref;
+				}
+				if (r >= fref - fref / 2U)
+				{
+					n++;
+				}
+				if (n == 0U)
+				{
+					n = 1U;
+				}
+			}
+			baud = 65536U - n;
 
-			if (n > 65536U)
-			{
-				n = 65536U;
-			}
-			else if (n == 0U)
-			{
-				n = 1U;
-			}
-			baud = (uint32_t)(65536U - n);
-			rate = (uint32_t)(((uint64_t)fref * n + 32768U * s) / (65536U * s));
+			// (fref x n + 32768 x S) / (65536 x S) with fref split in its
+			// high and low 16 bits: the low part of the sum is under 65536,
+			// it does not change the quotient
+			r = (fref & 0xFFFFU) * n;
+			q = (r & 0xFFFFU) + 32768U * s;
+			rate = ((fref >> 16) * n + (r >> 16) + (q >> 16)) / s;
 		}
 
-		uint32_t err = rate > Rate ? rate - Rate : Rate - rate;
+		err = rate > Rate ? rate - Rate : Rate - rate;
 		if (err < besterr)
 		{
 			besterr = err;
@@ -560,8 +594,8 @@ static uint32_t SamdUartSetRate(DevIntrf_t * const pDev, uint32_t Rate)
 
 	// CTRLA and BAUD change with the USART disabled. The interrupt handler
 	// does not write them.
-	uint32_t state = DisableInterrupt();
-	bool run = (reg->SERCOM_CTRLA & SERCOM_USART_INT_CTRLA_ENABLE_Msk) != 0U;
+	state = DisableInterrupt();
+	run = (reg->SERCOM_CTRLA & SERCOM_USART_INT_CTRLA_ENABLE_Msk) != 0U;
 
 	if (run)
 	{
