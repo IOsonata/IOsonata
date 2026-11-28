@@ -2,6 +2,8 @@
 
 Import the library and example projects from the matching MCU directory in IOcomposer. The libraries use the register headers from pico-sdk 2.2.0 in the sibling `external/pico-sdk` directory. Both targets run on Arm core 0. Pico 2 boots a Secure Arm image from these projects. The [Hazard3 projects](../../RISCV/RPI/) build RISC-V firmware for the same board.
 
+Put `picotool` on the IOcomposer build PATH. Each example writes `<project>.uf2` beside its ELF in Debug and Release. Copy the UF2 to the board's BOOTSEL drive.
+
 | | Pico (RP2040) | Pico 2 (RP2350A) |
 |---|---|---|
 | CPU, performance / low power | 125 / 62.5 MHz | 150 / 75 MHz |

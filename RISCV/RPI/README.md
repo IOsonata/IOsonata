@@ -12,9 +12,8 @@ four 1 MHz alarms (devices 0 through 3). TIMER1 provides four 4 MHz alarms
 (devices 4 through 7). Both use the 12 MHz crystal reference. Light sleep
 uses WFI with timer or GPIO wake. System OFF and UART DMA are unsupported.
 
-From the example build directory, convert the ELF with picotool:
-
-    picotool uf2 convert CoreClockTest.elf CoreClockTest.uf2 --family 0xe48bff5a
+Put `picotool` on the IOcomposer build PATH. Each example writes
+`<project>.uf2` beside its ELF and BIN in Debug and Release.
 
 Copy the UF2 to the Pico 2 BOOTSEL drive. The image identifies the RISC-V
 CPU and supplies the reset entry point and stack pointer. Use UART0 at
