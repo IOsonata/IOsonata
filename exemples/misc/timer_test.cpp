@@ -6,10 +6,15 @@
 Every timer DevNo, the low power ones first, goes through the generic Timer
 API: Init, frequency set and get, Init by another Timer object refused, count
 against a reference timer, single and continuous triggers, Disable, Enable
-and PowerOff. sDelay(1) is then timed by a high frequency timer: as the first
-call after reset, with the low frequency clock held running, and with every
-low power timer held so sDelay takes a high frequency one. Each is within
-2 percent. Results go to the UART, the last line gives the failure count.
+and PowerOff. sDelayTimer(DevNo, 1) on the timer is then timed by a reference
+timer, from the call to the return, with the clock of the timer running: the
+time over 1 s is the setup time of the timer. The line gives the value to put
+in the setup time table of the timer driver, TimerDev_t nsSetup, the value in
+use plus the difference measured. sDelay(1) is then timed by a high frequency
+timer: as the first call after reset, with the low frequency clock held
+running, and with every low power timer held so sDelay takes a high frequency
+one. Each delay is within 2 percent. Results go to the UART, the last line
+gives the failure count.
 
 The test uses the generic interfaces only. board.h gives the UART pins.
 
@@ -243,6 +248,50 @@ static bool TimerTestRefused(const TimerCfg_t *pCfg)
 	return false;
 }
 
+// sDelayTimer(DevNo, 1) from the call to the return, timed by the reference
+// timer. The clock of the timer is held running, so its start time is not in
+// the measure: the time over 1 s is the setup time of the timer. nsSetup is
+// the value the timer has now.
+static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
+{
+	uint64_t start;
+	int64_t diff;
+	uint32_t us;
+	bool lowPower;
+	bool clock;
+	bool ok;
+
+	lowPower = DevNo < TimerGetLowFreqDevCount();
+	clock = lowPower ? SystemLowFreqClockEnable() : SystemHighFreqClockEnable();
+	if (TimerTestRefInit(TimerTestRefDevNo(DevNo)))
+	{
+		start = TimerGetNanosecond(&s_RefTimer);
+		ok = sDelayTimer(DevNo, 1);
+		diff = (int64_t)(TimerGetNanosecond(&s_RefTimer) - start) - 1000000000LL;
+		(void)TimerPowerOff(&s_RefTimer);
+
+		us = (uint32_t)((diff + 1000000000LL) / 1000LL);
+		UARTprintf(&s_Uart, "sDelayTimer(%d, 1): %lu us, %ld us from 1 s, setup time %ld ns\r\n",
+			DevNo, (unsigned long)us, (long)(diff / 1000LL), (long)(nsSetup + diff));
+		TimerTestResult("sDelayTimer within 2 percent", ok && us >= 980000U && us <= 1020000U);
+	}
+	else
+	{
+		TimerTestResult("sDelayTimer reference timer", false);
+	}
+	if (clock)
+	{
+		if (lowPower)
+		{
+			SystemLowFreqClockDisable();
+		}
+		else
+		{
+			SystemHighFreqClockDisable();
+		}
+	}
+}
+
 // The Timer API on one timer
 static void TimerTestOne(int DevNo)
 {
@@ -251,6 +300,7 @@ static void TimerTestOne(int DevNo)
 	uint32_t freq;
 	uint32_t asked;
 	uint32_t got;
+	int32_t setup;
 	bool ok;
 
 	UARTprintf(&s_Uart, "Timer %d, %s\r\n", DevNo,
@@ -263,6 +313,7 @@ static void TimerTestOne(int DevNo)
 	{
 		return;
 	}
+	setup = s_Timer.nsSetup;
 
 	// The closest frequency the timer has, then back to the highest
 	freq = TimerGetFrequency(&s_Timer);
@@ -294,6 +345,8 @@ static void TimerTestOne(int DevNo)
 	{
 		(void)TimerPowerOff(&s_Other);
 	}
+
+	TimerTestSetupTime(DevNo, setup);
 }
 
 // sDelay(1) timed by a high frequency timer

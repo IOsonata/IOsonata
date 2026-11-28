@@ -1,10 +1,10 @@
-# IOsonata 0.14 — Core Clock and Power hardware acceptance
+# IOsonata 0.14 - Core Clock and Power hardware acceptance
 
 The generic managed-project firmware sources are:
 
-- `exemples/misc/core_clock_test.cpp` — CoreClockTest
-- `exemples/misc/core_power_test.cpp` — CorePowerTest
-- `exemples/timer/timer_demo.cpp` — TimerDemo (user-facing learning example)
+- `exemples/misc/core_clock_test.cpp` - CoreClockTest
+- `exemples/misc/core_power_test.cpp` - CorePowerTest
+- `exemples/timer/timer_demo.cpp` - TimerDemo (user-facing learning example)
 
 Both tests are identical across MCU targets. The timer and oscillator implementations
 remain in the appropriate MCU drivers. Do not add target-specific test code,
@@ -118,6 +118,12 @@ first:
   10 times, plus or minus one, in 105 ms, and no more once disabled.
 - Enable after Disable counts again. After `TimerPowerOff`, Enable fails and
   another `TimerDev_t` can take the DevNo.
+- `sDelayTimer(DevNo, 1)`, timed by the reference timer from the call to the
+  return with the clock of the timer held running, is within 2 percent. The
+  time over 1 s is the setup time of the timer. The line prints the setup
+  time to put in the table of the timer driver: the `nsSetup` the timer has
+  plus the difference measured. Run TimerTest again with the new values: the
+  difference is then the error left.
 
 `sDelay(1)`, timed by the first high frequency timer, is within 2 percent:
 as the first call after reset, with the low frequency clock held running by
