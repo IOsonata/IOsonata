@@ -17,4 +17,4 @@ The examples use a 3.3 V USB-to-UART adapter at 1,000,000 baud, 8-N-1. Connect G
 * **CorePowerTest** checks timer and GPIO wake from light sleep, clock and UART rate after wake, and watchdog scratch registers 0–3.
 * **UartLoopback** echoes bytes received on the adapter.
 
-RP2040 CoreClockTest passed on hardware at 125 and 62.5 MHz. The driver uses the loop rates measured at both speeds. Pico 2 Cortex-M33 uses the measured 75 and 150 MHz delay factors. The measured factors passed at both speeds during calibration. Validation of the rebuilt defaults, Pico 2 timer setup measurements and sleep current measurements are pending. Dormant mode and UART DMA remain open.
+RP2040 CoreClockTest passed on hardware at 125 and 62.5 MHz. The driver uses the loop rates measured at both speeds. Pico 2 Cortex-M33 uses the measured 75 and 150 MHz delay factors. The compiled defaults passed CoreClockTest at both speeds. TimerTest passed on all eight alarms and SysTick at 150 MHz and supplied their setup times. The compensated timer run and sleep current measurements are pending. Dormant mode and UART DMA remain open.

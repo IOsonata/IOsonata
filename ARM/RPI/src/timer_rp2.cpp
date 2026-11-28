@@ -36,6 +36,13 @@ static const uint32_t s_TimerSetupNs[RP_TIMER_COUNT] = {
 	30750, 16750, 16500, 16250,
 	16750, 16000, 16000, 16000
 };
+#elif defined(RP2350)
+// Pico 2 Cortex-M33 at 150 MHz: TIMER0 alarms, TIMER1 alarms, SysTick.
+static const uint32_t s_TimerSetupNs[RP_TIMER_COUNT + 1] = {
+	32427, 16033, 14773, 14527,
+	14673, 14260, 14260, 14260,
+	26000
+};
 #endif
 
 static uintptr_t RpTimerBase(unsigned dev)
@@ -364,7 +371,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 	}
 	if (ok)
 	{
-#if defined(RP2040) || (defined(RP2350) && defined(__riscv))
+#if defined(RP2040) || defined(RP2350)
 		t->nsSetup = s_TimerSetupNs[dev];
 #else
 		t->nsSetup = 0;
