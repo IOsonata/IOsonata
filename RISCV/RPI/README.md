@@ -24,4 +24,5 @@ On Pico 2, CoreClockTest passed at 150 and 75 MHz. TimerTest passed on all
 eight alarms at 150 MHz with their measured setup times. CorePowerTest
 passed all 32 checks, including three timer wakes and three GP15 wakes.
 UartPrbsTxTest sustained 99,995 bytes/s at 1 Mbaud after synchronization.
-UartLoopback reported zero errors at the same baud rate.
+With interrupts and DMA enabled, UART0 loopback reported zero errors across
+26 intervals at 1 Mbaud.

@@ -24,4 +24,6 @@ Both UART examples enable interrupts and DMA. UART0 reserves DMA channels 0 (TX)
 
 On Pico, CoreClockTest passed at 125 and 62.5 MHz. TimerTest passed on all five devices with their measured setup times. On Pico 2 Cortex-M33, CoreClockTest passed at 150 and 75 MHz and TimerTest passed on all nine devices with their measured setup times.
 
-CorePowerTest passed 32 checks on each board, including three timer wakes and three GP15 wakes. Both boards passed UART loopback and continuous TX at 1 Mbaud and ran Blinky on GP25. Sleep current has yet to be measured. Dormant mode remains open.
+CorePowerTest passed 32 checks on each board, including three timer wakes and three GP15 wakes. Both boards passed continuous UART TX at 1 Mbaud and ran Blinky on GP25. Sleep current has yet to be measured. Dormant mode remains open.
+
+At 1 Mbaud with interrupts and DMA enabled, UART0 loopback reported zero errors on Pico 2 Cortex-M33. On Pico, the first run reported two gaps totaling 10 bytes in the first interval. The counts held steady for the next 231 intervals. A second run reported zero errors across all eight intervals.
