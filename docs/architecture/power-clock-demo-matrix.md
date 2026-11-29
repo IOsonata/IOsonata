@@ -182,7 +182,10 @@ fallback remains in use. None of these methods takes ownership of Timer,
 RTC or SysTick. Fallback cycle costs still need hardware validation.
 
 Both factors are recalculated at each clock change. Zero delays execute no
-loop, and nanosecond scaling retains 64-bit arithmetic.
+loop, and nanosecond scaling retains 64-bit arithmetic, except on the
+Cortex-M0 and M0+ since November 29, 2026: there `nsDelay` counts with
+32-bit operations, up to 2198 loops a call (see "Delay loops and their
+count" in system-clock-timer-lifecycle.md).
 RISC-V cycle-counter delays preserve fractional MHz for every target, using
 the current SystemCoreClock. Loop overhead, interrupt handling and flash stalls
 can extend delays; these functions do not replace a hardware timer.
@@ -271,6 +274,10 @@ post-wake restoration checks passed. C6 receive-enabled hardware validation
 remains pending. D21 was not available for that run; subsequent results are recorded below.
 
 ## ARM delay range and code size
+
+Since November 29, 2026, the Cortex-M0 and M0+ `nsDelay` counts with 32-bit
+operations, up to 2198 loops a call; what follows applies to `usDelay` on
+every core and to `nsDelay` on the Cortex-M3 and above.
 
 ARM usDelay and nsDelay retain the complete 64-bit iteration count. The low
 word runs first, then each high-word count runs another 2^32 iterations. The

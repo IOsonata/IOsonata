@@ -102,6 +102,47 @@ library of a port whose `TimerInit` refuses a timer held by another
   TimerTest uses it to time a 1 s delay on each timer, from the call to the
   return, and prints the setup time to put in the table.
 
+#### Delay loops and their count
+
+`usDelay`, `msDelay` and `nsDelay` are calibrated busy-wait loops.
+`SystemMicroSecLoopCnt` and `SystemnsDelayFactor` are the loop rates, in
+loops per second, that the port sets at every CPU frequency change. The
+loop instructions and the loop count calculated from the rate are what the
+calibration measures: a change to either needs every MCU calibrated again.
+A change to the count calculation must give the same count for every
+value it accepts.
+
+- `usDelay` counts in 64 bits on every core. `msDelay` calls it in parts,
+  for the full `uint32_t` range of milliseconds.
+- `nsDelay` is for short delays. On the Cortex-M0 and M0+, which have no
+  64-bit multiply or divide instruction, it counts with 32-bit operations:
+  no library call, no branch, the same instructions for every count. Up to
+  2198 loops the count is the one of the 64-bit calculation: 137 us at
+  16,000,000 loops per second (SAM D at 48 MHz), 53 us at 41,640,000 (RP2040
+  at 125 MHz). A longer delay comes out wrong; use `usDelay` for it. On the
+  Cortex-M3 and above, and on RISC-V, `nsDelay` counts in 64 bits with no
+  limit.
+- The calculation of the count adds to every call. On a Cortex-M0/M0+ it
+  takes about 38 cycles before the loop, 0.8 us at 48 MHz, and 103 cycles
+  in a Debug build. With the 64-bit library multiply and division it took
+  340 to 490 cycles, over 7 us at 48 MHz. A delay shorter than this time is
+  not possible.
+- CoreClockTest times `nsDelay` of 100 ms. On the Cortex-M0 and M0+ it
+  times calls of 2001 loops less as many calls of 1 loop, so the time of a
+  call outside its loop cancels, and scales the result to the loops of
+  `nsDelay(100000000)`.
+- `tests/arm/run_nsdelay_m0.py` checks the M0/M0+ count in the Arm emulator
+  against the 64-bit count, and the fixed number of instructions.
+
+64-bit arithmetic in the library uses the C operators and the compiler
+routines. Replacing them call by call with helper functions does not make
+an image smaller: the timer and UART drivers keep the compiler routines in
+every Cortex-M0/M0+ example image, and the helper becomes a second copy.
+Replacing the compiler routines themselves was measured on all 181
+Cortex-M0/M0+ example images (November 29, 2026) and not done: about 224
+bytes less per image, with some divisions slower than the compiler
+routines.
+
 ### RC oscillator calibration
 
 `SystemHighFreqClockCalibrate()` and `SystemLowFreqClockCalibrate()` are

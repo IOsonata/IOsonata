@@ -34,7 +34,11 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
 - `usDelay`, `msDelay` and `nsDelay` of 100 ms at the highest and the lowest
   CPU frequency, timed by the HF timer with the interrupts off, each within
   2 percent (98,000 to 102,000 us). A port without a low power mode is
-  checked at its one frequency.
+  checked at its one frequency. On the Cortex-M0 and M0+, `nsDelay` counts
+  up to 2198 loops a call: the test times calls of 2001 loops less as many
+  calls of 1 loop, about 100 ms each with the interrupts off, and scales
+  the difference to the loops of `nsDelay(100000000)`. The printed time and
+  the measured factors mean the same as on the other cores.
 - Numbered peripheral clock requests, actual rate, readback, restoration
   and invalid indices.
 - One calibration request for each configured RC oscillator where supported.
