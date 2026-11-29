@@ -110,15 +110,11 @@ bool sDelayTimer(int DevNo, uint32_t Seconds);
 static inline __attribute__((always_inline)) void IOsonataRiscvDelayCycles(uint64_t Cycles)
 {
 #if defined(__riscv_zicntr) || \
-	(defined(__riscv) && !defined(__riscv_32e) && defined(__riscv_zicsr))
-	uint32_t wait;
-	uint32_t start;
-
+    (defined(__riscv) && !defined(__riscv_32e) && defined(__riscv_zicsr))
 	while (Cycles != 0U)
 	{
-		wait = Cycles > 0x7FFFFFFFULL ? 0x7FFFFFFFU : (uint32_t)Cycles;
-		start = IOsonataRiscvCycle32();
-
+		uint32_t wait = Cycles > 0x7FFFFFFFULL ? 0x7FFFFFFFU : (uint32_t)Cycles;
+		uint32_t start = IOsonataRiscvCycle32();
 		while ((uint32_t)(IOsonataRiscvCycle32() - start) < wait)
 		{
 			__asm volatile("nop");
@@ -127,12 +123,10 @@ static inline __attribute__((always_inline)) void IOsonataRiscvDelayCycles(uint6
 	}
 #else
 	// Nominal two-cycle loop; branch and instruction-fetch timing vary by core.
-	uint32_t loops;
 	uint64_t remaining = (Cycles >> 1) + (Cycles & 1U);
-
 	while (remaining != 0U)
 	{
-		loops = remaining > UINT32_MAX ? UINT32_MAX : (uint32_t)remaining;
+		uint32_t loops = remaining > UINT32_MAX ? UINT32_MAX : (uint32_t)remaining;
 		remaining -= loops;
 		__asm volatile (
 			"1: addi %0, %0, -1\n\t"
@@ -150,7 +144,6 @@ static inline __attribute__((always_inline)) void IOsonataRiscvDelayCycles(uint6
 static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
 {
 	uint64_t cycles = ((uint64_t)cnt * SystemCoreClock + 999999ULL) / 1000000ULL;
-
 	IOsonataRiscvDelayCycles(cycles);
 }
 
@@ -165,7 +158,6 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
 static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 {
 	uint64_t cycles = ((uint64_t)cnt * SystemCoreClock + 999999999ULL) / 1000000000ULL;
-
 	IOsonataRiscvDelayCycles(cycles);
 }
 
@@ -176,7 +168,6 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 static inline __attribute__((always_inline)) void msDelay(uint32_t ms)
 {
 	uint64_t cycles = ((uint64_t)ms * SystemCoreClock + 999ULL) / 1000ULL;
-
 	IOsonataRiscvDelayCycles(cycles);
 }
 
