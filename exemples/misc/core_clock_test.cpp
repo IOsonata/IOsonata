@@ -12,6 +12,9 @@ nsDelay at the highest and lowest CPU frequency, within 2 percent. With
 CORE_CLOCK_TEST_DELAY_CALIBRATION, the delay factors are measured at both
 frequencies, timed again with the measured values, and printed for the port.
 
+@author	Hoang Nguyen Hoan
+@date	Nov. 21, 2026
+
 @license
 
 MIT License
