@@ -331,10 +331,13 @@ static void TimerTestCount(int DevNo)
 		refUs != 0U && us >= refUs - refUs / 50U && us <= refUs + refUs / 50U);
 }
 
-static void TimerTestTriggers(void)
+static void TimerTestTriggers(int DevNo)
 {
 	const uint32_t windowMs = TIMER_TEST_TRIG_MS * TIMER_TEST_TRIG_CNT + TIMER_TEST_TRIG_MS / 2U;
 	uint64_t period;
+	uint32_t state;
+	uint32_t startUs;
+	uint32_t elapsedUs;
 	uint32_t expected;
 	uint32_t count;
 	int trig;
@@ -353,21 +356,37 @@ static void TimerTestTriggers(void)
 	count = s_TrigCount;
 	TimerTestResult("Single trigger", period != 0U && count == 1U);
 
-	s_TrigCount = 0U;
+	if (!TimerTestRefInit(TimerTestRefDevNo(DevNo)))
+	{
+		TimerTestResult("Reference timer", false);
+		return;
+	}
+
 	period = nsTimerEnableTrigger(&s_Timer, trig, TIMER_TEST_TRIG_MS * 1000000ULL,
 		TIMER_TRIG_TYPE_CONTINUOUS, TimerTestTrigger, nullptr);
+	state = DisableInterrupt();
+	startUs = TimerGetMicrosecond(&s_RefTimer);
+	s_TrigCount = 0U;
+	EnableInterrupt(state);
 	msDelay(windowMs);
-	TimerDisableTrigger(&s_Timer, trig);
+	state = DisableInterrupt();
+	elapsedUs = TimerGetMicrosecond(&s_RefTimer) - startUs;
 	count = s_TrigCount;
-	// The window in nsec fits 32 bits, a period above it gives 0
-	expected = period != 0U && period <= UINT32_MAX ? (windowMs * 1000000U) / (uint32_t)period : 0U;
+	EnableInterrupt(state);
+	TimerDisableTrigger(&s_Timer, trig);
+	(void)TimerPowerOff(&s_RefTimer);
+
+	// Interrupt handling adds wall time to the busy wait.
+	expected = period != 0U && period <= UINT32_MAX && elapsedUs <= UINT32_MAX / 1000U ?
+		elapsedUs * 1000U / (uint32_t)period : 0U;
 #ifndef TIMER_TEST_COMPACT
-	TimerTestPrint("Continuous trigger, period %lu us: %lu triggers in %lu ms\r\n",
+	TimerTestPrint("Continuous trigger, period %lu us: %lu triggers in %lu us\r\n",
 		(unsigned long)Div64By32(period, 1000U, NULL), (unsigned long)count,
-		(unsigned long)windowMs);
+		(unsigned long)elapsedUs);
 #endif
 	TimerTestResult("Continuous trigger", count >= 2U && expected >= 1U &&
 		count >= expected - 1U && count <= expected + 1U);
+	count = s_TrigCount;
 	msDelay(TIMER_TEST_TRIG_MS * 3U);
 	TimerTestResult("Trigger disabled", s_TrigCount == count);
 }
@@ -496,7 +515,7 @@ static void TimerTestOne(int DevNo)
 	TimerTestResult("Init refused while held", TimerTestRefused(&cfg));
 
 	TimerTestCount(DevNo);
-	TimerTestTriggers();
+	TimerTestTriggers(DevNo);
 
 	TimerDisable(&s_Timer);
 	TimerTestResult("Init refused while disabled", TimerTestRefused(&cfg));
