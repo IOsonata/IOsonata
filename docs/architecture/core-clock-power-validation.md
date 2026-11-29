@@ -83,6 +83,15 @@ times in each: usDelay 100,000 us at 48 and 24 MHz, msDelay 100,000 and
 100,005 us, 1000 `nsDelay` of 100 us 100,176 and 100,218 us, 1000 of 1 us
 1,152 and 1,301 us. 0 failures.
 
+SAM4L Xplained Pro, November 29, 2026, RC clock at 39,596,160 and
+19,798,080 Hz on this boot: CoreClockTest with the converted rates gave
+usDelay 88,878 and 88,859 us, 11 percent short: the five-NOP loop takes 8
+cycles, not 9. DWT measured 4,948,883 and 2,474,078 loops per second,
+8.0010 and 8.0022 cycles per loop; the code uses them. The second timing
+with the measured factors failed as well, 88,882 us: `SystemCoreClockGet()`
+set the factors of the code again when the HF timer requested its clock.
+Not run yet with the new rates.
+
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
 loop until each MCU is measured again with CoreClockTest. The usDelay and
