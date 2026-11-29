@@ -167,7 +167,12 @@ static const SamdTimerHw_t s_SamdTimerHw[SAMD_TIMER_MAXCNT] = {
 // timer. 0 until measured.
 static const int32_t s_SamdTimerSetup[SAMD_SYSTICK_TIMER_DEVNO + 1] = {
 #if defined(__SAMD11D14AM__)
-	-697333		// RTC, measured at 48 MHz on SAMD11 Xplained Pro
+	// SAMD11 Xplained Pro, 48 MHz
+	-950667,	// RTC
+	187334,		// TC1
+	187333,		// TC2
+	204667,		// TCC0
+	135333		// SysTick
 #else
 	0
 #endif
