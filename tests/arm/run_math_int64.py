@@ -4,7 +4,7 @@
 The fixture is compiled for the Cortex-M0+, where math_int64.h uses 32-bit
 operations, and for the Cortex-M4 and M33, where it uses the C operations.
 Each result is compared with the 64-bit formula the code had before, computed
-here: Mul32To64, Mul64, Div64By32, TimerTickToTime, TimerNanosecondToTick,
+here: Mul32To64, Mul64, Div64By32, Div64, TimerTickToTime, TimerNanosecondToTick,
 CalcDelayFactor, and the SysTick timer driver conversion of a trigger period
 to cycles and back. On the Cortex-M0+ no 64-bit multiply or divide library
 function may be linked.
@@ -37,6 +37,7 @@ FIXTURE = r'''
 extern "C" volatile uint64_t g_A;
 extern "C" volatile uint64_t g_B;
 extern "C" volatile uint64_t g_R;
+extern "C" volatile uint64_t g_R2;
 extern "C" volatile uint32_t g_D;
 extern "C" volatile uint32_t g_Rem;
 extern "C" volatile uint32_t g_In[5];
@@ -44,6 +45,7 @@ extern "C" volatile uint32_t g_In[5];
 volatile uint64_t g_A;
 volatile uint64_t g_B;
 volatile uint64_t g_R;
+volatile uint64_t g_R2;
 volatile uint32_t g_D;
 volatile uint32_t g_Rem;
 volatile uint32_t g_In[5];
@@ -71,6 +73,14 @@ extern "C" void TestDiv(void)
 
 	g_R = Div64By32(g_A, g_D, &rem);
 	g_Rem = rem;
+}
+
+extern "C" void TestDiv64(void)
+{
+	uint64_t rem;
+
+	g_R = Div64(g_A, g_B, &rem);
+	g_R2 = rem;
 }
 
 extern "C" void TestTickToTime(void)
@@ -120,7 +130,7 @@ def build(cpu, directory):
 		'-IARM/CMSIS/Core/Include', '-D__PROGRAM_START', '-DSYSTICK_TIMER_NO_DEFAULT_INIT',
 		'ARM/src/timer_systick.cpp',
 		str(fixture), '-Wl,--gc-sections,-e,TestMul32,-Ttext=0x1000,-Tdata=0x7000',
-		'-Wl,-u,TestMul64,-u,TestDiv,-u,TestTickToTime,-u,TestNsToTick,-u,TestDelayFactor,-u,TestSysTick',
+		'-Wl,-u,TestMul64,-u,TestDiv,-u,TestDiv64,-u,TestTickToTime,-u,TestNsToTick,-u,TestDelayFactor,-u,TestSysTick',
 		'-lc', '-lgcc', '-o', str(image)], cwd=ROOT, check=True)
 	return image
 
@@ -223,6 +233,22 @@ def check(cpu, directory):
 		n = mag(rng, 64)
 		d = mag(rng, 32) or 1
 		assert fx.run('TestDiv', n, 0, d) == (n // d, n % d), (cpu, 'Div64By32', n, d)
+
+	for d in [1, M32, 1 << 32, (1 << 32) + 1, (1 << 63) + 1, M64] + [mag(rng, 64) or 1 for _ in range(2000)]:
+		for n in [0, d - 1, d, M64] + [mag(rng, 64) for _ in range(3)]:
+			n &= M64
+			fx.run('TestDiv64', n, d)
+			got = (fx.get('g_R', '<Q'), fx.get('g_R2', '<Q'))
+			assert got == (n // d, n % d), (cpu, 'Div64', n, d, got)
+	# Quotients of 1 to 32 bits around each alignment of the divisor
+	for d in (1 << 32, (1 << 33) - 1, 0xFF00000000, 0x10000FFFF0000, 0x7FFFFFFF80000000, M64):
+		for k in range(32):
+			for q in ((1 << k) - 1, 1 << k, (1 << k) + 1):
+				for n in (q * d - 1, q * d, q * d + d - 1):
+					if 0 <= n <= M64:
+						fx.run('TestDiv64', n, d)
+						got = (fx.get('g_R', '<Q'), fx.get('g_R2', '<Q'))
+						assert got == (n // d, n % d), (cpu, 'Div64', n, d, got)
 
 	for f in (1, 32768, 1000000, 48000000, 480000000, M32):
 		for unit in (1000, 1000000, NS):

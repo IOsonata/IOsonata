@@ -181,6 +181,83 @@ static inline uint64_t Div64By32(uint64_t N, uint32_t D, uint32_t *pRem)
 #endif
 }
 
+/**
+ * @brief	N / D and its remainder, a 64-bit divisor
+ *
+ * @param	N 	 : 64-bit dividend
+ * @param	D 	 : 64-bit divisor, not 0
+ * @param	pRem : Remainder, NULL if not needed
+ *
+ * @return	64-bit quotient
+ */
+static inline uint64_t Div64(uint64_t N, uint64_t D, uint64_t *pRem)
+{
+#if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1
+	uint64_t r = N;
+	uint64_t q64;
+	uint32_t q = 0U;
+	uint32_t rem32;
+	uint32_t dh;
+	uint32_t nh;
+	int s = 0;
+
+	if ((D >> 32) == 0U)
+	{
+		q64 = Div64By32(N, (uint32_t)D, &rem32);
+		if (pRem != NULL)
+		{
+			*pRem = rem32;
+		}
+
+		return q64;
+	}
+
+	// D from 2^32: the quotient fits 32 bits. The divisor is aligned under
+	// the dividend on the upper words, 8 bits then 1 bit at a time: D << s
+	// is not above 2^64 and D << (s + 1) is above N, the quotient has s + 1
+	// bits.
+	if (N >= D)
+	{
+		dh = (uint32_t)(D >> 32);
+		nh = (uint32_t)(N >> 32);
+		while (dh <= (nh >> 8))
+		{
+			dh <<= 8;
+			s += 8;
+		}
+		while (dh <= (nh >> 1))
+		{
+			dh <<= 1;
+			s++;
+		}
+		D <<= s;
+		for (; s >= 0; s--)
+		{
+			q <<= 1;
+			if (r >= D)
+			{
+				r -= D;
+				q |= 1U;
+			}
+			D >>= 1;
+		}
+	}
+	if (pRem != NULL)
+	{
+		*pRem = r;
+	}
+
+	return q;
+#else
+	if (pRem != NULL)
+	{
+		*pRem = N % D;
+	}
+
+	return N / D;
+#endif
+}
+
 /** @} End of group Utilities */
 
 #endif // __MATH_INT64_H__
