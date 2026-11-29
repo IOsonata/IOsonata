@@ -166,10 +166,55 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
  * Keep the original signed countdown in this public function. Long delays
  * are split into signed-counter-sized chunks before entering assembly.
  *
+ * On the Cortex-M0 and M0+, the loop count is calculated with 32-bit
+ * operations only, the same instructions for every count. Up to
+ * 2198 loops, the count is the one of the 64-bit calculation: 137 us at
+ * 16000000 loops per second, 53 us at 41640000. A longer delay comes out
+ * wrong, use usDelay for it.
+ *
  * @param	cnt : nanosecond count
  */
 static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 {
+#if defined(__ARM_ARCH_6M__)
+	uint32_t loops;
+	uint32_t remaining;
+	uint32_t rate;
+	uint32_t q;
+
+	// 1000000000 = 512 * 1953125. q is cnt * rate / 512 rounded up, the loop
+	// count is q / 1953125 rounded up. q / 1024 * 550 / 2^20 is at most two
+	// below it, each correction adds one while the count times 1953125 is
+	// below q. The count times 1953125 is within 3 * 1953125 of q: bit 31 of
+	// the difference is set when it is below, with no branch.
+	rate = SystemnsDelayFactor;
+	q = cnt * (rate >> 9) + ((cnt * (rate & 511U) + 511U) >> 9);
+	loops = ((q >> 10) * 550U) >> 20;
+	loops += (loops * 1953125U - q) >> 31;
+	loops += (loops * 1953125U - q) >> 31;
+
+	if (loops != 0U)
+	{
+		__asm__ volatile (
+#ifdef __GNUC__
+			".syntax unified\n"
+#endif
+			" MOVS %[remaining], %[count]\n"
+			// Align the inlined countdown to a flash fetch boundary.
+			" .p2align 5\n"
+			"1:\n"
+			" SUBS %[remaining], #1\n"
+			" BGT 1b\n"
+#if defined ( __ARMCC_VERSION )
+#elif defined ( __GNUC__ )
+			".syntax divided\n"
+#endif
+			: [remaining] "=&l" (remaining)
+			: [count] "l" (loops)
+			: "cc"
+		);
+	}
+#else
 	uint64_t loops;
 	uint32_t chunk;
 	uint32_t remaining;
@@ -211,6 +256,7 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 		);
 		loops -= chunk;
 	}
+#endif
 }
 
 /**
