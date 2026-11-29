@@ -49,8 +49,8 @@
 #include "system_core_clock_calibration.h"
 
 #define SYSTEM_CORE_CLOCK               48000000UL
-// Ten NOPs, decrement and taken branch in the aligned ARM microsecond loop.
-#define SAM4L_USDELAY_LOOP_CYCLES       14UL
+// Five NOPs, decrement and taken branch in the aligned ARM microsecond loop.
+#define SAM4L_USDELAY_LOOP_CYCLES       9UL
 #define SAM4L_NSDELAY_LOOP_CYCLES       3UL
 #define RCSYS_FREQ                      115000UL
 #define USB_FREQ                        48000000UL
@@ -1015,8 +1015,9 @@ static void Sam4lDelayUpdate(void)
 #if defined(__SAM4LC8C__) || defined(__ATSAM4LC8C__)
 	// SAM4L Xplained Pro. The RC clock rate varies between boots: outside the
 	// two measured rates the cycles per loop of the nearest one are kept.
+	// usDelay: the 10-NOP loop rates less 5 cycles per loop, not measured.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		19804096UL, 1414026UL, 39608192UL, 2828703UL));
+		19804096UL, 2199119UL, 39608192UL, 4399813UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
 		19804096UL, 6599649UL, 39608192UL, 13201014UL));
 #else

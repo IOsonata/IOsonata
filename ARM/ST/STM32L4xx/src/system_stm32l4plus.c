@@ -221,7 +221,7 @@ void SystemCoreClockUpdate(void)
 	}
 	SystemCoreClock = clk;
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK_MAX / 1000UL));
+		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK_MAX / 1000UL));
 
 	if (SystemCoreClock > 80000000)
 	{

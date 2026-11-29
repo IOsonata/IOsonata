@@ -54,7 +54,7 @@ class DelayCalibrationDwt(unittest.TestCase):
 	def test_clock_changes_use_measured_factors(self):
 		app = APP.read_text(encoding="utf-8")
 		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", app)
-		self.assertIn("64000000UL, 2908624UL, 128000000UL, 6399488UL", app)
+		self.assertIn("64000000UL, 3763924UL, 128000000UL, 8532423UL", app)
 		self.assertIn("64000000UL, 21330560UL, 128000000UL, 42664106UL", app)
 
 

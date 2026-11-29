@@ -90,7 +90,7 @@ void SystemCoreClockUpdate(void)
 	// Divider zero stops the system clock
 	SystemCoreClock = div != 0U ? SystemMainClkFreq / div : 0U;
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
+		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
 }
 
 // A register-read budget bounds startup even if an oscillator or PLL fails.

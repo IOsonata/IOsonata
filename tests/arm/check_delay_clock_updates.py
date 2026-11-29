@@ -62,8 +62,8 @@ class ArmClockDelayUpdates(unittest.TestCase):
 		self.assertIn("usFactor = ((uint64_t)CpuHz * 1000000ULL) / UsDivisor", source)
 		self.assertIn("nsFactor = ((uint64_t)CpuHz * 1000000ULL) / NsDivisor", source)
 		for clock in (1000000, 4000000, 16000000, 64000000, 128000000):
-			for usdiv, nsdiv in ((13000000, 3000000), (14000000, 3000000),
-				(16000000, 3000000), (16000000, 2720000)):
+			for usdiv, nsdiv in ((8000000, 3000000), (9000000, 3000000),
+				(11000000, 3000000), (11000000, 2720000)):
 				with self.subTest(cpu=clock, usdiv=usdiv, nsdiv=nsdiv):
 					usfactor = clock * 1000000 // usdiv
 					nsfactor = clock * 1000000 // nsdiv

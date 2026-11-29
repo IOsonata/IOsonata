@@ -278,8 +278,10 @@ remains pending. D21 was not available for that run; subsequent results are reco
 Since November 29, 2026, `nsDelay` is for short delays, up to 65535 loops a
 call. `usDelay` keeps the full uint32_t range: the low 16 bits of the count
 take a multiply, each 65536 us of the high bits runs SystemMicroSecLoopCnt
-loops. The instructions inside each timed iteration and the MCU calibration
-remain the same. msDelay splits requests before multiplying by 1000, preserving the full
+loops. The `nsDelay` loop and its calibration are the same. The `usDelay`
+loop now has five NOPs instead of ten, about 0.5 us at 16 MHz: its port
+rates are the ten-NOP rates less 5 cycles per loop until CoreClockTest
+measures each MCU again. msDelay splits requests before multiplying by 1000, preserving the full
 uint32_t millisecond range. Previously msDelay(4294968) converted to only
 704 microseconds through 32-bit wraparound. On a port calibrated to four
 iterations per microsecond, usDelay(1073741824) also wrapped to zero iterations.

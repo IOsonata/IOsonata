@@ -123,8 +123,8 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt) {
 /**
  * @brief	Microsecond delay.
  *
- * A loop of ten NOPs, SUBS and BGT, run cnt * SystemMicroSecLoopCnt / 2^16
- * times: the low 16 bits of cnt take two
+ * A loop of five NOPs, SUBS and BGT, about 8 cycles or 0.5 us at 16 MHz, run
+ * cnt * SystemMicroSecLoopCnt / 2^16 times: the low 16 bits of cnt take two
  * 16-bit multiplies, each 65536 us of the high bits runs SystemMicroSecLoopCnt
  * loops. The count is calculated in the asm, the same instructions at every
  * optimization level. Interrupt service and instruction fetch stalls can
@@ -154,11 +154,6 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt) {
 		// Countdown in one 32-byte flash fetch block, the padding branched over
 		" .p2align 5\n"
 		"1:\n"
-		" NOP\n"
-		" NOP\n"
-		" NOP\n"
-		" NOP\n"
-		" NOP\n"
 		" NOP\n"
 		" NOP\n"
 		" NOP\n"

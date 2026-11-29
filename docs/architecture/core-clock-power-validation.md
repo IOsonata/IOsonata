@@ -60,6 +60,11 @@ store the equivalent loop rates in iterations per second.
 These measurements came from CoreClockTest. TimerTest measures sDelay
 separately.
 
+The us divisors below were measured on the ten-NOP `usDelay` loop. The
+loop now has five NOPs: the code uses these divisors less 5 cycles per
+loop until each MCU is measured again with CoreClockTest. The usDelay and
+msDelay times of the second table are for the ten-NOP loop.
+
 | Target | CPU (Hz) | us divisor | ns divisor |
 | --- | ---: | ---: | ---: |
 | nRF52840 DK | 64,000,000 | 13,001,174 | 3,000,210 |

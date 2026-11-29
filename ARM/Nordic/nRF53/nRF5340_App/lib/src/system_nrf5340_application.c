@@ -104,9 +104,10 @@ void SystemCoreClockUpdate(void)
 #endif
 	SystemCoreClock = cpuHz;
 
-	// Audio DK, CoreClockTest at both application-core speeds.
+	// Audio DK, CoreClockTest at both application-core speeds. usDelay: the
+	// 10-NOP loop rates less 5 cycles per loop, not measured.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(cpuHz,
-		64000000UL, 2908624UL, 128000000UL, 6399488UL));
+		64000000UL, 3763924UL, 128000000UL, 8532423UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,
 		64000000UL, 21330560UL, 128000000UL, 42664106UL));
 }

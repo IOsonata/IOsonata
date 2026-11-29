@@ -95,8 +95,9 @@ void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = __SYSTEM_CLOCK_DEFAULT;
 	// Both nRF9160 DK and nRF91x1 DK reported these divisors at 64 MHz.
+	// usDelay: the 10-NOP loop divisor less 5 cycles, not measured.
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16001920UL, 3000270UL);
+		11001920UL, 3000270UL);
 }
 
 void SystemInit(void)

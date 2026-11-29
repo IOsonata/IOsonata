@@ -191,7 +191,7 @@ void SystemCoreClockUpdate (void)
 	SystemCoreClock = s_Lpc17CclkIn / ((LPC_SC->CCLKCFG & 0xFFU) + 1U);
 
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, 3000000UL);
+		11000000UL, 3000000UL);
 }
 
 // The CPU clock is not known: PLL0 did not acknowledge a disconnect or stop.

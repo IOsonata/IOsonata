@@ -314,7 +314,7 @@ int main(void)
 			assert(LPC_SYSCON->SYSAHBCLKDIV == cases[i].Div * 2U);
 			assert(SystemCoreClock == perf / 2U && SystemCoreClockGet() == perf / 2U);
 			assert(SystemPeriphClockGet(0) == perf / 2U);
-			assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 16000000U)));
+			assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 11000000U)));
 			assert(LPC_FLASHCTRL->FLASHCFG == (0xa5a50000U | (perf / 2U > 20000000U ? 1U : 0U)));
 			LPC_SYSCON->SYSAHBCLKDIV = cases[i].Div;
 			assert(memcmp(before, s_Regs, sizeof(before)) == 0);

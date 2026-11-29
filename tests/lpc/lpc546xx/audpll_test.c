@@ -459,7 +459,7 @@ static void TestCoreClock(void)
 		assert(SystemPowerModeGet() == SYSTEM_POWER_MODE_LOW_POWER);
 		assert(SYSCON->AHBCLKDIV == 1 && SystemCoreClock == perf / 2U);
 		assert(SystemPeriphClockGet(0) == perf / 2U);
-		assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 16000000U)));
+		assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 11000000U)));
 		assert((SYSCON->FLASHCFG & SYSCON_FLASHCFG_FLASHTIM_MASK) < (flash & SYSCON_FLASHCFG_FLASHTIM_MASK));
 		assert(memcmp(vd, (const void *)LPC546XX_VD_LEVEL, sizeof(vd)) == 0);
 		assert(SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));

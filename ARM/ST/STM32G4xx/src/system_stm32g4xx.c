@@ -211,7 +211,7 @@ void SystemCoreClockUpdate(void)
 
 	SystemCoreClock = clk >> AHBPrescTable[(cfgr & RCC_CFGR_HPRE) >> RCC_CFGR_HPRE_Pos];
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, 3000000UL);
+		11000000UL, 3000000UL);
 }
 
 void SystemInit(void)

@@ -127,12 +127,12 @@ static void pass(const char *name){++checks;printf("PASS %u: %s\n",checks,name);
 int main(void)
 {
 	reset_model();SystemInit();assert(SystemCoreClock==48000000);assert(dividers==0x10010100);assert(sys[0x31]==1&&cache==1&&protect==0);assert(sys[0xA5]==5&&hocowtcr_writes==0);
-	assert(SystemMicroSecLoopCnt == UsDelayFactor(3691827U) && SystemnsDelayFactor == NsDelayFactor(15999065U));
+	assert(SystemMicroSecLoopCnt == UsDelayFactor(5998731U) && SystemnsDelayFactor == NsDelayFactor(15999065U));
 	assert(SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));
 	assert(SystemCoreClock == 24000000 && SystemPeriphClockGet(1) == 24000000);
-	assert(SystemMicroSecLoopCnt == UsDelayFactor(1845673U) && SystemnsDelayFactor == NsDelayFactor(7999048U));
+	assert(SystemMicroSecLoopCnt == UsDelayFactor(2998730U) && SystemnsDelayFactor == NsDelayFactor(7999048U));
 	assert(SystemPowerModeSet(SYSTEM_POWER_MODE_PERFORMANCE));
-	assert(SystemMicroSecLoopCnt == UsDelayFactor(3691827U) && SystemnsDelayFactor == NsDelayFactor(15999065U));
+	assert(SystemMicroSecLoopCnt == UsDelayFactor(5998731U) && SystemnsDelayFactor == NsDelayFactor(15999065U));
 	assert(SystemCoreClock == 48000000 && dividers == 0x10010100);
 	assert(test_disabled==0xFFFFFFFFU && test_cleared==0xFFFFFFFFU && test_primask==0);
 	assert(test_scb.CPACR==0xF00000 && test_scb.VTOR==(uint32_t)(uintptr_t)__Vectors);

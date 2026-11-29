@@ -698,20 +698,22 @@ void SystemCoreClockUpdate(void)
 #if defined(__SAMD11D14AM__)
 	// HF timer measurements on the SAMD11 Xplained Pro at 24 and 48 MHz, in
 	// loops per second. Below 24 MHz the 24 MHz cycles per loop are kept.
+	// usDelay: the 10-NOP loop rates less 5 cycles per loop, not measured.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		24000000UL, 1844990UL, 48000000UL, 3691125UL));
+		24000000UL, 2996928UL, 48000000UL, 5996878UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
 		24000000UL, 7994643UL, 48000000UL, 15994721UL));
 #elif defined(__SAMD21J18A__)
 	// TC3 measurements at the two calibrated CPU speeds, in loops per second.
 	// Below 24 MHz the 24 MHz cycles per loop are kept.
+	// usDelay: the 10-NOP loop rates less 5 cycles per loop, not measured.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		24000000UL, 1844769UL, 48000000UL, 3690941UL));
+		24000000UL, 2996345UL, 48000000UL, 5996392UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
 		24000000UL, 7995282UL, 48000000UL, 15994881UL));
 #else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		13ULL * 1000000ULL, (uint64_t)SAMD_NSDELAY_LOOP_CLK * 1000000ULL);
+		8ULL * 1000000ULL, (uint64_t)SAMD_NSDELAY_LOOP_CLK * 1000000ULL);
 #endif
 }
 

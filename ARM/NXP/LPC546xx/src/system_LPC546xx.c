@@ -561,7 +561,7 @@ void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = s_Lpc546xxMainFreq / ((SYSCON->AHBCLKDIV & 0xFFUL) + 1UL);
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, (LPC546XX_NSDELAY_LOOP_CLK * 1000000UL));
+		11000000UL, (LPC546XX_NSDELAY_LOOP_CLK * 1000000UL));
 }
 
 bool SystemHighFreqClockEnable(void)

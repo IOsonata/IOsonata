@@ -126,11 +126,18 @@ measures: a change to them needs every MCU calibrated again.
   shift: 4 instructions besides the loop. It is for short delays: the
   product stays below 2^32 up to 65535 loops, about 12 ms at 16 MHz and
   over 200 us on the fastest MCU. Use `usDelay` above.
-- `usDelay` runs ten NOPs, SUBS and BGT. The low 16 bits of the count take
-  two 16-bit multiplies, each 65536 us of the high bits runs
-  `SystemMicroSecLoopCnt` loops: the full `uint32_t` range, no 64-bit
-  operation, 12 instructions besides the loop. `msDelay` calls it in parts,
-  for the full `uint32_t` range of milliseconds.
+- `usDelay` runs five NOPs, SUBS and BGT, about 8 cycles: 0.5 us steps at
+  16 MHz, the slowest Arm MCU, and finer steps on a faster one. The low 16
+  bits of the count take two 16-bit multiplies, each 65536 us of the high
+  bits runs `SystemMicroSecLoopCnt` loops: the full `uint32_t` range, no
+  64-bit operation, 12 instructions besides the loop. `msDelay` calls it in
+  parts, for the full `uint32_t` range of milliseconds.
+- The `usDelay` rates of the ports are not measured yet for the five-NOP
+  loop: they are the measured ten-NOP loop rates less 5 cycles per loop,
+  one cycle per NOP. Where a NOP is not one cycle the delay is off until
+  CoreClockTest measures the MCU again: longer on the RP2350 and nRF54L,
+  where NOPs pair, shorter on the nRF5340, where a NOP takes about two
+  cycles.
 - On a Cortex-M0+ (cycle model, with the calling function), `nsDelay` takes
   15 to 17 cycles besides the loop and `usDelay` 25 to 26 in a Release
   build, about 20 more in a Debug build for the frame of the calling

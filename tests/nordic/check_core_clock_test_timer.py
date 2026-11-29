@@ -32,7 +32,7 @@ class CoreClockTestTimer(unittest.TestCase):
         # Each function up to its closing brace, in any order in the header
         us_loop = delay[us_start:delay.index("\n}\n", us_start)]
         ns_loop = delay[ns_start:delay.index("\n}\n", ns_start)]
-        self.assertEqual(us_loop.count('" NOP\\n"'), 10)
+        self.assertEqual(us_loop.count('" NOP\\n"'), 5)
         for loop in (us_loop, ns_loop):
             # The count is a multiply
             self.assertIn('" MULS %[loops], ', loop)

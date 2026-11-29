@@ -66,9 +66,10 @@ void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = __SYSTEM_CLOCK_DEFAULT;
 
-	// Audio DK, CoreClockTest at the fixed network-core rate.
+	// Audio DK, CoreClockTest at the fixed network-core rate. usDelay: the
+	// 10-NOP loop divisor less 5 cycles, not measured.
 	(void)ArmDelayClockSetDivisors(__SYSTEM_CLOCK_DEFAULT,
-		23003229UL, 3000329UL);
+		18003229UL, 3000329UL);
 }
 
 void SystemInit(void)
