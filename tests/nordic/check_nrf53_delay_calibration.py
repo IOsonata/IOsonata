@@ -59,7 +59,7 @@ class Nrf53DelayCalibration(unittest.TestCase):
 	def test_delay_implementation_is_not_replaced(self):
 		self.assertIn("static inline __attribute__((always_inline)) void usDelay(", self.delay)
 		self.assertIn("static inline __attribute__((always_inline)) void nsDelay(", self.delay)
-		self.assertIn('" SUBS r2, #1\\n"', self.delay)
+		self.assertIn('" SUBS %[remaining], #1\\n"', self.delay)
 		self.assertIn('" BGT 1b\\n"', self.delay)
 
 	def test_measured_loop_rate_math(self):

@@ -20,9 +20,9 @@ class DelayCalibrationDwt(unittest.TestCase):
 		start = src.index("static inline __attribute__((always_inline)) void usDelay(")
 		end = src.index('static inline void msDelay(', start)
 		runtime = src[start:end]
-		self.assertIn('" SUBS r2, #1\\n"', runtime)
+		self.assertIn('" SUBS %[remaining], #1\\n"', runtime)
 		self.assertIn('" BGT 1b\\n"', runtime)
-		self.assertIn('".p2align 5\\n"', runtime)
+		self.assertIn('" .p2align 5\\n"', runtime)
 		for forbidden in ("DWT->", "CoreDebug->", "ArmDelayCalibrate(",
 			"DelayCalibrationMeasure(", "NRF52_SERIES", "nrf52_errata"):
 			self.assertNotIn(forbidden, src)

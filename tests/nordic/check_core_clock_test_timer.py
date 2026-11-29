@@ -32,25 +32,14 @@ class CoreClockTestTimer(unittest.TestCase):
         # Each function up to its closing brace, in any order in the header
         us_loop = delay[us_start:delay.index("\n}\n", us_start)]
         ns_loop = delay[ns_start:delay.index("\n}\n", ns_start)]
-        # One countdown for the Cortex-M0 and M0+, one for the M3 and above,
-        # each from its fetch block alignment to its BGT
-        for loop, nops in ((us_loop, 10), (ns_loop, 0)):
-            blocks = [part.split('" BGT 1b\\n"')[0]
-                for part in loop.split('".p2align 5\\n"')[1:]]
-            self.assertEqual(len(blocks), 2)
-            self.assertEqual(loop.count('" BGT 1b\\n"'), 2)
-            for block in blocks:
-                self.assertIn('"1:\\n"', block)
-                self.assertEqual(block.count('" NOP\\n"'), nops)
-                self.assertEqual(block.count('" SUBS r2, #1\\n"'), 1)
-                self.assertNotIn('" B', block)
-            self.assertNotIn("NRF52_SERIES", loop)
-        # A 64-bit count runs in chunks of INT32_MAX, as BGT is signed: the
-        # Cortex-M0 usDelay and the Cortex-M3 delays
-        chunk = '" LSLS r2, r2, #31\\n"\n\t\t" SUBS r2, #1\\n"'
-        self.assertEqual(us_loop.count(chunk), 1)
+        self.assertEqual(us_loop.count('" NOP\\n"'), 10)
         for loop in (us_loop, ns_loop):
-            self.assertEqual(loop.count('" MVNNE r2, #0x80000000\\n"'), 1)
+            self.assertIn('" MOVS %[remaining], %[count]\\n"', loop)
+            self.assertIn('" SUBS %[remaining], #1\\n"', loop)
+            self.assertIn('" BGT 1b\\n"', loop)
+            self.assertIn("chunk = loops > INT32_MAX ? INT32_MAX", loop)
+            self.assertNotIn('" BNE ', loop)
+            self.assertNotIn("NRF52_SERIES", loop)
         for forbidden in ("ArmDelayUsLoop(", "ArmDelayNsLoop(",
             "DelayCalibrationProbeNs("):
             self.assertNotIn(forbidden, delay)
@@ -58,7 +47,7 @@ class CoreClockTestTimer(unittest.TestCase):
         self.assertIn("static inline bool DelayCalibrationMeasure(", (ROOT / "ARM/include/system_core_clock_calibration.h").read_text(encoding="utf-8"))
         self.assertNotIn("ArmDelayCalibrationDwtAllowed", delay)
         self.assertNotIn("NRF52_SERIES", delay)
-        self.assertIn('".p2align 5\\n"', ns_loop)
+        self.assertIn('" .p2align 5\\n"', ns_loop)
 
 
 class CoreClockTestLfLifecycle(unittest.TestCase):

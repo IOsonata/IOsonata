@@ -115,51 +115,27 @@ calibration measures: a change to either needs every MCU calibrated again.
 A change to the count calculation must give the same count for every
 value it accepts.
 
-- On Arm, `nsDelay` and `usDelay` call `ArmDelayNs` and `ArmDelayUs`,
-  written in assembly in `ARM/include/idelay.h`: the count in r0, the loop
-  rate in r1. The count, cnt * rate / 10^9 or 10^6 rounded up, and the
-  countdown are the same instructions in a Debug and a Release build, with
-  GCC and with Clang, at every call site. Only loading cnt and the rate
-  and the call are compiler code. A call site is 12 to 16 bytes.
-- Each routine is assembled once in each file that uses the delay, in its
-  own section group, and the link keeps one copy: on the Cortex-M0 and
-  M0+, 72 bytes for `ArmDelayNs` and 212 for `ArmDelayUs`; on the
-  Cortex-M3 and above, 124 and 136. The countdown starts the section, in
-  one 32-byte flash fetch block. The routines run from flash: a function
-  in RAM that runs while the flash is busy must not call them.
-- No library routine is called. On the Cortex-M0 and M0+, `usDelay` up to
-  16383 us at a rate below 2^24 is counted with 32-bit operations in the
-  same time for every count; a longer one is the 64-bit product divided by
-  10^6 one bit at a time. On the Cortex-M3 and above, the count is the same
-  time for every count below a product cnt * rate of 63 * 2^32 for
-  `usDelay` and 511 * 2^32 for `nsDelay`; a larger product is first reduced
-  with 2^32 = 4294 * 10^6 + 967296 or 4 * 10^9 + 294967296. A count of 2^31
-  loops or more runs in parts of INT32_MAX, as the countdown is BGT.
-  `msDelay` calls `usDelay` in parts, for the full `uint32_t` range of
-  milliseconds.
-- `nsDelay` is for short delays. On the Cortex-M0 and M0+ it counts with
-  32-bit operations, the same instructions for every count. Up to 2198
-  loops the count is the one of the 64-bit calculation: 137 us at
+- `usDelay` counts in 64 bits on every core. `msDelay` calls it in parts,
+  for the full `uint32_t` range of milliseconds.
+- `nsDelay` is for short delays. On the Cortex-M0 and M0+, which have no
+  64-bit multiply or divide instruction, it counts with 32-bit operations:
+  no library call, no branch, the same instructions for every count. Up to
+  2198 loops the count is the one of the 64-bit calculation: 137 us at
   16,000,000 loops per second (SAM D at 48 MHz), 53 us at 41,640,000 (RP2040
   at 125 MHz). A longer delay comes out wrong; use `usDelay` for it. On the
-  Cortex-M3 and above, and on RISC-V, `nsDelay` has no limit.
-- The calculation of the count adds to every call. On a Cortex-M0+, in the
-  cycle model with the calling function, `nsDelay` takes 45 cycles besides
-  the loop, 0.9 us at 48 MHz, and 61 in a Debug build; `usDelay` 75 and 91.
-  With the 64-bit calculation in C it was 38 to 105 cycles for `nsDelay`
-  and 413 to 591 for `usDelay`. A delay shorter than this time is not
-  possible.
+  Cortex-M3 and above, and on RISC-V, `nsDelay` counts in 64 bits with no
+  limit.
+- The calculation of the count adds to every call. On a Cortex-M0/M0+ it
+  takes about 38 cycles before the loop, 0.8 us at 48 MHz, and 103 cycles
+  in a Debug build. With the 64-bit library multiply and division it took
+  340 to 490 cycles, over 7 us at 48 MHz. A delay shorter than this time is
+  not possible.
 - CoreClockTest times `nsDelay` of 100 ms. On the Cortex-M0 and M0+ it
   times calls of 2001 loops less as many calls of 1 loop, so the time of a
   call outside its loop cancels, and scales the result to the loops of
   `nsDelay(100000000)`.
-- `tests/arm/run_delay_count.py` builds callers of both delays for the
-  Cortex-M0, M0+, M3, M4 and M33, at -O0, -Og, -Os and -O2, with GCC and
-  Clang, and checks in the Arm emulator that every count is exact, that
-  the routines run the same instructions in every build and, in the 32-bit
-  calculation, for every count, and that each countdown is in one 32-byte
-  block. `tests/arm/run_nsdelay_m0.py` checks the M0/M0+ `nsDelay` count
-  against the 64-bit count.
+- `tests/arm/run_nsdelay_m0.py` checks the M0/M0+ count in the Arm emulator
+  against the 64-bit count, and the fixed number of instructions.
 
 64-bit arithmetic in the library uses the C operators and the compiler
 routines. Replacing them call by call with helper functions does not make
