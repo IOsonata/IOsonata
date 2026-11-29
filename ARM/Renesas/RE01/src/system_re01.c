@@ -262,7 +262,7 @@ static uint32_t ConfigPLL(uint32_t SrcFreq)
 		for (int mul = 2; mul < 9; mul++)
 		{
 			// PLL Freq = (SrcFreq / div) * mul;
-			if (Mul32To64(SrcFreq, (uint32_t)mul) == Mul32To64(tf, (uint32_t)div))
+			if ((uint64_t)SrcFreq * mul == (uint64_t)tf * div)
 			{
 				if (!EnterBoostMode())
 				{
@@ -338,8 +338,8 @@ void SystemCoreClockUpdate(void)
 			if (s_PllFreq == 0)
 			{
 				// A bootloader may have selected the PLL before SystemInit.
-				s_PllFreq = Div64By32(Mul32To64(g_McuOsc.CoreOsc.Freq, SYSTEM->PLLCCR_b.PLLMUL + 1U),
-							SYSTEM->PLLCCR_b.PLIDIV + 1U, NULL);
+				s_PllFreq = (uint64_t)g_McuOsc.CoreOsc.Freq * (SYSTEM->PLLCCR_b.PLLMUL + 1) /
+							(SYSTEM->PLLCCR_b.PLIDIV + 1);
 			}
 			SystemCoreClock = s_PllFreq;
 			break;
