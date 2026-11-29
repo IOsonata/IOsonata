@@ -175,6 +175,19 @@ static const int32_t s_SamdTimerSetup[SAMD_SYSTICK_TIMER_DEVNO + 1] = {
 	184833,		// TC2
 	200334,		// TCC0
 	135500		// SysTick
+#elif defined(__SAMD21J18A__)
+	// SAMD21 Xplained Pro, 48 MHz. RTC measured 14776333 ns of excess
+	// delay at 1 s; its clock rate also differed from the reference.
+	0,		// RTC setup time pending a second delay length
+	214333,		// TC3
+	214333,		// TC4
+	214333,		// TC5
+	214666,		// TC6
+	214000,		// TC7
+	226666,		// TCC0
+	210667,		// TCC1
+	207667,		// TCC2
+	162333		// SysTick
 #else
 	0
 #endif
