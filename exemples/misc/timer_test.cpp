@@ -55,6 +55,7 @@ SOFTWARE.
 #include "coredev/uart.h"
 #include "idelay.h"
 #include "iopinctrl.h"
+#include "semihost_intrf.h"
 #include "board.h"
 
 #ifndef UART_BAUDRATE
@@ -70,6 +71,10 @@ SOFTWARE.
 #ifndef TIMER_TEST_UART_DMA
 #define TIMER_TEST_UART_DMA		false
 #endif
+// For a small flash, board.h can set:
+// TIMER_TEST_DEVNO		: the test of this timer only, without the sDelay checks
+// TIMER_TEST_SEMIHOST	: a Debug build prints to the debugger console through
+//						  semihosting, without the UART driver
 
 // Most low power timers held at once by the sDelay check
 #define TIMER_TEST_MAX_LF		8
@@ -109,12 +114,18 @@ static const TimerCfg_t s_TimerCfg = {
 	.bTickInt = false,
 };
 
+#if defined(TIMER_TEST_SEMIHOST) && !defined(NDEBUG)
+static SemihostDev_t s_Semihost;
+#else
 static UARTDev_t s_Uart;
+#endif
 static DevIntrf_t *s_pOut;		// Where TimerTestPrint sends the text
 static TimerDev_t s_Timer;		// Timer under test
 static TimerDev_t s_Other;		// Another Timer object for the same DevNo
 static TimerDev_t s_RefTimer;	// Reference of the times
+#ifndef TIMER_TEST_DEVNO
 static TimerDev_t s_LfTimer[TIMER_TEST_MAX_LF];
+#endif
 static volatile uint32_t s_TrigCount;
 static unsigned s_Failures;
 
@@ -457,6 +468,7 @@ static void TimerTestOne(int DevNo)
 	TimerTestSetupTime(DevNo, setup);
 }
 
+#ifndef TIMER_TEST_DEVNO
 // sDelay(1) timed by a high frequency timer
 static void TimerTestSleepDelay(const char *pName, TimerDev_t *pRef = nullptr)
 {
@@ -540,21 +552,32 @@ static void TimerTestSleepDelays(void)
 		(void)TimerPowerOff(&s_LfTimer[i]);
 	}
 }
+#endif
 
 int main(void)
 {
+#ifndef TIMER_TEST_DEVNO
 	int count;
 	int i;
+#endif
 
+#if defined(TIMER_TEST_SEMIHOST) && !defined(NDEBUG)
+	(void)SemihostInit(&s_Semihost);
+	s_pOut = &s_Semihost.DevIntrf;
+#else
 	if (!UARTInit(&s_Uart, &s_UartCfg))
 	{
 		return 1;
 	}
 	s_pOut = &s_Uart.DevIntrf;
+#endif
 	TimerTestPrint("TimerTest\r\nCPU %lu Hz, %d low power and %d high frequency timers\r\n",
 		(unsigned long)SystemCoreClockGet(), TimerGetLowFreqDevCount(),
 		TimerGetHighFreqDevCount());
 
+#ifdef TIMER_TEST_DEVNO
+	TimerTestOne(TIMER_TEST_DEVNO);
+#else
 	// The first call after reset, the low frequency clock as it starts
 	TimerTestSleepDelay("first call");
 
@@ -565,6 +588,7 @@ int main(void)
 	}
 
 	TimerTestSleepDelays();
+#endif
 
 	TimerTestPrint("TimerTest complete: %u failures\r\n", s_Failures);
 	msDelay(100);
