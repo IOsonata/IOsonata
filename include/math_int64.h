@@ -45,17 +45,6 @@ SOFTWARE.
 #include <stddef.h>
 #include <stdint.h>
 
-// Out of line on a core with only the Thumb-1 instructions, where the
-// division is a loop: an interrupt handler calling it when a period was
-// missed keeps its registers when on time. Inline on the other cores, the
-// C operations. GCC warns of an inline function given noinline: the
-// warning is off for the functions with it.
-#if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1
-#define MATH_INT64_DIV_LOOP		__attribute__((noinline))
-#else
-#define MATH_INT64_DIV_LOOP
-#endif
-
 /** @addtogroup Utilities
   * @{
   */
@@ -268,56 +257,6 @@ static inline uint64_t Div64(uint64_t N, uint64_t D, uint64_t *pRem)
 	return N / D;
 #endif
 }
-
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wattributes"
-
-/**
- * @brief	First multiple of D above N, (N / D + 1) * D modulo 2^64
- *
- * Ticks from a deadline missed by N to the first period of D after it, in
- * the phase of the period.
- *
- * @param	N : 64-bit value
- * @param	D : 32-bit period, not 0
- *
- * @return	64-bit multiple
- */
-MATH_INT64_DIV_LOOP static inline uint64_t NextMultiple64By32(uint64_t N, uint32_t D)
-{
-#if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1
-	uint32_t rem;
-
-	(void)Div64By32(N, D, &rem);
-
-	return N - rem + D;
-#else
-	return (N / D + 1U) * D;
-#endif
-}
-
-/**
- * @brief	First multiple of D above N, (N / D + 1) * D modulo 2^64
- *
- * @param	N : 64-bit value
- * @param	D : 64-bit period, not 0
- *
- * @return	64-bit multiple
- */
-MATH_INT64_DIV_LOOP static inline uint64_t NextMultiple64(uint64_t N, uint64_t D)
-{
-#if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1
-	uint64_t rem;
-
-	(void)Div64(N, D, &rem);
-
-	return N - rem + D;
-#else
-	return (N / D + 1U) * D;
-#endif
-}
-
-#pragma GCC diagnostic pop
 
 /** @} End of group Utilities */
 

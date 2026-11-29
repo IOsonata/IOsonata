@@ -87,7 +87,6 @@ static void CheckDiv(uint64_t N, uint32_t D)
 		assert(false);
 	}
 	assert(Div64By32(N, D, NULL) == q);
-	assert(NextMultiple64By32(N, D) == (N / D + 1U) * D);
 }
 
 static void CheckDiv64(uint64_t N, uint64_t D)
@@ -102,7 +101,6 @@ static void CheckDiv64(uint64_t N, uint64_t D)
 		assert(false);
 	}
 	assert(Div64(N, D, NULL) == q);
-	assert(NextMultiple64(N, D) == (N / D + 1U) * D);
 }
 
 static void CheckTimer(uint32_t Freq, uint64_t Value)

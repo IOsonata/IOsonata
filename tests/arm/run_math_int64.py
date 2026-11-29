@@ -4,8 +4,8 @@
 The fixture is compiled for the Cortex-M0+, where math_int64.h uses 32-bit
 operations, and for the Cortex-M4 and M33, where it uses the C operations.
 Each result is compared with the 64-bit formula the code had before, computed
-here: Mul32To64, Mul64, Div64By32, Div64, NextMultiple64By32, NextMultiple64,
-TimerTickToTime, TimerNanosecondToTick, CalcDelayFactor, and the SysTick timer driver conversion of a trigger period
+here: Mul32To64, Mul64, Div64By32, Div64, TimerTickToTime, TimerNanosecondToTick,
+CalcDelayFactor, and the SysTick timer driver conversion of a trigger period
 to cycles and back. On the Cortex-M0+ no 64-bit multiply or divide library
 function may be linked.
 
@@ -83,12 +83,6 @@ extern "C" void TestDiv64(void)
 	g_R2 = rem;
 }
 
-extern "C" void TestNext(void)
-{
-	g_R = NextMultiple64By32(g_A, g_D);
-	g_R2 = NextMultiple64(g_A, g_B);
-}
-
 extern "C" void TestTickToTime(void)
 {
 	s_Timer.Freq = g_D;
@@ -136,7 +130,7 @@ def build(cpu, directory):
 		'-IARM/CMSIS/Core/Include', '-D__PROGRAM_START', '-DSYSTICK_TIMER_NO_DEFAULT_INIT',
 		'ARM/src/timer_systick.cpp',
 		str(fixture), '-Wl,--gc-sections,-e,TestMul32,-Ttext=0x1000,-Tdata=0x7000',
-		'-Wl,-u,TestMul64,-u,TestDiv,-u,TestDiv64,-u,TestNext,-u,TestTickToTime,-u,TestNsToTick,-u,TestDelayFactor,-u,TestSysTick',
+		'-Wl,-u,TestMul64,-u,TestDiv,-u,TestDiv64,-u,TestTickToTime,-u,TestNsToTick,-u,TestDelayFactor,-u,TestSysTick',
 		'-lc', '-lgcc', '-o', str(image)], cwd=ROOT, check=True)
 	return image
 
@@ -255,15 +249,6 @@ def check(cpu, directory):
 						fx.run('TestDiv64', n, d)
 						got = (fx.get('g_R', '<Q'), fx.get('g_R2', '<Q'))
 						assert got == (n // d, n % d), (cpu, 'Div64', n, d, got)
-	# Next multiple, modulo 2^64 near the top
-	for _ in range(1500):
-		n = mag(rng, 64)
-		d32 = mag(rng, 32) or 1
-		d = mag(rng, 64) or 1
-		for x in (n, M64 - (n % (d32 + 1))):
-			fx.run('TestNext', x, d, d32)
-			got = (fx.get('g_R', '<Q'), fx.get('g_R2', '<Q'))
-			assert got == (((x // d32 + 1) * d32) & M64, ((x // d + 1) * d) & M64), (cpu, 'NextMultiple', x, d32, d, got)
 
 	for f in (1, 32768, 1000000, 48000000, 480000000, M32):
 		for unit in (1000, 1000000, NS):
