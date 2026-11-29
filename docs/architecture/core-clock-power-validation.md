@@ -67,6 +67,10 @@ in each, gave usDelay 99,973 us at 48 MHz and 99,941 us at 24 MHz, msDelay
 `DelayCalibrationFromTimer` calculates them: 5,998,491 and 2,998,687 loops
 per second, divisors 8,002,012 and 8,003,502. 1000 `nsDelay` of 100 us
 took 100,171 and 100,213 us, 1000 of 1 us 1,152 and 1,307 us. 0 failures.
+Four runs with those rates in the code, the same times in each: usDelay
+100,000 us at 48 and 24 MHz, msDelay 100,000 and 100,011 us, 1000 `nsDelay`
+of 100 us 100,171 and 100,218 us, 1000 of 1 us 1,152 and 1,301 us. 0
+failures.
 
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
