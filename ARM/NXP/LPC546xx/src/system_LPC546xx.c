@@ -128,7 +128,8 @@ static const uint32_t s_FlashTimFreq[] = {
 extern uint32_t SystemMicroSecLoopCnt;
 
 uint32_t SystemCoreClock = DEFAULT_SYSTEM_CLOCK;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 
 static uint32_t s_Lpc546xxAudioPllFreq = 0;

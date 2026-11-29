@@ -46,7 +46,8 @@ SOFTWARE.
 extern void (* const __Vectors[])(void);
 // Calibrated delay-loop iterations per second, defined in ResetEntry.c
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 uint32_t SystemCoreClock = 2097152UL;
 const uint8_t PLLMulTable[9] = {3, 4, 6, 8, 12, 16, 24, 32, 48};

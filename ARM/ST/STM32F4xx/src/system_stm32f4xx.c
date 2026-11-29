@@ -138,7 +138,8 @@
   */
 // Calibrated delay-loop iterations per second, defined in ResetEntry.c
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 uint32_t SystemCoreClock = 16000000;
 const uint8_t AHBPrescTable[16] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 7, 8, 9};

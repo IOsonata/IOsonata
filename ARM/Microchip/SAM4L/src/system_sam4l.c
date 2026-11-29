@@ -105,7 +105,8 @@ static uint32_t s_HfUsers;
 static SYSTEM_POWER_MODE s_PowerMode;
 static uint32_t s_LfUsers;
 uint32_t SystemCoreClock = RCSYS_FREQ;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 static uint32_t s_MainClock = RCSYS_FREQ;
 static uint32_t s_PllFreq;
 static uint32_t s_DfllFreq = DFLL_CORE_MHZ * 1000000UL;
@@ -1014,10 +1015,10 @@ static void Sam4lDelayUpdate(void)
 #if defined(__SAM4LC8C__) || defined(__ATSAM4LC8C__)
 	// SAM4L Xplained Pro. The RC clock rate varies between boots: outside the
 	// two measured rates the cycles per loop of the nearest one are kept.
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		19804096UL, 1414026UL, 39608192UL, 2828703UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		19804096UL, 6599649UL, 39608192UL, 13201014UL);
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		19804096UL, 1414026UL, 39608192UL, 2828703UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		19804096UL, 6599649UL, 39608192UL, 13201014UL));
 #else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		(SAM4L_USDELAY_LOOP_CYCLES * 1000000UL), (SAM4L_NSDELAY_LOOP_CYCLES * 1000000UL));

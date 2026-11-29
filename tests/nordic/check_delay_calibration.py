@@ -36,9 +36,14 @@ class Nrf52DelayCalibration(unittest.TestCase):
         self.assertIn("nsFactor = ((uint64_t)CpuHz * 1000000ULL) / NsDivisor", helper)
 
     def test_fixed_point_loop_units(self):
-        self.assertIn("SystemMicroSecLoopCnt + 999999ULL) / 1000000ULL", self.delay)
-        self.assertIn("SystemnsDelayFactor + 999999999ULL) / 1000000000ULL",
-                      self.delay)
+        # Loops per us and per ns with 16 fraction bits, from loops per second
+        # with a multiply: 2^16 / 10^6 and 2^16 / 10^9 times 2^32, rounded up
+        self.assertIn("LoopsPerSecond * 281474977U) >> 32", self.delay)
+        self.assertIn("LoopsPerSecond * 281475U) >> 32", self.delay)
+        self.assertEqual(-(-2 ** 48 // 1000000), 281474977)
+        self.assertEqual(-(-2 ** 48 // 1000000000), 281475)
+        self.assertIn('[factor] "l" (SystemMicroSecLoopCnt)', self.delay)
+        self.assertIn('[factor] "l" (SystemnsDelayFactor)', self.delay)
 
     def test_250ms_scale_at_64mhz(self):
         frequency = 64000000

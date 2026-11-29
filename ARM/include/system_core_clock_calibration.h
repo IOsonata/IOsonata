@@ -58,7 +58,20 @@ typedef struct {
 #endif
 
 #define ARM_DELAY_CAL_LOOPS	8192U
-#define ARM_DELAY_CAL_NS	(ARM_DELAY_CAL_LOOPS * 1000U)
+// nsDelay of ARM_DELAY_CAL_LOOPS loops at one loop per ns
+#define ARM_DELAY_CAL_NS	ARM_DELAY_CAL_LOOPS
+
+// Loop rates of the delay factors, rounded up: the inverse of UsDelayFactor
+// and NsDelayFactor, a factor from the rate gives the same factor back.
+static inline uint32_t UsDelayLoopsPerSecond(uint32_t Factor)
+{
+	return (uint32_t)(((uint64_t)Factor * 1000000U + 65535U) >> 16);
+}
+
+static inline uint32_t NsDelayLoopsPerSecond(uint32_t Factor)
+{
+	return (uint32_t)(((uint64_t)Factor * 1000000000U + 65535U) >> 16);
+}
 
 // Cycles of ARM_DELAY_CAL_LOOPS iterations, measured by ArmDelayCalibrate.
 typedef struct {
@@ -91,8 +104,8 @@ static inline bool ArmDelayClockUpdate(ArmDelayCalibration_t *pCal, uint32_t Cpu
 		return false;
 	}
 
-	SystemMicroSecLoopCnt = (uint32_t)usFactor;
-	SystemnsDelayFactor = (uint32_t)nsFactor;
+	SystemMicroSecLoopCnt = UsDelayFactor((uint32_t)usFactor);
+	SystemnsDelayFactor = NsDelayFactor((uint32_t)nsFactor);
 	pCal->CpuHz = CpuHz;
 
 	return true;
@@ -136,8 +149,8 @@ static inline bool ArmDelayClockSetDivisors(uint32_t CpuHz,
 		return false;
 	}
 
-	SystemMicroSecLoopCnt = (uint32_t)usFactor;
-	SystemnsDelayFactor = (uint32_t)nsFactor;
+	SystemMicroSecLoopCnt = UsDelayFactor((uint32_t)usFactor);
+	SystemnsDelayFactor = NsDelayFactor((uint32_t)nsFactor);
 
 	return true;
 }
@@ -194,8 +207,9 @@ static inline bool ArmDelayCalibrate(ArmDelayCalibration_t *pCal, uint32_t CpuHz
 		valid = DWT->CYCCNT != start;
 		if (valid)
 		{
-			SystemMicroSecLoopCnt = 1000000U;
-			SystemnsDelayFactor = 1000000U;
+			// One loop per us and per ns: the delays run the count in loops
+			SystemMicroSecLoopCnt = 1UL << 16;
+			SystemnsDelayFactor = 1UL << 16;
 
 			usDelay(ARM_DELAY_CAL_LOOPS);
 			start = DWT->CYCCNT;
@@ -266,8 +280,8 @@ static inline bool DelayCalibrationMeasure(DelayCalibrationPoint_t *pPoint)
 
 	if (success)
 	{
-		pPoint->UsLoopsPerSecond = SystemMicroSecLoopCnt;
-		pPoint->NsLoopsPerSecond = SystemnsDelayFactor;
+		pPoint->UsLoopsPerSecond = UsDelayLoopsPerSecond(SystemMicroSecLoopCnt);
+		pPoint->NsLoopsPerSecond = NsDelayLoopsPerSecond(SystemnsDelayFactor);
 		pPoint->Measured = true;
 	}
 	SystemMicroSecLoopCnt = oldUs;
@@ -289,8 +303,8 @@ static inline bool DelayCalibrationFromTimer(uint32_t CpuHz,
 	{
 		return false;
 	}
-	us = (uint64_t)SystemMicroSecLoopCnt * 100000U / UsElapsed;
-	ns = (uint64_t)SystemnsDelayFactor * 100000U / NsElapsed;
+	us = (uint64_t)UsDelayLoopsPerSecond(SystemMicroSecLoopCnt) * 100000U / UsElapsed;
+	ns = (uint64_t)NsDelayLoopsPerSecond(SystemnsDelayFactor) * 100000U / NsElapsed;
 
 	if (us == 0U || ns == 0U || us > UINT32_MAX || ns > UINT32_MAX)
 	{
@@ -317,12 +331,12 @@ static inline bool DelayCalibrationApply(const DelayCalibrationPoint_t *pPoint,
 	if (pOld != NULL)
 	{
 		pOld->CpuHz = SystemCoreClockGet();
-		pOld->UsLoopsPerSecond = SystemMicroSecLoopCnt;
-		pOld->NsLoopsPerSecond = SystemnsDelayFactor;
+		pOld->UsLoopsPerSecond = UsDelayLoopsPerSecond(SystemMicroSecLoopCnt);
+		pOld->NsLoopsPerSecond = NsDelayLoopsPerSecond(SystemnsDelayFactor);
 		pOld->Measured = false;
 	}
-	SystemMicroSecLoopCnt = pPoint->UsLoopsPerSecond;
-	SystemnsDelayFactor = pPoint->NsLoopsPerSecond;
+	SystemMicroSecLoopCnt = UsDelayFactor(pPoint->UsLoopsPerSecond);
+	SystemnsDelayFactor = NsDelayFactor(pPoint->NsLoopsPerSecond);
 
 	return true;
 }

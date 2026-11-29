@@ -44,12 +44,15 @@ class Nrf5340NetworkDelay(unittest.TestCase):
 		ns_loop = self.delay[ns_start:self.delay.index("\n}\n", ns_start)]
 		self.assertEqual(us_loop.count('" NOP\\n"'), 10)
 		for loop in (us_loop, ns_loop):
-			self.assertIn('" MOVS %[remaining], %[count]\\n"', loop)
-			self.assertIn('" SUBS %[remaining], #1\\n"', loop)
+			# The count is a multiply
+			self.assertIn('" MULS %[loops], ', loop)
+			self.assertIn('" SUBS %[loops], #1\\n"', loop)
 			self.assertIn('" BGT 1b\\n"', loop)
-			self.assertIn("chunk = loops > INT32_MAX ? INT32_MAX", loop)
+			self.assertNotIn("1000000", loop)
 			self.assertNotIn('" BNE ', loop)
 			self.assertNotIn("NRF5340", loop)
+		# Each 65536 us more runs SystemMicroSecLoopCnt loops
+		self.assertIn('" MOVS %[loops], %[factor]\\n"', us_loop)
 		self.assertNotIn("ArmDelayUsLoop(", self.delay)
 		self.assertNotIn("ArmDelayNsLoop(", self.delay)
 		self.assertIn('" .p2align 5\\n"', ns_loop)

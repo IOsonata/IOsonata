@@ -121,7 +121,7 @@ static void Check(unsigned Source, uint32_t Input, uint32_t Status,
 	}
 	if (Expected != 0)
 	{
-		assert(SystemMicroSecLoopCnt == ((uint64_t)SystemCoreClock * 1000000ULL) / 16000000U);
+		assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 16000000U)));
 	}
 	assert(memcmp(&before, (const void *)LPC_SC, sizeof(before)) == 0);
 }

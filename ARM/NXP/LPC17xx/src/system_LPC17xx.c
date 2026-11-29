@@ -73,7 +73,8 @@ __WEAK McuOsc_t g_McuOsc = {
  */
 uint32_t SystemCoreClock = IRC_FREQ;/*!< System Clock Frequency (Core Clock)*/
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 extern void (* const __Vectors[])(void);
 
 // Optional initialized AHB RAM section supplied by the application linker.

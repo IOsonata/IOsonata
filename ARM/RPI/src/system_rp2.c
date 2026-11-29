@@ -5,6 +5,7 @@
 #include "hardware/regs/xosc.h"
 #include "hardware/regs/watchdog.h"
 #include "coredev/system_core_clock.h"
+#include "idelay.h"
 #include "coredev/interrupt.h"
 #ifdef RP2350
 #include "hardware/regs/ticks.h"
@@ -42,16 +43,16 @@ void SystemCoreClockUpdate(void)
 	SystemCoreClockPeriodus = SystemCoreClock / 1000000U;
 #elif defined(RP2350)
 	// Pico 2 Cortex-M33 CoreClockTest measurements in loops per second.
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		75000000UL, 9374588UL, 150000000UL, 18747796UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		75000000UL, 24999000UL, 150000000UL, 49996500UL);
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		75000000UL, 9374588UL, 150000000UL, 18747796UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		75000000UL, 24999000UL, 150000000UL, 49996500UL));
 #else
 	// Pico CoreClockTest measurements in loops per second.
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		62500000UL, 4807067UL, 125000000UL, 9604243UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		62500000UL, 20829791UL, 125000000UL, 41640016UL);
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		62500000UL, 4807067UL, 125000000UL, 9604243UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		62500000UL, 20829791UL, 125000000UL, 41640016UL));
 #endif
 }
 

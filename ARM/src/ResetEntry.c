@@ -79,8 +79,8 @@ extern	void (* const __Vectors[])(void);
 // Just to make the linker to keep the __Vectors
 __attribute__ ((used)) static uint32_t s_StackPtr = (uint32_t)__Vectors;
 
-// Calibrated loop iterations per second.
-uint32_t SystemMicroSecLoopCnt = 1000000UL;
+// usDelay loops per us, 16 fraction bits: 1 loop per us until the port sets it
+uint32_t SystemMicroSecLoopCnt = 65536UL;
 
 /**
  * @brief	Get RAM start address

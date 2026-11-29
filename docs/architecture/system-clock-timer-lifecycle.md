@@ -107,35 +107,42 @@ library of a port whose `TimerInit` refuses a timer held by another
 
 #### Delay loops and their count
 
-`usDelay`, `msDelay` and `nsDelay` are calibrated busy-wait loops.
-`SystemMicroSecLoopCnt` and `SystemnsDelayFactor` are the loop rates, in
-loops per second, that the port sets at every CPU frequency change. The
-loop instructions and the loop count calculated from the rate are what the
-calibration measures: a change to either needs every MCU calibrated again.
-A change to the count calculation must give the same count for every
-value it accepts.
+`usDelay`, `msDelay` and `nsDelay` are calibrated busy-wait loops. The
+factor of each is the measured time of one loop, set by the port at every
+CPU frequency change. A delay only multiplies its count by its factor: no
+division, no library call. The loop instructions are what the calibration
+measures: a change to them needs every MCU calibrated again.
 
-- `usDelay` counts in 64 bits on every core. `msDelay` calls it in parts,
+- `SystemMicroSecLoopCnt` is the `usDelay` loops per microsecond and
+  `SystemnsDelayFactor` the `nsDelay` loops per nanosecond, both with 16
+  fraction bits. The ports keep their measured rates in loops per second;
+  `UsDelayFactor()` and `NsDelayFactor()` of `idelay.h` turn a rate into a
+  factor with a multiply and a shift, when the clock changes.
+- The count and the loop are one asm block, the same instructions in a
+  Debug and a Release build. Only loading cnt and the factor is compiler
+  code. The count is rounded down: the few cycles before the loop make up
+  the rest.
+- `nsDelay` is the fastest loop, SUBS and BGT. Its count is one MULS and a
+  shift: 4 instructions besides the loop. It is for short delays: the
+  product stays below 2^32 up to 65535 loops, about 12 ms at 16 MHz and
+  over 200 us on the fastest MCU. Use `usDelay` above.
+- `usDelay` runs ten NOPs, SUBS and BGT. The low 16 bits of the count take
+  two 16-bit multiplies, each 65536 us of the high bits runs
+  `SystemMicroSecLoopCnt` loops: the full `uint32_t` range, no 64-bit
+  operation, 12 instructions besides the loop. `msDelay` calls it in parts,
   for the full `uint32_t` range of milliseconds.
-- `nsDelay` is for short delays. On the Cortex-M0 and M0+, which have no
-  64-bit multiply or divide instruction, it counts with 32-bit operations:
-  no library call, no branch, the same instructions for every count. Up to
-  2198 loops the count is the one of the 64-bit calculation: 137 us at
-  16,000,000 loops per second (SAM D at 48 MHz), 53 us at 41,640,000 (RP2040
-  at 125 MHz). A longer delay comes out wrong; use `usDelay` for it. On the
-  Cortex-M3 and above, and on RISC-V, `nsDelay` counts in 64 bits with no
-  limit.
-- The calculation of the count adds to every call. On a Cortex-M0/M0+ it
-  takes about 38 cycles before the loop, 0.8 us at 48 MHz, and 103 cycles
-  in a Debug build. With the 64-bit library multiply and division it took
-  340 to 490 cycles, over 7 us at 48 MHz. A delay shorter than this time is
-  not possible.
-- CoreClockTest times `nsDelay` of 100 ms. On the Cortex-M0 and M0+ it
-  times calls of 2001 loops less as many calls of 1 loop, so the time of a
-  call outside its loop cancels, and scales the result to the loops of
-  `nsDelay(100000000)`.
-- `tests/arm/run_nsdelay_m0.py` checks the M0/M0+ count in the Arm emulator
-  against the 64-bit count, and the fixed number of instructions.
+- On a Cortex-M0+ (cycle model, with the calling function), `nsDelay` takes
+  15 to 17 cycles besides the loop and `usDelay` 25 to 26 in a Release
+  build, about 20 more in a Debug build for the frame of the calling
+  function. With the 64-bit division it was 38 to 105 cycles for `nsDelay`
+  and 350 to 590 for `usDelay`.
+- CoreClockTest times `usDelay` and `msDelay` of 100 ms and 1000 `nsDelay`
+  of 100 us, each within 2 percent, and prints the time of 1000 `nsDelay`
+  of 1 us.
+- `tests/arm/run_delay_count.py` checks in the Arm emulator, on the
+  Cortex-M0, M0+, M3, M4 and M33 at -O0, -Og, -Os and -O2, that each count
+  is cnt * factor / 2^16, that the asm instructions besides the loop are the
+  same at every level, and that each countdown is in one 32-byte block.
 
 64-bit arithmetic in the library uses the C operators and the compiler
 routines. Replacing them call by call with helper functions does not make

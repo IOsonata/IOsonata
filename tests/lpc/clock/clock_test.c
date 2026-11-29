@@ -37,6 +37,7 @@ SOFTWARE.
 #include <sys/mman.h>
 #include "LPC11Uxx.h"
 #include "coredev/system_core_clock.h"
+#include "idelay.h"
 
 uint32_t SystemMicroSecLoopCnt;
 
@@ -66,7 +67,7 @@ static void Check(uint32_t Main, uint32_t Div)
 	}
 	else
 	{
-		assert(SystemMicroSecLoopCnt == ((uint64_t)core * 1000000ULL) / 16000000U);
+		assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)core * 1000000ULL) / 16000000U)));
 	}
 	assert(SystemPeriphClockGet(0) == core);
 	assert(SystemPeriphClockGet(-1) == 0);

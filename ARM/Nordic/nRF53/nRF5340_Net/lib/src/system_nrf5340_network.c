@@ -41,7 +41,8 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 // Runtime delays use CPU-local assembly loops only. The 64 MHz Network
 // Core keeps fixed, port-calibrated loop factors without enabling DWT.
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 #if defined ( __CC_ARM ) || defined ( __GNUC__ )
     uint32_t SystemCoreClock __attribute__((used)) = __SYSTEM_CLOCK_DEFAULT;

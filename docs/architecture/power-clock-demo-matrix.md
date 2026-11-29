@@ -155,7 +155,7 @@ remain outside this batch because their relevant ports are incomplete.
 ## Delay calibration after clock changes
 
 The ARM delay loops use SystemMicroSecLoopCnt and SystemnsDelayFactor as
-iterations per microsecond, with 16 fractional bits.
+loops per microsecond and loops per nanosecond, with 16 fraction bits.
 Each port refreshes it in SystemCoreClockUpdate. LPC11 and SAM4L also refresh
 it on their direct clock assignments during transitions and fallback. ResetEntry
 no longer overwrites the port calibration after startup. Rebuild the library
@@ -182,10 +182,10 @@ fallback remains in use. None of these methods takes ownership of Timer,
 RTC or SysTick. Fallback cycle costs still need hardware validation.
 
 Both factors are recalculated at each clock change. Zero delays execute no
-loop, and nanosecond scaling retains 64-bit arithmetic, except on the
-Cortex-M0 and M0+ since November 29, 2026: there `nsDelay` counts with
-32-bit operations, up to 2198 loops a call (see "Delay loops and their
-count" in system-clock-timer-lifecycle.md).
+loop. Since November 29, 2026 a delay only multiplies its count by its
+factor in the asm, with no division, and `nsDelay` is for short delays, up
+to 65535 loops a call (see "Delay loops and their count" in
+system-clock-timer-lifecycle.md).
 RISC-V cycle-counter delays preserve fractional MHz for every target, using
 the current SystemCoreClock. Loop overhead, interrupt handling and flash stalls
 can extend delays; these functions do not replace a hardware timer.
@@ -275,14 +275,11 @@ remains pending. D21 was not available for that run; subsequent results are reco
 
 ## ARM delay range and code size
 
-Since November 29, 2026, the Cortex-M0 and M0+ `nsDelay` counts with 32-bit
-operations, up to 2198 loops a call; what follows applies to `usDelay` on
-every core and to `nsDelay` on the Cortex-M3 and above.
-
-ARM usDelay and nsDelay retain the complete 64-bit iteration count. The low
-word runs first, then each high-word count runs another 2^32 iterations. The
-instructions inside each timed iteration and the MCU calibration remain the
-same. msDelay splits requests before multiplying by 1000, preserving the full
+Since November 29, 2026, `nsDelay` is for short delays, up to 65535 loops a
+call. `usDelay` keeps the full uint32_t range: the low 16 bits of the count
+take a multiply, each 65536 us of the high bits runs SystemMicroSecLoopCnt
+loops. The instructions inside each timed iteration and the MCU calibration
+remain the same. msDelay splits requests before multiplying by 1000, preserving the full
 uint32_t millisecond range. Previously msDelay(4294968) converted to only
 704 microseconds through 32-bit wraparound. On a port calibrated to four
 iterations per microsecond, usDelay(1073741824) also wrapped to zero iterations.

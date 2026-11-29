@@ -71,7 +71,8 @@ SOFTWARE.
 // Reset is MOCO /16, not HOCO. ResetEntry initializes this storage before
 // calling SystemInit, including an application's strong g_McuOsc override.
 uint32_t SystemCoreClock = 500000UL;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 volatile uint32_t g_Ra4m1StartupError;
 extern uint32_t SystemMicroSecLoopCnt;
 extern void (* const __Vectors[])(void);
@@ -467,10 +468,10 @@ void SystemCoreClockUpdate(void)
 		shift = (dividers >> (4U * (3U - i))) & 7U;
 		s_PeriphClock[i] = shift <= 6U ? source >> shift : 0;
 	}
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		24000000UL, 1845673UL, 48000000UL, 3691827UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		24000000UL, RA4M1_NS_LOOPS_24MHZ, 48000000UL, RA4M1_NS_LOOPS_48MHZ);
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, 1845673UL, 48000000UL, 3691827UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, RA4M1_NS_LOOPS_24MHZ, 48000000UL, RA4M1_NS_LOOPS_48MHZ));
 }
 
 uint32_t SystemCoreClockGet(void)

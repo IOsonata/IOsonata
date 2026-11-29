@@ -58,7 +58,8 @@ void SystemLockFICRNS(void);
 
 // Calibrated loop iterations per second.
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 #if defined ( __CC_ARM ) || defined ( __GNUC__ )
     uint32_t SystemCoreClock __attribute__((used)) = __SYSTEM_CLOCK_DEFAULT;
@@ -104,10 +105,10 @@ void SystemCoreClockUpdate(void)
 	SystemCoreClock = cpuHz;
 
 	// Audio DK, CoreClockTest at both application-core speeds.
-	SystemMicroSecLoopCnt = CalcDelayFactor(cpuHz,
-		64000000UL, 2908624UL, 128000000UL, 6399488UL);
-	SystemnsDelayFactor = CalcDelayFactor(cpuHz,
-		64000000UL, 21330560UL, 128000000UL, 42664106UL);
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(cpuHz,
+		64000000UL, 2908624UL, 128000000UL, 6399488UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,
+		64000000UL, 21330560UL, 128000000UL, 42664106UL));
 }
 
 /**

@@ -68,7 +68,7 @@ extern "C" void ClkTestDoneHook(void)
 extern "C" uint32_t SystemCoreClock;
 // Delay loop count, defined by ResetEntry.c in the library
 extern "C" uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemMicroSecLoopCnt = 1000000UL;
+uint32_t SystemMicroSecLoopCnt = 65536UL;	// 1 loop per us, 16 fraction bits
 
 static int s_R;
 

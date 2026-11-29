@@ -511,7 +511,7 @@ int main(void)
 		assert(s_Regs.CCLKCFG == 2U * div - 1U);
 		assert(SystemCoreClock == perf / 2U && SystemCoreClockGet() == perf / 2U);
 		assert(SystemPeriphClockGet(LPC17_PCLK_UART0) == perf / 8U);
-		assert(SystemMicroSecLoopCnt == ((uint64_t)SystemCoreClock * 1000000ULL) / 16000000U);
+		assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 16000000U)));
 		assert((s_Regs.FLASHCFG & 0xF000U) == ((SystemCoreClock - 1U) / 20000000U) << 12);
 		assert(s_Regs.PLL0CFG == pll0cfg && s_Regs.PLL0CON == 3 && s_Regs.USBCLKCFG == usbcfg);
 		assert(SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));
@@ -726,7 +726,7 @@ int main(void)
 		assert(s_Regs.FLASHCFG == 0x503AU);
 		assert(SystemCoreClock == input / 4);
 		assert(s_Lpc17CclkIn == input);
-		assert(SystemMicroSecLoopCnt == ((uint64_t)SystemCoreClock * 1000000ULL) / 16000000U);
+		assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 16000000U)));
 		assert(s_Unsafe == 0);
 		s_FailPllLock = 0;
 	}
@@ -752,7 +752,7 @@ int main(void)
 		assert(s_Lpc17CclkIn == (stuck ? 0U : 4000000U));
 		if (!stuck)
 		{
-			assert(SystemMicroSecLoopCnt == ((uint64_t)SystemCoreClock * 1000000ULL) / 16000000U);
+			assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 16000000U)));
 		}
 		assert(s_Unsafe == 0);
 		s_FailPllConnect = 0;

@@ -81,7 +81,8 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 
 // Calibrated loop iterations per second.
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 #if defined ( __CC_ARM ) || defined ( __GNUC__ )
     uint32_t SystemCoreClock __attribute__((used)) = __SYSTEM_CLOCK_DEFAULT;
@@ -114,19 +115,19 @@ void SystemCoreClockUpdate(void)
 #endif
 #if defined(NRF54L15_XXAA)
 	// IBK-nRF54L15 CoreClockTest, measured loop rates at both CPU speeds.
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		64000000UL, 7998880UL, 128000000UL, 15999199UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		64000000UL, 21331839UL, 128000000UL, 42664533UL);
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		64000000UL, 7998880UL, 128000000UL, 15999199UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		64000000UL, 21331839UL, 128000000UL, 42664533UL));
 #elif defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
 	// Both variants use the same core. Measured on LM20A:
 	// 64 MHz: 7,998,400 us and 21,331,413 ns loops/s.
 	// 128 MHz: 15,999,360 us and 42,664,533 ns loops/s.
 	// System Core owns runtime factors; the test only measures endpoints.
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		64000000UL, 7998400UL, 128000000UL, 15999360UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		64000000UL, 21331413UL, 128000000UL, 42664533UL);
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		64000000UL, 7998400UL, 128000000UL, 15999360UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		64000000UL, 21331413UL, 128000000UL, 42664533UL));
 #else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		16000000UL, 3000000UL);

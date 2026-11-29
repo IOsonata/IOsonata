@@ -52,175 +52,135 @@ extern "C" {
 #endif
 // Core frequency is maintained by each MCU System Core implementation.
 extern uint32_t SystemCoreClock;
-// Calibrated loop iterations per second for each existing assembly loop.
+// Calibrated loop factors, set at each CPU clock change from the measured
+// time of one loop: usDelay loops per microsecond and nsDelay loops per
+// nanosecond, both with 16 fraction bits. A delay only multiplies its count
+// by its factor, there is no division.
 extern uint32_t SystemMicroSecLoopCnt;
 extern uint32_t SystemnsDelayFactor;
 
 /**
- * @brief	Nanosecond delay.
+ * @brief	usDelay factor from a measured rate, for SystemMicroSecLoopCnt.
  *
- * SystemnsDelayFactor is the calibrated loop rate in iterations per second.
- * Keep the original signed countdown in this public function. Long delays
- * are split into signed-counter-sized chunks before entering assembly.
+ * 2^16 / 10^6 is 281474977 / 2^32, rounded up: a multiply, no division.
  *
- * On the Cortex-M0 and M0+, the loop count is calculated with 32-bit
- * operations only, the same instructions for every count. Up to
- * 2198 loops, the count is the one of the 64-bit calculation: 137 us at
- * 16000000 loops per second, 53 us at 41640000. A longer delay comes out
- * wrong, use usDelay for it.
+ * @param	LoopsPerSecond : usDelay loops per second
+ *
+ * @return	usDelay loops per microsecond, 16 fraction bits
+ */
+static inline uint32_t UsDelayFactor(uint32_t LoopsPerSecond) {
+	return (uint32_t)(((uint64_t)LoopsPerSecond * 281474977U) >> 32);
+}
+
+/**
+ * @brief	nsDelay factor from a measured rate, for SystemnsDelayFactor.
+ *
+ * 2^16 / 10^9 is 281475 / 2^32, rounded up: a multiply, no division.
+ *
+ * @param	LoopsPerSecond : nsDelay loops per second
+ *
+ * @return	nsDelay loops per nanosecond, 16 fraction bits
+ */
+static inline uint32_t NsDelayFactor(uint32_t LoopsPerSecond) {
+	return (uint32_t)(((uint64_t)LoopsPerSecond * 281475U) >> 32);
+}
+
+/**
+ * @brief	Nanosecond delay, for short delays.
+ *
+ * The fastest loop, SUBS and BGT, cnt * SystemnsDelayFactor / 2^16 times,
+ * one multiply and a shift in the asm, the same instructions at every
+ * optimization level. The product stays below 2^32 up to 65535 loops: about
+ * 12 ms at 16 MHz and over 200 us on the fastest MCU. Use usDelay above.
  *
  * @param	cnt : nanosecond count
  */
 static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt) {
-
-#if defined(__ARM_ARCH_6M__)
-	uint32_t loops;
-	uint32_t remaining;
-	uint32_t rate;
-	uint32_t q;
-
-	// 1000000000 = 512 * 1953125. q is cnt * rate / 512 rounded up, the loop
-	// count is q / 1953125 rounded up. q / 1024 * 550 / 2^20 is at most two
-	// below it, each correction adds one while the count times 1953125 is
-	// below q. The count times 1953125 is within 3 * 1953125 of q: bit 31 of
-	// the difference is set when it is below, with no branch.
-	rate = SystemnsDelayFactor;
-	q = cnt * (rate >> 9) + ((cnt * (rate & 511U) + 511U) >> 9);
-	loops = ((q >> 10) * 550U) >> 20;
-	loops += (loops * 1953125U - q) >> 31;
-	loops += (loops * 1953125U - q) >> 31;
-
-	if (loops != 0U)
-	{
-		__asm__ volatile (
+	__asm__ volatile (
 #ifdef __GNUC__
-			".syntax unified\n"
+		".syntax unified\n"
 #endif
-			" MOVS %[remaining], %[count]\n"
-			// Align the inlined countdown to a flash fetch boundary.
-			" .p2align 5\n"
-			"1:\n"
-			" SUBS %[remaining], #1\n"
-			" BGT 1b\n"
+		" MULS %[loops], %[factor], %[loops]\n"
+		" LSRS %[loops], %[loops], #16\n"
+		" BEQ 2f\n"
+		" B 1f\n"
+		// Countdown in one 32-byte flash fetch block, the padding branched over
+		" .p2align 5\n"
+		"1:\n"
+		" SUBS %[loops], #1\n"
+		" BGT 1b\n"
+		"2:\n"
 #if defined ( __ARMCC_VERSION )
 #elif defined ( __GNUC__ )
-			".syntax divided\n"
+		".syntax divided\n"
 #endif
-			: [remaining] "=&l" (remaining)
-			: [count] "l" (loops)
-			: "cc"
-		);
-	}
-#else
-	uint64_t loops;
-	uint32_t chunk;
-	uint32_t remaining;
-
-#ifdef __GNUC__
-	// A constant interval that divides one second needs only a 32-bit
-	// ceiling division. Subtract before dividing to avoid overflow.
-	if (__builtin_constant_p(cnt) && cnt != 0U && 1000000000U % cnt == 0U)
-	{
-		uint32_t rate = SystemnsDelayFactor;
-		loops = rate ? 1U + (rate - 1U) / (1000000000U / cnt) : 0U;
-	}
-	else
-#endif
-	{
-		loops = ((uint64_t)cnt * SystemnsDelayFactor + 999999999ULL) / 1000000000ULL;
-	}
-
-	while (loops != 0U)
-	{
-		chunk = loops > INT32_MAX ? INT32_MAX : (uint32_t)loops;
-		__asm__ volatile (
-#ifdef __GNUC__
-			".syntax unified\n"
-#endif
-			" MOVS %[remaining], %[count]\n"
-			// Align the inlined countdown to a flash fetch boundary.
-			" .p2align 5\n"
-			"1:\n"
-			" SUBS %[remaining], #1\n"
-			" BGT 1b\n"
-#if defined ( __ARMCC_VERSION )
-#elif defined ( __GNUC__ )
-			".syntax divided\n"
-#endif
-			: [remaining] "=&l" (remaining)
-			: [count] "l" (chunk)
-			: "cc"
-		);
-		loops -= chunk;
-	}
-#endif
+		: [loops] "+l" (cnt)
+		: [factor] "l" (SystemnsDelayFactor)
+		: "cc"
+	);
 }
 
 /**
  * @brief	Microsecond delay.
  *
- * SystemCoreClockUpdate refreshes the calibrated iterations per second
- * after a CPU clock change.
- * Long intervals retain the full calculated loop count.
- * Interrupt service and instruction fetch stalls can extend this delay.
- * This delay is only approximate, it is NOT 100% accurate.
+ * A loop of ten NOPs, SUBS and BGT, run cnt * SystemMicroSecLoopCnt / 2^16
+ * times: the low 16 bits of cnt take two
+ * 16-bit multiplies, each 65536 us of the high bits runs SystemMicroSecLoopCnt
+ * loops. The count is calculated in the asm, the same instructions at every
+ * optimization level. Interrupt service and instruction fetch stalls can
+ * extend this delay. This delay is only approximate, it is NOT 100% accurate.
  *
  * @param	cnt : microsecond delay count
  */
 static inline __attribute__((always_inline)) void usDelay(uint32_t cnt) {
-	uint64_t loops;
-	uint32_t chunk;
-	uint32_t remaining;
+	uint32_t loops;
+	uint32_t whole;
+	uint32_t part;
 
+	__asm__ volatile (
 #ifdef __GNUC__
-	// A constant interval that divides one second needs only a 32-bit
-	// ceiling division. Subtract before dividing to avoid overflow.
-	if (__builtin_constant_p(cnt) && cnt != 0U && 1000000U % cnt == 0U)
-	{
-		uint32_t rate = SystemMicroSecLoopCnt;
-		loops = rate ? 1U + (rate - 1U) / (1000000U / cnt) : 0U;
-	}
-	else
+		".syntax unified\n"
 #endif
-	{
-		loops = ((uint64_t)cnt * SystemMicroSecLoopCnt + 999999ULL) / 1000000ULL;
-	}
-
-	// Keep the original ten-NOP signed countdown inside usDelay.
-	// Each chunk is bounded because BGT compares a signed counter.
-	while (loops != 0U)
-	{
-		chunk = loops > INT32_MAX ? INT32_MAX : (uint32_t)loops;
-		__asm__ volatile (
-#ifdef __GNUC__
-			".syntax unified\n"
-#endif
-			" MOVS %[remaining], %[count]\n"
-			// Keep the ten-NOP countdown inside one 32-byte flash fetch block.
-			" .p2align 5\n"
-			"1:\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" SUBS %[remaining], #1\n"
-			" BGT 1b\n"
+		" UXTH %[part], %[factor]\n"
+		" UXTH %[loops], %[cnt]\n"
+		" LSRS %[cnt], %[cnt], #16\n"
+		" MULS %[part], %[loops], %[part]\n"
+		" LSRS %[part], %[part], #16\n"
+		" LSRS %[whole], %[factor], #16\n"
+		" MULS %[loops], %[whole], %[loops]\n"
+		" ADDS %[loops], %[loops], %[part]\n"
+		" BEQ 2f\n"
+		" B 1f\n"
+		// Countdown in one 32-byte flash fetch block, the padding branched over
+		" .p2align 5\n"
+		"1:\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" SUBS %[loops], #1\n"
+		" BGT 1b\n"
+		"2:\n"
+		" SUBS %[cnt], #1\n"
+		" BCC 3f\n"
+		" MOVS %[loops], %[factor]\n"
+		" B 1b\n"
+		"3:\n"
 #if defined ( __ARMCC_VERSION )
 #elif defined ( __GNUC__ )
-			".syntax divided\n"
+		".syntax divided\n"
 #endif
-			: [remaining] "=&l" (remaining)
-			: [count] "l" (chunk)
-			: "cc"
-		);
-		loops -= chunk;
-	}
+		: [loops] "=&l" (loops), [whole] "=&l" (whole), [part] "=&l" (part),
+		  [cnt] "+l" (cnt)
+		: [factor] "l" (SystemMicroSecLoopCnt)
+		: "cc"
+	);
 }
 
 /**

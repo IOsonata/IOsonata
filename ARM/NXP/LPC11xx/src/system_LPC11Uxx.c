@@ -64,7 +64,8 @@ extern uint32_t SystemMicroSecLoopCnt;
 
 uint32_t SystemCoreClock = IRC_FREQ;	// System Clock Frequency (Core Clock)
 uint32_t SystemMainClkFreq = IRC_FREQ;	// Main clock set by the clock setup, reset default IRC
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 // Nominal watchdog analog frequencies, UM10462 Table 14. Index zero is undefined.
 static const uint32_t s_WdtOscFreq[] = {

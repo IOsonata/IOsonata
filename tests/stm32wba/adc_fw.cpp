@@ -51,7 +51,7 @@ extern "C" uint32_t SystemCoreClockGet()
 }
 
 extern "C" uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemMicroSecLoopCnt = 1000000UL;
+uint32_t SystemMicroSecLoopCnt = 65536UL;	// 1 loop per us, 16 fraction bits
 
 extern "C" void IOPinConfig(int port, int pin, int, IOPINDIR, IOPINRES, IOPINTYPE)
 {

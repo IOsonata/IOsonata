@@ -64,7 +64,8 @@ extern uint32_t SystemMicroSecLoopCnt;
 static uint32_t s_HfUsers;
 static SYSTEM_POWER_MODE s_PowerMode;
 uint32_t SystemCoreClock = SYSTEM_CORE_CLOCK;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 static bool Sam4eClockWait(uint32_t Mask, uint32_t Value)
 {
 	uint32_t i;

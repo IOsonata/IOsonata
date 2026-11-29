@@ -41,7 +41,7 @@ class Nrf53DelayCalibration(unittest.TestCase):
 		self.assertIn('#include "idelay.h"', self.net)
 		self.assertIn("64000000UL, 2908624UL, 128000000UL, 6399488UL", self.app)
 		self.assertIn("64000000UL, 21330560UL, 128000000UL, 42664106UL", self.app)
-		self.assertIn("SystemnsDelayFactor = CalcDelayFactor(cpuHz,", self.app)
+		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", self.app)
 		self.assertNotIn("ArmDelayCalibrate(", self.app)
 		self.assertNotIn("ArmDelayCalibrate(", self.net)
 		self.assertIn("23003229UL, 3000329UL", self.net)
@@ -59,7 +59,7 @@ class Nrf53DelayCalibration(unittest.TestCase):
 	def test_delay_implementation_is_not_replaced(self):
 		self.assertIn("static inline __attribute__((always_inline)) void usDelay(", self.delay)
 		self.assertIn("static inline __attribute__((always_inline)) void nsDelay(", self.delay)
-		self.assertIn('" SUBS %[remaining], #1\\n"', self.delay)
+		self.assertIn('" SUBS %[loops], #1\\n"', self.delay)
 		self.assertIn('" BGT 1b\\n"', self.delay)
 
 	def test_measured_loop_rate_math(self):

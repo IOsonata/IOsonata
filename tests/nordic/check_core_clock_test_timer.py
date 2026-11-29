@@ -34,12 +34,15 @@ class CoreClockTestTimer(unittest.TestCase):
         ns_loop = delay[ns_start:delay.index("\n}\n", ns_start)]
         self.assertEqual(us_loop.count('" NOP\\n"'), 10)
         for loop in (us_loop, ns_loop):
-            self.assertIn('" MOVS %[remaining], %[count]\\n"', loop)
-            self.assertIn('" SUBS %[remaining], #1\\n"', loop)
+            # The count is a multiply
+            self.assertIn('" MULS %[loops], ', loop)
+            self.assertIn('" SUBS %[loops], #1\\n"', loop)
             self.assertIn('" BGT 1b\\n"', loop)
-            self.assertIn("chunk = loops > INT32_MAX ? INT32_MAX", loop)
+            self.assertNotIn("1000000", loop)
             self.assertNotIn('" BNE ', loop)
             self.assertNotIn("NRF52_SERIES", loop)
+        # Each 65536 us more runs SystemMicroSecLoopCnt loops
+        self.assertIn('" MOVS %[loops], %[factor]\\n"', us_loop)
         for forbidden in ("ArmDelayUsLoop(", "ArmDelayNsLoop(",
             "DelayCalibrationProbeNs("):
             self.assertNotIn(forbidden, delay)
