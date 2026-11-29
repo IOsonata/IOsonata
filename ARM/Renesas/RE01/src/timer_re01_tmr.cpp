@@ -296,7 +296,7 @@ static uint32_t Re01TmrSetFrequency(TimerDev_t * const pTimer, uint32_t Freq)
 	TMR0->TCCR = TMR0_TCCR_CSS_Msk;
 	dev->TmrClock = (1U << TMR1_TCCR_CSS_Pos) | (code << TMR1_TCCR_CKS_Pos);
 	pTimer->Freq = freq;
-	pTimer->nsPeriod = (1000000000U + (freq >> 1)) / freq;
+	pTimer->nsPeriod = (1000000000ULL + (freq >> 1)) / freq;
 	dev->Margin = Re01TimerMargin(freq);
 	Re01TimerSetPeriods(dev, cc);
 	Re01TmrReset(pTimer);

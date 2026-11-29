@@ -128,10 +128,8 @@ static inline void Re01TimerClearPending(IRQn_Type Irq)
 
 static inline uint64_t Re01TimerPeriodTicks(uint32_t Freq, uint64_t nsPeriod)
 {
-	uint32_t ns;
-	uint64_t sec = Div64By32(nsPeriod, 1000000000U, &ns);
-
-	return Mul64(sec, Freq) + Div64By32(Mul32To64(ns, Freq) + 500000000U, 1000000000U, NULL);
+	return (nsPeriod / 1000000000ULL) * Freq +
+		((nsPeriod % 1000000000ULL) * Freq + 500000000ULL) / 1000000000ULL;
 }
 
 // Closest period the compare takes, from 3 ticks to Mask
@@ -188,7 +186,7 @@ static inline uint32_t Re01TimerMargin(uint32_t Freq)
 		return Freq;
 	}
 
-	return (uint32_t)Div64By32(Mul32To64(RE01_TIMER_ISR_TAIL, Freq) + core - 1U, core, NULL) + 1U;
+	return (uint32_t)(((uint64_t)RE01_TIMER_ISR_TAIL * Freq + core - 1) / core) + 1;
 }
 
 // Preserve the previous compare phase and skip elapsed periods in bounded work.
