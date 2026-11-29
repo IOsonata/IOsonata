@@ -102,7 +102,7 @@ run above, 99,995, 100,011 and 100,000 us at 48 MHz and 99,995, 100,016 and
 
 ## TimerTest coverage
 
-`exemples/misc/timer_test.cpp`, the TimerTest project of each target, tests
+`exemples/timer/timer_test.cpp`, the TimerTest project of each target, tests
 the timers and the Timer API on hardware. It uses the generic interfaces
 only, board.h gives the UART pins. For every DevNo, the low power timers
 first:

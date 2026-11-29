@@ -52,12 +52,8 @@ SOFTWARE.
 // Interrupt priority of the UART and of the timers
 #define TIMER_TEST_IRQ_PRIO 1
 
-// The test of all the timers does not fit the 16 KB flash. The test of one
-// timer fits in a Debug build printing through semihosting: DevNo 0 is the
-// RTC, 1 and 2 TC1 and TC2, 3 TCC0, 4 SysTick.
-#ifndef TIMER_TEST_DEVNO
-#define TIMER_TEST_DEVNO	0
-#endif
+#define TIMER_TEST_COMPACT
+#define TIMER_TEST_MAX_LF 1
 #define TIMER_TEST_SEMIHOST
 
 #endif // __BOARD_H__

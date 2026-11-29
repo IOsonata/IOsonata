@@ -165,7 +165,13 @@ static const SamdTimerHw_t s_SamdTimerHw[SAMD_TIMER_MAXCNT] = {
 // Setup time of a delay on each timer in nsec, DevNo order, SysTick last:
 // TimerInit sets it in TimerDev_t nsSetup. TimerTest prints the value of each
 // timer. 0 until measured.
-static const int32_t s_SamdTimerSetup[SAMD_SYSTICK_TIMER_DEVNO + 1] = { 0 };
+static const int32_t s_SamdTimerSetup[SAMD_SYSTICK_TIMER_DEVNO + 1] = {
+#if defined(__SAMD11D14AM__)
+	-697333		// RTC, measured at 48 MHz on SAMD11 Xplained Pro
+#else
+	0
+#endif
+};
 
 static SamdTimerData_t s_SamdRtcData;
 static SamdTimerData_t *s_SamdTimerData[SAMD_TIMER_MAXCNT];

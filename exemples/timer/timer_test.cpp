@@ -77,7 +77,9 @@ SOFTWARE.
 //						  semihosting, without the UART driver
 
 // Most low power timers held at once by the sDelay check
+#ifndef TIMER_TEST_MAX_LF
 #define TIMER_TEST_MAX_LF		8
+#endif
 // Time the count is compared with the reference timer
 #define TIMER_TEST_WINDOW_MS	200U
 // Trigger period, and the triggers of a continuous trigger counted
@@ -114,12 +116,10 @@ static const TimerCfg_t s_TimerCfg = {
 	.bTickInt = false,
 };
 
-#if defined(TIMER_TEST_SEMIHOST) && !defined(NDEBUG)
-static SemihostDev_t s_Semihost;
-#else
+#if !defined(TIMER_TEST_SEMIHOST) || defined(NDEBUG)
 static UARTDev_t s_Uart;
-#endif
 static DevIntrf_t *s_pOut;		// Where TimerTestPrint sends the text
+#endif
 static TimerDev_t s_Timer;		// Timer under test
 static TimerDev_t s_Other;		// Another Timer object for the same DevNo
 static TimerDev_t s_RefTimer;	// Reference of the times
@@ -130,8 +130,12 @@ static volatile uint32_t s_TrigCount;
 static unsigned s_Failures;
 
 // As UARTprintf: the rest is sent again until 5 calls take nothing
-static void TimerTestWrite(const char *pText, unsigned Length)
+static void TimerTestWrite(char *pText, unsigned Length)
 {
+#if defined(TIMER_TEST_SEMIHOST) && !defined(NDEBUG)
+	pText[Length] = 0;
+	(void)SemihostCall(SEMIHOST_SYS_WRITE0, pText);
+#else
 	int accepted;
 	int retries;
 
@@ -149,6 +153,7 @@ static void TimerTestWrite(const char *pText, unsigned Length)
 			retries--;
 		}
 	}
+#endif
 }
 
 // %s, %d, %u, %ld and %lu, without the C library formatter
@@ -156,7 +161,7 @@ static void TimerTestPrint(const char *pFormat, ...)
 {
 	va_list args;
 	const char *pString;
-	char line[96];
+	char line[97];
 	char digits[11];
 	unsigned used;
 	unsigned count;
@@ -192,7 +197,7 @@ static void TimerTestPrint(const char *pFormat, ...)
 			pString = va_arg(args, const char *);
 			while (*pString != 0)
 			{
-				if (used == sizeof(line))
+				if (used == sizeof(line) - 1U)
 				{
 					TimerTestWrite(line, used);
 					used = 0U;
@@ -231,6 +236,17 @@ static void TimerTestPrint(const char *pFormat, ...)
 	TimerTestWrite(line, used);
 }
 
+#ifdef TIMER_TEST_COMPACT
+#define TimerTestResult(Name, Passed) TimerTestCheck(__LINE__, (Passed))
+static void TimerTestCheck(unsigned Line, bool Passed)
+{
+	if (!Passed)
+	{
+		TimerTestPrint("FAIL at timer_test.cpp line %u\r\n", Line);
+		s_Failures++;
+	}
+}
+#else
 static void TimerTestResult(const char *pName, bool Passed)
 {
 	TimerTestPrint("%s: %s\r\n", pName, Passed ? "PASS" : "FAIL");
@@ -239,6 +255,8 @@ static void TimerTestResult(const char *pName, bool Passed)
 		s_Failures++;
 	}
 }
+
+#endif
 
 static void TimerTestTrigger(TimerDev_t * const pTimer, int TrigNo, void * const pContext)
 {
@@ -305,8 +323,10 @@ static void TimerTestCount(int DevNo)
 	EnableInterrupt(state);
 	(void)TimerPowerOff(&s_RefTimer);
 
+#ifndef TIMER_TEST_COMPACT
 	TimerTestPrint("Count %lu us, reference timer %d %lu us\r\n",
 		(unsigned long)us, ref, (unsigned long)refUs);
+#endif
 	TimerTestResult("Count within 2 percent of the reference",
 		refUs != 0U && us >= refUs - refUs / 50U && us <= refUs + refUs / 50U);
 }
@@ -341,9 +361,11 @@ static void TimerTestTriggers(void)
 	count = s_TrigCount;
 	// The window in nsec fits 32 bits, a period above it gives 0
 	expected = period != 0U && period <= UINT32_MAX ? (windowMs * 1000000U) / (uint32_t)period : 0U;
+#ifndef TIMER_TEST_COMPACT
 	TimerTestPrint("Continuous trigger, period %lu us: %lu triggers in %lu ms\r\n",
 		(unsigned long)Div64By32(period, 1000U, NULL), (unsigned long)count,
 		(unsigned long)windowMs);
+#endif
 	TimerTestResult("Continuous trigger", count >= 2U && expected >= 1U &&
 		count >= expected - 1U && count <= expected + 1U);
 	msDelay(TIMER_TEST_TRIG_MS * 3U);
@@ -463,8 +485,10 @@ static void TimerTestOne(int DevNo)
 	freq = TimerGetFrequency(&s_Timer);
 	asked = freq / 2U;
 	got = TimerSetFrequency(&s_Timer, asked);
+#ifndef TIMER_TEST_COMPACT
 	TimerTestPrint("Frequency %lu Hz, asked %lu Hz, got %lu Hz\r\n",
 		(unsigned long)freq, (unsigned long)asked, (unsigned long)got);
+#endif
 	TimerTestResult("Frequency set and get", freq != 0U && got != 0U &&
 		got <= freq && TimerGetFrequency(&s_Timer) == got);
 	TimerTestResult("Frequency restored", TimerSetFrequency(&s_Timer, freq) == freq);
@@ -586,10 +610,7 @@ int main(void)
 	int i;
 #endif
 
-#if defined(TIMER_TEST_SEMIHOST) && !defined(NDEBUG)
-	(void)SemihostInit(&s_Semihost);
-	s_pOut = &s_Semihost.DevIntrf;
-#else
+#if !defined(TIMER_TEST_SEMIHOST) || defined(NDEBUG)
 	if (!UARTInit(&s_Uart, &s_UartCfg))
 	{
 		return 1;
