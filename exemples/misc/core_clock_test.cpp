@@ -607,6 +607,32 @@ static void CoreClockTestFlush(void)
 #endif
 }
 
+#ifdef CORE_CLOCK_TEST_PCLK0_HZ
+// Release the console's clock request before testing a board-supported rate.
+static void CoreClockTestPclk0(void)
+{
+	uint32_t initial = SystemPeriphClockGet(0);
+	uint32_t selected;
+	uint32_t restored;
+	bool selectedOk;
+	bool restoredOk;
+
+	CoreClockTestFlush();
+	UARTDisable(&s_Uart);
+	selected = SystemPeriphClockSet(0, CORE_CLOCK_TEST_PCLK0_HZ);
+	selectedOk = initial != selected && selected == CORE_CLOCK_TEST_PCLK0_HZ &&
+		SystemPeriphClockGet(0) == selected;
+	restored = SystemPeriphClockSet(0, initial);
+	restoredOk = initial != 0U && restored == initial && SystemPeriphClockGet(0) == initial;
+	UARTEnable(&s_Uart);
+
+	CoreClockTestPrint("PCLK0: %u -> %u -> %u Hz\r\n", (unsigned)initial,
+		(unsigned)selected, (unsigned)restored);
+	CoreClockTestResult("PCLK0 selection", selectedOk);
+	CoreClockTestResult("PCLK0 restoration", restoredOk);
+}
+#endif
+
 static void CoreClockTestComplete(void)
 {
 	CoreClockTestFlush();
@@ -689,6 +715,9 @@ int main(void)
 
 	}
 
+#ifdef CORE_CLOCK_TEST_PCLK0_HZ
+	CoreClockTestPclk0();
+#endif
 	CoreClockTestCalibrationTest();
 	CoreClockTestResult("Invalid PCLK index",
 		SystemPeriphClockGet(-1) == 0U);
