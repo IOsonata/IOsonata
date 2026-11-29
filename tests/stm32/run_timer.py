@@ -127,7 +127,9 @@ def host_tests(cxx):
         for part, family in TIM_PARTS:
             inc = ['-I' + str(HERE / 'timer_shim'), '-I' + str(HERE / 'shim'), '-I' + str(ROOT / 'include'),
                    '-I' + str(ROOT / 'ARM/ST/include'), '-I' + str(ROOT / 'ARM/ST' / family / 'include')]
-            for label, opt in (('O0', ['-O0']), ('O2', ['-O2']), ('override', ['-O2', '-DTEST_VECTOR_OVERRIDE'])):
+            # thumb1: the 32-bit operations of math_int64.h, as on the Cortex-M0
+            for label, opt in (('O0', ['-O0']), ('O2', ['-O2']), ('override', ['-O2', '-DTEST_VECTOR_OVERRIDE']),
+                               ('thumb1', ['-O2', '-D__ARM_ARCH_ISA_THUMB=1'])):
                 exe = tmp / f'tim_{part}_{label}'
                 run([cxx, '-std=gnu++23', '-fno-exceptions', '-fno-rtti', *opt, '-g', '-fsanitize=undefined',
                      '-fno-sanitize-recover=all', '-D' + part, *inc, HERE / 'timer_tim_test.cpp', '-o', exe])
