@@ -122,8 +122,9 @@ first:
   10 times, plus or minus one, in 105 ms, and no more once disabled.
 - Enable after Disable counts again. After `TimerPowerOff`, Enable fails and
   another `TimerDev_t` can take the DevNo.
-- `sDelayTimer(DevNo, 1)`, timed by the reference timer from the call to the
-  return with the clock of the timer held running, is within 2 percent. The
+- `sDelay(1)` on the timer, timed by the reference timer from the call to the
+  return, is within 2 percent. The timers `sDelay` tries before this one are
+  held, so it takes this one, and the clock of the timer is held running. The
   time over 1 s is the setup time of the timer. The line prints the setup
   time to put in the table of the timer driver: the `nsSetup` the timer has
   plus the difference measured. Run TimerTest again with the new values: the

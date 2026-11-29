@@ -4,11 +4,11 @@
 @brief	Seconds delay in light sleep on a timer
 
 sDelay takes a free timer for the time of the call, a low power one when there
-is one, a high frequency one otherwise. sDelayTimer takes the timer given.
-TimerInit refuses a timer held by another Timer object, so the application
-timers are never taken. The time the clock code waited to start the timer clock
-and the setup time of the timer, nsSetup, are part of the delay: the call lasts
-the requested time from the call to the return.
+is one, a high frequency one otherwise. TimerInit refuses a timer held by
+another Timer object, so the application timers are never taken. The time the
+clock code waited to start the timer clock and the setup time of the timer,
+nsSetup, are part of the delay: the call lasts the requested time from the
+call to the return.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 27, 2026
@@ -289,40 +289,6 @@ bool sDelay(uint32_t Seconds)
 	if (success)
 	{
 		success = SDelayRun(Seconds, startUs);
-	}
-	SDelayRelease();
-
-	return success;
-}
-
-bool sDelayTimer(int DevNo, uint32_t Seconds)
-{
-	uint32_t startUs;
-	bool success;
-
-	if (Seconds == 0U)
-	{
-		return true;
-	}
-	if (DevNo < 0 || DevNo >= TimerGetHighFreqDevNo() + TimerGetHighFreqDevCount())
-	{
-		SDELAY_FAILURE("timer number");
-		return false;
-	}
-	if (!SDelayAcquire())
-	{
-		SDELAY_FAILURE("delay busy or interrupts masked");
-		return false;
-	}
-
-	success = SDelayTimerInit(DevNo, 1, 1, DevNo < TimerGetHighFreqDevNo(), &startUs);
-	if (success)
-	{
-		success = SDelayRun(Seconds, startUs);
-	}
-	else
-	{
-		SDELAY_FAILURE("TimerInit");
 	}
 	SDelayRelease();
 

@@ -42,7 +42,7 @@ static uint32_t s_TcClockMask;
 // nsSetup is the setup time of a delay on the timer in nsec, TimerInit sets
 // it in TimerDev_t nsSetup. TimerTest prints the value of each timer. 0 until
 // measured.
-// SAM4L8 Xplained Pro at 39.61 MHz, measured with sDelayTimer(DevNo, 1).
+// SAM4L8 Xplained Pro at 39.61 MHz, measured by TimerTest.
 #if defined(__SAM4LC8C__)
 #define SAM4LC8C_SETUP_NS(ns) (ns)
 #else

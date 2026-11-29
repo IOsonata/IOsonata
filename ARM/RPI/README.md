@@ -15,7 +15,7 @@ Alarms on the same timer block share its 1 MHz counter. Each device owns one com
 The examples use a 3.3 V USB-to-UART adapter at 1,000,000 baud, 8-N-1. Connect GP0 (header pin 1) to adapter RX, GP1 (pin 2) to adapter TX, and GND (pin 3) to adapter GND. For the button wake test connect a momentary switch from GP15 (pin 20) to GND.
 
 * **CoreClockTest** checks shared clocks and measures usDelay, msDelay and nsDelay at both CPU speeds. Use the physical board results for the port's delay factors.
-* **TimerTest** checks each timer, including periodic interrupt timing, Disable/Enable, PowerOff/Init and sDelay with the low-power timers occupied. It also prints the setup compensation for each device using sDelayTimer.
+* **TimerTest** checks each timer, including periodic interrupt timing, Disable/Enable, PowerOff/Init and sDelay with the low-power timers occupied. It also prints the setup compensation for each device, timing sDelay on each timer with the timers before it held.
 * **CorePowerTest** checks timer and GPIO wake from light sleep, clock and UART rate after wake, and watchdog scratch registers 0–3.
 * **UartPrbsTxTest** transmits a continuous PRBS stream on GP0. Check it with `python3 Python/uartprbs_rx.py --baud 1000000 --port <port>`.
 * **UartLoopback** echoes bytes received on the adapter. Check it with `python3 Python/uartprbs_lb.py --baud 1000000 --port <port>`.

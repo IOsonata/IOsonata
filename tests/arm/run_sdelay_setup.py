@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Check the time sDelay and sDelayTimer program on the timer.
+"""Check the time sDelay programs on the timer and the timer it takes.
 
 The compiled src/sdelay.cpp runs in the Arm emulator with a timer driver
 fixture. The time programmed must be the delay less the start time of the
 clock of the timer and less the setup time of the timer, TimerDev_t nsSetup,
-in parts of 60 s at most. sDelay takes the last low power timer, sDelayTimer
-the DevNo given, and each uses the start time of the clock of its timer.
+in parts of 60 s at most. sDelay takes the last low power timer, the next one
+down when it is held, then the high frequency timers from the first one up,
+and uses the start time of the clock of the timer it takes. TimerTest relies
+on that order to measure the setup time of each timer.
 """
 from pathlib import Path
 import struct
@@ -35,6 +37,7 @@ volatile uint32_t g_ProgrammedLo;
 volatile uint32_t g_ProgrammedHi;
 volatile uint32_t g_Parts;
 volatile int32_t g_DevNo;
+volatile uint32_t g_Held;
 }
 
 static uint64_t s_Programmed;
@@ -68,6 +71,11 @@ static bool FixturePowerOff(TimerDev_t * const pTimer)
 
 bool TimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 {
+	// A timer held by another Timer object is refused
+	if (((g_Held >> pCfg->DevNo) & 1U) != 0U)
+	{
+		return false;
+	}
 	s_Programmed = 0U;
 	g_DevNo = pCfg->DevNo;
 	pTimer->DevNo = pCfg->DevNo;
@@ -92,19 +100,21 @@ void SystemHighFreqClockDisable(void) {}
 uint32_t SystemHighFreqClockStartTime(void) { return g_HfStartUs; }
 '''
 
-# Entry, arguments, nsSetup, LF and HF start time in us, then the result,
-# the DevNo taken, the time programmed in ns and the number of parts
+# Entry, arguments, nsSetup, LF and HF start time in us, the DevNo held by
+# other Timer objects as a bit mask, then the result, the DevNo taken, the
+# time programmed in ns and the number of parts
 CASES = [
-    ('sDelay', (1,), 0, 0, 0, 1, 1, 1000000000, 1),
-    ('sDelay', (1,), 250000, 0, 0, 1, 1, 999750000, 1),
-    ('sDelay', (1,), 250000, 3000, 7000, 1, 1, 996750000, 1),
-    ('sDelay', (1,), -40000, 0, 0, 1, 1, 1000040000, 1),
-    ('sDelay', (1,), 2000000000, 0, 0, 1, 1, 0, 0),
-    ('sDelay', (130,), 120000, 0, 0, 1, 1, 129999880000, 3),
-    ('sDelayTimer', (0, 1), 90000, 3000, 7000, 1, 0, 996910000, 1),
-    ('sDelayTimer', (3, 1), 90000, 3000, 7000, 1, 3, 992910000, 1),
-    ('sDelayTimer', (5, 1), 90000, 0, 0, 0, -1, 0, 0),
-    ('sDelayTimer', (-1, 1), 90000, 0, 0, 0, -1, 0, 0),
+    ('sDelay', (1,), 0, 0, 0, 0, 1, 1, 1000000000, 1),
+    ('sDelay', (1,), 250000, 0, 0, 0, 1, 1, 999750000, 1),
+    ('sDelay', (1,), 250000, 3000, 7000, 0, 1, 1, 996750000, 1),
+    ('sDelay', (1,), -40000, 0, 0, 0, 1, 1, 1000040000, 1),
+    ('sDelay', (1,), 2000000000, 0, 0, 0, 1, 1, 0, 0),
+    ('sDelay', (130,), 120000, 0, 0, 0, 1, 1, 129999880000, 3),
+    ('sDelay', (1,), 90000, 3000, 7000, 0b00010, 1, 0, 996910000, 1),
+    ('sDelay', (1,), 90000, 3000, 7000, 0b00011, 1, 2, 992910000, 1),
+    ('sDelay', (1,), 90000, 3000, 7000, 0b00111, 1, 3, 992910000, 1),
+    ('sDelay', (1,), 90000, 3000, 7000, 0b01011, 1, 2, 992910000, 1),
+    ('sDelay', (1,), 90000, 0, 0, 0b11111, 0, -1, 0, 0),
 ]
 
 
@@ -129,7 +139,7 @@ def check(cpu, directory):
         symbols = {s.name: s['st_value'] for s in elf.get_section_by_name('.symtab').iter_symbols()
                    if s.name}
 
-    for entry, args, setup, lf, hf, result, devno, programmed, parts in CASES:
+    for entry, args, setup, lf, hf, held, result, devno, programmed, parts in CASES:
         arm = Uc(UC_ARCH_ARM, UC_MODE_MCLASS | UC_MODE_THUMB)
         arm.mem_map(0, 0xA000)
         # System Control Register
@@ -140,12 +150,13 @@ def check(cpu, directory):
         arm.mem_write(symbols['g_LfStartUs'], struct.pack('<I', lf))
         arm.mem_write(symbols['g_HfStartUs'], struct.pack('<I', hf))
         arm.mem_write(symbols['g_DevNo'], struct.pack('<i', -1))
+        arm.mem_write(symbols['g_Held'], struct.pack('<I', held))
         arm.reg_write(UC_ARM_REG_SP, 0x9F00)
         arm.reg_write(UC_ARM_REG_LR, RETURN | 1)
         for register, value in zip((UC_ARM_REG_R0, UC_ARM_REG_R1), args):
             arm.reg_write(register, value & 0xFFFFFFFF)
         arm.emu_start(symbols[entry] | 1, RETURN, count=20000)
-        name = '%s%s nsSetup %d' % (entry, args, setup)
+        name = '%s%s nsSetup %d held 0x%x' % (entry, args, setup, held)
         assert arm.reg_read(UC_ARM_REG_PC) == RETURN, name
 
         def word(symbol, fmt='<I'):

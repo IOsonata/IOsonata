@@ -98,9 +98,12 @@ library of a port whose `TimerInit` refuses a timer held by another
   is a constant of each timer: the timer driver keeps it for each DevNo in a
   const table, 0 until measured, and `TimerInit` sets it (rule 8 of the timer
   section). It can be negative.
-- `sDelayTimer(DevNo, Seconds)` is the same delay on the DevNo given.
-  TimerTest uses it to time a 1 s delay on each timer, from the call to the
-  return, and prints the setup time to put in the table.
+- TimerTest measures the setup time of each timer with `sDelay(1)` itself,
+  timed from the call to the return. It holds the timers `sDelay` tries
+  before the one measured, so `TimerInit` refuses them and `sDelay` takes
+  that timer: the low power timers above it, or every low power timer and
+  the high frequency timers below it. The held timers are disabled during
+  the delay. It prints the setup time to put in the table.
 
 #### Delay loops and their count
 

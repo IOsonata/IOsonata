@@ -6,11 +6,12 @@
 Every timer DevNo, the low power ones first, goes through the generic Timer
 API: Init, frequency set and get, Init by another Timer object refused, count
 against a reference timer, single and continuous triggers, Disable, Enable
-and PowerOff. sDelayTimer(DevNo, 1) on the timer is then timed by a reference
-timer, from the call to the return, with the clock of the timer running: the
-time over 1 s is the setup time of the timer. The line gives the value to put
-in the setup time table of the timer driver, TimerDev_t nsSetup, the value in
-use plus the difference measured. sDelay(1) is then timed by a high frequency
+and PowerOff. sDelay(1) on the timer is then timed by a reference timer, from
+the call to the return, with the timers sDelay tries before it held, so it
+takes this one, and with the clock of the timer running: the time over 1 s is
+the setup time of the timer. The line gives the value to put in the setup
+time table of the timer driver, TimerDev_t nsSetup, the value in use plus the
+difference measured. sDelay(1) is then timed by a high frequency
 timer: as the first call after reset, with the low frequency clock held
 running, and with every low power timer held so sDelay takes a high frequency
 one. Each delay is within 2 percent. Results go to the UART, the last line
@@ -76,9 +77,10 @@ SOFTWARE.
 // TIMER_TEST_SEMIHOST	: a Debug build prints to the debugger console through
 //						  semihosting, without the UART driver
 
-// Most low power timers held at once by the sDelay check
-#ifndef TIMER_TEST_MAX_LF
-#define TIMER_TEST_MAX_LF		8
+// Most timers held at once: the timers sDelay tries before the timer whose
+// setup time is measured, and the low power timers of the sDelay check
+#ifndef TIMER_TEST_MAX_HELD
+#define TIMER_TEST_MAX_HELD		8
 #endif
 // Time the count is compared with the reference timer
 #define TIMER_TEST_WINDOW_MS	200U
@@ -123,9 +125,7 @@ static DevIntrf_t *s_pOut;		// Where TimerTestPrint sends the text
 static TimerDev_t s_Timer;		// Timer under test
 static TimerDev_t s_Other;		// Another Timer object for the same DevNo
 static TimerDev_t s_RefTimer;	// Reference of the times
-#ifndef TIMER_TEST_DEVNO
-static TimerDev_t s_LfTimer[TIMER_TEST_MAX_LF];
-#endif
+static TimerDev_t s_Held[TIMER_TEST_MAX_HELD];	// Timers held for sDelay
 static volatile uint32_t s_TrigCount;
 static unsigned s_Failures;
 
@@ -418,51 +418,119 @@ void TimerTestDelayFailure(const char *pOperation)
 }
 #endif
 
-// sDelayTimer(DevNo, 1) from the call to the return, timed by the reference
-// timer. The clock of the timer is held running, so its start time is not in
-// the measure: the time over 1 s is the setup time of the timer. nsSetup is
-// the value the timer has now.
+// Power off the first Count held timers
+static void TimerTestRelease(int Count)
+{
+	int i;
+
+	for (i = 0; i < Count; i++)
+	{
+		(void)TimerPowerOff(&s_Held[i]);
+	}
+}
+
+// Hold the timers sDelay tries before DevNo, so it takes DevNo: the low power
+// timers above it, or every low power timer and the high frequency timers
+// below it. RefDevNo, the reference timer, is held already. The held timers
+// are disabled, they do not count during the delay. Returns the count held,
+// -1 when they cannot all be held, none is held then.
+static int TimerTestHoldBefore(int DevNo, int RefDevNo)
+{
+	TimerCfg_t cfg;
+	int lowPower;
+	int first;
+	int last;
+	int held;
+	int i;
+
+	lowPower = TimerGetLowFreqDevCount();
+	first = DevNo < lowPower ? DevNo + 1 : 0;
+	last = DevNo < lowPower ? lowPower - 1 : DevNo - 1;
+	cfg = s_TimerCfg;
+	held = 0;
+	for (i = first; i <= last; i++)
+	{
+		if (i == RefDevNo)
+		{
+			continue;
+		}
+		cfg.DevNo = i;
+		if (held == TIMER_TEST_MAX_HELD)
+		{
+			TimerTestRelease(held);
+			return -1;
+		}
+		s_Held[held] = {};
+		if (!TimerInit(&s_Held[held], &cfg))
+		{
+			TimerTestRelease(held);
+			return -1;
+		}
+		TimerDisable(&s_Held[held]);
+		held++;
+	}
+
+	return held;
+}
+
+// sDelay(1) on DevNo from the call to the return, timed by the reference
+// timer. The timers sDelay tries before DevNo are held, so it takes DevNo.
+// The clock of the timer is held running, so its start time is not in the
+// measure: the time over 1 s is the setup time of the timer. nsSetup is the
+// value the timer has now.
 static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
 {
 	uint64_t start;
 	uint64_t elapsed;
 	int32_t diff;
 	uint32_t us;
+	int ref;
+	int held;
 	bool lowPower;
 	bool clock;
 	bool ok;
 
 	lowPower = DevNo < TimerGetLowFreqDevCount();
 	clock = lowPower ? SystemLowFreqClockEnable() : SystemHighFreqClockEnable();
-	if (TimerTestRefInit(TimerTestRefDevNo(DevNo)))
+	ref = TimerTestRefDevNo(DevNo);
+	ok = TimerTestRefInit(ref);
+	held = ok ? TimerTestHoldBefore(DevNo, ref) : -1;
+	if (held >= 0)
 	{
 #ifdef TIMER_TEST_SDELAY_DIAGNOSTIC
 		s_DelayFailure = nullptr;
 #endif
 		start = TimerGetNanosecond(&s_RefTimer);
-		ok = sDelayTimer(DevNo, 1);
+		ok = sDelay(1);
 		elapsed = TimerGetNanosecond(&s_RefTimer) - start;
+		TimerTestRelease(held);
 		(void)TimerPowerOff(&s_RefTimer);
 
 		// The time over 1 s, within 2.1 s of it for a valid measure
 		us = (uint32_t)(elapsed / 1000U);
 		diff = (int32_t)((uint32_t)elapsed - 1000000000U);
-		TimerTestPrint("sDelayTimer(%d, 1): %lu us, %ld us from 1 s, setup time %ld ns\r\n",
+		TimerTestPrint("sDelay(1) on timer %d: %lu us, %ld us from 1 s, setup time %ld ns\r\n",
 			DevNo, (unsigned long)us, (long)((int32_t)us - 1000000), (long)((int64_t)nsSetup + diff));
 #ifdef TIMER_TEST_SDELAY_DIAGNOSTIC
 		if (!ok && s_DelayFailure != nullptr)
 		{
-			TimerTestPrint("sDelayTimer failed at %s\r\n", s_DelayFailure);
+			TimerTestPrint("sDelay failed at %s\r\n", s_DelayFailure);
 		}
-		TimerTestResult("sDelayTimer returned success", ok);
-		TimerTestResult("sDelayTimer within 2 percent", us >= 980000U && us <= 1020000U);
+		TimerTestResult("sDelay on the timer returned success", ok);
+		TimerTestResult("sDelay on the timer within 2 percent", us >= 980000U && us <= 1020000U);
 #else
-		TimerTestResult("sDelayTimer within 2 percent", ok && us >= 980000U && us <= 1020000U);
+		TimerTestResult("sDelay on the timer within 2 percent", ok && us >= 980000U && us <= 1020000U);
 #endif
 	}
 	else
 	{
-		TimerTestResult("sDelayTimer reference timer", false);
+		if (ok)
+		{
+			(void)TimerPowerOff(&s_RefTimer);
+		}
+		// A board with more timers than TIMER_TEST_MAX_HELD before this one
+		// sets a larger value
+		TimerTestResult("Reference and timers held for sDelay", false);
 	}
 	if (clock)
 	{
@@ -590,7 +658,7 @@ static void TimerTestSleepDelays(void)
 
 	// Every low power timer held, sDelay takes a high frequency one
 	count = TimerGetLowFreqDevCount();
-	if (count <= 0 || count > TIMER_TEST_MAX_LF)
+	if (count <= 0 || count > TIMER_TEST_MAX_HELD)
 	{
 		return;
 	}
@@ -599,8 +667,8 @@ static void TimerTestSleepDelays(void)
 	for (i = 0; i < count; i++)
 	{
 		cfg.DevNo = i;
-		s_LfTimer[i] = {};
-		if (TimerInit(&s_LfTimer[i], &cfg))
+		s_Held[i] = {};
+		if (TimerInit(&s_Held[i], &cfg))
 		{
 			held++;
 		}
@@ -609,7 +677,7 @@ static void TimerTestSleepDelays(void)
 	// Leave the only HF timer free for the delay fallback.
 	if (held == count && TimerGetHighFreqDevCount() == 1)
 	{
-		TimerTestSleepDelay("low power timers held", &s_LfTimer[0]);
+		TimerTestSleepDelay("low power timers held", &s_Held[0]);
 	}
 	else
 	{
@@ -617,7 +685,7 @@ static void TimerTestSleepDelays(void)
 	}
 	for (i = 0; i < count; i++)
 	{
-		(void)TimerPowerOff(&s_LfTimer[i]);
+		(void)TimerPowerOff(&s_Held[i]);
 	}
 }
 #endif

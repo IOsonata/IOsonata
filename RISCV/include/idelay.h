@@ -84,19 +84,6 @@ uint32_t IOsonataRiscvCycle32(void);
  */
 bool sDelay(uint32_t Seconds);
 
-/**
- * @brief Sleep for a number of seconds on the timer given.
- *
- * sDelay on timer DevNo instead of a free one. TimerTest uses it to measure
- * the setup time of each timer. False when the timer is not free.
- *
- * @param	DevNo	: Timer DevNo
- * @param	Seconds : Seconds to wait
- *
- * @return	true - The delay is done
- */
-bool sDelayTimer(int DevNo, uint32_t Seconds);
-
 #ifdef __cplusplus
 }
 #endif
