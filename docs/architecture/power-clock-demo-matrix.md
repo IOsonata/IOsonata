@@ -182,9 +182,10 @@ fallback remains in use. None of these methods takes ownership of Timer,
 RTC or SysTick. Fallback cycle costs still need hardware validation.
 
 Both factors are recalculated at each clock change. Zero delays execute no
-loop, and nanosecond scaling retains 64-bit arithmetic, except on the
-Cortex-M0 and M0+ since November 29, 2026: there `nsDelay` counts with
-32-bit operations, up to 2198 loops a call (see "Delay loops and their
+loop. Since November 29, 2026 the Arm delays call `ArmDelayNs` and
+`ArmDelayUs`, written in assembly, which count without a library routine,
+the same instructions in Debug and Release; on the Cortex-M0 and M0+
+`nsDelay` counts up to 2198 loops a call (see "Delay loops and their
 count" in system-clock-timer-lifecycle.md).
 RISC-V cycle-counter delays preserve fractional MHz for every target, using
 the current SystemCoreClock. Loop overhead, interrupt handling and flash stalls
@@ -275,14 +276,16 @@ remains pending. D21 was not available for that run; subsequent results are reco
 
 ## ARM delay range and code size
 
-Since November 29, 2026, the Cortex-M0 and M0+ `nsDelay` counts with 32-bit
-operations, up to 2198 loops a call; what follows applies to `usDelay` on
-every core and to `nsDelay` on the Cortex-M3 and above.
+Since November 29, 2026, the Cortex-M0 and M0+ `nsDelay` counts up to 2198
+loops a call; what follows applies to `usDelay` on every core and to `nsDelay`
+on the Cortex-M3 and above.
 
-ARM usDelay and nsDelay retain the complete 64-bit iteration count. The low
-word runs first, then each high-word count runs another 2^32 iterations. The
-instructions inside each timed iteration and the MCU calibration remain the
-same. msDelay splits requests before multiplying by 1000, preserving the full
+ARM usDelay and nsDelay retain the complete 64-bit iteration count, run in
+parts of INT32_MAX iterations, as the countdown is BGT. The instructions
+inside each timed iteration and the MCU calibration remain the same. Since
+November 29, 2026 the count and the countdown are in `ArmDelayNs` and
+`ArmDelayUs`, one copy each in the image; a call site is 12 to 16 bytes.
+msDelay splits requests before multiplying by 1000, preserving the full
 uint32_t millisecond range. Previously msDelay(4294968) converted to only
 704 microseconds through 32-bit wraparound. On a port calibrated to four
 iterations per microsecond, usDelay(1073741824) also wrapped to zero iterations.
