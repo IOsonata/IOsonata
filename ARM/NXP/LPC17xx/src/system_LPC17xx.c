@@ -38,6 +38,7 @@ Modified by          Date              Description
 #include "system_LPC17xx.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
 #define IRC_FREQ				(4000000UL)		/* Internal RC freq */
 #define IRC_ACCURACY			10000U			/* ppm, UM10360 +/-1 percent */

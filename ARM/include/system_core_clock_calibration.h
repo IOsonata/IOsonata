@@ -35,6 +35,7 @@ typedef struct {
 #endif
 
 #define ARM_DELAY_CAL_LOOPS	8192U
+#define ARM_DELAY_CAL_NS	(ARM_DELAY_CAL_LOOPS * 1000U)
 
 // Cycles of ARM_DELAY_CAL_LOOPS iterations, measured by ArmDelayCalibrate.
 typedef struct {
@@ -117,8 +118,6 @@ static inline bool ArmDelayClockSetDivisors(uint32_t CpuHz,
 
 	return true;
 }
-
-#define ARM_DELAY_CAL_NS	(ARM_DELAY_CAL_LOOPS * 1000U)
 
 // Optional CPU-cycle measurement of the assembly fallback, not DWT waits.
 // This is an explicit foreground initialization operation, not a clock
@@ -241,6 +240,7 @@ static inline bool DelayCalibrationMeasure(DelayCalibrationPoint_t *pPoint)
 	measured.CpuHz = 0U;
 	measured.Measured = false;
 	success = ArmDelayCalibrate(&measured, cpuHz);
+
 	if (success)
 	{
 		pPoint->UsLoopsPerSecond = SystemMicroSecLoopCnt;
@@ -268,6 +268,7 @@ static inline bool DelayCalibrationFromTimer(uint32_t CpuHz,
 	}
 	us = Div64By32(Mul32To64(SystemMicroSecLoopCnt, 100000U), UsElapsed, NULL);
 	ns = Div64By32(Mul32To64(SystemnsDelayFactor, 100000U), NsElapsed, NULL);
+
 	if (us == 0U || ns == 0U || us > UINT32_MAX || ns > UINT32_MAX)
 	{
 		return false;

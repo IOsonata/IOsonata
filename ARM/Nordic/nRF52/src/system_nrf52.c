@@ -33,6 +33,7 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
 #define __SYSTEM_CLOCK_DEFAULT      (64000000UL)
 

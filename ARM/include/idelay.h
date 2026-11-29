@@ -108,13 +108,16 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
 	uint64_t loops;
 	uint32_t chunk;
 	uint32_t remaining;
+#ifdef __GNUC__
+	uint32_t rate;
+#endif
 
 #ifdef __GNUC__
 	// A constant interval that divides one second needs only a 32-bit
 	// ceiling division. Subtract before dividing to avoid overflow.
 	if (__builtin_constant_p(cnt) && cnt != 0U && 1000000U % cnt == 0U)
 	{
-		uint32_t rate = SystemMicroSecLoopCnt;
+		rate = SystemMicroSecLoopCnt;
 		loops = rate ? 1U + (rate - 1U) / (1000000U / cnt) : 0U;
 	}
 	else
@@ -174,13 +177,16 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 	uint64_t loops;
 	uint32_t chunk;
 	uint32_t remaining;
+#ifdef __GNUC__
+	uint32_t rate;
+#endif
 
 #ifdef __GNUC__
 	// A constant interval that divides one second needs only a 32-bit
 	// ceiling division. Subtract before dividing to avoid overflow.
 	if (__builtin_constant_p(cnt) && cnt != 0U && 1000000000U % cnt == 0U)
 	{
-		uint32_t rate = SystemnsDelayFactor;
+		rate = SystemnsDelayFactor;
 		loops = rate ? 1U + (rate - 1U) / (1000000000U / cnt) : 0U;
 	}
 	else
@@ -231,9 +237,4 @@ static inline void msDelay(uint32_t ms)
 
 /** @} End of group Utilities */
 
-// Compatibility with existing MCU systems and managed-project include paths.
-// The implementation is in system_core_clock_calibration.h.
-#include "system_core_clock_calibration.h"
-
 #endif
-

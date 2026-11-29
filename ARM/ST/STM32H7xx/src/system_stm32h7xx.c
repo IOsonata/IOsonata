@@ -40,6 +40,7 @@ SOFTWARE.
 #include "stm32h7xx.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
 #define HSI_FREQ 64000000UL
 #define CLOCK_POLLS 2000000UL

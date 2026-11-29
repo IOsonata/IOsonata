@@ -35,6 +35,7 @@ SOFTWARE.
 #include "stm32l1xx.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
 #define HSI_FREQ 16000000UL
 #ifndef HSE_VALUE

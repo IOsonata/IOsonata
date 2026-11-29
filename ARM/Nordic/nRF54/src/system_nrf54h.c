@@ -31,6 +31,7 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 #include "system_config_sau.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
 /*lint ++flb "Enter library region" */
 

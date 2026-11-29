@@ -29,6 +29,7 @@ class GenericDelayCalibration(unittest.TestCase):
 		riscv = RISCV.read_text(encoding="utf-8")
 		self.assertNotIn("DelayCalibration", riscv)
 		self.assertNotIn("system_core_clock_calibration.h", riscv)
+		self.assertNotIn("system_core_clock_calibration.h", arm)
 		self.assertIn('#include "system_core_clock_calibration.h"', TEST.read_text())
 		for source in (cal, RISCV_CAL.read_text()):
 			self.assertIn("} DelayCalibrationPoint_t;", source)

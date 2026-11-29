@@ -61,6 +61,7 @@ SOFTWARE.
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 #include "coredev/interrupt.h"
 #include "clock_samd.h"
 

@@ -20,10 +20,7 @@ typedef struct {
 	bool Measured;
 } DelayCalibrationPoint_t;
 
-// RISC-V delay uses CPU cycles, not ARM loop-iteration factors.
-// Counter-based delays require no loop-factor calibration. Without a counter,
-// the high-frequency Timer test still validates timing; its result must not
-// be presented as a calibrated loop factor until the MCU supplies one.
+// RISC-V ports currently supply no measured loop factors.
 static inline bool DelayCalibrationMeasure(DelayCalibrationPoint_t *pPoint)
 {
 	if (pPoint != NULL)
@@ -33,15 +30,17 @@ static inline bool DelayCalibrationMeasure(DelayCalibrationPoint_t *pPoint)
 		pPoint->NsLoopsPerSecond = 0U;
 		pPoint->Measured = false;
 	}
+
 	return false;
 }
 
 static inline bool DelayCalibrationFromTimer(uint32_t CpuHz,
-	uint32_t UsElapsed, uint32_t NsElapsed,
-	DelayCalibrationPoint_t *pPoint)
+		uint32_t UsElapsed, uint32_t NsElapsed,
+		DelayCalibrationPoint_t *pPoint)
 {
 	(void)UsElapsed;
 	(void)NsElapsed;
+
 	if (pPoint != NULL)
 	{
 		pPoint->CpuHz = CpuHz;
@@ -49,15 +48,17 @@ static inline bool DelayCalibrationFromTimer(uint32_t CpuHz,
 		pPoint->NsLoopsPerSecond = 0U;
 		pPoint->Measured = false;
 	}
+
 	return false;
 }
 
 // The delays count CPU cycles, there is no delay factor to set
 static inline bool DelayCalibrationApply(const DelayCalibrationPoint_t *pPoint,
-	DelayCalibrationPoint_t *pOld)
+		DelayCalibrationPoint_t *pOld)
 {
 	(void)pPoint;
 	(void)pOld;
+
 	return false;
 }
 

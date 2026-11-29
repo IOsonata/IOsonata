@@ -29,7 +29,7 @@ class CoreClockTestTimer(unittest.TestCase):
         us_start = delay.index("static inline __attribute__((always_inline)) "
             "void usDelay(uint32_t cnt)")
         ns_start = delay.index("static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)", us_start)
-        end = delay.index('#include "system_core_clock_calibration.h"', ns_start)
+        end = delay.index('static inline void msDelay(', ns_start)
         us_loop = delay[us_start:ns_start]
         ns_loop = delay[ns_start:end]
         self.assertEqual(us_loop.count('" NOP\\n"'), 10)

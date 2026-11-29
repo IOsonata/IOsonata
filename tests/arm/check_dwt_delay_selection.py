@@ -18,7 +18,7 @@ class DelayCalibrationDwt(unittest.TestCase):
 	def test_runtime_delays_have_no_counter_dependency(self):
 		src = self.delay
 		start = src.index("static inline __attribute__((always_inline)) void usDelay(")
-		end = src.index('"system_core_clock_calibration.h"', start)
+		end = src.index('static inline void msDelay(', start)
 		runtime = src[start:end]
 		self.assertIn('" SUBS %[remaining], #1\\n"', runtime)
 		self.assertIn('" BGT 1b\\n"', runtime)

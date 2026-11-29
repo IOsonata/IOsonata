@@ -39,6 +39,7 @@ SOFTWARE.
 #include "stm32l4xx.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
 #define DEFAULT_RC_FREQ		48000000
 #define XTAL_FREQ			16000000
