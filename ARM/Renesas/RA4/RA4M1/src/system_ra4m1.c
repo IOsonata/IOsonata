@@ -468,7 +468,7 @@ void SystemCoreClockUpdate(void)
 		s_PeriphClock[i] = shift <= 6U ? source >> shift : 0;
 	}
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, ((uint64_t)RA4M1_NSDELAY_FACTOR * 48000UL));
+		13000000UL, ((uint64_t)RA4M1_NSDELAY_FACTOR * 48000UL));
 }
 
 uint32_t SystemCoreClockGet(void)
