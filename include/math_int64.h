@@ -56,6 +56,25 @@ SOFTWARE.
 #define MATH_INT64_DIV_LOOP
 #endif
 
+// In C++ the functions are inline with external linkage: a function not
+// inlined is one copy in the image, the linker keeps one of the copies of
+// the source files. In C they are static inline, a copy per source file.
+// Not optimized (-O0), the Thumb-1 code of the functions is built for size:
+// a copy not optimized is about twice as large as the library routines it
+// replaces. Optimized builds are not changed.
+#if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1 && \
+	defined(__GNUC__) && !defined(__clang__) && !defined(__OPTIMIZE__)
+#define MATH_INT64_SIZE			__attribute__((optimize("Os")))
+#else
+#define MATH_INT64_SIZE
+#endif
+
+#ifdef __cplusplus
+#define MATH_INT64_INLINE		MATH_INT64_SIZE inline
+#else
+#define MATH_INT64_INLINE		MATH_INT64_SIZE static inline
+#endif
+
 /** @addtogroup Utilities
   * @{
   */
@@ -67,7 +86,7 @@ SOFTWARE.
  *
  * @return	64-bit product
  */
-static inline uint64_t Mul32To64(uint32_t A, uint32_t B)
+MATH_INT64_INLINE uint64_t Mul32To64(uint32_t A, uint32_t B)
 {
 #if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1
 	// From the 16-bit halves, each product fits 32 bits
@@ -90,7 +109,7 @@ static inline uint64_t Mul32To64(uint32_t A, uint32_t B)
  *
  * @return	Lower 64 bits of the product
  */
-static inline uint64_t Mul64(uint64_t A, uint64_t B)
+MATH_INT64_INLINE uint64_t Mul64(uint64_t A, uint64_t B)
 {
 #if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1
 	// The upper word products are needed only for their lower 32 bits
@@ -110,7 +129,7 @@ static inline uint64_t Mul64(uint64_t A, uint64_t B)
  *
  * @return	64-bit quotient
  */
-static inline uint64_t Div64By32(uint64_t N, uint32_t D, uint32_t *pRem)
+MATH_INT64_INLINE uint64_t Div64By32(uint64_t N, uint32_t D, uint32_t *pRem)
 {
 #if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1
 	uint32_t hi = (uint32_t)(N >> 32);
@@ -201,7 +220,7 @@ static inline uint64_t Div64By32(uint64_t N, uint32_t D, uint32_t *pRem)
  *
  * @return	64-bit quotient
  */
-static inline uint64_t Div64(uint64_t N, uint64_t D, uint64_t *pRem)
+MATH_INT64_INLINE uint64_t Div64(uint64_t N, uint64_t D, uint64_t *pRem)
 {
 #if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1
 	uint64_t r = N;
@@ -283,7 +302,7 @@ static inline uint64_t Div64(uint64_t N, uint64_t D, uint64_t *pRem)
  *
  * @return	64-bit multiple
  */
-MATH_INT64_DIV_LOOP static inline uint64_t NextMultiple64By32(uint64_t N, uint32_t D)
+MATH_INT64_DIV_LOOP MATH_INT64_INLINE uint64_t NextMultiple64By32(uint64_t N, uint32_t D)
 {
 #if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1
 	uint32_t rem;
@@ -304,7 +323,7 @@ MATH_INT64_DIV_LOOP static inline uint64_t NextMultiple64By32(uint64_t N, uint32
  *
  * @return	64-bit multiple
  */
-MATH_INT64_DIV_LOOP static inline uint64_t NextMultiple64(uint64_t N, uint64_t D)
+MATH_INT64_DIV_LOOP MATH_INT64_INLINE uint64_t NextMultiple64(uint64_t N, uint64_t D)
 {
 #if defined(__ARM_ARCH_ISA_THUMB) && __ARM_ARCH_ISA_THUMB == 1
 	uint64_t rem;
