@@ -191,20 +191,22 @@ static uint64_t RpTrigger(TimerDev_t *t, int trigger, uint64_t ns, TIMER_TRIG_TY
 {
 	RpAlarm &a = s_Alarm[t->DevNo];
 	uint64_t ticks;
+	uint32_t rem;
 	uint32_t state;
 	if (a.Owner != t || trigger || !ns || (type != TIMER_TRIG_TYPE_SINGLE && type != TIMER_TRIG_TYPE_CONTINUOUS))
 	{
 		return 0;
 	}
+	// nsPeriod is 1000000000 / Freq, it fits 32 bits
 #ifdef __riscv
-	ticks = ns / t->nsPeriod + (ns % t->nsPeriod >= t->nsPeriod / 2U);
+	ticks = Div64By32(ns, (uint32_t)t->nsPeriod, &rem) + (rem >= t->nsPeriod / 2U);
 #else
-	ticks = ns / 1000U + (ns % 1000U >= 500U);
+	ticks = Div64By32(ns, 1000U, &rem) + (rem >= 500U);
 #endif
 	state = DisableInterrupt();
 	RpDisarm(t->DevNo);
 	a.Period = ticks < 1 ? 1 : ticks > INT32_MAX ? INT32_MAX : (uint32_t)ticks;
-	ns = (uint64_t)a.Period * t->nsPeriod;
+	ns = Mul64(a.Period, t->nsPeriod);
 	a.Trigger = {type, ns, cb, ctx};
 	if (a.Running)
 	{
