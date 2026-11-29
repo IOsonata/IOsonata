@@ -15,7 +15,6 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #define __ARM_SYSTEM_CORE_CLOCK_CALIBRATION_H__
 
 #include "idelay.h"
-#include "math_int64.h"
 
 typedef struct {
 	uint32_t CpuHz;
@@ -58,8 +57,8 @@ static inline bool ArmDelayClockUpdate(ArmDelayCalibration_t *pCal, uint32_t Cpu
 		return false;
 	}
 
-	usFactor = Div64By32(Mul32To64(CpuHz, ARM_DELAY_CAL_LOOPS), pCal->UsCycles, NULL);
-	nsFactor = Div64By32(Mul32To64(CpuHz, ARM_DELAY_CAL_LOOPS), pCal->NsCycles, NULL);
+	usFactor = ((uint64_t)CpuHz * ARM_DELAY_CAL_LOOPS) / pCal->UsCycles;
+	nsFactor = ((uint64_t)CpuHz * ARM_DELAY_CAL_LOOPS) / pCal->NsCycles;
 
 	if (usFactor == 0U || nsFactor == 0U ||
 		usFactor > UINT32_MAX || nsFactor > UINT32_MAX)
@@ -102,8 +101,8 @@ static inline bool ArmDelayClockSetDivisors(uint32_t CpuHz,
 	else
 #endif
 	{
-		usFactor = Div64(Mul32To64(CpuHz, 1000000U), UsDivisor, NULL);
-		nsFactor = Div64(Mul32To64(CpuHz, 1000000U), NsDivisor, NULL);
+		usFactor = ((uint64_t)CpuHz * 1000000ULL) / UsDivisor;
+		nsFactor = ((uint64_t)CpuHz * 1000000ULL) / NsDivisor;
 	}
 
 	if (usFactor == 0U || nsFactor == 0U ||
@@ -266,8 +265,8 @@ static inline bool DelayCalibrationFromTimer(uint32_t CpuHz,
 	{
 		return false;
 	}
-	us = Div64By32(Mul32To64(SystemMicroSecLoopCnt, 100000U), UsElapsed, NULL);
-	ns = Div64By32(Mul32To64(SystemnsDelayFactor, 100000U), NsElapsed, NULL);
+	us = (uint64_t)SystemMicroSecLoopCnt * 100000U / UsElapsed;
+	ns = (uint64_t)SystemnsDelayFactor * 100000U / NsElapsed;
 	if (us == 0U || ns == 0U || us > UINT32_MAX || ns > UINT32_MAX)
 	{
 		return false;

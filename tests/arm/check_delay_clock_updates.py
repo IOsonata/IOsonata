@@ -59,8 +59,8 @@ class ArmClockDelayUpdates(unittest.TestCase):
 		source = HELPER.read_text(encoding="utf-8")
 		self.assertIn("bool ArmDelayClockSetDivisors(", source)
 		self.assertIn("CpuHz == 0U || UsDivisor == 0U || NsDivisor == 0U", source)
-		self.assertIn("usFactor = Div64(Mul32To64(CpuHz, 1000000U), UsDivisor, NULL)", source)
-		self.assertIn("nsFactor = Div64(Mul32To64(CpuHz, 1000000U), NsDivisor, NULL)", source)
+		self.assertIn("usFactor = ((uint64_t)CpuHz * 1000000ULL) / UsDivisor", source)
+		self.assertIn("nsFactor = ((uint64_t)CpuHz * 1000000ULL) / NsDivisor", source)
 		for clock in (1000000, 4000000, 16000000, 64000000, 128000000):
 			for usdiv, nsdiv in ((13000000, 3000000), (14000000, 3000000),
 				(16000000, 3000000), (16000000, 2720000)):
