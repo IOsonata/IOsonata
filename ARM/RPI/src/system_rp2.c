@@ -174,9 +174,16 @@ uint32_t SystemPeriphClockSet(int idx, uint32_t hz)
 		{
 			uint32_t mux = selected ? CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_XOSC_CLKSRC :
 				CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS;
+			uint32_t wait = SystemCoreClock / current + 1U;
+
 			RP_CLR(CLOCKS_BASE, CLOCKS_CLK_PERI_CTRL_OFFSET) = CLOCKS_CLK_PERI_CTRL_ENABLE_BITS;
-			// Allow the asynchronous gate to close before changing the mux.
-			for (unsigned i = 0; i < 32; i++) __NOP();
+			// Allow at least three outgoing clk_peri cycles for the gate to close.
+			do
+			{
+				__NOP();
+				__NOP();
+				__NOP();
+			} while (--wait);
 #ifdef RP2350
 			RP_REG(CLOCKS_BASE, CLOCKS_CLK_PERI_DIV_OFFSET) = (divider % 4U) << CLOCKS_CLK_PERI_DIV_INT_LSB;
 #endif
