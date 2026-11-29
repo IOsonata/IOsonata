@@ -41,6 +41,7 @@ SOFTWARE.
 #include <stdbool.h>
 #include <stddef.h>
 #include "coredev/system_core_clock.h"
+#include "math_int64.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
