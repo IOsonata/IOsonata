@@ -246,23 +246,6 @@ struct __Timer_Device {
 	uintptr_t (*GetTaskEndpoint)(TimerDev_t * const pTimerDev, TIMER_TASK Task);
 	bool (*ExecuteTask)(TimerDev_t * const pTimerDev, TIMER_TASK Task);
 
-	/**
-	 * @brief   Disable timer trigger event.
-	 *
-     * @param   pTimerDev  : Trigger number to disable. Index value starting at 0
-	 */
-	void (*DisableExtTrigger)(TimerDev_t * const pTimerDev);
-
-    /**
-	 * @brief	Enable external timer trigger event.
-	 *
-	 * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
-	 * @param	Sense : External level sense
-	 *
-	 * @return  true - Success
-	 */
-	bool (*EnableExtTrigger)(TimerDev_t * const pTimerDev, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense);
-
 	// Power down the hardware timer. Init is required to start it again.
 	// Drivers without PowerOff support leave this pointer NULL.
 	bool (*PowerOff)(TimerDev_t * const pTimerDev);
