@@ -50,101 +50,9 @@ extern uint32_t SystemCoreClock;
 extern uint32_t SystemMicroSecLoopCnt;
 extern uint32_t SystemnsDelayFactor;
 
-/**
- * @brief Sleep for a number of seconds on a timer.
- *
- * src/sdelay.cpp takes a free timer for the time of the call: a low power
- * timer when one is free, a high frequency timer otherwise. The CPU waits in
- * light sleep. The whole call, timer setup, clock start, sleep and release,
- * lasts the requested time: the time programmed is less the clock start time
- * and the setup time of the timer, TimerDev_t nsSetup. TimerInit refuses a
- * timer held by another Timer object, so the application timers are never
- * taken.
- *
- * Interrupt context, masked interrupts, a call during another sDelay or no
- * free timer return false. Zero seconds succeeds immediately.
- *
- * @param	Seconds : Seconds to wait
- *
- * @return	true - The delay is done
- */
-bool sDelay(uint32_t Seconds);
-
-#ifdef __cplusplus
-}
-#endif
-
 /** @addtogroup Utilities
   * @{
   */
-
-/**
- * @brief	Microsecond delay.
- *
- * SystemCoreClockUpdate refreshes the calibrated iterations per second
- * after a CPU clock change.
- * Long intervals retain the full calculated loop count.
- * Interrupt service and instruction fetch stalls can extend this delay.
- * This delay is only approximate, it is NOT 100% accurate.
- *
- * @param	cnt : microsecond delay count
- */
-static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
-{
-	uint64_t loops;
-	uint32_t chunk;
-	uint32_t remaining;
-
-#ifdef __GNUC__
-	// A constant interval that divides one second needs only a 32-bit
-	// ceiling division. Subtract before dividing to avoid overflow.
-	if (__builtin_constant_p(cnt) && cnt != 0U && 1000000U % cnt == 0U)
-	{
-		uint32_t rate = SystemMicroSecLoopCnt;
-		loops = rate ? 1U + (rate - 1U) / (1000000U / cnt) : 0U;
-	}
-	else
-#endif
-	{
-		loops = ((uint64_t)cnt * SystemMicroSecLoopCnt + 999999ULL) / 1000000ULL;
-	}
-
-	// Keep the original ten-NOP signed countdown inside usDelay.
-	// Each chunk is bounded because BGT compares a signed counter.
-	while (loops != 0U)
-	{
-		chunk = loops > INT32_MAX ? INT32_MAX : (uint32_t)loops;
-		__asm__ volatile (
-#ifdef __GNUC__
-			".syntax unified\n"
-#endif
-			" MOVS %[remaining], %[count]\n"
-			// Keep the ten-NOP countdown inside one 32-byte flash fetch block.
-			" .p2align 5\n"
-			"1:\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" SUBS %[remaining], #1\n"
-			" BGT 1b\n"
-#if defined ( __ARMCC_VERSION )
-#elif defined ( __GNUC__ )
-			".syntax divided\n"
-#endif
-			: [remaining] "=&l" (remaining)
-			: [count] "l" (chunk)
-			: "cc"
-		);
-		loops -= chunk;
-	}
-}
 
 /**
  * @brief	Nanosecond delay.
@@ -247,6 +155,74 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 }
 
 /**
+ * @brief	Microsecond delay.
+ *
+ * SystemCoreClockUpdate refreshes the calibrated iterations per second
+ * after a CPU clock change.
+ * Long intervals retain the full calculated loop count.
+ * Interrupt service and instruction fetch stalls can extend this delay.
+ * This delay is only approximate, it is NOT 100% accurate.
+ *
+ * @param	cnt : microsecond delay count
+ */
+static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
+{
+	uint64_t loops;
+	uint32_t chunk;
+	uint32_t remaining;
+
+#ifdef __GNUC__
+	// A constant interval that divides one second needs only a 32-bit
+	// ceiling division. Subtract before dividing to avoid overflow.
+	if (__builtin_constant_p(cnt) && cnt != 0U && 1000000U % cnt == 0U)
+	{
+		uint32_t rate = SystemMicroSecLoopCnt;
+		loops = rate ? 1U + (rate - 1U) / (1000000U / cnt) : 0U;
+	}
+	else
+#endif
+	{
+		loops = ((uint64_t)cnt * SystemMicroSecLoopCnt + 999999ULL) / 1000000ULL;
+	}
+
+	// Keep the original ten-NOP signed countdown inside usDelay.
+	// Each chunk is bounded because BGT compares a signed counter.
+	while (loops != 0U)
+	{
+		chunk = loops > INT32_MAX ? INT32_MAX : (uint32_t)loops;
+		__asm__ volatile (
+#ifdef __GNUC__
+			".syntax unified\n"
+#endif
+			" MOVS %[remaining], %[count]\n"
+			// Keep the ten-NOP countdown inside one 32-byte flash fetch block.
+			" .p2align 5\n"
+			"1:\n"
+			" NOP\n"
+			" NOP\n"
+			" NOP\n"
+			" NOP\n"
+			" NOP\n"
+			" NOP\n"
+			" NOP\n"
+			" NOP\n"
+			" NOP\n"
+			" NOP\n"
+			" SUBS %[remaining], #1\n"
+			" BGT 1b\n"
+#if defined ( __ARMCC_VERSION )
+#elif defined ( __GNUC__ )
+			".syntax divided\n"
+#endif
+			: [remaining] "=&l" (remaining)
+			: [count] "l" (chunk)
+			: "cc"
+		);
+		loops -= chunk;
+	}
+}
+
+/**
  * @brief	Millisecond delay.
  * @param	ms : Milliseconds to wait.
  */
@@ -261,6 +237,30 @@ static inline void msDelay(uint32_t ms)
 	usDelay(ms * 1000U);
 }
 
+/**
+ * @brief Sleep for a number of seconds on a timer.
+ *
+ * src/sdelay.cpp takes a free timer for the time of the call: a low power
+ * timer when one is free, a high frequency timer otherwise. The CPU waits in
+ * light sleep. The whole call, timer setup, clock start, sleep and release,
+ * lasts the requested time: the time programmed is less the clock start time
+ * and the setup time of the timer, TimerDev_t nsSetup. TimerInit refuses a
+ * timer held by another Timer object, so the application timers are never
+ * taken.
+ *
+ * Interrupt context, masked interrupts, a call during another sDelay or no
+ * free timer return false. Zero seconds succeeds immediately.
+ *
+ * @param	Seconds : Seconds to wait
+ *
+ * @return	true - The delay is done
+ */
+bool sDelay(uint32_t Seconds);
+
 /** @} End of group Utilities */
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -64,30 +64,6 @@ extern uint64_t SystemCoreClockPeriodus;	// Cycles per microsecond
 // Low 32 bits of the running CPU cycle counter; wraps modulo 2^32.
 uint32_t IOsonataRiscvCycle32(void);
 
-/**
- * @brief Sleep for a number of seconds on a timer.
- *
- * src/sdelay.cpp takes a free timer for the time of the call: a low power
- * timer when one is free, a high frequency timer otherwise. The CPU waits in
- * light sleep. The whole call, timer setup, clock start, sleep and release,
- * lasts the requested time: the time programmed is less the clock start time
- * and the setup time of the timer, TimerDev_t nsSetup. TimerInit refuses a
- * timer held by another Timer object, so the application timers are never
- * taken.
- *
- * Interrupt context, masked interrupts, a call during another sDelay or no
- * free timer return false. Zero seconds succeeds immediately.
- *
- * @param	Seconds : Seconds to wait
- *
- * @return	true - The delay is done
- */
-bool sDelay(uint32_t Seconds);
-
-#ifdef __cplusplus
-}
-#endif
-
 /** @addtogroup Utilities
   * @{
   */
@@ -125,16 +101,6 @@ static inline __attribute__((always_inline)) void IOsonataRiscvDelayCycles(uint6
 }
 
 /**
- * @brief	Microsecond delay.
- * @param	cnt : Microseconds to wait.
- */
-static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
-{
-	uint64_t cycles = ((uint64_t)cnt * SystemCoreClock + 999999ULL) / 1000000ULL;
-	IOsonataRiscvDelayCycles(cycles);
-}
-
-/**
  * @brief	Nanosecond delay.
  *
  * Calculation and counter-read overhead extend short delays. Use a hardware
@@ -149,6 +115,16 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 }
 
 /**
+ * @brief	Microsecond delay.
+ * @param	cnt : Microseconds to wait.
+ */
+static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
+{
+	uint64_t cycles = ((uint64_t)cnt * SystemCoreClock + 999999ULL) / 1000000ULL;
+	IOsonataRiscvDelayCycles(cycles);
+}
+
+/**
  * @brief	Millisecond delay.
  * @param	ms : Milliseconds to wait.
  */
@@ -158,7 +134,30 @@ static inline __attribute__((always_inline)) void msDelay(uint32_t ms)
 	IOsonataRiscvDelayCycles(cycles);
 }
 
+/**
+ * @brief Sleep for a number of seconds on a timer.
+ *
+ * src/sdelay.cpp takes a free timer for the time of the call: a low power
+ * timer when one is free, a high frequency timer otherwise. The CPU waits in
+ * light sleep. The whole call, timer setup, clock start, sleep and release,
+ * lasts the requested time: the time programmed is less the clock start time
+ * and the setup time of the timer, TimerDev_t nsSetup. TimerInit refuses a
+ * timer held by another Timer object, so the application timers are never
+ * taken.
+ *
+ * Interrupt context, masked interrupts, a call during another sDelay or no
+ * free timer return false. Zero seconds succeeds immediately.
+ *
+ * @param	Seconds : Seconds to wait
+ *
+ * @return	true - The delay is done
+ */
+bool sDelay(uint32_t Seconds);
+
 /** @} End of group Utilities */
 
-#endif	// __IDELAY_H__
+#ifdef __cplusplus
+}
+#endif
 
+#endif	// __IDELAY_H__
