@@ -583,8 +583,50 @@ static bool SamdTimerPlan(SamdTimerData_t *pData, uint32_t Request, uint32_t *pP
 	return *pFreq != 0;
 }
 
+// The timer computations below use only 32-bit multiplications and
+// divisions. The Cortex-M0+ has no divide instruction and no 64-bit
+// multiply: the compiler library functions for the 64-bit ones add about
+// 600 bytes.
+
+// A * B
+static uint64_t SamdTimerMul(uint32_t A, uint32_t B)
+{
+	uint32_t ll = (A & 0xFFFFU) * (B & 0xFFFFU);
+	uint32_t lh = (A & 0xFFFFU) * (B >> 16);
+	uint32_t hl = (A >> 16) * (B & 0xFFFFU);
+	uint32_t mid = (ll >> 16) + (lh & 0xFFFFU) + (hl & 0xFFFFU);
+	uint32_t hi = (A >> 16) * (B >> 16) + (lh >> 16) + (hl >> 16) + (mid >> 16);
+
+	return ((uint64_t)hi << 32) | (mid << 16) | (ll & 0xFFFFU);
+}
+
+// N / D and its remainder, one quotient bit per step. The upper 32 bits of
+// N are less than D: the quotient fits 32 bits.
+static uint32_t SamdTimerDiv(uint64_t N, uint32_t D, uint32_t *pRem)
+{
+	uint32_t r = (uint32_t)(N >> 32);
+	uint32_t q = (uint32_t)N;
+
+	for (int i = 0; i < 32; i++)
+	{
+		// Bit 31 of r shifted out: r is above D
+		uint32_t top = r >> 31;
+
+		r = (r << 1) | (q >> 31);
+		q <<= 1;
+		if (top != 0 || r >= D)
+		{
+			r -= D;
+			q |= 1U;
+		}
+	}
+	*pRem = r;
+
+	return q;
+}
+
 // Counts of a period, rounded, the closest supported value. The period is
-// split into seconds and nsec: no 64-bit multiplication or division.
+// split into seconds and nsec.
 static __attribute__((noinline)) bool SamdTimerPeriod(uint32_t Freq, uint64_t nsPeriod, uint32_t *pTicks, uint64_t *pActual)
 {
 	uint32_t ticks = UINT32_MAX;
@@ -601,10 +643,10 @@ static __attribute__((noinline)) bool SamdTimerPeriod(uint32_t Freq, uint64_t ns
 	// From 2^32 seconds, the count saturates at any frequency
 	if ((uint32_t)(nsPeriod >> 32) < 1000000000U)
 	{
-		sec = (uint32_t)Div64By32(nsPeriod, 1000000000U, &ns);
+		sec = SamdTimerDiv(nsPeriod, 1000000000U, &ns);
 		if (sec <= UINT32_MAX / Freq)
 		{
-			frac = (uint32_t)Div64By32(Mul32To64(ns, Freq) + 500000000U, 1000000000U, NULL);
+			frac = SamdTimerDiv(SamdTimerMul(ns, Freq) + 500000000U, 1000000000U, &rem);
 			ticks = sec * Freq + frac;
 			if (ticks < frac)
 			{
@@ -619,10 +661,10 @@ static __attribute__((noinline)) bool SamdTimerPeriod(uint32_t Freq, uint64_t ns
 
 	sec = ticks / Freq;
 	rem = ticks - sec * Freq;
-	ns = (uint32_t)Div64By32(Mul32To64(rem, 1000000000U) + Freq / 2U, Freq, NULL);
+	ns = SamdTimerDiv(SamdTimerMul(rem, 1000000000U) + Freq / 2U, Freq, &rem);
 
 	*pTicks = ticks;
-	*pActual = Mul32To64(sec, 1000000000U) + ns;
+	*pActual = SamdTimerMul(sec, 1000000000U) + ns;
 
 	return true;
 }
@@ -631,9 +673,11 @@ static __attribute__((noinline)) bool SamdTimerPeriod(uint32_t Freq, uint64_t ns
 // missed periods are one event.
 static uint64_t SamdTimerNextDeadline(uint64_t Deadline, uint32_t Ticks, uint64_t Now)
 {
+	uint64_t late = Now - Deadline;
+	uint32_t hi = (uint32_t)(late >> 32) % Ticks;
 	uint32_t back;
 
-	(void)Div64By32(Now - Deadline, Ticks, &back);
+	(void)SamdTimerDiv(((uint64_t)hi << 32) | (uint32_t)late, Ticks, &back);
 
 	return Now - back + Ticks;
 }

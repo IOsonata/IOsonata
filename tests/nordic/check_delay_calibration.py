@@ -32,12 +32,12 @@ class Nrf52DelayCalibration(unittest.TestCase):
         helper = (ROOT / "ARM/include/system_core_clock_calibration.h").read_text(
             encoding="utf-8")
         self.assertIn("bool ArmDelayClockSetDivisors(", helper)
-        self.assertIn("usFactor = Div64(Mul32To64(CpuHz, 1000000U), UsDivisor, NULL)", helper)
-        self.assertIn("nsFactor = Div64(Mul32To64(CpuHz, 1000000U), NsDivisor, NULL)", helper)
+        self.assertIn("usFactor = ((uint64_t)CpuHz * 1000000ULL) / UsDivisor", helper)
+        self.assertIn("nsFactor = ((uint64_t)CpuHz * 1000000ULL) / NsDivisor", helper)
 
     def test_fixed_point_loop_units(self):
-        self.assertIn("Mul32To64(cnt, SystemMicroSecLoopCnt) + 999999U, 1000000U", self.delay)
-        self.assertIn("Mul32To64(cnt, SystemnsDelayFactor) + 999999999U, 1000000000U",
+        self.assertIn("SystemMicroSecLoopCnt + 999999ULL) / 1000000ULL", self.delay)
+        self.assertIn("SystemnsDelayFactor + 999999999ULL) / 1000000000ULL",
                       self.delay)
 
     def test_250ms_scale_at_64mhz(self):

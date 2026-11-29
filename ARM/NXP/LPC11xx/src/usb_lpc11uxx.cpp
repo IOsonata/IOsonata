@@ -42,7 +42,6 @@ SOFTWARE.
 #include "LPC11Uxx.h"
 #include "coredev/system_core_clock.h"
 #include "coredev/interrupt.h"
-#include "math_int64.h"
 #include "iopinctrl.h"
 #include "lpc_iap.h"
 #include "usb/usb.h"
@@ -150,10 +149,9 @@ static bool Lpc11UsbClockReady(void)
 		return false;
 
 	const uint32_t control = LPC_SYSCON->USBPLLCTRL;
-	// Below 2^32: the input is at most 25 MHz, the multiplier at most 32
-	const uint32_t output = input * ((control & 0x1FU) + 1U);
-	const uint64_t cco = Mul32To64(output, 2U << ((control >> 5) & 3U));
-	return output == Mul32To64(48000000U, usbdiv) &&
+	const uint64_t output = (uint64_t)input * ((control & 0x1FU) + 1U);
+	const uint64_t cco = output * (2U << ((control >> 5) & 3U));
+	return output == (uint64_t)48000000U * usbdiv &&
 		cco >= 156000000U && cco <= 320000000U;
 }
 

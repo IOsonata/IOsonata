@@ -133,13 +133,13 @@ static void SystickClock(TimerDev_t * const pTimer, uint32_t ClkHz)
 	SysTick_TimerData_t &d = s_SysTickData;
 
 	pTimer->Freq = ClkHz;
-	pTimer->nsPeriod = (1000000000U + (ClkHz >> 1)) / ClkHz;
+	pTimer->nsPeriod = (1000000000ULL + (ClkHz >> 1)) / ClkHz;
 
 	// Below nsMax, nsPeriod * ClkHz and nsPeriod * CycQ32 fit in 64 bits
-	d.nsMax = Div64By32(Mul32To64(SYSTICK_PERIOD_MAX, 1000000000U) + ClkHz - 1, ClkHz, NULL);
-	d.CycQ32 = Div64By32((uint64_t)ClkHz << 32, 1000000000U, NULL);
+	d.nsMax = (SYSTICK_PERIOD_MAX * 1000000000ULL + ClkHz - 1) / ClkHz;
+	d.CycQ32 = ((uint64_t)ClkHz << 32) / 1000000000ULL;
 	d.NsHi = 1000000000UL / ClkHz;
-	d.NsLo = (uint32_t)Div64By32((uint64_t)(1000000000UL % ClkHz) << 32, ClkHz, NULL);
+	d.NsLo = (uint32_t)(((uint64_t)(1000000000UL % ClkHz) << 32) / ClkHz);
 }
 
 // Priority level as for the NVIC interrupts, 0 the highest, past the lowest
@@ -256,7 +256,7 @@ static inline uint64_t SystickPeriodNs(uint32_t cycles)
 {
 	const SysTick_TimerData_t &d = s_SysTickData;
 
-	return Mul32To64(cycles, d.NsHi) + ((Mul32To64(cycles, d.NsLo) + 0x80000000UL) >> 32);
+	return (uint64_t)cycles * d.NsHi + (((uint64_t)cycles * d.NsLo + 0x80000000UL) >> 32);
 }
 
 // TrigNo 0 only. The period starts when the counter restarts with it.
@@ -287,9 +287,9 @@ static uint64_t SystickEnableTrigger(TimerDev_t * const pTimer, int TrigNo,
 	{
 		// Estimate from the cycles per nsec, not above the quotient, then the
 		// quotient itself, without a 64 bit division
-		uint64_t num = Mul64(nsPeriod, pTimer->Freq) + 500000000U;
-		uint32_t cycles = (uint32_t)(Mul64(nsPeriod, d.CycQ32) >> 32);
-		uint64_t rem = num - Mul32To64(cycles, 1000000000U);
+		uint64_t num = nsPeriod * pTimer->Freq + 500000000ULL;
+		uint32_t cycles = (uint32_t)((nsPeriod * d.CycQ32) >> 32);
+		uint64_t rem = num - (uint64_t)cycles * 1000000000ULL;
 
 		while (rem >= 1000000000ULL)
 		{

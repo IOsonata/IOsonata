@@ -37,7 +37,6 @@ Modified by          Date              Description
 #include "uart_lpcxx.h"
 #include "uart_lpc_target.h"
 #include "coredev/interrupt.h"
-#include "math_int64.h"
 
 #define LPCUART_FIFO_DEPTH		16
 #define LPCUART_CFIFO_SIZE		CFIFO_MEMSIZE(16)
@@ -119,7 +118,7 @@ static LpcUartRate_t LpcUARTRateFind(uint32_t Clock, uint32_t Rate)
 {
 	LpcUartRate_t result = {0, 0, 0};
 	uint64_t bestWhole = UINT64_MAX;
-	uint32_t bestRem = 0;
+	uint64_t bestRem = 0;
 	uint32_t bestDen = 1;
 
 	if (Clock == 0 || Rate == 0)
@@ -131,10 +130,10 @@ static LpcUartRate_t LpcUARTRateFind(uint32_t Clock, uint32_t Rate)
 	{
 		for (uint32_t add = 0; add < mul; add++)
 		{
-			uint64_t num = Mul32To64(Clock, mul);
+			uint64_t num = (uint64_t)Clock * mul;
 			uint32_t scale = 16U * (mul + add);
 			uint32_t min = add == 0 ? 1U : 3U;
-			uint64_t ideal = Div64(num, Mul32To64(Rate, scale), NULL);
+			uint64_t ideal = num / ((uint64_t)Rate * scale);
 
 			for (uint32_t next = 0; next < 2; next++)
 			{
@@ -150,21 +149,20 @@ static LpcUartRate_t LpcUARTRateFind(uint32_t Clock, uint32_t Rate)
 				}
 
 				uint32_t den = scale * (uint32_t)div;
-				uint64_t target = Mul32To64(Rate, den);
+				uint64_t target = (uint64_t)Rate * den;
 				uint64_t err = num > target ? num - target : target - num;
-				uint32_t rem;
-				uint64_t whole = Div64By32(err, den, &rem);
+				uint64_t whole = err / den;
+				uint64_t rem = err % den;
 
-				// The remainders are below their denominators, 32 bits
 				if (whole < bestWhole ||
-					(whole == bestWhole && Mul32To64(rem, bestDen) < Mul32To64(bestRem, den)))
+					(whole == bestWhole && rem * bestDen < bestRem * den))
 				{
 					bestWhole = whole;
 					bestRem = rem;
 					bestDen = den;
 					result.Divisor = (uint32_t)div;
 					result.Fraction = (mul << 4) | add;
-					result.Rate = (uint32_t)Div64By32(num + den / 2U, den, NULL);
+					result.Rate = (uint32_t)((num + den / 2U) / den);
 				}
 			}
 		}

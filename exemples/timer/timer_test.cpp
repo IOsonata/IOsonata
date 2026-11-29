@@ -381,7 +381,7 @@ static void TimerTestTriggers(int DevNo)
 		elapsedUs * 1000U / (uint32_t)period : 0U;
 #ifndef TIMER_TEST_COMPACT
 	TimerTestPrint("Continuous trigger, period %lu us: %lu triggers in %lu us\r\n",
-		(unsigned long)Div64By32(period, 1000U, NULL), (unsigned long)count,
+		(unsigned long)(period / 1000U), (unsigned long)count,
 		(unsigned long)elapsedUs);
 #endif
 	TimerTestResult("Continuous trigger", count >= 2U && expected >= 1U &&
@@ -445,7 +445,7 @@ static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
 		(void)TimerPowerOff(&s_RefTimer);
 
 		// The time over 1 s, within 2.1 s of it for a valid measure
-		us = (uint32_t)Div64By32(elapsed, 1000U, NULL);
+		us = (uint32_t)(elapsed / 1000U);
 		diff = (int32_t)((uint32_t)elapsed - 1000000000U);
 		TimerTestPrint("sDelayTimer(%d, 1): %lu us, %ld us from 1 s, setup time %ld ns\r\n",
 			DevNo, (unsigned long)us, (long)((int32_t)us - 1000000), (long)((int64_t)nsSetup + diff));

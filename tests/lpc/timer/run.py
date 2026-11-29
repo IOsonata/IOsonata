@@ -4,13 +4,12 @@ from pathlib import Path
 import subprocess
 import tempfile
 root = Path(__file__).resolve().parents[3]
-# The last build takes the 32-bit operations of math_int64.h, as on the Cortex-M0
 includes = ['tests/lpc/lpc546xx/shim', 'tests/lpc/uart/shim', 'include',
             'ARM/NXP/include', 'ARM/NXP/LPC11xx/include']
-for opt in (['-O0'], ['-O2'], ['-O2', '-D__ARM_ARCH_ISA_THUMB=1']):
+for opt in ['-O0', '-O2']:
     with tempfile.TemporaryDirectory() as tmp:
         exe = str(Path(tmp) / 'regression')
-        subprocess.run(['g++', '-std=c++17', *opt, '-Wall', '-Wextra', '-Werror',
+        subprocess.run(['g++', '-std=c++17', opt, '-Wall', '-Wextra', '-Werror',
                         '-Wno-missing-field-initializers', '-Wno-unused-parameter',
                         '-fsanitize=undefined', '-fno-sanitize-recover=all',
                         *['-I' + str(root / p) for p in includes],
@@ -21,10 +20,10 @@ for opt in (['-O0'], ['-O2'], ['-O2', '-D__ARM_ARCH_ISA_THUMB=1']):
 # LPC17xx adapter and shared driver compile against the actual vendor register type.
 includes17 = ['tests/lpc/lpc546xx/shim', 'tests/lpc/uart/shim', 'include',
               'ARM/NXP/include', 'ARM/NXP/LPC17xx/Include']
-for opt in (['-O0'], ['-O2'], ['-O2', '-D__ARM_ARCH_ISA_THUMB=1']):
+for opt in ['-O0', '-O2']:
     with tempfile.TemporaryDirectory() as tmp:
         exe = str(Path(tmp) / 'timer17')
-        subprocess.run(['g++', '-std=c++17', *opt, '-Wall', '-Wextra', '-Werror',
+        subprocess.run(['g++', '-std=c++17', opt, '-Wall', '-Wextra', '-Werror',
                         '-Wno-missing-field-initializers', '-Wno-unused-parameter',
                         '-fsanitize=undefined', '-fno-sanitize-recover=all',
                         *['-I' + str(root / p) for p in includes17],

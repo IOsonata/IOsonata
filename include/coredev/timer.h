@@ -55,7 +55,6 @@ SOFTWARE.
 #ifndef __cplusplus
 #include <stdbool.h>
 #endif
-#include "math_int64.h"
 #include "coredev/pei.h"
 
 /// Clock source used for the timer
@@ -375,8 +374,8 @@ static inline uint64_t nsTimerEnableTrigger(TimerDev_t * const pTimer, int TrigN
 static inline uint64_t msTimerEnableTrigger(TimerDev_t * const pTimer,  int TrigNo, uint32_t msPeriod,
 										 	TIMER_TRIG_TYPE Type, TimerTrigEvtHandler_t const Handler,
 											void * const pContext) {
-	return (uint32_t)Div64By32(pTimer->EnableTrigger(pTimer, TrigNo, Mul32To64(msPeriod, 1000000U),
-													 Type, Handler, pContext), 1000000U, NULL);
+	return (uint32_t)((uint64_t )pTimer->EnableTrigger(pTimer, TrigNo, (uint64_t)((uint64_t)msPeriod * 1000000ULL),
+													   Type, Handler, pContext) / 1000000ULL);
 }
 
 // The external trigger functions are implemented by the MCU driver, in the
@@ -420,9 +419,7 @@ bool TimerEnableExtTrigger(TimerDev_t * const pTimerDev, int TrigDevNo, TIMER_EX
  * @return  Converted count, rounded down
  */
 static inline uint64_t TimerTickToTime(TimerDev_t * const pTimerDev, uint64_t Count, uint32_t UnitPerSec) {
-	uint32_t f = pTimerDev->Freq;
-	uint32_t rem;
-	uint64_t sec;
+	uint64_t f = pTimerDev->Freq;
 
 	if (f == 0)
 	{
@@ -431,9 +428,7 @@ static inline uint64_t TimerTickToTime(TimerDev_t * const pTimerDev, uint64_t Co
 	}
 
 	// Whole seconds and the rest apart, the product would overflow otherwise
-	sec = Div64By32(Count, f, &rem);
-
-	return Mul64(sec, UnitPerSec) + Div64By32(Mul32To64(rem, UnitPerSec), f, NULL);
+	return (Count / f) * UnitPerSec + (Count % f) * UnitPerSec / f;
 }
 
 /**
@@ -447,14 +442,10 @@ static inline uint64_t TimerTickToTime(TimerDev_t * const pTimerDev, uint64_t Co
  * @return  Tick count, rounded to the nearest tick
  */
 static inline uint64_t TimerNanosecondToTick(TimerDev_t * const pTimerDev, uint64_t nsTime) {
-	uint32_t f = pTimerDev->Freq;
-	uint32_t ns;
-	uint64_t sec;
+	uint64_t f = pTimerDev->Freq;
 
 	// Whole seconds and the rest apart, the product would overflow otherwise
-	sec = Div64By32(nsTime, 1000000000U, &ns);
-
-	return Mul64(sec, f) + Div64By32(Mul32To64(ns, f) + 500000000U, 1000000000U, NULL);
+	return (nsTime / 1000000000ULL) * f + ((nsTime % 1000000000ULL) * f + 500000000ULL) / 1000000000ULL;
 }
 
 /**
@@ -668,7 +659,7 @@ public:
 	virtual uint32_t EnableTimerTrigger(int TrigNo, uint32_t msPeriod, TIMER_TRIG_TYPE Type,
 										TimerTrigEvtHandler_t const Handler = NULL, void * const pContext = NULL)
 	{
-		return (uint32_t)Div64By32(EnableTimerTrigger(TrigNo, Mul32To64(msPeriod, 1000000U), Type, Handler, pContext), 1000000U, NULL);
+		return (uint32_t)((uint64_t )EnableTimerTrigger(TrigNo, (uint64_t)((uint64_t)msPeriod * 1000000ULL), Type, Handler, pContext) / 1000000ULL);
 	}
 
 	/**

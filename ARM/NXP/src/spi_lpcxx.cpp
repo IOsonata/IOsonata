@@ -37,7 +37,6 @@ Hoan				Feb. 20, 2015	New EHAL
 #include "spi_lpcxx.h"
 #include "iopinctrl.h"
 #include "coredev/interrupt.h"
-#include "math_int64.h"
 
 #define LPCSSP_WAIT_COUNT 100000U
 #define LPCSSP_FIFO_DEPTH 8
@@ -80,10 +79,8 @@ uint32_t LpcSSPSetRate(DevIntrf_t *pDev, uint32_t DataRate)
 
 	for (uint32_t prescale = 2; prescale <= 254; prescale += 2)
 	{
-		// Below the clock, the product fits 32 bits
-		uint64_t product = Mul32To64(DataRate, prescale);
 		uint64_t ideal = DataRate == 0 ? 256 :
-			product > dev->PClkFreq ? 0 : dev->PClkFreq / (uint32_t)product;
+			dev->PClkFreq / ((uint64_t)DataRate * prescale);
 
 		for (uint32_t next = 0; next < 2; next++)
 		{
@@ -98,13 +95,13 @@ uint32_t LpcSSPSetRate(DevIntrf_t *pDev, uint32_t DataRate)
 				serial = 256;
 			}
 			uint32_t div = prescale * (uint32_t)serial;
-			uint64_t target = Mul32To64(DataRate, div);
+			uint64_t target = (uint64_t)DataRate * div;
 			uint64_t error = target > dev->PClkFreq ?
 				target - dev->PClkFreq : dev->PClkFreq - target;
 
 			// Compare exact errors before rounding to integer Hz. Both
 			// divisors are below 65536, so these products fit in 64 bits.
-			if (bestDiv == 0 || Mul64(error, bestDiv) < Mul64(bestError, div))
+			if (bestDiv == 0 || error * bestDiv < bestError * div)
 			{
 				bestDiv = div;
 				bestError = error;
@@ -130,7 +127,7 @@ uint32_t LpcSSPSetRate(DevIntrf_t *pDev, uint32_t DataRate)
 	dev->pSspReg->CR0 = (dev->pSspReg->CR0 & ~LPCSSP_CR0_SCR_MASK) |
 		((bestSerial - 1U) << 8);
 	dev->pSspReg->CR1 = cr1;
-	dev->pSpiDev->Cfg.Rate = (uint32_t)Div64By32((uint64_t)dev->PClkFreq + bestDiv / 2U, bestDiv, NULL);
+	dev->pSpiDev->Cfg.Rate = (uint32_t)(((uint64_t)dev->PClkFreq + bestDiv / 2U) / bestDiv);
 	EnableInterrupt(state);
 
 	return dev->pSpiDev->Cfg.Rate;
@@ -144,7 +141,7 @@ static uint32_t LpcSSPTimeout(SSPDEV *pDev)
 
 	if (rate != 0)
 	{
-		wait += Div64By32(Mul32To64(SystemCoreClock, pDev->pSpiDev->Cfg.DataSize) + rate - 1U, rate, NULL);
+		wait += ((uint64_t)SystemCoreClock * pDev->pSpiDev->Cfg.DataSize + rate - 1U) / rate;
 	}
 	return wait > INT32_MAX ? INT32_MAX : (uint32_t)wait;
 }

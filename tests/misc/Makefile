@@ -42,13 +42,6 @@ APPEVT_TARGET := $(BUILD_DIR)/app_evt_handler_test
 APPEVT_OBJECT := $(BUILD_DIR)/app_evt_handler_preempt.o
 APPEVT_HEADERS := $(ROOT)/include/app_evt_handler.h $(ROOT)/include/cfifo.h
 
-# math_int64.h as on the host and with the 32-bit operations of the Thumb-1
-# cores, the Cortex-M0 and M0+
-MATH64_TARGET := $(BUILD_DIR)/math_int64_test
-MATH64_T1_TARGET := $(BUILD_DIR)/math_int64_test_thumb1
-MATH64_HEADERS := $(ROOT)/include/math_int64.h $(ROOT)/include/coredev/timer.h \
-	$(ROOT)/include/coredev/system_core_clock.h
-
 # Concurrency. Thread sanitizer cannot be combined with the address
 # sanitizer, so the race build is its own target.
 THREAD_TARGET := $(BUILD_DIR)/cfifo_thread_test
@@ -83,10 +76,9 @@ HEADERS := \
 	$(ROOT)/include/cfifo.h \
 	$(ROOT)/include/memcpy_fast.h
 
-TARGETS := $(MEMCPY_TARGET) $(CFIFO_TARGET) $(APPEVT_TARGET) $(THREAD_TARGET) \
-	$(MATH64_TARGET) $(MATH64_T1_TARGET)
+TARGETS := $(MEMCPY_TARGET) $(CFIFO_TARGET) $(APPEVT_TARGET) $(THREAD_TARGET)
 
-.PHONY: all test test-appevt test-math64 test-gcc test-clang test-matrix bench compare thread \
+.PHONY: all test test-appevt test-gcc test-clang test-matrix bench compare thread \
 	thread-compare test-tsan bench-memcpy bench-cfifo clean
 
 all: test
@@ -96,15 +88,9 @@ test: $(TARGETS)
 	$(TEST_ENV) ./$(CFIFO_TARGET)
 	$(TEST_ENV) ./$(APPEVT_TARGET)
 	./$(THREAD_TARGET) $(OPS)
-	$(TEST_ENV) ./$(MATH64_TARGET)
-	$(TEST_ENV) ./$(MATH64_T1_TARGET)
 
 test-appevt: $(APPEVT_TARGET)
 	$(TEST_ENV) ./$(APPEVT_TARGET)
-
-test-math64: $(MATH64_TARGET) $(MATH64_T1_TARGET)
-	$(TEST_ENV) ./$(MATH64_TARGET)
-	$(TEST_ENV) ./$(MATH64_T1_TARGET)
 
 # Race detection. Fewer operations because the sanitizer is slow.
 test-tsan: $(TSAN_TARGET)
@@ -163,16 +149,6 @@ $(CFIFO_TARGET): $(CFIFO_SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SANITIZERS) -x c++ \
 		$(CFIFO_SOURCES) -o $@ $(LDFLAGS) $(SANITIZERS)
-
-$(MATH64_TARGET): math_int64_test.cpp $(MATH64_HEADERS)
-	@mkdir -p $(BUILD_DIR)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SANITIZERS) math_int64_test.cpp \
-		-o $@ $(LDFLAGS) $(SANITIZERS)
-
-$(MATH64_T1_TARGET): math_int64_test.cpp $(MATH64_HEADERS)
-	@mkdir -p $(BUILD_DIR)
-	$(CXX) $(CPPFLAGS) -D__ARM_ARCH_ISA_THUMB=1 $(CXXFLAGS) $(SANITIZERS) \
-		math_int64_test.cpp -o $@ $(LDFLAGS) $(SANITIZERS)
 
 # Redirect only AppEvt's calls; the hooks still execute the real CFifo.
 $(APPEVT_OBJECT): $(ROOT)/src/app_evt_handler.cpp $(APPEVT_HEADERS)

@@ -197,7 +197,8 @@ def main():
         raise SystemExit('Install Clang/Clang++, LLD and llvm-ar, or set CLANG, CLANGXX, LD_LLD, LLVM_AR.')
     BUILD.mkdir(exist_ok=True)
     prepare_register_model()
-    # include/ last, for math_int64.h: the stand-ins above come first
+    # include/ last, for the production coredev/system_core_clock.h: the
+    # stand-ins above come first
     includes = ['-DRA4M1_TEST_PRODUCTION_CLOCK_HEADER', '-I'+str(BUILD), '-I'+str(HERE/'include'),
                 '-I'+str(ROOT/'ARM/include'), '-I'+str(TARGET/'include'), '-I'+str(ROOT/'include')]
     # The register model is C++: the driver registers are host objects

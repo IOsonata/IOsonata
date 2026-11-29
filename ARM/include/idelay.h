@@ -41,7 +41,6 @@ SOFTWARE.
 #include <stdbool.h>
 #include <stddef.h>
 #include "coredev/system_core_clock.h"
-#include "math_int64.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -120,7 +119,7 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
 	else
 #endif
 	{
-		loops = Div64By32(Mul32To64(cnt, SystemMicroSecLoopCnt) + 999999U, 1000000U, NULL);
+		loops = ((uint64_t)cnt * SystemMicroSecLoopCnt + 999999ULL) / 1000000ULL;
 	}
 
 	// Keep the original ten-NOP signed countdown inside usDelay.
@@ -186,7 +185,7 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 	else
 #endif
 	{
-		loops = Div64By32(Mul32To64(cnt, SystemnsDelayFactor) + 999999999U, 1000000000U, NULL);
+		loops = ((uint64_t)cnt * SystemnsDelayFactor + 999999999ULL) / 1000000000ULL;
 	}
 
 	while (loops != 0U)

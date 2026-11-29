@@ -243,7 +243,7 @@ static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock
 		for (uint32_t m = 1; m <= 32; m++)
 		{
 			uint32_t output = m * sysclk;
-			uint64_t cco = Mul32To64(output, 2U << p);
+			uint64_t cco = (uint64_t)output * (2U << p);
 
 			if (cco < 156000000ULL || cco > 320000000ULL ||
 				output % SYSTEM_CORE_CLOCK != 0)

@@ -320,6 +320,15 @@ static void MathCheck()
 	uint64_t late[8];
 	uint32_t t;
 
+	assert(SamdTimerMul(0xFFFFFFFFU, 0xFFFFFFFFU) == 0xFFFFFFFE00000001ULL);
+	for (int i = 0; i < 100000; i++)
+	{
+		uint32_t a = (uint32_t)Rand64();
+		uint32_t b = (uint32_t)Rand64();
+
+		assert(SamdTimerMul(a, b) == (uint64_t)a * b);
+	}
+
 	for (uint32_t f : freqs)
 	{
 		limit = (UINT32_MAX * 1000000000ULL) / f;

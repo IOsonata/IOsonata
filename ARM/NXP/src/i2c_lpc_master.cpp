@@ -34,7 +34,6 @@ SOFTWARE.
 #include <stddef.h>
 #include "i2c_lpc_master.h"
 #include "coredev/interrupt.h"
-#include "math_int64.h"
 
 static void LpcI2CStop(DevIntrf_t *pIntrf);
 
@@ -246,8 +245,8 @@ static uint32_t LpcI2CSetRate(DevIntrf_t *pIntrf, uint32_t Rate)
 	}
 	uint32_t lowNs = Rate <= 100000U ? 4700U : 1300U;
 	uint32_t highNs = Rate <= 100000U ? 4000U : 600U;
-	uint32_t low = (uint32_t)Div64By32(Mul32To64(clock, lowNs) + 999999999U, 1000000000U, NULL);
-	uint32_t high = (uint32_t)Div64By32(Mul32To64(clock, highNs) + 999999999U, 1000000000U, NULL);
+	uint32_t low = (uint32_t)(((uint64_t)clock * lowNs + 999999999U) / 1000000000U);
+	uint32_t high = (uint32_t)(((uint64_t)clock * highNs + 999999999U) / 1000000000U);
 
 	if (low < 4U)
 	{
@@ -276,13 +275,12 @@ static uint32_t LpcI2CSetRate(DevIntrf_t *pIntrf, uint32_t Rate)
 		divisor = 131070U;
 	}
 	// Compare actual Hz errors of the adjacent divisors without truncation.
-	// Both errors fit 32 bits: at most the clock, and at most the rate.
-	if (divisor < 131070U && Mul32To64(Rate, divisor) <= clock)
+	if (divisor < 131070U && (uint64_t)Rate * divisor <= clock)
 	{
-		uint32_t error = clock - Rate * divisor;
-		uint32_t next = (uint32_t)(Mul32To64(Rate, divisor + 1U) - clock);
+		uint64_t error = clock - (uint64_t)Rate * divisor;
+		uint64_t next = (uint64_t)Rate * (divisor + 1U) - clock;
 
-		if (Mul32To64(next, divisor) < Mul32To64(error, divisor + 1U))
+		if (next * divisor < error * (divisor + 1U))
 		{
 			divisor++;
 		}
