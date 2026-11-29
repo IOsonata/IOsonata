@@ -90,8 +90,12 @@ cycles, not 9. DWT measured 4,948,883 and 2,474,078 loops per second,
 8.0010 and 8.0022 cycles per loop; the code uses them. The second timing
 with the measured factors failed as well, 88,882 us: `SystemCoreClockGet()`
 set the factors of the code again when the HF timer requested its clock.
-It now sets them only when the CPU clock changed. Not run yet with the new
-rates.
+It now sets them only when the CPU clock changed. Three runs with the new
+rates and that change, the RC clock between 39,591,808 and 39,601,152 Hz:
+usDelay 99,994 to 100,003 us and msDelay 99,996 to 100,006 us at both CPU
+speeds, the timing with the measured factors PASS, 0 failures. The measured
+cycles per loop were 8.0009 to 8.0010 and 8.0018 to 8.0025, the code has
+8.0010 and 8.0022.
 
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
