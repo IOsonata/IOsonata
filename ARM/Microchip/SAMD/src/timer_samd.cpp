@@ -167,14 +167,15 @@ static const SamdTimerHw_t s_SamdTimerHw[SAMD_TIMER_MAXCNT] = {
 // timer. 0 until measured.
 static const int32_t s_SamdTimerSetup[SAMD_SYSTICK_TIMER_DEVNO + 1] = {
 #if defined(__SAMD11D14AM__)
-	// SAMD11 Xplained Pro, 48 MHz, average of two TimerTest runs. The RTC
-	// value is the average of its six 1 s delays: each one is within about
-	// 205 us of it.
-	-709000,	// RTC
-	184834,		// TC1
-	184833,		// TC2
-	200334,		// TCC0
-	135500		// SysTick
+	// SAMD11 Xplained Pro, 48 MHz, TimerTest November 29, 2026, with the
+	// timers sDelay skips before each one held. The RTC runs from the OSC32K
+	// RC oscillator: its 1 s delay moved about 700 us between the runs of
+	// November 28 and 29, a rate change no setup time removes.
+	-18666,		// RTC
+	223168,		// TC1
+	225500,		// TC2
+	266001,		// TCC0
+	204834		// SysTick
 #elif defined(__SAMD21J18A__)
 	// SAMD21 Xplained Pro, 48 MHz. RTC delays of 1 s and 2 s took
 	// 1014736.667 us and 2027992 us against TC3. Subtract the fixed
