@@ -180,16 +180,18 @@ static const int32_t s_SamdTimerSetup[SAMD_SYSTICK_TIMER_DEVNO + 1] = {
 	// SAMD21 Xplained Pro, 48 MHz. RTC delays of 1 s and 2 s took
 	// 1014736.667 us and 2027992 us against TC3. Subtract the fixed
 	// overhead in nominal RTC time; the LF clock rate varies by device.
+	// The TC, TCC and SysTick values: average of two TimerTest runs,
+	// November 29, 2026, with the timers sDelay skips before each one held.
 	1460000,	// RTC
-	214333,		// TC3
-	214333,		// TC4
-	214333,		// TC5
-	214666,		// TC6
-	214000,		// TC7
-	226666,		// TCC0
-	210667,		// TCC1
-	207667,		// TCC2
-	162333		// SysTick
+	239000,		// TC3
+	240500,		// TC4
+	243667,		// TC5
+	258833,		// TC6
+	262000,		// TC7
+	280500,		// TCC0
+	277334,		// TCC1
+	283333,		// TCC2
+	258833		// SysTick
 #else
 	0
 #endif
