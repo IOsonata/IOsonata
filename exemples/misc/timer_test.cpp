@@ -224,9 +224,10 @@ static void TimerTestTriggers(void)
 	msDelay(windowMs);
 	TimerDisableTrigger(&s_Timer, trig);
 	count = s_TrigCount;
-	expected = period ? (uint32_t)(windowMs * 1000000ULL / period) : 0U;
+	// The window in nsec fits 32 bits, a period above it gives 0
+	expected = period != 0U && period <= UINT32_MAX ? (windowMs * 1000000U) / (uint32_t)period : 0U;
 	UARTprintf(&s_Uart, "Continuous trigger, period %lu us: %lu triggers in %lu ms\r\n",
-		(unsigned long)(period / 1000U), (unsigned long)count,
+		(unsigned long)Div64By32(period, 1000U, NULL), (unsigned long)count,
 		(unsigned long)windowMs);
 	TimerTestResult("Continuous trigger", count >= 2U && expected >= 1U &&
 		count >= expected - 1U && count <= expected + 1U);
@@ -255,7 +256,8 @@ static bool TimerTestRefused(const TimerCfg_t *pCfg)
 static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
 {
 	uint64_t start;
-	int64_t diff;
+	uint64_t elapsed;
+	int32_t diff;
 	uint32_t us;
 	bool lowPower;
 	bool clock;
@@ -267,12 +269,14 @@ static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
 	{
 		start = TimerGetNanosecond(&s_RefTimer);
 		ok = sDelayTimer(DevNo, 1);
-		diff = (int64_t)(TimerGetNanosecond(&s_RefTimer) - start) - 1000000000LL;
+		elapsed = TimerGetNanosecond(&s_RefTimer) - start;
 		(void)TimerPowerOff(&s_RefTimer);
 
-		us = (uint32_t)((diff + 1000000000LL) / 1000LL);
+		// The time over 1 s, within 2.1 s of it for a valid measure
+		us = (uint32_t)Div64By32(elapsed, 1000U, NULL);
+		diff = (int32_t)((uint32_t)elapsed - 1000000000U);
 		UARTprintf(&s_Uart, "sDelayTimer(%d, 1): %lu us, %ld us from 1 s, setup time %ld ns\r\n",
-			DevNo, (unsigned long)us, (long)(diff / 1000LL), (long)(nsSetup + diff));
+			DevNo, (unsigned long)us, (long)(diff / 1000), (long)((int64_t)nsSetup + diff));
 		TimerTestResult("sDelayTimer within 2 percent", ok && us >= 980000U && us <= 1020000U);
 	}
 	else
