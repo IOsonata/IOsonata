@@ -60,8 +60,8 @@ SOFTWARE.
 #if RA4M1_SOSC_STARTUP_US == 0 || RA4M1_SOSC_STARTUP_US > 60000000UL
 #error "RA4M1 SOSC startup delay must be 1..60000000 us"
 #endif
-#if RA4M1_STARTUP_TIMEOUT == 0 || RA4M1_NSDELAY_FACTOR == 0
-#error "RA4M1 startup timeout and delay factor must be nonzero"
+#if RA4M1_STARTUP_TIMEOUT == 0
+#error "RA4M1 startup timeout must be nonzero"
 #endif
 
 #define RA4M1_USB_SCKE       0x0400U
@@ -467,8 +467,10 @@ void SystemCoreClockUpdate(void)
 		shift = (dividers >> (4U * (3U - i))) & 7U;
 		s_PeriphClock[i] = shift <= 6U ? source >> shift : 0;
 	}
-	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		13000000UL, ((uint64_t)RA4M1_NSDELAY_FACTOR * 48000UL));
+	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
+		24000000UL, 1845673UL, 48000000UL, 3691827UL);
+	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
+		24000000UL, RA4M1_NS_LOOPS_24MHZ, 48000000UL, RA4M1_NS_LOOPS_48MHZ);
 }
 
 uint32_t SystemCoreClockGet(void)

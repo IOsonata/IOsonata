@@ -1,3 +1,6 @@
+#ifdef RA4M1_TEST_PRODUCTION_CLOCK_HEADER
+#include_next "coredev/system_core_clock.h"
+#else
 /* TEST SHIM: generic IOsonata clock contract subset, NOT a production header. */
 #ifndef TEST_CLOCK_H
 #define TEST_CLOCK_H
@@ -18,4 +21,5 @@ void SystemLowFreqClockDisable(void);
 bool SystemHighFreqClockEnable(void);
 void SystemHighFreqClockDisable(void);
 void SystemOscInit(void);
+#endif
 #endif

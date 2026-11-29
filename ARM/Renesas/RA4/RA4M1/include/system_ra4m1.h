@@ -54,10 +54,17 @@ SOFTWARE.
 #define RA4M1_STARTUP_TIMEOUT     1000000UL
 #endif
 
-// Reference nanoseconds per loop at 48 MHz. This value is not calibrated
-// on RA4M1; do not use nsDelay for clock-startup or protocol timing here.
-#ifndef RA4M1_NSDELAY_FACTOR
-#define RA4M1_NSDELAY_FACTOR      27UL
+// EK-RA4M1 CoreClockTest measurements, in loop iterations per second.
+// An explicit RA4M1_NSDELAY_FACTOR specifies nanoseconds per loop at 48 MHz.
+#ifdef RA4M1_NSDELAY_FACTOR
+#if RA4M1_NSDELAY_FACTOR == 0
+#error "RA4M1_NSDELAY_FACTOR must be nonzero"
+#endif
+#define RA4M1_NS_LOOPS_24MHZ (500000000UL / RA4M1_NSDELAY_FACTOR)
+#define RA4M1_NS_LOOPS_48MHZ (1000000000UL / RA4M1_NSDELAY_FACTOR)
+#else
+#define RA4M1_NS_LOOPS_24MHZ 7999048UL
+#define RA4M1_NS_LOOPS_48MHZ 15999065UL
 #endif
 
 // The normal boot image auto-starts the 24 MHz HOCO. Reset execution remains

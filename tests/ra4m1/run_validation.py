@@ -198,7 +198,7 @@ def main():
     BUILD.mkdir(exist_ok=True)
     prepare_register_model()
     # include/ last, for math_int64.h: the stand-ins above come first
-    includes = ['-I'+str(BUILD), '-I'+str(HERE/'include'),
+    includes = ['-DRA4M1_TEST_PRODUCTION_CLOCK_HEADER', '-I'+str(BUILD), '-I'+str(HERE/'include'),
                 '-I'+str(ROOT/'ARM/include'), '-I'+str(TARGET/'include'), '-I'+str(ROOT/'include')]
     # The register model is C++: the driver registers are host objects
     # (include/ra4m1_host_regs.h). system_ra4m1.c is compiled as C++ there,
@@ -250,7 +250,7 @@ def main():
     probe = BUILD/'probe.o'
     run([clang,*flags,'-mfloat-abi=soft','-Os',*includes,'-c',HERE/'link_probe.c','-o',probe])
     objects.append(probe)
-    # The system file divides 64-bit values in ArmDelayClockSetDivisors, from
+    # The system file uses 64-bit division in CalcDelayFactor, from
     # the compiler runtime as in a firmware link
     libgcc = os.environ.get('ARM_LIBGCC')
     if not libgcc and shutil.which('arm-none-eabi-gcc'):

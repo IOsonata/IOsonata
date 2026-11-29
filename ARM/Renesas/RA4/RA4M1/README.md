@@ -211,10 +211,10 @@ Check the return value, `g_Ra4m1StartupError`, and live clock queries before
 resuming clients. Cold-start failures stop before entering the application.
 The enum in `system_ra4m1.h` names the debugger-visible failure stages.
 
-The existing generic `nsDelay` factor starts at an uncalibrated value of 27;
-`RA4M1_NSDELAY_FACTOR` is build-time overridable. Startup never uses that API.
-The shared generic delay loops, low-frequency operation, and delay accuracy
-still require target measurement; no timing-accuracy claim is made here.
+SystemCoreClockUpdate sets the microsecond and nanosecond delay loop rates
+from EK-RA4M1 CoreClockTest measurements at 24 MHz and 48 MHz. A build can
+override the nanosecond calibration with `RA4M1_NSDELAY_FACTOR`, expressed
+in nanoseconds per loop at 48 MHz.
 
 ## Boot options and linker layout
 
