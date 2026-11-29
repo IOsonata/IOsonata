@@ -1,0 +1,33 @@
+# SAM D11 TimerTest
+
+`exemples/misc/timer_test.cpp` on the SAMD11 Xplained Pro. Build the
+IOsonata_SAMD11D14AM library and TimerTest with the same configuration.
+
+The test of all the timers does not fit the 16 KB flash. `src/board.h` sets:
+
+- `TIMER_TEST_DEVNO`: the timer tested, 0 the RTC, 1 TC1, 2 TC2, 3 TCC0,
+  4 SysTick. The sDelay checks are left out.
+- `TIMER_TEST_SEMIHOST`: the Debug build prints to the debugger console
+  through semihosting, without the UART driver. Enable semihosting in the
+  debug probe software, for example `arm semihosting enable` in OpenOCD.
+
+Only the Debug build fits. The Release build prints to the UART and needs
+about 18.2 KB.
+
+The `setup time` printed on the `sDelayTimer` line is the value of the timer
+for `s_SamdTimerSetup` in `ARM/Microchip/SAMD/src/timer_samd.cpp`.
+
+## Size
+
+Debug build, Arm GCC 15.2.1, `-Os`, LTO, flash used (text and initialized
+data) of the 16384 bytes:
+
+| TIMER_TEST_DEVNO | Timer | Flash |
+| ---: | --- | ---: |
+| 0 | RTC | 15852 |
+| 1 | TC1 | 15856 |
+| 2 | TC2 | 15872 |
+| 3 | TCC0 | 15860 |
+| 4 | SysTick | 15816 |
+
+Not run on hardware yet.
