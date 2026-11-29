@@ -8,7 +8,8 @@ come from the System Core configuration, not from board-specific test lists.
 Both build configurations log to UART without a debugger.
 One LF timer and one HF timer check counting after clock requests are
 released. The HF timer, with the interrupts off, times usDelay, msDelay and
-nsDelay at the highest and lowest CPU frequency, within 2 percent. With
+nsDelay at the highest and lowest CPU frequency, within 2 percent. On the
+Cortex-M0 and M0+, nsDelay is timed in calls of up to 2001 loops. With
 CORE_CLOCK_TEST_DELAY_CALIBRATION, the delay factors are measured at both
 frequencies, timed again with the measured values, and printed for the port.
 
@@ -75,6 +76,12 @@ SOFTWARE.
 #define CORE_CLOCK_TEST_DELAY_US	100000U
 #define CORE_CLOCK_TEST_DELAY_MIN_US	98000U
 #define CORE_CLOCK_TEST_DELAY_MAX_US	102000U
+
+#if defined(__ARM_ARCH_6M__)
+// nsDelay of the Cortex-M0 and M0+ counts up to 2198 loops a call. Its loops
+// are timed as calls of 2001 loops less as many calls of 1 loop.
+#define CORE_CLOCK_TEST_NS_LOOPS	2000U
+#endif
 
 // The generic API is declared for every target. A weak reference lets the
 // diagnostic report a missing MCU implementation instead of failing at link
@@ -461,6 +468,49 @@ static void CoreClockTestDelayDivisors(const DelayCalibrationPoint_t *pSample)
 		(unsigned)pSample->CpuHz, (unsigned)usDivisor, (unsigned)nsDivisor);
 }
 
+#if defined(__ARM_ARCH_6M__)
+// Time Calls calls of nsDelay of Loops loops each, the interrupts off. The
+// count is the largest one of Loops loops, nsDelay rounds it up. It is read
+// from a volatile, so the calls of each count run the same code.
+static uint32_t CoreClockTestNsCalls(uint32_t Calls, uint32_t Loops)
+{
+	volatile uint32_t count;
+	uint32_t start;
+	uint32_t elapsed;
+	uint32_t state;
+	uint32_t i;
+
+	count = (uint32_t)((uint64_t)Loops * 1000000000ULL / SystemnsDelayFactor);
+	state = DisableInterrupt();
+	start = TimerGetMicrosecond(&s_Timer);
+	for (i = 0U; i < Calls; i++)
+	{
+		nsDelay(count);
+	}
+	elapsed = TimerGetMicrosecond(&s_Timer) - start;
+	EnableInterrupt(state);
+
+	return elapsed;
+}
+
+// The time of nsDelay(100000000), its SystemnsDelayFactor / 10 loops rounded
+// up, from the calls of 2001 loops less the calls of 1 loop. The time of a
+// call outside its loop is the same for every count and cancels.
+static uint32_t CoreClockTestNsDelayTime(void)
+{
+	uint64_t elapsed;
+	uint32_t loops;
+	uint32_t calls;
+
+	loops = (SystemnsDelayFactor + 9U) / 10U;
+	calls = (loops + CORE_CLOCK_TEST_NS_LOOPS - 1U) / CORE_CLOCK_TEST_NS_LOOPS;
+	elapsed = CoreClockTestNsCalls(calls, CORE_CLOCK_TEST_NS_LOOPS + 1U) -
+		CoreClockTestNsCalls(calls, 1U);
+
+	return (uint32_t)(elapsed * loops / ((uint64_t)calls * CORE_CLOCK_TEST_NS_LOOPS));
+}
+#endif
+
 // Time one delay function with the HF timer, the interrupts off, so no
 // interrupt handler adds to the delay. The timer counts with them off.
 static uint32_t CoreClockTestDelayTime(int Function)
@@ -469,6 +519,12 @@ static uint32_t CoreClockTestDelayTime(int Function)
 	uint32_t elapsed;
 	uint32_t state;
 
+#if defined(__ARM_ARCH_6M__)
+	if (Function == 2)
+	{
+		return CoreClockTestNsDelayTime();
+	}
+#endif
 	state = DisableInterrupt();
 	start = TimerGetMicrosecond(&s_Timer);
 	if (Function == 0)
@@ -479,10 +535,12 @@ static uint32_t CoreClockTestDelayTime(int Function)
 	{
 		msDelay(CORE_CLOCK_TEST_DELAY_US / 1000U);
 	}
+#if !defined(__ARM_ARCH_6M__)
 	else
 	{
 		nsDelay(100000000U);
 	}
+#endif
 	elapsed = TimerGetMicrosecond(&s_Timer) - start;
 	EnableInterrupt(state);
 
