@@ -41,6 +41,12 @@ SOFTWARE.
 #include <stdbool.h>
 #include <stddef.h>
 #include "coredev/system_core_clock.h"
+
+/** @addtogroup Utilities
+  * @{
+  */
+
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -49,10 +55,6 @@ extern uint32_t SystemCoreClock;
 // Calibrated loop iterations per second for each existing assembly loop.
 extern uint32_t SystemMicroSecLoopCnt;
 extern uint32_t SystemnsDelayFactor;
-
-/** @addtogroup Utilities
-  * @{
-  */
 
 /**
  * @brief	Nanosecond delay.
@@ -69,8 +71,8 @@ extern uint32_t SystemnsDelayFactor;
  *
  * @param	cnt : nanosecond count
  */
-static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
-{
+static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt) {
+
 #if defined(__ARM_ARCH_6M__)
 	uint32_t loops;
 	uint32_t remaining;
@@ -165,8 +167,7 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
  *
  * @param	cnt : microsecond delay count
  */
-static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
-{
+static inline __attribute__((always_inline)) void usDelay(uint32_t cnt) {
 	uint64_t loops;
 	uint32_t chunk;
 	uint32_t remaining;
@@ -226,8 +227,7 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
  * @brief	Millisecond delay.
  * @param	ms : Milliseconds to wait.
  */
-static inline void msDelay(uint32_t ms)
-{
+static inline void msDelay(uint32_t ms) {
 	// Split before converting milliseconds to the 32-bit microsecond count.
 	while (ms > UINT32_MAX / 1000U)
 	{
@@ -257,10 +257,10 @@ static inline void msDelay(uint32_t ms)
  */
 bool sDelay(uint32_t Seconds);
 
-/** @} End of group Utilities */
-
 #ifdef __cplusplus
 }
 #endif
 
-#endif
+/** @} End of group Utilities */
+
+#endif // __IDELAY_H__
