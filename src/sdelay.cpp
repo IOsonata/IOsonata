@@ -192,8 +192,8 @@ static bool SDelayRun(uint32_t Seconds, uint32_t StartUs)
 #endif
 
 	// The clock start and the setup of the timer are part of the call
-	remaining = (uint64_t)Seconds * 1000000000ULL;
-	setup = (int64_t)StartUs * 1000LL + s_SDelayTimer.nsSetup;
+	remaining = Mul32To64(Seconds, 1000000000U);
+	setup = (int64_t)Mul32To64(StartUs, 1000U) + s_SDelayTimer.nsSetup;
 	if (setup >= 0)
 	{
 		remaining -= (uint64_t)setup < remaining ? (uint64_t)setup : remaining;

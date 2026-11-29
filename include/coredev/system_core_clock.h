@@ -62,6 +62,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <stdint.h>
 
+#include "math_int64.h"
+
 /// Reset reasons, ORed, returned by SystemResetReason
 #define SYSTEM_RESET_POWERON		(1UL << 0)	//!< Power on or brown out
 #define SYSTEM_RESET_PIN			(1UL << 1)	//!< Reset pin
@@ -389,16 +391,16 @@ static inline uint32_t CalcDelayFactor(uint32_t CpuHz, uint32_t LowHz,
 		{
 			return LowFactor;
 		}
-		return (uint32_t)(((uint64_t)LowFactor * CpuHz + LowHz / 2U) / LowHz);
+		return (uint32_t)Div64By32(Mul32To64(LowFactor, CpuHz) + LowHz / 2U, LowHz, NULL);
 	}
 	if (CpuHz >= HighHz)
 	{
-		return (uint32_t)(((uint64_t)HighFactor * CpuHz + HighHz / 2U) / HighHz);
+		return (uint32_t)Div64By32(Mul32To64(HighFactor, CpuHz) + HighHz / 2U, HighHz, NULL);
 	}
 	span = HighHz - LowHz;
 
-	return (uint32_t)(((uint64_t)LowFactor * (HighHz - CpuHz) +
-		(uint64_t)HighFactor * (CpuHz - LowHz) + span / 2U) / span);
+	return (uint32_t)Div64By32(Mul32To64(LowFactor, HighHz - CpuHz) +
+		Mul32To64(HighFactor, CpuHz - LowHz) + span / 2U, span, NULL);
 }
 
 /**

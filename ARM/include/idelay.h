@@ -119,7 +119,7 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
 	else
 #endif
 	{
-		loops = ((uint64_t)cnt * SystemMicroSecLoopCnt + 999999ULL) / 1000000ULL;
+		loops = Div64By32(Mul32To64(cnt, SystemMicroSecLoopCnt) + 999999U, 1000000U, NULL);
 	}
 
 	// Keep the original ten-NOP signed countdown inside usDelay.
@@ -185,7 +185,7 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 	else
 #endif
 	{
-		loops = ((uint64_t)cnt * SystemnsDelayFactor + 999999999ULL) / 1000000000ULL;
+		loops = Div64By32(Mul32To64(cnt, SystemnsDelayFactor) + 999999999U, 1000000000U, NULL);
 	}
 
 	while (loops != 0U)
