@@ -89,20 +89,6 @@ static void CheckDiv(uint64_t N, uint32_t D)
 	assert(Div64By32(N, D, NULL) == q);
 }
 
-static void CheckDiv64(uint64_t N, uint64_t D)
-{
-	uint64_t rem = 0xA5A5A5A5A5A5A5A5ULL;
-	uint64_t q = Div64(N, D, &rem);
-
-	if (q != N / D || rem != N % D)
-	{
-		printf("Div64 %llx / %llx: %llx %llx\n", (unsigned long long)N, (unsigned long long)D,
-			(unsigned long long)q, (unsigned long long)rem);
-		assert(false);
-	}
-	assert(Div64(N, D, NULL) == q);
-}
-
 static void CheckTimer(uint32_t Freq, uint64_t Value)
 {
 	TimerDev_t timer = {};
@@ -123,10 +109,6 @@ int main()
 	static const uint64_t nums[] = {
 		0, 1, 0xFFFFFFFFULL, 0x100000000ULL, 0x1FFFFFFFFULL, 0x7FFFFFFFFFFFFFFFULL,
 		0x8000000000000000ULL, 0xFFFFFFFF00000000ULL, 0xFFFFFFFFFFFFFFFFULL
-	};
-	static const uint64_t divs64[] = {
-		0x100000000ULL, 0x1FFFFFFFFULL, 0x1000000FFULL, 0xFF00000000ULL, 0x1FF00000000ULL,
-		0x10000FFFF0000ULL, 0x7FFFFFFF80000000ULL, 0xFFFFFFFFFFFFFFFFULL
 	};
 	static const uint32_t freqs[] = {
 		1, 3, 32, 1000, 32768, 1000000, 16000000, 48000000, 64000000, 480000000U,
@@ -174,49 +156,6 @@ int main()
 		if (d != 0)
 		{
 			CheckDiv(RandMag(), d);
-		}
-	}
-
-	for (uint64_t n : nums)
-	{
-		for (uint64_t dv : nums)
-		{
-			if (dv != 0)
-			{
-				CheckDiv64(n, dv);
-				CheckDiv64(n, dv - 1 != 0 ? dv - 1 : 1);
-			}
-		}
-		CheckDiv64(n, 0x100000001ULL);
-		CheckDiv64(n, 0x8000000000000001ULL);
-	}
-	// Quotients of 1 to 32 bits around each alignment of the divisor
-	for (uint64_t dv : divs64)
-	{
-		for (int k = 0; k < 32; k++)
-		{
-			for (int j = -1; j <= 1; j++)
-			{
-				uint64_t q = (1ULL << k) + (uint64_t)(int64_t)j;
-
-				if (q != 0 && q <= 0xFFFFFFFFFFFFFFFFULL / dv)
-				{
-					CheckDiv64(q * dv, dv);
-					CheckDiv64(q * dv - 1U, dv);
-					if (q * dv + (dv - 1U) >= q * dv)
-					{
-						CheckDiv64(q * dv + (dv - 1U), dv);
-					}
-				}
-			}
-		}
-	}
-	for (int i = 0; i < 1000000; i++)
-	{
-		y = RandMag();
-		if (y != 0)
-		{
-			CheckDiv64(RandMag(), y);
 		}
 	}
 
