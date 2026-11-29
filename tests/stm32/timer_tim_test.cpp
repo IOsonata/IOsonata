@@ -704,7 +704,7 @@ static void TestEach(void)
 		CHECK(s_NvicEn[info.IrqNo] && s_NvicEn[info.CcIrqNo]);
 		CHECK(s_NvicPrio[info.IrqNo] == 2 && s_NvicPrio[info.CcIrqNo] == 2);
 		CHECK(d.GetMaxTrigger(&d) == trig && d.FindAvailTrigger(&d) == 0);
-		CHECK(d.EnableExtTrigger(&d, 0, TIMER_EXTTRIG_SENSE_TOGGLE) == false);
+		CHECK(TimerEnableExtTrigger(&d, 0, TIMER_EXTTRIG_SENSE_TOGGLE) == false);
 
 		// All triggers, single shot, 1 ms
 		for (int n = 0; n < trig; n++)

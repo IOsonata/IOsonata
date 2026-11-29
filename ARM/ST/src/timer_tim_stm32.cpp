@@ -1035,15 +1035,6 @@ static uint64_t StTimTriggerEnable(TimerDev_t * const pTimer, int TrigNo, uint64
 	return actual;
 }
 
-static void StTimDisableExtTrigger(TimerDev_t * const pTimer)
-{
-}
-
-static bool StTimEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	return false;
-}
-
 static void StTimService(int Idx)
 {
 	const StTimInfo_t *info = &s_StTimInfo[Idx];
@@ -1233,8 +1224,6 @@ bool Stm32TimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	pTimer->FindAvailTrigger = StTimFindAvailTrigger;
 	pTimer->DisableTrigger = StTimTriggerDisable;
 	pTimer->EnableTrigger = StTimTriggerEnable;
-	pTimer->DisableExtTrigger = StTimDisableExtTrigger;
-	pTimer->EnableExtTrigger = StTimEnableExtTrigger;
 
 	StTimResetCounter(idx);
 	NVIC_SetPriority(info->IrqNo, pCfg->IntPrio);

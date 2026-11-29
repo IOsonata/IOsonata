@@ -677,15 +677,6 @@ static void StLptDisableTrigger(TimerDev_t * const pTimer, int TrigNo)
 	}
 }
 
-static bool StLptEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	return false;
-}
-
-static void StLptDisableExtTrigger(TimerDev_t * const pTimer)
-{
-}
-
 static void StLptIRQHandler(int DevNo)
 {
 	StLptDev_t *dev = &s_StLptDev[DevNo];
@@ -945,8 +936,6 @@ bool Stm32LptimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	pTimer->FindAvailTrigger = StLptFindAvailTrigger;
 	pTimer->DisableTrigger = StLptDisableTrigger;
 	pTimer->EnableTrigger = StLptEnableTrigger;
-	pTimer->DisableExtTrigger = StLptDisableExtTrigger;
-	pTimer->EnableExtTrigger = StLptEnableExtTrigger;
 
 	dev->pTimer = pTimer;
 	dev->BaseFreq = base;
