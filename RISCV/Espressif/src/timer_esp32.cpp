@@ -513,13 +513,14 @@ static uint64_t Esp32EnableTrigger(TimerDev_t *pTimer, int TrigNo,
 	return actual;
 }
 
-static void Esp32DisableExtTrigger(TimerDev_t *pTimer)
+// The timer group driver has no external trigger
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
 {
 	(void)pTimer;
 }
 
-static bool Esp32EnableExtTrigger(TimerDev_t *pTimer, int DevNo,
-									TIMER_EXTTRIG_SENSE Sense)
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int DevNo,
+							TIMER_EXTTRIG_SENSE Sense)
 {
 	(void)pTimer;
 	(void)DevNo;
@@ -649,8 +650,6 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 	pTimer->FindAvailTrigger = Esp32FindTrigger;
 	pTimer->DisableTrigger = Esp32DisableTrigger;
 	pTimer->EnableTrigger = Esp32EnableTrigger;
-	pTimer->DisableExtTrigger = Esp32DisableExtTrigger;
-	pTimer->EnableExtTrigger = Esp32EnableExtTrigger;
 	pTimer->GetTaskEndpoint = NULL;
 	pTimer->ExecuteTask = NULL;
 
