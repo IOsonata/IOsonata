@@ -8,6 +8,7 @@ TEST = ROOT / "exemples/misc/core_clock_test.cpp"
 ARM = ROOT / "ARM/include/idelay.h"
 ARM_CAL = ROOT / "ARM/include/system_core_clock_calibration.h"
 RISCV = ROOT / "RISCV/include/idelay.h"
+RISCV_CAL = RISCV.with_name("system_core_clock_calibration.h")
 
 
 class GenericDelayCalibration(unittest.TestCase):
@@ -26,7 +27,10 @@ class GenericDelayCalibration(unittest.TestCase):
 		arm = ARM.read_text(encoding="utf-8")
 		cal = ARM_CAL.read_text(encoding="utf-8")
 		riscv = RISCV.read_text(encoding="utf-8")
-		for source in (cal, riscv):
+		self.assertNotIn("DelayCalibration", riscv)
+		self.assertNotIn("system_core_clock_calibration.h", riscv)
+		self.assertIn('#include "system_core_clock_calibration.h"', TEST.read_text())
+		for source in (cal, RISCV_CAL.read_text()):
 			self.assertIn("} DelayCalibrationPoint_t;", source)
 			self.assertIn("bool DelayCalibrationMeasure(", source)
 			self.assertIn("bool DelayCalibrationFromTimer(", source)
@@ -52,7 +56,7 @@ class GenericDelayCalibration(unittest.TestCase):
 		self.assertIn("CoreClockTestDelay(&s_DelayLow);", source)
 		self.assertIn('CoreClockTestPrint("CalcDelayFactor us:', source)
 		self.assertIn("static inline bool DelayCalibrationApply(", cal)
-		self.assertIn("static inline bool DelayCalibrationApply(", riscv)
+		self.assertIn("static inline bool DelayCalibrationApply(", RISCV_CAL.read_text())
 		self.assertNotIn("DelayCalibrationInterpolate(", arm)
 		self.assertNotIn("DelayCalibrationInterpolate(", riscv)
 

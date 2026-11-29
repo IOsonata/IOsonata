@@ -51,13 +51,6 @@ SOFTWARE.
 #include <stdbool.h>
 
 #include "coredev/system_core_clock.h"
-typedef struct {
-	uint32_t CpuHz;
-	uint32_t UsLoopsPerSecond;
-	uint32_t NsLoopsPerSecond;
-	bool Measured;
-} DelayCalibrationPoint_t;
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -175,54 +168,6 @@ static inline __attribute__((always_inline)) void msDelay(uint32_t ms)
 {
 	uint64_t cycles = ((uint64_t)ms * SystemCoreClock + 999ULL) / 1000ULL;
 	IOsonataRiscvDelayCycles(cycles);
-}
-
-
-// No independently calibrated nanosecond assembly loop on RISC-V.
-static inline void DelayCalibrationProbeNs(uint32_t Nanoseconds)
-{
-	nsDelay(Nanoseconds);
-}
-
-// RISC-V delay uses CPU cycles, not ARM loop-iteration factors.
-// Counter-based delays require no loop-factor calibration. Without a counter,
-// the high-frequency Timer test still validates timing; its result must not
-// be presented as a calibrated loop factor until the MCU supplies one.
-static inline bool DelayCalibrationMeasure(DelayCalibrationPoint_t *pPoint)
-{
-	if (pPoint != NULL)
-	{
-		pPoint->CpuHz = SystemCoreClockGet();
-		pPoint->UsLoopsPerSecond = 0U;
-		pPoint->NsLoopsPerSecond = 0U;
-		pPoint->Measured = false;
-	}
-	return false;
-}
-
-static inline bool DelayCalibrationFromTimer(uint32_t CpuHz,
-	uint32_t UsElapsed, uint32_t NsElapsed,
-	DelayCalibrationPoint_t *pPoint)
-{
-	(void)UsElapsed;
-	(void)NsElapsed;
-	if (pPoint != NULL)
-	{
-		pPoint->CpuHz = CpuHz;
-		pPoint->UsLoopsPerSecond = 0U;
-		pPoint->NsLoopsPerSecond = 0U;
-		pPoint->Measured = false;
-	}
-	return false;
-}
-
-// The delays count CPU cycles, there is no delay factor to set
-static inline bool DelayCalibrationApply(const DelayCalibrationPoint_t *pPoint,
-	DelayCalibrationPoint_t *pOld)
-{
-	(void)pPoint;
-	(void)pOld;
-	return false;
 }
 
 /** @} End of group Utilities */

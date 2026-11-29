@@ -43,6 +43,7 @@ SOFTWARE.
 #include "coredev/uart.h"
 #include <stdarg.h>
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 #include "iopinctrl.h"
 #include "board.h"
 
