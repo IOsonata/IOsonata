@@ -109,7 +109,7 @@ static uint32_t Re01AgtLost(uint32_t Freq)
 
 	if (core)
 	{
-		cpu = (uint32_t)(((uint64_t)RE01_TIMER_AGT_STOP_CYCLES * Freq + core / 2) / core);
+		cpu = (uint32_t)Div64By32(Mul32To64(RE01_TIMER_AGT_STOP_CYCLES, Freq) + core / 2U, core, NULL);
 	}
 
 	return RE01_TIMER_AGT_RESTART + cpu;
@@ -353,7 +353,7 @@ static uint32_t Re01AgtSetFrequency(TimerDev_t * const pTimer, uint32_t Freq)
 	}
 	dev->pAgtReg->AGTMR2 = (dev->pAgtReg->AGTMR2 & ~AGT0_AGTMR2_CKS_Msk) | cks;
 	pTimer->Freq = freq;
-	pTimer->nsPeriod = (1000000000ULL + (freq >> 1)) / freq;
+	pTimer->nsPeriod = (1000000000U + (freq >> 1)) / freq;
 	dev->Lost = Re01AgtLost(freq);
 	Re01TimerSetPeriods(dev, cc);
 	Re01AgtReset(pTimer);

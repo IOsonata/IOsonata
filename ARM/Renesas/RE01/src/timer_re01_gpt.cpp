@@ -289,7 +289,7 @@ static uint32_t Re01GptSetFrequency(TimerDev_t *pTimer, uint32_t Freq)
 	}
 	dev->pGptReg->GTCR = code << GPT320_GTCR_TPCS_Pos;
 	pTimer->Freq = freq;
-	pTimer->nsPeriod = (1000000000ULL + (freq >> 1)) / freq;
+	pTimer->nsPeriod = (1000000000U + (freq >> 1)) / freq;
 	dev->Margin = Re01TimerMargin(freq);
 	Re01TimerSetPeriods(dev, cc);
 	Re01GptReset(pTimer);
