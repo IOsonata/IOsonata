@@ -628,7 +628,7 @@ static bool StTimPlan(int PclkIdx, uint32_t Freq, uint32_t *pDiv, uint32_t *pFre
 		return false;
 	}
 
-	uint32_t div = Freq > 0 ? (uint32_t)Div64By32((uint64_t)base + (Freq >> 1), Freq, NULL) : 1;
+	uint32_t div = Freq > 0 ? (uint32_t)(((uint64_t)base + (Freq >> 1)) / Freq) : 1;
 
 	if (div == 0)
 	{
@@ -654,23 +654,18 @@ static uint32_t StTimMaxTicks(const StTimInfo_t *pInfo)
 // Closest period in counts, 4 to Max, and the period it makes in nsec
 static bool StTimPeriod(uint32_t Freq, uint64_t nsPeriod, uint32_t Max, uint32_t *pTicks, uint64_t *pActual)
 {
-	uint64_t sec;
-	uint64_t val;
-	uint32_t ns;
-
 	if (Freq == 0 || nsPeriod == 0)
 	{
 		return false;
 	}
 
-	sec = Div64By32(nsPeriod, 1000000000U, &ns);
-	val = Max;
+	uint64_t sec = nsPeriod / 1000000000ULL;
+	uint64_t val = Max;
 
-	// Whole seconds and the rest apart, the product would overflow otherwise.
-	// The seconds product fits 32 bits here.
+	// Whole seconds and the rest apart, the product would overflow otherwise
 	if (sec <= UINT32_MAX / Freq)
 	{
-		val = (uint32_t)sec * Freq + Div64By32(Mul32To64(ns, Freq) + 500000000U, 1000000000U, NULL);
+		val = sec * Freq + ((nsPeriod - sec * 1000000000ULL) * Freq + 500000000ULL) / 1000000000ULL;
 	}
 	if (val > Max)
 	{
@@ -681,7 +676,7 @@ static bool StTimPeriod(uint32_t Freq, uint64_t nsPeriod, uint32_t Max, uint32_t
 		val = 4;
 	}
 	*pTicks = (uint32_t)val;
-	*pActual = Div64By32(Mul32To64((uint32_t)val, 1000000000U) + (Freq >> 1), Freq, NULL);
+	*pActual = (val * 1000000000ULL + (Freq >> 1)) / Freq;
 
 	return true;
 }
@@ -881,7 +876,7 @@ static uint32_t StTimSetFrequency(TimerDev_t * const pTimer, uint32_t Freq)
 	info->pReg->CR1 = TIM_CR1_URS;
 	info->pReg->PSC = div - 1;
 	pTimer->Freq = freq;
-	pTimer->nsPeriod = (1000000000U + (freq >> 1)) / freq;
+	pTimer->nsPeriod = (1000000000ULL + (freq >> 1)) / freq;
 	for (int i = 0; i < StTimTrigCnt(info); i++)
 	{
 		if (info->pTrig[i].bActive)
@@ -1111,7 +1106,7 @@ static void StTimService(int Idx)
 			// when on time.
 			uint64_t late = now - trig->Deadline;
 
-			trig->Deadline += late < trig->Ticks ? trig->Ticks : NextMultiple64By32(late, trig->Ticks);
+			trig->Deadline += late < trig->Ticks ? trig->Ticks : (late / trig->Ticks + 1) * trig->Ticks;
 			StTimArm(Idx, i);
 		}
 		EnableInterrupt(state);
@@ -1217,7 +1212,7 @@ bool Stm32TimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	dev->pTimer = pTimer;
 	pTimer->DevNo = pCfg->DevNo;
 	pTimer->Freq = freq;
-	pTimer->nsPeriod = (1000000000U + (freq >> 1)) / freq;
+	pTimer->nsPeriod = (1000000000ULL + (freq >> 1)) / freq;
 	pTimer->EvtHandler = pCfg->EvtHandler;
 	pTimer->Disable = StTimDisable;
 	pTimer->PowerOff = NULL;
