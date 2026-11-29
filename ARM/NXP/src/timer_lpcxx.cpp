@@ -91,23 +91,13 @@ static uint64_t LpcTimerCount(LpcTimer_t * const pDev)
 // LPC_TIMER_TICKS_MIN
 static uint64_t LpcTimerTicks(uint32_t Freq, uint64_t nsPeriod)
 {
-	uint32_t ns;
-	uint64_t seconds = Div64By32(nsPeriod, 1000000000U, &ns);
-	uint64_t fraction = Div64By32(Mul32To64(ns, Freq) + 500000000U, 1000000000U, NULL);
-	uint64_t high = 0U;
+	uint64_t seconds = nsPeriod / 1000000000ULL;
+	uint64_t fraction = ((nsPeriod % 1000000000ULL) * Freq + 500000000ULL) / 1000000000ULL;
 	uint64_t ticks = INT64_MAX;
 
-	// Product from the two words of the seconds, no division for the limit.
-	// It is above INT64_MAX from 2^31 in the upper word or when the sum wraps.
-	if ((seconds >> 32) != 0U)
+	if (seconds <= ((uint64_t)INT64_MAX - fraction) / Freq)
 	{
-		high = Mul32To64((uint32_t)(seconds >> 32), Freq);
-	}
-	if (high < 0x80000000U)
-	{
-		high <<= 32;
-		ticks = high + Mul32To64((uint32_t)seconds, Freq);
-		ticks = ticks >= high && ticks <= (uint64_t)INT64_MAX - fraction ? ticks + fraction : (uint64_t)INT64_MAX;
+		ticks = seconds * Freq + fraction;
 	}
 
 	return ticks < LPC_TIMER_TICKS_MIN ? LPC_TIMER_TICKS_MIN : ticks;
@@ -115,23 +105,14 @@ static uint64_t LpcTimerTicks(uint32_t Freq, uint64_t nsPeriod)
 
 static uint64_t LpcTimerTickNs(uint32_t Freq, uint64_t Ticks)
 {
-	uint32_t rem;
-	uint64_t seconds = Div64By32(Ticks, Freq, &rem);
-	uint64_t fraction = Div64By32(Mul32To64(rem, 1000000000U) + Freq / 2U, Freq, NULL);
+	uint64_t seconds = Ticks / Freq;
+	uint64_t fraction = ((Ticks % Freq) * 1000000000ULL + Freq / 2U) / Freq;
 
-	// Below 2^32 seconds the nsec fit 64 bits. Above UINT64_MAX past
-	// UINT64_MAX / 10^9 seconds, or at it with a fraction above the
-	// remainder: the fraction is at most 10^9.
-	if ((seconds >> 32) == 0U)
-	{
-		return Mul32To64((uint32_t)seconds, 1000000000U) + fraction;
-	}
-	if (seconds > UINT64_MAX / 1000000000U ||
-		(seconds == UINT64_MAX / 1000000000U && fraction > UINT64_MAX % 1000000000U))
+	if (seconds > (UINT64_MAX - fraction) / 1000000000ULL)
 	{
 		return UINT64_MAX;
 	}
-	return Mul64(seconds, 1000000000U) + fraction;
+	return seconds * 1000000000ULL + fraction;
 }
 
 // Program the match register of a trigger. Called with interrupts disabled.
@@ -253,7 +234,7 @@ void LpcTimerIrqHandler(LpcTimer_t * const pDev)
 			// when a period or more was missed.
 			uint64_t late = now - tr->Deadline;
 
-			tr->Deadline += late < tr->Ticks ? tr->Ticks : NextMultiple64(late, tr->Ticks);
+			tr->Deadline += late < tr->Ticks ? tr->Ticks : (late / tr->Ticks + 1U) * tr->Ticks;
 			LpcTimerArm(pDev, i);
 		}
 
@@ -435,11 +416,14 @@ static uint32_t LpcTimerSetFrequency(TimerDev_t * const pTimer, uint32_t Freq)
 		return 0;
 	}
 
-	// Public frequencies are integer Hz. Keep at least 1 Hz representable:
-	// the divider is at most the base clock, it fits 32 bits.
-	uint32_t maxdiv = dev->PrescalerMax >= base ? base : dev->PrescalerMax + 1U;
-	uint32_t div = Freq == 0 ? 1U : base / Freq;
+	uint64_t maxdiv = (uint64_t)dev->PrescalerMax + 1U;
+	uint64_t div = Freq == 0 ? 1U : (uint64_t)base / Freq;
 
+	// Public frequencies are integer Hz. Keep at least 1 Hz representable.
+	if (maxdiv > base)
+	{
+		maxdiv = base;
+	}
 	if (div < 1U)
 	{
 		div = 1U;
@@ -450,26 +434,26 @@ static uint32_t LpcTimerSetFrequency(TimerDev_t * const pTimer, uint32_t Freq)
 	}
 	if (Freq != 0 && div < maxdiv)
 	{
-		uint64_t product = Mul32To64(Freq, div);
+		uint64_t product = (uint64_t)Freq * div;
 		uint64_t error = product > base ? product - base : base - product;
-		uint64_t nextproduct = Mul32To64(Freq, div + 1U);
+		uint64_t nextproduct = (uint64_t)Freq * (div + 1U);
 		uint64_t nexterror = nextproduct > base ? nextproduct - base : base - nextproduct;
 
-		if (Mul64(nexterror, div) < Mul64(error, div + 1U))
+		if (nexterror * div < error * (div + 1U))
 		{
 			div++;
 		}
 	}
 
-	uint32_t freq = base / div;
+	uint32_t freq = (uint32_t)(base / div);
 	uint32_t state = DisableInterrupt();
 
 	uint32_t running = dev->pReg->TCR & LPC_TIMER_ENABLE;
 
 	dev->pReg->TCR = 0;
-	dev->pReg->PR = div - 1U;
+	dev->pReg->PR = (uint32_t)(div - 1U);
 	pTimer->Freq = freq;
-	pTimer->nsPeriod = (1000000000U + freq / 2U) / freq;
+	pTimer->nsPeriod = (1000000000ULL + freq / 2U) / freq;
 
 	for (int i = 0; i < LPC_TIMER_TRIG_MAX; i++)
 	{
