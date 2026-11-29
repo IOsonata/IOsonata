@@ -17,7 +17,7 @@ def function(s, name):
 header=(BASE/'include/stm32l476xx.h').read_text()
 prefixes=['RCC_PLLCFGR_PLL','RCC_CFGR_SWS','RCC_CR_MSI','RCC_CSR_MSI']
 macros='\n'.join(l for l in header.splitlines() if l.startswith('#define ') and any(l.split()[1].startswith(p) for p in prefixes))
-common='#include <cstdint>\n#include <cassert>\n#include <cstdio>\n#include <cstring>\n#include <algorithm>\n'+macros+'\n'
+common='#include <cstdint>\n#include <cassert>\n#include <cstdio>\n#include <cstring>\n#include <algorithm>\n#include "math_int64.h"\n'+macros+'\n'
 models={}
 for name in ['system_stm32l4xx.c','system_stm32l4plus.c']:
     models[name]=common+r'''
@@ -56,5 +56,5 @@ int main(){
 with tempfile.TemporaryDirectory(prefix='stm32l4-runtime-') as d:
     for name,code in models.items():
         p=Path(d)/name;p=p.with_suffix('.cpp');p.write_text(code);exe=p.with_suffix('.out')
-        subprocess.run(shlex.split(os.environ.get('CXX','g++'))+['-std=c++17','-O2','-fsanitize=undefined','-fno-sanitize-recover=all',str(p),'-o',str(exe)],check=True)
+        subprocess.run(shlex.split(os.environ.get('CXX','g++'))+['-std=c++17','-O2','-fsanitize=undefined','-fno-sanitize-recover=all','-I'+str(ROOT/'include'),str(p),'-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True)
