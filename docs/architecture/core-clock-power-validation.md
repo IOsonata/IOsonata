@@ -72,6 +72,14 @@ Four runs with those rates in the code, the same times in each: usDelay
 of 100 us 100,171 and 100,218 us, 1000 of 1 us 1,152 and 1,301 us. 0
 failures.
 
+SAMD21 Xplained Pro, November 29, 2026: four CoreClockTest runs with the
+converted rates gave usDelay 99,963 us at 48 MHz and 99,920 to 99,925 us at
+24 MHz, msDelay 99,968 and 99,931 us. The rates in the code come from the
+48 MHz time and the mean 24 MHz time, 99,923.75 us: 5,998,603 and
+2,998,624 loops per second, divisors 8,001,863 and 8,003,671. 1000
+`nsDelay` of 100 us took 100,176 and 100,219 us, 1000 of 1 us 1,147 and
+1,301 us. 0 failures. Not run yet with these rates.
+
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
 loop until each MCU is measured again with CoreClockTest. The usDelay and

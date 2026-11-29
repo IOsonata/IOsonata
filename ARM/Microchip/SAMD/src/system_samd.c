@@ -706,9 +706,9 @@ void SystemCoreClockUpdate(void)
 #elif defined(__SAMD21J18A__)
 	// TC3 measurements at the two calibrated CPU speeds, in loops per second.
 	// Below 24 MHz the 24 MHz cycles per loop are kept.
-	// usDelay: the 10-NOP loop rates less 5 cycles per loop, not measured.
+	// usDelay: five-NOP loop, CoreClockTest November 29, 2026.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		24000000UL, 2996345UL, 48000000UL, 5996392UL));
+		24000000UL, 2998624UL, 48000000UL, 5998603UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
 		24000000UL, 7995282UL, 48000000UL, 15994881UL));
 #else
