@@ -1296,7 +1296,16 @@ void SystemCoreClockUpdate(void)
 
 uint32_t SystemCoreClockGet(void)
 {
-	SystemCoreClockUpdate();
+	uint32_t mainClock = Sam4lMainClockGet();
+	uint32_t clock = Sam4lApplyClkDiv(mainClock, SAM4L_PM->PM_CPUSEL);
+
+	// The delay factors in use stay while the clock is the same, as
+	// DelayCalibrationApply sets them. A changed clock, such as a fallback
+	// to RCSYS, sets them again.
+	if (mainClock != s_MainClock || clock != SystemCoreClock)
+	{
+		SystemCoreClockUpdate();
+	}
 	return SystemCoreClock;
 }
 
