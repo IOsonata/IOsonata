@@ -132,12 +132,12 @@ measures: a change to them needs every MCU calibrated again.
   bits runs `SystemMicroSecLoopCnt` loops: the full `uint32_t` range, no
   64-bit operation, 12 instructions besides the loop. `msDelay` calls it in
   parts, for the full `uint32_t` range of milliseconds.
-- The `usDelay` rates of the ports are not measured yet for the five-NOP
-  loop: they are the measured ten-NOP loop rates less 5 cycles per loop,
-  one cycle per NOP. Where a NOP is not one cycle the delay is off until
-  CoreClockTest measures the MCU again: longer on the RP2350 and nRF54L,
-  where NOPs pair, shorter on the nRF5340, where a NOP takes about two
-  cycles.
+- Except the SAMD11, the `usDelay` rates of the ports are not measured yet
+  for the five-NOP loop: they are the measured ten-NOP loop rates less 5
+  cycles per loop, one cycle per NOP. Where a NOP is not one cycle the
+  delay is off until CoreClockTest measures the MCU again: longer on the
+  RP2350 and nRF54L, where NOPs pair, shorter on the nRF5340, where a NOP
+  takes about two cycles.
 - On a Cortex-M0+ (cycle model, with the calling function), `nsDelay` takes
   15 to 17 cycles besides the loop and `usDelay` 25 to 26 in a Release
   build, about 20 more in a Debug build for the frame of the calling

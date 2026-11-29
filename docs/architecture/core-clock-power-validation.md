@@ -60,6 +60,14 @@ store the equivalent loop rates in iterations per second.
 These measurements came from CoreClockTest. TimerTest measures sDelay
 separately.
 
+Five-NOP `usDelay` loop, measured so far. SAMD11 Xplained Pro, November
+29, 2026: three CoreClockTest runs with the converted rates, the same times
+in each, gave usDelay 99,973 us at 48 MHz and 99,941 us at 24 MHz, msDelay
+99,973 and 99,952 us. The rates in the code come from those times, as
+`DelayCalibrationFromTimer` calculates them: 5,998,491 and 2,998,687 loops
+per second, divisors 8,002,012 and 8,003,502. 1000 `nsDelay` of 100 us
+took 100,171 and 100,213 us, 1000 of 1 us 1,152 and 1,307 us. 0 failures.
+
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
 loop until each MCU is measured again with CoreClockTest. The usDelay and

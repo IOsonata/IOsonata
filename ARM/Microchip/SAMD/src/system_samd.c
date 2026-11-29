@@ -698,9 +698,9 @@ void SystemCoreClockUpdate(void)
 #if defined(__SAMD11D14AM__)
 	// HF timer measurements on the SAMD11 Xplained Pro at 24 and 48 MHz, in
 	// loops per second. Below 24 MHz the 24 MHz cycles per loop are kept.
-	// usDelay: the 10-NOP loop rates less 5 cycles per loop, not measured.
+	// usDelay: five-NOP loop, CoreClockTest November 29, 2026.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		24000000UL, 2996928UL, 48000000UL, 5996878UL));
+		24000000UL, 2998687UL, 48000000UL, 5998491UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
 		24000000UL, 7994643UL, 48000000UL, 15994721UL));
 #elif defined(__SAMD21J18A__)
