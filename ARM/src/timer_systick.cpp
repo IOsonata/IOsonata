@@ -252,6 +252,13 @@ static int SystickFindAvailTrig(TimerDev_t * const pTimer)
 	return s_SysTickData.pTimer == pTimer && s_SysTickData.Trigger[0].nsPeriod == 0 ? 0 : -1;
 }
 
+static inline uint64_t SystickPeriodNs(uint32_t cycles)
+{
+	const SysTick_TimerData_t &d = s_SysTickData;
+
+	return Mul32To64(cycles, d.NsHi) + ((Mul32To64(cycles, d.NsLo) + 0x80000000UL) >> 32);
+}
+
 // TrigNo 0 only. The period starts when the counter restarts with it.
 static uint64_t SystickEnableTrigger(TimerDev_t * const pTimer, int TrigNo,
 									 uint64_t nsPeriod, TIMER_TRIG_TYPE Type,
@@ -306,7 +313,7 @@ static uint64_t SystickEnableTrigger(TimerDev_t * const pTimer, int TrigNo,
 	SystickRestart(pTimer, SystickCount(pTimer), period);
 
 	// Real period, nearest nsec
-	uint64_t ns = Mul32To64(period, d.NsHi) + ((Mul32To64(period, d.NsLo) + 0x80000000UL) >> 32);
+	uint64_t ns = SystickPeriodNs(period);
 
 	trig.Type = Type;
 	trig.Handler = Handler;
@@ -315,6 +322,35 @@ static uint64_t SystickEnableTrigger(TimerDev_t * const pTimer, int TrigNo,
 	__set_PRIMASK(primask);
 
 	return ns;
+}
+
+bool SysTickTimerResume(TimerDev_t * const pTimer)
+{
+	SysTick_TimerData_t &d = s_SysTickData;
+	uint32_t clk;
+	uint32_t state = __get_PRIMASK();
+
+	__disable_irq();
+	clk = SystemCoreClockGet();
+	if (d.pTimer != pTimer || !clk)
+	{
+		__set_PRIMASK(state);
+		return false;
+	}
+	if (!s_SysTickEnabled)
+	{
+		TimerTrig_t trig = d.Trigger[0];
+
+		if (clk != pTimer->Freq) SystickClock(pTimer, clk);
+		if (trig.nsPeriod && trig.nsPeriod != SystickPeriodNs(d.NextPeriod))
+		{
+			d.Trigger[0].nsPeriod = 0;
+			SystickEnableTrigger(pTimer, 0, trig.nsPeriod, trig.Type, trig.Handler, trig.pContext);
+		}
+	}
+	SystickEnable(pTimer);
+	__set_PRIMASK(state);
+	return true;
 }
 
 // The period in progress ends, the next ones are 2^24 cycles

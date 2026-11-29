@@ -31,6 +31,7 @@ __attribute__((weak)) McuOsc_t g_McuOsc = {
 	{OSC_TYPE_XTAL, 12000000U}, {OSC_TYPE_XTAL, 12000000U}
 };
 static uint32_t s_Users[2];
+static uint32_t s_PeriUsers;
 
 void SystemCoreClockUpdate(void)
 {
@@ -154,7 +155,7 @@ uint32_t SystemPeriphClockSet(int idx, uint32_t hz)
 #endif
 
 	// A running UART holds this clock and its configured baud rate.
-	if (current && hz && !s_Users[0])
+	if (current && hz && !s_PeriUsers)
 	{
 		for (unsigned i = 0; i < 2; i++)
 		{
@@ -232,6 +233,29 @@ static bool RpClockRequest(unsigned idx, bool enable)
 	EnableInterrupt(state);
 	return ok;
 }
+// clk_peri has its own mux below the HF root. Only its consumers hold that mux.
+bool RpPeriClockEnable(void)
+{
+	uint32_t state = DisableInterrupt();
+	bool ok = RpClockRequest(0, true);
+
+	if (ok) s_PeriUsers++;
+	EnableInterrupt(state);
+	return ok;
+}
+
+void RpPeriClockDisable(void)
+{
+	uint32_t state = DisableInterrupt();
+
+	if (s_PeriUsers)
+	{
+		s_PeriUsers--;
+		RpClockRequest(0, false);
+	}
+	EnableInterrupt(state);
+}
+
 bool SystemHighFreqClockEnable(void) { return RpClockRequest(0, true); }
 void SystemHighFreqClockDisable(void) { RpClockRequest(0, false); }
 bool SystemLowFreqClockEnable(void) { return RpClockRequest(1, true); }

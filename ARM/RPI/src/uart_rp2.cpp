@@ -16,6 +16,8 @@ struct RpUart {
 	uint32_t RequestedRate;
 	bool Enabled;
 	int TxInFlight;
+	bool TxPending;
+	int IdleAlarm;
 	alignas(4) uint8_t Rx[CFIFO_MEMSIZE(32)];
 	alignas(4) uint8_t Tx[CFIFO_MEMSIZE(32)];
 };
@@ -80,6 +82,45 @@ static void FinishDmaTx(RpUart *p)
 	p->TxInFlight = 0;
 }
 
+static void CheckTxEmpty(void *ctx)
+{
+	RpUart *p = (RpUart *)ctx;
+	uint32_t state = DisableInterrupt();
+	UARTDev_t *u = p->Owner;
+	bool notify = false;
+
+	while (u && p->Owner == u && p->TxPending && !CFifoUsed(u->hTxFifo))
+	{
+		if (!(RP_REG(p->Base, UART_UARTFR_OFFSET) & UART_UARTFR_BUSY_BITS))
+		{
+			p->TxPending = false;
+			notify = true;
+			break;
+		}
+		// PL011 DMA completion precedes the last stop bit. Check BUSY
+		// after a character time without holding the UART interrupt.
+		if (!p->IdleAlarm)
+		{
+			uint32_t us = (10000000U + u->Rate - 1U) / u->Rate;
+
+			RpAlarmAfterUs(&p->IdleAlarm, u->DevIntrf.IntPrio, us, CheckTxEmpty, p);
+		}
+		if (p->IdleAlarm)
+		{
+			EnableInterrupt(state);
+			return;
+		}
+		// All alarms belong to the application. Wait for the remaining bytes.
+		EnableInterrupt(state);
+		while (p->TxPending && p->Owner == u && !CFifoUsed(u->hTxFifo) &&
+		       (RP_REG(p->Base, UART_UARTFR_OFFSET) & UART_UARTFR_BUSY_BITS)) {}
+		state = DisableInterrupt();
+	}
+	if (p->IdleAlarm) RpAlarmCancel(p->IdleAlarm);
+	EnableInterrupt(state);
+	if (notify) u->DevIntrf.EvtCB(&u->DevIntrf, DEVINTRF_EVT_TX_FIFO_EMPTY, nullptr, 0);
+}
+
 extern "C" void RpUartDmaIrq(void)
 {
 	unsigned dev = RpCurrentIrq() - DMA_IRQ_0;
@@ -92,6 +133,7 @@ extern "C" void RpUartDmaIrq(void)
 	if (p->Owner->DevIntrf.EvtCB)
 		p->Owner->DevIntrf.EvtCB(&p->Owner->DevIntrf, DEVINTRF_EVT_TX_READY, nullptr,
 		                         CFifoAvail(p->Owner->hTxFifo));
+	CheckTxEmpty(p);
 }
 
 static void TxFill(RpUart *p);
@@ -114,6 +156,7 @@ static void DrainTx(RpUart *p)
 		EnableInterrupt(state);
 	}
 	while (RP_REG(p->Base, UART_UARTFR_OFFSET) & UART_UARTFR_BUSY_BITS) {}
+	CheckTxEmpty(p);
 }
 
 static uint32_t SetRate(DevIntrf_t *i, uint32_t rate)
@@ -183,10 +226,12 @@ static int Tx(DevIntrf_t *i, const uint8_t *buf, int len)
 	room = CFifoAvail(p->Owner->hTxFifo);
 	if (len > room) len = room;
 	while (n < len && CFifoPutByte(p->Owner->hTxFifo, buf[n])) n++;
+	if (n && i->EvtCB) p->TxPending = true;
 	if (i->bDma) StartDmaTx(p);
 	else TxFill(p);
 	if (!i->bDma && n) RP_SET(p->Base, UART_UARTIMSC_OFFSET) = UART_UARTIMSC_TXIM_BITS;
 	EnableInterrupt(state);
+	if (!i->bDma && p->TxPending) CheckTxEmpty(p);
 	return n;
 }
 
@@ -287,6 +332,7 @@ extern "C" void RpUartIrq(void)
 			RP_CLR(p->Base, UART_UARTIMSC_OFFSET) = UART_UARTIMSC_TXIM_BITS;
 			if (u->DevIntrf.EvtCB)
 				u->DevIntrf.EvtCB(&u->DevIntrf, DEVINTRF_EVT_TX_READY, nullptr, CFifoAvail(u->hTxFifo));
+			CheckTxEmpty(p);
 		}
 	}
 }
@@ -294,7 +340,7 @@ extern "C" void RpUartIrq(void)
 static void Enable(DevIntrf_t *i)
 {
 	RpUart *p = Port(i);
-	if (!Owns(i) || p->Enabled || !SystemHighFreqClockEnable()) return;
+	if (!Owns(i) || p->Enabled || !RpPeriClockEnable()) return;
 	if (i->bDma)
 	{
 		unsigned dev = p - s_Port;
@@ -325,7 +371,7 @@ static void Disable(DevIntrf_t *i)
 	RP_REG(p->Base, UART_UARTDMACR_OFFSET) = 0;
 	RP_REG(p->Base, UART_UARTCR_OFFSET) = 0;
 	p->Enabled = false;
-	SystemHighFreqClockDisable();
+	RpPeriClockDisable();
 }
 static void Off(DevIntrf_t *i)
 {

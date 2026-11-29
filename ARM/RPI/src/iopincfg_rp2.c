@@ -1,11 +1,72 @@
 // IO bank 0 function and pad selection.
 #include "iopinctrl.h"
 #include "hardware/regs/io_bank0.h"
+#include "coredev/interrupt.h"
 #include "hardware/regs/pads_bank0.h"
+
+static uint32_t s_OpenDrain;
+static uint32_t s_OpenDrainOutput;
+
+void IOPinSetDir(int port, int pin, IOPINDIR dir)
+{
+	uint32_t mask, state;
+	bool drive = dir == IOPINDIR_OUTPUT;
+
+	if (!RpPinValid(port, pin)) return;
+	mask = 1UL << pin;
+	state = DisableInterrupt();
+	s_OpenDrainOutput &= ~mask;
+	if (drive && (s_OpenDrain & mask))
+	{
+		s_OpenDrainOutput |= mask;
+		drive = !(RP_REG(SIO_BASE, SIO_GPIO_OUT_OFFSET) & mask);
+	}
+	RP_REG(SIO_BASE, drive ? SIO_GPIO_OE_SET_OFFSET : SIO_GPIO_OE_CLR_OFFSET) = mask;
+	EnableInterrupt(state);
+}
+
+static void RpPinWrite(int port, int pin, unsigned op, unsigned oe)
+{
+	uint32_t mask, state;
+
+	if (!RpPinValid(port, pin)) return;
+	mask = 1UL << pin;
+	state = DisableInterrupt();
+	RP_REG(SIO_BASE, op) = mask;
+	if (s_OpenDrainOutput & mask) RP_REG(SIO_BASE, oe) = mask;
+	EnableInterrupt(state);
+}
+
+void IOPinSet(int port, int pin)
+{
+	RpPinWrite(port, pin, SIO_GPIO_OUT_SET_OFFSET, SIO_GPIO_OE_CLR_OFFSET);
+}
+
+void IOPinClear(int port, int pin)
+{
+	RpPinWrite(port, pin, SIO_GPIO_OUT_CLR_OFFSET, SIO_GPIO_OE_SET_OFFSET);
+}
+
+void IOPinToggle(int port, int pin)
+{
+	RpPinWrite(port, pin, SIO_GPIO_OUT_XOR_OFFSET, SIO_GPIO_OE_XOR_OFFSET);
+}
+
+void IOPinWritePort(int port, uint32_t data)
+{
+	uint32_t state;
+
+	if (port != 0) return;
+	state = DisableInterrupt();
+	RP_REG(SIO_BASE, SIO_GPIO_OUT_OFFSET) = data;
+	RP_REG(SIO_BASE, SIO_GPIO_OE_CLR_OFFSET) = s_OpenDrainOutput & data;
+	RP_REG(SIO_BASE, SIO_GPIO_OE_SET_OFFSET) = s_OpenDrainOutput & ~data;
+	EnableInterrupt(state);
+}
 
 void IOPinConfig(int port, int pin, int op, IOPINDIR dir, IOPINRES res, IOPINTYPE type)
 {
-	uint32_t pad, offset;
+	uint32_t pad, offset, ctrl, state;
 	if (!RpPinValid(port, pin) || op < 0 || op > IOPINOP_FUNC31)
 	{
 		return;
@@ -16,13 +77,23 @@ void IOPinConfig(int port, int pin, int op, IOPINDIR dir, IOPINRES res, IOPINTYP
 	pad |= PADS_BANK0_GPIO0_IE_BITS;
 	if (res == IOPINRES_PULLUP) pad |= PADS_BANK0_GPIO0_PUE_BITS;
 	if (res == IOPINRES_PULLDOWN) pad |= PADS_BANK0_GPIO0_PDE_BITS;
-	(void)type;
+	state = DisableInterrupt();
+	IOPinSetDir(port, pin, IOPINDIR_INPUT);
+	ctrl = op == IOPINOP_GPIO ? 5U : (uint32_t)op - 1U;
+	s_OpenDrain &= ~(1UL << pin);
+	if (op == IOPINOP_GPIO && type == IOPINTYPE_OPENDRAIN)
+	{
+		// SIO OUT stores the logical level. OE alone drives or releases the pad.
+		s_OpenDrain |= 1UL << pin;
+		ctrl |= IO_BANK0_GPIO0_CTRL_OUTOVER_VALUE_LOW << IO_BANK0_GPIO0_CTRL_OUTOVER_LSB;
+	}
+	RP_REG(IO_BANK0_BASE, IO_BANK0_GPIO0_CTRL_OFFSET + 8U * pin) = ctrl;
 	IOPinSetDir(port, pin, dir);
-	RP_REG(IO_BANK0_BASE, IO_BANK0_GPIO0_CTRL_OFFSET + 8U * pin) = op == IOPINOP_GPIO ? 5U : (uint32_t)op - 1U;
 #ifdef PADS_BANK0_GPIO0_ISO_BITS
 	pad &= ~PADS_BANK0_GPIO0_ISO_BITS;
 #endif
 	RP_REG(PADS_BANK0_BASE, offset) = pad;
+	EnableInterrupt(state);
 }
 
 void IOPinDisable(int port, int pin)
@@ -35,7 +106,6 @@ void IOPinDisable(int port, int pin)
 	}
 }
 
-#include "coredev/interrupt.h"
 #include "hardware/regs/intctrl.h"
 
 typedef struct {

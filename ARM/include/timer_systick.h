@@ -107,6 +107,8 @@ extern "C" {
  */
 bool SysTickTimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg);
 bool SysTickTimerEnabled(void);
+// Resume after a core clock change and reload an armed trigger at the new rate.
+bool SysTickTimerResume(TimerDev_t * const pTimer);
 // Stop SysTick and remove its assigned timer structure.
 bool SysTickTimerPowerOff(TimerDev_t * const pTimer);
 

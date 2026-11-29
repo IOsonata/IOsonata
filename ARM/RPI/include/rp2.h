@@ -2,6 +2,7 @@
 #ifndef IOSONATA_RP2_H
 #define IOSONATA_RP2_H
 #include <stdint.h>
+#include <stdbool.h>
 #include "hardware/regs/addressmap.h"
 #include "hardware/regs/resets.h"
 
@@ -14,6 +15,19 @@
 #define RP_REG(base, off) (*(volatile uint32_t *)((uintptr_t)(base) + (off)))
 #define RP_SET(base, off) RP_REG((base) + REG_ALIAS_SET_BITS, off)
 #define RP_CLR(base, off) RP_REG((base) + REG_ALIAS_CLR_BITS, off)
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+bool RpPeriClockEnable(void);
+void RpPeriClockDisable(void);
+// One-shot on a free 1 MHz alarm. Zero means all alarms are in use.
+// The caller masks interrupts while updating its alarm handle.
+void RpAlarmAfterUs(int *handle, int priority, uint32_t us, void (*handler)(void *), void *ctx);
+void RpAlarmCancel(int handle);
+#ifdef __cplusplus
+}
+#endif
 
 static inline void RpReleaseReset(uint32_t mask)
 {

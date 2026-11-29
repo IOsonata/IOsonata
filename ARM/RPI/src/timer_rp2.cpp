@@ -20,7 +20,14 @@ struct RpAlarm {
 	uint32_t Deadline;
 	uint32_t Period;
 	bool Running;
-	TimerTrig_t Trigger;
+	union {
+		TimerTrig_t Trigger;
+		struct {
+			void (*Handler)(void *);
+			void *Ctx;
+			int *Handle;
+		} OneShot;
+	};
 };
 
 static RpAlarm s_Alarm[RP_TIMER_COUNT];
@@ -217,23 +224,74 @@ static uint64_t RpTrigger(TimerDev_t *t, int trigger, uint64_t ns, TIMER_TRIG_TY
 	return ns;
 }
 
+void RpAlarmAfterUs(int *handle, int priority, uint32_t us, void (*handler)(void *), void *ctx)
+{
+	for (int dev = TimerGetLowFreqDevCount() - 1; dev >= 0; dev--)
+	{
+		RpAlarm &a = s_Alarm[dev];
+
+		if (a.Owner || a.Running) continue;
+		if (!SystemLowFreqClockEnable()) break;
+#ifdef RP2350
+		RpReleaseReset(dev < 4 ? RESETS_RESET_TIMER0_BITS : RESETS_RESET_TIMER1_BITS);
+#else
+		RpReleaseReset(RESETS_RESET_TIMER_BITS);
+#endif
+		RpDisarm(dev);
+		a.Running = true;
+		a.OneShot = {handler, ctx, handle};
+		*handle = dev + 1;
+		a.Deadline = (uint32_t)RpTime(dev) + us;
+		RpEnableIrq(dev, priority);
+		RpArm(dev);
+		return;
+	}
+}
+
+void RpAlarmCancel(int handle)
+{
+	if (handle <= 0 || handle > TimerGetLowFreqDevCount()) return;
+	RpAlarm &a = s_Alarm[handle - 1];
+
+	if (!a.Owner && a.Running)
+	{
+		RpDisarm(handle - 1);
+		*a.OneShot.Handle = 0;
+		a = {};
+		SystemLowFreqClockDisable();
+	}
+}
+
 extern "C" void RpTimerIrq(void)
 {
 	unsigned dev = RpCurrentIrq();
 	RpAlarm &a = s_Alarm[dev];
-	TimerTrig_t trig = a.Trigger;
+	TimerTrig_t trig;
+	uint32_t state = DisableInterrupt();
 	TimerDev_t *owner = a.Owner;
 	int32_t late;
 
 	if (!(RP_REG(RpTimerBase(dev), TIMER_INTS_OFFSET) & (1U << (dev % 4U))))
 	{
+		EnableInterrupt(state);
+		return;
+	}
+	if (!owner && a.Running)
+	{
+		auto shot = a.OneShot;
+
+		RpAlarmCancel(dev + 1);
+		EnableInterrupt(state);
+		shot.Handler(shot.Ctx);
 		return;
 	}
 	RpDisarm(dev);
 	if (!owner || !a.Period)
 	{
+		EnableInterrupt(state);
 		return;
 	}
+	trig = a.Trigger;
 	if (trig.Type == TIMER_TRIG_TYPE_CONTINUOUS)
 	{
 		late = (int32_t)((uint32_t)RpTime(dev) - a.Deadline);
@@ -248,6 +306,7 @@ extern "C" void RpTimerIrq(void)
 	{
 		a.Period = 0;
 	}
+	EnableInterrupt(state);
 	if (trig.Handler)
 	{
 		trig.Handler(owner, 0, trig.pContext);
@@ -290,7 +349,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 	}
 	dev = cfg->DevNo;
 	state = DisableInterrupt();
-	if (dev < RP_TIMER_COUNT && s_Alarm[dev].Owner && s_Alarm[dev].Owner != t)
+	if (dev < RP_TIMER_COUNT && (s_Alarm[dev].Owner || s_Alarm[dev].Running) && s_Alarm[dev].Owner != t)
 	{
 		EnableInterrupt(state);
 		return false;
@@ -331,6 +390,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 			s_SysTick = t;
 			t->DevNo = dev;
 			t->PowerOff = RpSysTickOff;
+			t->Enable = SysTickTimerResume;
 		}
 	}
 	else
