@@ -364,6 +364,19 @@ static bool TimerTestRefused(const TimerCfg_t *pCfg)
 	return false;
 }
 
+#ifdef TIMER_TEST_SDELAY_DIAGNOSTIC
+static const char *s_DelayFailure;
+
+// Record the first failed operation. Semihosting output waits until after timing.
+void TimerTestDelayFailure(const char *pOperation)
+{
+	if (s_DelayFailure == nullptr)
+	{
+		s_DelayFailure = pOperation;
+	}
+}
+#endif
+
 // sDelayTimer(DevNo, 1) from the call to the return, timed by the reference
 // timer. The clock of the timer is held running, so its start time is not in
 // the measure: the time over 1 s is the setup time of the timer. nsSetup is
@@ -382,6 +395,9 @@ static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
 	clock = lowPower ? SystemLowFreqClockEnable() : SystemHighFreqClockEnable();
 	if (TimerTestRefInit(TimerTestRefDevNo(DevNo)))
 	{
+#ifdef TIMER_TEST_SDELAY_DIAGNOSTIC
+		s_DelayFailure = nullptr;
+#endif
 		start = TimerGetNanosecond(&s_RefTimer);
 		ok = sDelayTimer(DevNo, 1);
 		elapsed = TimerGetNanosecond(&s_RefTimer) - start;
@@ -392,7 +408,16 @@ static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
 		diff = (int32_t)((uint32_t)elapsed - 1000000000U);
 		TimerTestPrint("sDelayTimer(%d, 1): %lu us, %ld us from 1 s, setup time %ld ns\r\n",
 			DevNo, (unsigned long)us, (long)((int32_t)us - 1000000), (long)((int64_t)nsSetup + diff));
+#ifdef TIMER_TEST_SDELAY_DIAGNOSTIC
+		if (!ok && s_DelayFailure != nullptr)
+		{
+			TimerTestPrint("sDelayTimer failed at %s\r\n", s_DelayFailure);
+		}
+		TimerTestResult("sDelayTimer returned success", ok);
+		TimerTestResult("sDelayTimer within 2 percent", us >= 980000U && us <= 1020000U);
+#else
 		TimerTestResult("sDelayTimer within 2 percent", ok && us >= 980000U && us <= 1020000U);
+#endif
 	}
 	else
 	{

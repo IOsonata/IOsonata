@@ -46,6 +46,13 @@ SOFTWARE.
 #include "coredev/timer.h"
 #include "idelay.h"
 
+#ifdef TIMER_TEST_SDELAY_DIAGNOSTIC
+extern void TimerTestDelayFailure(const char *pOperation);
+#define SDELAY_FAILURE(op) TimerTestDelayFailure(op)
+#else
+#define SDELAY_FAILURE(op) ((void)0)
+#endif
+
 // Longest wait of one trigger, a longer delay is done in parts
 #define SDELAY_PART_SEC			60U
 
@@ -219,6 +226,10 @@ static bool SDelayRun(uint32_t Seconds, uint32_t StartUs)
 		actual = nsTimerEnableTrigger(&s_SDelayTimer, 0, ns, TIMER_TRIG_TYPE_SINGLE,
 			SDelayTimerHandler, nullptr);
 		success = actual != 0U;
+		if (!success)
+		{
+			SDELAY_FAILURE("enable trigger");
+		}
 		// A narrow counter can fit only part of the requested interval.
 		// Treat rounding within one timer tick as the full interval.
 		remaining -= actual < ns && ns - actual > s_SDelayTimer.nsPeriod ? actual : ns;
@@ -244,6 +255,7 @@ static bool SDelayRun(uint32_t Seconds, uint32_t StartUs)
 	TimerDisableTrigger(&s_SDelayTimer, 0);
 	if (!TimerPowerOff(&s_SDelayTimer))
 	{
+		SDELAY_FAILURE("TimerPowerOff");
 		success = false;
 	}
 
@@ -292,14 +304,26 @@ bool sDelayTimer(int DevNo, uint32_t Seconds)
 	{
 		return true;
 	}
-	if (DevNo < 0 || DevNo >= TimerGetHighFreqDevNo() + TimerGetHighFreqDevCount() ||
-		!SDelayAcquire())
+	if (DevNo < 0 || DevNo >= TimerGetHighFreqDevNo() + TimerGetHighFreqDevCount())
 	{
+		SDELAY_FAILURE("timer number");
+		return false;
+	}
+	if (!SDelayAcquire())
+	{
+		SDELAY_FAILURE("delay busy or interrupts masked");
 		return false;
 	}
 
-	success = SDelayTimerInit(DevNo, 1, 1, DevNo < TimerGetHighFreqDevNo(), &startUs) &&
-		SDelayRun(Seconds, startUs);
+	success = SDelayTimerInit(DevNo, 1, 1, DevNo < TimerGetHighFreqDevNo(), &startUs);
+	if (success)
+	{
+		success = SDelayRun(Seconds, startUs);
+	}
+	else
+	{
+		SDELAY_FAILURE("TimerInit");
+	}
 	SDelayRelease();
 
 	return success;

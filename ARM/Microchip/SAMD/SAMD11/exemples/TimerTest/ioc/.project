@@ -41,5 +41,10 @@
 			<type>1</type>
 			<locationURI>PARENT-7-PROJECT_LOC/exemples/misc/timer_test.cpp</locationURI>
 		</link>
+		<link>
+			<name>src/sdelay.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-7-PROJECT_LOC/src/sdelay.cpp</locationURI>
+		</link>
 	</linkedResources>
 </projectDescription>
