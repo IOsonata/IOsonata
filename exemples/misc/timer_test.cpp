@@ -46,6 +46,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
+#include <stdarg.h>
 #include <stdint.h>
 
 #include "coredev/interrupt.h"
@@ -109,6 +110,7 @@ static const TimerCfg_t s_TimerCfg = {
 };
 
 static UARTDev_t s_Uart;
+static DevIntrf_t *s_pOut;		// Where TimerTestPrint sends the text
 static TimerDev_t s_Timer;		// Timer under test
 static TimerDev_t s_Other;		// Another Timer object for the same DevNo
 static TimerDev_t s_RefTimer;	// Reference of the times
@@ -116,9 +118,111 @@ static TimerDev_t s_LfTimer[TIMER_TEST_MAX_LF];
 static volatile uint32_t s_TrigCount;
 static unsigned s_Failures;
 
+// As UARTprintf: the rest is sent again until 5 calls take nothing
+static void TimerTestWrite(const char *pText, unsigned Length)
+{
+	int accepted;
+	int retries;
+
+	retries = 5;
+	while (Length != 0U && retries > 0)
+	{
+		accepted = DeviceIntrfTx(s_pOut, 0, (const uint8_t *)pText, (int)Length);
+		if (accepted > 0)
+		{
+			pText += accepted;
+			Length -= (unsigned)accepted;
+		}
+		else
+		{
+			retries--;
+		}
+	}
+}
+
+// %s, %d, %u, %ld and %lu, without the C library formatter
+static void TimerTestPrint(const char *pFormat, ...)
+{
+	va_list args;
+	const char *pString;
+	char line[96];
+	char digits[11];
+	unsigned used;
+	unsigned count;
+	unsigned long value;
+	long signedValue;
+	bool lng;
+	bool neg;
+	char ch;
+
+	used = 0U;
+	va_start(args, pFormat);
+	while (*pFormat != 0)
+	{
+		if (used > sizeof(line) - sizeof(digits) - 1U)
+		{
+			TimerTestWrite(line, used);
+			used = 0U;
+		}
+		ch = *pFormat++;
+		if (ch != '%')
+		{
+			line[used++] = ch;
+			continue;
+		}
+		lng = *pFormat == 'l';
+		if (lng)
+		{
+			pFormat++;
+		}
+		ch = *pFormat++;
+		if (ch == 's')
+		{
+			pString = va_arg(args, const char *);
+			while (*pString != 0)
+			{
+				if (used == sizeof(line))
+				{
+					TimerTestWrite(line, used);
+					used = 0U;
+				}
+				line[used++] = *pString++;
+			}
+			continue;
+		}
+		neg = false;
+		if (ch == 'd')
+		{
+			signedValue = lng ? va_arg(args, long) : (long)va_arg(args, int);
+			neg = signedValue < 0;
+			value = neg ? 0UL - (unsigned long)signedValue : (unsigned long)signedValue;
+		}
+		else
+		{
+			value = lng ? va_arg(args, unsigned long) : (unsigned long)va_arg(args, unsigned);
+		}
+		count = sizeof(digits);
+		do
+		{
+			digits[--count] = (char)('0' + value % 10U);
+			value /= 10U;
+		} while (value != 0U);
+		if (neg)
+		{
+			digits[--count] = '-';
+		}
+		while (count < sizeof(digits))
+		{
+			line[used++] = digits[count++];
+		}
+	}
+	va_end(args);
+	TimerTestWrite(line, used);
+}
+
 static void TimerTestResult(const char *pName, bool Passed)
 {
-	UARTprintf(&s_Uart, "%s: %s\r\n", pName, Passed ? "PASS" : "FAIL");
+	TimerTestPrint("%s: %s\r\n", pName, Passed ? "PASS" : "FAIL");
 	if (!Passed)
 	{
 		s_Failures++;
@@ -190,7 +294,7 @@ static void TimerTestCount(int DevNo)
 	EnableInterrupt(state);
 	(void)TimerPowerOff(&s_RefTimer);
 
-	UARTprintf(&s_Uart, "Count %lu us, reference timer %d %lu us\r\n",
+	TimerTestPrint("Count %lu us, reference timer %d %lu us\r\n",
 		(unsigned long)us, ref, (unsigned long)refUs);
 	TimerTestResult("Count within 2 percent of the reference",
 		refUs != 0U && us >= refUs - refUs / 50U && us <= refUs + refUs / 50U);
@@ -226,7 +330,7 @@ static void TimerTestTriggers(void)
 	count = s_TrigCount;
 	// The window in nsec fits 32 bits, a period above it gives 0
 	expected = period != 0U && period <= UINT32_MAX ? (windowMs * 1000000U) / (uint32_t)period : 0U;
-	UARTprintf(&s_Uart, "Continuous trigger, period %lu us: %lu triggers in %lu ms\r\n",
+	TimerTestPrint("Continuous trigger, period %lu us: %lu triggers in %lu ms\r\n",
 		(unsigned long)Div64By32(period, 1000U, NULL), (unsigned long)count,
 		(unsigned long)windowMs);
 	TimerTestResult("Continuous trigger", count >= 2U && expected >= 1U &&
@@ -275,8 +379,8 @@ static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
 		// The time over 1 s, within 2.1 s of it for a valid measure
 		us = (uint32_t)Div64By32(elapsed, 1000U, NULL);
 		diff = (int32_t)((uint32_t)elapsed - 1000000000U);
-		UARTprintf(&s_Uart, "sDelayTimer(%d, 1): %lu us, %ld us from 1 s, setup time %ld ns\r\n",
-			DevNo, (unsigned long)us, (long)(diff / 1000), (long)((int64_t)nsSetup + diff));
+		TimerTestPrint("sDelayTimer(%d, 1): %lu us, %ld us from 1 s, setup time %ld ns\r\n",
+			DevNo, (unsigned long)us, (long)((int32_t)us - 1000000), (long)((int64_t)nsSetup + diff));
 		TimerTestResult("sDelayTimer within 2 percent", ok && us >= 980000U && us <= 1020000U);
 	}
 	else
@@ -307,7 +411,7 @@ static void TimerTestOne(int DevNo)
 	int32_t setup;
 	bool ok;
 
-	UARTprintf(&s_Uart, "Timer %d, %s\r\n", DevNo,
+	TimerTestPrint("Timer %d, %s\r\n", DevNo,
 		DevNo < TimerGetLowFreqDevCount() ? "low power" : "high frequency");
 	cfg = s_TimerCfg;
 	cfg.DevNo = DevNo;
@@ -323,7 +427,7 @@ static void TimerTestOne(int DevNo)
 	freq = TimerGetFrequency(&s_Timer);
 	asked = freq / 2U;
 	got = TimerSetFrequency(&s_Timer, asked);
-	UARTprintf(&s_Uart, "Frequency %lu Hz, asked %lu Hz, got %lu Hz\r\n",
+	TimerTestPrint("Frequency %lu Hz, asked %lu Hz, got %lu Hz\r\n",
 		(unsigned long)freq, (unsigned long)asked, (unsigned long)got);
 	TimerTestResult("Frequency set and get", freq != 0U && got != 0U &&
 		got <= freq && TimerGetFrequency(&s_Timer) == got);
@@ -379,7 +483,7 @@ static void TimerTestSleepDelay(const char *pName, TimerDev_t *pRef = nullptr)
 	}
 
 	diff = (int32_t)us - 1000000;
-	UARTprintf(&s_Uart, "sDelay(1) %s: %lu us, %ld us from 1 s\r\n", pName,
+	TimerTestPrint("sDelay(1) %s: %lu us, %ld us from 1 s\r\n", pName,
 		(unsigned long)us, (long)diff);
 	TimerTestResult("sDelay within 2 percent", ok && us >= 980000U && us <= 1020000U);
 }
@@ -446,7 +550,8 @@ int main(void)
 	{
 		return 1;
 	}
-	UARTprintf(&s_Uart, "TimerTest\r\nCPU %lu Hz, %d low power and %d high frequency timers\r\n",
+	s_pOut = &s_Uart.DevIntrf;
+	TimerTestPrint("TimerTest\r\nCPU %lu Hz, %d low power and %d high frequency timers\r\n",
 		(unsigned long)SystemCoreClockGet(), TimerGetLowFreqDevCount(),
 		TimerGetHighFreqDevCount());
 
@@ -461,7 +566,7 @@ int main(void)
 
 	TimerTestSleepDelays();
 
-	UARTprintf(&s_Uart, "TimerTest complete: %u failures\r\n", s_Failures);
+	TimerTestPrint("TimerTest complete: %u failures\r\n", s_Failures);
 	msDelay(100);
 
 	while (1)
