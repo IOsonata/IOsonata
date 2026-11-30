@@ -8,6 +8,12 @@ families: `SystemResetReason`, `SystemPowerOff`, `SystemWakePin`,
 the CMSIS device header. STM32WBA65 uses its own implementation in
 `ARM/ST/STM32WBAxx/src/system_power_stm32wba.cpp` on the 0.14 working branch.
 
+`SystemPowerCapabilitiesGet` reports System Off on every family. The F0 also
+reports sleep, wake pin and low power mode, from the F0 system file
+(`ARM/ST/STM32F0xx/src/system_stm32f0xx.c`). The other families report their
+sleep and low power capabilities when they move to the 0.14 clock and power
+functions.
+
 ## Power off
 
 `SystemPowerOff` enters Standby, or Shutdown on the L4, L4+ and G4 when no RAM

@@ -351,6 +351,27 @@ uint32_t SystemResetReason(void)
 	return r;
 }
 
+// Power off, retention registers and kept RAM are in this file. Sleep and the
+// low power running mode are in the system file of a family that has them.
+uint32_t SystemPowerCapabilitiesGet(void)
+{
+	uint32_t caps = SYSTEM_POWER_CAP_SYSTEM_OFF;
+
+#if defined(IOSONATA_STM32_F0)
+	// Stop mode woken by a pin interrupt, and the AHB divider
+	caps |= SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_WAKE_PIN | SYSTEM_POWER_CAP_LOW_POWER;
+#endif
+	if (ST_PWR_NB_RETREG > 0)
+	{
+		caps |= SYSTEM_POWER_CAP_RET_REG;
+	}
+#if defined(ST_PWR_RETRAM_BASE)
+	caps |= SYSTEM_POWER_CAP_RAM_RETENTION;
+#endif
+
+	return caps;
+}
+
 bool SystemWakePin(int PortNo, int PinNo, int Sense)
 {
 	uint32_t idx = 0;

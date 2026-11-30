@@ -4,6 +4,7 @@ Run from a Linux checkout with GCC, G++ and Python 3:
 
 ```
 python3 tests/stm32f0/run.py
+python3 tests/stm32f0/run_clock.py
 python3 tests/stm32/run_uart.py
 python3 tests/stm32/run_timer.py
 python3 tests/stm32f4/run.py
@@ -15,9 +16,11 @@ These compile the production drivers against the repository's ST device headers.
 The core headers, NVIC operations and delays are host shims; peripheral addresses
 are mapped into the test process. No extra Python packages are required.
 
-`tests/stm32f0/run.py`: F030x6/x8/xC and F070x6/xB system clock calculation and
-pin-specific EXTI allocation with the shared GPIO driver
-(`ARM/ST/src/iopincfg_stm32.cpp`). `tests/stm32f4/run.py`: F401 startup selects
+`tests/stm32f0/run.py`: F030x6/x8/xC and F070x6/xB pin-specific EXTI allocation
+with the shared GPIO driver (`ARM/ST/src/iopincfg_stm32.cpp`).
+`tests/stm32f0/run_clock.py`: the F0 system file in an instruction set emulator
+(Unicorn, arm-none-eabi-gcc, pyelftools), see the docstring of the script.
+`tests/stm32f4/run.py`: F401 startup selects
 the linked vector symbol instead of forcing FLASH_BASE. `tests/stm32g4/run.py`: G474
 system clock, see the [G4 port notes](../../ARM/ST/STM32G4xx/README.md).
 `tests/stm32wba/run.py`: WBA65 LPTIM1 and LPTIM2 with the shared timer

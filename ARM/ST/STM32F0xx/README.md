@@ -5,6 +5,40 @@ and timer. The timer driver is the one shared by the STM32 families.
 GPIO includes pin configuration, digital I/O and pin-specific EXTI allocation.
 UART supports polling, FIFO interrupts and DMA.
 
+## Clock, power and timers
+
+`SystemInit` (`src/system_stm32f0xx.c`) sets the clock once from `g_McuOsc`.
+`CoreOsc` is the HSI for an RC, or the HSE crystal (4 to 32 MHz) or external
+clock (TCXO sets the bypass). The PLL input is the HSI/2 or the HSE through
+PREDIV, 1 to 24 MHz, multiplier 2 to 16, 48 MHz at most. `CoreFreq` 0 selects
+the fastest, any other value the fastest at or below it, the slowest when the
+value is below all. At the same frequency the crystal is used before the HSI,
+then the clock without the PLL. A crystal that does not start leaves the HSI.
+HCLK above 24 MHz sets one flash wait state before the clock switches.
+
+`SystemPowerModeSet` divides HCLK by two for `SYSTEM_POWER_MODE_LOW_POWER` and
+sets the wait state to match, `SystemSleep` enters Stop with the regulator in
+low power and starts the HSE and the PLL again on exit. The wake sources are
+the interrupts the drivers enabled: a pin of the pin driver (`IOPinAllocateInterrupt`)
+or the RTC. `SystemPowerOff` enters Standby, wake pins PA0 and PC13.
+
+`SystemHighFreqClockEnable` and `Disable` count the requests, the oscillator
+runs from `SystemInit`. `SystemLowFreqClockEnable` starts the LSI, or the LSE
+for a crystal or an external clock set in `LowPwrOsc`, and the last
+`SystemLowFreqClockDisable` stops it unless it ran before the first Enable or
+the RTC counts on it. Calibration of both returns false.
+
+The TIM timers of the shared driver hold an HF request while they count.
+`TimerInit` refuses a timer held by another `TimerDev_t` until its
+`TimerPowerOff`. The delay loop factors in `system_stm32f0xx.c` are estimates
+until CoreClockTest measures them on the board; TimerTest prints the setup
+time of each timer.
+
+Projects on the STM32F0308-DISCO (`exemples`): CoreClockTest, CorePowerTest
+(button B1 on PA0 wakes the MCU) and TimerTest, console on USART1 PA9/PA10 at
+1000000 baud through a 3.3 V USB serial adapter. `tests/stm32f0/run_clock.py`
+runs the system file in an instruction set emulator. Hardware not tested.
+
 ## UART DMA
 
 The STM32 UART driver (`ARM/ST/src/uart_stm32.cpp`) runs DMA on USART1 and
