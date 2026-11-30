@@ -246,7 +246,7 @@ static void TimerTestCheck(unsigned Line, bool Passed)
 {
 	if (!Passed)
 	{
-		TimerTestPrint("FAIL at timer_test.cpp line %u\r\n", Line);
+		TimerTestPrint("FAIL line %u\r\n", Line);
 		s_Failures++;
 	}
 }
@@ -561,8 +561,12 @@ static void TimerTestOne(int DevNo)
 	int32_t setup;
 	bool ok;
 
+#ifdef TIMER_TEST_COMPACT
+	TimerTestPrint("Timer %d\r\n", DevNo);
+#else
 	TimerTestPrint("Timer %d, %s\r\n", DevNo,
 		DevNo < TimerGetLowFreqDevCount() ? "low power" : "high frequency");
+#endif
 	cfg = s_TimerCfg;
 	cfg.DevNo = DevNo;
 	ok = TimerInit(&s_Timer, &cfg);
