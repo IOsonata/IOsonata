@@ -84,10 +84,9 @@ static const int32_t s_nRFxTimerSetup[TIMER_NRFX_RTC_MAX + TIMER_NRFX_HF_MAX] = 
 	110906, 114374, 115938,				// RTC0, RTC1, RTC2
 	70344, 72250, 74500, 88532, 90375	// TIMER0 to TIMER4
 #elif defined(NRF52840_XXAA)
-	// nRF52840 DK at 64 MHz, average of two TimerTest runs, November 29,
-	// 2026, measured as on the nRF52832
-	131719, 125875, 150812,				// RTC0, RTC1, RTC2
-	69688, 71813, 73969, 87906, 89469	// TIMER0 to TIMER4
+	// nRF52840 DK at 64 MHz, TimerTest, November 30, 2026.
+	141032, 132125, 121249,				// RTC0, RTC1, RTC2
+	75375, 80126, 83844, 79343, 82844	// TIMER0 to TIMER4
 #elif defined(NRF5340_XXAA_NETWORK)
 	// nRF5340 Audio DK network core at 64 MHz, average of two TimerTest
 	// runs, November 29, 2026. The RTC values stay 0: their 1 s delays were
