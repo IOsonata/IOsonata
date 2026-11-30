@@ -136,6 +136,8 @@ MHz, 2 failures: the five-NOP loop takes 17 and 19 cycles, the ten-NOP loop
 took 20 and 22. DWT measured 7,529,084 and 3,368,067 loops per second, and
 with them both delays took 100,001 us; the code uses them. 1000 `nsDelay`
 of 100 us took 100,224 and 100,434 us. Part of the console output was lost.
+Two runs with those rates in the code: usDelay and msDelay 100,001 us at
+both speeds, the DWT rates 7,529,008 and 3,368,024, 0 failures.
 
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
