@@ -97,6 +97,13 @@ speeds, the timing with the measured factors PASS, 0 failures. The measured
 cycles per loop were 8.0009 to 8.0010 and 8.0018 to 8.0025, the code has
 8.0010 and 8.0022.
 
+RA4M1, November 29, 2026: three CoreClockTest runs with the converted rates,
+the same times in each: usDelay 99,992 us at 48 MHz and 99,984 us at 24 MHz.
+DWT measured 5,999,198 and 2,999,198 loops per second, 8.0011 and 8.0021
+cycles per loop, and with them both delays took 100,000 us; the code uses
+them. 1000 `nsDelay` of 100 us took 100,139 and 100,276 us with the
+factors of the code. 0 failures.
+
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
 loop until each MCU is measured again with CoreClockTest. The usDelay and
