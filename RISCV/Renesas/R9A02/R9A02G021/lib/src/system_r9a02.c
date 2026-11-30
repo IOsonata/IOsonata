@@ -56,7 +56,7 @@ SOFTWARE.
 #include "system_r9a02.h"
 #include "interrupt_r9a02.h"
 #include "clic.h"
-#include "riscv_cycle_csr.h"
+#include "idelay.h"
 
 #define R9A02_EXTAL_FREQ_MIN		1000000UL	//!< Datasheet 2.3.3
 #define R9A02_LOCO_START_US			100U		//!< tLOCO, manual 37.3
@@ -76,8 +76,13 @@ typedef struct __R9a02_Clock_Plan {
 // ICLK after reset is MOCO / 16. ResetEntry initializes this storage before
 // calling SystemInit, including an application's strong g_McuOsc.
 uint32_t SystemCoreClock = 500000UL;
-uint64_t SystemCoreClockPeriodns = 2000ULL;
 uint64_t SystemCoreClockPeriodus = 1ULL;
+
+// Delay factors of idelay.h for the 500 kHz ICLK after reset,
+// IOsonataRiscvDelaySet
+uint32_t SystemnsCycleFactor = 2147484UL;
+uint32_t SystemusCycleFactor = 32768UL;
+uint32_t SystemmsCycleCnt = 500UL;
 volatile uint32_t g_R9a02StartupError;
 
 __attribute__((weak)) McuOsc_t g_McuOsc = {
@@ -608,13 +613,14 @@ void SystemCoreClockUpdate(void)
 	{
 		SystemCoreClock = 0U;
 		SystemCoreClockPeriodus = 0U;
-		SystemCoreClockPeriodns = 0U;
+		// Unknown EXTAL frequency: delays for the fastest ICLK, never short
+		IOsonataRiscvDelaySet(R9A02_ICLK_MAX);
 		return;
 	}
 
 	SystemCoreClock = hz;
 	SystemCoreClockPeriodus = (hz + 500000UL) / 1000000UL;
-	SystemCoreClockPeriodns = (1000000000ULL + hz / 2U) / hz;
+	IOsonataRiscvDelaySet(hz);
 }
 
 uint32_t SystemCoreClockGet(void)

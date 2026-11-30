@@ -25,8 +25,11 @@ uint32_t SystemCoreClock;
 uint32_t SystemnsDelayFactor;
 extern uint32_t SystemMicroSecLoopCnt;
 #else
-uint64_t SystemCoreClockPeriodns;
 uint64_t SystemCoreClockPeriodus;
+// Delay factors of idelay.h, IOsonataRiscvDelaySet
+uint32_t SystemnsCycleFactor;
+uint32_t SystemusCycleFactor;
+uint32_t SystemmsCycleCnt;
 #endif
 __attribute__((weak)) McuOsc_t g_McuOsc = {
 	{OSC_TYPE_XTAL, 12000000U}, {OSC_TYPE_XTAL, 12000000U}
@@ -39,8 +42,8 @@ void SystemCoreClockUpdate(void)
 	uint32_t div = RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_DIV_OFFSET) >> CLOCKS_CLK_SYS_DIV_INT_LSB;
 	SystemCoreClock = div ? RP_SYS_HZ / div : 0U;
 #if defined(__riscv)
-	SystemCoreClockPeriodns = SystemCoreClock ? (1000000000U + SystemCoreClock / 2U) / SystemCoreClock : 0;
 	SystemCoreClockPeriodus = SystemCoreClock / 1000000U;
+	IOsonataRiscvDelaySet(SystemCoreClock);
 #elif defined(RP2350)
 	// Pico 2 Cortex-M33 CoreClockTest measurements in loops per second.
 	// usDelay: the 10-NOP loop rates less the 2 cycles the five-NOP loop

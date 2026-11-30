@@ -46,7 +46,8 @@ int main(void)
 	SystemCoreClockUpdate();
 	assert(SystemCoreClock == 120000000U);
 	assert(SystemCoreClockPeriodus == 120U);
-	assert(SystemCoreClockPeriodns == 8U);
+	assert(SystemnsCycleFactor == 515396076U && SystemusCycleFactor == 7864320U &&
+		SystemmsCycleCnt == 120000U);
 	REG(0x6009611C) = 3U << 8;
 	REG(0x60096120) = 0;
 	assert(SystemPeriphClockGet(0) == 40000000U);
@@ -79,7 +80,7 @@ int main(void)
 	assert(SystemCoreClock == 10000000U && s_RomMHz == 10U);
 	REG(0x60096110) = 3U << 16;
 	assert(SystemCoreClockGet() == 0);
-	assert(SystemCoreClockPeriodns == 0);
+	assert(SystemnsCycleFactor == 0 && SystemusCycleFactor == 0 && SystemmsCycleCnt == 0);
 	assert(SystemPeriphClockGet(0) == 0);
 	Esp32PcrSystemInit(160000000U);
 	assert(SystemCoreClock == 0 && s_RomUpdates == 5U);

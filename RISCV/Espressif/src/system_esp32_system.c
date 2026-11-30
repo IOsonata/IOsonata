@@ -69,7 +69,7 @@ SOFTWARE.
 #include <stdbool.h>
 
 #include "coredev/system_core_clock.h"
-#include "riscv_cycle_csr.h"
+#include "idelay.h"
 
 /*---------------------------------------------------------------------------
  * SYSTEM - Clock and reset controller for CLINT-based ESP32 targets
@@ -170,9 +170,13 @@ SOFTWARE.
  *---------------------------------------------------------------------------*/
 uint32_t SystemCoreClock __attribute__((used)) = 80000000UL;
 
-/* Clock periods: Periodus = cycles/us, Periodns = ns/cycle. */
+/* Clock period: Periodus = cycles/us. */
 uint64_t SystemCoreClockPeriodus __attribute__((used)) = 80ULL;        /* 80 MHz default */
-uint64_t SystemCoreClockPeriodns __attribute__((used)) = 13ULL;        /* ~12.5 ns @ 80 MHz */
+
+// Delay factors of idelay.h for the 80 MHz default, IOsonataRiscvDelaySet
+uint32_t SystemnsCycleFactor = 343597384UL;
+uint32_t SystemusCycleFactor = 5242880UL;
+uint32_t SystemmsCycleCnt = 80000UL;
 
 __attribute__((weak))
 McuOsc_t g_McuOsc = {
@@ -388,10 +392,9 @@ void SystemCoreClockUpdate(void)
 		SystemCoreClock /= (SYSTEM_SYSCLK_CONF_REG & 0x3FFU) + 1U;
 	}
 #endif
-	/* Update the clock periods used by ROM timing and clock queries. */
+	/* Update the clock period used by ROM timing and clock queries. */
 	SystemCoreClockPeriodus = (SystemCoreClock + 500000U) / 1000000U;
-	SystemCoreClockPeriodns = SystemCoreClock != 0U ?
-		(1000000000ULL + SystemCoreClock / 2U) / SystemCoreClock : 0U;
+	IOsonataRiscvDelaySet(SystemCoreClock);
 }
 
 /*---------------------------------------------------------------------------

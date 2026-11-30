@@ -44,7 +44,7 @@ SOFTWARE.
 #include <stdbool.h>
 
 #include "coredev/system_core_clock.h"
-#include "riscv_cycle_csr.h"
+#include "idelay.h"
 
 /*---------------------------------------------------------------------------
  * PCR - Peripheral Clock / Reset controller
@@ -160,9 +160,11 @@ SOFTWARE.
 
 uint32_t SystemCoreClock __attribute__((used)) = 80000000UL;
 uint64_t SystemCoreClockPeriodus __attribute__((used)) = 80ULL;
-#if defined(ESP32C5) || defined(ESP32C6) || defined(ESP32C61)
-uint64_t SystemCoreClockPeriodns __attribute__((used)) = 13ULL;
-#endif
+
+// Delay factors of idelay.h for the 80 MHz default, IOsonataRiscvDelaySet
+uint32_t SystemnsCycleFactor = 343597384UL;
+uint32_t SystemusCycleFactor = 5242880UL;
+uint32_t SystemmsCycleCnt = 80000UL;
 
 /**
  * Default oscillator descriptor for 40 MHz XTAL targets (C5, C6).
@@ -353,8 +355,6 @@ void SystemCoreClockUpdate(void)
 #if defined(ESP32C5) || defined(ESP32C61)
 	SystemCoreClock = Esp32PcrRootClock() / ((PCR_CPU_FREQ_CONF_REG & 0xFFU) + 1U);
 	SystemCoreClockPeriodus = (SystemCoreClock + 500000U) / 1000000U;
-	SystemCoreClockPeriodns = SystemCoreClock != 0U ?
-		(1000000000ULL + SystemCoreClock / 2U) / SystemCoreClock : 0U;
 #elif defined(ESP32C6)
 	uint32_t root = PCR_SYSCLK_CONF_REG;
 	uint32_t cpu = PCR_CPU_FREQ_CONF_REG;
@@ -379,8 +379,6 @@ void SystemCoreClockUpdate(void)
 			(sel == 2U ? rc : 40000000UL) / divisor;
 	}
 	SystemCoreClockPeriodus = (SystemCoreClock + 500000U) / 1000000U;
-	SystemCoreClockPeriodns = SystemCoreClock != 0U ?
-		(1000000000ULL + SystemCoreClock / 2U) / SystemCoreClock : 0U;
 #else
 	uint32_t sel = (PCR_SYSCLK_CONF_REG & PCR_SOC_CLK_SEL_Msk) >> PCR_SOC_CLK_SEL_Pos;
 
@@ -413,6 +411,7 @@ void SystemCoreClockUpdate(void)
 
 	SystemCoreClockPeriodus = (SystemCoreClock + 500000U) / 1000000U;
 #endif
+	IOsonataRiscvDelaySet(SystemCoreClock);
 }
 
 /*---------------------------------------------------------------------------

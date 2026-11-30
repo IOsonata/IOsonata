@@ -39,7 +39,7 @@ class GenericDelayCalibration(unittest.TestCase):
 		self.assertNotIn("DWT->", arm)
 		self.assertNotIn("NRF52_SERIES", cal)
 		self.assertNotIn("ArmDelay", riscv)
-		self.assertIn("IOsonataRiscvDelayCycles", riscv)
+		self.assertIn("static inline void IOsonataRiscvDelaySet(uint32_t CoreHz)", riscv)
 
 	def test_interpolation_is_owned_by_system_core(self):
 		source = TEST.read_text(encoding="utf-8")
