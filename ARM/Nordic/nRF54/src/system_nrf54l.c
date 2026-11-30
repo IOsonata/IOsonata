@@ -142,9 +142,17 @@ void SystemInit(void)
 {
     #ifdef __CORTEX_M
         #ifndef NRF_SKIP_CLOCK_CONFIGURATION
-			// The CPU runs at 128 MHz, its fastest. PLL.FREQ is only set on
-			// boot, a change on a running system is not supported.
-			NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
+			// g_McuOsc.CoreFreq selects 64 or 128 MHz, 0 the fastest. PLL.FREQ
+			// is only set on boot, a change on a running system is not
+			// supported.
+			if (g_McuOsc.CoreFreq != 0UL && g_McuOsc.CoreFreq < 128000000UL)
+			{
+				NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK64M;
+			}
+			else
+			{
+				NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
+			}
 
 			/* Start the selected PLL and wait for the clock to be ready. */
 			NRF_CLOCK_S->EVENTS_PLLSTARTED = 0UL;

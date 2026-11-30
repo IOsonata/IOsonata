@@ -905,13 +905,27 @@ application. The nRF54L always boots at 128 MHz and the nRF71 at
 256 MHz, the fastest, as the other IOsonata ports boot at their
 maximum core clock.
 
-`McuOsc_t` has no CPU frequency setting. `CoreOsc.Freq` is the frequency
-of the high frequency oscillator, not of the CPU. The runtime CPU speed
-service is `SystemPowerModeSet()`, but Nordic documents `PLL.FREQ` as a
-retained setting chosen on boot only: a change on a running system has
-undefined behavior. The nRF54L and nRF71 therefore keep refusing
-`SYSTEM_POWER_MODE_LOW_POWER`.
+`CoreOsc.Freq` is the frequency of the high frequency oscillator, not
+of the CPU. The runtime CPU speed service is `SystemPowerModeSet()`, but
+Nordic documents `PLL.FREQ` as a retained setting chosen on boot only: a
+change on a running system has undefined behavior. The nRF54L and nRF71
+therefore keep refusing `SYSTEM_POWER_MODE_LOW_POWER`.
 
-The 64-MHz delay points of the nRF54L15 and nRF54LM20 stay in
-`SystemCoreClockUpdate()`. `CalcDelayFactor()` needs two points, and
-they are ready if a boot-time 64-MHz selection is added later.
+The boot selection is `McuOsc_t.CoreFreq`, the CPU frequency in Hz the
+application sets in its `g_McuOsc`. 0, the default, selects the fastest.
+Otherwise `SystemInit()` selects the fastest supported frequency at or
+below it:
+
+| `CoreFreq` | nRF54L | nRF71 |
+| --- | --- | --- |
+| 0 | 128 MHz | 256 MHz |
+| below 128 MHz | 64 MHz | 64 MHz |
+| 128 MHz to below 256 MHz | 128 MHz | 128 MHz |
+| 256 MHz and above | 128 MHz | 256 MHz |
+
+`ResetEntry` copies the initialized data before it calls `SystemInit()`,
+so the `g_McuOsc` of the application is in place when `PLL.FREQ` is set.
+The 64-MHz delay points of the nRF54L15 and nRF54LM20 in
+`SystemCoreClockUpdate()` are the ones used at 64 MHz. The nRF54L15
+64-MHz usDelay point is derived from the 128-MHz cycles per loop and
+still needs a CoreClockTest run at 64 MHz.

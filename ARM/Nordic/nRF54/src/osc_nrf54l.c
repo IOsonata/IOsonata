@@ -50,7 +50,8 @@ __WEAK McuOsc_t g_McuOsc = {
 	.CoreOsc = { OSC_TYPE_XTAL,	32000000, 20, 80},
 	.LowPwrOsc = { OSC_TYPE_XTAL, 32768, 20, 90},
 #endif
-	.bUSBClk = false
+	.bUSBClk = false,
+	.CoreFreq = 0,	// 0 - the fastest, 128 MHz. 64000000 for 64 MHz
 };
 
 // nrfx before 4.7.0 does not declare the FICR capacitance helpers.

@@ -195,19 +195,38 @@ class Nrf54lCorePort(unittest.TestCase):
     def test_lm20a_startup_default_restored_to_128mhz(self):
         source = (ROOT / "ARM/Nordic/nRF54/src/system_nrf54l.c").read_text()
         init = source[source.index("void SystemInit(void)"):]
-        # The CPU frequency is not a compiler define. SystemInit always
-        # selects 128 MHz, PLL.FREQ is a boot setting.
+        # The CPU frequency is not a compiler define. g_McuOsc.CoreFreq
+        # selects it on boot, PLL.FREQ is a boot setting. 0 is the fastest.
+        header = (ROOT / "include/coredev/system_core_clock.h").read_text()
+        osc = header[header.index("typedef struct __Mcu_Osc"):
+                     header.index("} McuOsc_t;")]
+        self.assertTrue(osc.rstrip().endswith(
+            "uint32_t CoreFreq;\t\t//!< CPU frequency in Hz. 0 - the fastest"))
         self.assertNotIn("NRF_CONFIG_CPU_FREQ_MHZ", source)
-        self.assertNotIn("OSCILLATORS_PLL_FREQ_FREQ_CK64M", init)
         self.assertNotIn("TEMPORARY: LM20A 64-MHz", init)
-        self.assertIn(
-            "NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;",
-            init)
+        self.assertIn('''			if (g_McuOsc.CoreFreq != 0UL && g_McuOsc.CoreFreq < 128000000UL)
+			{
+				NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK64M;
+			}
+			else
+			{
+				NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
+			}''', init)
+        # SystemInit sets PLL.FREQ before it starts the PLL
+        self.assertLess(init.index("PLL.FREQ ="), init.index("TASKS_PLLSTART"))
         nrf71 = (ROOT / "ARM/Nordic/nRF71/src/system_nrf71.c").read_text()
         self.assertNotIn("NRF_CONFIG_CPU_FREQ_MHZ", nrf71)
-        self.assertIn(
-            "NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK256M;",
-            nrf71)
+        self.assertIn('''			else if (g_McuOsc.CoreFreq != 0UL && g_McuOsc.CoreFreq < 256000000UL)
+			{
+				NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
+			}
+			else
+			{
+				NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK256M;
+			}''', nrf71)
+        for relative in ("ARM/Nordic/nRF54/src/osc_nrf54l.c",
+                         "ARM/Nordic/nRF71/src/osc_nrf71.c"):
+            self.assertIn(".CoreFreq = 0,", (ROOT / relative).read_text())
 
     def test_lm20_managed_projects_use_their_target_variant(self):
         # nRF54LM20A and nRF54LM20B are separate targets. Every managed
