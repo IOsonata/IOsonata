@@ -12,7 +12,7 @@ four 1 MHz alarms (devices 0 through 3). TIMER1 provides four 4 MHz alarms
 (devices 4 through 7). Both use the 12 MHz crystal reference. Light sleep
 uses WFI with timer or GPIO wake. System OFF is unsupported. Both UART examples use the shared RP2 interrupt and DMA driver.
 
-Put `picotool` on the IOcomposer build PATH. Each example writes
+The post-build step uses `Tools/bin/picotool` under the configured IOcomposer home. Each example writes
 `<project>.uf2` beside its ELF and BIN in Debug and Release.
 
 Copy the UF2 to the Pico 2 BOOTSEL drive. The image identifies the RISC-V
