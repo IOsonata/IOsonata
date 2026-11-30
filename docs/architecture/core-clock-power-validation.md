@@ -120,6 +120,13 @@ and with it usDelay took 100,000 us; the code uses it. 1000 `nsDelay` of
 code: usDelay 100,000 us, msDelay 99,999 us, the DWT divisor 8,000,549,
 0 failures.
 
+nRF5340 Audio DK network core, November 29, 2026, at 64 MHz: CoreClockTest
+with the converted divisor 18,003,229 gave usDelay 94,437 us, 1 failure:
+the five-NOP loop takes 17 cycles, not 18. The divisor from that time, as
+`DelayCalibrationFromTimer` calculates it, is 17,001,715; the delay timed
+with the measured factors took 99,999 us. 1000 `nsDelay` of 100 us took
+100,228 us. Part of the console output was lost in that run.
+
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
 loop until each MCU is measured again with CoreClockTest. The usDelay and

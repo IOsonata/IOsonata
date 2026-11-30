@@ -45,7 +45,7 @@ class Nrf5340ApplicationDelay(unittest.TestCase):
 			self.assertNotIn("DWT->", core)
 			self.assertTrue("CalcDelayFactor(" in core or "ArmDelayClockSetDivisors(" in core)
 		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", self.system)
-		self.assertIn("18003229UL, 3000329UL", self.network)
+		self.assertIn("17001715UL, 3000329UL", self.network)
 		self.assertIn("64000000UL, 3763924UL", self.system)
 		delay = self.delay
 		start = delay.index("static inline __attribute__((always_inline)) void usDelay(")

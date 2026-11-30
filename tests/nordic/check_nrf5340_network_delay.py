@@ -24,7 +24,7 @@ class Nrf5340NetworkDelay(unittest.TestCase):
 		self.assertNotIn(".LowPwrOsc = { OSC_TYPE_RC, 32768", self.system)
 
 	def test_fixed_frequency_network_uses_port_defaults(self):
-		self.assertIn("18003229UL, 3000329UL", self.system)
+		self.assertIn("17001715UL, 3000329UL", self.system)
 		self.assertIn("ArmDelayClockSetDivisors(__SYSTEM_CLOCK_DEFAULT,", self.system)
 		self.assertNotIn("ArmDelayCalibrate(", self.system)
 		self.assertNotIn("ArmDelayClockUpdate(&s_DelayCalibration", self.system)
@@ -59,11 +59,11 @@ class Nrf5340NetworkDelay(unittest.TestCase):
 
 	def test_250ms_nominal_loop_scale(self):
 		for frequency in (64000000,):
-			us = frequency * 1000000 // 18003229
+			us = frequency * 1000000 // 17001715
 			ns = frequency * 1000000 // 3000329
 			us_loops = (250000 * us + 999999) // 1000000
 			ns_loops = (250000000 * ns + 999999999) // 1000000000
-			self.assertLess(abs(us_loops * 18 - frequency // 4), 5000)
+			self.assertLess(abs(us_loops * 17 - frequency // 4), 5000)
 			self.assertLess(abs(ns_loops * 3 - frequency // 4), 12000)
 		self.assertIn("usDelay(ms * 1000U)", self.delay)
 

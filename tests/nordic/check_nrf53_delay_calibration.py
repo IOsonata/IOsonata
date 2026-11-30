@@ -44,7 +44,7 @@ class Nrf53DelayCalibration(unittest.TestCase):
 		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", self.app)
 		self.assertNotIn("ArmDelayCalibrate(", self.app)
 		self.assertNotIn("ArmDelayCalibrate(", self.net)
-		self.assertIn("18003229UL, 3000329UL", self.net)
+		self.assertIn("17001715UL, 3000329UL", self.net)
 		self.assertNotIn("ArmDelayClockUpdate(&s_DelayCalibration", self.net)
 
 
