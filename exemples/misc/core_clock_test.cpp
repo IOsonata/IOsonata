@@ -50,6 +50,11 @@ SOFTWARE.
 #include "iopinctrl.h"
 #include "board.h"
 
+// A board.h can set the oscillators and the CPU frequency of the test
+#ifdef MCUOSC
+McuOsc_t g_McuOsc = MCUOSC;
+#endif
+
 #ifndef UART_BAUDRATE
 #define UART_BAUDRATE 1000000
 #endif
