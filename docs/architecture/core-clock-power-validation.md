@@ -28,6 +28,41 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
    verify the reset-on-wake reason and repeat. Do not treat reset-on-wake
    as an ordinary return from System OFF.
 
+## nRF52840 DK hardware results
+
+Verified on November 30, 2026, at 64 MHz with PCLK0 at 16 MHz.
+CoreClockTest passed with the committed delay divisors of 8,000,629 for
+`usDelay` and 3,004,177 for `nsDelay` (commit `b26fc16d`). Before runtime
+calibration, the 100 ms `usDelay` and `msDelay` calls each took 99,999 us.
+One thousand 100 us `nsDelay` calls took 99,991 us. Shared LF and HF clock
+checks passed. Reduced CPU power mode is unsupported.
+
+TimerTest passed all eight devices with the setup times in commit `d2085e6f`.
+The last column gives the signed error for a one-second delay in the
+subsequent verification run.
+
+| DevNo | Peripheral | Committed nsSetup (ns) | Verified error (us) |
+| ---: | --- | ---: | ---: |
+| 0 | RTC0 | 141,032 | -21 |
+| 1 | RTC1 | 132,125 | +15 |
+| 2 | RTC2 | 121,249 | -1 |
+| 3 | TIMER0 | 75,375 | +5 |
+| 4 | TIMER1 | 80,126 | -24 |
+| 5 | TIMER2 | 83,844 | -23 |
+| 6 | TIMER3 | 79,343 | +24 |
+| 7 | TIMER4 | 82,844 | -6 |
+
+The first `sDelay(1)` after reset ran 1,872 us long. With the LF clock
+already running it ran 17 us long. With all three RTCs held it ran 25 us
+short. All three passed the 2 percent tolerance.
+
+CorePowerTest passed 32 checks before entering System OFF. All three
+Standby timer wakes and all three button wakes passed, including the CPU
+and peripheral clock, UART rate, and static and stack RAM checks after each
+resume. The button woke the board from System OFF. On restart the reset
+reason was `0x00000100`, and both the reset-on-wake and RAM retention
+checks passed.
+
 ## RP2 hardware results
 
 CoreClockTest, TimerTest and CorePowerTest passed on all three core 0 targets.
@@ -148,7 +183,7 @@ divisor 8,000,503, 0 failures.
 
 nRF52840 DK, November 29, 2026, at 64 MHz: two CoreClockTest runs with the
 converted divisor 8,001,174 gave usDelay 99,992 us. DWT measured 8,000,535,
-and with it usDelay took 100,000 us; the code uses it. 1000 `nsDelay` of
+and with it usDelay took 100,000 us. 1000 `nsDelay` of
 100 us took 100,131 us. 0 failures. Two runs with that divisor in the
 code: usDelay 100,000 us, msDelay 99,999 us, the DWT divisor 8,000,549,
 0 failures.
