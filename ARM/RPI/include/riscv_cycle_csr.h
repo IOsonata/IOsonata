@@ -7,6 +7,10 @@ RISCV_CYCLE_CSR names the CSR that IOsonataRiscvCycle32 and the delays of
 idelay.h read: mcycle, which the startup of the port enables in
 mcountinhibit.
 
+RISCV_DELAY_OVERHEAD_CYCLES is the time of a delay call beyond its count,
+taken off each count by the delays. 6 is an estimate until CoreClockTest
+measures it on these cores.
+
 @author	Hoang Nguyen Hoan
 @date	Nov. 30, 2026
 
@@ -39,5 +43,7 @@ SOFTWARE.
 #define __RISCV_CYCLE_CSR_H__
 
 #define RISCV_CYCLE_CSR		"mcycle"
+
+#define RISCV_DELAY_OVERHEAD_CYCLES		6
 
 #endif // __RISCV_CYCLE_CSR_H__

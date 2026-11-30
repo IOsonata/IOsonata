@@ -6,7 +6,9 @@
 Implementation on RISC-V.
 
 The delays read the CPU cycle counter, the CSR the port names with
-RISCV_CYCLE_CSR in its riscv_cycle_csr.h. The port enables the counter in
+RISCV_CYCLE_CSR in its riscv_cycle_csr.h, and take the time of the call
+beyond its count, RISCV_DELAY_OVERHEAD_CYCLES of the same header, off each
+count. The port enables the counter in
 its startup and sets the delay factors from SystemCoreClock with
 IOsonataRiscvDelaySet in SystemCoreClockUpdate. A delay reads the counter
 first, then loads its factor, multiplies its count by it and polls the
@@ -96,8 +98,7 @@ uint32_t IOsonataRiscvCycle32(void);
  *
  * The port calls it in SystemCoreClockUpdate. The divisions are done here,
  * once per clock change: the delays only multiply. Each factor is rounded
- * up, a delay is never shorter than asked. The CPU clock must be below
- * 1 GHz.
+ * up. The CPU clock must be below 1 GHz.
  *
  * @param	CoreHz : CPU clock frequency in Hz
  */
@@ -113,10 +114,12 @@ static inline void IOsonataRiscvDelaySet(uint32_t CoreHz)
  *
  * Reads the cycle counter, then the factor, and waits cnt *
  * SystemnsCycleFactor / 2^32 cycles: one MULHU, then CSRR, SUB and BLTU until
- * the count is reached. Only the address of the factor is formed before the
- * counter read, the rest of the call is part of the count. An interrupt
- * extends the delay only when its handler runs past the end. The count must
- * stay below 2^31 cycles: the full uint32_t range up to a 500 MHz CPU clock.
+ * the count is reached. The counter value read is moved back by
+ * RISCV_DELAY_OVERHEAD_CYCLES, the time of the call beyond its count: a
+ * delay ends within a few cycles of its count, a count below it ends at the
+ * first poll. An interrupt extends the delay only when its handler runs past
+ * the end. The count must stay below 2^31 cycles: the full uint32_t range up
+ * to a 500 MHz CPU clock.
  *
  * @param	cnt : nanosecond count
  */
@@ -127,6 +130,7 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 
 	__asm__ volatile (
 		" csrr %[start], " RISCV_CYCLE_CSR "\n"
+		" addi %[start], %[start], -%[overhead]\n"
 		" lw %[now], %[factor]\n"
 		" mulhu %[cnt], %[cnt], %[now]\n"
 		"1:\n"
@@ -134,7 +138,8 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 		" sub %[now], %[now], %[start]\n"
 		" bltu %[now], %[cnt], 1b\n"
 		: [start] "=&r" (start), [now] "=&r" (now), [cnt] "+r" (cnt)
-		: [factor] "m" (SystemnsCycleFactor)
+		: [factor] "m" (SystemnsCycleFactor),
+		  [overhead] "i" (RISCV_DELAY_OVERHEAD_CYCLES)
 		: "memory"
 	);
 }
@@ -145,9 +150,9 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
  * Reads the cycle counter, then the factor, and waits cnt *
  * SystemusCycleFactor / 2^16 cycles, a 48-bit count: MUL and MULHU, the
  * count split in 2^31-cycle parts and the rest, then CSRR, SUB and BLTU until
- * the count is reached. Only the address of the factor is formed before the
- * counter read, the rest of the call is part of the count. An interrupt
- * extends the delay only when its handler runs past the end.
+ * the count is reached. The counter value read is moved back by
+ * RISCV_DELAY_OVERHEAD_CYCLES, as in nsDelay. An interrupt extends the delay
+ * only when its handler runs past the end.
  *
  * @param	cnt : microsecond count
  */
@@ -161,6 +166,7 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
 	// to 46 are the rest, bits 47 and up the 2^31-cycle parts
 	__asm__ volatile (
 		" csrr %[start], " RISCV_CYCLE_CSR "\n"
+		" addi %[start], %[start], -%[overhead]\n"
 		" lw %[now], %[factor]\n"
 		" mulhu %[hi], %[lo], %[now]\n"
 		" mul %[lo], %[lo], %[now]\n"
@@ -172,7 +178,8 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
 		IOSONATA_RISCV_DELAY_WAIT
 		: [start] "=&r" (start), [now] "=&r" (now), [hi] "=&r" (hi),
 		  [lo] "+r" (cnt)
-		: [factor] "m" (SystemusCycleFactor)
+		: [factor] "m" (SystemusCycleFactor),
+		  [overhead] "i" (RISCV_DELAY_OVERHEAD_CYCLES)
 		: "memory"
 	);
 }
@@ -181,7 +188,7 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
  * @brief	Millisecond delay.
  *
  * Reads the cycle counter, then the factor, and waits cnt * SystemmsCycleCnt
- * cycles, a 64-bit count, as usDelay.
+ * cycles, a 64-bit count, as usDelay, less RISCV_DELAY_OVERHEAD_CYCLES.
  *
  * @param	ms : Milliseconds to wait.
  */
@@ -195,6 +202,7 @@ static inline __attribute__((always_inline)) void msDelay(uint32_t ms)
 	// 31 and up the 2^31-cycle parts
 	__asm__ volatile (
 		" csrr %[start], " RISCV_CYCLE_CSR "\n"
+		" addi %[start], %[start], -%[overhead]\n"
 		" lw %[now], %[factor]\n"
 		" mulhu %[hi], %[lo], %[now]\n"
 		" mul %[lo], %[lo], %[now]\n"
@@ -206,7 +214,8 @@ static inline __attribute__((always_inline)) void msDelay(uint32_t ms)
 		IOSONATA_RISCV_DELAY_WAIT
 		: [start] "=&r" (start), [now] "=&r" (now), [hi] "=&r" (hi),
 		  [lo] "+r" (ms)
-		: [factor] "m" (SystemmsCycleCnt)
+		: [factor] "m" (SystemmsCycleCnt),
+		  [overhead] "i" (RISCV_DELAY_OVERHEAD_CYCLES)
 		: "memory"
 	);
 }

@@ -9,6 +9,10 @@ they count CPU cycles in the performance counter MPCCR, CSR 0x7E2, which the
 startup of the port enables. The ESP32-C5 and C61 have the standard cycle
 counter.
 
+RISCV_DELAY_OVERHEAD_CYCLES is the time of a delay call beyond its count,
+taken off each count by the delays. 6 is an estimate until CoreClockTest
+measures it on these cores.
+
 @author	Hoang Nguyen Hoan
 @date	Nov. 30, 2026
 
@@ -45,5 +49,7 @@ SOFTWARE.
 #else
 #define RISCV_CYCLE_CSR		"cycle"
 #endif
+
+#define RISCV_DELAY_OVERHEAD_CYCLES		6
 
 #endif // __RISCV_CYCLE_CSR_H__

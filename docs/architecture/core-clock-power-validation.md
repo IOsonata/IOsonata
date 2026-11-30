@@ -224,7 +224,9 @@ Every result is the same number of cycles at both clocks:
 The 100 ms calls run about 700 cycles beyond at both clocks: the two reads
 of the HF timer around the call, not the delay. The 1000 calls include the
 loop of the test, a few cycles a call. The count of each call is exact at
-both clocks; what is left is a fixed number of cycles.
+both clocks; what is left is a fixed number of cycles. Less the loop of
+the test, about 4 cycles, the delay takes 10.7 to 14.7 cycles beyond its
+count: `RISCV_DELAY_OVERHEAD_CYCLES` of the R9A02 is 12, taken off each count.
 
 ## TimerTest coverage
 

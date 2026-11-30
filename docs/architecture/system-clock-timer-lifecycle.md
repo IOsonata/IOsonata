@@ -173,13 +173,20 @@ with `RISCV_CYCLE_CSR` in its `riscv_cycle_csr.h`. Their factors are
 cycles, not loops: `IOsonataRiscvDelaySet` sets them from the CPU clock in
 `SystemCoreClockUpdate`, each rounded up, `SystemnsCycleFactor` per ns with
 32 fraction bits, `SystemusCycleFactor` per us with 16 and
-`SystemmsCycleCnt` per ms. There is nothing to calibrate.
+`SystemmsCycleCnt` per ms. There is nothing to calibrate but the time of
+a call beyond its count, `RISCV_DELAY_OVERHEAD_CYCLES` of the same header,
+which the delays take off each count.
 
 - A delay reads the counter first, then loads its factor and multiplies its
   count by it in its asm, MULHU for `nsDelay`, MUL and MULHU for the
   others, then polls with CSRR, SUB and BLTU. Only the address of the factor
   is formed before the counter read, the rest of the call is part of the
   count. The instructions are the same at every optimization level.
+- The counter value read is moved back by `RISCV_DELAY_OVERHEAD_CYCLES`,
+  one ADDI: a delay ends within a few cycles of its count, earlier or later
+  by the phase of the poll, and a count below it ends at the first poll.
+  The R9A02 value, 12, comes from CoreClockTest: the 1000-call timings less
+  the loop of the test. The other ports use 6 until measured.
 - `usDelay` and `msDelay` take the count apart from the product: the rest
   below 2^31 cycles and the number of 2^31-cycle parts. The same poll loop
   waits the rest, then each part, so a counter difference never misses its
@@ -189,14 +196,15 @@ cycles, not loops: `IOsonataRiscvDelaySet` sets them from the CPU clock in
 - Until November 30, 2026 each delay divided its count by 10^9, 10^6 or
   10^3 in 64 bits before reading the counter: about 215 cycles added to
   every delay, 1.6 us for `nsDelay(100)` at 160 MHz, and 160 to 170 bytes
-  per call at -Os. A call is now 28 bytes for `nsDelay` and 56 for
+  per call at -Os. A call is now 30 bytes for `nsDelay` and 58 for
   `usDelay` and `msDelay` at -Os.
 - `tests/riscv/run_delay.py` runs the header on unicorn for the ISAs of
   the ports at -O0, -Os and -O2, with an in-order cycle table: no division
-  in the delays, the factors of the formulas, no delay shorter than its
-  count, a call at most 9 cycles beyond its count at -Os and -O2 and 31
-  at -O0, the frame of the calling function included, and counts beyond
-  2^32 cycles. The cycle table is a model, not a measure of a core.
+  in the delays, the factors of the formulas, an offset of 4 cycles: no
+  delay more than 5 cycles shorter than its count, a call at most 6 cycles
+  beyond it at -Os and -O2 and 28 at -O0, the frame of the calling function
+  included, and counts beyond 2^32 cycles. The cycle table is a model, not
+  a measure of a core.
 - The fraction in the factors costs nothing at a whole-MHz CPU clock and
   keeps the count exact at the others. With whole cycles per us, rounded up,
   `usDelay(1000)` in the same model is 2.9 percent long at 17.5 MHz, 5

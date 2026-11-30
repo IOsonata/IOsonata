@@ -10,10 +10,11 @@ of that table, from a start value 64 cycles before the counter wraps.
 Checked for each build:
   - the delays call no division routine;
   - IOsonataRiscvDelaySet gives the factors of the formulas;
-  - a delay never ends before its cycle count, measured from the counter
-    read that starts it, and the whole call, entry to return, exceeds the
-    longer of the count and the instructions before the first poll by a
-    few cycles only;
+  - a delay takes RISCV_DELAY_OVERHEAD_CYCLES, 4 in the harness, off its
+    count: it never ends more than that before its cycle count, measured
+    from the counter read that starts it, and the whole call, entry to
+    return, exceeds the longer of the count and the instructions before the
+    first poll by a few cycles only;
   - long delays, beyond 2^32 cycles, with the counter advancing 2^29 cycles
     per read, end at their count.
 
@@ -36,6 +37,7 @@ import unicorn.riscv_const as rv
 ROOT = Path(__file__).resolve().parents[2]
 MAGIC = 0x4FFFFFF0
 COUNTER_START = 0xFFFFFFC0
+OVERHEAD = 4
 ISAS = ("rv32imc_zicsr", "rv32imac_zba_zbb_zbs_zicsr_zifencei",
 	"rv32imac_zicsr_zifencei")
 OPTS = ("-O0", "-Os", "-O2")
@@ -149,7 +151,8 @@ def build(tool, tmp, isa, opt):
 	src = tmp / "harness.c"
 	src.write_text(HARNESS)
 	(tmp / "csr").mkdir(exist_ok=True)
-	(tmp / "csr/riscv_cycle_csr.h").write_text('#define RISCV_CYCLE_CSR\t\t"0x7E2"\n')
+	(tmp / "csr/riscv_cycle_csr.h").write_text('#define RISCV_CYCLE_CSR\t\t"0x7E2"\n'
+		'#define RISCV_DELAY_OVERHEAD_CYCLES\t\t%d\n' % OVERHEAD)
 	elf = tmp / ("harness_%s%s.elf" % (isa, opt))
 	subprocess.run([tool + "gcc", "-march=" + isa, "-mabi=ilp32", opt,
 		"-Wall", "-Wextra", "-Werror", "-ffunction-sections",
@@ -170,6 +173,7 @@ def no_division(tool, elf):
 
 def check(h, opt, failures):
 	worst = (0, "")
+	early = 0
 	units = {"t_ns": 10**9, "t_us": 10**6, "t_ms": 10**3}
 	short = {"t_ns": (0, 1, 7, 50, 100, 1000, 12345, 100000),
 		"t_us": (0, 1, 2, 10, 123, 1000),
@@ -192,7 +196,8 @@ def check(h, opt, failures):
 				over = total - max(exact, FIRST_POLL[name])
 				if over > worst[0]:
 					worst = (int(over), "%s(%d) at %d Hz" % (name, cnt, hz))
-				if waited < int(exact) or over > SLACK[opt]:
+				early = min(early, waited - exact)
+				if waited < int(exact) - OVERHEAD or over > SLACK[opt]:
 					failures.append("%s(%d) at %d Hz: %d cycles, count %.1f, waited %d"
 						% (name, cnt, hz, total, exact, waited))
 		# Long counts, the counter advancing 2^29 cycles per read, up to 5000
@@ -208,12 +213,12 @@ def check(h, opt, failures):
 			beyond += exact >= 1 << 32
 			h.call(name, cnt, warp)
 			waited = h.reads[-1] - h.reads[0]
-			if waited < int(exact) or waited > exact + warp + 64:
+			if waited < int(exact) - OVERHEAD or waited > exact + warp + 64:
 				failures.append("long %s(%d) at %d Hz: waited %d, count %.1f"
 					% (name, cnt, hz, waited, exact))
 		if beyond == 0:
 			failures.append("no count beyond 2^32 cycles at %d Hz" % hz)
-	return worst
+	return worst + (early,)
 
 
 def main():
@@ -232,9 +237,9 @@ def main():
 				no_division(tool, elf)
 				before = len(failures)
 				worst = check(Harness(elf, tool), opt, failures)
-				print("%s %s %s, largest call beyond its count %d cycles (%s)"
+				print("%s %s %s, wait %.1f to call +%d cycles of the count (%s)"
 					% (isa, opt, "PASS" if len(failures) == before else "FAIL",
-					worst[0], worst[1]), flush=True)
+					worst[2], worst[0], worst[1]), flush=True)
 	for f in failures[:40]:
 		print("  " + f)
 	print("RISC-V delays: %d failures" % len(failures))

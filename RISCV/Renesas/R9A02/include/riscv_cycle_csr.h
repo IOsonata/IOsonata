@@ -6,6 +6,12 @@
 RISCV_CYCLE_CSR names the CSR that IOsonataRiscvCycle32 and the delays of
 idelay.h read: mcycle.
 
+RISCV_DELAY_OVERHEAD_CYCLES is the time of a delay call beyond its count,
+taken off each count by the delays. CoreClockTest, November 30, 2026, at
+48 and 24 MHz: 14.7 to 18.7 cycles a call for 1000 calls of nsDelay and
+usDelay, about 4 of them the loop of the test, so 10.7 to 14.7 cycles for
+the delay.
+
 @author	Hoang Nguyen Hoan
 @date	Nov. 30, 2026
 
@@ -38,5 +44,7 @@ SOFTWARE.
 #define __RISCV_CYCLE_CSR_H__
 
 #define RISCV_CYCLE_CSR		"mcycle"
+
+#define RISCV_DELAY_OVERHEAD_CYCLES		12
 
 #endif // __RISCV_CYCLE_CSR_H__
