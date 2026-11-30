@@ -28,6 +28,40 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
    verify the reset-on-wake reason and repeat. Do not treat reset-on-wake
    as an ordinary return from System OFF.
 
+## nRF52832 hardware results
+
+On November 30, 2026, CoreClockTest passed at 64 MHz with PCLK0 at 16 MHz.
+With the committed divisors of 8,000,583 for `usDelay` and 3,003,505 for
+`nsDelay` (`34694907`), the 100 ms `usDelay` and `msDelay` calls took
+100,000 and 99,999 us respectively. One thousand 100 us `nsDelay` calls
+took 99,991 us. Runtime recalibration gave the same three timings. The
+shared LF and HF clock checks passed. Reduced CPU power mode is unsupported.
+
+TimerTest passed all eight devices with the setup times in `214234a9`.
+The last column gives the signed error measured on each timer in the
+subsequent one-second delay verification.
+
+| DevNo | Peripheral | Committed nsSetup (ns) | Verified error (us) |
+| ---: | --- | ---: | ---: |
+| 0 | RTC0 | 99,781 | +19 |
+| 1 | RTC1 | 95,874 | +13 |
+| 2 | RTC2 | 99,438 | +31 |
+| 3 | TIMER0 | 76,657 | +6 |
+| 4 | TIMER1 | 80,562 | -24 |
+| 5 | TIMER2 | 85,500 | -22 |
+| 6 | TIMER3 | 81,282 | -8 |
+| 7 | TIMER4 | 84,250 | -6 |
+
+The first `sDelay(1)` after reset ran 1,282 us long. With the LF clock
+running, it ran 22 us long. With all three RTCs held, it ran 23 us short.
+
+CorePowerTest completed 32 checks before the first System OFF and 34 checks
+on the following run, both with zero failures. Each completed run passed
+three Standby timer wakes and three button wakes. CPU and peripheral clocks,
+UART rate, and static and stack RAM passed after every resume. Two consecutive
+button wakes from System OFF produced reset reason `0x00000100`. Both
+restarts passed the reset-on-wake and RAM retention checks.
+
 ## nRF52840 DK hardware results
 
 Verified on November 30, 2026, at 64 MHz with PCLK0 at 16 MHz.
