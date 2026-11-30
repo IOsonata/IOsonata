@@ -166,8 +166,8 @@ class Nrf54lCorePort(unittest.TestCase):
         source = (ROOT / "ARM/Nordic/nRF54/src/system_nrf54l.c").read_text()
         start = source.index("#if defined(NRF54L15_XXAA)", source.index("void SystemCoreClockUpdate(void)"))
         l15 = source[start:source.index("#elif", start)]
-        self.assertIn("64000000UL, 10666414UL, 128000000UL, 21332829UL", l15)
-        self.assertIn("64000000UL, 21331839UL, 128000000UL, 42664533UL", l15)
+        self.assertIn("64000000UL, 10665773UL, 128000000UL, 21332829UL", l15)
+        self.assertIn("64000000UL, 21307071UL, 128000000UL, 42664533UL", l15)
 
     def test_lm20_shared_two_point_delay_interpolation(self):
         source = (ROOT / "ARM/Nordic/nRF54/src/system_nrf54l.c").read_text()

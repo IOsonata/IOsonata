@@ -151,6 +151,15 @@ with that rate in the code: usDelay 100,002 us, msDelay 100,001 us, the
 DWT rate 21,332,398, 0 failures. The nRF54L has no run time CPU speed
 change: the 64 MHz point needs a build at 64 MHz.
 
+nRF54L15, November 29, 2026, at 64 MHz, `g_McuOsc.CoreFreq` 64000000:
+two CoreClockTest runs, 0 failures. With the estimated rate usDelay took
+100,006 us and 1000 `nsDelay` of 100 us 100,116 us. DWT measured
+10,665,773 us loops and 21,307,071 ns loops per second, and with them the
+delays took 100,000 and 99,974 us: the code uses these rates. The first
+boot after 128 MHz images took a HardFault: the retained 128 MHz was
+lowered on the running CPU. `SystemInit()` now writes the lower frequency
+and resets.
+
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
 loop until each MCU is measured again with CoreClockTest. The usDelay and

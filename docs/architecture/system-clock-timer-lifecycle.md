@@ -137,7 +137,7 @@ measures: a change to them needs every MCU calibrated again.
   64-bit operation, 12 instructions besides the loop. `msDelay` calls it in
   parts, for the full `uint32_t` range of milliseconds.
 - Except the SAMD11, SAMD21, SAM4L, RA4M1, nRF52832, nRF52840, both
-  nRF5340 cores and the nRF54L15 at 128 MHz, the `usDelay` rates of the
+  nRF5340 cores and the nRF54L15 at 64 and 128 MHz, the `usDelay` rates of the
   ports are not measured yet for the five-NOP loop. The nRF54LM20 and
   RP2350 rates are their ten-NOP loop rates less the 2 cycles the loop
   loses on the nRF54L15 (8 cycles to 6, the NOPs pair), the others their

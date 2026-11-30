@@ -952,3 +952,12 @@ resets into the other.
 
 The nRF71 has not run this code on hardware.
 
+### nRF54L15 at 64 MHz (November 29, 2026)
+
+Two CoreClockTest runs on the IBK-nRF54L15 at 64 MHz, 0 failures. With the
+estimated rates, 1000 `nsDelay` of 100 us took 100,116 us and usDelay
+100,006 us. The DWT measured 10,665,773 us loops and 21,307,071 ns loops
+per second, 6.0005 cycles per usDelay loop; with them usDelay took
+100,000 us and the 1000 `nsDelay` 99,974 us. These are the 64-MHz points
+now. The nsDelay factor steps by 1/1396 at 64 MHz, the 99,974 us is the
+nearest step.
