@@ -121,13 +121,12 @@ void SystemCoreClockUpdate(void)
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
 		64000000UL, 21307071UL, 128000000UL, 42641827UL));
 #elif defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
-	// LM20A CoreClockTest at 128 MHz, November 30, 2026. The us loop
-	// rate is calculated from the reported divisor of 6000241.
-	// At 64 MHz the five-NOP us loop rate is estimated.
+	// LM20A CoreClockTest at 64 and 128 MHz, November 30, 2026. The us loop
+	// rate at 128 MHz is calculated from the reported divisor of 6000241.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		64000000UL, 10664282UL, 128000000UL, 21332476UL));
+		64000000UL, 10665770UL, 128000000UL, 21332476UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		64000000UL, 21331413UL, 128000000UL, 42642680UL));
+		64000000UL, 21312266UL, 128000000UL, 42642680UL));
 #else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11000000UL, 3000000UL);

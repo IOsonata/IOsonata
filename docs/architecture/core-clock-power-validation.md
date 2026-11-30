@@ -242,7 +242,10 @@ CoreClockTest passed at 128 MHz with PCLK0 at 16 MHz. With the delay
 factors from `c677cfb63`, a 100 ms request took 100,000 us with
 `usDelay` and 99,999 us with `msDelay`. A thousand 100 us calls to
 `nsDelay` took 99,979 us. The test reported reduced CPU power mode
-unsupported. The 64 MHz delay factor remains an estimate.
+unsupported. A separate 64 MHz boot measured 10,665,770 us loops/s and
+21,312,266 ns loops/s. With these measured factors, the same checks
+took 100,000, 99,997 and 99,974 us respectively. The UART capture
+ends before the final failure count.
 
 Both TimerTest runs passed on all 11 timers. With the setup times from
 `625ccbb86`, the one-second delay error on HF timers 4 through 10 fell
