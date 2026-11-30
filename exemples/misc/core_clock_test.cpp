@@ -8,9 +8,11 @@ come from the System Core configuration, not from board-specific test lists.
 Both build configurations log to UART without a debugger.
 One LF timer and one HF timer check counting after clock requests are
 released. The HF timer, with the interrupts off, times usDelay, msDelay and
-nsDelay at the highest and lowest CPU frequency, within 2 percent. With
-CORE_CLOCK_TEST_DELAY_CALIBRATION, the delay factors are measured at both
-frequencies, timed again with the measured values, and printed for the port.
+nsDelay at the highest and lowest CPU frequency, within 2 percent, and prints
+the time of 1000 calls of nsDelay of 1 us and of usDelay of 100 us and 1 us.
+With CORE_CLOCK_TEST_DELAY_CALIBRATION, the delay factors are measured at
+both frequencies, timed again with the measured values, and printed for the
+port.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 21, 2026
@@ -80,8 +82,11 @@ McuOsc_t g_McuOsc = MCUOSC;
 #define CORE_CLOCK_TEST_DELAY_US	100000U
 #define CORE_CLOCK_TEST_DELAY_MIN_US	98000U
 #define CORE_CLOCK_TEST_DELAY_MAX_US	102000U
-// nsDelay is for short delays: timed as calls of 100 us, and of 1 us
-#define CORE_CLOCK_TEST_NS_CALLS	1000U
+// Short delays are timed as 1000 calls: the time in us of the 1000 calls is
+// the time in ns of one call, its overhead and the loop included
+#define CORE_CLOCK_TEST_CALLS		1000U
+// usDelay of each short call
+#define CORE_CLOCK_TEST_SHORT_US	100U
 
 // The generic API is declared for every target. A weak reference lets the
 // diagnostic report a missing MCU implementation instead of failing at link
@@ -489,16 +494,30 @@ static uint32_t CoreClockTestDelayTime(int Function)
 	}
 	else if (Function == 2)
 	{
-		for (i = 0U; i < CORE_CLOCK_TEST_NS_CALLS; i++)
+		for (i = 0U; i < CORE_CLOCK_TEST_CALLS; i++)
 		{
-			nsDelay(CORE_CLOCK_TEST_DELAY_US * 1000U / CORE_CLOCK_TEST_NS_CALLS);
+			nsDelay(CORE_CLOCK_TEST_DELAY_US * 1000U / CORE_CLOCK_TEST_CALLS);
+		}
+	}
+	else if (Function == 3)
+	{
+		for (i = 0U; i < CORE_CLOCK_TEST_CALLS; i++)
+		{
+			nsDelay(1000U);
+		}
+	}
+	else if (Function == 4)
+	{
+		for (i = 0U; i < CORE_CLOCK_TEST_CALLS; i++)
+		{
+			usDelay(CORE_CLOCK_TEST_SHORT_US);
 		}
 	}
 	else
 	{
-		for (i = 0U; i < CORE_CLOCK_TEST_NS_CALLS; i++)
+		for (i = 0U; i < CORE_CLOCK_TEST_CALLS; i++)
 		{
-			nsDelay(1000U);
+			usDelay(1U);
 		}
 	}
 	elapsed = TimerGetMicrosecond(&s_Timer) - start;
@@ -509,11 +528,14 @@ static uint32_t CoreClockTestDelayTime(int Function)
 
 // Time usDelay and msDelay of 100 ms and 1000 nsDelay of 100 us, the result
 // Name passes when each is within 2 percent. pUs and pNs return the usDelay
-// and nsDelay times. 1000 nsDelay of 1 us are timed and printed.
+// and nsDelay times. 1000 nsDelay of 1 us, 1000 usDelay of 100 us and 1000
+// usDelay of 1 us are timed and printed.
 static bool CoreClockTestDelayCheck(const char *pName, uint32_t *pUs, uint32_t *pNs)
 {
 	uint32_t elapsed[3];
 	uint32_t shortNs;
+	uint32_t shortUs;
+	uint32_t us1;
 	bool passed;
 	int i;
 
@@ -531,6 +553,8 @@ static bool CoreClockTestDelayCheck(const char *pName, uint32_t *pUs, uint32_t *
 			elapsed[i] <= CORE_CLOCK_TEST_DELAY_MAX_US;
 	}
 	shortNs = CoreClockTestDelayTime(3);
+	shortUs = CoreClockTestDelayTime(4);
+	us1 = CoreClockTestDelayTime(5);
 	CoreClockTestReleaseTimer();
 
 	*pUs = elapsed[0];
@@ -540,6 +564,8 @@ static bool CoreClockTestDelayCheck(const char *pName, uint32_t *pUs, uint32_t *
 		(unsigned)SystemCoreClockGet(), (unsigned)elapsed[0],
 		(unsigned)elapsed[1], (unsigned)elapsed[2]);
 	CoreClockTestPrint("nsDelay 1000 x 1 us: %u us\r\n", (unsigned)shortNs);
+	CoreClockTestPrint("usDelay 1000 x 100 us: %u us, 1000 x 1 us: %u us\r\n",
+		(unsigned)shortUs, (unsigned)us1);
 	CoreClockTestResult(pName, passed);
 
 	return passed;

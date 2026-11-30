@@ -62,7 +62,7 @@ class Nrf5340ApplicationDelay(unittest.TestCase):
 		self.assertNotIn("ArmDelayNsLoop(", self.delay)
 		self.assertNotIn("ArmDelayUsLoop(", self.delay)
 		# nsDelay is for short delays: 1000 calls of 100 us, and of 1 us
-		self.assertIn("nsDelay(CORE_CLOCK_TEST_DELAY_US * 1000U / CORE_CLOCK_TEST_NS_CALLS);", self.test)
+		self.assertIn("nsDelay(CORE_CLOCK_TEST_DELAY_US * 1000U / CORE_CLOCK_TEST_CALLS);", self.test)
 		self.assertIn("nsDelay(1000U);", self.test)
 
 	def test_both_runtime_delays_use_original_countdowns(self):

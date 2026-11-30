@@ -79,7 +79,7 @@ class DemoDriverOwnership(unittest.TestCase):
 		self.assertIn("usDelay(CORE_CLOCK_TEST_DELAY_US);", section)
 		self.assertIn("msDelay(CORE_CLOCK_TEST_DELAY_US / 1000U);", section)
 		# nsDelay is for short delays: 1000 calls of 100 us, and of 1 us
-		self.assertIn("nsDelay(CORE_CLOCK_TEST_DELAY_US * 1000U / CORE_CLOCK_TEST_NS_CALLS);", section)
+		self.assertIn("nsDelay(CORE_CLOCK_TEST_DELAY_US * 1000U / CORE_CLOCK_TEST_CALLS);", section)
 		self.assertIn("nsDelay(1000U);", section)
 		self.assertIn("TimerGetHighFreqDevCount()", section)
 		self.assertIn("CoreClockTestInitHighTimer()", section)
