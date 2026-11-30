@@ -140,7 +140,9 @@ static void R9a02UartaReleaseInts(R9a02UartaDev_t * const pDev)
 // Wait n cycles of fUTAn
 static void R9a02UartaWaitClk(R9a02UartaDev_t * const pDev, uint32_t Cycles)
 {
-	uint32_t hz = pDev->FutaHz ? pDev->FutaHz : R9A02_LOCO_FREQ;
+	// Before the first Init the clock is not known: the slowest it can be,
+	// the LOCO at the rate that was measured
+	uint32_t hz = pDev->FutaHz ? pDev->FutaHz : R9a02LocoFreqGet();
 
 	R9a02DelayUs((uint32_t)(((uint64_t)Cycles * 1000000ULL + hz - 1U) / hz));
 }

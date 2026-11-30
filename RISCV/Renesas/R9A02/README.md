@@ -755,8 +755,8 @@ machine timer, DevNo 0, takes it as its frequency when it is initialized after
 the calibration, so its time conversions are right and a 1 s delay on it ends
 within 0.1 percent. It returns true when the rate is known, and the status
 `R9A02_LOCO_DONE` when the LOCO is also within 0.2 percent of 32768 Hz. A timer
-that is running keeps the rate it started with, and the UARTA baud rate on the
-LOCO still uses 32768 Hz. Call it again when the temperature changes much: the
+that is running keeps the rate it started with. The UARTA baud rate does not
+depend on it: fSEL is the HOCO, EXTAL or MOCO. Call it again when the temperature changes much: the
 LOCO is an RC oscillator. LOCOUTCR resets to 0: call it after each
 reset. `g_R9a02LocoTrim` and `g_R9a02LocoErrorPpm` hold the trim and the error
 before and after. It leaves a machine timer that is held and stopped alone, as
