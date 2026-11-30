@@ -27,7 +27,7 @@ class InstallerTests(unittest.TestCase):
 				header = target / 'Drivers/STM32WBAxx_HAL_Driver/Inc/stm32wbaxx_hal.h'
 				header.parent.mkdir(parents=True)
 				header.touch()
-			if cube_state == 'complete':
+			if cube_state == 'complete' or mode == 'force':
 				for folder in ['Projects/Common/WPAN/Interfaces', 'Utilities/lpm/tiny_lpm']:
 					(target / folder).mkdir(parents=True)
 				platform_file = target / 'Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_p2pServer/STM32_WPAN/Target/linklayer_plat.c'
@@ -42,6 +42,8 @@ class InstallerTests(unittest.TestCase):
 					candidate = target / extra_file
 					candidate.parent.mkdir(parents=True, exist_ok=True)
 					candidate.touch()
+			(target / '.git').mkdir()
+			shutil.copytree(target, root / 'template')
 			sentinel = target / 'user-work.txt'
 			sentinel.write_text('keep me')
 			git = root / 'git'
@@ -50,11 +52,16 @@ printf '%s\\n' "$*" >> "$CALLS"
 case "$1" in
  describe) printf '%s\\n' "$TAG" ;;
  -C)
-   if [[ "$3" == "status" ]]; then
+   if [[ "$3" == "rev-parse" ]]; then
+     if [[ "${!#}" == HEAD ]]; then echo head
+     elif [[ "$TAG" == v1.10.0 ]]; then echo head
+     else exit 1; fi
+   elif [[ "$3" == config ]]; then echo true
+   elif [[ "$3" == "status" ]]; then
      [[ "$DIRTY" != "true" ]] || echo " M local-change.cpp"
    fi ;;
  pull) exit 42 ;;
- clone) mkdir -p "${@: -1}" ;;
+ clone) cp -R "$EXT/template" "${@: -1}" ;;
 esac
 [[ "$1" != "$FAIL" ]]
 ''')
@@ -116,7 +123,8 @@ esac
 		for platform, shell in self.shells():
 			result, preserved, calls = self.run_helper(platform, shell, 'clone_cube_wba', mode='force')
 			self.assertEqual(result.returncode, 0, result.stderr)
-			self.assertIn('sparse-checkout set --skip-checks Projects/Common/WPAN', calls)
+			action = 'add' if platform == 'macos' else 'set'
+			self.assertIn(f'sparse-checkout {action} --skip-checks Projects/Common/WPAN', calls)
 			self.assertIn('BLE_DataThroughput_Client', calls)
 			self.assertIn('Drivers/CMSIS', calls)
 			self.assertIn('submodule update --init --depth=1 --', calls)
