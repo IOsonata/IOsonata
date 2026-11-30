@@ -156,10 +156,10 @@ void SystemCoreClockUpdate(void)
 {
     SystemCoreClock = __SYSTEM_CLOCK_DEFAULT;
 #if defined(NRF52840_XXAA)
-	// nRF52840 DK, CoreClockTest at 64 MHz. usDelay: the 10-NOP loop divisor
-	// less 5 cycles, not measured.
+	// nRF52840 DK, CoreClockTest at 64 MHz. usDelay: five-NOP loop, November
+	// 29, 2026.
 	(void)ArmDelayClockSetDivisors(__SYSTEM_CLOCK_DEFAULT,
-		8001174UL, 3000210UL);
+		8000535UL, 3000210UL);
 #else
 	// nRF52832, CoreClockTest at 64 MHz. usDelay: five-NOP loop, November 29,
 	// 2026.
