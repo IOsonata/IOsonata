@@ -104,6 +104,11 @@ static const int32_t s_nRFxTimerSetup[TIMER_NRFX_RTC_MAX + TIMER_NRFX_HF_MAX] = 
 	0, 0, 0, 0,					// GRTC 0 to 3
 	57271, 63216,				// TIMER00, TIMER10
 	57206, 58722, 60531, 62893, 63336	// TIMER20 to TIMER24
+#elif defined(NRF54LM20A_XXAA)
+	// nRF54LM20 DK at 128 MHz, TimerTest, November 30, 2026.
+	0, 0, 0, 0,					// GRTC 0 to 3
+	59469, 63625,				// TIMER00, TIMER10
+	61602, 62453, 63305, 64328, 64844	// TIMER20 to TIMER24
 #else
 	0
 #endif
