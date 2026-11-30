@@ -12,7 +12,8 @@ November 25, 2026.
 | SAM4L | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | No |
 | SAM4E | No | No | Not reviewed | No |
 | nRF52, nRF5340 App/Net, nRF54L15/LM20A/LM20B, nRF9160/91x1 | Yes | Yes | Yes | Yes |
-| ST | No | Not reviewed | Not reviewed | No |
+| ST STM32F0 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| ST F4, G4, H7, L1, L4, L4+, WBA | No | Not reviewed | Not reviewed | No |
 | NXP LPC11Uxx, LPC17xx, LPC546xx | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | Renesas | No | Not reviewed | Not reviewed | No |
 | Espressif | No | Not reviewed | No | No |
@@ -88,6 +89,23 @@ false on these ports.
 | SAM D11/D21 | Standby with RTC or configured EIC wake. The seconds delay borrows an unassigned RTC. | Unavailable | Divides the CPU and APB clocks by two. Peripheral generic-clock frequencies are preserved. |
 | SAM4L | RETENTION. Wake by an EIC pin, the AST timer or the UART receive wake armed with `UARTEnableWake`. The seconds delay borrows an unassigned AST. | Backup with wake pins and backup registers | Changes synchronous dividers together. Active peripherals can refuse the change. |
 | SAM4E | CPU sleep keeps TC and MCK running for interrupt wake. A nonzero seconds delay is unavailable because the Timer driver exposes TC channels only. | Backup with wake pins and backup registers | Changes the MCK prescaler when peripheral clock users permit it. |
+
+| STM32F0 | Stop with RTC or pin interrupt wake, the HSE and PLL start again on exit. The seconds delay is unavailable. | Standby, wake pins PA0 and PC13 | Divides HCLK by two, flash wait states follow. |
+
+The STM32F0 port sets the clock once in `SystemInit` from `g_McuOsc`:
+HSI, HSI/2 PLL, or the HSE crystal or external clock with PREDIV and PLL, the
+fastest at or below `CoreFreq`. A crystal wins over the HSI at the same
+frequency. HF requests are counted with nothing to start. LF requests start the LSI,
+or the LSE for a crystal or external clock, and stop it on the last
+Disable unless it ran before or the RTC counts on it. The TIM driver shared by
+the ST families holds an HF request while a timer counts, refuses a timer held
+by another `TimerDev_t` until `TimerPowerOff` and sets `nsSetup`; only the F0
+system file has the HF request, the other ST families link without it until
+they are ported. `tests/stm32f0/run_clock.py` runs the system file in an
+instruction set emulator with a model of the RCC, flash wait states, PWR and
+Stop mode. The F030x8 CoreClockTest, CorePowerTest and TimerTest build in
+Debug and Release; hardware runs are open and the delay loop factors are
+estimates until CoreClockTest measures them.
 
 Arm GCC linked CoreClockTest and CorePowerTest in Debug and Release for
 SAMD21, SAM4LCxC, SAM4LSxC and SAM4E16E using the project sources and
