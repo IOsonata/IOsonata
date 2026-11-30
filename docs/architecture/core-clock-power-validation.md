@@ -50,6 +50,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | nRF52840 | Passed at 64 MHz | All 8 passed | 32 checks before System OFF. Reset-on-wake and retained RAM passed on restart. |
 | nRF5340 application | Passed at 128 and 64 MHz | All 5 passed | Standby wakes and two System OFF wakes verified, including retained and non-retained RAM. UART capture lost the final failure counts. |
 | nRF5340 network | Passed at 64 MHz. Updated defaults verified separately. | All 5 passed | System power tested on the application core. |
+| [IBK-nRF54L15](#ibk-nrf54l15-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | Three completed runs passed 33, 36 and 36 checks. Three System OFF wakes verified. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -188,6 +189,50 @@ Both System OFF wakes restarted with reset reason `0x00000100`. Retained
 RAM passed on both restarts. In the non-retained region, zero of 8,192
 words retained their test values on either restart. The first summary
 showed 35 checks. UART truncation obscured both final failure counts.
+
+## IBK-nRF54L15 hardware results
+
+CoreClockTest passed at both boot frequencies on November 30, 2026. PCLK0
+was 16 MHz in both runs. Runtime reduced CPU power mode was reported as
+unsupported. The table gives the compiled loop rates and the three 100 ms
+checks before runtime calibration. The 128 MHz rates are from `1502ab7d`.
+
+| CPU (MHz) | usDelay loops/s | nsDelay loops/s | usDelay (us) | msDelay (us) | 1,000 nsDelay calls of 100 us (us) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 10,665,773 | 21,307,071 | 100,001 | 99,997 | 99,975 |
+| 128 | 21,332,398 | 42,641,827 | 100,000 | 99,998 | 99,981 |
+
+TimerTest passed all 11 devices at 128 MHz. The signed errors below are
+from the verification run with the setup times in `15533863`.
+
+| DevNo | Device | Committed nsSetup (ns) | One-second error (us) |
+| ---: | --- | ---: | ---: |
+| 0 | GRTC channel 0 | 0 | -139 |
+| 1 | GRTC channel 1 | 0 | -139 |
+| 2 | GRTC channel 2 | 0 | -140 |
+| 3 | GRTC channel 3 | 0 | -138 |
+| 4 | TIMER00 | 57,271 | +2 |
+| 5 | TIMER10 | 63,216 | -1 |
+| 6 | TIMER20 | 57,206 | -4 |
+| 7 | TIMER21 | 58,722 | -3 |
+| 8 | TIMER22 | 60,531 | -2 |
+| 9 | TIMER23 | 62,893 | -1 |
+| 10 | TIMER24 | 63,336 | -1 |
+
+Each GRTC channel counted 36 us ahead of the HF reference over 200 ms.
+The early wake times are consistent with that clock-rate difference, so
+the GRTC setup compensation stays at zero. The first `sDelay(1)` ran 108 us
+short. With the LF clock running it ran 134 us short, and with all four
+low-power timers held it ran 30 us long.
+
+CorePowerTest reported zero failures in three completed runs of 33, 36
+and 36 checks. Each run passed three Standby timer wakes and three button
+wakes. CPU and peripheral clocks, UART rate, and static and stack RAM
+passed after each resume. Three consecutive System OFF button wakes
+produced reset reason `0x00000100`. Every restart passed RAM retention,
+and zero of 8,192 words in the non-retained region kept their test values.
+The fourth run passed its three timer wakes before the capture ended at
+the button prompt.
 
 ## RP2 hardware results
 
