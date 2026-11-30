@@ -67,9 +67,9 @@ void SystemCoreClockUpdate(void)
 	SystemCoreClock = __SYSTEM_CLOCK_DEFAULT;
 
 	// Audio DK, CoreClockTest at the fixed network-core rate. usDelay:
-	// five-NOP loop, November 29, 2026.
+	// five-NOP loop, November 30, 2026.
 	(void)ArmDelayClockSetDivisors(__SYSTEM_CLOCK_DEFAULT,
-		17001715UL, 3000329UL);
+		17001607UL, 3009210UL);
 }
 
 void SystemInit(void)
