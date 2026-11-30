@@ -42,7 +42,9 @@ static uint32_t s_TcClockMask;
 // nsSetup is the setup time of a delay on the timer in nsec, TimerInit sets
 // it in TimerDev_t nsSetup. TimerTest prints the value of each timer. 0 until
 // measured.
-// SAM4L8 Xplained Pro at 39.61 MHz, measured by TimerTest.
+// SAM4L8 Xplained Pro at 39.6 MHz, average of two TimerTest runs, November
+// 29, 2026, with the timers sDelay skips before each one held. The AST
+// counts at 1024 Hz: its value is good to about one tick, 977 us.
 #if defined(__SAM4LC8C__)
 #define SAM4LC8C_SETUP_NS(ns) (ns)
 #else
@@ -54,13 +56,13 @@ static const struct {
 	uint32_t ClockMask;
 	int32_t nsSetup;
 } s_Sam4lTimerHw[SAM4L_TIMER_MAXCNT] = {
-	{nullptr, AST_ALARM_IRQn, PM_PBDMASK_AST, SAM4LC8C_SETUP_NS(3399327)},
-	{&SAM4L_TC0->TC_CHANNEL[0], TC00_IRQn, PM_PBAMASK_TC0, SAM4LC8C_SETUP_NS(213265)},
-	{&SAM4L_TC0->TC_CHANNEL[1], TC01_IRQn, PM_PBAMASK_TC0, SAM4LC8C_SETUP_NS(213265)},
-	{&SAM4L_TC0->TC_CHANNEL[2], TC02_IRQn, PM_PBAMASK_TC0, SAM4LC8C_SETUP_NS(213265)},
-	{&SAM4L_TC1->TC_CHANNEL[0], TC10_IRQn, PM_PBAMASK_TC1, SAM4LC8C_SETUP_NS(213265)},
-	{&SAM4L_TC1->TC_CHANNEL[1], TC11_IRQn, PM_PBAMASK_TC1, SAM4LC8C_SETUP_NS(216497)},
-	{&SAM4L_TC1->TC_CHANNEL[2], TC12_IRQn, PM_PBAMASK_TC1, SAM4LC8C_SETUP_NS(213265)},
+	{nullptr, AST_ALARM_IRQn, PM_PBDMASK_AST, SAM4LC8C_SETUP_NS(3709671)},
+	{&SAM4L_TC0->TC_CHANNEL[0], TC00_IRQn, PM_PBAMASK_TC0, SAM4LC8C_SETUP_NS(205184)},
+	{&SAM4L_TC0->TC_CHANNEL[1], TC01_IRQn, PM_PBAMASK_TC0, SAM4LC8C_SETUP_NS(210033)},
+	{&SAM4L_TC0->TC_CHANNEL[2], TC02_IRQn, PM_PBAMASK_TC0, SAM4LC8C_SETUP_NS(200335)},
+	{&SAM4L_TC1->TC_CHANNEL[0], TC10_IRQn, PM_PBAMASK_TC1, SAM4LC8C_SETUP_NS(205183)},
+	{&SAM4L_TC1->TC_CHANNEL[1], TC11_IRQn, PM_PBAMASK_TC1, SAM4LC8C_SETUP_NS(208415)},
+	{&SAM4L_TC1->TC_CHANNEL[2], TC12_IRQn, PM_PBAMASK_TC1, SAM4LC8C_SETUP_NS(214882)},
 };
 
 Sam4l_TimerData_t g_Sam4lTimerData[SAM4L_TIMER_MAXCNT];
