@@ -305,6 +305,8 @@ Build and modeled register checks pass; hardware validation remains pending.
 | [RP2350 / Pico 2](../ARM/RPI/RP23/RP2350/) | Secure Arm core 0, same API | CoreClockTest passed at 150 and 75 MHz, TimerTest on all nine devices, and CorePowerTest on all 32 checks. UART TX and loopback passed at 1 Mbaud. Blinky passed on GP25. |
 | [RP2350 / Pico 2 RISC-V](../RISCV/RPI/) | Hazard3 core 0, clocks, timer and GPIO wake, delays and UART | CoreClockTest passed at both CPU speeds, TimerTest on all eight alarms, and CorePowerTest on all 32 checks. UART TX and loopback passed at 1 Mbaud. Blinky passed on GP25. |
 
+See the [RP2 hardware results](architecture/core-clock-power-validation.md#rp2-hardware-results) for clock calibration, timer accuracy and Standby wake coverage.
+
 The [NXP port notes](../ARM/NXP/README.md) describe the supported baseline.
 LPC11U35 and LPC1769 share UART, polling I2C/SSP transfer code and timer
 implementation where the hardware matches; family files supply clocks, pins

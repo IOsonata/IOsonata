@@ -4,9 +4,10 @@ The generic managed-project firmware sources are:
 
 - `exemples/misc/core_clock_test.cpp` - CoreClockTest
 - `exemples/misc/core_power_test.cpp` - CorePowerTest
+- `exemples/timer/timer_test.cpp` - TimerTest
 - `exemples/timer/timer_demo.cpp` - TimerDemo (user-facing learning example)
 
-Both tests are identical across MCU targets. The timer and oscillator implementations
+The three tests are shared across MCU targets. The timer and oscillator implementations
 remain in the appropriate MCU drivers. Do not add target-specific test code,
 private timer allocation, DWT runtime delay code, or UART flush workarounds.
 
@@ -17,13 +18,45 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
    at 1,000,000 baud. Run without a debugger attached for sleep tests.
 2. Run CoreClockTest after a power cycle. Check its final
    `CoreClockTest complete: 0 failures` line.
-3. Build CorePowerTest using the same managed-project workflow. Run it
+3. Run TimerTest and check that every reported timer is exercised and the
+   final line reads `TimerTest complete: 0 failures`.
+4. Build CorePowerTest using the same managed-project workflow. Run it
    without an attached debugger.
-4. Let all automatic Standby timer-wake cycles finish. Check the final
+5. Complete the automatic timer wakes and the configured button wakes. Check the final
    `CorePowerTest complete: 0x00000000 failures` line.
-5. If System OFF and a wake button are supported, press the wake button,
+6. If System OFF and a wake button are supported, press the wake button,
    verify the reset-on-wake reason and repeat. Do not treat reset-on-wake
    as an ordinary return from System OFF.
+
+## RP2 hardware results
+
+CoreClockTest, TimerTest and CorePowerTest passed on all three core 0 targets.
+CoreClockTest verified CPU speed restoration and switched PCLK0 to the
+frequency shown below before restoring its startup frequency. The delay
+errors are the largest absolute differences reported for the individual
+one-second timer delays in the verification run.
+
+| Board and core | CPU speeds (MHz) | PCLK0 selection (MHz) | Timer devices tested | Largest per-timer delay error | First `sDelay(1)` error |
+| --- | --- | ---: | --- | ---: | ---: |
+| Pico RP2040 Arm | 125, 62.5 | 12 | 4 alarms and SysTick | 0 us at printed precision | +869 us |
+| Pico 2 RP2350 Arm | 150, 75 | 3 | 8 alarms and SysTick | 1 us | +107 us |
+| Pico 2 RP2350 RISC-V | 150, 75 | 3 | 4 low-power and 4 high-frequency alarms | 4 us | +88 us |
+
+CorePowerTest passed 32 checks per target, including three Standby timer
+wakes and three button wakes. CPU and peripheral clocks, UART rate, and
+static and stack RAM passed after every resume. All three ports report
+System OFF and System OFF RAM retention as unsupported. Sleep current
+measurement is deferred.
+
+CoreClockTest supplied these Arm delay calibration points. The rates are
+stored in `SystemCoreClockUpdate()` and used when the CPU frequency changes.
+
+| Target | CPU (MHz) | Microsecond loop (iterations/s) | Nanosecond loop (iterations/s) |
+| --- | ---: | ---: | ---: |
+| RP2040 Arm | 62.5 | 7,811,696 | 20,805,569 |
+| RP2040 Arm | 125 | 15,609,176 | 41,628,891 |
+| RP2350 Arm | 75 | 12,499,552 | 24,976,413 |
+| RP2350 Arm | 150 | 24,997,396 | 49,978,796 |
 
 ## CoreClockTest coverage
 
@@ -145,8 +178,8 @@ usDelay 199,978 us, 1 failure. The five-NOP loop takes 6 cycles, the
 ten-NOP loop took 8: the NOPs pair, 5 of them save 2 cycles. DWT measured
 21,332,829 loops per second, and with it the delay took 100,001 us; the
 code uses it, and the 64 MHz point with the same 6.0001 cycles per loop.
-1000 `nsDelay` of 100 us took 100,050 us. The nRF54LM20 and RP2350 rates
-are now their ten-NOP rates less those 2 cycles, not measured. Two runs
+1000 `nsDelay` of 100 us took 100,050 us. The nRF54LM20 rate was estimated from its ten-NOP rate using the same
+two-cycle adjustment. Two runs
 with that rate in the code: usDelay 100,002 us, msDelay 100,001 us, the
 DWT rate 21,332,398, 0 failures. The nRF54L has no run time CPU speed
 change: the 64 MHz point needs a build at 64 MHz.
