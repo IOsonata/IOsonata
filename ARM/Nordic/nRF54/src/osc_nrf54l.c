@@ -168,8 +168,13 @@ void SystemOscInit(void)
 #endif
 		}
 
+		// Do not modify a running LFXO. An older MDK has no XOSC32KI STATUS.
+#if defined(OSCILLATORS_XOSC32KI_STATUS_CLOCKRUNNING_Msk)
 		if ((NRF_OSCILLATORS->XOSC32KI.STATUS & OSCILLATORS_XOSC32KI_STATUS_CLOCKRUNNING_Msk) == 0U &&
 			NRF_OSCILLATORS->XOSC32KI.INTCAP != lfCap)
+#else
+		if (NRF_OSCILLATORS->XOSC32KI.INTCAP != lfCap)
+#endif
 		{
 			NRF_OSCILLATORS->XOSC32KI.INTCAP = lfCap;
 		}
