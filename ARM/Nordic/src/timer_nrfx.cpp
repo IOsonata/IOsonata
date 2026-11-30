@@ -78,11 +78,9 @@ extern "C" bool nrf_sdh_is_enabled(void);
 // values depend on the MCU, 0 until measured.
 static const int32_t s_nRFxTimerSetup[TIMER_NRFX_RTC_MAX + TIMER_NRFX_HF_MAX] = {
 #if defined(NRF52832_XXAA)
-	// nRF52832 at 64 MHz, average of two TimerTest runs, November 29, 2026,
-	// with the timers tried before each one held. The 1 s delay runs an RTC
-	// at 32768 Hz and a TIMER at 31250 Hz, a whole number of ticks.
-	110906, 114374, 115938,				// RTC0, RTC1, RTC2
-	70344, 72250, 74500, 88532, 90375	// TIMER0 to TIMER4
+	// nRF52832 at 64 MHz, TimerTest, November 30, 2026.
+	99781, 95874, 99438,				// RTC0, RTC1, RTC2
+	76657, 80562, 85500, 81282, 84250	// TIMER0 to TIMER4
 #elif defined(NRF52840_XXAA)
 	// nRF52840 DK at 64 MHz, TimerTest, November 30, 2026.
 	141032, 132125, 121249,				// RTC0, RTC1, RTC2
