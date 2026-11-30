@@ -51,6 +51,8 @@ static const uint32_t s_TimerSources[] = { 23 };
 static const uint32_t s_TimerBases[] = { ESP32_TIMG0_BASE, ESP32_TIMG1_BASE };
 #if defined(ESP32C3)
 static const uint32_t s_TimerSources[] = { 32, 34 };
+// ESP32-C3 TimerTest at 160 MHz, in ns for TIMG0 and TIMG1.
+static const int32_t s_TimerSetup[ESP32_TIMG_COUNT] = { 53000, 16325 };
 #elif defined(ESP32C5)
 static const uint32_t s_TimerSources[] = { 57, 59 };
 #define ESP32_TIMER_PCR_OFFSET	0x54UL
@@ -680,7 +682,11 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 	pTimer->DevNo = pCfg->DevNo;
 	pTimer->Freq = frequency;
 	pTimer->nsPeriod = (1000000000ULL + frequency / 2) / frequency;
+#if defined(ESP32C3)
+	pTimer->nsSetup = s_TimerSetup[pCfg->DevNo];
+#else
 	pTimer->nsSetup = 0;
+#endif
 	pTimer->Rollover = 0;
 	pTimer->LastCount = 0;
 	pTimer->EvtHandler = pCfg->EvtHandler;
