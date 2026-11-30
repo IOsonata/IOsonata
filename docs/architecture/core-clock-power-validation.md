@@ -51,6 +51,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | nRF5340 application | Passed at 128 and 64 MHz | All 5 passed | Standby wakes and two System OFF wakes verified, including retained and non-retained RAM. UART capture lost the final failure counts. |
 | nRF5340 network | Passed at 64 MHz. Updated defaults verified separately. | All 5 passed | System power tested on the application core. |
 | [IBK-nRF54L15](#ibk-nrf54l15-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | Three completed runs passed 33, 36 and 36 checks. Three System OFF wakes verified. |
+| [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 128 MHz | All 11 passed | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -233,6 +234,29 @@ produced reset reason `0x00000100`. Every restart passed RAM retention,
 and zero of 8,192 words in the non-retained region kept their test values.
 The fourth run passed its three timer wakes before the capture ended at
 the button prompt.
+
+## nRF54LM20A DK hardware results
+
+CoreClockTest passed at 128 MHz with PCLK0 at 16 MHz. With the delay
+factors from `c677cfb63`, a 100 ms request took 100,000 us with
+`usDelay` and 99,999 us with `msDelay`. A thousand 100 us calls to
+`nsDelay` took 99,979 us. The test reported reduced CPU power mode
+unsupported. The 64 MHz delay factor remains an estimate.
+
+Both TimerTest runs passed on all 11 timers. With the setup times from
+`625ccbb86`, the one-second delay error on HF timers 4 through 10 fell
+from +59 to +64 us before compensation to -3 to 0 us. Low-power timers
+0 through 3 were within 2 us with zero compensation. The first call ran
+33 us long, the call with the LF clock running 4 us long, and the call
+with all low-power timers held 23 us long.
+
+CorePowerTest reported capabilities `0x0000003f`. Three timer wakes and
+three button wakes from Standby passed. The resume checks covered CPU and
+peripheral clocks, UART rate, and static and stack RAM. The UART capture
+shows zero failures in 33 checks before System OFF and in 36 checks after
+wake. Three restarts reported reset reason `0x00000100`. Retained RAM
+passed, and zero of 8,192 words remained unchanged in the non-retained
+region.
 
 ## RP2 hardware results
 
