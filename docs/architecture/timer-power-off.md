@@ -65,6 +65,7 @@ SYSCOUNTER.
 
 | MCU | Hardware | PowerOff clock behavior |
 | --- | --- | --- |
+| STM32F0 TIM (shared ST TIM driver) | TIM and the timer interrupts | Stops the counter, disables the bus clock and the interrupts of the timer, gives the HF request back. `TimerInit` refuses the timer until then when another `TimerDev_t` holds it. |
 | SAM D11 and D21 | RTC, TC, TCC and SysTick | Stops the peripheral and disables its bus clock. TC and TCC keep a shared generic clock channel while a sibling uses it. SysTick stops its counter and clears its pending interrupt. |
 | SAM4L | AST and TC | Stops the AST prescaler or TC channel. Releases a driver-enabled TC block clock after the last assigned channel powers off. |
 | SAM4E | TC | Stops the channel, disables its interrupt and gates its peripheral clock. |

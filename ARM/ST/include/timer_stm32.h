@@ -130,6 +130,15 @@ int Stm32LptimFind(TimerDev_t * const pTimer);
 void Stm32LptimRelease(int DevNo);
 void Stm32LptimIRQHandler(int IrqNo);
 
+// A TIM that counts holds a SystemHighFreqClockEnable request. 1 for the
+// series whose system file has the clock request, the other series do not
+// link it yet.
+#if defined(IOSONATA_STM32_F0)
+#define ST_TIM_HF_REQUEST		1
+#else
+#define ST_TIM_HF_REQUEST		0
+#endif
+
 // General purpose timers, DevNo ST_LPTIM_CNT and up
 bool Stm32TimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg);
 int Stm32TimFind(TimerDev_t * const pTimer);

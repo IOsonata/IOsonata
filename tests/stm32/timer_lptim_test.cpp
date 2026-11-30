@@ -74,6 +74,15 @@ extern "C" uint32_t SystemPeriphClockGet(int Idx)
 	return SystemCoreClock;
 }
 
+extern "C" bool SystemHighFreqClockEnable(void)
+{
+	return true;
+}
+
+extern "C" void SystemHighFreqClockDisable(void)
+{
+}
+
 // Vector replaced by an application handler in the test built with
 // TEST_VECTOR_OVERRIDE: the last LPTIM
 #ifdef TEST_VECTOR_OVERRIDE

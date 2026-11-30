@@ -210,6 +210,8 @@ def check_link(arm, tmp):
                             'uint32_t SystemCoreClock = 16000000;\n'
                             'McuOsc_t g_McuOsc = { { OSC_TYPE_RC, 16000000, 20 }, { OSC_TYPE_RC, 32000, 20 }, false };\n'
                             'extern "C" {\nuint32_t SystemPeriphClockGet(int) { return SystemCoreClock; }\n'
+                            'bool SystemHighFreqClockEnable(void) { return true; }\n'
+                            'void SystemHighFreqClockDisable(void) {}\n'
                             'void SystemInit(void) {}\n' + app +
                             'void ResetEntry(void) {\n' + init + '\nwhile (1) {}\n}\n}\n')
             exe = tmp / f'{part}_{variant}.elf'
