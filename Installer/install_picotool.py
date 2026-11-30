@@ -8,6 +8,7 @@ import platform
 import shutil
 import subprocess
 import tarfile
+import sys
 import tempfile
 import zipfile
 
@@ -18,6 +19,34 @@ PACKAGES = {
     "mac.zip": "7bb3cea5d9f1b000fc758cf4b54774fda5c16a9899d342ef6b0c30138988793b",
     "x64-win.zip": "68730be0813f8f35be2cca147cf7f1572662d5dcf0f5ba468e02a6dd9e85db2b",
 }
+
+
+def mac_picotool_works(program):
+    try:
+        result = subprocess.run([str(program), "version"])
+    except OSError as error:
+        print(error, file=sys.stderr)
+        return False
+    if result.returncode:
+        print(f"{program} version exited with {result.returncode} on "
+              f"macOS {platform.mac_ver()[0]} ({platform.machine()})", file=sys.stderr)
+        return False
+    return True
+
+
+def stage_homebrew_picotool(unpacked):
+    brew = shutil.which("brew")
+    if not brew:
+        raise SystemExit("The bundled picotool cannot run on this Mac. "
+                         "Install Homebrew or add brew to PATH and rerun the installer.")
+    subprocess.run([brew, "install", "picotool"], check=True)
+    prefix = subprocess.check_output([brew, "--prefix", "picotool"], text=True).strip()
+    program = Path(prefix) / "bin" / "picotool"
+    if not mac_picotool_works(program):
+        raise SystemExit(f"Homebrew picotool also failed to start: {program}")
+    shutil.rmtree(unpacked)
+    unpacked.mkdir()
+    (unpacked / "picotool").symlink_to(program)
 
 
 def main():
@@ -45,7 +74,8 @@ def main():
     program = dest / exe
     with tempfile.TemporaryDirectory(dir=tools) as tmp:
         stage = Path(tmp)
-        if args.force or not program.is_file() or not (dest / VERSION).is_file():
+        if args.force or not program.is_file() or not (dest / VERSION).is_file() or (
+                system == "Darwin" and not mac_picotool_works(program)):
             name = f"picotool-{VERSION}-{suffix}"
             url = f"https://github.com/raspberrypi/pico-sdk-tools/releases/download/v{VERSION}-0/{name}"
             archive = stage / name
@@ -66,7 +96,11 @@ def main():
                                 shutil.copyfileobj(source, output)
             unpacked = stage / "picotool"
             (unpacked / exe).chmod(0o755)
-            subprocess.run([str(unpacked / exe), "version"], check=True)
+            if system == "Darwin":
+                if not mac_picotool_works(unpacked / exe):
+                    stage_homebrew_picotool(unpacked)
+            else:
+                subprocess.run([str(unpacked / exe), "version"], check=True)
             (unpacked / VERSION).touch()
             backup = stage / "previous"
             if dest.exists():
@@ -84,7 +118,7 @@ def main():
         else:
             launcher.symlink_to("../picotool/picotool")
         os.replace(launcher, bindir / exe)
-    print(f"Installed picotool {VERSION} in {dest}")
+    print(f"Installed picotool at {bindir / exe}")
 
 
 if __name__ == "__main__":
