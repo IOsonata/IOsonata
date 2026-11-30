@@ -926,6 +926,29 @@ below it:
 `ResetEntry` copies the initialized data before it calls `SystemInit()`,
 so the `g_McuOsc` of the application is in place when `PLL.FREQ` is set.
 The 64-MHz delay points of the nRF54L15 and nRF54LM20 in
-`SystemCoreClockUpdate()` are the ones used at 64 MHz. The nRF54L15
-64-MHz usDelay point is derived from the 128-MHz cycles per loop and
-still needs a CoreClockTest run at 64 MHz.
+`SystemCoreClockUpdate()` are the ones used at 64 MHz.
+
+### Lower frequency than the retained one: write and reset
+
+`PLL.FREQ` is retained through a reset. After power on the CPU starts at
+64 MHz, and `SystemInit()` raising it to 128 MHz is the boot setting
+Nordic describes. The first IBK-nRF54L15 CoreClockTest at 64 MHz followed
+128 MHz images: the debugger reset kept 128 MHz, `SystemInit()` wrote
+64 MHz on the running CPU and the MCU took a HardFault in the first
+`CalcDelayFactor()` division of `SystemCoreClockUpdate()`. That write was
+retained, and the next reset started at 64 MHz and ran with 0 failures.
+
+`nRF54LCpuFreqSet()` and `nRF71CpuFreqSet()` now do the same on purpose.
+The `PLL.FREQ` values grow as the frequency goes down, on both MCU. When
+the value selected is larger than the retained one, it is written and
+`NVIC_SystemReset()` follows at once, the MCU then starts at the new
+frequency. A raise, or the same frequency, continues without a reset. The
+reset adds the soft reset reason to `RESETREAS`.
+
+Firmware images started one after the other without a power cycle, such
+as a bootloader and its application, must select the same `CoreFreq`.
+With a bootloader at 128 MHz and an application at 64 MHz, each image
+resets into the other.
+
+The nRF71 has not run this code on hardware.
+

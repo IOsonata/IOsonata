@@ -204,26 +204,31 @@ class Nrf54lCorePort(unittest.TestCase):
             "uint32_t CoreFreq;\t\t//!< CPU frequency in Hz. 0 - the fastest"))
         self.assertNotIn("NRF_CONFIG_CPU_FREQ_MHZ", source)
         self.assertNotIn("TEMPORARY: LM20A 64-MHz", init)
-        self.assertIn('''			if (g_McuOsc.CoreFreq != 0UL && g_McuOsc.CoreFreq < 128000000UL)
-			{
-				NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK64M;
-			}
-			else
-			{
-				NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
-			}''', init)
-        # SystemInit sets PLL.FREQ before it starts the PLL
-        self.assertLess(init.index("PLL.FREQ ="), init.index("TASKS_PLLSTART"))
         nrf71 = (ROOT / "ARM/Nordic/nRF71/src/system_nrf71.c").read_text()
         self.assertNotIn("NRF_CONFIG_CPU_FREQ_MHZ", nrf71)
-        self.assertIn('''			else if (g_McuOsc.CoreFreq != 0UL && g_McuOsc.CoreFreq < 256000000UL)
-			{
-				NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
-			}
-			else
-			{
-				NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK256M;
-			}''', nrf71)
+        # A frequency lower than the retained one is written, then a reset
+        reset = "\n".join((
+            "\tNRF_OSCILLATORS->PLL.FREQ = freq;",
+            "",
+            "\t// A larger value is a lower frequency",
+            "\tif (freq > current)",
+            "\t{",
+            "\t\tNVIC_SystemReset();",
+            "\t}"))
+        for name, text in (("nRF54LCpuFreqSet", source),
+                           ("nRF71CpuFreqSet", nrf71)):
+            with self.subTest(name=name):
+                body = text[text.index("static void %s(uint32_t CoreFreq)" % name):]
+                body = body[:body.index("\n}\n")]
+                self.assertIn("uint32_t current = NRF_OSCILLATORS->PLL.FREQ & "
+                              "OSCILLATORS_PLL_FREQ_FREQ_Msk;", body)
+                self.assertIn("freq = OSCILLATORS_PLL_FREQ_FREQ_CK64M;", body)
+                self.assertIn(reset, body)
+                after = text[text.index("void SystemInit(void)"):]
+                self.assertIn("%s(g_McuOsc.CoreFreq);" % name, after)
+        # SystemInit sets PLL.FREQ before it starts the PLL
+        self.assertLess(init.index("nRF54LCpuFreqSet(g_McuOsc.CoreFreq);"),
+                        init.index("TASKS_PLLSTART"))
         for relative in ("ARM/Nordic/nRF54/src/osc_nrf54l.c",
                          "ARM/Nordic/nRF71/src/osc_nrf71.c"):
             self.assertIn(".CoreFreq = 0,", (ROOT / relative).read_text())
