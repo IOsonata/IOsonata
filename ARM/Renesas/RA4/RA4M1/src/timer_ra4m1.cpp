@@ -68,11 +68,15 @@ static R_GPT0_Type * const s_GptRegs[8] = {
 };
 static const uint8_t s_GptCompareIndex[6] = {0, 1, 2, 4, 3, 5};
 // Setup time of a delay on each timer in nsec, DevNo order: TimerInit sets it
-// in TimerDev_t nsSetup. Measured on EK-RA4M1 at 48 MHz.
+// in TimerDev_t nsSetup. EK-RA4M1 at 48 MHz, three TimerTest runs, November
+// 29, 2026, with the timers sDelay skips before each one held. sDelay runs a
+// GPT at 46875 Hz: the GPT values are the setup time without the rounding of
+// its 21.3 us tick. The AGT runs from LOCO: its 1 s delay moved by about
+// 0.5 ms between runs with the LOCO rate.
 static const int32_t s_TimerSetup[RA4M1_TIMER_COUNT] = {
-	-1515000, -1501167,	// AGT0, AGT1
-	1257750, 1247833, 1259125, 1251250,	// GPT0..3
-	1253208, 1250333, 1253875, 1258291	// GPT4..7
+	-377153, -431403,	// AGT0, AGT1
+	1276000, 1286000, 1300333, 1311333,	// GPT0..3
+	1328667, 1337000, 1345333, 1367333	// GPT4..7
 };
 // GPT channels share two module-stop bits. Restore only clocks started here.
 static uint32_t s_GptModuleMask;
