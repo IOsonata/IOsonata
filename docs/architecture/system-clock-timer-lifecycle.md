@@ -136,15 +136,16 @@ measures: a change to them needs every MCU calibrated again.
   bits runs `SystemMicroSecLoopCnt` loops: the full `uint32_t` range, no
   64-bit operation, 12 instructions besides the loop. `msDelay` calls it in
   parts, for the full `uint32_t` range of milliseconds.
-- Except the SAMD11, SAMD21, SAM4L, RA4M1, nRF52832, nRF52840 and both
-  nRF5340 cores, the `usDelay` rates of the ports are not measured yet for
-  the five-NOP loop: they are the measured ten-NOP loop rates less 5 cycles
-  per loop, one cycle per NOP. Where the loop does not lose 5 cycles the
-  delay is off until CoreClockTest measures the MCU again: longer where it
-  loses less, as the nRF5340 application core (22 cycles to 19 at 64 MHz,
-  20 to 17 at 128 MHz), likely the RP2350 and nRF54L too, where NOPs pair,
-  and shorter where it loses 6, as the SAM4L (14 to 8) and the nRF5340
-  network core (23 to 17).
+- Except the SAMD11, SAMD21, SAM4L, RA4M1, nRF52832, nRF52840, both
+  nRF5340 cores and the nRF54L15 at 128 MHz, the `usDelay` rates of the
+  ports are not measured yet for the five-NOP loop. The nRF54LM20 and
+  RP2350 rates are their ten-NOP loop rates less the 2 cycles the loop
+  loses on the nRF54L15 (8 cycles to 6, the NOPs pair), the others their
+  ten-NOP loop rates less 5 cycles, one cycle per NOP. Where the loop loses
+  another number of cycles the delay is off until CoreClockTest measures
+  the MCU again: the nRF5340 application core loses 3 (22 cycles to 19 at
+  64 MHz, 20 to 17 at 128 MHz), the SAM4L (14 to 8) and the nRF5340
+  network core (23 to 17) lose 6.
 - On a Cortex-M0+ (cycle model, with the calling function), `nsDelay` takes
   15 to 17 cycles besides the loop and `usDelay` 25 to 26 in a Release
   build, about 20 more in a Debug build for the frame of the calling

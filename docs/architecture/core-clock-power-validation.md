@@ -139,6 +139,15 @@ of 100 us took 100,224 and 100,434 us. Part of the console output was lost.
 Two runs with those rates in the code: usDelay and msDelay 100,001 us at
 both speeds, the DWT rates 7,529,008 and 3,368,024, 0 failures.
 
+nRF54L15, November 29, 2026, at 128 MHz (the low power mode was not
+available in that build): CoreClockTest with the converted rates gave
+usDelay 199,978 us, 1 failure. The five-NOP loop takes 6 cycles, the
+ten-NOP loop took 8: the NOPs pair, 5 of them save 2 cycles. DWT measured
+21,332,829 loops per second, and with it the delay took 100,001 us; the
+code uses it, and the 64 MHz point with the same 6.0001 cycles per loop.
+1000 `nsDelay` of 100 us took 100,050 us. The nRF54LM20 and RP2350 rates
+are now their ten-NOP rates less those 2 cycles, not measured.
+
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
 loop until each MCU is measured again with CoreClockTest. The usDelay and

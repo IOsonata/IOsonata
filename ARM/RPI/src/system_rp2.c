@@ -43,9 +43,10 @@ void SystemCoreClockUpdate(void)
 	SystemCoreClockPeriodus = SystemCoreClock / 1000000U;
 #elif defined(RP2350)
 	// Pico 2 Cortex-M33 CoreClockTest measurements in loops per second.
-	// usDelay: the 10-NOP loop rates less 5 cycles per loop, not measured.
+	// usDelay: the 10-NOP loop rates less the 2 cycles the five-NOP loop
+	// saves on the nRF54L15 Cortex-M33, not measured.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		75000000UL, 24997070UL, 150000000UL, 49984330UL));
+		75000000UL, 12499806UL, 150000000UL, 24997159UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
 		75000000UL, 24999000UL, 150000000UL, 49996500UL));
 #else

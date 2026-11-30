@@ -166,7 +166,7 @@ class Nrf54lCorePort(unittest.TestCase):
         source = (ROOT / "ARM/Nordic/nRF54/src/system_nrf54l.c").read_text()
         start = source.index("#if defined(NRF54L15_XXAA)", source.index("void SystemCoreClockUpdate(void)"))
         l15 = source[start:source.index("#elif", start)]
-        self.assertIn("64000000UL, 21325371UL, 128000000UL, 42660971UL", l15)
+        self.assertIn("64000000UL, 10666414UL, 128000000UL, 21332829UL", l15)
         self.assertIn("64000000UL, 21331839UL, 128000000UL, 42664533UL", l15)
 
     def test_lm20_shared_two_point_delay_interpolation(self):
@@ -174,20 +174,22 @@ class Nrf54lCorePort(unittest.TestCase):
         start = source.index("#elif defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)")
         end = source.index("\n#else\n", start)
         lm20a = source[start:end]
-        self.assertIn("64000000UL, 21321959UL, 128000000UL, 42662116UL", lm20a)
+        self.assertIn("64000000UL, 10664282UL, 128000000UL, 21333115UL", lm20a)
         self.assertIn("64000000UL, 21331413UL, 128000000UL, 42664533UL", lm20a)
         self.assertIn("SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,", lm20a)
         self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,", lm20a)
         self.assertNotIn("11000000UL, 3000000UL", lm20a)
-        # usDelay: the measured 10-NOP loop rates less 5 cycles per loop
+        # usDelay: the measured 10-NOP loop rates less the 2.0003 cycles the
+        # five-NOP loop saves on the nRF54L15 at 128 MHz
+        saved = 128000000 / 15999199 - 128000000 / 21332829
         self.assertEqual(64000000 * 1000000 // 8001600, 7998400)
         self.assertEqual(128000000 * 1000000 // 8000320, 15999360)
-        self.assertEqual(round(64000000 / (64000000 / 7998400 - 5)), 21321959)
-        self.assertEqual(round(128000000 / (128000000 / 15999360 - 5)), 42662116)
+        self.assertEqual(round(64000000 / (64000000 / 7998400 - saved)), 10664282)
+        self.assertEqual(round(128000000 / (128000000 / 15999360 - saved)), 21333115)
         # Verify interpolation arithmetic at the midpoint (96 MHz).
-        us_mid = (21321959 + 42662116 + 1) // 2
+        us_mid = (10664282 + 21333115 + 1) // 2
         ns_mid = (21331413 + 42664533 + 1) // 2
-        self.assertEqual(us_mid, 31992038)
+        self.assertEqual(us_mid, 15998699)
         self.assertEqual(ns_mid, 31997973)
 
     def test_lm20a_startup_default_restored_to_128mhz(self):
