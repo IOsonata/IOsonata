@@ -53,11 +53,15 @@ assert "#include <stdio.h>" not in driver_src
 assert 'extern "C" {' not in driver_src
 assert not any(unsupported in driver_src for unsupported in
                ('csrr %0, 0xC00', 'csrr %0, 0xB00', 'rdcycle'))
-# idelay.h declares the counter read, the port defines it on MPCCR
+# idelay.h declares the counter read, the port defines it on the CSR of
+# riscv_cycle_csr.h, MPCCR on the ESP32-C3
 assert "uint32_t IOsonataRiscvCycle32(void);" in delay_src
 cycle = system_src[system_src.index("uint32_t IOsonataRiscvCycle32(void)\n{"):]
 cycle = cycle[:cycle.index("\n}\n")]
-assert 'csrr %0, 0x7E2' in cycle
+assert 'csrr %0, " RISCV_CYCLE_CSR' in cycle
+csr_src = (ROOT / "RISCV/Espressif/include/riscv_cycle_csr.h").read_text()
+assert ('#if defined(ESP32C2) || defined(ESP32C3) || defined(ESP32C6) || defined(ESP32H2)\n'
+        '#define RISCV_CYCLE_CSR\t\t"0x7E2"') in csr_src
 assert 'csrw 0x7E2' in system_src and 'csrw 0x7E1' in system_src
 
 

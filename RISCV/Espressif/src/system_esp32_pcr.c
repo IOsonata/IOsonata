@@ -44,6 +44,7 @@ SOFTWARE.
 #include <stdbool.h>
 
 #include "coredev/system_core_clock.h"
+#include "riscv_cycle_csr.h"
 
 /*---------------------------------------------------------------------------
  * PCR - Peripheral Clock / Reset controller
@@ -205,11 +206,7 @@ uint32_t IOsonataRiscvCycle32(void)
 {
 	uint32_t count = 0U;
 #if defined(__riscv)
-#if defined(ESP32C6) || defined(ESP32H2)
-	__asm volatile ("csrr %0, 0x7E2" : "=r"(count));
-#else
-	__asm volatile ("csrr %0, cycle" : "=r"(count));
-#endif
+	__asm volatile ("csrr %0, " RISCV_CYCLE_CSR : "=r"(count));
 #endif
 	return count;
 }

@@ -3,6 +3,7 @@
 #include "hardware/platform_defs.h"
 #include "hardware/regs/intctrl.h"
 #include "hardware/regs/rvcsr.h"
+#include "riscv_cycle_csr.h"
 
 extern void RpTimerIrq(void) __attribute__((weak));
 extern void RpUartDmaIrq(void) __attribute__((weak));
@@ -75,6 +76,6 @@ uint32_t IOsonataRiscvCycle32(void)
 {
 	uint32_t cycles;
 
-	__asm volatile ("csrr %0, mcycle" : "=r"(cycles));
+	__asm volatile ("csrr %0, " RISCV_CYCLE_CSR : "=r"(cycles));
 	return cycles;
 }

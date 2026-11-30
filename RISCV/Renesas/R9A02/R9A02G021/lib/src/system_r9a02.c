@@ -56,6 +56,7 @@ SOFTWARE.
 #include "system_r9a02.h"
 #include "interrupt_r9a02.h"
 #include "clic.h"
+#include "riscv_cycle_csr.h"
 
 #define R9A02_EXTAL_FREQ_MIN		1000000UL	//!< Datasheet 2.3.3
 #define R9A02_LOCO_START_US			100U		//!< tLOCO, manual 37.3
@@ -113,7 +114,7 @@ uint32_t IOsonataRiscvCycle32(void)
 {
 	uint32_t v;
 
-	__asm volatile ("csrr %0, mcycle" : "=r"(v));
+	__asm volatile ("csrr %0, " RISCV_CYCLE_CSR : "=r"(v));
 
 	return v;
 }
