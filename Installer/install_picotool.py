@@ -34,19 +34,62 @@ def mac_picotool_works(program):
     return True
 
 
-def stage_homebrew_picotool(unpacked):
-    brew = shutil.which("brew")
-    if not brew:
-        raise SystemExit("The bundled picotool cannot run on this Mac. "
-                         "Install Homebrew or add brew to PATH and rerun the installer.")
-    subprocess.run([brew, "install", "picotool"], check=True)
-    prefix = subprocess.check_output([brew, "--prefix", "picotool"], text=True).strip()
-    program = Path(prefix) / "bin" / "picotool"
-    if not mac_picotool_works(program):
-        raise SystemExit(f"Homebrew picotool also failed to start: {program}")
-    shutil.rmtree(unpacked)
-    unpacked.mkdir()
-    (unpacked / "picotool").symlink_to(program)
+def download(url, archive, checksum):
+    curl = "curl.exe" if os.name == "nt" else "curl"
+    subprocess.run([curl, "-fL", "--retry", "3", "-o", str(archive), url], check=True)
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != checksum:
+        raise ValueError(f"Checksum mismatch for {archive.name}")
+
+
+def mac_source(stage, name, url, checksum):
+    archive = stage / "download.tar"
+    download(url, archive, checksum)
+    source = stage / name
+    source.mkdir()
+    subprocess.run(["/usr/bin/tar", "-xf", str(archive), "--strip-components=1",
+                    "-C", str(source)], check=True)
+    return source
+
+
+def build_mac_picotool(stage, unpacked):
+    if subprocess.run(["/usr/bin/xcrun", "--find", "clang"], capture_output=True).returncode:
+        raise SystemExit("Install Apple's Command Line Tools with xcode-select --install, "
+                         "then rerun the picotool installer.")
+    print("Building picotool for this Mac with Apple's Command Line Tools.", flush=True)
+    sources = "https://codeload.github.com"
+    pico = mac_source(stage, "picotool-src", f"{sources}/raspberrypi/picotool/tar.gz/{VERSION}",
+                      "07946d294ab5c474b610660c53c5d94216e4ab13555de075ed521f98afc4f44c")
+    sdk = mac_source(stage, "sdk", f"{sources}/raspberrypi/pico-sdk/tar.gz/{VERSION}",
+                     "38d315b7091985134721cd3bb6a9656f0ef8462ec8dc7b62d5886bc7a9d275a2")
+    tls = mac_source(stage, "mbedtls",
+                     f"{sources}/Mbed-TLS/mbedtls/tar.gz/0bebf8b8c7f07abe3571ded48a11aa907a1ffb20",
+                     "61ac65f6362f898677b2a4cf2a769b41e4aee0985cb45f046d3b719388e5be59")
+    usb = mac_source(stage, "libusb",
+                     "https://github.com/libusb/libusb/releases/download/v1.0.29/libusb-1.0.29.tar.bz2",
+                     "5977fc950f8d1395ccea9bd48c06b3f808fd3c2c961b44b0c2e6e29fc3a70a85")
+    kit = mac_source(stage, "cmake",
+                     "https://github.com/Kitware/CMake/releases/download/v3.31.8/cmake-3.31.8-macos-universal.tar.gz",
+                     "d1449f969c54d5c00886d5b643340d493dfb3c81cb39ee29b35453395c11ebf7")
+    cmake = kit / "CMake.app/Contents/bin/cmake"
+    env = dict(os.environ, PATH="/usr/bin:/bin:/usr/sbin:/sbin", CC="/usr/bin/clang",
+               CXX="/usr/bin/clang++")
+    subprocess.run([str(usb / "configure"), "--disable-shared", "--enable-static"],
+                   cwd=usb, env=env, check=True)
+    subprocess.run(["make", "-C", "libusb", "-j2"], cwd=usb, env=env, check=True)
+    # Static libusb uses these macOS frameworks (see libusb configure.ac).
+    libs = f"{usb}/libusb/.libs/libusb-1.0.a;-lobjc;-Wl,-framework,IOKit;" \
+           "-Wl,-framework,CoreFoundation;-Wl,-framework,Security"
+    build = stage / "build"
+    subprocess.run([str(cmake), "-G", "Unix Makefiles", "-S", str(pico), "-B", str(build),
+                    f"-DPICO_SDK_PATH={sdk}", f"-DPICO_MBEDTLS_PATH={tls}",
+                    f"-DLIBUSB_INCLUDE_DIR={usb}/libusb", f"-DLIBUSB_LIBRARIES={libs}",
+                    "-DPICOTOOL_FLAT_INSTALL=ON", f"-DCMAKE_INSTALL_PREFIX={stage.parent}"],
+                   env=env, check=True)
+    subprocess.run([str(cmake), "--build", str(build), "--target", "picotool",
+                    "--parallel", "2"], env=env, check=True)
+    shutil.copy2(build / "picotool", unpacked / "picotool")
+    (unpacked / "libusb-1.0.0.dylib").unlink()
+    subprocess.run([str(unpacked / "picotool"), "version"], check=True)
 
 
 def main():
@@ -75,14 +118,11 @@ def main():
     with tempfile.TemporaryDirectory(dir=tools) as tmp:
         stage = Path(tmp)
         if args.force or not program.is_file() or not (dest / VERSION).is_file() or (
-                system == "Darwin" and not mac_picotool_works(program)):
+                system == "Darwin" and (program.is_symlink() or not mac_picotool_works(program))):
             name = f"picotool-{VERSION}-{suffix}"
             url = f"https://github.com/raspberrypi/pico-sdk-tools/releases/download/v{VERSION}-0/{name}"
             archive = stage / name
-            subprocess.run(["curl.exe" if windows else "curl", "-fL", "--retry", "3",
-                            "-o", str(archive), url], check=True)
-            if hashlib.sha256(archive.read_bytes()).hexdigest() != PACKAGES[suffix]:
-                raise ValueError(f"Checksum mismatch for {name}")
+            download(url, archive, PACKAGES[suffix])
             if zipfile.is_zipfile(archive):
                 with zipfile.ZipFile(archive) as package:
                     package.extractall(stage)
@@ -98,7 +138,7 @@ def main():
             (unpacked / exe).chmod(0o755)
             if system == "Darwin":
                 if not mac_picotool_works(unpacked / exe):
-                    stage_homebrew_picotool(unpacked)
+                    build_mac_picotool(stage, unpacked)
             else:
                 subprocess.run([str(unpacked / exe), "version"], check=True)
             (unpacked / VERSION).touch()
