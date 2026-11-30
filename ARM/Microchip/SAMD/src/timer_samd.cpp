@@ -183,15 +183,15 @@ static const int32_t s_SamdTimerSetup[SAMD_SYSTICK_TIMER_DEVNO + 1] = {
 	// The TC, TCC and SysTick values: average of two TimerTest runs,
 	// November 29, 2026, with the timers sDelay skips before each one held.
 	1460000,	// RTC
-	239000,		// TC3
-	240500,		// TC4
-	243667,		// TC5
-	258833,		// TC6
-	262000,		// TC7
-	280500,		// TCC0
-	277334,		// TCC1
-	283333,		// TCC2
-	258833		// SysTick
+	241167,		// TC3
+	246167,		// TC4
+	252334,		// TC5
+	259500,		// TC6
+	266334,		// TC7
+	290667,		// TCC0
+	279501,		// TCC1
+	295167,		// TCC2
+	242334		// SysTick
 #else
 	0
 #endif
