@@ -48,6 +48,8 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | RP2350 RISC-V | Passed at 150 and 75 MHz | All 8 passed | 32 checks passed. System OFF reported unsupported. |
 | nRF52832 | Passed at 64 MHz | All 8 passed | 32 checks before System OFF, then 34. Two System OFF wakes passed reset and RAM retention checks. |
 | nRF52840 | Passed at 64 MHz | All 8 passed | 32 checks before System OFF. Reset-on-wake and retained RAM passed on restart. |
+| nRF5340 application | Passed at 128 and 64 MHz | All 5 passed | Standby wakes and two System OFF wakes verified, including retained and non-retained RAM. UART capture lost the final failure counts. |
+| nRF5340 network | Passed at 64 MHz. Updated defaults verified separately. | All 5 passed | System power tested on the application core. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -131,6 +133,61 @@ and peripheral clock, UART rate, and static and stack RAM checks after each
 resume. The button woke the board from System OFF. On restart the reset
 reason was `0x00000100`, and both the reset-on-wake and RAM retention
 checks passed.
+
+## nRF5340 Audio DK hardware results
+
+### Clock and delay calibration
+
+Both cores ran with PCLK0 at 16 MHz. The table gives the delays measured
+with the committed defaults before runtime calibration. Each column totals
+a requested 100 ms.
+
+| Core | CPU (MHz) | usDelay (us) | msDelay (us) | 1,000 nsDelay calls of 100 us (us) |
+| --- | ---: | ---: | ---: | ---: |
+| Application | 128 | 100,000 | 100,000 | 99,966 |
+| Application | 64 | 99,999 | 100,000 | 99,918 |
+| Network | 64 | 100,000 | 100,001 | 99,947 |
+
+The application core passed CoreClockTest with the loop rates in
+`ce9eed4b`. At 64 MHz the microsecond and nanosecond loops ran at
+3,368,024 and 21,224,415 iterations/s. At 128 MHz the rates were
+7,529,008 and 42,568,222 iterations/s. Reduced CPU speed and restoration
+both passed.
+
+The network-core calibration run finished with zero failures. Both
+verification captures gave the timings above with the committed divisors
+of 17,001,607 and 3,009,210 (`586eb13f`). Both captures lost the final
+failure count. The network core reported reduced CPU speed as unsupported.
+
+### Timer setup compensation
+
+TimerTest finished with zero failures on each core. The table gives
+the compiled setup compensation and the signed error of each one-second
+delay in the verification runs. The application core ran at 128 MHz
+(`22cd55af`) and the network core at 64 MHz (`01995506`).
+
+| DevNo | Device | App nsSetup (ns) | App error (us) | Net nsSetup (ns) | Net error (us) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | RTC0 | 0 | -355 | 0 | -304 |
+| 1 | RTC1 | 0 | -340 | 0 | -292 |
+| 2 | TIMER0 | 72,095 | +19 | 173,531 | +20 |
+| 3 | TIMER1 | 77,407 | +21 | 178,063 | -10 |
+| 4 | TIMER2 | 82,016 | -9 | 182,093 | -8 |
+
+Over 200,000 us on the HF reference, the application RTCs counted 200,074
+and 200,104 us. Both network RTCs counted 200,073 us. Their early wake
+times are consistent with that clock-rate difference, so both ports keep
+RTC setup compensation at zero.
+
+### Application-core power
+
+CorePowerTest reported capabilities `0x0000007f`. Before each of two
+System OFF entries, three timer wakes and three button wakes from Standby
+passed, with CPU/peripheral clocks and UART rate verified after resume.
+Both System OFF wakes restarted with reset reason `0x00000100`. Retained
+RAM passed on both restarts. In the non-retained region, zero of 8,192
+words retained their test values on either restart. The first summary
+showed 35 checks. UART truncation obscured both final failure counts.
 
 ## RP2 hardware results
 
