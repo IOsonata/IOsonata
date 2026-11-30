@@ -353,6 +353,14 @@ rate at the trim it keeps and the machine timer converts its ticks with it
 (`R9a02LocoFreqGet`), 33,143 Hz in the emulation of a LOCO 1.2 percent fast.
 Board result of that change: see the next run.
 
+Sixth run, `c5858e41b`, 0 failures: the calibration measured 33,178 Hz (trim 0,
+-12,361 ppm; trim 1, -46,614 ppm) and the machine timer ran at that rate. Its
+count was 199,951 us against 200,039 us (-0.04 percent, from 1.2 percent), and
+sDelay(1) on it 1,001,100 us (+0.11 percent, from -1.1 percent). With the LF
+clock held running, 1,001,376 us. The LOCO error read -12,000 to -12,361 ppm
+over four runs: the LOCO drifts a few hundred ppm between measures, so the
+rate is good to about 0.1 percent. The residual is not put in the setup table.
+
 On the IBK-nRF54L15, a separate 64 MHz CoreClockTest run verified the
 compiled-in delay factors with calibration disabled. For 100 ms, usDelay
 measured 99,994 us, msDelay 99,993 us and nsDelay 100,000 us. The run
