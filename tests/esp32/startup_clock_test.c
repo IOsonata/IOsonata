@@ -62,6 +62,7 @@ int main(void)
 	REG(0x600C0058) = 1U << 10;
 	REG(0x600C0008) = 2;
 	assert(SystemCoreClockGet() == 0);
+	REG(0x600C0008) = 1;
 	REG(0x60008090) = (1U << 31) | (1U << 12);
 	REG(0x6001F048) = (1U << 31) | (1U << 14);
 	REG(0x60020048) = (1U << 31) | (1U << 14);
@@ -76,13 +77,8 @@ int main(void)
 	assert(REG(0x600C0014) == 0);
 	assert(REG(0x6000803C) == 0);
 
-#if defined(ESP32C3_CPU_160MHZ)
 	assert(SystemCoreClock == 160000000U);
 	assert(s_RomMHz == 160U);
-#else
-	assert(SystemCoreClock == 80000000U);
-	assert(s_RomMHz == 80U);
-#endif
 	assert(s_RomUpdates == 1U);
 	assert(REG(0x60008090) == 0);
 	assert(REG(0x600080A8) == 0);

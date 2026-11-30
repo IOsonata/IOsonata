@@ -26,7 +26,7 @@ CPU clock is selected by TWO independent register fields:
 Startup sets the CPU tap only when SOC_CLK_SEL already selects PLL. It leaves
 the source, XTAL/RC divider and peripheral clocks unchanged.
 
-Define ESP32C3_CPU_160MHZ to run at 160 MHz.
+C3 startup selects its performance frequency from g_McuOsc.
 C3 selects the 80 MHz CPU tap by default or 160 MHz when requested, provided
 ROM left the PLL selected. Other root-clock selections and their dividers are
 preserved. C2 preserves the ROM clock setup.
@@ -291,7 +291,7 @@ static void Esp32EnablePerfCounter(void)
  *
  * Shared boot sequence for SYSTEM-peripheral chips:
  *   1. Disable all hardware watchdogs.
- *   2. Optionally switch CPU to 160 MHz (define ESP32C3_CPU_160MHZ).
+ *   2. Preserve the ROM clock until chip-specific oscillator setup.
  *   3. Enable SYSTIMER.
  *
  * Does NOT touch mtvec - that is done in the chip-specific SystemInit().
@@ -320,18 +320,7 @@ void Esp32SystemInit(void)
 
 	// Sleep entry arms wake sources when requested by the application.
 	*(volatile uint32_t *)0x6000803CUL &= ~(0x1FFFFUL << 15);
-	// ROM initializes the PLL and flash clocks. Adjust its running CPU tap
-	// only; selecting PLL here would also require power-up and calibration.
-	if ((SYSTEM_SYSCLK_CONF_REG & SYSTEM_SOC_CLK_SEL_Msk) == SYSTEM_SOC_CLK_SEL_PLL)
-	{
-		uint32_t pc = SYSTEM_CPU_PER_CONF_REG & ~SYSTEM_CPUPERIOD_SEL_Msk;
 
-#if defined(ESP32C3_CPU_160MHZ)
-		SYSTEM_CPU_PER_CONF_REG = pc | SYSTEM_CPUPERIOD_SEL_160M;
-#else
-		SYSTEM_CPU_PER_CONF_REG = pc | SYSTEM_CPUPERIOD_SEL_80M;
-#endif
-	}
 #endif
 
 	EnableSysTimer();
@@ -423,9 +412,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 #if !defined(ESP32C3)
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-	(void)Idx;
-	(void)Freq;
-	return 0U;
+	return Freq == 0U ? 0U : SystemPeriphClockGet(Idx);
 }
 
 bool SystemCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)

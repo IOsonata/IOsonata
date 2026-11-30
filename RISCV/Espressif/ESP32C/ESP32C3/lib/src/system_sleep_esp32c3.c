@@ -210,7 +210,7 @@ static uint32_t Esp32C3Request(uint32_t Root, uint32_t CpuMHz, bool bDeep)
 	return observed;
 }
 
-// SystemSleep has already prepared wake routing and suspended idle
+// SystemSleep has prepared GPIO wake routing. The caller manages
 // peripherals. The C3-specific function controls only RTC sleep hardware.
 bool Esp32PowerSleep(void)
 {

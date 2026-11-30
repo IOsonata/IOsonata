@@ -508,10 +508,7 @@ void IOPinConfig(int PortNo, int PinNo, int PinOp,
 static void ESP32ReleasePinInterrupt(uint32_t Pin)
 {
 #if defined(ESP32C3) || defined(ESP32C6)
-	if (s_GpioIsr[Pin].Handler == Esp32WakePinInterrupt)
-	{
-		s_WakeSense[Pin] = IOPINSENSE_DISABLE;
-	}
+	s_WakeSense[Pin] = IOPINSENSE_DISABLE;
 #endif
 	ESP32GpioDisablePinInterrupt(Pin);
 	s_GpioIntEnableMask &= ~ESP32PinMask(Pin);
@@ -609,6 +606,7 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio,
 		EnableInterrupt(state);
 		return false;
 	}
+	s_WakeSense[PinNo] = Sense;
 #endif
 	mask = ESP32PinMask(PinNo);
 	ESP32GpioDisablePinInterrupt(PinNo);
@@ -719,12 +717,13 @@ bool Esp32LightWakePrepare(void)
 		uint32_t level;
 		uint32_t polarity;
 
-		if (s_GpioIsr[pin].Handler != Esp32WakePinInterrupt ||
-			s_WakeSense[pin] == IOPINSENSE_DISABLE)
+		if (s_GpioIsr[pin].Handler == NULL)
 		{
 			continue;
 		}
-		if ((ESP32_GPIO_ENABLE_REG32 & ESP32PinMask(pin)) != 0U)
+		if ((s_WakeSense[pin] != IOPINSENSE_LOW_TRANSITION &&
+			 s_WakeSense[pin] != IOPINSENSE_HIGH_TRANSITION) ||
+			(ESP32_GPIO_ENABLE_REG32 & ESP32PinMask(pin)) != 0U)
 		{
 			EnableInterrupt(state);
 			return false;
@@ -798,7 +797,8 @@ static bool Esp32DeepWakePinReady(uint32_t Pin)
 	uint32_t mask = ESP32PinMask(Pin);
 	uint32_t pad;
 
-	if (s_GpioIsr[Pin].Handler != Esp32WakePinInterrupt ||
+	if ((s_WakeSense[Pin] != IOPINSENSE_LOW_TRANSITION &&
+		 s_WakeSense[Pin] != IOPINSENSE_HIGH_TRANSITION) ||
 		(ESP32_GPIO_ENABLE_REG32 & mask) != 0U)
 	{
 		return false;

@@ -472,9 +472,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 #if !defined(ESP32C6)
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-	(void)Idx;
-	(void)Freq;
-	return 0U;
+	return Freq == 0U ? 0U : SystemPeriphClockGet(Idx);
 }
 
 bool SystemCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)

@@ -54,6 +54,8 @@ Copyright (c) 2026, I-SYST inc., all rights reserved.
 #define LF_RC_SLOW_FREQ 136000U
 #define LF_32K_FREQ 32768U
 
+static uint32_t s_LfUsers;
+
 static bool Esp32LowFreqBusy(void)
 {
 #if defined(ESP32C3)
@@ -314,7 +316,7 @@ bool SystemLowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 		return false;
 	}
 	state = DisableInterrupt();
-	if (Esp32LowFreqBusy() || (source == 1U && !Esp32LowFreqPinsFree()))
+	if (s_LfUsers || Esp32LowFreqBusy() || (source == 1U && !Esp32LowFreqPinsFree()))
 	{
 		EnableInterrupt(state);
 		return false;
@@ -417,4 +419,37 @@ bool SystemLowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 void SystemOscInit(void)
 {
 	(void)SystemLowFreqClockSelect(g_McuOsc.LowPwrOsc.Type, g_McuOsc.LowPwrOsc.Freq);
+}
+
+bool SystemLowFreqClockEnable(void)
+{
+	uintptr_t state = DisableInterrupt();
+	uint32_t source = (LF_CLOCK_REG >> LF_SOURCE_SHIFT) & 3U;
+	bool ready = s_LfUsers != UINT32_MAX &&
+		((source == 0U && g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC) ||
+		 (source == 1U && g_McuOsc.LowPwrOsc.Type == OSC_TYPE_XTAL));
+
+	if (ready)
+	{
+		s_LfUsers++;
+	}
+	EnableInterrupt(state);
+
+	return ready;
+}
+
+void SystemLowFreqClockDisable(void)
+{
+	uintptr_t state = DisableInterrupt();
+
+	if (s_LfUsers != 0U)
+	{
+		s_LfUsers--;
+	}
+	EnableInterrupt(state);
+}
+
+uint32_t SystemLowFreqClockStartTime(void)
+{
+	return 0U;
 }
