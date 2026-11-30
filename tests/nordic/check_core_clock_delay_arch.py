@@ -35,7 +35,7 @@ class NordicDelayArchitecture(unittest.TestCase):
 		self.assertIn("NRF_CLOCK_S->HFCLKCTRL", app)
 		self.assertIn("SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(cpuHz,", app)
 		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", app)
-		self.assertIn("64000000UL, 3763924UL, 128000000UL, 8532423UL", app)
+		self.assertIn("64000000UL, 3368067UL, 128000000UL, 7529084UL", app)
 		self.assertIn("64000000UL, 21330560UL, 128000000UL, 42664106UL", app)
 		net = (ROOT / NRF[2]).read_text(encoding="utf-8")
 		self.assertIn("17001715UL, 3000329UL", net)

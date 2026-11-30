@@ -130,6 +130,13 @@ with that divisor in the code: usDelay 99,999 us, msDelay 100,000 us, the
 measured rate 3,764,350 loops per second against 3,764,326 in the code, 0
 failures; console output was lost again in each.
 
+nRF5340 Audio DK application core, November 29, 2026: CoreClockTest with
+the converted rates gave usDelay 113,326 us at 128 MHz and 111,753 us at 64
+MHz, 2 failures: the five-NOP loop takes 17 and 19 cycles, the ten-NOP loop
+took 20 and 22. DWT measured 7,529,084 and 3,368,067 loops per second, and
+with them both delays took 100,001 us; the code uses them. 1000 `nsDelay`
+of 100 us took 100,224 and 100,434 us. Part of the console output was lost.
+
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
 loop until each MCU is measured again with CoreClockTest. The usDelay and

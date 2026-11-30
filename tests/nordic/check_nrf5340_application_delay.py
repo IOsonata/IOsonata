@@ -21,14 +21,14 @@ class Nrf5340ApplicationDelay(unittest.TestCase):
 		cls.test = TEST.read_text(encoding="utf-8")
 
 	def test_default_factors_are_preserved_at_default_frequency(self):
-		self.assertIn("128000000UL, 8532423UL", self.system)
-		self.assertIn("64000000UL, 3763924UL", self.system)
+		self.assertIn("128000000UL, 7529084UL", self.system)
+		self.assertIn("64000000UL, 3368067UL", self.system)
 		self.assertIn("SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(cpuHz,", self.system)
 		self.assertIn("SystemCoreClock = cpuHz;", self.system)
 		self.assertNotIn("ArmDelayCalibrate(", self.system)
 		self.assertIn("NRF_APP_CLOCK->HFCLKCTRL & ~CLOCK_HFCLKCTRL_HCLK_Msk", self.system)
 		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", self.system)
-		self.assertIn("64000000UL, 3763924UL, 128000000UL, 8532423UL", self.system)
+		self.assertIn("64000000UL, 3368067UL, 128000000UL, 7529084UL", self.system)
 
 
 	def test_hf_timer_calibration_without_dwt(self):
@@ -46,7 +46,7 @@ class Nrf5340ApplicationDelay(unittest.TestCase):
 			self.assertTrue("CalcDelayFactor(" in core or "ArmDelayClockSetDivisors(" in core)
 		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", self.system)
 		self.assertIn("17001715UL, 3000329UL", self.network)
-		self.assertIn("64000000UL, 3763924UL", self.system)
+		self.assertIn("64000000UL, 3368067UL", self.system)
 		delay = self.delay
 		start = delay.index("static inline __attribute__((always_inline)) void usDelay(")
 		end = delay.index('static inline void msDelay(', start)
@@ -86,8 +86,8 @@ class Nrf5340ApplicationDelay(unittest.TestCase):
 
 	def test_250ms_nominal_loop_scale(self):
 		for frequency in (64000000, 128000000,):
-			us_cycles = 15 if frequency == 128000000 else 17
-			us = 8532423 if frequency == 128000000 else 3763924
+			us_cycles = 17 if frequency == 128000000 else 19
+			us = 7529084 if frequency == 128000000 else 3368067
 			ns = 42664106 if frequency == 128000000 else 21330560
 			us_loops = (250000 * us + 999999) // 1000000
 			ns_loops = (250000000 * ns + 999999999) // 1000000000

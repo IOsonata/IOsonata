@@ -39,7 +39,7 @@ class Nrf53DelayCalibration(unittest.TestCase):
 	def test_app_frequency_update_uses_calibrated_loop_factors(self):
 		self.assertIn('#include "idelay.h"', self.app)
 		self.assertIn('#include "idelay.h"', self.net)
-		self.assertIn("64000000UL, 3763924UL, 128000000UL, 8532423UL", self.app)
+		self.assertIn("64000000UL, 3368067UL, 128000000UL, 7529084UL", self.app)
 		self.assertIn("64000000UL, 21330560UL, 128000000UL, 42664106UL", self.app)
 		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", self.app)
 		self.assertNotIn("ArmDelayCalibrate(", self.app)
