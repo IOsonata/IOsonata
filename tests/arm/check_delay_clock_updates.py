@@ -38,7 +38,13 @@ class ArmClockDelayUpdates(unittest.TestCase):
 
 			with self.subTest(path=path):
 				self.assertIn('#include "idelay.h"', source)
-				self.assertIn("ArmDelayClockSetDivisors(SystemCoreClock,", source)
+				# The generic divisors, or the two measured points of a port
+				measured = (
+					"UsDelayFactor(CalcDelayFactor(SystemCoreClock," in source and
+					"NsDelayFactor(CalcDelayFactor(SystemCoreClock," in source)
+				self.assertTrue(
+					measured or
+					"ArmDelayClockSetDivisors(SystemCoreClock," in source)
 				self.assertNotIn(
 					"SystemMicroSecLoopCnt = ((uint64_t)SystemCoreClock << 16)",
 					source)
