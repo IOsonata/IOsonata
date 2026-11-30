@@ -8,9 +8,9 @@ idelay.h read: mcycle, which the startup of the port enables in
 mcountinhibit.
 
 RISCV_DELAY_OVERHEAD_CYCLES is the time of a delay call beyond its count,
-taken off each count by the delays. CoreClockTest measures it: the value of
-its "Delay call ... cycles beyond the count" lines. 6 is an estimate until
-it is measured on these cores.
+taken off each count by the delays. Pico 2 CoreClockTest measured 13 cycles
+at 150 MHz and 8 cycles at 75 MHz. Use the smaller value so the fixed
+correction fits both measurements.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 30, 2026
@@ -45,6 +45,6 @@ SOFTWARE.
 
 #define RISCV_CYCLE_CSR		"mcycle"
 
-#define RISCV_DELAY_OVERHEAD_CYCLES		6
+#define RISCV_DELAY_OVERHEAD_CYCLES		8
 
 #endif // __RISCV_CYCLE_CSR_H__
