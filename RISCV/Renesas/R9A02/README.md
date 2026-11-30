@@ -739,7 +739,18 @@ character arrives.
 `TimerGetLowFreqDevCount` is 1, `TimerGetHighFreqDevCount` 8,
 `TimerGetHighFreqDevNo` 1. DevNo 0 counts MTCLK, which is always the LOCO
 (manual 8.5.9), also when the 32768 Hz crystal is the low frequency clock.
-The LOCO runs from reset and the library does not stop it. TAU channels share two prescalers (CK00, CK01): a channel
+The LOCO runs from reset and the library does not stop it. The first FPB board ran
+its LOCO 1.15 percent fast: `SystemLowFreqClockCalibrate` trims it against the
+CPU clock (LOCOUTCR, a signed offset on the factory trim, -128 to 127). With the
+low frequency clock enabled it counts the CPU cycles of 512 machine timer
+ticks, 15.6 ms, finds the step of a trim code with two measures, then moves to
+where the error crosses zero, up to 8 measures in all, and keeps the best trim.
+It returns true when the LOCO is within 0.2 percent of 32768 Hz, so the
+accuracy is the CPU clock's, the HOCO. LOCOUTCR resets to 0: call it after each
+reset. `g_R9a02LocoTrim` and `g_R9a02LocoErrorPpm` hold the trim and the error
+before and after. It leaves a machine timer that is held and stopped alone, as
+its count would move on, and it does not run while the CPU clock is the LOCO or
+the SOSC. TAU channels share two prescalers (CK00, CK01): a channel
 gets the closest frequency of a free prescaler, or of one a running channel
 already set. Freq 0 selects PCLKB, where a 16-bit period is at most 1.37 ms
 at 48 MHz; ask for a lower frequency for long periods (46875 Hz for up to

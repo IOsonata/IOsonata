@@ -70,4 +70,8 @@ SOFTWARE.
 
 #define UART_BAUDRATE		1000000
 
+// The LOCO runs about 1 percent fast untrimmed: TimerTest calibrates it
+// against the CPU clock after the first call, then times the timers
+#define TIMER_TEST_LF_CALIBRATE
+
 #endif

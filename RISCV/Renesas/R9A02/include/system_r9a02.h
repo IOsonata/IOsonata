@@ -265,6 +265,23 @@ bool R9a02LowPowerEnter(bool bStandby);
 /// @param	Us	: Microseconds to wait
 void R9a02DelayUs(uint32_t Us);
 
+/// @brief	Trim of the LOCO, the LOCOUTCR value SystemLowFreqClockCalibrate set.
+///
+/// 0 after reset. The register is not kept over a reset: the application
+/// calls SystemLowFreqClockCalibrate after each one.
+extern volatile int8_t g_R9a02LocoTrim;
+
+/// @brief	Rate error of the LOCO against the CPU clock in parts per million,
+///			before and after the last SystemLowFreqClockCalibrate. Positive
+///			is a slow LOCO. Both 0 until it runs.
+extern volatile int32_t g_R9a02LocoErrorPpm[2];
+
+/// @brief	True while a TimerDev_t holds the machine timer, DevNo 0.
+///
+/// SystemLowFreqClockCalibrate counts it. It leaves a held timer that is
+/// not running alone, as its count would move on.
+bool R9a02MtimerHeld(void);
+
 #ifdef __cplusplus
 }
 #endif

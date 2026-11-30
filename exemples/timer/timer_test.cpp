@@ -17,7 +17,11 @@ running, and with every low power timer held so sDelay takes a high frequency
 one. Each delay is within 2 percent. Results go to the UART, the last line
 gives the failure count.
 
-The test uses the generic interfaces only. board.h gives the UART pins.
+The test uses the generic interfaces only. board.h gives the UART pins. With
+TIMER_TEST_LF_CALIBRATE in board.h, the low frequency clock is calibrated
+after the first call, SystemLowFreqClockCalibrate, so the timers that count it
+run on the calibrated clock: for a board whose low frequency RC clock is not
+accurate until it is.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 27, 2026
@@ -691,6 +695,24 @@ static void TimerTestSleepDelays(void)
 }
 #endif
 
+#ifdef TIMER_TEST_LF_CALIBRATE
+// The low frequency clock calibrated, for the timers that count it
+static void TimerTestLfCalibrate(void)
+{
+	bool enabled;
+	bool ok;
+
+	enabled = SystemLowFreqClockEnable();
+	ok = enabled && SystemLowFreqClockCalibrate();
+	if (enabled)
+	{
+		SystemLowFreqClockDisable();
+	}
+	TimerTestPrint("LF clock calibration: %s\r\n", ok ? "done" : "not done");
+	TimerTestResult("LF clock calibration", ok);
+}
+#endif
+
 int main(void)
 {
 #ifndef TIMER_TEST_DEVNO
@@ -714,6 +736,9 @@ int main(void)
 #else
 	// The first call after reset, the low frequency clock as it starts
 	TimerTestSleepDelay("first call");
+#ifdef TIMER_TEST_LF_CALIBRATE
+	TimerTestLfCalibrate();
+#endif
 
 	count = TimerGetLowFreqDevCount() + TimerGetHighFreqDevCount();
 	for (i = 0; i < count; i++)

@@ -65,6 +65,17 @@ SOFTWARE.
 
 #define R9A02_PRCR_MSK				(R9A02_PRCR_PRC0 | R9A02_PRCR_PRC1 | R9A02_PRCR_PRC3)
 
+// LOCO trim, SystemLowFreqClockCalibrate. The LOCO ticks counted in each
+// measure: 512 ticks are 15.6 ms and about 10 ppm of the CPU cycles at 48 MHz.
+#define R9A02_LOCO_CAL_TICKS		512U
+// Measures of the search: the first two give the step of the trim, the rest
+// move to the trim that makes the LOCO 32768 Hz
+#define R9A02_LOCO_CAL_MEASURES		8U
+// The trim is accepted when the LOCO is within this error, ppm
+#define R9A02_LOCO_CAL_LIMIT_PPM	2000
+// Trim step of the first two measures, codes
+#define R9A02_LOCO_CAL_PROBE		8
+
 /// Core clock setting computed by SystemCoreClockSelect
 typedef struct __R9a02_Clock_Plan {
 	uint32_t SrcHz;			//!< Source frequency, ICLK = SrcHz
@@ -110,6 +121,9 @@ static void *s_R9a02SbyHookCtx[R9A02_STANDBY_HOOK_CNT];
 
 static uint32_t s_HfUsers;
 static uint32_t s_LfUsers;
+
+volatile int8_t g_R9a02LocoTrim;
+volatile int32_t g_R9a02LocoErrorPpm[2];
 static uint32_t s_ResetReason;
 static bool s_ResetRead;
 
@@ -643,6 +657,205 @@ bool SystemLowFreqClockEnable(void)
 void SystemLowFreqClockDisable(void)
 {
 	R9a02ClockDisable(&s_LfUsers);
+}
+
+// The CPU cycles of Ticks machine timer ticks. Both ends wait for a tick, so
+// the interval is exact to the poll loop. 0 when the machine timer does not
+// count, or an interrupt held the end past its tick. The interrupts are off
+// only while waiting for a tick.
+static uint32_t R9a02LocoCycles(uint32_t Ticks)
+{
+	uint32_t limit = SystemCoreClock / 8192U + 16U;
+	uint32_t state;
+	uint32_t t0;
+	uint32_t t1;
+	uint32_t c0;
+	uint32_t c1;
+	uint32_t n;
+
+	state = DisableInterrupt();
+	t0 = R9A02_IMT->MTIME_LO;
+	n = limit;
+	do {
+		t1 = R9A02_IMT->MTIME_LO;
+	} while (t1 == t0 && --n != 0U);
+	c0 = IOsonataRiscvCycle32();
+	EnableInterrupt(state);
+	if (n == 0U)
+	{
+		return 0U;
+	}
+
+	// To the tick before the end with the interrupts on, then to the end
+	n = limit * (Ticks + 2U);
+	while ((int32_t)(R9A02_IMT->MTIME_LO - (t1 + Ticks - 1U)) < 0 && --n != 0U)
+	{
+	}
+	state = DisableInterrupt();
+	while ((int32_t)(R9A02_IMT->MTIME_LO - (t1 + Ticks)) < 0 && --n != 0U)
+	{
+	}
+	t0 = R9A02_IMT->MTIME_LO;
+	c1 = IOsonataRiscvCycle32();
+	EnableInterrupt(state);
+
+	return n != 0U && t0 == t1 + Ticks ? c1 - c0 : 0U;
+}
+
+// Error of the LOCO in ppm, positive when slow: the cycles counted over the
+// cycles of a 32768 Hz LOCO. INT32_MIN when it does not count.
+static int32_t R9a02LocoError(void)
+{
+	uint64_t expected = ((uint64_t)SystemCoreClock * R9A02_LOCO_CAL_TICKS + 16384U) / 32768U;
+	uint32_t cycles = 0U;
+	uint32_t i;
+
+	// An interrupt that runs past a tick spoils a measure: the next is clean
+	for (i = 0U; i < 3U && cycles == 0U; i++)
+	{
+		cycles = R9a02LocoCycles(R9A02_LOCO_CAL_TICKS);
+	}
+	if (cycles == 0U || expected == 0U)
+	{
+		return INT32_MIN;
+	}
+
+	return (int32_t)(((int64_t)cycles - (int64_t)expected) * 1000000LL / (int64_t)expected);
+}
+
+// LOCOUTCR written and the LOCO given the time it takes to settle
+static bool R9a02LocoTrimSet(int32_t Trim)
+{
+	uint16_t prev = R9a02Unprotect(R9A02_PRCR_PRC0);
+	bool ok = (R9A02_SYSC_PRCR & R9A02_PRCR_PRC0) != 0U;
+
+	if (ok)
+	{
+		R9A02_SYSC_LOCOUTCR = (uint8_t)Trim;
+		ok = R9A02_SYSC_LOCOUTCR == (uint8_t)Trim;
+	}
+	R9a02Protect(prev);
+	if (ok)
+	{
+		g_R9a02LocoTrim = (int8_t)Trim;
+		R9a02DelayUs(R9A02_LOCO_START_US);
+	}
+
+	return ok;
+}
+
+static int32_t R9a02Abs(int32_t Val)
+{
+	return Val < 0 ? -Val : Val;
+}
+
+// Trim the LOCO to 32768 Hz against the CPU clock. LOCOUTCR is a signed
+// offset on the factory trim, -128 to 127. The manual gives no step: the
+// first two measures, a probe apart, find it on this chip, then each measure
+// moves to where the line through the last two crosses zero. The best trim
+// measured is kept.
+bool SystemLowFreqClockCalibrate(void)
+{
+	uint32_t sck = R9A02_SYSC_SCKSCR & R9A02_SCKSCR_CKSEL_Msk;
+	uint32_t mactcr = R9A02_CPU_AUX_MACTCR;
+	int32_t trim[2];
+	int32_t err[2];
+	int32_t next;
+	int32_t best;
+	int32_t besterr;
+	int32_t slope;
+	uint32_t i;
+	bool owned = (mactcr & R9A02_MACTCR_ENABLE) == 0U;
+	bool ok = false;
+
+	// The CPU clock is the reference, not the LOCO or the SOSC. The machine
+	// timer counts the LOCO. A held timer that is not running keeps its count.
+	if (sck == R9A02_SCKSCR_LOCO || sck == R9A02_SCKSCR_SOSC || SystemCoreClock == 0U ||
+		(R9A02_SYSC_LOCOCR & R9A02_LOCOCR_LCSTP) != 0U || (mactcr & R9A02_MACTCR_CLOCKSOURCE) != 0U ||
+		(owned && R9a02MtimerHeld()) || s_LfUsers == 0U)
+	{
+		return false;
+	}
+	if (owned)
+	{
+		R9A02_CPU_AUX_MACTCR = R9A02_MACTCR_ENABLE;
+	}
+
+	trim[1] = (int8_t)R9A02_SYSC_LOCOUTCR;
+	err[1] = R9a02LocoError();
+	if (err[1] != INT32_MIN)
+	{
+		best = trim[1];
+		besterr = err[1];
+		g_R9a02LocoErrorPpm[0] = err[1];
+		next = trim[1] + R9A02_LOCO_CAL_PROBE;
+		if (next > 127)
+		{
+			next = trim[1] - R9A02_LOCO_CAL_PROBE;
+		}
+		for (i = 1U; i < R9A02_LOCO_CAL_MEASURES; i++)
+		{
+			if (!R9a02LocoTrimSet(next))
+			{
+				break;
+			}
+			trim[0] = trim[1];
+			err[0] = err[1];
+			trim[1] = next;
+			err[1] = R9a02LocoError();
+			if (err[1] == INT32_MIN)
+			{
+				break;
+			}
+			if (R9a02Abs(err[1]) < R9a02Abs(besterr))
+			{
+				best = trim[1];
+				besterr = err[1];
+			}
+			if (R9a02Abs(besterr) <= R9A02_LOCO_CAL_LIMIT_PPM / 8)
+			{
+				break;
+			}
+			// ppm a step, negative when a larger trim speeds the LOCO up
+			slope = (err[1] - err[0]) / (trim[1] - trim[0]);
+			if (slope == 0)
+			{
+				break;
+			}
+			// The trim where the line through the last two crosses 0, rounded
+			next = trim[1] - (2 * err[1] + (err[1] < 0 ? -R9a02Abs(slope) : R9a02Abs(slope))) / (2 * slope);
+			// Past the range the end of it is measured
+			if (next < -128)
+			{
+				next = -128;
+			}
+			else if (next > 127)
+			{
+				next = 127;
+			}
+			if (next == trim[1])
+			{
+				// Within half a step: the neighbour on the side of the error
+				next = trim[1] + ((err[1] > 0) == (slope < 0) ? 1 : -1);
+			}
+			if (next < -128 || next > 127 || next == trim[0])
+			{
+				break;
+			}
+		}
+		if (best != trim[1])
+		{
+			(void)R9a02LocoTrimSet(best);
+		}
+		g_R9a02LocoErrorPpm[1] = besterr;
+		ok = R9a02Abs(besterr) <= R9A02_LOCO_CAL_LIMIT_PPM;
+	}
+	if (owned)
+	{
+		R9A02_CPU_AUX_MACTCR = 0U;
+	}
+
+	return ok;
 }
 
 uint32_t SystemHighFreqClockStartTime(void)

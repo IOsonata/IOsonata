@@ -113,6 +113,11 @@ static const int32_t s_R9a02TimerSetup[R9A02_TIMER_DEV_CNT] = {
 
 static bool s_TauGateOwned;
 
+bool R9a02MtimerHeld(void)
+{
+	return s_R9a02TimerDev[R9A02_TIMER_MTIMER_DEVNO].pTimer != nullptr;
+}
+
 static bool R9a02TimerClockEnable(R9a02TimerDev_t *pDev)
 {
 	if (!pDev->ClockHeld)
