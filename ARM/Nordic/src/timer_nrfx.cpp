@@ -96,12 +96,12 @@ static const int32_t s_nRFxTimerSetup[TIMER_NRFX_RTC_MAX + TIMER_NRFX_HF_MAX] = 
 	0, 0,						// RTC0, RTC1
 	184906, 187188, 189406		// TIMER0 to TIMER2
 #elif defined(NRF5340_XXAA_APPLICATION)
-	// nRF5340 Audio DK application core at 128 MHz, average of two TimerTest
-	// runs, November 29, 2026. The RTC values stay 0, as on the network
-	// core: their 1 s delays were 326 to 354 us short, the RTC count 0.04
-	// to 0.05 percent over the HF timer, a clock rate, not a setup time.
+	// nRF5340 Audio DK application core at 128 MHz, average of four
+	// TimerTest runs, November 29, 2026. The RTC values stay 0, as on the
+	// network core: their 1 s delays were 326 to 354 us short, the RTC count
+	// 0.04 to 0.05 percent over the HF timer, a clock rate, not a setup time.
 	0, 0,						// RTC0, RTC1
-	88657, 90375, 92500			// TIMER0 to TIMER2
+	84970, 87844, 90766			// TIMER0 to TIMER2
 #else
 	0
 #endif
