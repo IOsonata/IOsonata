@@ -970,7 +970,15 @@ void SystemInit(void)
 
 uint32_t SystemCoreClockGet(void)
 {
-	SystemCoreClockUpdate();
+	uint32_t freq = SamdGclkGenFreq(SAMD_GCLK_MAIN);
+	uint32_t clock = freq >> ((PM_REGS->PM_CPUSEL & PM_CPUSEL_CPUDIV_Msk) >> PM_CPUSEL_CPUDIV_Pos);
+
+	// The delay factors in use stay while the clock is the same, as
+	// DelayCalibrationApply sets them. A changed clock sets them again.
+	if (clock != SystemCoreClock)
+	{
+		SystemCoreClockUpdate();
+	}
 
 	return SystemCoreClock;
 }

@@ -74,12 +74,6 @@ __WEAK McuOsc_t g_McuOsc = {
 	.bUSBClk = false
 };
 
-uint32_t SystemCoreClockGet(void)
-{
-	SystemCoreClockUpdate();
-	return SystemCoreClock;
-}
-
 // The application core changes HCLK128M only. Peripheral PCLK domains
 // remain independent of this divider.
 #if defined(NRF_TRUSTZONE_NONSECURE)
@@ -110,6 +104,20 @@ void SystemCoreClockUpdate(void)
 		64000000UL, 3763924UL, 128000000UL, 8532423UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,
 		64000000UL, 21330560UL, 128000000UL, 42664106UL));
+}
+
+uint32_t SystemCoreClockGet(void)
+{
+	uint32_t cpuHz = __SYSTEM_CLOCK_MAX >>
+		(NRF_APP_CLOCK->HFCLKCTRL & CLOCK_HFCLKCTRL_HCLK_Msk);
+
+	// The delay factors in use stay while the clock is the same, as
+	// DelayCalibrationApply sets them. A changed clock sets them again.
+	if (cpuHz != SystemCoreClock)
+	{
+		SystemCoreClockUpdate();
+	}
+	return SystemCoreClock;
 }
 
 /**
