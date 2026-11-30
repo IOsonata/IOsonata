@@ -102,7 +102,9 @@ the same times in each: usDelay 99,992 us at 48 MHz and 99,984 us at 24 MHz.
 DWT measured 5,999,198 and 2,999,198 loops per second, 8.0011 and 8.0021
 cycles per loop, and with them both delays took 100,000 us; the code uses
 them. 1000 `nsDelay` of 100 us took 100,139 and 100,276 us with the
-factors of the code. 0 failures.
+factors of the code. 0 failures. Three runs with those rates in the code,
+the same times in each: usDelay and msDelay 100,000 us at 48 and 24 MHz,
+the DWT rates within 1 ppm of the code, 0 failures.
 
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
