@@ -223,12 +223,19 @@ Every result is the same number of cycles at both clocks:
 
 The 100 ms calls run about 700 cycles beyond at both clocks: the two reads
 of the HF timer around the call, not the delay. The 1000 calls include the
-loop of the test, a few cycles a call. The count of each call is exact at
-both clocks; what is left is a fixed number of cycles. Less the loop of
-the test, about 4 cycles, the delay takes 10.7 to 14.7 cycles beyond its
-count: `RISCV_DELAY_OVERHEAD_CYCLES` of the R9A02 is 12, taken off each count.
-CoreClockTest now also measures the value at each clock, the "Delay call"
-line; the R9A02 header takes it once a run gives it.
+loop of the test. The count of each call is exact at both clocks; what is
+left is a fixed number of cycles.
+
+Two runs after 600c5a177, Release build, `RISCV_DELAY_OVERHEAD_CYCLES` 12:
+"Delay call 48000000 Hz: 6 cycles beyond the count" and the same at
+24 MHz, 0 failures. The 1000-call lines were 100,016, 1,120, 99,994 and
+952 us at 48 MHz and 100,032, 1,237, 99,990 and 904 us at 24 MHz: on
+average about 1 cycle a call beyond the count. With the delay at 6 - 12 =
+-6 cycles, the loop of the test is about 5 cycles a call (MV, ADDI and a
+taken BNEZ in the Release code), not the 4 the first estimate took, which
+gave 12. The R9A02 value is now 6. The 1000-call lines then include the
+loop of the test, about 5 cycles a call, and the phase of the poll, the
+same for all 1000 calls of one count.
 
 ## TimerTest coverage
 

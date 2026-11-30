@@ -52,8 +52,8 @@ typedef struct {
 // the poll loop is averaged.
 #define RISCV_DELAY_CAL_CALLS	32U
 
-// The CPU cycle counter, read inline for the measure
-static inline uint32_t RiscvDelayCalCycle(void)
+// The CPU cycle counter, read inline for the measure, as the delays read it
+static inline __attribute__((always_inline)) uint32_t RiscvDelayCalCycle(void)
 {
 	uint32_t count;
 

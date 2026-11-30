@@ -193,8 +193,8 @@ which the delays take off each count.
   poll included, is printed as "Delay call <Hz> Hz: <n> cycles beyond the
   count"; the port puts it in its header, and a rebuilt CoreClockTest prints
   the same value with the delays centred on their count. The R9A02 value,
-  12, comes from the 1000-call timings of CoreClockTest less the loop of
-  the test. The other ports use 6 until measured.
+  6, is that line from the Release build at 48 and 24 MHz. The other ports
+  use 6 until measured.
 - `usDelay` and `msDelay` take the count apart from the product: the rest
   below 2^31 cycles and the number of 2^31-cycle parts. The same poll loop
   waits the rest, then each part, so a counter difference never misses its

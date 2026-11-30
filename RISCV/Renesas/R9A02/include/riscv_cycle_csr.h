@@ -8,9 +8,8 @@ idelay.h read: mcycle.
 
 RISCV_DELAY_OVERHEAD_CYCLES is the time of a delay call beyond its count,
 taken off each count by the delays. CoreClockTest measures it: the value of
-its "Delay call ... cycles beyond the count" lines. 12 is from the 1000-call
-timings of CoreClockTest, November 30, 2026, at 48 and 24 MHz: 14.7 to 18.7
-cycles a call for nsDelay and usDelay, about 4 of them the loop of the test.
+its "Delay call ... cycles beyond the count" lines. 6 is from the Release
+build (-Os), November 30, 2026: 6 cycles at 48 and at 24 MHz.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 30, 2026
@@ -45,6 +44,6 @@ SOFTWARE.
 
 #define RISCV_CYCLE_CSR		"mcycle"
 
-#define RISCV_DELAY_OVERHEAD_CYCLES		12
+#define RISCV_DELAY_OVERHEAD_CYCLES		6
 
 #endif // __RISCV_CYCLE_CSR_H__
