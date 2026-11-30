@@ -709,6 +709,10 @@ static void TimerTestLfCalibrate(void)
 		SystemLowFreqClockDisable();
 	}
 	TimerTestPrint("LF clock calibration: %s\r\n", ok ? "done" : "not done");
+#ifdef TIMER_TEST_LF_CALIBRATE_REPORT
+	// The board prints what its calibration found
+	TIMER_TEST_LF_CALIBRATE_REPORT();
+#endif
 	TimerTestResult("LF clock calibration", ok);
 }
 #endif

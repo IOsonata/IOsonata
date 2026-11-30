@@ -35,6 +35,7 @@ SOFTWARE.
 #define __BOARD_H__
 
 #include "coredev/iopincfg.h"
+#include "system_r9a02.h"
 
 // FPB-R9A02G021 LED1 P107 and LED2 P100, active high
 #define LED1_PORT			1
@@ -73,5 +74,18 @@ SOFTWARE.
 // The LOCO runs about 1 percent fast untrimmed: TimerTest calibrates it
 // against the CPU clock after the first call, then times the timers
 #define TIMER_TEST_LF_CALIBRATE
+
+// What it found: the status, then each measure as trim:error in ppm
+#define TIMER_TEST_LF_CALIBRATE_REPORT() \
+	do { \
+		uint32_t m; \
+		TimerTestPrint("LOCO status %u, trim %d, %u measures\r\n", \
+			(unsigned)g_R9a02LocoStatus, (int)g_R9a02LocoTrim, (unsigned)g_R9a02LocoMeasures); \
+		for (m = 0U; m < g_R9a02LocoMeasures; m++) \
+		{ \
+			TimerTestPrint("LOCO measure %u: trim %d, error %d ppm\r\n", (unsigned)m, \
+				(int)g_R9a02LocoLogTrim[m], (int)g_R9a02LocoLogPpm[m]); \
+		} \
+	} while (0)
 
 #endif

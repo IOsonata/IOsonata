@@ -124,6 +124,10 @@ static uint32_t s_LfUsers;
 
 volatile int8_t g_R9a02LocoTrim;
 volatile int32_t g_R9a02LocoErrorPpm[2];
+volatile uint32_t g_R9a02LocoStatus;
+volatile int32_t g_R9a02LocoLogTrim[R9A02_LOCO_LOG_MAX];
+volatile int32_t g_R9a02LocoLogPpm[R9A02_LOCO_LOG_MAX];
+volatile uint32_t g_R9a02LocoMeasures;
 static uint32_t s_ResetReason;
 static bool s_ResetRead;
 
@@ -768,11 +772,31 @@ bool SystemLowFreqClockCalibrate(void)
 	bool owned = (mactcr & R9A02_MACTCR_ENABLE) == 0U;
 	bool ok = false;
 
+	g_R9a02LocoStatus = R9A02_LOCO_NOT_RUN;
+	g_R9a02LocoMeasures = 0U;
 	// The CPU clock is the reference, not the LOCO or the SOSC. The machine
 	// timer counts the LOCO. A held timer that is not running keeps its count.
-	if (sck == R9A02_SCKSCR_LOCO || sck == R9A02_SCKSCR_SOSC || SystemCoreClock == 0U ||
-		(R9A02_SYSC_LOCOCR & R9A02_LOCOCR_LCSTP) != 0U || (mactcr & R9A02_MACTCR_CLOCKSOURCE) != 0U ||
-		(owned && R9a02MtimerHeld()) || s_LfUsers == 0U)
+	if (sck == R9A02_SCKSCR_LOCO || sck == R9A02_SCKSCR_SOSC || SystemCoreClock == 0U)
+	{
+		g_R9a02LocoStatus = R9A02_LOCO_REFUSED_CLOCK;
+	}
+	else if ((R9A02_SYSC_LOCOCR & R9A02_LOCOCR_LCSTP) != 0U)
+	{
+		g_R9a02LocoStatus = R9A02_LOCO_REFUSED_LOCO;
+	}
+	else if ((mactcr & R9A02_MACTCR_CLOCKSOURCE) != 0U)
+	{
+		g_R9a02LocoStatus = R9A02_LOCO_REFUSED_MACTCR;
+	}
+	else if (owned && R9a02MtimerHeld())
+	{
+		g_R9a02LocoStatus = R9A02_LOCO_REFUSED_TIMER;
+	}
+	else if (s_LfUsers == 0U)
+	{
+		g_R9a02LocoStatus = R9A02_LOCO_REFUSED_USERS;
+	}
+	if (g_R9a02LocoStatus != R9A02_LOCO_NOT_RUN)
 	{
 		return false;
 	}
@@ -781,10 +805,15 @@ bool SystemLowFreqClockCalibrate(void)
 		R9A02_CPU_AUX_MACTCR = R9A02_MACTCR_ENABLE;
 	}
 
+	g_R9a02LocoStatus = R9A02_LOCO_NO_TICK;
 	trim[1] = (int8_t)R9A02_SYSC_LOCOUTCR;
 	err[1] = R9a02LocoError();
 	if (err[1] != INT32_MIN)
 	{
+		g_R9a02LocoLogTrim[0] = trim[1];
+		g_R9a02LocoLogPpm[0] = err[1];
+		g_R9a02LocoMeasures = 1U;
+		g_R9a02LocoStatus = R9A02_LOCO_OFF_LIMIT;
 		best = trim[1];
 		besterr = err[1];
 		g_R9a02LocoErrorPpm[0] = err[1];
@@ -797,6 +826,7 @@ bool SystemLowFreqClockCalibrate(void)
 		{
 			if (!R9a02LocoTrimSet(next))
 			{
+				g_R9a02LocoStatus = R9A02_LOCO_TRIM_WRITE;
 				break;
 			}
 			trim[0] = trim[1];
@@ -805,8 +835,12 @@ bool SystemLowFreqClockCalibrate(void)
 			err[1] = R9a02LocoError();
 			if (err[1] == INT32_MIN)
 			{
+				g_R9a02LocoStatus = R9A02_LOCO_NO_TICK;
 				break;
 			}
+			g_R9a02LocoLogTrim[i] = trim[1];
+			g_R9a02LocoLogPpm[i] = err[1];
+			g_R9a02LocoMeasures = i + 1U;
 			if (R9a02Abs(err[1]) < R9a02Abs(besterr))
 			{
 				best = trim[1];
@@ -849,6 +883,10 @@ bool SystemLowFreqClockCalibrate(void)
 		}
 		g_R9a02LocoErrorPpm[1] = besterr;
 		ok = R9a02Abs(besterr) <= R9A02_LOCO_CAL_LIMIT_PPM;
+		if (ok)
+		{
+			g_R9a02LocoStatus = R9A02_LOCO_DONE;
+		}
 	}
 	if (owned)
 	{

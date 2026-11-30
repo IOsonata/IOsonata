@@ -189,6 +189,8 @@ def run_case(elf, tool, name, cpu, loco, step, sign, failures, **setup):
 	trim = struct.unpack("b", bytes([m.r8(LOCOUTCR)]))[0]
 	err = m.word("g_R9a02LocoErrorPpm", 1)
 	err0 = m.word("g_R9a02LocoErrorPpm", 0)
+	m.status = m.word("g_R9a02LocoStatus")
+	m.measures = m.word("g_R9a02LocoMeasures")
 	# The error the model has at the trim found
 	m.advance()
 	true_err = (32768.0 / m.rate() - 1) * 1e6
@@ -227,6 +229,8 @@ def main():
 					elf, tool, label, cpu, loco, step, sign, failures, trim=trim)
 				half = step * 1e6 / 2 + 300
 				good = abs(true_err) <= max(half, 0) and abs(err) <= half
+				# Done is 1, the best trim outside the limit 9
+				good = good and m.status == (1 if ok else 9) and 2 <= m.measures <= 8
 				verdict = "PASS" if good and ok == (abs(err) <= 2000) else "FAIL"
 				if verdict == "FAIL":
 					failures.append("%s %s: trim %d, error %d ppm, model %.0f ppm, ok %s"
@@ -238,21 +242,21 @@ def main():
 			# The error is larger than the trim reaches: the best trim is kept
 			m, ok, found, start, err0, err, true_err, _ = run_case(
 				elf, tool, "range", 48000000, 34000.0, 0.0001, 1, failures)
-			good = not ok and found == -128 and abs(err) < abs(err0)
+			good = not ok and found == -128 and abs(err) < abs(err0) and m.status == 9
 			print("%s range of the trim: %s, trim %d, error %d -> %d ppm"
 				% (opt, "PASS" if good else "FAIL", found, err0, err), flush=True)
 			if not good:
 				failures.append("%s range: trim %d, ok %s, error %d -> %d" % (opt, found, ok, err0, err))
 
 			# Cases that leave the LOCO alone
-			for label, kw in (
-					("machine timer held and stopped", dict(held=1, mactcr=0, trim=3)),
-					("no LF clock user", dict(lf_users=0, trim=3)),
-					("CPU clock from the LOCO", dict(sck=2, trim=3)),
-					("CPU clock from the SOSC", dict(sck=4, trim=3))):
+			for label, status, kw in (
+					("machine timer held and stopped", 5, dict(held=1, mactcr=0, trim=3)),
+					("no LF clock user", 6, dict(lf_users=0, trim=3)),
+					("CPU clock from the LOCO", 2, dict(sck=2, trim=3)),
+					("CPU clock from the SOSC", 2, dict(sck=4, trim=3))):
 				m, ok, found, start, err0, err, true_err, mact = run_case(
 					elf, tool, label, 48000000, 33143.0, 0.0015, 1, failures, **kw)
-				good = not ok and found == 3 and m.uc.mem_read(MACTCR, 4) == mact
+				good = not ok and found == 3 and m.uc.mem_read(MACTCR, 4) == mact and m.status == status
 				print("%s %s: %s" % (opt, label, "PASS" if good else "FAIL"), flush=True)
 				if not good:
 					failures.append("%s %s: ok %s trim %d" % (opt, label, ok, found))
