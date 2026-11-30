@@ -125,7 +125,10 @@ with the converted divisor 18,003,229 gave usDelay 94,437 us, 1 failure:
 the five-NOP loop takes 17 cycles, not 18. The divisor from that time, as
 `DelayCalibrationFromTimer` calculates it, is 17,001,715; the delay timed
 with the measured factors took 99,999 us. 1000 `nsDelay` of 100 us took
-100,228 us. Part of the console output was lost in that run.
+100,228 us. Part of the console output was lost in that run. Four runs
+with that divisor in the code: usDelay 99,999 us, msDelay 100,000 us, the
+measured rate 3,764,350 loops per second against 3,764,326 in the code, 0
+failures; console output was lost again in each.
 
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
