@@ -106,6 +106,11 @@ factors of the code. 0 failures. Three runs with those rates in the code,
 the same times in each: usDelay and msDelay 100,000 us at 48 and 24 MHz,
 the DWT rates within 1 ppm of the code, 0 failures.
 
+nRF52832, November 29, 2026, at 64 MHz: two CoreClockTest runs with the
+converted divisor 8,001,042 gave usDelay 99,993 us. DWT measured 8,000,493
+cycles per million loops, and with it usDelay took 100,000 us; the code uses
+it. 1000 `nsDelay` of 100 us took 100,038 us. 0 failures.
+
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
 loop until each MCU is measured again with CoreClockTest. The usDelay and
