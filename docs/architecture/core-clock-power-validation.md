@@ -237,6 +237,20 @@ gave 12. The R9A02 value is now 6. The 1000-call lines then include the
 loop of the test, about 5 cycles a call, and the phase of the poll, the
 same for all 1000 calls of one count.
 
+Two runs after a3b39c32b, Release build, `RISCV_DELAY_OVERHEAD_CYCLES` 6,
+0 failures. "Delay call" still 6 cycles at 48 and 24 MHz. The 1000-call
+lines moved by 6 cycles a call, within 3 us of the expected values:
+
+| 1000 calls | 48 MHz | 24 MHz | Beyond the count, a call |
+| --- | --- | --- | --- |
+| nsDelay of 100 us | 100,139 us | 100,280 us | 6.7 cycles |
+| nsDelay of 1 us | 1,245 us | 1,488 us | 11.7 to 11.8 cycles |
+| usDelay of 100 us | 100,120 us | 100,240 us | 5.8 cycles |
+| usDelay of 1 us | 1,077 us | 1,157 us | 3.7 to 3.8 cycles |
+
+Each line includes the loop of the test, about 5 cycles a call; the spread
+between them is the phase of the poll.
+
 ## TimerTest coverage
 
 `exemples/timer/timer_test.cpp`, the TimerTest project of each target, tests
