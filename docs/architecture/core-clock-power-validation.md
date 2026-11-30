@@ -227,6 +227,8 @@ loop of the test, a few cycles a call. The count of each call is exact at
 both clocks; what is left is a fixed number of cycles. Less the loop of
 the test, about 4 cycles, the delay takes 10.7 to 14.7 cycles beyond its
 count: `RISCV_DELAY_OVERHEAD_CYCLES` of the R9A02 is 12, taken off each count.
+CoreClockTest now also measures the value at each clock, the "Delay call"
+line; the R9A02 header takes it once a run gives it.
 
 ## TimerTest coverage
 

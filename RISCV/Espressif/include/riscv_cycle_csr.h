@@ -10,8 +10,9 @@ startup of the port enables. The ESP32-C5 and C61 have the standard cycle
 counter.
 
 RISCV_DELAY_OVERHEAD_CYCLES is the time of a delay call beyond its count,
-taken off each count by the delays. 6 is an estimate until CoreClockTest
-measures it on these cores.
+taken off each count by the delays. CoreClockTest measures it: the value of
+its "Delay call ... cycles beyond the count" lines. 6 is an estimate until
+it is measured on these cores.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 30, 2026

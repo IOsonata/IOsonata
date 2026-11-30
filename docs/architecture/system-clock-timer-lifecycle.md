@@ -185,8 +185,16 @@ which the delays take off each count.
 - The counter value read is moved back by `RISCV_DELAY_OVERHEAD_CYCLES`,
   one ADDI: a delay ends within a few cycles of its count, earlier or later
   by the phase of the poll, and a count below it ends at the first poll.
-  The R9A02 value, 12, comes from CoreClockTest: the 1000-call timings less
-  the loop of the test. The other ports use 6 until measured.
+  CoreClockTest measures the value with `DelayCalibrationMeasure` of
+  `RISCV/include/system_core_clock_calibration.h`: with the interrupts off,
+  32 `nsDelay` calls one cycle apart and 32 `usDelay` calls of 1 to 32 us,
+  each timed by two counter reads, less the time of the reads and the
+  count, with the compiled value added back. The average, the phase of the
+  poll included, is printed as "Delay call <Hz> Hz: <n> cycles beyond the
+  count"; the port puts it in its header, and a rebuilt CoreClockTest prints
+  the same value with the delays centred on their count. The R9A02 value,
+  12, comes from the 1000-call timings of CoreClockTest less the loop of
+  the test. The other ports use 6 until measured.
 - `usDelay` and `msDelay` take the count apart from the product: the rest
   below 2^31 cycles and the number of 2^31-cycle parts. The same poll loop
   waits the rest, then each part, so a counter difference never misses its
