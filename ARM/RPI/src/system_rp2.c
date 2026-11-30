@@ -54,11 +54,10 @@ void SystemCoreClockUpdate(void)
 		75000000UL, 24999000UL, 150000000UL, 49996500UL));
 #else
 	// Pico CoreClockTest measurements in loops per second.
-	// usDelay: the 10-NOP loop rates less 5 cycles per loop, not measured.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		62500000UL, 7810849UL, 125000000UL, 15595600UL));
+		62500000UL, 7811696UL, 125000000UL, 15609176UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		62500000UL, 20829791UL, 125000000UL, 41640016UL));
+		62500000UL, 20805569UL, 125000000UL, 41628891UL));
 #endif
 }
 
