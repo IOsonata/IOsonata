@@ -73,8 +73,9 @@ SOFTWARE.
 #define R9A02_LOCO_CAL_MEASURES		8U
 // The trim is accepted when the LOCO is within this error, ppm
 #define R9A02_LOCO_CAL_LIMIT_PPM	2000
-// Trim step of the first two measures, codes
-#define R9A02_LOCO_CAL_PROBE		8
+// Trim step of the first two measures, codes: the first FPB board moved the LOCO
+// 37 percent in 8 codes, so the step is found at the code next to it
+#define R9A02_LOCO_CAL_PROBE		1
 
 /// Core clock setting computed by SystemCoreClockSelect
 typedef struct __R9a02_Clock_Plan {

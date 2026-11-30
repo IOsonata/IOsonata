@@ -214,6 +214,7 @@ def main():
 				("48 MHz, LOCO +1.2 percent, 0.15 percent a code", 48000000, 33143.0, 0.0015, 1, 0),
 				("48 MHz, LOCO +1.2 percent, 0.3 percent a code", 48000000, 33143.0, 0.003, 1, 0),
 				("48 MHz, LOCO +1.2 percent, 0.05 percent a code", 48000000, 33143.0, 0.0005, 1, 0),
+				("48 MHz, LOCO +1.2 percent, 4 percent a code", 48000000, 33143.0, 0.04, 1, 0),
 				("24 MHz, LOCO +1.2 percent, 0.15 percent a code", 24000000, 33143.0, 0.0015, 1, 0),
 				("48 MHz, LOCO -2 percent, 0.2 percent a code", 48000000, 32113.0, 0.002, 1, 0),
 				("48 MHz, LOCO +1.2 percent, a code slows it", 48000000, 33143.0, 0.0015, -1, 0),
@@ -227,6 +228,7 @@ def main():
 			for label, cpu, loco, step, sign, trim in cases:
 				m, ok, found, start, err0, err, true_err, _ = run_case(
 					elf, tool, label, cpu, loco, step, sign, failures, trim=trim)
+				# A step coarser than twice the limit leaves the error of the best code
 				half = step * 1e6 / 2 + 300
 				good = abs(true_err) <= max(half, 0) and abs(err) <= half
 				# Done is 1, the best trim outside the limit 9

@@ -746,7 +746,10 @@ low frequency clock enabled it counts the CPU cycles of 512 machine timer
 ticks, 15.6 ms, finds the step of a trim code with two measures, then moves to
 where the error crosses zero, up to 8 measures in all, and keeps the best trim.
 It returns true when the LOCO is within 0.2 percent of 32768 Hz, so the
-accuracy is the CPU clock's, the HOCO. LOCOUTCR resets to 0: call it after each
+accuracy is the CPU clock's, the HOCO. On the first FPB board LOCOUTCR 8
+moved the LOCO from 1.2 percent fast to 39 percent fast, about 4 percent a
+code: a step that coarse leaves the best code outside the limit, and the call
+returns false with the trim of the smallest error. LOCOUTCR resets to 0: call it after each
 reset. `g_R9a02LocoTrim` and `g_R9a02LocoErrorPpm` hold the trim and the error
 before and after. It leaves a machine timer that is held and stopped alone, as
 its count would move on, and it does not run while the CPU clock is the LOCO or
