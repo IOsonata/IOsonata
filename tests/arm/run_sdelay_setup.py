@@ -6,8 +6,10 @@ fixture. The time programmed must be the delay less the start time of the
 clock of the timer and less the setup time of the timer, TimerDev_t nsSetup,
 in parts of 60 s at most. sDelay takes the last low power timer, the next one
 down when it is held, then the high frequency timers from the first one up,
-and uses the start time of the clock of the timer it takes. TimerTest relies
-on that order to measure the setup time of each timer.
+and uses the start time of the clock of the timer it takes. When it takes a
+high frequency timer, the start of the low frequency clock it requested to
+try the low power timers is part of the call too. TimerTest relies on that
+order to measure the setup time of each timer.
 """
 from pathlib import Path
 import struct
@@ -111,9 +113,9 @@ CASES = [
     ('sDelay', (1,), 2000000000, 0, 0, 0, 1, 1, 0, 0),
     ('sDelay', (130,), 120000, 0, 0, 0, 1, 1, 129999880000, 3),
     ('sDelay', (1,), 90000, 3000, 7000, 0b00010, 1, 0, 996910000, 1),
-    ('sDelay', (1,), 90000, 3000, 7000, 0b00011, 1, 2, 992910000, 1),
-    ('sDelay', (1,), 90000, 3000, 7000, 0b00111, 1, 3, 992910000, 1),
-    ('sDelay', (1,), 90000, 3000, 7000, 0b01011, 1, 2, 992910000, 1),
+    ('sDelay', (1,), 90000, 3000, 7000, 0b00011, 1, 2, 989910000, 1),
+    ('sDelay', (1,), 90000, 3000, 7000, 0b00111, 1, 3, 989910000, 1),
+    ('sDelay', (1,), 90000, 3000, 7000, 0b01011, 1, 2, 989910000, 1),
     ('sDelay', (1,), 90000, 0, 0, 0b11111, 0, -1, 0, 0),
 ]
 

@@ -87,6 +87,8 @@ library of a port whose `TimerInit` refuses a timer held by another
   start time of that request. It releases its request after the Init, the
   timer keeps its own. The programmed time is the delay less the start
   time, so the call lasts the requested time when the clock was stopped.
+  When no low power timer is free, the start of the low frequency clock it
+  requested to try them is subtracted as well.
 - It waits in light sleep, SLEEPDEEP cleared on Cortex-M, with WFI and the
   interrupts masked so the timer interrupt cannot be lost between the check
   and the wait. A delay over 60 s is done in 60 s parts.

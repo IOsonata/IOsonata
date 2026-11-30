@@ -264,6 +264,7 @@ static bool SDelayRun(uint32_t Seconds, uint32_t StartUs)
 
 bool sDelay(uint32_t Seconds)
 {
+	uint32_t lowStartUs;
 	uint32_t startUs;
 	int count;
 	bool success;
@@ -280,11 +281,16 @@ bool sDelay(uint32_t Seconds)
 	// A low power timer first, from the last one as the application timers
 	// usually start at DevNo 0. A high frequency timer otherwise, from the
 	// lowest power one.
+	lowStartUs = 0U;
 	count = TimerGetLowFreqDevCount();
-	success = count > 0 && SDelayTimerInit(count - 1, count, -1, true, &startUs);
+	success = count > 0 && SDelayTimerInit(count - 1, count, -1, true, &lowStartUs);
+	startUs = lowStartUs;
 	if (!success)
 	{
+		// The low frequency clock started to try the low power timers is
+		// part of the call as well
 		success = SDelayTimerInit(TimerGetHighFreqDevNo(), TimerGetHighFreqDevCount(), 1, false, &startUs);
+		startUs += lowStartUs;
 	}
 	if (success)
 	{
