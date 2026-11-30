@@ -28,6 +28,41 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
    verify the reset-on-wake reason and repeat. Do not treat reset-on-wake
    as an ordinary return from System OFF.
 
+## November 30 hardware validation summary
+
+Each row identifies the board or core that ran the firmware. Timer counts
+are the devices exercised by TimerTest. Power results describe the captured
+run, since a Standby pass alone does not verify System OFF wake or retention.
+
+| Target | CoreClockTest | TimerTest | CorePowerTest |
+| --- | --- | --- | --- |
+| SAMD11 | Passed at 48 and 24 MHz | All 5 passed in the compact Debug test | No new run recorded |
+| SAMD21 | Passed at 48 and 24 MHz | All 10 passed | No new run recorded |
+| SAM4L Xplained Pro | Passed at approximately 39.6 and 19.8 MHz | All 7 passed | No new run recorded |
+| Renesas RA4M1 | Passed at 48 and 24 MHz | All 10 passed | 30 checks passed. System OFF reported unsupported. |
+| Renesas R9A02G021 | Passed at 48 and 24 MHz | All 9 passed with measured LOCO frequency | 30 checks passed. System OFF reported unsupported. |
+| ESP32-C3 | Passed at 160 and 80 MHz | Both HF timers passed | 32 checks passed. System OFF wake was skipped because the board configuration supplied no wake button for that mode. |
+| ESP32-C6 | Passed at 160 and 80 MHz | Both HF timers passed | Two runs of 32 checks passed. Both System OFF wakes restarted the test with reset reason `0x00000100`. |
+| RP2040 Arm | Passed at 125 and 62.5 MHz | All 5 passed | 32 checks passed. System OFF reported unsupported. |
+| RP2350 Arm | Passed at 150 and 75 MHz | All 9 passed | 32 checks passed. System OFF reported unsupported. |
+| RP2350 RISC-V | Passed at 150 and 75 MHz | All 8 passed | 32 checks passed. System OFF reported unsupported. |
+| nRF52832 | Passed at 64 MHz | All 8 passed | 32 checks before System OFF, then 34. Two System OFF wakes passed reset and RAM retention checks. |
+| nRF52840 | Passed at 64 MHz | All 8 passed | 32 checks before System OFF. Reset-on-wake and retained RAM passed on restart. |
+
+The SAMD11 verification run measured one-second errors from -5 to +557 us
+across the five timers. On SAMD21, the RTC ran 12,635 us long while the
+nine HF timers were within 17 us. Both boards passed the 2 percent limit.
+On RA4M1, the two low-power timers were within 72 us and the eight HF
+timers within 14 us. On ESP32-C3 the two HF timers ran 6 and 15 us short.
+On ESP32-C6 they ran 15 and 8 us short. These are per-device results with
+the timer setup compensation applied.
+
+Earlier Nordic results for the nRF5340 application and network cores,
+nRF54L15, nRF54LM20A, nRF9160 and nRF91x1 are in
+[Additional Nordic hardware runs](#additional-nordic-hardware-runs).
+The [RP2 results](#rp2-hardware-results) include the individual core
+configurations and the deferred sleep-current measurement.
+
 ## nRF52832 hardware results
 
 On November 30, 2026, CoreClockTest passed at 64 MHz with PCLK0 at 16 MHz.
@@ -402,9 +437,8 @@ as the first call after reset, with the low frequency clock held running by
 the test, and with every low power timer held, so sDelay takes a high
 frequency timer. Each line prints the time and its difference from 1 s.
 
-TimerTest projects exist for the Nordic targets, SAMD21, SAM4LCxC,
-SAM4LSxC, SAM4E16E and R9A02G021. It uses `UARTprintf` and does not fit the 16 KB
-SAMD11D14AM.
+SAMD11D14AM uses compact TimerTest output to fit its 16 KB flash. Its
+Debug semihosting build exercised all five timers.
 
 Hardware runs, Nov. 27, 2026, reported by the maintainer: validated on the
 SAMD11 (CoreClockTest, there is no TimerTest project), SAMD21, SAM4L,
