@@ -94,10 +94,15 @@ uint32_t SystemCoreClockGet(void)
 void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = __SYSTEM_CLOCK_DEFAULT;
-	// Both nRF9160 DK and nRF91x1 DK reported these divisors at 64 MHz.
-	// usDelay: the 10-NOP loop divisor less 5 cycles, not measured.
+#if defined(NRF9160_XXAA)
+	// nRF9160 CoreClockTest at 64 MHz, November 30, 2026.
+	(void)ArmDelayClockSetDivisors(SystemCoreClock,
+		13000998UL, 3006388UL);
+#else
+	// nRF91x1 usDelay estimate from the ten-NOP loop.
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11001920UL, 3000270UL);
+#endif
 }
 
 void SystemInit(void)

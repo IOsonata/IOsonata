@@ -120,10 +120,10 @@ class Nrf91PowerClock(unittest.TestCase):
 	def test_nrf91_measured_delay_divisors(self):
 		# Measured on nRF9160 hardware with CoreClockTest at 64 MHz.
 		src = (ROOT / "ARM/Nordic/nRF91/src/system_nrf91.c").read_text(encoding="utf-8")
-		self.assertIn("11001920UL, 3000270UL", src)
-		self.assertNotIn("11000000UL, 3000000UL", src)
-		self.assertEqual(64000000 * 1000000 // 11001920, 5817166)
-		self.assertEqual(64000000 * 1000000 // 3000270, 21331413)
+		update = src.split("void SystemCoreClockUpdate(void)", 1)[1].split("\n}", 1)[0]
+		nrf9160, nrf91x1 = update.split("#if defined(NRF9160_XXAA)", 1)[1].split("#else")
+		self.assertIn("13000998UL, 3006388UL", nrf9160)
+		self.assertIn("11001920UL, 3000270UL", nrf91x1)
 
 
 	def test_lfrc_rate_survives_timer_disable_enable(self):
