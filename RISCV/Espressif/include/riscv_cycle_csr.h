@@ -11,8 +11,9 @@ counter.
 
 RISCV_DELAY_OVERHEAD_CYCLES is the time of a delay call beyond its count,
 taken off each count by the delays. CoreClockTest measures it: the value of
-its "Delay call ... cycles beyond the count" lines. 6 is an estimate until
-it is measured on these cores.
+its "Delay call ... cycles beyond the count" lines. ESP32-C3 measured 0 cycles at 160 MHz and
+6 cycles at 80 MHz. Both speeds passed CoreClockTest with the common
+6-cycle setting. For the other Espressif cores this value is an estimate.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 30, 2026
