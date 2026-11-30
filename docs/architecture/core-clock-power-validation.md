@@ -340,6 +340,12 @@ LOCO runs 1.18 percent fast against the HOCO, and the 1 s delays on it end
 The TAU setup times, 251 to 565 us, are in the table of timer_r9a02.cpp;
 TAU channel 1 gave 565 and 552 us in two parts of the test.
 
+Second run with the table, 453d32d94, 0 failures: sDelay(1) on TAU channels 0
+to 7 was within 35 us of 1 s, from -35 to +27 us, the low power timer held
+line +13 us. The machine timer was unchanged: 988,764 us on the timer, 988,686
+us with the LF clock held, the count 202,331 us against 200,039 us (1.15
+percent). `SystemLowFreqClockCalibrate` trims it, see the R9A02 README.
+
 On the IBK-nRF54L15, a separate 64 MHz CoreClockTest run verified the
 compiled-in delay factors with calibration disabled. For 100 ms, usDelay
 measured 99,994 us, msDelay 99,993 us and nsDelay 100,000 us. The run
