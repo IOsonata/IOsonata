@@ -195,13 +195,19 @@ class Nrf54lCorePort(unittest.TestCase):
     def test_lm20a_startup_default_restored_to_128mhz(self):
         source = (ROOT / "ARM/Nordic/nRF54/src/system_nrf54l.c").read_text()
         init = source[source.index("void SystemInit(void)"):]
-        self.assertIn("NRF_CONFIG_CPU_FREQ_MHZ", init)
-        self.assertIn("OSCILLATORS_PLL_FREQ_FREQ_CK64M", init)
-        self.assertIn("OSCILLATORS_PLL_FREQ_FREQ_CK128M", init)
+        # The CPU frequency is not a compiler define. SystemInit always
+        # selects 128 MHz, PLL.FREQ is a boot setting.
+        self.assertNotIn("NRF_CONFIG_CPU_FREQ_MHZ", source)
+        self.assertNotIn("OSCILLATORS_PLL_FREQ_FREQ_CK64M", init)
         self.assertNotIn("TEMPORARY: LM20A 64-MHz", init)
-        self.assertIn('''#else
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
-            #endif''', init)
+        self.assertIn(
+            "NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;",
+            init)
+        nrf71 = (ROOT / "ARM/Nordic/nRF71/src/system_nrf71.c").read_text()
+        self.assertNotIn("NRF_CONFIG_CPU_FREQ_MHZ", nrf71)
+        self.assertIn(
+            "NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK256M;",
+            nrf71)
 
     def test_lm20_managed_projects_use_their_target_variant(self):
         # nRF54LM20A and nRF54LM20B are separate targets. Every managed

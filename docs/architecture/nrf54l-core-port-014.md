@@ -710,8 +710,9 @@ frequency, and CoreClockTest therefore correctly observed only one
 
 To measure the 64-MHz endpoint, create an independently booted,
 matching-library-and-application **64-MHz calibration build** of
-CoreClockTest for each MCU variant, using its existing
-`NRF_CONFIG_CPU_FREQ_MHZ=64` startup selection. Do not mix a
+CoreClockTest for each MCU variant, using the
+`NRF_CONFIG_CPU_FREQ_MHZ=64` startup selection of that time, since
+removed (see the end of this document). Do not mix a
 128-MHz-prebuilt library with a 64-MHz application; clean-build both and
 check `PLL.CURRENTFREQ` / `SystemCoreClockGet()` at startup. Measure
 both loops with the same HF reference, record 64-MHz and 128-MHz
@@ -757,9 +758,9 @@ nanoseconds. Runtime factors select the matching endpoint or
 interpolate at intermediate CPU frequencies.
 
 The temporary `SystemInit()` 64-MHz default has been **reverted**.
-Normal nRF54LM20A boot again defaults to **128 MHz**, while explicit
-`NRF_CONFIG_CPU_FREQ_MHZ=64` continues to select 64 MHz for a dedicated
-calibration or verification build. No LM20B, L15, timer-driver or
+Normal nRF54LM20A boot again defaults to **128 MHz**. At that time an
+explicit `NRF_CONFIG_CPU_FREQ_MHZ=64` still selected 64 MHz for a
+dedicated calibration or verification build; it has since been removed. No LM20B, L15, timer-driver or
 `g_McuOsc` setting was changed by this correction.
 
 **Validation outstanding:** clean-build both LM20A library and
@@ -893,3 +894,24 @@ Core tests and BLE examples using the remote files. A complete local
 Eclipse Debug/Release build matrix and execution of the new Python
 regression have not yet been performed; these remain acceptance checks
 before merging into main.
+
+## CPU frequency compiler define removed (November 29, 2026)
+
+`SystemInit()` of the nRF54L (`system_nrf54l.c`) and of the nRF71
+(`system_nrf71.c`) no longer reads `NRF_CONFIG_CPU_FREQ_MHZ`. That
+compiler define came from the Nordic MDK and is not how IOsonata
+configures an application: configuration is C or C++ data beside the
+application. The nRF54L always boots at 128 MHz and the nRF71 at
+256 MHz, the fastest, as the other IOsonata ports boot at their
+maximum core clock.
+
+`McuOsc_t` has no CPU frequency setting. `CoreOsc.Freq` is the frequency
+of the high frequency oscillator, not of the CPU. The runtime CPU speed
+service is `SystemPowerModeSet()`, but Nordic documents `PLL.FREQ` as a
+retained setting chosen on boot only: a change on a running system has
+undefined behavior. The nRF54L and nRF71 therefore keep refusing
+`SYSTEM_POWER_MODE_LOW_POWER`.
+
+The 64-MHz delay points of the nRF54L15 and nRF54LM20 stay in
+`SystemCoreClockUpdate()`. `CalcDelayFactor()` needs two points, and
+they are ready if a boot-time 64-MHz selection is added later.

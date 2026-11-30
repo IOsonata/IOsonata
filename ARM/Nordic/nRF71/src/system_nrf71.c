@@ -37,13 +37,7 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 
 #define __SYSTEM_CLOCK_MHZ          (1000000ul)
 /* Must match the PLL frequency set up by SystemInit() or by the secure image. */
-#if defined(NRF_CONFIG_CPU_FREQ_MHZ)
-    #define __SYSTEM_CLOCK_DEFAULT  (NRF_CONFIG_CPU_FREQ_MHZ * __SYSTEM_CLOCK_MHZ)
-#elif !defined(__CORTEX_M) || defined(NRF_SKIP_CLOCK_CONFIGURATION)
-    #define __SYSTEM_CLOCK_DEFAULT  (256ul * __SYSTEM_CLOCK_MHZ)
-#else
-    #define __SYSTEM_CLOCK_DEFAULT  (256ul * __SYSTEM_CLOCK_MHZ)
-#endif
+#define __SYSTEM_CLOCK_DEFAULT      (256ul * __SYSTEM_CLOCK_MHZ)
 
 /* Trace configuration */
 #define TRACE_TRACECLK_PIN          (6ul)
@@ -99,17 +93,8 @@ void SystemInit(void)
 
     #ifdef __CORTEX_M
         #ifndef NRF_SKIP_CLOCK_CONFIGURATION
-            #if defined(NRF_CONFIG_CPU_FREQ_MHZ) && (NRF_CONFIG_CPU_FREQ_MHZ==64)
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK64M;
-            #elif defined(NRF_CONFIG_CPU_FREQ_MHZ) && (NRF_CONFIG_CPU_FREQ_MHZ==128)
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
-            #elif defined(NRF_CONFIG_CPU_FREQ_MHZ) && (NRF_CONFIG_CPU_FREQ_MHZ==256)
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK256M;
-            #elif defined(NRF_CONFIG_CPU_FREQ_MHZ)
-                #error "Illegal CPU frequency set"
-            #else
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK256M;
-            #endif
+			// The CPU runs at 256 MHz, its fastest
+			NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK256M;
 
 			/* Start the selected PLL and wait for the clock to be ready. */
 			NRF_CLOCK_S->EVENTS_PLLSTARTED = 0UL;
