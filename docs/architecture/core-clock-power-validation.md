@@ -207,6 +207,25 @@ SAMD11 Xplained Pro after e8cfe4baa, calibration off: the same times as the
 run above, 99,995, 100,011 and 100,000 us at 48 MHz and 99,995, 100,016 and
 99,994 us at 24 MHz, as both rates are measured points. 0 failures.
 
+R9A02, November 30, 2026, two CoreClockTest runs at 48 and 24 MHz after
+479b98080 and 3ff544cd0, 0 failures. The RISC-V delays wait on mcycle with
+factors from the CPU clock, so "Delay calibration: UNSUPPORTED" is expected.
+Every result is the same number of cycles at both clocks:
+
+| Timed | 48 MHz | 24 MHz | Beyond the count |
+| --- | --- | --- | --- |
+| usDelay of 100 ms | 100,013 to 100,016 us | 100,030 to 100,032 us | 624 to 768 cycles |
+| msDelay of 100 ms | 100,016 us | 100,030 to 100,032 us | 720 to 768 cycles |
+| 1000 nsDelay of 100 us | 100,368 to 100,371 us | 100,738 to 100,739 us | 17.7 cycles a call |
+| 1000 nsDelay of 1 us | 1,347 to 1,350 us | 1,696 us | 16.7 cycles a call |
+| 1000 usDelay of 100 us | 100,392 us | 100,779 to 100,781 us | 18.7 cycles a call |
+| 1000 usDelay of 1 us | 1,306 to 1,307 us | 1,613 to 1,614 us | 14.7 cycles a call |
+
+The 100 ms calls run about 700 cycles beyond at both clocks: the two reads
+of the HF timer around the call, not the delay. The 1000 calls include the
+loop of the test, a few cycles a call. The count of each call is exact at
+both clocks; what is left is a fixed number of cycles.
+
 ## TimerTest coverage
 
 `exemples/timer/timer_test.cpp`, the TimerTest project of each target, tests
