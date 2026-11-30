@@ -256,10 +256,11 @@ bool R9a02StandbyHookSet(R9a02StandbyHook_t pHook, void *pCtx, bool bAdd);
 /// 			mode change in progress)
 bool R9a02LowPowerEnter(bool bStandby);
 
-/// @brief	Busy wait on the CPU cycle counter (mcycle).
+/// @brief	Busy wait on the CPU cycle counter (mcycle), usDelay.
 ///
-/// Uses the ICLK frequency read from the clock registers, so it is valid
-/// before and after a clock change, from any context.
+/// Uses the delay factors SystemCoreClockUpdate sets after each clock
+/// change, from any context. With an unknown EXTAL frequency it waits for
+/// the fastest ICLK.
 ///
 /// @param	Us	: Microseconds to wait
 void R9a02DelayUs(uint32_t Us);
