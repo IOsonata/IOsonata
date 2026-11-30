@@ -180,7 +180,8 @@ first:
   another `TimerDev_t` can take the DevNo.
 - `sDelay(1)` on the timer, timed by the reference timer from the call to the
   return, is within 2 percent. The timers `sDelay` tries before this one are
-  held, so it takes this one, and the clock of the timer is held running. The
+  held, so it takes this one, and the clock of the timer is held running,
+  for a high frequency timer the low frequency clock as well. The
   time over 1 s is the setup time of the timer. The line prints the setup
   time to put in the table of the timer driver: the `nsSetup` the timer has
   plus the difference measured. Run TimerTest again with the new values: the

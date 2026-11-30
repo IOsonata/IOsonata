@@ -105,7 +105,9 @@ library of a port whose `TimerInit` refuses a timer held by another
   before the one measured, so `TimerInit` refuses them and `sDelay` takes
   that timer: the low power timers above it, or every low power timer and
   the high frequency timers below it. The held timers are disabled during
-  the delay. It prints the setup time to put in the table.
+  the delay. The clock of the timer is held running, and for a high
+  frequency timer the low frequency clock as well, so no clock start is in
+  the measure. It prints the setup time to put in the table.
 
 #### Delay loops and their count
 

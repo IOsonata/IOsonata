@@ -476,8 +476,10 @@ static int TimerTestHoldBefore(int DevNo, int RefDevNo)
 // sDelay(1) on DevNo from the call to the return, timed by the reference
 // timer. The timers sDelay tries before DevNo are held, so it takes DevNo.
 // The clock of the timer is held running, so its start time is not in the
-// measure: the time over 1 s is the setup time of the timer. nsSetup is the
-// value the timer has now.
+// measure: the time over 1 s is the setup time of the timer. sDelay requests
+// the low frequency clock before it tries the low power timers: it is held
+// running as well for a high frequency timer, as the held low power timers
+// are disabled. nsSetup is the value the timer has now.
 static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
 {
 	uint64_t start;
@@ -487,11 +489,13 @@ static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
 	int ref;
 	int held;
 	bool lowPower;
-	bool clock;
+	bool lowClock;
+	bool highClock;
 	bool ok;
 
 	lowPower = DevNo < TimerGetLowFreqDevCount();
-	clock = lowPower ? SystemLowFreqClockEnable() : SystemHighFreqClockEnable();
+	lowClock = TimerGetLowFreqDevCount() > 0 && SystemLowFreqClockEnable();
+	highClock = !lowPower && SystemHighFreqClockEnable();
 	ref = TimerTestRefDevNo(DevNo);
 	ok = TimerTestRefInit(ref);
 	held = ok ? TimerTestHoldBefore(DevNo, ref) : -1;
@@ -532,16 +536,13 @@ static void TimerTestSetupTime(int DevNo, int32_t nsSetup)
 		// sets a larger value
 		TimerTestResult("Reference and timers held for sDelay", false);
 	}
-	if (clock)
+	if (lowClock)
 	{
-		if (lowPower)
-		{
-			SystemLowFreqClockDisable();
-		}
-		else
-		{
-			SystemHighFreqClockDisable();
-		}
+		SystemLowFreqClockDisable();
+	}
+	if (highClock)
+	{
+		SystemHighFreqClockDisable();
 	}
 }
 
