@@ -311,6 +311,24 @@ check found the TC and TCC counts lost across Disable and Enable, fixed in
 3020ba575 and 8158ceee0 before these runs. The SAMD11 also passed separate
 TC1, TC2 and TCC0 resume checks and the one- and two-second sDelay checks.
 
+SAM4L Xplained Pro TimerTest, November 30, 2026, 770656b73, 39,582,208 Hz, 0
+failures, 1 low power timer (the AST at 1024 Hz) and 6 TC channels with the
+setup times of timer_sam4l.cpp:
+
+| sDelay(1) | Time | From 1 s |
+| --- | --- | --- |
+| First call, TC channel | 1,000,621 us | +621 us |
+| AST (timer 0) | 1,000,436 us | +436 us |
+| TC channels 1 to 6 | 999,993 to 1,000,003 us | -7 to +3 us |
+| LF clock held running | 999,735 us | -265 us |
+| Low power timer held, TC channel | 1,000,036 us | +36 us |
+
+The AST is good to one tick of 977 us, so +436 us is inside the table value
+of 3,709,671 ns. The TC channels are within 7 us: the table is unchanged. The
+AST counted 199,219 us in 200,058 us of the TC (one tick of 977 us at 1024
+Hz, 512 Hz asked). The TC channels counted 200,054 to 200,058 us against
+each other.
+
 nRF52832 TimerTest, 0 failures, 3 RTC and 5 TIMER:
 
 | sDelay(1) | Time | From 1 s |
