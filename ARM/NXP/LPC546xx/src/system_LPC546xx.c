@@ -115,7 +115,8 @@ __WEAK McuOsc_t g_McuOsc = {
 	{OSC_TYPE_RC, 12000000, 0, 0},
 	{OSC_TYPE_XTAL, 32768, 0, 0},
 	true,
-	0
+	0,
+	0	// CoreFreq, 0 - the fastest
 };
 
 // Flash access time is FLASHTIM + 1 system clocks. Entry n is the highest

@@ -81,7 +81,8 @@ __WEAK McuOsc_t g_McuOsc = {
 	{ OSC_TYPE_RC, 48000000UL, 0U, 0U },
 	{ OSC_TYPE_RC, 32768UL, 0U, 0U },
 	false,
-	0
+	0,
+	0	// CoreFreq, 0 - the fastest
 };
 
 // Only an external oscillator's frequency is not recoverable from registers.

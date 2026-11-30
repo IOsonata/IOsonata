@@ -79,7 +79,8 @@ __WEAK McuOsc_t g_McuOsc = {
 		32768, 20, 0
 	},
 	true,
-	0
+	0,
+	0	// CoreFreq, 0 - the fastest
 };
 
 static uint32_t s_PeriphSrcFreq = 0;

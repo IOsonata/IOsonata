@@ -83,7 +83,8 @@ __attribute__((weak)) McuOsc_t g_McuOsc = {
 	{ OSC_TYPE_RC, R9A02_HOCO_48MHZ, 0U, 0U },
 	{ OSC_TYPE_RC, R9A02_LOCO_FREQ, 0U, 0U },
 	false,
-	0
+	0,
+	0	// CoreFreq, 0 - the fastest
 };
 
 // Nominal EXTAL frequency, the registers do not give it

@@ -8,7 +8,7 @@
 #include <stdint.h>
 typedef enum { OSC_TYPE_RC, OSC_TYPE_XTAL, OSC_TYPE_TCXO } OSC_TYPE;
 typedef struct { OSC_TYPE Type; uint32_t Freq, Accuracy, LoadCap; } OscDesc_t;
-typedef struct { OscDesc_t CoreOsc, LowPwrOsc; bool bUSBClk; uint8_t DcDc; } McuOsc_t;
+typedef struct { OscDesc_t CoreOsc, LowPwrOsc; bool bUSBClk; uint8_t DcDc; uint32_t CoreFreq; } McuOsc_t;
 typedef enum { SYSTEM_POWER_MODE_PERFORMANCE, SYSTEM_POWER_MODE_LOW_POWER } SYSTEM_POWER_MODE;
 extern McuOsc_t g_McuOsc;
 bool SystemCoreClockSelect(OSC_TYPE, uint32_t);

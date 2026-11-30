@@ -227,7 +227,10 @@ For the author of an MCU port and of its drivers.
 
 1. Take the clock sources from `g_McuOsc` and set them up once in
    `SystemInit()`. Do not select a source at run time. A board with a
-   crystal uses it, a board without one uses the RC.
+   crystal uses it, a board without one uses the RC. `g_McuOsc.CoreFreq`
+   is the CPU frequency to select: 0 is the fastest the MCU supports,
+   otherwise the fastest supported frequency at or below it, or the slowest
+   one when it is below all of them.
 2. Assign the peripheral clocks in the clock tree configuration and number
    them. Each driver of the port requests the one its device runs from.
 3. The device asks for its clock. The clock code does not read device

@@ -128,7 +128,8 @@ __attribute__((weak)) McuOsc_t g_McuOsc = {
 	{ OSC_TYPE_RC, SAMD_OSC8M_FREQ, 0UL, 0UL },
 	{ OSC_TYPE_RC, SAMD_OSC32K_FREQ, 0UL, 0UL },
 	false,
-	0U	// No DC/DC regulator stage on SAM D11/D21
+	0U,	// No DC/DC regulator stage on SAM D11/D21
+	0U	// CoreFreq, 0 - the fastest
 };
 
 // Delay-loop iterations per second.

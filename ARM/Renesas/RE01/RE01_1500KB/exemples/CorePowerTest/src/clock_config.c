@@ -38,5 +38,6 @@ McuOsc_t g_McuOsc = {
 	{OSC_TYPE_RC, 32000000, 20, 0},
 	{OSC_TYPE_RC, 32768, 20, 0},
 	false,
-	0
+	0,
+	0	// CoreFreq, 0 - the fastest
 };
