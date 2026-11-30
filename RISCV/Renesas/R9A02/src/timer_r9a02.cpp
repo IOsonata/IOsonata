@@ -91,9 +91,25 @@ typedef struct __R9a02_Timer_Dev {
 static R9a02TimerDev_t s_R9a02TimerDev[R9A02_TIMER_DEV_CNT];
 
 // Setup time of a delay on each timer in nsec, DevNo order: TimerInit sets it
-// in TimerDev_t nsSetup. TimerTest prints the value of each timer. 0 until
-// measured.
-static const int32_t s_R9a02TimerSetup[R9A02_TIMER_DEV_CNT] = { 0 };
+// in TimerDev_t nsSetup. FPB-R9A02G021 at 48 MHz, TimerTest November 30,
+// 2026, with the timers sDelay skips before each one held. sDelay runs a TAU
+// channel on CK01 at PCLKB / 1024, 23437.5 Hz: the values include the
+// rounding of its 42.7 us tick. Timer 2 gave 552 us again on the last line
+// of the test, where sDelay takes it as well.
+// The machine timer counts the LOCO: its 1 s delay was 11.3 ms short, and
+// its count 1.18 percent over the TAU count, a rate error and not a setup
+// time. It stays 0 until the LOCO rate is corrected.
+static const int32_t s_R9a02TimerSetup[R9A02_TIMER_DEV_CNT] = {
+	0,				// Machine timer, LOCO
+	395125,			// TAU channel 0
+	564792,			// TAU channel 1
+	251167,			// TAU channel 2
+	286625,			// TAU channel 3
+	269791,			// TAU channel 4
+	315167,			// TAU channel 5
+	341208,			// TAU channel 6
+	345125			// TAU channel 7
+};
 
 static bool s_TauGateOwned;
 

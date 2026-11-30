@@ -284,7 +284,7 @@ the test, and with every low power timer held, so sDelay takes a high
 frequency timer. Each line prints the time and its difference from 1 s.
 
 TimerTest projects exist for the Nordic targets, SAMD21, SAM4LCxC,
-SAM4LSxC and SAM4E16E. It uses `UARTprintf` and does not fit the 16 KB
+SAM4LSxC, SAM4E16E and R9A02G021. It uses `UARTprintf` and does not fit the 16 KB
 SAMD11D14AM.
 
 Hardware runs, Nov. 27, 2026, reported by the maintainer: validated on the
@@ -322,6 +322,23 @@ value means the delay ran long.
 | nRF54LM20A DK | `4e5f27ac4` | 4 / 7 | +35 | +10 | +894 |
 | nRF9160 DK | `3a69e3751` | 2 / 3 | +3,572 | +184 | +150 |
 | nRF91x1 DK | `3a69e3751` | 2 / 3 | +4,206 | +186 | +150 |
+
+FPB-R9A02G021 TimerTest, November 30, 2026, 48 MHz, 0 failures, 1 low
+power timer (the machine timer on the LOCO) and 8 TAU channels:
+
+| sDelay(1) | Time | From 1 s |
+| --- | --- | --- |
+| First call, machine timer | 988,653 us | -11,347 us |
+| Machine timer, measured | 988,659 us | -11,341 us |
+| TAU channels 0 to 7, measured | 1,000,251 to 1,000,564 us | +251 to +564 us |
+| LF clock held running, machine timer | 988,943 us | -11,057 us |
+| Low power timer held, TAU channel 1 | 1,000,552 us | +552 us |
+
+The machine timer counted 202,392 us in 200,039 us of TAU channel 0: the
+LOCO runs 1.18 percent fast against the HOCO, and the 1 s delays on it end
+1.1 percent early. That is a rate error: it is not put in the setup table.
+The TAU setup times, 251 to 565 us, are in the table of timer_r9a02.cpp;
+TAU channel 1 gave 565 and 552 us in two parts of the test.
 
 On the IBK-nRF54L15, a separate 64 MHz CoreClockTest run verified the
 compiled-in delay factors with calibration disabled. For 100 ms, usDelay
