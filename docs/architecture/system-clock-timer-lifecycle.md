@@ -175,24 +175,34 @@ cycles, not loops: `IOsonataRiscvDelaySet` sets them from the CPU clock in
 32 fraction bits, `SystemusCycleFactor` per us with 16 and
 `SystemmsCycleCnt` per ms. There is nothing to calibrate.
 
-- A delay reads the counter first, multiplies its count by its factor in
-  its asm, MULHU for `nsDelay`, MUL and MULHU for the others, then polls
-  with CSRR, SUB and BLTU. The call is part of the count, and the
-  instructions are the same at every optimization level.
-- `usDelay` and `msDelay` wait 2^31 cycles at a time beyond that, so a
-  counter difference never misses its target. `nsDelay` needs its count
-  below 2^31 cycles: the full range up to a 500 MHz CPU clock.
+- A delay reads the counter first, then loads its factor and multiplies its
+  count by it in its asm, MULHU for `nsDelay`, MUL and MULHU for the
+  others, then polls with CSRR, SUB and BLTU. Only the address of the factor
+  is formed before the counter read, the rest of the call is part of the
+  count. The instructions are the same at every optimization level.
+- `usDelay` and `msDelay` take the count apart from the product: the rest
+  below 2^31 cycles and the number of 2^31-cycle parts. The same poll loop
+  waits the rest, then each part, so a counter difference never misses its
+  target. `nsDelay` needs its count below 2^31 cycles: the full range up to
+  a 500 MHz CPU clock.
 - An interrupt extends a delay only when its handler runs past the end.
 - Until November 30, 2026 each delay divided its count by 10^9, 10^6 or
   10^3 in 64 bits before reading the counter: about 215 cycles added to
   every delay, 1.6 us for `nsDelay(100)` at 160 MHz, and 160 to 170 bytes
-  per call at -Os. A call is now 28 to 76 bytes at -Os.
+  per call at -Os. A call is now 28 bytes for `nsDelay` and 56 for
+  `usDelay` and `msDelay` at -Os.
 - `tests/riscv/run_delay.py` runs the header on unicorn for the ISAs of
   the ports at -O0, -Os and -O2, with an in-order cycle table: no division
   in the delays, the factors of the formulas, no delay shorter than its
-  count, a call at most 10 cycles beyond its count at -Os and -O2 and 31
+  count, a call at most 9 cycles beyond its count at -Os and -O2 and 31
   at -O0, the frame of the calling function included, and counts beyond
   2^32 cycles. The cycle table is a model, not a measure of a core.
+- The fraction in the factors costs nothing at a whole-MHz CPU clock and
+  keeps the count exact at the others. With whole cycles per us, rounded up,
+  `usDelay(1000)` in the same model is 2.9 percent long at 17.5 MHz, 5
+  percent at 13.33 MHz, twice as long at 500 kHz and 30 times at 32.768 kHz,
+  against 0.05, 0.04, 1.6 and 16 percent with the factors (November 30,
+  2026).
 
 ### RC oscillator calibration
 

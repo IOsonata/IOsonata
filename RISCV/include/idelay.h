@@ -9,8 +9,9 @@ The delays read the CPU cycle counter, the CSR the port names with
 RISCV_CYCLE_CSR in its riscv_cycle_csr.h. The port enables the counter in
 its startup and sets the delay factors from SystemCoreClock with
 IOsonataRiscvDelaySet in SystemCoreClockUpdate. A delay reads the counter
-first, multiplies its count by its factor and polls the counter in its asm:
-no division, the same instructions at every optimization level.
+first, then loads its factor, multiplies its count by it and polls the
+counter in its asm: no division, the same instructions at every
+optimization level.
 
 @author Hoang Nguyen Hoan
 @date	Aug. 16, 2025
@@ -74,28 +75,21 @@ uint32_t IOsonataRiscvCycle32(void);
   * @{
   */
 
-// Wait from the counter value in start for hi * 2^32 + lo cycles. Waits of
-// 2^31 cycles come first, then the rest below 2^31: a counter difference is
-// polled every few cycles and never misses its target.
+// Wait from the counter value in start for hi * 2^31 + lo cycles, lo below
+// 2^31: lo first, then 2^31 cycles hi times. Every wait is below 2^32 cycles
+// by 2^31 at least, so a counter difference polled every few cycles never
+// misses its target. The jump to the poll is in the count.
 #define IOSONATA_RISCV_DELAY_WAIT \
-	" slli %[hi], %[hi], 1\n" \
-	" srli %[now], %[lo], 31\n" \
-	" add %[hi], %[hi], %[now]\n" \
-	" slli %[lo], %[lo], 1\n" \
-	" srli %[lo], %[lo], 1\n" \
-	" lui %[half], 0x80000\n" \
-	" beqz %[hi], 2f\n" \
+	" j 2f\n" \
 	"1:\n" \
-	" csrr %[now], " RISCV_CYCLE_CSR "\n" \
-	" sub %[now], %[now], %[start]\n" \
-	" bltu %[now], %[half], 1b\n" \
-	" add %[start], %[start], %[half]\n" \
+	" add %[start], %[start], %[lo]\n" \
+	" lui %[lo], 0x80000\n" \
 	" addi %[hi], %[hi], -1\n" \
-	" bnez %[hi], 1b\n" \
 	"2:\n" \
 	" csrr %[now], " RISCV_CYCLE_CSR "\n" \
 	" sub %[now], %[now], %[start]\n" \
-	" bltu %[now], %[lo], 2b\n"
+	" bltu %[now], %[lo], 2b\n" \
+	" bnez %[hi], 1b\n"
 
 /**
  * @brief	Set the delay factors from the CPU clock frequency.
@@ -117,11 +111,12 @@ static inline void IOsonataRiscvDelaySet(uint32_t CoreHz)
 /**
  * @brief	Nanosecond delay.
  *
- * Reads the cycle counter, then waits cnt * SystemnsCycleFactor / 2^32
- * cycles: one MULHU, then CSRR, SUB and BLTU until the count is reached. The
- * call itself is part of the count. An interrupt extends the delay only when
- * its handler runs past the end. The count must stay below 2^31 cycles: the
- * full uint32_t range up to a 500 MHz CPU clock.
+ * Reads the cycle counter, then the factor, and waits cnt *
+ * SystemnsCycleFactor / 2^32 cycles: one MULHU, then CSRR, SUB and BLTU until
+ * the count is reached. Only the address of the factor is formed before the
+ * counter read, the rest of the call is part of the count. An interrupt
+ * extends the delay only when its handler runs past the end. The count must
+ * stay below 2^31 cycles: the full uint32_t range up to a 500 MHz CPU clock.
  *
  * @param	cnt : nanosecond count
  */
@@ -132,13 +127,14 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 
 	__asm__ volatile (
 		" csrr %[start], " RISCV_CYCLE_CSR "\n"
-		" mulhu %[cnt], %[cnt], %[factor]\n"
+		" lw %[now], %[factor]\n"
+		" mulhu %[cnt], %[cnt], %[now]\n"
 		"1:\n"
 		" csrr %[now], " RISCV_CYCLE_CSR "\n"
 		" sub %[now], %[now], %[start]\n"
 		" bltu %[now], %[cnt], 1b\n"
 		: [start] "=&r" (start), [now] "=&r" (now), [cnt] "+r" (cnt)
-		: [factor] "r" (SystemnsCycleFactor)
+		: [factor] "m" (SystemnsCycleFactor)
 		: "memory"
 	);
 }
@@ -146,9 +142,11 @@ static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
 /**
  * @brief	Microsecond delay.
  *
- * Reads the cycle counter, then waits cnt * SystemusCycleFactor / 2^16
- * cycles, a 48-bit count: MUL and MULHU, then CSRR, SUB and BLTU until the
- * count is reached. The call itself is part of the count. An interrupt
+ * Reads the cycle counter, then the factor, and waits cnt *
+ * SystemusCycleFactor / 2^16 cycles, a 48-bit count: MUL and MULHU, the
+ * count split in 2^31-cycle parts and the rest, then CSRR, SUB and BLTU until
+ * the count is reached. Only the address of the factor is formed before the
+ * counter read, the rest of the call is part of the count. An interrupt
  * extends the delay only when its handler runs past the end.
  *
  * @param	cnt : microsecond count
@@ -158,20 +156,23 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
 	uint32_t start;
 	uint32_t now;
 	uint32_t hi;
-	uint32_t half;
 
+	// cnt * factor is 64 bits, the cycles are its bits 16 and up: bits 16
+	// to 46 are the rest, bits 47 and up the 2^31-cycle parts
 	__asm__ volatile (
 		" csrr %[start], " RISCV_CYCLE_CSR "\n"
-		" mulhu %[hi], %[lo], %[factor]\n"
-		" mul %[lo], %[lo], %[factor]\n"
+		" lw %[now], %[factor]\n"
+		" mulhu %[hi], %[lo], %[now]\n"
+		" mul %[lo], %[lo], %[now]\n"
+		" slli %[now], %[hi], 17\n"
+		" srli %[now], %[now], 1\n"
 		" srli %[lo], %[lo], 16\n"
-		" slli %[now], %[hi], 16\n"
 		" or %[lo], %[lo], %[now]\n"
-		" srli %[hi], %[hi], 16\n"
+		" srli %[hi], %[hi], 15\n"
 		IOSONATA_RISCV_DELAY_WAIT
 		: [start] "=&r" (start), [now] "=&r" (now), [hi] "=&r" (hi),
-		  [half] "=&r" (half), [lo] "+r" (cnt)
-		: [factor] "r" (SystemusCycleFactor)
+		  [lo] "+r" (cnt)
+		: [factor] "m" (SystemusCycleFactor)
 		: "memory"
 	);
 }
@@ -179,8 +180,8 @@ static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
 /**
  * @brief	Millisecond delay.
  *
- * Reads the cycle counter, then waits cnt * SystemmsCycleCnt cycles, a
- * 64-bit count, as usDelay.
+ * Reads the cycle counter, then the factor, and waits cnt * SystemmsCycleCnt
+ * cycles, a 64-bit count, as usDelay.
  *
  * @param	ms : Milliseconds to wait.
  */
@@ -189,16 +190,23 @@ static inline __attribute__((always_inline)) void msDelay(uint32_t ms)
 	uint32_t start;
 	uint32_t now;
 	uint32_t hi;
-	uint32_t half;
 
+	// ms * factor is the 64-bit cycle count: bits 0 to 30 are the rest, bits
+	// 31 and up the 2^31-cycle parts
 	__asm__ volatile (
 		" csrr %[start], " RISCV_CYCLE_CSR "\n"
-		" mulhu %[hi], %[lo], %[factor]\n"
-		" mul %[lo], %[lo], %[factor]\n"
+		" lw %[now], %[factor]\n"
+		" mulhu %[hi], %[lo], %[now]\n"
+		" mul %[lo], %[lo], %[now]\n"
+		" slli %[hi], %[hi], 1\n"
+		" srli %[now], %[lo], 31\n"
+		" or %[hi], %[hi], %[now]\n"
+		" slli %[lo], %[lo], 1\n"
+		" srli %[lo], %[lo], 1\n"
 		IOSONATA_RISCV_DELAY_WAIT
 		: [start] "=&r" (start), [now] "=&r" (now), [hi] "=&r" (hi),
-		  [half] "=&r" (half), [lo] "+r" (ms)
-		: [factor] "r" (SystemmsCycleCnt)
+		  [lo] "+r" (ms)
+		: [factor] "m" (SystemmsCycleCnt)
 		: "memory"
 	);
 }

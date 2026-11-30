@@ -40,9 +40,9 @@ ISAS = ("rv32imc_zicsr", "rv32imac_zba_zbb_zbs_zicsr_zifencei",
 	"rv32imac_zicsr_zifencei")
 OPTS = ("-O0", "-Os", "-O2")
 # Cycles from the counter read that starts a delay to its first poll: the
-# multiply, and for usDelay and msDelay the split of the count. A shorter
-# count takes these cycles.
-FIRST_POLL = {"t_ns": 3, "t_us": 16, "t_ms": 13}
+# factor load and the multiply, and for usDelay and msDelay the split of the
+# count and the jump to the poll. A shorter count takes these cycles.
+FIRST_POLL = {"t_ns": 4, "t_us": 13, "t_ms": 13}
 # Cycles a call may take beyond that: the wrapper call and return, the
 # factor load and one poll of the counter
 SLACK = {"-O0": 32, "-Os": 24, "-O2": 24}
