@@ -203,6 +203,23 @@ msDelay 99,991 us and nsDelay 99,997 us. At 39,586,432 Hz they were 99,997,
 14,003,369 for usDelay and 3,000,390 and 3,000,690 for nsDelay, are within
 0.02 percent of the ones in the code. 0 failures.
 
+SAM4L Xplained Pro, November 30, 2026, two CoreClockTest runs at 770656b73,
+0 failures, the RC clock at 39,604,608 and 39,593,600 Hz. The 100 ms delays
+with the factors of the code and with the measured ones were within 0.01
+percent at both speeds: usDelay 99,997 to 100,003 us, msDelay 99,992 to
+100,000 us, nsDelay 99,861 to 100,000 us (single calls, the low speed was
+19,802,304 and 19,796,800 Hz). The usDelay divisors measured, 8,000,955 and
+8,001,110 at the high speed and 8,002,482 and 8,002,160 at the low one, match
+the 8.0010 and 8.0022 of the code. The nsDelay divisors came out 3,005,140 and
+3,006,281 at the high speed and 3,013,515 and 3,013,489 at the low one, 0.15
+and 0.4 percent over the 3.0004 and 3.0008 of the code. That is the call
+overhead: the measure times 1000 calls of 100 us, and the lines of the test show
+it, 1000 nsDelay of 1 us taking 1,222 to 1,225 us at the high speed and 1,383
+to 1,390 us at the low one, about 8 cycles a call at both. 8 cycles over the
+3,960 and 1,980 of a call of 100 us is the 0.15 and 0.4 percent. The factors
+of the code are not changed. "HF RC calibration" and "LF RC calibration" are
+UNSUPPORTED, as before.
+
 SAMD11 Xplained Pro after e8cfe4baa, calibration off: the same times as the
 run above, 99,995, 100,011 and 100,000 us at 48 MHz and 99,995, 100,016 and
 99,994 us at 24 MHz, as both rates are measured points. 0 failures.
