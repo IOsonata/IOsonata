@@ -98,14 +98,12 @@ static const int32_t s_nRFxTimerSetup[TIMER_NRFX_RTC_MAX + TIMER_NRFX_HF_MAX] = 
 	0, 0,						// RTC0, RTC1
 	72095, 77407, 82016			// TIMER0 to TIMER2
 #elif defined(NRF54L15_XXAA)
-	// IBK-nRF54L15 at 128 MHz, average of three TimerTest runs, November 29,
-	// 2026, without the rounding of the 4, 16 and 32 us ticks. The GRTC
-	// values stay 0: their 1 s delays were 138 to 142 us short and the GRTC
-	// counted 200,045 us against 200,009 us of the reference, a clock rate,
-	// not a setup time.
+	// IBK-nRF54L15 at 128 MHz, TimerTest, November 30, 2026.
+	// GRTC counted fast against the HF reference on all four channels.
+	// Keep its clock rate error out of the setup compensation.
 	0, 0, 0, 0,					// GRTC 0 to 3
-	59021, 64216,				// TIMER00, TIMER10
-	60565, 61198, 62133, 63604, 63500	// TIMER20 to TIMER24
+	57271, 63216,				// TIMER00, TIMER10
+	57206, 58722, 60531, 62893, 63336	// TIMER20 to TIMER24
 #else
 	0
 #endif
