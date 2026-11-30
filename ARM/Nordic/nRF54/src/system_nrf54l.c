@@ -121,16 +121,13 @@ void SystemCoreClockUpdate(void)
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
 		64000000UL, 21307071UL, 128000000UL, 42641827UL));
 #elif defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
-	// Both variants use the same core. Measured on LM20A:
-	// 64 MHz: 7,998,400 us and 21,331,413 ns loops/s.
-	// 128 MHz: 15,999,360 us and 42,664,533 ns loops/s.
-	// usDelay: those 10-NOP loop rates less the 2 cycles the five-NOP loop
-	// saves on the nRF54L15, not measured.
-	// System Core owns runtime factors; the test only measures endpoints.
+	// LM20A CoreClockTest at 128 MHz, November 30, 2026. The us loop
+	// rate is calculated from the reported divisor of 6000241.
+	// At 64 MHz the five-NOP us loop rate is estimated.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		64000000UL, 10664282UL, 128000000UL, 21333115UL));
+		64000000UL, 10664282UL, 128000000UL, 21332476UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		64000000UL, 21331413UL, 128000000UL, 42664533UL));
+		64000000UL, 21331413UL, 128000000UL, 42642680UL));
 #else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11000000UL, 3000000UL);
