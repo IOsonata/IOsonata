@@ -469,9 +469,9 @@ void SystemCoreClockUpdate(void)
 		shift = (dividers >> (4U * (3U - i))) & 7U;
 		s_PeriphClock[i] = shift <= 6U ? source >> shift : 0;
 	}
-	// usDelay: five-NOP loop, CoreClockTest November 29, 2026.
+	// usDelay: five-NOP loop measured by CoreClockTest at 24 and 48 MHz.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		24000000UL, 2999198UL, 48000000UL, 5999198UL));
+		24000000UL, 2999192UL, 48000000UL, 5999192UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
 		24000000UL, RA4M1_NS_LOOPS_24MHZ, 48000000UL, RA4M1_NS_LOOPS_48MHZ));
 }
