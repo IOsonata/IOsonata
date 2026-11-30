@@ -10,9 +10,9 @@ startup of the port enables. The ESP32-C5 and C61 have the standard cycle
 counter.
 
 RISCV_DELAY_OVERHEAD_CYCLES is the time of a delay call beyond its count,
-taken off each count by the delays. CoreClockTest measures it: the value of
-its "Delay call ... cycles beyond the count" lines. ESP32-C3 measured 0 cycles at 160 MHz and
-6 cycles at 80 MHz. Both speeds passed CoreClockTest with the common
+taken off each count by the delays. CoreClockTest measured 0 cycles at
+160 MHz on ESP32-C3 and ESP32-C6. At 80 MHz it measured 6 cycles on C3
+and 9 cycles on C6. Both chips passed at both speeds with the common
 6-cycle setting. For the other Espressif cores this value is an estimate.
 
 @author	Hoang Nguyen Hoan
