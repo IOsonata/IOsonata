@@ -168,6 +168,32 @@ Cortex-M0/M0+ example images (November 29, 2026) and not done: about 224
 bytes less per image, with some divisions slower than the compiler
 routines.
 
+On RISC-V the delays wait on the CPU cycle counter, the CSR the port names
+with `RISCV_CYCLE_CSR` in its `riscv_cycle_csr.h`. Their factors are
+cycles, not loops: `IOsonataRiscvDelaySet` sets them from the CPU clock in
+`SystemCoreClockUpdate`, each rounded up, `SystemnsCycleFactor` per ns with
+32 fraction bits, `SystemusCycleFactor` per us with 16 and
+`SystemmsCycleCnt` per ms. There is nothing to calibrate.
+
+- A delay reads the counter first, multiplies its count by its factor in
+  its asm, MULHU for `nsDelay`, MUL and MULHU for the others, then polls
+  with CSRR, SUB and BLTU. The call is part of the count, and the
+  instructions are the same at every optimization level.
+- `usDelay` and `msDelay` wait 2^31 cycles at a time beyond that, so a
+  counter difference never misses its target. `nsDelay` needs its count
+  below 2^31 cycles: the full range up to a 500 MHz CPU clock.
+- An interrupt extends a delay only when its handler runs past the end.
+- Until November 30, 2026 each delay divided its count by 10^9, 10^6 or
+  10^3 in 64 bits before reading the counter: about 215 cycles added to
+  every delay, 1.6 us for `nsDelay(100)` at 160 MHz, and 160 to 170 bytes
+  per call at -Os. A call is now 28 to 76 bytes at -Os.
+- `tests/riscv/run_delay.py` runs the header on unicorn for the ISAs of
+  the ports at -O0, -Os and -O2, with an in-order cycle table: no division
+  in the delays, the factors of the formulas, no delay shorter than its
+  count, a call at most 10 cycles beyond its count at -Os and -O2 and 31
+  at -O0, the frame of the calling function included, and counts beyond
+  2^32 cycles. The cycle table is a model, not a measure of a core.
+
 ### RC oscillator calibration
 
 `SystemHighFreqClockCalibrate()` and `SystemLowFreqClockCalibrate()` are
@@ -777,9 +803,9 @@ original duration. RTC and peripheral Timer drivers own their counters;
 none are appropriated by System Core for delay-factor updates.
 
 RISC-V ports use the counter-based delay implementation in
-`RISCV/include/idelay.h`, which obtains the effective CPU frequency
-without ARM loop factors. Do not introduce ARM delay-factor globals on
-RISC-V targets.
+`RISCV/include/idelay.h`. `SystemCoreClockUpdate` of the port sets its
+cycle factors with `IOsonataRiscvDelaySet` after each CPU clock change. Do
+not introduce ARM delay-factor globals on RISC-V targets.
 
 Verify at least 250 ms delays before reduction, at reduced CPU speed,
 and after restoration, using an independent hardware timing reference.

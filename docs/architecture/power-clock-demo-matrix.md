@@ -210,20 +210,26 @@ compiled for six Cortex-M cores at -O0/-Os; RISC-V counter and fallback
 paths compiled at both optimization levels. None of these checks measures
 physical instruction timing.
 
-The RISC-V delay header contains no MCU checks or CSR addresses.
-IOsonataRiscvCycle32 is supplied by the MCU system implementation: the
-Espressif performance counter or standard cycle counter, and Renesas mcycle.
-The shared code handles fractional frequencies and divides long waits into
-intervals shorter than half the 32-bit counter range. msDelay calculates
-cycles directly instead of overflowing a millisecond-to-microsecond product.
-The non-CSR path remains an approximate two-instruction loop.
+The RISC-V delay header contains no MCU checks or CSR addresses. Each port
+names its cycle counter CSR with RISCV_CYCLE_CSR in its riscv_cycle_csr.h:
+the Espressif performance counter MPCCR on the C2, C3, C6 and H2, the
+standard cycle counter on the C5 and C61, mcycle on the R9A02 and RP2350.
+IOsonataRiscvCycle32 of the port reads the same CSR. Since November 30,
+2026 the delays multiply their count by a factor the port sets from the
+CPU clock in SystemCoreClockUpdate, IOsonataRiscvDelaySet, and poll the
+counter in their asm; the count no longer goes through a 64-bit division
+on each call. Long waits are divided into parts of 2^31 cycles. The delays
+need the Zicsr and M extensions; the two-instruction loop for cores
+without a counter is removed. See "Delay loops and their count" in
+system-clock-timer-lifecycle.md.
 
-The RISC-V counter model passed 108 cases covering zero, fractional MHz,
-counter wrap and long durations. The header compiled for RV32, RV32E and
-RV64, with and without CSR use. C3/C6 CoreClockTest and R9A02 CoreClockTest/CorePowerTest
-relinked in Debug and Release. C2/C5/C61 startup and GPIO/UART host checks
-passed, along with 24 C/C++ UART demo links. These do not establish hardware
-support or measured timing on those additional chips.
+Before that change, the RISC-V counter model passed 108 cases covering
+zero, fractional MHz, counter wrap and long durations. The header compiled
+for RV32, RV32E and RV64, with and without CSR use. C3/C6 CoreClockTest and
+R9A02 CoreClockTest/CorePowerTest relinked in Debug and Release. C2/C5/C61
+startup and GPIO/UART host checks passed, along with 24 C/C++ UART demo
+links. These do not establish hardware support or measured timing on those
+additional chips.
 
 SAMD11 CoreClockTest now defaults to three SW0 Standby wake cycles after startup
 clock checks and a baseline delay measurement. CPU/APB clocks, oscillator
