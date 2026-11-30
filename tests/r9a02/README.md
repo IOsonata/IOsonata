@@ -483,9 +483,11 @@ PRCR and MACTCR. The manual gives no step for a trim code and no direction, so
 the cases change them: 0.05, 0.15 and 0.3 percent a code, a code that speeds
 the LOCO up and one that slows it, a LOCO 1.2 percent fast and 2 percent slow,
 24, 32 and 48 MHz, and a start trim other than 0. Each finds the trim within
-half a step, and the error it measured is within 10 ppm of the model. A LOCO
-further off than the range reaches ends at the end of the range with a false
-return. A held machine timer that is stopped, no low frequency clock user, and
+half a step, and the error it measured is within 10 ppm of the model. The rate
+it keeps (`R9a02LocoFreqGet`) is within 200 ppm of the model rate at the trim it
+ended on, also for a code of 4 percent where the best trim stays 1.2 percent
+off. A LOCO further off than the range reaches ends at the end of the range
+with status 9 (`R9A02_LOCO_RATE`) and a true return: the rate is known. A held machine timer that is stopped, no low frequency clock user, and
 a CPU clock from the LOCO or the SOSC leave the trim alone; a running machine
 timer stays running and one that was off is off again. This checks the search
 and the register handling, not the step of the real LOCO.

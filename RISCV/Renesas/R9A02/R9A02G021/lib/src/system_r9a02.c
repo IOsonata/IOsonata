@@ -126,6 +126,7 @@ static uint32_t s_LfUsers;
 volatile int8_t g_R9a02LocoTrim;
 volatile int32_t g_R9a02LocoErrorPpm[2];
 volatile uint32_t g_R9a02LocoStatus;
+static volatile uint32_t s_LocoHz;
 volatile int32_t g_R9a02LocoLogTrim[R9A02_LOCO_LOG_MAX];
 volatile int32_t g_R9a02LocoLogPpm[R9A02_LOCO_LOG_MAX];
 volatile uint32_t g_R9a02LocoMeasures;
@@ -754,11 +755,18 @@ static int32_t R9a02Abs(int32_t Val)
 	return Val < 0 ? -Val : Val;
 }
 
+uint32_t R9a02LocoFreqGet(void)
+{
+	return s_LocoHz != 0U ? s_LocoHz : R9A02_LOCO_FREQ;
+}
+
 // Trim the LOCO to 32768 Hz against the CPU clock. LOCOUTCR is a signed
 // offset on the factory trim, -128 to 127. The manual gives no step: the
 // first two measures, a probe apart, find it on this chip, then each measure
 // moves to where the line through the last two crosses zero. The best trim
-// measured is kept.
+// measured is kept, and the rate the LOCO has at it is measured: a code is
+// 3.5 percent on the first board, the LOCO can be off by more than half of it.
+// True when the rate is known, DONE when the LOCO is also within the limit.
 bool SystemLowFreqClockCalibrate(void)
 {
 	uint32_t sck = R9A02_SYSC_SCKSCR & R9A02_SCKSCR_CKSEL_Msk;
@@ -814,7 +822,7 @@ bool SystemLowFreqClockCalibrate(void)
 		g_R9a02LocoLogTrim[0] = trim[1];
 		g_R9a02LocoLogPpm[0] = err[1];
 		g_R9a02LocoMeasures = 1U;
-		g_R9a02LocoStatus = R9A02_LOCO_OFF_LIMIT;
+		g_R9a02LocoStatus = R9A02_LOCO_RATE;
 		best = trim[1];
 		besterr = err[1];
 		g_R9a02LocoErrorPpm[0] = err[1];
@@ -883,11 +891,14 @@ bool SystemLowFreqClockCalibrate(void)
 			(void)R9a02LocoTrimSet(best);
 		}
 		g_R9a02LocoErrorPpm[1] = besterr;
-		ok = R9a02Abs(besterr) <= R9A02_LOCO_CAL_LIMIT_PPM;
-		if (ok)
+		if (R9a02Abs(besterr) <= R9A02_LOCO_CAL_LIMIT_PPM)
 		{
 			g_R9a02LocoStatus = R9A02_LOCO_DONE;
 		}
+		// The rate at the trim kept: the cycles counted over those of 32768 Hz
+		s_LocoHz = (uint32_t)((32768ULL * 1000000ULL + (uint64_t)(1000000 + besterr) / 2U) /
+			(uint64_t)(1000000 + besterr));
+		ok = true;
 	}
 	if (owned)
 	{

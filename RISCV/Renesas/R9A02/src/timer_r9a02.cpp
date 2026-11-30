@@ -7,7 +7,8 @@ coredev/timer.h implementation. Device numbers, from low frequency to high
 frequency, are in timer_r9a02.h:
 
 DevNo 0, machine timer (R9A02G021 User's Manual R01UH1036EJ0110, 2.5.4).
-64-bit mtime counting MTCLK, the LOCO at 32768 Hz. The frequency is fixed.
+64-bit mtime counting MTCLK, the LOCO at 32768 Hz. The frequency is fixed: the
+rate SystemLowFreqClockCalibrate measured when it ran before the Init.
 One trigger on mtimecmp. A continuous trigger moves mtimecmp on from the
 previous deadline, missed periods are merged into one event. The count does
 not overflow. TimerDisable stops the MTCLK supply (MACTCR.ENABLE).
@@ -312,16 +313,19 @@ static uint64_t R9a02MtimerGetTickCount(TimerDev_t * const pTimer)
 	return R9a02MtimeRead() - s_R9a02TimerDev[pTimer->DevNo].Base;
 }
 
-// MTCLK is the LOCO, the only frequency
+// MTCLK is the LOCO, the only frequency: 32768 Hz, or the rate
+// SystemLowFreqClockCalibrate measured
 static uint32_t R9a02MtimerSetFrequency(TimerDev_t * const pTimer, uint32_t Freq)
 {
+	uint32_t loco = R9a02LocoFreqGet();
+
 	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
 	{
 		return 0;
 	}
 
-	pTimer->Freq = R9A02_LOCO_FREQ;
-	pTimer->nsPeriod = (1000000000ULL + R9A02_LOCO_FREQ / 2U) / R9A02_LOCO_FREQ;
+	pTimer->Freq = loco;
+	pTimer->nsPeriod = (1000000000ULL + loco / 2U) / loco;
 	R9a02MtimerReset(pTimer);
 
 	return pTimer->Freq;

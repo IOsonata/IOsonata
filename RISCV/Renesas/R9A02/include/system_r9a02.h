@@ -265,6 +265,14 @@ bool R9a02LowPowerEnter(bool bStandby);
 /// @param	Us	: Microseconds to wait
 void R9a02DelayUs(uint32_t Us);
 
+/// @brief	Rate of the LOCO in Hz: the one SystemLowFreqClockCalibrate measured
+///			at the trim it kept, 32768 before it runs.
+///
+/// A trim code moves the LOCO 3.5 percent, more than the error of the LOCO,
+/// so the machine timer, DevNo 0, takes this rate for its tick conversions.
+/// A timer already initialized keeps the rate it had.
+uint32_t R9a02LocoFreqGet(void);
+
 /// @brief	Trim of the LOCO, the LOCOUTCR value SystemLowFreqClockCalibrate set.
 ///
 /// 0 after reset. The register is not kept over a reset: the application
@@ -287,10 +295,12 @@ typedef enum __R9a02_Loco_Status {
 	R9A02_LOCO_REFUSED_USERS,	//!< The low frequency clock is not enabled
 	R9A02_LOCO_NO_TICK,			//!< Machine timer did not count
 	R9A02_LOCO_TRIM_WRITE,		//!< LOCOUTCR did not take the value
-	R9A02_LOCO_OFF_LIMIT		//!< Best trim leaves the LOCO outside the limit
+	R9A02_LOCO_RATE				//!< Best trim leaves the LOCO outside the limit, its rate is measured
 } R9A02_LOCO_STATUS;
 
-/// @brief	Why SystemLowFreqClockCalibrate returned, R9A02_LOCO_STATUS
+/// @brief	Why SystemLowFreqClockCalibrate returned, R9A02_LOCO_STATUS.
+///			DONE and RATE return true: the LOCO is within the limit, or its
+///			rate is known
 extern volatile uint32_t g_R9a02LocoStatus;
 
 /// @brief	Each measure of the last SystemLowFreqClockCalibrate: the trim and

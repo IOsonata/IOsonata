@@ -79,8 +79,9 @@ SOFTWARE.
 #define TIMER_TEST_LF_CALIBRATE_REPORT() \
 	do { \
 		uint32_t m; \
-		TimerTestPrint("LOCO status %u, trim %d, %u measures\r\n", \
-			(unsigned)g_R9a02LocoStatus, (int)g_R9a02LocoTrim, (unsigned)g_R9a02LocoMeasures); \
+		TimerTestPrint("LOCO status %u, trim %d, %u measures, rate %u Hz\r\n", \
+			(unsigned)g_R9a02LocoStatus, (int)g_R9a02LocoTrim, (unsigned)g_R9a02LocoMeasures, \
+			(unsigned)R9a02LocoFreqGet()); \
 		for (m = 0U; m < g_R9a02LocoMeasures; m++) \
 		{ \
 			TimerTestPrint("LOCO measure %u: trim %d, error %d ppm\r\n", (unsigned)m, \

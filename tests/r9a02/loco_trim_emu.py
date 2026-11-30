@@ -191,6 +191,9 @@ def run_case(elf, tool, name, cpu, loco, step, sign, failures, **setup):
 	err0 = m.word("g_R9a02LocoErrorPpm", 0)
 	m.status = m.word("g_R9a02LocoStatus")
 	m.measures = m.word("g_R9a02LocoMeasures")
+	# The rate it measured is the rate the model has at the trim kept
+	m.advance()
+	m.hz = m.word("s_LocoHz") & 0xFFFFFFFF
 	# The error the model has at the trim found
 	m.advance()
 	true_err = (32768.0 / m.rate() - 1) * 1e6
@@ -232,19 +235,21 @@ def main():
 				half = step * 1e6 / 2 + 300
 				good = abs(true_err) <= max(half, 0) and abs(err) <= half
 				# Done is 1, the best trim outside the limit 9
-				good = good and m.status == (1 if ok else 9) and 2 <= m.measures <= 8
-				verdict = "PASS" if good and ok == (abs(err) <= 2000) else "FAIL"
+				good = good and m.status == (1 if abs(err) <= 2000 else 9) and 2 <= m.measures <= 8
+				good = good and abs(m.hz / m.rate() - 1) < 200e-6
+				verdict = "PASS" if good and ok else "FAIL"
 				if verdict == "FAIL":
 					failures.append("%s %s: trim %d, error %d ppm, model %.0f ppm, ok %s"
 						% (opt, label, found, err, true_err, ok))
-				print("%s %s: %s, trim %d -> %d, error %d -> %d ppm (model %.0f)"
+				print("%s %s: %s, trim %d -> %d, error %d -> %d ppm (model %.0f), rate %d Hz"
 					% (opt, label, verdict, struct.unpack("b", bytes([start]))[0], found,
-					err0, err, true_err), flush=True)
+					err0, err, true_err, m.hz), flush=True)
 
 			# The error is larger than the trim reaches: the best trim is kept
 			m, ok, found, start, err0, err, true_err, _ = run_case(
 				elf, tool, "range", 48000000, 34000.0, 0.0001, 1, failures)
-			good = not ok and found == -128 and abs(err) < abs(err0) and m.status == 9
+			good = ok and found == -128 and abs(err) < abs(err0) and m.status == 9 \
+				and abs(m.hz / m.rate() - 1) < 200e-6
 			print("%s range of the trim: %s, trim %d, error %d -> %d ppm"
 				% (opt, "PASS" if good else "FAIL", found, err0, err), flush=True)
 			if not good:

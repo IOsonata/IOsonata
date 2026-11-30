@@ -346,6 +346,13 @@ line +13 us. The machine timer was unchanged: 988,764 us on the timer, 988,686
 us with the LF clock held, the count 202,331 us against 200,039 us (1.15
 percent). `SystemLowFreqClockCalibrate` trims it, see the R9A02 README.
 
+Third to fifth runs, with the calibration: a trim code moves the LOCO about
+3.5 percent (trim 0: -12,000 ppm, trim 1: -47,322 ppm, trim 8: -280,290 ppm), so
+the trim cannot bring it within 0.2 percent. The calibration now measures the
+rate at the trim it keeps and the machine timer converts its ticks with it
+(`R9a02LocoFreqGet`), 33,143 Hz in the emulation of a LOCO 1.2 percent fast.
+Board result of that change: see the next run.
+
 On the IBK-nRF54L15, a separate 64 MHz CoreClockTest run verified the
 compiled-in delay factors with calibration disabled. For 100 ms, usDelay
 measured 99,994 us, msDelay 99,993 us and nsDelay 100,000 us. The run
