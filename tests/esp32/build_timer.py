@@ -93,12 +93,19 @@ for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
         print(chip, config, 'TimerIrqTest PASS', flush=True)
 
         for name, filename in (('CoreClockTest', 'core_clock_test.cpp'),
-                               ('CorePowerTest', 'core_power_test.cpp')):
+                               ('CorePowerTest', 'core_power_test.cpp'),
+                               ('TimerTest', 'timer_test.cpp')):
             app = BASE / chip / 'exemples' / name
+            project = app / 'ioc'
+            links = ET.parse(project / '.project').findall('.//linkedResources/link')
+            uri, = [link.findtext('locationURI') for link in links
+                    if link.findtext('name') == 'src/' + filename]
+            match = re.fullmatch(r'PARENT-(\d+)-PROJECT_LOC/(.+)', uri)
+            source = project.parents[int(match[1]) - 1] / match[2]
             obj = directory / (name + '.o')
             elf = obj.with_suffix('.elf')
             run(tool + 'g++', *flags, '-std=gnu++20', '-fno-rtti', '-fno-exceptions',
-                '-I' + str(app / 'src'), '-c', ROOT / 'exemples/misc' / filename, '-o', obj)
+                '-I' + str(app / 'src'), '-c', source, '-o', obj)
             run(tool + 'g++', *flags, obj, library, '-L' + str(ROOT / 'RISCV/ldscript'),
                 '-Wl,--undefined=ResetEntry', '-Wl,--gc-sections',
                 '--specs=nano.specs', '--specs=nosys.specs',

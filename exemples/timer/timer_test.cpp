@@ -292,12 +292,17 @@ static int TimerTestRefDevNo(int DevNo)
 
 static bool TimerTestRefInit(int DevNo)
 {
+#ifdef TIMER_TEST_REF_INIT
+	(void)DevNo;
+	return TIMER_TEST_REF_INIT(&s_RefTimer);
+#else
 	TimerCfg_t cfg;
 
 	cfg = s_TimerCfg;
 	cfg.DevNo = DevNo;
 
 	return DevNo >= 0 && TimerInit(&s_RefTimer, &cfg);
+#endif
 }
 
 // Count of the timer against the reference over the same time
