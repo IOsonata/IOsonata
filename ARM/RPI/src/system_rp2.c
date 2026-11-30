@@ -46,12 +46,10 @@ void SystemCoreClockUpdate(void)
 	IOsonataRiscvDelaySet(SystemCoreClock);
 #elif defined(RP2350)
 	// Pico 2 Cortex-M33 CoreClockTest measurements in loops per second.
-	// usDelay: the 10-NOP loop rates less the 2 cycles the five-NOP loop
-	// saves on the nRF54L15 Cortex-M33, not measured.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		75000000UL, 12499806UL, 150000000UL, 24997159UL));
+		75000000UL, 12499552UL, 150000000UL, 24997396UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		75000000UL, 24999000UL, 150000000UL, 49996500UL));
+		75000000UL, 24976413UL, 150000000UL, 49978796UL));
 #else
 	// Pico CoreClockTest measurements in loops per second.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
