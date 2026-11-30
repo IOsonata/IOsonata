@@ -146,7 +146,10 @@ ten-NOP loop took 8: the NOPs pair, 5 of them save 2 cycles. DWT measured
 21,332,829 loops per second, and with it the delay took 100,001 us; the
 code uses it, and the 64 MHz point with the same 6.0001 cycles per loop.
 1000 `nsDelay` of 100 us took 100,050 us. The nRF54LM20 and RP2350 rates
-are now their ten-NOP rates less those 2 cycles, not measured.
+are now their ten-NOP rates less those 2 cycles, not measured. Two runs
+with that rate in the code: usDelay 100,002 us, msDelay 100,001 us, the
+DWT rate 21,332,398, 0 failures. The nRF54L has no run time CPU speed
+change: the 64 MHz point needs a build at 64 MHz.
 
 The us divisors below were measured on the ten-NOP `usDelay` loop. The
 loop now has five NOPs: the code uses these divisors less 5 cycles per
