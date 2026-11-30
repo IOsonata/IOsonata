@@ -707,11 +707,11 @@ void SystemCoreClockUpdate(void)
 #elif defined(__SAMD21J18A__)
 	// TC3 measurements at the two calibrated CPU speeds, in loops per second.
 	// Below 24 MHz the 24 MHz cycles per loop are kept.
-	// usDelay: five-NOP loop, CoreClockTest November 29, 2026.
+	// CoreClockTest: usDelay(100000) and 1000 calls to nsDelay(100000).
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		24000000UL, 2998624UL, 48000000UL, 5998603UL));
+		24000000UL, 2998612UL, 48000000UL, 5998597UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
-		24000000UL, 7995282UL, 48000000UL, 15994881UL));
+		24000000UL, 7956160UL, 48000000UL, 15957222UL));
 #else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		8ULL * 1000000ULL, (uint64_t)SAMD_NSDELAY_LOOP_CLK * 1000000ULL);
