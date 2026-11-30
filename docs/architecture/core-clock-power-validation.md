@@ -396,6 +396,15 @@ clock held running, 1,001,376 us. The LOCO error read -12,000 to -12,361 ppm
 over four runs: the LOCO drifts a few hundred ppm between measures, so the
 rate is good to about 0.1 percent. The residual is not put in the setup table.
 
+Seventh run, 0 failures: the calibration measured 33,149 Hz (trim 0, -11,485
+ppm; trim 1, -46,362 ppm). The machine timer counted 200,127 us against
+200,039 us (+0.04 percent) and sDelay(1) on it took 1,000,068 us (+68 us,
+setup time 68,750 ns); with the LF clock held running, 1,000,433 us. The rate
+was 0.09 percent lower than in the sixth run and the delay 1,030 us nearer 1
+s: the rate of one calibration is good to about 0.1 percent, as the four
+earlier errors of -12,000 to -12,361 ppm showed. TAU channels 1 to 8 were
+within 29 us of 1 s, from -29 to +26 us, the low power timer held line +28 us.
+
 On the IBK-nRF54L15, a separate 64 MHz CoreClockTest run verified the
 compiled-in delay factors with calibration disabled. For 100 ms, usDelay
 measured 99,994 us, msDelay 99,993 us and nsDelay 100,000 us. The run
