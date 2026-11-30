@@ -160,9 +160,12 @@ void SystemCoreClockUpdate(void)
 	// 30, 2026.
 	(void)ArmDelayClockSetDivisors(__SYSTEM_CLOCK_DEFAULT,
 		8000629UL, 3004177UL);
+#elif defined(IS_NRF52832)
+	// nRF52832, CoreClockTest at 64 MHz, November 30, 2026.
+	(void)ArmDelayClockSetDivisors(SystemCoreClock,
+		8000583UL, 3003505UL);
 #else
-	// nRF52832, CoreClockTest at 64 MHz. usDelay: five-NOP loop, November 29,
-	// 2026.
+	// Other nRF52 targets use the November 29 nRF52832 calibration.
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		8000493UL, 3000240UL);
 #endif
