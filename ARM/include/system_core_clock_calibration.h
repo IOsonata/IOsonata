@@ -44,6 +44,7 @@ typedef struct {
 	uint32_t CpuHz;
 	uint32_t UsLoopsPerSecond;
 	uint32_t NsLoopsPerSecond;
+	uint32_t CallCycles;	// 0: the Arm delays are timed by their loop rates
 	bool Measured;
 } DelayCalibrationPoint_t;
 
@@ -268,6 +269,7 @@ static inline bool DelayCalibrationMeasure(DelayCalibrationPoint_t *pPoint)
 	pPoint->CpuHz = cpuHz;
 	pPoint->UsLoopsPerSecond = 0U;
 	pPoint->NsLoopsPerSecond = 0U;
+	pPoint->CallCycles = 0U;
 	pPoint->Measured = false;
 
 	oldUs = SystemMicroSecLoopCnt;
@@ -313,6 +315,7 @@ static inline bool DelayCalibrationFromTimer(uint32_t CpuHz,
 	pPoint->CpuHz = CpuHz;
 	pPoint->UsLoopsPerSecond = (uint32_t)us;
 	pPoint->NsLoopsPerSecond = (uint32_t)ns;
+	pPoint->CallCycles = 0U;
 	pPoint->Measured = true;
 	return true;
 }
@@ -333,6 +336,7 @@ static inline bool DelayCalibrationApply(const DelayCalibrationPoint_t *pPoint,
 		pOld->CpuHz = SystemCoreClockGet();
 		pOld->UsLoopsPerSecond = UsDelayLoopsPerSecond(SystemMicroSecLoopCnt);
 		pOld->NsLoopsPerSecond = NsDelayLoopsPerSecond(SystemnsDelayFactor);
+		pOld->CallCycles = 0U;
 		pOld->Measured = false;
 	}
 	SystemMicroSecLoopCnt = UsDelayFactor(pPoint->UsLoopsPerSecond);

@@ -16,7 +16,10 @@ Checked for each build:
     return, exceeds the longer of the count and the instructions before the
     first poll by a few cycles only;
   - long delays, beyond 2^32 cycles, with the counter advancing 2^29 cycles
-    per read, end at their count.
+    per read, end at their count;
+  - DelayCalibrationMeasure of RISCV/include/system_core_clock_calibration.h
+    gives the cycles of a call beyond its count, the compiled offset added
+    back: within 3 cycles of the calls timed here at -Os and -O2.
 
 Usage: run_delay.py [--tool-prefix riscv-none-elf-]
 """
@@ -50,13 +53,16 @@ FIRST_POLL = {"t_ns": 4, "t_us": 13, "t_ms": 13}
 SLACK = {"-O0": 32, "-Os": 24, "-O2": 24}
 
 HARNESS = r'''
-#include "idelay.h"
+#include "system_core_clock_calibration.h"
 uint32_t SystemCoreClock;
 uint64_t SystemCoreClockPeriodus;
 uint32_t SystemnsCycleFactor;
 uint32_t SystemusCycleFactor;
 uint32_t SystemmsCycleCnt;
-void __attribute__((noinline)) t_set(uint32_t Hz) { IOsonataRiscvDelaySet(Hz); }
+DelayCalibrationPoint_t g_Point;
+uint32_t SystemCoreClockGet(void) { return SystemCoreClock; }
+void __attribute__((noinline)) t_set(uint32_t Hz) { SystemCoreClock = Hz; IOsonataRiscvDelaySet(Hz); }
+void __attribute__((noinline)) t_cal(uint32_t Cnt) { (void)Cnt; (void)DelayCalibrationMeasure(&g_Point); }
 void __attribute__((noinline)) t_ns(uint32_t Cnt) { nsDelay(Cnt); }
 void __attribute__((noinline)) t_us(uint32_t Cnt) { usDelay(Cnt); }
 void __attribute__((noinline)) t_ms(uint32_t Cnt) { msDelay(Cnt); }
@@ -185,6 +191,18 @@ def check(h, opt, failures):
 		if (ns, us, ms) != factors(hz):
 			failures.append("factors %d Hz: %s" % (hz, (ns, us, ms)))
 			continue
+		# The calibration against single calls timed here, the same counts
+		if hz >= 17500000 and opt != "-O0":
+			h.call("t_cal", 0)
+			point = struct.unpack("<IIIIB", bytes(h.uc.mem_read(h.sym["g_Point"], 17)))
+			timed = []
+			for i in range(32):
+				cnt = -(-(1000 + i) * 10**9 // hz)
+				timed.append(h.call("t_ns", cnt) - ((cnt * ns) >> 32))
+				timed.append(h.call("t_us", i + 1) - (((i + 1) * us) >> 16))
+			call = sum(timed) / len(timed) + OVERHEAD
+			if point[0] != hz or point[1] or point[2] or abs(point[3] - call) > 3:
+				failures.append("calibration %d Hz: %s, calls %.1f cycles" % (hz, point, call))
 		for name, counts in short.items():
 			for cnt in counts:
 				exact = cnt * hz / units[name]

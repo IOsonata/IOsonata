@@ -61,6 +61,17 @@ class GenericDelayCalibration(unittest.TestCase):
 		self.assertNotIn("DelayCalibrationInterpolate(", arm)
 		self.assertNotIn("DelayCalibrationInterpolate(", riscv)
 
+	def test_cycle_delays_report_call_cycles(self):
+		source = TEST.read_text(encoding="utf-8")
+		cal = RISCV_CAL.read_text(encoding="utf-8")
+		for header in (ARM_CAL.read_text(encoding="utf-8"), cal):
+			self.assertIn("uint32_t CallCycles;", header)
+		# The RISC-V delays count cycles: the measure gives the call cycles
+		# beyond the count, the value of RISCV_DELAY_OVERHEAD_CYCLES
+		self.assertIn("RISCV_DELAY_OVERHEAD_CYCLES", cal)
+		self.assertIn("pPoint->CallCycles = ((uint32_t)beyond", cal)
+		self.assertIn('"Delay call %u Hz: %u cycles beyond the count\\r\\n"', source)
+
 	def test_only_generic_system_core_clock_header_remains(self):
 		canonical = ROOT / "include/coredev/system_core_clock.h"
 		self.assertTrue(canonical.is_file())

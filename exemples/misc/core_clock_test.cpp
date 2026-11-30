@@ -12,7 +12,8 @@ nsDelay at the highest and lowest CPU frequency, within 2 percent, and prints
 the time of 1000 calls of nsDelay of 1 us and of usDelay of 100 us and 1 us.
 With CORE_CLOCK_TEST_DELAY_CALIBRATION, the delay factors are measured at
 both frequencies, timed again with the measured values, and printed for the
-port.
+port. Delays that count CPU cycles print the cycles of a call beyond its
+count instead.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 21, 2026
@@ -574,6 +575,8 @@ static bool CoreClockTestDelayCheck(const char *pName, uint32_t *pUs, uint32_t *
 // Measure the delay factors at this frequency, DWT when the core has it,
 // the HF timer times otherwise. The delays are timed again with the measured
 // factors before they are printed, then the factors of the code are back.
+// Delays that count CPU cycles have no loop factor: the CPU cycles of a call
+// beyond its count are printed, the value the port takes off each count.
 static void CoreClockTestDelayCalibrate(DelayCalibrationPoint_t *pSample,
 	uint32_t UsElapsed, uint32_t NsElapsed)
 {
@@ -586,6 +589,12 @@ static void CoreClockTestDelayCalibrate(DelayCalibrationPoint_t *pSample,
 		!DelayCalibrationFromTimer(SystemCoreClockGet(), UsElapsed, NsElapsed, pSample))
 	{
 		CoreClockTestPrint("Delay calibration: UNSUPPORTED\r\n");
+		return;
+	}
+	if (pSample->UsLoopsPerSecond == 0U || pSample->NsLoopsPerSecond == 0U)
+	{
+		CoreClockTestPrint("Delay call %u Hz: %u cycles beyond the count\r\n",
+			(unsigned)pSample->CpuHz, (unsigned)pSample->CallCycles);
 		return;
 	}
 	CoreClockTestPrint("Measured %u Hz: us loop/s %u, ns loop/s %u\r\n",
