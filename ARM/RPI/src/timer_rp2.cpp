@@ -46,9 +46,9 @@ static const uint32_t s_TimerSetupNs[RP_TIMER_COUNT] = {
 #elif defined(RP2350)
 // Pico 2 Cortex-M33 at 150 MHz: TIMER0 alarms, TIMER1 alarms, SysTick.
 static const uint32_t s_TimerSetupNs[RP_TIMER_COUNT + 1] = {
-	32427, 16033, 14773, 14527,
-	14673, 14260, 14260, 14260,
-	26000
+	24560, 17273, 15739, 15174,
+	14366, 15287, 14807, 14460,
+	37000
 };
 #endif
 
