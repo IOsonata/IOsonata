@@ -54,7 +54,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
-| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Initial run: 1 failure in 4 checks. Button wake rerun pending. |
+| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake pin configuration and rearm passed. B1 wake from Stop and System OFF pending. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -383,8 +383,12 @@ the test requested priority 6 on a part with priorities 0 to 3. The run
 reported retention registers, System OFF RAM retention and resumable timer
 wake unsupported. It did not enter System OFF. The board now requests EXTI
 priority 3. On the F030x8 a rising pin interrupt on PA0 or PC13 also arms
-the corresponding WKUP input for System OFF. Button wake from Stop and the
-subsequent boot after System OFF await a board rerun.
+the corresponding WKUP input for System OFF.
+
+With `2682c5f9`, wake pin configuration and rearm passed. At the first
+Standby button prompt, pressing B2 RESET restarted the firmware with
+reset reason `0x02` (reset pin). The capture ended at the same prompt,
+before a B1 USER wake, System OFF entry or a final failure count.
 
 ## RP2 hardware results
 
