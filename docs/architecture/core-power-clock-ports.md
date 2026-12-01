@@ -38,6 +38,7 @@ November 25, 2026.
 | SAM4L | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | No |
 | SAM4E | No | No | Not reviewed | No |
 | nRF52, nRF5340 App/Net, nRF54L15/LM20A/LM20B, nRF9160/91x1 | Yes | Yes | Yes | Yes |
+| nRF7120 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST STM32F0 | Yes, F030x8 clock tested | Yes | Yes, F030x8 Stop tested | Yes, F030x8 PA0 tested in Stop and System OFF |
 | STM32L152RE | Yes, clock verified at 32 and 16 MHz | Yes | Stop restores the run clock before the GPIO handler | B1 on PC13 and external PA0 verified in Stop. PA0 verified through four System OFF wakes. |
 | ST STM32L4, L4+ | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
@@ -98,6 +99,25 @@ again on hardware.
 The nRF54LM20B library, CoreClockTest and CorePowerTest built in Debug and
 Release with zero errors and warnings. The LM20A and LM20B share the same core. The LM20A DK runs cover the
 shared core power and clock implementation for both build targets.
+
+## nRF7120 power and clock port (0.14)
+
+The nRF7120 uses the shared Nordic clock code (`system_clock_nrfx.cpp`) and
+the shared power code (`system_power_nrfx.cpp`) with the nRF54L style CLOCK,
+GRTC and REGULATORS blocks. The library provides the counted HF and LF clock
+requests, `SystemPowerModeSet`, `SystemSleep` (Standby with a timer or pin
+wake), System OFF with wake pins and the retention registers.
+
+RAM retention is not configured. The MEMCONF block has RET and RET2 registers,
+but the size of a retention block is not documented for this part, so System
+OFF keeps the reset state and `SystemRamRetain` returns false. The DK button
+GPIOTE mapping is not confirmed either, so the CorePowerTest board.h has no
+wake button and the test wakes from Standby with its timer.
+
+CoreClockTest, CorePowerTest and TimerTest are in
+[nRF7120x/exemples](../ARM/Nordic/nRF71/nRF7120x/exemples/). The library and
+the three tests build in Debug and Release with zero errors and warnings.
+They are not run on hardware.
 
 During the SAM D refactor, `system_samd.c` went from 4,466 to
 2,366 bytes at `-Os`, and the SAM D11 `CoreClockTest` Release image from
@@ -376,6 +396,7 @@ of every clock mode. Existing clock code still needs a family-by-family review.
 | --- | --- | --- |
 | nRF52 | Existing dedicated implementation | Preserve SoftDevice/MPSL ownership and tested HFXO requests |
 | nRF53, nRF54L, nRF91 | Existing shared implementation, with per-core restrictions | Verify per-core and SDK configurations |
+| nRF7120 | Shared implementation: Standby, System OFF, wake pins, retention registers; no RAM retention | Build checked; MEMCONF block size and DK button wake mapping to confirm, hardware pending |
 | STM32 L1 | Existing shared implementation | Audit selectors, ready waits and active clock users |
 | STM32 WBA | WBA65I Standby, GPIO wake, reset reason, backup registers and bank-wide SRAM retention on working branch | Validate radio ownership, SRAM bank retention and target build |
 | SAM4E | Reset, Backup mode, wake pins, GPBR; no SRAM retention in Backup | Slow-clock and main-clock/PLLA selection implemented; hardware validation pending |
