@@ -536,15 +536,16 @@ def test_sleep(e):
 
 
 def test_factors(e):
-	e.start(OSC_RC, 0, OSC_RC, 0)
-	us48 = e.var('SystemMicroSecLoopCnt')
-	ns48 = e.var('SystemnsDelayFactor')
-	e.start(OSC_RC, 0, OSC_RC, 8000000)
-	us8 = e.var('SystemMicroSecLoopCnt')
-	ns8 = e.var('SystemnsDelayFactor')
-	check('us factor ratio', abs(us48 - 6 * us8) <= 6, True)
-	check('ns factor ratio', abs(ns48 - 6 * ns8) <= 6, True)
-	check('factors set', us48 > 0 and ns48 > 0, True)
+	# Measured at 24 and 48 MHz, interpolated at 36 MHz, scaled from 24 MHz at 8 MHz.
+	for hz, us_rate, ns_rate in (
+		(48000000, 4799209, 11954892),
+		(24000000, 2665553, 5967882),
+		(36000000, 3732381, 8961387),
+		(8000000, 888518, 1989294),
+	):
+		e.start(OSC_RC, 0, OSC_RC, hz)
+		check(f'{hz} Hz us factor', e.var('SystemMicroSecLoopCnt'), us_rate * 65536 // 1000000)
+		check(f'{hz} Hz ns factor', e.var('SystemnsDelayFactor'), ns_rate * 65536 // 1000000000)
 
 
 TESTS = [test_init, test_hse_fail, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_sleep, test_factors]

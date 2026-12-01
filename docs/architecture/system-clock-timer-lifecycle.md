@@ -136,7 +136,7 @@ measures: a change to them needs every MCU calibrated again.
   bits runs `SystemMicroSecLoopCnt` loops: the full `uint32_t` range, no
   64-bit operation, 12 instructions besides the loop. `msDelay` calls it in
   parts, for the full `uint32_t` range of milliseconds.
-- Except the SAMD11, SAMD21, SAM4L, RA4M1, nRF52832, nRF52840, both
+- Except the STM32F030x8 at 24 and 48 MHz, SAMD11, SAMD21, SAM4L, RA4M1, nRF52832, nRF52840, both
   nRF5340 cores, RP2040, RP2350 Arm, nRF54L15 and nRF54LM20A at 64 and 128 MHz, and
   nRF9160 and nRF9151 at 64 MHz, the `usDelay` rates of the
   ports are not measured yet for the five-NOP loop. Other estimates use the

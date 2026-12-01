@@ -54,7 +54,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
-| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | 4 delay check failures across 48 and 24 MHz. Rerun pending with TIM6 at 250 kHz. | Pending | Pending |
+| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Measured factors passed at 48 and 24 MHz. Two checks failed with the old defaults. New defaults await a board run. | Pending | Pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -326,8 +326,22 @@ for `msDelay` and 1108 us for 1000 calls to `nsDelay(100000)`. TIM6 ran
 at 48 MHz and wrapped every 1.365 ms while interrupts were masked. Its
 update flag records only one pending wrap. The 24 MHz measurements also
 lost wraps. The board configuration now requests 250 kHz for TIM6, giving
-a 262.144 ms counter period at both CPU speeds. Delay calibration awaits
-a new board run.
+a 262.144 ms counter period at both CPU speeds.
+
+With TIM6 at 250 kHz, the two checks using the old defaults failed. Both
+checks using the measured factors passed. Each timing column below gives
+the elapsed microseconds for a 100 ms sample.
+
+| CPU | Factors in use | usDelay | msDelay | 1000 x nsDelay(100000) |
+| --- | --- | ---: | ---: | ---: |
+| 48 MHz | Old defaults | 90924 | 90932 | 89856 |
+| 48 MHz | Measured | 100004 | 100004 | 99856 |
+| 24 MHz | Old defaults | 81852 | 81860 | 90000 |
+| 24 MHz | Measured | 99992 | 100000 | 99832 |
+
+The STM32F030x8 library now uses the measured usDelay and nsDelay rates:
+2665553 and 5967882 loops/s at 24 MHz, and 4799209 and 11954892 loops/s
+at 48 MHz. Verification of the first timing block at each speed is pending.
 
 ## RP2 hardware results
 

@@ -104,8 +104,16 @@ void SystemCoreClockUpdate(void)
 	static const uint8_t ahbshift[16] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 7, 8, 9};
 
 	SystemCoreClock = s_MainHz >> ahbshift[(RCC->CFGR & RCC_CFGR_HPRE_Msk) >> RCC_CFGR_HPRE_Pos];
+#if defined(STM32F030x8)
+	// TIM6 measurements on the STM32F0308-DISCO, in loops per second.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, 2665553UL, 48000000UL, 4799209UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, 5967882UL, 48000000UL, 11954892UL));
+#else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
+#endif
 }
 
 // Wait until the bits of Mask are set, or clear. Bounded: a source that does

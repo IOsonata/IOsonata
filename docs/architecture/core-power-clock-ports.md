@@ -104,8 +104,9 @@ system file has the HF request, the other ST families link without it until
 they are ported. `tests/stm32f0/run_clock.py` runs the system file in an
 instruction set emulator with a model of the RCC, flash wait states, PWR and
 Stop mode. The F030x8 CoreClockTest, CorePowerTest and TimerTest build in
-Debug and Release; hardware runs are open and the delay loop factors are
-estimates until CoreClockTest measures them.
+Debug and Release. On the STM32F0308-DISCO the measured delay factors
+passed at 48 and 24 MHz. The compiled-in factors, TimerTest and CorePowerTest
+await hardware verification.
 
 Arm GCC linked CoreClockTest and CorePowerTest in Debug and Release for
 SAMD21, SAM4LCxC, SAM4LSxC and SAM4E16E using the project sources and
