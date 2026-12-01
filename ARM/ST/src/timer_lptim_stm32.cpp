@@ -208,7 +208,12 @@ static StLptDev_t s_StLptDev[ST_LPTIM_CNT];
 // Setup time of a delay on each timer in nsec. TimerInit sets it in
 // TimerDev_t nsSetup, TimerTest prints the value of each timer. 0 until
 // measured.
+#if defined(STM32G474xx)
+// NUCLEO-G474RE at 170 MHz, LPTIM1 on the 32768 Hz LSE.
+static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 882647 };
+#else
 static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 0, };
+#endif
 
 #ifdef LPTIM_DIER_ARRMIE
 static inline volatile uint32_t *StLptCmpReg(LPTIM_TypeDef *pReg, int TrigNo)

@@ -511,6 +511,13 @@ static StTimDev_t s_StTimDev[ST_TIM_CNT];
 static const int32_t s_StTimSetup[ST_TIM_CNT] = {
 	186604, 181834, 178480, 187020, 209750, 234750, 254688
 };
+#elif defined(STM32G474xx)
+// NUCLEO-G474RE at 170 MHz: TIM6, TIM7, TIM16, TIM17, TIM15, TIM2,
+// TIM3, TIM4, TIM5, TIM1, TIM8, TIM20.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	9541, 12682, 7047, 10236, 13824, 22400,
+	24718, 24035, 27342, 29047, 33718, 36906
+};
 #elif defined(STM32L152xE)
 // NUCLEO-L152RE at 32 MHz: TIM6, TIM7, TIM10, TIM11, TIM9, TIM2, TIM3, TIM4, TIM5.
 static const int32_t s_StTimSetup[ST_TIM_CNT] = {

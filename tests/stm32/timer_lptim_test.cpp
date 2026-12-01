@@ -291,7 +291,12 @@ static void TestInit(int k)
 	CHECK(l.pReg->CR == CR_RUN);
 	CHECK(l.pReg->ARR == 0xFFFF && l.pReg->CMP == 0);
 	CHECK(s_NvicEn[l.IrqNo] && s_NvicPrio[l.IrqNo] == 5);
-	CHECK(t.nsSetup == 0 && t.PowerOff != nullptr);
+	CHECK(t.PowerOff != nullptr);
+#if defined(STM32G474xx)
+	CHECK(t.nsSetup == 882647);
+#else
+	CHECK(t.nsSetup == 0);
+#endif
 
 #if ST_LPTIM_LF_REQUEST
 	// The LSI is the request of the system, held while the timer counts
