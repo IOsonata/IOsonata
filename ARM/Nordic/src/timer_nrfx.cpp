@@ -113,6 +113,10 @@ static const int32_t s_nRFxTimerSetup[TIMER_NRFX_RTC_MAX + TIMER_NRFX_HF_MAX] = 
 	// nRF9160 at 64 MHz, TimerTest, November 30, 2026.
 	164813, 181687,				// RTC0, RTC1
 	137562, 139937, 143438		// TIMER0 to TIMER2
+#elif defined(NRF9120_XXAA)
+	// nRF9151 at 64 MHz, TimerTest, November 30, 2026.
+	161000, 176500,				// RTC0, RTC1
+	137375, 140187, 143188		// TIMER0 to TIMER2
 #else
 	0
 #endif
