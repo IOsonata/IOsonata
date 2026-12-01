@@ -62,4 +62,7 @@ SOFTWARE.
 // Internal sources only; external crystal frequency is not assumed.
 #define CLOCK_DEMO_IRQ_PRIORITY 1
 
+// Keep the 100 ms sample within one TIM6 period while interrupts are masked.
+#define CORE_CLOCK_TEST_HF_TIMER_FREQ 250000U
+
 #endif // __BOARD_H__

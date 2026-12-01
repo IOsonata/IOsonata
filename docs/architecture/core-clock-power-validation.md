@@ -56,6 +56,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
+| [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Four delay timing checks failed with TIM6 at full rate. A 250 kHz reference awaits hardware verification at 170 and 85 MHz. | Pending | Pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -470,6 +471,29 @@ Four System OFF wakes restarted the firmware with reset reason `0x100`
 the marker written to backup register 1 before System OFF. The capture
 ended at the first Stop prompt of the fourth wake boot, before its final
 check and failure totals.
+
+## NUCLEO-G474RE hardware results
+
+The STM32G474RE Cortex-M4 started at 170 MHz with PCLK0 at 85 MHz.
+The shared LF and HF clock checks passed, including timer operation after
+release. Low-power mode selected 85 MHz and performance mode restored
+170 MHz. Both peripheral clocks returned the requested 85, 42.5 and
+21.25 MHz across three cycles and passed restoration.
+
+CoreClockTest reported four failures. The table shows the elapsed
+microseconds reported for a 100 ms request. TIM6 wrapped repeatedly while
+interrupts were masked, so these readings lost elapsed time.
+
+| CPU | Delay factors | usDelay | msDelay | 1000 x nsDelay(100000) |
+| --- | --- | ---: | ---: | ---: |
+| 170 MHz | Compiled-in | 640 | 255 | 565 |
+| 170 MHz | Runtime measured | 490 | 490 | 495 |
+| 85 MHz | Compiled-in | 1028 | 1029 | 604 |
+| 85 MHz | Runtime measured | 1282 | 511 | 603 |
+
+The G474 CoreClockTest now requests 250 kHz for TIM6. Its 16-bit counter
+then spans 262.144 ms, with 25,000 ticks in a 100 ms sample. Verification
+of the compiled-in and runtime factors at both speeds is pending.
 
 ## RP2 hardware results
 
