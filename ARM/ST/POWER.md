@@ -109,7 +109,12 @@ F401xC, L152xE, L432, L476, L496, L4S9, G474 and H753 at -O0 and -Os and calls
 each function in Unicorn against a model of the RCC reset flags, PWR, the RTC
 backup registers and alarm flag, the GPIO pull resistors and SCB SCR. The wake
 up pins and the RAM kept come from the reference manuals and datasheets in the
-script. Not run on hardware yet.
+script. On the NUCLEO-L152RE, CorePowerTest also verified that B1 (PC13)
+wakes the MCU from Stop and that an external button on PA0 (WKUP1) wakes it
+from both Stop and System OFF. Each of the four System OFF wakes reported
+reset reason `0x100` and preserved the backup-register marker. SRAM retention
+was verified across Stop. The L152RE loses SRAM in System OFF.
+[NUCLEO-L152RE hardware results](../../docs/architecture/core-clock-power-validation.md#nucleo-l152re-hardware-results)
 
 ## STM32WBA65 (0.14 branch)
 

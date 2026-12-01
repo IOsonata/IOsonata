@@ -1,25 +1,22 @@
-# CorePowerTest — generic MCU test
+# NUCLEO-L152RE CorePowerTest
 
-> **Release 0.14 migration:** This Eclipse managed project now compiles the shared
-> `exemples/misc/core_power_test.cpp` test. The legacy demo instructions below
-> are historical reference only; they do **not** describe the current test flow.
-> Check `src/board.h` for this board's UART, oscillator, timer and wake-pin setup.
-> Use the generic test output and capability reporting to determine supported
-> functionality; build and hardware validation remain target-specific.
+Build the STM32L152RE library and this Eclipse managed project in Release.
+Capture the ST-LINK virtual COM port at 1,000,000 baud, 8N1. The test's
+`Entering Standby` prompt enters STM32 Stop mode and resumes in the same
+boot. `Entering System OFF` enters STM32 Standby and starts a new boot on wake.
 
-## Historical demo notes (pre-migration)
+| Release configuration | Wake input | Hardware result |
+| --- | --- | --- |
+| Default | B1 USER on PC13, falling edge | Three Stop wakes, 19 checks, zero failures. This configuration skips System OFF. |
+| C++ preprocessor symbol `NUCLEO_L152RE_WAKE_PA0` | Normally open button from PA0 (Arduino A0) to 3.3 V, rising edge with pull-down | 12 Stop wakes and four System OFF wakes. The four completed runs passed 19, 20, 20 and 20 checks with zero failures. |
 
-# STM32L152RE CorePowerTest
+Press and release the selected button at each Stop prompt. For the PA0
+configuration, press it again at the System OFF prompt and capture the next
+boot. Reset reason `0x100` identifies wake by pin. The
+`System OFF reset-on-wake` check also requires the marker written to backup
+register 1 before System OFF. The fourth wake boot passed this check before
+the capture ended at its first Stop prompt.
 
-Build the matching library and this Eclipse managed project in the same
-configuration. UART pins come from TimerDemo; default baud is 1,000,000.
-This configuration does not assume a board wake pin. After reset-reason and
-retention-register output, it powers off the UART and requests MCU power off.
-Use RESET or a power cycle to start again. It is not a GPIO wake test.
-
-For a supported wake input, define WAKE_BUT_PORT, WAKE_BUT_PIN and
-WAKE_BUT_PINOP in board.h, with WAKE_BUT_SENSE for its active transition.
-Verify that the pin interrupt of the target wakes the MCU from that power mode.
-CorePowerTest on a target with existing verified wiring is the reference for
-that board. No watchdog is enabled. Build and hardware status are separate;
-see the cross-target demo matrix.
+Stop preserves static and stack RAM. Resumable timer wake and System OFF
+SRAM retention are unsupported on this port.
+[Board measurements](../../../../../../docs/architecture/core-clock-power-validation.md#nucleo-l152re-hardware-results)

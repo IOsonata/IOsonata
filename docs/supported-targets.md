@@ -231,7 +231,7 @@ entire series.
 | [STM32F401xC](../ARM/ST/STM32F4xx/STM32F401/lib/ioc/) | Startup, vector/linker files, shared STM32 GPIO/EXTI, UART and timer (TIM9/10/11/2/3/4/5/1), TIM PWM, IWDG, RTC | Library project links the shared GPIO, UART and timer drivers; no example project | Partial port: library builds; host tests of the UART and timer drivers. Hardware validation remains outstanding. |
 | STM32F301x8, STM32F302x8 | Vector files | No complete MCU application project | Deferred: no board is available for development or validation. The parts are active at ST. Incomplete startup and peripheral ports. |
 | [STM32WBA65](../ARM/ST/STM32WBAxx/STM32WBA65/lib/ioc/) | Startup with 100 MHz PLL1 clock, GPIO/EXTI, UART with GPDMA, I2C/SPI master and slave, LPTIM1/2 and TIM, TIM PWM, IWDG with timeout event, RTC, ADC4, SAI/I2S, PDM, SSD1315 display, BLE, RNG/AES/PKA crypto and OTG USB device | [Examples](../ARM/ST/STM32WBAxx/STM32WBA65/exemples/): GPIO, UART, timers, watchdog, RTC, I2C/SPI master/slave, display, joystick, audio, BLE peripheral/central/security, crypto and USB CDC | Hardware validated on STM32WBA65I-DK1: GPIO/EXTI, UART TX/RX, LPTIM/TIM callbacks, I2C and SPI master/slave (8 mode combinations each), advertising, Numeric Comparison and bonded reconnect after reset, crypto (51 passed, 0 failed), and USB CDC. Release CDC loopback: 60 seconds, 1.20 MB/s each direction, 0 errors and 0 pending. BLE central scan/connect/discovery/notification/reconnect are hardware validated. Explicit characteristic reads, USB reconnect/suspend/FS fallback and SPILoopback remain untested. |
-| [STM32L152RE](../ARM/ST/STM32L1xx/STM32L152RE/lib/ioc/) | Startup at 32 MHz, GPIO/EXTI, polling/interrupt UART, nine TIM instances, TIM PWM, IWDG and RTC | [Examples](../ARM/ST/STM32L1xx/STM32L152RE/exemples/): Blinky, TimerDemo, UartPrbsTxTest, UartLoopback and EepromDemo for NUCLEO-L152RE | Initial supported port; Debug/Release compile/link and modeled register tests pass. NUCLEO-L152RE: Blinky and UART TX pass; timer events and the data EEPROM demo are not confirmed on hardware. DMA and optional peripherals are not implemented; see [L1 port notes](../ARM/ST/STM32L1xx/README.md). |
+| [STM32L152RE](../ARM/ST/STM32L1xx/STM32L152RE/lib/ioc/) | Cortex-M3 at 32 or 16 MHz in the tested configurations, GPIO/EXTI, polling/interrupt UART, nine HF timers, TIM PWM, IWDG and RTC | [NUCLEO-L152RE examples](../ARM/ST/STM32L1xx/STM32L152RE/exemples/) include CoreClockTest, TimerTest, CorePowerTest, Blinky, TimerDemo, UartPrbsTxTest, UartLoopback and EepromDemo | Blinky, UART TX and all three core validation projects passed on hardware. Debug/Release builds and modeled register tests passed. UART DMA is unsupported. EepromDemo hardware verification is pending. [L1 port notes](../ARM/ST/STM32L1xx/README.md) |
 
 The L4 libraries build the shared STM32 [I2C](../ARM/ST/src/i2c_stm32v2.cpp)
 and [SPI](../ARM/ST/src/spi_stm32.cpp) drivers: master in polling, interrupt
@@ -283,13 +283,16 @@ level-shifter supply explained the temporary loss of UART output.
 
 The implementation was merged in [PR 75](https://github.com/IOsonata/IOsonata/pull/75).
 The exact flashed revision, successful build profile and complete tool versions
-were not recorded with these runs. Those functions are hardware validated. Other modes and timer instances
-were not covered by these runs. TIM14, TIM17,
-TIM15, TIM3 and TIM1 still need hardware coverage. These runs used the F030x8
-timer source that the shared STM32 timer driver replaced on 2026-10-14; the
-shared driver needs the TIM6 and TIM16 runs again.
-STM32L152RE now has an initial minimum port and NUCLEO-L152RE example projects.
-Build and modeled register checks pass; hardware validation remains pending.
+were not recorded with those runs. The later 0.14 run on the STM32F0308-DISCO
+verified all seven timers using the shared driver, including TIM6 and TIM16.
+[STM32F0308-DISCO hardware results](architecture/core-clock-power-validation.md#stm32f0308-disco-hardware-results)
+
+On the NUCLEO-L152RE, the STM32L152RET6 passed CoreClockTest at 32 and
+16 MHz. At 32 MHz, all nine HF timers passed TimerTest with compensated
+one-second errors from -16 to +14 us. CorePowerTest verified three B1 wakes
+and 12 external PA0 wakes from Stop. Four PA0 wakes from System OFF
+verified reset-on-wake and backup-register retention.
+[NUCLEO-L152RE hardware results](architecture/core-clock-power-validation.md#nucleo-l152re-hardware-results)
 
 ## NXP, Espressif and Raspberry Pi
 
