@@ -373,6 +373,33 @@ def test_pinhook(e, pins):
 	return 4
 
 
+def test_pin_sense(e, pins, low):
+	"""Configure the GPIO sense without allocating an EXTI interrupt."""
+	m = e.m
+	reg = m.csr if m.fam == 1 else m.cr3 if m.fam == 2 else m.wkupepr
+	scale = m.ewup if m.fam == 1 else 1
+	mask = ((1 << len(pins)) - 1) * scale
+	for i, (port, pin) in enumerate(pins):
+		bit = (1 << i) * scale if gpio(e, port) else 0
+		for sense, expected in ((HIGH, bit), (LOW, bit if low else 0), (DISABLE, 0)):
+			e.call('IOPinSetSense', port, pin, sense)
+			e.call('SystemPowerOff')
+			check(f'P{chr(65 + port)}{pin} wake sense {sense}', m.get(reg) & mask, expected)
+	for port, pin in ((B, 0), (A, 1), (C, 12), (A, 16)):
+		if (port, pin) not in pins:
+			e.call('IOPinSetSense', port, pin, HIGH)
+	e.call('SystemPowerOff')
+	check('unmapped pins leave WKUP disabled', m.get(reg) & mask, 0)
+	port, pin = pins[0]
+	check('wake interrupt allocated', e.call('PwrTestPinInterrupt', port, pin), pin)
+	e.call('SystemPowerOff')
+	check('interrupt also arms WKUP1', m.get(reg) & mask, scale)
+	e.call('IOPinDisableInterrupt', pin)
+	e.call('SystemPowerOff')
+	check('interrupt disable clears WKUP1', m.get(reg) & mask, 0)
+	return 3 * len(pins) + 4
+
+
 def gpio(e, port):
 	return e.t[13 + port]
 
@@ -498,7 +525,7 @@ def main():
 				flags += ['-I' + str(ROOT / d) for d in ('include', 'ARM/include', 'ARM/CMSIS/Core/Include',
 						  'ARM/ST/include', 'ARM/ST/src', 'ARM/ST/' + family + '/include')]
 				objects = []
-				for src in ('tests/stm32/power_fw.cpp', 'ARM/ST/src/system_power_stm32.cpp'):
+				for src in ('tests/stm32/power_fw.cpp', 'ARM/ST/src/system_power_stm32.cpp', 'ARM/ST/src/iopincfg_stm32.cpp'):
 					obj = td / (Path(src).stem + '.o')
 					run([cxx, *flags, '-c', str(ROOT / src), '-o', str(obj)])
 					objects.append(str(obj))
@@ -512,6 +539,7 @@ def main():
 					n += test_wakepin(Emu(exe, cpu), pins, low)
 					n += test_poweroff(Emu(exe, cpu), pins, low)
 					n += test_pinhook(Emu(exe, cpu), pins)
+					n += test_pin_sense(Emu(exe, cpu), pins, low)
 				except (Fail, UcError) as ex:
 					raise SystemExit(f'FAIL {part} {opt}: {ex}')
 				print(f'{part} {opt}: {n} checks PASS', flush=True)

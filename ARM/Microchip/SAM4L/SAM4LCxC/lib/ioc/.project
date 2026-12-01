@@ -946,6 +946,11 @@
 			<locationURI>$%7BPARENT-3-PROJECT_LOC%7D/src/iopincfg_sam4l.c</locationURI>
 		</link>
 		<link>
+			<name>src/coredev/iopin_sense_sam4l.c</name>
+			<type>1</type>
+			<locationURI>$%7BPARENT-3-PROJECT_LOC%7D/src/iopin_sense_sam4l.c</locationURI>
+		</link>
+		<link>
 			<name>src/coredev/spi.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/coredev/spi.cpp</locationURI>

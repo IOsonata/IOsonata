@@ -598,12 +598,15 @@ int IOPinAllocateInterrupt(int IntPrio, int PortNo, int PinNo,
 
 void IOPinSetSense(int PortNo, int PinNo, IOPINSENSE Sense)
 {
+	if ((unsigned)PinNo >= IOPIN_MAX_INT || Stm32Gpio(PortNo) == NULL)
+	{
+		return;
+	}
 #if defined(STM32_WAKE_AVAILABLE)
 	// Wakes the MCU from power off with no interrupt of the pin enabled
 	Stm32WakePinSense(PortNo, PinNo, (int)Sense);
 #endif
-	if ((unsigned)PinNo >= IOPIN_MAX_INT ||
-		s_ExtiHook[PinNo].Handler == NULL ||
+	if (s_ExtiHook[PinNo].Handler == NULL ||
 		s_ExtiHook[PinNo].PortNo != (uint8_t)PortNo)
 	{
 		return;

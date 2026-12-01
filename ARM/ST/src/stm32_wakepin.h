@@ -254,6 +254,12 @@ static inline bool Stm32WakePinSet(int PortNo, int PinNo, int Sense)
 	shift = line * 2U;
 	sel = (uint32_t)s_Stm32WakePins[idx].Select << shift;
 
+	// Another pin may own this WKUP line.
+	if (!on && (PWR->WUCR3 & (3UL << shift)) != sel)
+	{
+		return false;
+	}
+
 	PWR->WUCR1 &= ~bit;
 	if (on == false)
 	{

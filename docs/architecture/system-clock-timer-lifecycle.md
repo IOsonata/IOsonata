@@ -245,14 +245,16 @@ to prepare them and arms its wake source. The drivers implement those
 operations and own the peripheral registers. `SystemSleep()` handles MCU
 sleep entry, clocks and return to the caller.
 
-A wake source is a device interrupt, enabled through the driver of that
-device. For a wake pin the application calls `IOPinEnableInterrupt` or
-`IOPinAllocateInterrupt` of the pin driver, or `IOPinSetSense` to arm a pin
-for power off wake with no interrupt; for a timed wake it arms a
-timer trigger. The MCU power code has no function that selects a wake
-device and does not call a device driver. Where a pin needs more than its
-interrupt to wake the MCU from a sleep or power off state, the pin driver
-of the port does it when the interrupt is enabled.
+The application configures a wake input through the pin driver. After configuring
+the pin as an input, call `IOPinSetSense(PortNo, PinNo, Sense)` with a polarity
+supported by that pin in the intended power mode. Pass `IOPINSENSE_DISABLE`
+to disarm it. The function returns `void`. The board must identify a supported
+pin and polarity. A pin that wakes resumable sleep may have no route to System OFF.
+
+For a callback after resumable sleep, enable the pin interrupt with
+`IOPinEnableInterrupt` or `IOPinAllocateInterrupt`. A dedicated wake input can
+reset the MCU from System OFF without a callback. The pin driver handles the
+MCU-specific wake routing. A timer wake uses a trigger armed by the timer driver.
 
 For example, if the last UART byte must reach the wire, the application
 waits for transmit completion through the UART driver. If UART RX is the

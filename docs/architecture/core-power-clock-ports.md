@@ -51,14 +51,10 @@ November 25, 2026.
 | Renesas | No | Not reviewed | Not reviewed | No |
 | Espressif | No | Not reviewed | No | No |
 
-The last column: the remaining older ports still define `SystemWakePin`, which is no
-longer an application function. `CorePowerTest` enables the wake button
-with `IOPinAllocateInterrupt`. Until the pin driver of a port makes its pin
-interrupt wake the MCU, the button wake of `CorePowerTest` is not expected
-to work on that port, and the `SystemWakePin` text in this document and in
-the port documents describes code to be removed. On SAM D the
-pin driver requests the low frequency clock for the EIC, so an enabled pin
-interrupt wakes the MCU from Standby and `SystemSleep` calls no driver.
+For a System OFF wake input, configure the board pin and call
+`IOPinSetSense` with its supported polarity. `CorePowerTest` also allocates
+a pin interrupt to verify callback delivery after resumable sleep. On SAM D
+the pin driver requests the low frequency clock for the EIC.
 
 The Nordic clock code takes the sources from the board oscillator descriptor
 when it starts an oscillator. The peripheral clock is the fixed 16 MHz
@@ -1615,7 +1611,7 @@ These results apply to the cleaned implementation at `f834cf5e0`.
 ### Supported behavior and remaining work
 
 `SystemSleep()` attempts resumable Light-sleep using pins configured with
-`SystemWakePin()`. If preparation cannot establish the required pin or
+`IOPinSetSense()` or an enabled GPIO interrupt. If preparation cannot establish the required pin or
 controller state, it falls back to CPU WFI. A wake input already active
 prevents hardware sleep preparation. Wake-owned GPIO interrupt configuration
 is restored on return.

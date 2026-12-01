@@ -12,6 +12,7 @@ static Pm s_Pm;
 static Bpm s_Bpm;
 static Bscif s_Bscif;
 static Eic s_Eic;
+static Gpio s_Gpio;
 static std::jmp_buf s_Off;
 PowerTestScb g_PowerTestScb;
 uint32_t g_PowerTestMask;
@@ -60,7 +61,10 @@ void PowerTestWfi(void)
 #define SAM4L_BPM (&s_Bpm)
 #define SAM4L_BSCIF (&s_Bscif)
 #define SAM4L_EIC (&s_Eic)
+#undef SAM4L_GPIO
+#define SAM4L_GPIO (&s_Gpio)
 #include "../../ARM/Microchip/SAM4L/src/system_power_sam4l.cpp"
+#include "../../ARM/Microchip/SAM4L/src/iopin_sense_sam4l.c"
 
 // The host register model retains the normal CPU rate across sleep.
 uint32_t SystemCoreClockGet(void) { return 12000000U; }
@@ -101,11 +105,12 @@ int main(void)
 	assert(SystemRetRegRead(4) == 0);
 	assert(!SystemRamRetain(HRAMC0_ADDR, HRAMC0_SIZE, true));
 	assert(!SystemRamRetain(HRAMC1_ADDR, HRAMC1_SIZE, false));
-	assert(!SystemWakePin(0, 16, IOPINSENSE_LOW_TRANSITION));
-	assert(!SystemWakePin(-1, 6, IOPINSENSE_LOW_TRANSITION));
-	assert(!SystemWakePin(0, 6, IOPINSENSE_TOGGLE));
+	IOPinSetSense(0, 16, IOPINSENSE_LOW_TRANSITION);
+	IOPinSetSense(-1, 6, IOPINSENSE_LOW_TRANSITION);
+	IOPinSetSense(0, 6, IOPINSENSE_TOGGLE);
+	assert(s_Bpm.BPM_BKUPPMUX == 0);
 	s_Eic.EIC_CTRL = 1 << 1;
-	assert(!SystemWakePin(0, 6, IOPINSENSE_LOW_TRANSITION));
+	IOPinSetSense(0, 6, IOPINSENSE_LOW_TRANSITION);
 	assert(s_Eic.EIC_DIS == 0);
 	// Start with retained hardware and freshly initialized driver RAM, as
 	// after Backup wake. An enabled EIC line alone was refused above.
@@ -115,12 +120,12 @@ int main(void)
 	s_Eic.EIC_ASYNC = 1U << 1;
 	for (i = 0; i < 3U; i++)
 	{
-		assert(SystemWakePin(IOPORTA, 6, IOPINSENSE_LOW_TRANSITION));
+		IOPinSetSense(IOPORTA, 6, IOPINSENSE_LOW_TRANSITION);
 		assert(s_Eic.EIC_EN == (1U << 1));
 		assert(s_Bpm.BPM_BKUPPMUX & (1U << 1));
 	}
 	assert(s_Eic.EIC_IER == (1U << 1));
-	assert(SystemWakePin(IOPORTA, 6, IOPINSENSE_DISABLE));
+	IOPinSetSense(IOPORTA, 6, IOPINSENSE_DISABLE);
 	assert(s_Eic.EIC_IDR == (1U << 1));
 	assert(!(s_Bpm.BPM_BKUPPMUX & (1U << 1)));
 	s_Eic.EIC_CTRL = 0;
@@ -130,8 +135,8 @@ int main(void)
 	for (i = 0; i < sizeof(s_Sam4lBackupPins) / sizeof(s_Sam4lBackupPins[0]); i++)
 	{
 		bit = s_Sam4lBackupPins[i].Mask;
-		assert(SystemWakePin(s_Sam4lBackupPins[i].Port, s_Sam4lBackupPins[i].Pin,
-				IOPINSENSE_HIGH_TRANSITION));
+		IOPinSetSense(s_Sam4lBackupPins[i].Port, s_Sam4lBackupPins[i].Pin,
+				IOPINSENSE_HIGH_TRANSITION);
 		assert(s_Eic.EIC_EN == bit);
 		assert(s_Eic.EIC_IER == bit);
 		assert(s_Eic.EIC_IDR == bit);
@@ -139,11 +144,11 @@ int main(void)
 		assert(s_Eic.EIC_ASYNC & bit);
 		assert(s_Eic.EIC_LEVEL & bit);
 		assert(s_Bpm.BPM_BKUPPMUX & bit);
-		assert(SystemWakePin(s_Sam4lBackupPins[i].Port, s_Sam4lBackupPins[i].Pin,
-				IOPINSENSE_LOW_TRANSITION));
+		IOPinSetSense(s_Sam4lBackupPins[i].Port, s_Sam4lBackupPins[i].Pin,
+				IOPINSENSE_LOW_TRANSITION);
 		assert(!(s_Eic.EIC_LEVEL & bit));
-		assert(SystemWakePin(s_Sam4lBackupPins[i].Port, s_Sam4lBackupPins[i].Pin,
-				IOPINSENSE_DISABLE));
+		IOPinSetSense(s_Sam4lBackupPins[i].Port, s_Sam4lBackupPins[i].Pin,
+				IOPINSENSE_DISABLE);
 		assert(s_Eic.EIC_DIS == bit);
 		assert(!(s_Bpm.BPM_BKUPPMUX & bit));
 		assert(s_Eic.EIC_LEVEL & (1UL << 31));
@@ -152,11 +157,12 @@ int main(void)
 		assert(g_PowerTestMask == 0);
 	}
 #if defined(SAM4LSXA) || defined(SAM4LCXA)
-	assert(!SystemWakePin(1, 1, IOPINSENSE_LOW_TRANSITION));
+	IOPinSetSense(1, 1, IOPINSENSE_LOW_TRANSITION);
 #endif
 #if !defined(SAM4LSXC) && !defined(SAM4LCXC)
-	assert(!SystemWakePin(2, 3, IOPINSENSE_LOW_TRANSITION));
+	IOPinSetSense(2, 3, IOPINSENSE_LOW_TRANSITION);
 #endif
+	assert(s_Bpm.BPM_BKUPPMUX == 0);
 	s_SavedCpuDivider = PM_CPUSEL_CPUDIV | PM_CPUSEL_CPUSEL(0);
 	s_SavedPbaDivider = PM_PBASEL_PBDIV | PM_PBASEL_PBSEL(0);
 	s_SavedPbbDivider = 0U;
@@ -195,7 +201,7 @@ int main(void)
 	s_Pm.PM_PBAMASK = 0U;
 
 	// EIC8 simulates the latched wake button interrupt after a RETENTION
-	// wake. EIC9 is not a SystemWakePin line and must not be acknowledged.
+	// wake. EIC9 is not a backup wake line and must not be acknowledged.
 	s_Eic.EIC_CTRL = (1U << 8) | (1U << 9);
 	s_Eic.EIC_IMR = (1U << 8) | (1U << 9);
 	s_Eic.EIC_ASYNC = (1U << 8) | (1U << 9);

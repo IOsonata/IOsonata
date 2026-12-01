@@ -264,8 +264,6 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio, uint32_t PortNo, uint32_t PinN
 	s_GpIOSenseEvt[IntNo].pCtx = pCtx;
 
 	reg->PIO_IER = 1 << PinNo; 
-	// The pin wakes the Backup mode with the level it senses
-	(void)Sam4eWakePinSet(PortNo, PinNo, Sense);
 	
 	switch (IntNo)
 	{
@@ -358,14 +356,17 @@ int IOPinAllocateInterrupt(int IntPrio, int PortNo, int PinNo, IOPINSENSE Sense,
  */
 void IOPinSetSense(int PortNo, int PinNo, IOPINSENSE Sense)
 {
-	if (PortNo < 0 || PinNo < 0 || PortNo > IOPIN_MAX_PORT || PinNo > 31)
+	Sam4ePio *reg;
+	uint32_t pinmask;
+
+	if ((unsigned)PortNo >= IOPIN_MAX_PORT || (unsigned)PinNo >= 32U)
 	{
 		return;
 	}
-	
-	Sam4ePio *reg = (Sam4ePio *)((uint32_t)SAM4E_PIOA + PortNo * 0x200);
-	uint32_t pinmask = 1 << PinNo;
-	
+
+	reg = (Sam4ePio *)((uint32_t)SAM4E_PIOA + PortNo * 0x200);
+	pinmask = 1UL << PinNo;
+
 	switch (Sense)
 	{
 		case IOPINSENSE_LOW_TRANSITION:
@@ -380,6 +381,7 @@ void IOPinSetSense(int PortNo, int PinNo, IOPINSENSE Sense)
 			reg->PIO_AIMDR |= pinmask;
 			break;
 	}
+	(void)Sam4eWakePinSet(PortNo, PinNo, Sense);
 }
 
 /**

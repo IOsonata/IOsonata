@@ -506,25 +506,14 @@ void SystemPowerOff(void);
  * intended wake sources. The application decides when it is ready to sleep.
  *
  * The MCU port handles sleep entry and clocks. Execution resumes after this
- * call with RAM and stack intact. The wake sources are the device interrupts
- * the application enabled through the device drivers, a pin interrupt of
- * coredev/iopincfg.h for a wake pin. Reset reasons are preserved.
+ * call with RAM and stack intact. The application arms wake through a device
+ * driver. For GPIO, use IOPinSetSense on a wake-capable input or enable
+ * a pin interrupt when a callback is needed. Reset reasons are preserved.
  *
  * Unlike SystemPowerOff, this operation never requests a reset-on-wake
  * state. It is optional on MCUs without a supported resumable sleep mode.
  */
 void SystemSleep(void);
-
-/**
- * @brief	Wakeup pin of ports not yet converted
- *
- * Not an application service. The application makes a pin wake the MCU by
- * enabling its interrupt with the pin driver, IOPinEnableInterrupt or
- * IOPinAllocateInterrupt of coredev/iopincfg.h. This declaration only keeps
- * the ports that still define the function building. It is removed with the
- * last of them.
- */
-bool SystemWakePin(int PortNo, int PinNo, int Sense);
 
 /**
  * @brief	Number of retention registers

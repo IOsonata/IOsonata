@@ -34,44 +34,12 @@ SOFTWARE.
 #include <stddef.h>
 #include "sam4lxxx.h"
 #include "coredev/system_core_clock.h"
-#include "coredev/iopincfg.h"
+#include "sam4l_power.h"
 
 // Datasheet 42023H, table 11-3. The device header defines no field names.
-#define SAM4L_BACKUP_WAKE_EIC (1UL << 0)
 #define SAM4L_BACKUP_WAKE_AST (1UL << 1)
 #define SAM4L_BACKUP_WAKE_WDT (1UL << 2)
 #define SAM4L_BACKUP_WAKE_BOD ((1UL << 3) | (1UL << 4))
-
-static const struct {
-	int Port;
-	int Pin;
-	uint32_t Mask;
-} s_Sam4lBackupPins[] = {
-#if defined(SAM4LCXB) || defined(SAM4LSXB) || defined(SAM4LCXC) || defined(SAM4LSXC)
-	{ IOPORTB, 1, 1UL << 0 },
-#endif
-	{ IOPORTA, 6, 1UL << 1 },
-	{ IOPORTA, 4, 1UL << 2 },
-	{ IOPORTA, 5, 1UL << 3 },
-	{ IOPORTA, 7, 1UL << 4 },
-#if defined(SAM4LCXC) || defined(SAM4LSXC)
-	{ IOPORTC, 3, 1UL << 5 },
-	{ IOPORTC, 4, 1UL << 6 },
-	{ IOPORTC, 5, 1UL << 7 },
-	{ IOPORTC, 6, 1UL << 8 },
-#endif
-};
-
-static void Sam4lPowerClockEnable(uint32_t Mask)
-{
-	uint32_t value;
-
-	value = SAM4L_PM->PM_PBDMASK | Mask;
-
-	SAM4L_PM->PM_UNLOCK = PM_UNLOCK_KEY(0xaa) |
-			PM_UNLOCK_ADDR(offsetof(Pm, PM_PBDMASK));
-	SAM4L_PM->PM_PBDMASK = value;
-}
 
 uint32_t SystemResetReason(void)
 {
@@ -127,69 +95,6 @@ uint32_t SystemResetReason(void)
 	return reason;
 }
 
-bool SystemWakePin(int PortNo, int PinNo, int Sense)
-{
-	uint32_t bit = 0;
-	uint32_t state;
-	unsigned i;
-
-	if (Sense != IOPINSENSE_DISABLE && Sense != IOPINSENSE_LOW_TRANSITION &&
-			Sense != IOPINSENSE_HIGH_TRANSITION)
-	{
-		return false;
-	}
-	for (i = 0; i < sizeof(s_Sam4lBackupPins) / sizeof(s_Sam4lBackupPins[0]); i++)
-	{
-		if (s_Sam4lBackupPins[i].Port == PortNo && s_Sam4lBackupPins[i].Pin == PinNo)
-		{
-			bit = s_Sam4lBackupPins[i].Mask;
-			break;
-		}
-	}
-	if (bit == 0)
-	{
-		return false;
-	}
-	state = DisableInterrupt();
-	Sam4lPowerClockEnable(PM_PBDMASK_BPM | PM_PBDMASK_EIC);
-	// Backup pin routing survives a Backup wake; SRAM ownership does not.
-	// Reuse a routed wake line, but leave an ordinary EIC user's line alone.
-	if ((SAM4L_EIC->EIC_CTRL & bit) && !(SAM4L_BPM->BPM_BKUPPMUX & bit))
-	{
-		EnableInterrupt(state);
-		return false;
-	}
-	SAM4L_EIC->EIC_DIS = bit;
-	SAM4L_EIC->EIC_IDR = bit;
-	if (Sense == IOPINSENSE_DISABLE)
-	{
-		SAM4L_BPM->BPM_BKUPPMUX &= ~bit;
-		// Keep the shared EIC wake enable for any other configured line.
-		EnableInterrupt(state);
-		return true;
-	}
-	SAM4L_EIC->EIC_MODE |= bit;
-	SAM4L_EIC->EIC_ASYNC |= bit;
-	SAM4L_EIC->EIC_FILTER &= ~bit;
-	if (Sense == IOPINSENSE_HIGH_TRANSITION)
-	{
-		SAM4L_EIC->EIC_LEVEL |= bit;
-	}
-	else
-	{
-		SAM4L_EIC->EIC_LEVEL &= ~bit;
-	}
-	// Datasheet 21.6.5 requires IMR for wakeup. The NVIC interrupt is
-	// left disabled: Backup wake resets the core instead of calling an ISR.
-	SAM4L_EIC->EIC_ICR = bit;
-	SAM4L_BPM->BPM_BKUPPMUX |= bit;
-	SAM4L_BPM->BPM_BKUPWEN |= SAM4L_BACKUP_WAKE_EIC;
-	SAM4L_EIC->EIC_IER = bit;
-	SAM4L_EIC->EIC_EN = bit;
-	EnableInterrupt(state);
-	return true;
-}
-
 // RETENTION: the core and the logic are off, RAM and registers are kept.
 // The wake sources are the interrupts the application enabled through the
 // device drivers and that work without the main clock: an EIC pin, the AST
@@ -230,10 +135,9 @@ void SystemSleep(void)
 		(void)SAM4L_BPM->BPM_PMCON;
 		SCB->SCR = (scr & ~SCB_SCR_SLEEPONEXIT_Msk) | SCB_SCR_SLEEPDEEP_Msk;
 
-		// SystemWakePin uses level-triggered EIC wake. Its flag can stay set
+		// The pin driver uses level-triggered EIC wake. Its flag can stay set
 		// after the button is released; acknowledge it just before WFI.
-		// Flags of other EIC interrupt handlers are not touched. This goes
-		// away when the wake pin moves to the pin driver.
+		// Flags of other EIC interrupt handlers are not touched.
 		wakeEic = SAM4L_EIC->EIC_CTRL & SAM4L_EIC->EIC_IMR & SAM4L_EIC->EIC_ASYNC &
 			SAM4L_BPM->BPM_BKUPPMUX;
 		if (wakeEic != 0U)

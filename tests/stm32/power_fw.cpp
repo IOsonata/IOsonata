@@ -207,12 +207,23 @@ extern "C" __attribute__((used, noinline)) void PwrTestPinHook(int PortNo, int P
 	Stm32WakePinSense(PortNo, PinNo, Sense);
 }
 
+static void PinHandler(int, void *)
+{
+}
+
+extern "C" int PwrTestPinInterrupt(int PortNo, int PinNo)
+{
+	return IOPinAllocateInterrupt(1, PortNo, PinNo, IOPINSENSE_HIGH_TRANSITION, PinHandler, nullptr);
+}
+
 // Keeps the power functions the emulator calls, never run
 extern "C" void ResetHandler(void)
 {
 	SystemRetRegWrite(SystemRetRegCount(), SystemRetRegRead((int)SystemResetReason()));
 	(void)PwrTestWakePin(0, 0, 0);
 	PwrTestPinHook(0, 0, 0);
+	IOPinDisableInterrupt(PwrTestPinInterrupt(0, 0));
+	IOPinSetSense(0, 0, IOPINSENSE_DISABLE);
 	(void)SystemRamRetain(0, 0, true);
 	SystemPowerOff();
 }

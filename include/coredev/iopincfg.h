@@ -373,8 +373,10 @@ int IOPinAllocateInterrupt(int IntPrio, int PortNo, int PinNo, IOPINSENSE Sense,
 /**
  * @brief Set I/O pin sensing option
  *
- * Some hardware allow pin sensing to wake up or active other subsystem without
- * requiring enabling interrupts. This requires the I/O already configured
+ * Configure the pin as an input first. On a wake-capable input, select the
+ * sense supported by the MCU in the intended sleep mode. IOPINSENSE_DISABLE
+ * clears the sense. Hardware with a dedicated wake input can wake the MCU
+ * without a GPIO interrupt callback. The board supplies the pin and polarity.
  *
  * @param	PortNo : Port number (up to 32 ports)
  * @param	PinNo   : Pin number (up to 32 pins)

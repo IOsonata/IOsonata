@@ -190,28 +190,27 @@ int main()
 #endif
 
 #if defined(ESP32C3) || defined(ESP32C6)
-	assert(!SystemWakePin(1, 6, IOPINSENSE_LOW_TRANSITION));
-	assert(!SystemWakePin(0, -1, IOPINSENSE_LOW_TRANSITION));
-	assert(!SystemWakePin(0, 6, IOPINSENSE_TOGGLE));
-	assert(SystemWakePin(0, 6, IOPINSENSE_LOW_TRANSITION));
-	assert(s_GpioIsr[6].Handler == Esp32WakePinInterrupt);
-	Edge(6);
-	assert((uint32_t(ESP32_GPIO_STATUS_REG32) & (1U << 6)) == 0);
-	assert(SystemWakePin(0, 6, IOPINSENSE_HIGH_TRANSITION));
+	IOPinSetSense(1, 6, IOPINSENSE_LOW_TRANSITION);
+	IOPinSetSense(0, -1, IOPINSENSE_LOW_TRANSITION);
+	assert(s_WakeSense[6] == IOPINSENSE_DISABLE);
+	IOPinSetSense(0, 6, IOPINSENSE_LOW_TRANSITION);
+	assert(s_WakeSense[6] == IOPINSENSE_LOW_TRANSITION);
+	assert(s_GpioIsr[6].Handler == nullptr);
+	assert(!(uint32_t(ESP32_GPIO_PIN_REG32(6)) & ESP32_GPIO_PIN_INT_ENA_Msk));
+	IOPinSetSense(0, 6, IOPINSENSE_HIGH_TRANSITION);
 #if defined(ESP32C6)
 	ESP32_LP_AON_GPIO_MUX_REG |= 1U << 6;
-	assert(!SystemWakePin(0, 6, IOPINSENSE_LOW_TRANSITION));
+	IOPinSetSense(0, 6, IOPINSENSE_LOW_TRANSITION);
+	assert(s_WakeSense[6] == IOPINSENSE_HIGH_TRANSITION);
 #endif
-	assert(SystemWakePin(0, 6, IOPINSENSE_DISABLE));
-	assert(s_GpioIsr[6].Handler == nullptr);
+	IOPinSetSense(0, 6, IOPINSENSE_DISABLE);
+	assert(s_WakeSense[6] == IOPINSENSE_DISABLE);
 #if defined(ESP32C6)
 	ESP32_LP_AON_GPIO_MUX_REG &= ~(1U << 6);
 #endif
 	assert(IOPinEnableInterrupt(7, 2, 0, 6, IOPINSENSE_TOGGLE, Other, &s_Other));
-	before = ESP32_GPIO_PIN_REG32(6);
-	assert(!SystemWakePin(0, 6, IOPINSENSE_LOW_TRANSITION));
-	assert(!SystemWakePin(0, 6, IOPINSENSE_DISABLE));
-	assert(uint32_t(ESP32_GPIO_PIN_REG32(6)) == before);
+	IOPinSetSense(0, 6, IOPINSENSE_LOW_TRANSITION);
+	assert(s_WakeSense[6] == IOPINSENSE_LOW_TRANSITION);
 	assert(s_GpioIsr[6].Handler == Other);
 	IOPinDisableInterrupt(7);
 #endif
@@ -221,7 +220,11 @@ int main()
 	ESP32_REG32(0x600080D0UL) = 1U << 1;
 	ESP32_REG32(0x60008110UL) = (1U << 31) | (1U << 3);
 	IOPinConfig(0, 3, IOPINOP_GPIO, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL);
-	assert(SystemWakePin(0, 3, IOPINSENSE_LOW_TRANSITION));
+	IOPinSetSense(0, 3, IOPINSENSE_LOW_TRANSITION);
+	ESP32_GPIO_IN_REG32 = 1U << 3;
+	assert(Esp32LightWakePrepare());
+	assert(uint32_t(ESP32_GPIO_PIN_REG32(3)) & ESP32_GPIO_PIN_WAKEUP_ENABLE_Msk);
+	Esp32LightWakeRestore();
 	before = ESP32_IOMUX_PAD_REG(3);
 	for (unsigned cycle = 0; cycle < 3; cycle++)
 	{

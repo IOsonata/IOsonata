@@ -73,7 +73,6 @@ typedef struct __ESP32_GPIO_ISR_SLOT {
 #define ESP32_DEEP_WAKE_PINS 8U
 #endif
 
-static void Esp32WakePinInterrupt(int IntNo, void *pContext);
 bool Esp32DeepWakePrepare(void);
 void Esp32DeepWakeRestore(void);
 bool Esp32LightWakePrepare(void);
@@ -600,12 +599,6 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio,
 		}
 	}
 #if defined(ESP32C3) || defined(ESP32C6)
-	if (s_GpioIsr[PinNo].Handler == Esp32WakePinInterrupt &&
-		pEvtCB != Esp32WakePinInterrupt)
-	{
-		EnableInterrupt(state);
-		return false;
-	}
 	s_WakeSense[PinNo] = Sense;
 #endif
 	mask = ESP32PinMask(PinNo);
@@ -637,65 +630,6 @@ int IOPinAllocateInterrupt(int IntPrio, int PortNo, int PinNo,
 }
 
 #if defined(ESP32C3) || defined(ESP32C6)
-static void Esp32WakePinInterrupt(int IntNo, void *pContext)
-{
-	(void)IntNo;
-	(void)pContext;
-}
-
-bool SystemWakePin(int PortNo, int PinNo, int Sense)
-{
-	uintptr_t state;
-	bool result;
-
-	if (PortNo != 0 || !ESP32IsValidGpioPin(PinNo) ||
-		(Sense != IOPINSENSE_DISABLE && Sense != IOPINSENSE_LOW_TRANSITION &&
-		Sense != IOPINSENSE_HIGH_TRANSITION))
-	{
-		return false;
-	}
-#if defined(ESP32C6)
-	if (Sense != IOPINSENSE_DISABLE && PinNo < 8 &&
-		(ESP32_LP_AON_GPIO_MUX_REG & (1UL << PinNo)))
-	{
-		return false;
-	}
-#endif
-	if (Sense != IOPINSENSE_DISABLE && !s_GpioIntInstalled &&
-		!ESP32InstallGpioInterrupt(ESP32_GPIO_INTR_CPU_INT_PRIO))
-	{
-		return false;
-	}
-	state = DisableInterrupt();
-	// Ordinary GPIO interrupts wake CPU sleep. Do not replace a driver's
-	// callback or release an interrupt that was reassigned after this call.
-	if (s_GpioIsr[PinNo].Handler != 0 &&
-		s_GpioIsr[PinNo].Handler != Esp32WakePinInterrupt)
-	{
-		EnableInterrupt(state);
-		return false;
-	}
-	if (Sense == IOPINSENSE_DISABLE)
-	{
-		if (s_GpioIsr[PinNo].Handler == Esp32WakePinInterrupt)
-		{
-			ESP32ReleasePinInterrupt((uint32_t)PinNo);
-		}
-		result = true;
-	}
-	else
-	{
-		result = IOPinEnableInterrupt(PinNo, ESP32_GPIO_INTR_CPU_INT_PRIO,
-			0, (uint32_t)PinNo, (IOPINSENSE)Sense, Esp32WakePinInterrupt, 0);
-	}
-	if (result && Sense != IOPINSENSE_DISABLE)
-	{
-		s_WakeSense[PinNo] = (uint8_t)Sense;
-	}
-	EnableInterrupt(state);
-	return result;
-}
-
 // GPIO wake is a level signal while the RTC/PMU is in light sleep.
 // The ordinary interrupt remains edge triggered outside the sleep request.
 bool Esp32LightWakePrepare(void)
@@ -717,7 +651,7 @@ bool Esp32LightWakePrepare(void)
 		uint32_t level;
 		uint32_t polarity;
 
-		if (s_GpioIsr[pin].Handler == NULL)
+		if (s_WakeSense[pin] == IOPINSENSE_DISABLE)
 		{
 			continue;
 		}
@@ -988,14 +922,33 @@ void Esp32DeepWakeRestore(void)
 
 void IOPinSetSense(int PortNo, int PinNo, IOPINSENSE Sense)
 {
-	(void)PortNo;
+	uintptr_t state;
 
-	if (!ESP32IsValidGpioPin(PinNo))
+	if (PortNo != 0 || !ESP32IsValidGpioPin(PinNo))
 	{
 		return;
 	}
-
+	state = DisableInterrupt();
+#if defined(ESP32C6)
+	if (Sense != IOPINSENSE_DISABLE && PinNo < 8 &&
+		(ESP32_LP_AON_GPIO_MUX_REG & ESP32PinMask(PinNo)))
+	{
+		EnableInterrupt(state);
+		return;
+	}
+#endif
+#if defined(ESP32C3) || defined(ESP32C6)
+	if (Sense == IOPINSENSE_TOGGLE && s_GpioIsr[PinNo].Handler == NULL)
+	{
+		s_WakeSense[PinNo] = IOPINSENSE_DISABLE;
+	}
+	else
+	{
+		s_WakeSense[PinNo] = Sense;
+	}
+#endif
 	ESP32GpioSetInterruptType((uint32_t)PinNo, Sense);
+	EnableInterrupt(state);
 }
 
 void IOPinSetStrength(int PortNo, int PinNo, IOPINSTRENGTH Strength)
