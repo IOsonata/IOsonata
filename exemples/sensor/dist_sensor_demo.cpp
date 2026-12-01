@@ -140,6 +140,79 @@ static const char s_DistName[] = "VL53L0X";
 #error "board.h selects no distance sensor"
 #endif
 
+#ifdef DIST_I2C_CLEAR_ON_BOOT
+static bool WaitForScl(const IOPinCfg_t &Scl)
+{
+	int i;
+
+	for (i = 0; i < 100; i++)
+	{
+		if (IOPinRead(Scl.PortNo, Scl.PinNo))
+		{
+			return true;
+		}
+		usDelay(5);
+	}
+	return false;
+}
+
+// A shield can be partway through a read when the board resets its only master.
+static bool ClearShieldBus()
+{
+	const IOPinCfg_t &scl = s_I2cPins[I2C_SCL_IOPIN_IDX];
+	const IOPinCfg_t &sda = s_I2cPins[I2C_SDA_IOPIN_IDX];
+	int i;
+
+	IOPinConfig(scl.PortNo, scl.PinNo, IOPINOP_GPIO, IOPINDIR_INPUT, scl.Res, IOPINTYPE_OPENDRAIN);
+	IOPinConfig(sda.PortNo, sda.PinNo, IOPINOP_GPIO, IOPINDIR_INPUT, sda.Res, IOPINTYPE_OPENDRAIN);
+	usDelay(10);
+	if (!WaitForScl(scl))
+	{
+		return false;
+	}
+	if (IOPinRead(sda.PortNo, sda.PinNo))
+	{
+		return true;
+	}
+
+	IOPinSet(scl.PortNo, scl.PinNo);
+	IOPinSet(sda.PortNo, sda.PinNo);
+	IOPinConfig(scl.PortNo, scl.PinNo, IOPINOP_GPIO, IOPINDIR_OUTPUT, scl.Res, IOPINTYPE_OPENDRAIN);
+	IOPinConfig(sda.PortNo, sda.PinNo, IOPINOP_GPIO, IOPINDIR_OUTPUT, sda.Res, IOPINTYPE_OPENDRAIN);
+	for (i = 0; i < 9 && !IOPinRead(sda.PortNo, sda.PinNo); i++)
+	{
+		IOPinClear(scl.PortNo, scl.PinNo);
+		usDelay(5);
+		IOPinSet(scl.PortNo, scl.PinNo);
+		if (!WaitForScl(scl))
+		{
+			return false;
+		}
+		usDelay(5);
+	}
+	if (!IOPinRead(sda.PortNo, sda.PinNo))
+	{
+		return false;
+	}
+
+	// Generate STOP: SDA rises while SCL is high.
+	IOPinClear(scl.PortNo, scl.PinNo);
+	usDelay(5);
+	IOPinClear(sda.PortNo, sda.PinNo);
+	usDelay(5);
+	IOPinSet(scl.PortNo, scl.PinNo);
+	if (!WaitForScl(scl))
+	{
+		IOPinSet(sda.PortNo, sda.PinNo);
+		return false;
+	}
+	usDelay(5);
+	IOPinSet(sda.PortNo, sda.PinNo);
+	usDelay(5);
+	return IOPinRead(scl.PortNo, scl.PinNo) && IOPinRead(sda.PortNo, sda.PinNo);
+}
+#endif
+
 // Keep interrupts running so the UART can finish the last message.
 static void WaitForReset()
 {
@@ -177,6 +250,13 @@ int main()
 #endif
 	msDelay(DIST_DEMO_BOOT_MS);
 
+#ifdef DIST_I2C_CLEAR_ON_BOOT
+	if (!ClearShieldBus())
+	{
+		printf("I2C bus held low\r\n");
+		WaitForReset();
+	}
+#endif
 	if (s_I2c.Init(s_I2cCfg) == false)
 	{
 		printf("I2C init failed\r\n");

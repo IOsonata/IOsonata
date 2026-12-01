@@ -54,6 +54,8 @@ SOFTWARE.
 // X-NUCLEO-53L0A1 center sensor, I2C1 (SDA, SCL).
 #define I2C_DEVNO			0
 #define I2C_PINS			STM32_BOARD_I2C(IOPORTB, 9, IOPINOP_FUNC4, IOPORTB, 8, IOPINOP_FUNC4)
+// The shield stays powered when the only I2C master resets.
+#define DIST_I2C_CLEAR_ON_BOOT
 #define VL53L0X
 
 #endif // __BOARD_H__
