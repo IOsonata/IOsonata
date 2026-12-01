@@ -435,7 +435,7 @@ def test_ram(e):
 	cases = [
 		('first byte', base, 1, 1), ('whole', base, size, 1), ('last byte', base + size - 1, 1, 1),
 		('past the end', base + size - 8, 16, 0), ('after', base + size, 4, 0), ('before', base - 4, 8, 0),
-		('size 0', base + 16, 0, 1), ('SRAM1', 0x20000000, 16, 0),
+		('size 0', base + 16, 0, 0), ('SRAM1', 0x20000000, 16, 0),
 	]
 	if alias:
 		cases += [('alias', alias, size, 1), ('alias past the end', alias + size - 4, 8, 0)]

@@ -619,7 +619,9 @@ bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 	ok = ok || StPwrInRange(Addr, Size, ST_PWR_RETRAM_ALIAS, ST_PWR_RETRAM_SIZE);
 #endif
 
-	if (ok && Size > 0)
+	// An empty range is refused
+	ok = ok && Size > 0;
+	if (ok)
 	{
 		s_bStPwrRamRet = bRetain;
 	}
