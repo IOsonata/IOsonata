@@ -247,7 +247,8 @@ sleep entry, clocks and return to the caller.
 
 A wake source is a device interrupt, enabled through the driver of that
 device. For a wake pin the application calls `IOPinEnableInterrupt` or
-`IOPinAllocateInterrupt` of the pin driver; for a timed wake it arms a
+`IOPinAllocateInterrupt` of the pin driver, or `IOPinSetSense` to arm a pin
+for power off wake with no interrupt; for a timed wake it arms a
 timer trigger. The MCU power code has no function that selects a wake
 device and does not call a device driver. Where a pin needs more than its
 interrupt to wake the MCU from a sleep or power off state, the pin driver

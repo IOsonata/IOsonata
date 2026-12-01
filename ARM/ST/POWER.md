@@ -126,8 +126,9 @@ The standalone WBA65 power source is linked to the managed STM32WBA65 MCU
 library. It implements reset reason, Standby through the PWR CR1 LPMS field,
 wake GPIO input selection/polarity on WUCR1/2/3 and TAMP backup registers.
 Wakeup lines 1–8 have selectable input pins, not the fixed STM32L4 mapping.
-The code only updates wakeup lines configured by SystemWakePin, preserving
-other drivers' wake settings. The application must release Bluetooth/radio
+The pin driver (`ARM/ST/src/stm32_wakepin.h`) sets only the wakeup line of the
+pin it is given, preserving other drivers' wake settings. The power code only
+enters Standby. The application must release Bluetooth/radio
 and autonomous peripheral resources before entering Standby.
 
 The STM32WBA65I-DK1 has an analog joystick, not a GPIO button. Hardware
@@ -148,8 +149,8 @@ The WBA65 clock and Stop are in `ARM/ST/STM32WBAxx/src/system_stm32wbaxx.c`
 `system_power_stm32wba.cpp` reports sleep, System OFF, wake pin, RAM
 retention, retention registers and low power mode. System OFF is Standby with
 SRAM2 kept. When a pin interrupt is enabled on a WKUP pin the pin driver arms
-the wake of System OFF through `SystemWakePin`, and disabling the interrupt
-disarms it. `SystemSleep` is Stop 1 and starts the HSE32 and PLL1 again on
+the wake of System OFF in the PWR, and disabling the interrupt disarms it.
+`IOPinSetSense` does the same with no interrupt. `SystemSleep` is Stop 1 and starts the HSE32 and PLL1 again on
 exit. The CorePowerTest board header enables System OFF on PC13, the button
 is wired to GND and wakes on the falling edge. Not run on hardware yet.
 

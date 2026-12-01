@@ -327,14 +327,14 @@ def test_retreg(e):
 def test_wakepin(e, pins, low):
 	n = 0
 	for p, b in pins:
-		check(f'P{chr(65 + p)}{b} high', e.call('SystemWakePin', p, b, HIGH), 1)
-		check(f'P{chr(65 + p)}{b} low', e.call('SystemWakePin', p, b, LOW), 1 if low else 0)
-		check(f'P{chr(65 + p)}{b} toggle refused', e.call('SystemWakePin', p, b, TOGGLE), 0)
-		check(f'P{chr(65 + p)}{b} disable', e.call('SystemWakePin', p, b, DISABLE), 1)
+		check(f'P{chr(65 + p)}{b} high', e.call('PwrTestWakePin', p, b, HIGH), 1)
+		check(f'P{chr(65 + p)}{b} low', e.call('PwrTestWakePin', p, b, LOW), 1 if low else 0)
+		check(f'P{chr(65 + p)}{b} toggle refused', e.call('PwrTestWakePin', p, b, TOGGLE), 0)
+		check(f'P{chr(65 + p)}{b} disable', e.call('PwrTestWakePin', p, b, DISABLE), 1)
 		n += 4
 	for p, b in [(B, 0), (A, 1), (C, 12), (A, 16)]:
 		if (p, b) not in pins:
-			check(f'P{chr(65 + p)}{b} refused', e.call('SystemWakePin', p, b, HIGH), 0)
+			check(f'P{chr(65 + p)}{b} refused', e.call('PwrTestWakePin', p, b, HIGH), 0)
 			n += 1
 	return n
 
@@ -342,7 +342,7 @@ def test_wakepin(e, pins, low):
 def test_pinhook(e, pins):
 	"""The pin driver arms and disarms the wake up of the power off"""
 	for p, b in pins:
-		e.call('SystemWakePin', p, b, DISABLE)
+		e.call('PwrTestWakePin', p, b, DISABLE)
 	p, b = pins[1] if len(pins) > 1 else pins[0]
 	m = e.m
 	set_pull(e, p, b, 2)
@@ -374,7 +374,7 @@ def test_poweroff(e, pins, low):
 	scr = t[12]
 	n = 0
 	for p, b in pins:
-		e.call('SystemWakePin', p, b, DISABLE)
+		e.call('PwrTestWakePin', p, b, DISABLE)
 
 	def off():
 		m.set(scr, 0)
@@ -383,8 +383,8 @@ def test_poweroff(e, pins, low):
 		check('SLEEPDEEP', m.get(scr) & 4, 4)
 
 	if m.fam == 1:
-		e.call('SystemWakePin', *pins[0], HIGH)
-		e.call('SystemWakePin', *pins[-1], HIGH)
+		e.call('PwrTestWakePin', *pins[0], HIGH)
+		e.call('PwrTestWakePin', *pins[-1], HIGH)
 		m.set(m.csr, m.sbf | m.wuf)
 		off()
 		en = 1 | (1 << (len(pins) - 1))
@@ -398,13 +398,13 @@ def test_poweroff(e, pins, low):
 		set_pull(e, A, 0, 1)
 		set_pull(e, C, 13, 2)
 		set_pull(e, A, 2, 0)
-		e.call('SystemWakePin', A, 0, LOW)
-		e.call('SystemWakePin', C, 13, HIGH)
-		e.call('SystemWakePin', A, 2, HIGH)
-		e.call('SystemWakePin', A, 2, DISABLE)
-		m.set(m.sr1, m.sbf | 0x1F)
-		m.set(m.cr3, 0x10)
 		m.set(m.pucra + 16, 1 << 13)		# PUCRC, a pull up left from before
+		e.call('PwrTestWakePin', A, 0, LOW)
+		e.call('PwrTestWakePin', C, 13, HIGH)
+		armed = list(m.log)			# register writes that armed PC13
+		e.call('PwrTestWakePin', A, 2, HIGH)
+		e.call('PwrTestWakePin', A, 2, DISABLE)
+		m.set(m.sr1, m.sbf | 0x1F)
 		off()
 		check('EWUP1 and EWUP2', m.get(m.cr3) & 0x1F, 3)
 		check('WP1', m.get(m.cr4) & 0x1F, 1)
@@ -413,9 +413,9 @@ def test_poweroff(e, pins, low):
 		check('APC', m.get(m.cr3) & m.apc, m.apc)
 		check('SBF and WUF cleared', m.get(m.sr1) & (m.sbf | 0x1F), 0)
 		check('Shutdown, no SRAM2', (m.get(m.cr1) & m.lpms, m.get(m.cr3) & m.rrs), (m.shutdown, 0))
-		clr = next(i for i, (a, v) in enumerate(m.log) if a == m.cr3 and v & 0x1F == 0)
-		wp = next(i for i, (a, v) in enumerate(m.log) if a == m.cr4)
-		en = next(i for i, (a, v) in enumerate(m.log) if a == m.cr3 and v & 0x1F == 3)
+		clr = next(i for i, (a, v) in enumerate(armed) if a == m.cr3 and v & 2 == 0)
+		wp = next(i for i, (a, v) in enumerate(armed) if a == m.cr4)
+		en = next(i for i, (a, v) in enumerate(armed) if a == m.cr3 and v & 3 == 3)
 		check('EWUP cleared, CR4, EWUP set', clr < wp < en, True)
 		e.call('SystemRamRetain', t[22], 16, 1)
 		off()
@@ -427,8 +427,8 @@ def test_poweroff(e, pins, low):
 	else:
 		set_pull(e, A, 0, 1)
 		set_pull(e, C, 13, 2)
-		e.call('SystemWakePin', A, 0, LOW)
-		e.call('SystemWakePin', C, 13, HIGH)
+		e.call('PwrTestWakePin', A, 0, LOW)
+		e.call('PwrTestWakePin', C, 13, HIGH)
 		m.set(m.wkupfr, 0x3F)
 		m.set(m.cpucr, m.sbf)
 		m.set(t[25], 0)
@@ -484,7 +484,7 @@ def main():
 						 '-fno-rtti', '-fno-exceptions', '-fno-builtin', '-Wall', '-Wextra', '-Werror',
 						 '-Wno-missing-field-initializers']
 				flags += ['-I' + str(ROOT / d) for d in ('include', 'ARM/include', 'ARM/CMSIS/Core/Include',
-						  'ARM/ST/include', 'ARM/ST/' + family + '/include')]
+						  'ARM/ST/include', 'ARM/ST/src', 'ARM/ST/' + family + '/include')]
 				objects = []
 				for src in ('tests/stm32/power_fw.cpp', 'ARM/ST/src/system_power_stm32.cpp'):
 					obj = td / (Path(src).stem + '.o')

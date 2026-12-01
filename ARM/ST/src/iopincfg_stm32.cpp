@@ -39,6 +39,7 @@ SOFTWARE.
 #include <stdbool.h>
 
 #include "iopinctrl.h"
+#include "stm32_wakepin.h"
 
 #define IOPIN_MAX_INT			16
 
@@ -50,8 +51,7 @@ typedef struct {
 
 static Stm32ExtiHook_t s_ExtiHook[IOPIN_MAX_INT];
 
-#if defined(STM32F030x8) || defined(STM32L152xE) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || \
-	defined(IOSONATA_STM32_H7) || defined(IOSONATA_STM32_WBA)
+#if defined(STM32F030x8) || defined(STM32L152xE)
 // GPIO-only applications need not link SystemPowerOff.
 extern void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense) __attribute__((weak));
 #endif
@@ -366,8 +366,7 @@ static void Stm32ExtiEdges(int PinNo, IOPINSENSE Sense)
 	EXTI->RTSR = (EXTI->RTSR & ~mask) | rising;
 	EXTI->FTSR = (EXTI->FTSR & ~mask) | falling;
 #endif
-#if defined(STM32F030x8) || defined(STM32L152xE) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || \
-	defined(IOSONATA_STM32_H7) || defined(IOSONATA_STM32_WBA)
+#if defined(STM32F030x8) || defined(STM32L152xE)
 	if (Stm32PowerOffPinInterrupt != NULL)
 	{
 		Stm32PowerOffPinInterrupt(s_ExtiHook[PinNo].PortNo, PinNo, (int)Sense);
@@ -526,6 +525,9 @@ void IOPinDisableInterrupt(int IntNo)
 
 	Stm32ExtiMask(mask, false);
 	Stm32ExtiEdges(IntNo, IOPINSENSE_DISABLE);
+#if defined(STM32_WAKE_AVAILABLE)
+	Stm32WakePinSense(s_ExtiHook[IntNo].PortNo, IntNo, IOPINSENSE_DISABLE);
+#endif
 	Stm32ExtiClear(mask);
 
 	s_ExtiHook[IntNo].Handler = NULL;
@@ -575,6 +577,9 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio, uint32_t PortNo,
 	Stm32ExtiSelect((int)PortNo, (int)PinNo);
 	s_ExtiHook[PinNo].PortNo = (uint8_t)PortNo;
 	Stm32ExtiEdges((int)PinNo, Sense);
+#if defined(STM32_WAKE_AVAILABLE)
+	Stm32WakePinSense((int)PortNo, (int)PinNo, (int)Sense);
+#endif
 	Stm32ExtiClear(mask);
 
 	s_ExtiHook[PinNo].pContext = pContext;
@@ -604,6 +609,10 @@ int IOPinAllocateInterrupt(int IntPrio, int PortNo, int PinNo,
 
 void IOPinSetSense(int PortNo, int PinNo, IOPINSENSE Sense)
 {
+#if defined(STM32_WAKE_AVAILABLE)
+	// Wakes the MCU from power off with no interrupt of the pin enabled
+	Stm32WakePinSense(PortNo, PinNo, (int)Sense);
+#endif
 	if ((unsigned)PinNo >= IOPIN_MAX_INT ||
 		s_ExtiHook[PinNo].Handler == NULL ||
 		s_ExtiHook[PinNo].PortNo != (uint8_t)PortNo)
