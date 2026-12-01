@@ -18,7 +18,7 @@ November 25, 2026.
 | ST STM32G4 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST STM32H7 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST STM32F4 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
-| ST WBA | No | Not reviewed | Not reviewed | No |
+| ST WBA65 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | NXP LPC11Uxx, LPC17xx, LPC546xx | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | Renesas | No | Not reviewed | Not reviewed | No |
 | Espressif | No | Not reviewed | No | No |
@@ -97,6 +97,7 @@ false on these ports.
 
 | STM32F0 | Stop with RTC or pin interrupt wake, the HSE and PLL start again on exit. On F030x8, `sDelay` uses an HF timer in light sleep. | Standby, wake pins PA0 and PC13 | Divides HCLK by two, flash wait states follow. |
 | STM32F4 | Stop with the regulator in low power, RTC or pin interrupt wake, the HSE and PLL start again on exit and over-drive again above 168 MHz. The seconds delay is unavailable. | Standby, wake pin PA0 (WKUP) | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
+| STM32WBA65 | Stop 1 with RTC or pin interrupt wake, the HSE32 and PLL1 start again on exit. The seconds delay is unavailable. | Standby with SRAM2 kept, wake pins on WKUP1 to WKUP8 (PC13 is WKUP2) | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
 | STM32G4 | Stop 1 with RTC or pin interrupt wake, the HSE and PLL start again on exit. The seconds delay is unavailable. | Standby, or Shutdown when no RAM is kept, wake pins PA0, PC13, PE6, PA2 and PC5 | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
 | STM32H7 | Stop with RTC or pin interrupt wake, the HSE, CSI and PLL1 start again on exit. The seconds delay is unavailable. | Standby, wake pins WKUP1 to WKUP6 (PA0, PA2, PI8, PC13, PI11, PC1) | Divides the CPU clock and HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
 | STM32L4, L4+ | Stop 1 with RTC or pin interrupt wake, the HSE, HSI16 and PLL start again on exit. The seconds delay is unavailable. | Standby, or Shutdown when no RAM is kept, wake pins PA0, PC13, PE6, PA2 and PC5 | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
@@ -165,6 +166,28 @@ its bus. The flash wait states are one per 30 MHz of HCLK, for a supply of
 instruction set emulator for the F401, F411, F407 and F429. Hardware runs on
 the NUCLEO-F401RE are open and the delay loop factors are the previous values
 until CoreClockTest measures them.
+
+The STM32WBA65 system file (`ARM/ST/STM32WBAxx/src/system_stm32wbaxx.c`)
+follows the same rules with the HSI16 and the HSE32 as sources, direct or
+through PLL1R (input 4 to 16 MHz, VCO 128 to 544 MHz, M 1 to 8, N 4 to 512,
+R 1 to 128), up to 100 MHz. The HSE32 is used when `g_McuOsc.CoreOsc` is a
+32 MHz crystal or oscillator and it starts, the HSI16 otherwise, and the
+record in `g_McuOsc.CoreOsc` follows what runs. At the same frequency the HSE32
+wins over the HSI16, a direct source over the PLL. The voltage scaling range 1
+is set above 16 MHz, and the flash wait states cover the HSI16 that runs during
+the switch. HCLK5, the bus of the radio, is divided to stay within its limit
+(32 MHz in range 1, 12 MHz in range 2). The low frequency clock is the LSI1, or
+the LSE with its system output for a crystal or an external clock, started by
+the first `SystemLowFreqClockEnable` and stopped with the last
+`SystemLowFreqClockDisable` unless the RTC or the radio sleep timer counts on it.
+The Bluetooth platform code still starts the LSE itself.
+`SystemCoreClockSelect` and `SystemLowFreqClockSelect` are not present, the clock
+is set once in `SystemInit`. The pin driver arms the wake pin of System OFF when
+a pin interrupt is enabled on a WKUP pin. `tests/stm32wba/run_clock.py` runs the
+system file in an instruction set emulator with a model of the RCC, PWR, flash
+and BDCR1 registers (86 checks, including Stop). Hardware runs on the
+STM32WBA65I-DK1 are open and the delay loop factors are 0 until CoreClockTest
+measures them.
 
 Arm GCC linked CoreClockTest and CorePowerTest in Debug and Release for
 SAMD21, SAM4LCxC, SAM4LSxC and SAM4E16E using the project sources and

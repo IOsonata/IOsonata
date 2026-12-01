@@ -143,6 +143,16 @@ persistence after wake reset. The WBA65 G variant has less SRAM1; the
 current retention bounds apply to the I variant only. Standby, backup registers and SRAM retention have now been validated on STM32WBA65I-DK1. The earlier WBA2/WBA5 series are
 not covered by this source yet.
 
+The WBA65 clock and Stop are in `ARM/ST/STM32WBAxx/src/system_stm32wbaxx.c`
+(0.14 design, see the WBA README). `SystemPowerCapabilitiesGet` in
+`system_power_stm32wba.cpp` reports sleep, System OFF, wake pin, RAM
+retention, retention registers and low power mode. System OFF is Standby with
+SRAM2 kept. When a pin interrupt is enabled on a WKUP pin the pin driver arms
+the wake of System OFF through `SystemWakePin`, and disabling the interrupt
+disarms it. `SystemSleep` is Stop 1 and starts the HSE32 and PLL1 again on
+exit. The CorePowerTest board header enables System OFF on PC13, the button
+is wired to GND and wakes on the falling edge. Not run on hardware yet.
+
 Hardware validation on STM32WBA65I-DK1 (MB2143), November 14, 2026:
 two consecutive PC13 WKUP2 Standby wake resets (0x100) passed, with the
 backup-register count advancing to 2 and 3. Each wake preserved all

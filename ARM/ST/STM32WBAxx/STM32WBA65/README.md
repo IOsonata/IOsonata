@@ -261,26 +261,55 @@ hardware run on the Discovery Kit.
 ## Core clock
 
 `SystemInit` (`ARM/ST/STM32WBAxx/src/system_stm32wbaxx.c`, run by ResetEntry)
-sets the core clock to 100 MHz from PLL1R, following `HAL_RCC_OscConfig` and
+sets the core clock once from `g_McuOsc`, following `HAL_RCC_OscConfig` and
 `HAL_RCC_ClockConfig` of the ST HAL:
 
 1. HSI16 with PLL1 off and the bus dividers cleared, the reset state.
 2. HSE32 is started when `g_McuOsc.CoreOsc` is `OSC_TYPE_XTAL` or
-   `OSC_TYPE_TCXO` at 32000000 Hz. If it does not start, `g_McuOsc` is set
-   back to the internal RC and HSI16 is used. The default `g_McuOsc` is the
-   internal RC, so the default source is HSI16. The DK1 has a 32 MHz crystal;
-   an application overrides `g_McuOsc` to use it. The HSE trimming register is
-   left at its reset value.
-3. The dividers are searched for the highest PLL1R up to 100 MHz with the PLL
-   input at 4 to 16 MHz and the VCO at 128 to 544 MHz, the lowest VCO for a tie.
-   Both sources give 100 MHz: M 4, N 25, R 2 from HSE32 (VCO 200 MHz), M 2, N 25,
-   R 2 from HSI16.
+   `OSC_TYPE_TCXO` at 32000000 Hz. If it does not start, or the frequency is
+   another one, `g_McuOsc.CoreOsc` is set back to the internal RC and HSI16 is
+   used. The default `g_McuOsc` is the internal RC for both clocks, so the
+   default source is HSI16. The DK1 has a 32 MHz crystal and a 32768 Hz LSE; an
+   application overrides `g_McuOsc` to use them (TimerTest does). The HSE trimming
+   register is left at its reset value.
+3. The core runs at `g_McuOsc.CoreFreq`: the fastest, 100 MHz, when it is 0,
+   otherwise the fastest at or below it, or the slowest (1 MHz) when it is
+   below all of them. The dividers are searched with the PLL input at 4 to
+   16 MHz and the VCO at 128 to 544 MHz. At the same frequency the HSE32 wins,
+   then no PLL, then the lowest VCO, then the lowest M. 100 MHz is M 4, N 25,
+   R 2 from HSE32 (VCO 200 MHz), M 2, N 25, R 2 from HSI16. 32 MHz is HSE32 and
+   16 MHz is HSI16, both direct.
 4. Voltage scaling range 1 (above 16 MHz), then the flash wait states (0 up to
-   32 MHz, 1 up to 64, 2 up to 96, 3 up to 100), then PLL1 on.
+   32 MHz, 1 up to 64, 2 up to 96, 3 up to 100), then PLL1 on. The wait states
+   also cover the HSI16 that runs until the switch, in the range of before and
+   the range to come.
 5. The switch goes through the PLL1R two step divider as the ST HAL does, then
    the divider is released. HCLK, PCLK1, PCLK2 and PCLK7 are not divided.
    HCLK5, the 2.4 GHz RADIO bus clock, is limited to 32 MHz in range 1:
-   HPRE5 is set before the switch, divide by 4 (25 MHz) at 100 MHz.
+   HPRE5 is set before the switch, divide by 4 (25 MHz) at 100 MHz. With a
+   direct source HDIV5 keeps its reset value, divide by 2.
+
+If PLL1 does not lock the clock stays on HSI16. Startup also stops clock
+reconfiguration when HSI readiness, the switch back to HSI, PLL shutdown or
+either voltage-ready acknowledgement times out. It leaves the current clock
+running and updates SystemCoreClock instead of proceeding to an unsafe step.
+`SystemCoreClockUpdate` applies the AHB divider to the stored clock.
+`SystemCoreClockSelect` and `SystemLowFreqClockSelect` are not present.
+`SystemPeriphClockSet` sets the APB prescalers, index 0 PCLK1, 1 PCLK2, 2 PCLK7.
+`SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` divides HCLK by two and lowers
+the APB prescalers one step, the flash wait states follow. `SystemSleep` is
+Stop 1: the HSE32 and PLL1 start again on exit and the clock of before is
+selected, on the HSI16 if the HSE32 does not come back.
+
+Validation: `tests/stm32wba/run_clock.py` runs the setup in an instruction set
+emulator with a model of the RCC, PWR, flash and BDCR1 registers that checks the
+order of the steps, the PLL limits, the flash wait states against the frequency
+and the range, the switch rules of the PLL1R divider, the fall back when HSE
+does not start or has another frequency, the counted LSI1 and LSE requests,
+the CoreFreq values, the Stop sequence and its restore (86 checks, including
+cache enable, retention and preservation across clock changes, failed voltage
+acknowledgements, a refused switch to HSI and a PLL that does not stop). It
+does not model lock time. Not tested on hardware.
 
 Startup enables the instruction cache in the direct-mapped mode used by
 CubeWBA's throughput client and retains its RAM in Stop mode. A cache already
@@ -289,21 +318,14 @@ The NVM and DFU drivers invalidate enabled cache lines after flash changes.
 Bluetooth startup reports the actual core frequency and cache enable state.
 Flash prefetch remains enabled; it does not replace the instruction cache.
 
-If PLL1 does not lock the clock stays on HSI16. Startup also stops clock
-reconfiguration when HSI readiness, the switch back to HSI, PLL shutdown or
-either voltage-ready acknowledgement times out. It leaves the current clock
-running and updates SystemCoreClock instead of proceeding to an unsafe step. `SystemCoreClockUpdate` decodes
-the RCC registers. `SystemCoreClockSelect(OSC_TYPE_RC, 0)` or
-`SystemCoreClockSelect(OSC_TYPE_XTAL, 32000000)` runs the setup again.
-`SystemPeriphClockSet` sets the APB prescalers, index 0 PCLK1, 1 PCLK2, 2 PCLK7.
+## TimerTest example project
 
-Validation: `tests/stm32wba/run_clock.py` runs the setup in an instruction set
-emulator with a model of the RCC, PWR and flash registers that checks the order
-of the steps, the PLL limits, the flash wait states against the frequency, the
-switch rules of the PLL1R divider and the fall back when HSE does not start (40
-checks, including cache enable, retention and preservation across clock changes,
-failed voltage acknowledgements, a refused switch to HSI and a PLL that does
-not stop). It does not model lock time. Not tested on hardware.
+`exemples/TimerTest` links `IOsonata_STM32WBA65` from `lib/ioc` and runs the
+shared `exemples/timer/timer_test.cpp` on the eight timers (LPTIM1, LPTIM2,
+TIM16, TIM17, TIM2, TIM3, TIM4 and TIM1) with the sDelay of the library. Output
+on USART1 (PA8 RX, PB12 TX, AF7) at 1000000 baud 8N1 on the ST-LINK virtual
+COM port. `src/board.h` declares the 32 MHz crystal and the 32768 Hz LSE, so the
+core runs at 100 MHz from HSE32 through PLL1R. Not run on hardware yet.
 
 ## Timer example project
 

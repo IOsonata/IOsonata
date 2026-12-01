@@ -55,6 +55,34 @@ settings at their reset value, which suits a device with TrustZone disabled
 | 2 | USART2 | GPDMA1 channel 2 | GPDMA1 channel 3 | 13, 14 |
 | 3 | USART3 | GPDMA1 channel 6 | GPDMA1 channel 7 | 65, 66 |
 
+## Clock
+
+`src/system_stm32wbaxx.c` sets the clock once in `SystemInit` from
+`g_McuOsc`. The sources are the HSI16 and the HSE32, direct or through PLL1R
+(input 4 to 16 MHz, VCO 128 to 544 MHz, M 1 to 8, N 4 to 512, R 1 to 128). The
+HSE32 is taken when `g_McuOsc.CoreOsc` is a 32 MHz crystal or oscillator and it
+starts, otherwise the HSI16 runs and `g_McuOsc.CoreOsc` is set to the internal
+RC. The core runs at `g_McuOsc.CoreFreq`: the fastest, 100 MHz, when it is 0,
+otherwise the fastest at or below it, or the slowest when it is below all of
+them. At the same frequency the HSE32 wins over the HSI16, and a direct source
+over PLL1R. The default declaration is the internal RC for both clocks:
+100 MHz is HSI16 / 2 x 25 / 2. The voltage range 1 is set above 16 MHz, the
+flash wait states are one per 32 MHz of HCLK and cover the HSI16 that runs
+during the switch, and HCLK5 for the radio is divided to stay within 32 MHz
+(12 MHz in range 2). PLL1R is selected through its two step divider as the ST
+HAL does. HCLK, PCLK1, PCLK2 and PCLK7 start undivided, `SystemPeriphClockSet`
+(index 0, 1 and 2) changes the three APB dividers.
+
+`SystemHighFreqClockEnable` and `Disable` are counted, the CPU clock is already
+running. `SystemLowFreqClockEnable` starts the LSI1, or the LSE with LSESYSEN
+for a crystal or (bypass) an external clock, and waits up to 4 s. The last
+`Disable` stops it only when this code started it and the RTC and the radio
+sleep timer do not count on it. The Bluetooth platform code starts the LSE by
+itself and selects it for the radio sleep timer, which is left as is.
+`SystemPowerModeSet` low power divides HCLK by two. `SystemSleep` is Stop 1: the
+HSE32 and PLL1 start again on exit and the clock of before is selected.
+`SystemCoreClockSelect` and `SystemLowFreqClockSelect` are not present.
+
 ## Timer
 
 The WBA65 library builds the STM32 timer driver shared with the other
@@ -88,7 +116,11 @@ are not supported. The timer vectors of `STM32WBA65/src/vectors_stm32wba65.c`
 are weak aliases of `Stm32TimerVector`; TimerInit refuses a timer whose
 vector is replaced by an application handler. TimerDemo callbacks have passed
 on hardware for the LPTIM and TIM engines; absolute frequency has not been
-measured against an external reference.
+measured against an external reference. `STM32WBA65/exemples/TimerTest` runs
+the shared `exemples/timer/timer_test.cpp` on the eight timers, USART1 on the
+ST-LINK virtual COM port at 1000000 baud. It declares the 32 MHz crystal and
+the 32768 Hz LSE of the board. Nothing is measured on hardware yet.
+`TimerInit` refuses a DevNo held by another `TimerDev_t` until `TimerPowerOff`.
 
 The library builds the shared STM32 PWM driver, `ARM/ST/src/pwm_stm32.cpp`:
 the generic PWM API on the output channels of TIM16, TIM17, TIM2, TIM3, TIM4
@@ -156,7 +188,7 @@ add a second Cube startup or vector table to the application.
 
 | Area | Existing implementation | Remaining validation or limitation |
 |---|---|---|
-| Startup and clocks | ResetEntry, WBA65 vectors, FPU enable, PLL1R at 100 MHz | Debug/Release minimal images reach main in the emulator; Blinky boots on hardware; option bytes and clock frequency unverified |
+| Startup and clocks | ResetEntry, WBA65 vectors, FPU enable, HSI16 or HSE32 direct or through PLL1R up to 100 MHz from `g_McuOsc`, counted HF and LF requests, Stop | Emulator test `tests/stm32wba/run_clock.py`, 86 checks; Blinky boots on hardware; the 0.14 clock, HSE32, Stop and CoreFreq values are not run on hardware yet |
 | Memory layout | WBA65 I: 2 MB flash / 512 KB SRAM; two reserved 16 KB NVM regions | Confirm security configuration on the board; no secure image supplied |
 | GPIO | Shared STM32 pin configuration, atomic output writes, EXTI dispatch | LED output and external input/EXTI confirmed on hardware |
 | UART | LPUART1, USART1/2/3; polling, interrupt and GPDMA | 1 Mbaud PRBS TX and loopback passed; loopback reported zero errors |
