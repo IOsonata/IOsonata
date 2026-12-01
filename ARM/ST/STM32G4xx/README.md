@@ -13,7 +13,8 @@ G4 device headers in `include/`.
   https://github.com/STMicroelectronics/cmsis_device_g4, Apache 2.0, see
   `include/LICENSE.md`. `iopinctrl.h` includes the shared STM32 GPIO header.
 - `src/system_stm32g4xx.c`: SystemInit, SystemCoreClockUpdate,
-  SystemCoreClockSelect, SystemPeriphClockGet and SystemPeriphClockSet.
+  SystemPeriphClockGet and SystemPeriphClockSet, the counted high and low
+  frequency clock requests, SystemPowerModeSet and SystemSleep.
 - `STM32G474/lib/src/Vector_STM32G474xx.c`: vector table in the STM32G474xx
   interrupt order, 102 interrupt entries up to FMAC.
 - `ldscript/gcc_stm32g474xx.ld`: STM32G474xE.
@@ -26,16 +27,40 @@ G4 device headers in `include/`.
 
 ## Clock
 
-SystemInit runs the core from the PLL at 170 MHz, from HSI16 by default
-(16 MHz / 4 x 85 / 2), or from HSE when `g_McuOsc.CoreOsc` is a crystal or an
-external oscillator of 4 to 48 MHz (the NUCLEO-G474RE has a 24 MHz crystal:
-24 / 6 x 85 / 2). If HSE is not ready after 200000 polls, at least 50 ms
-at 16 MHz, SystemInit stays on HSI16 and records it in `g_McuOsc`. Above 150 MHz the
-regulator runs in range 1 boost mode with 4 flash wait states; the switch to
-the PLL goes through HCLK divided by 2, as RM0440 requires. AHB, APB1 and APB2
-run undivided: PCLK1 = PCLK2 = HCLK. SystemPeriphClockSet selects the closest
-APB divider. The FPU is enabled when the code is built for it. The vector table
-base is set to `__Vectors`. SystemInit does not start the LSE.
+SystemInit sets the clock once from `g_McuOsc`. The sources are the HSI16 and
+the HSE, a crystal or an external clock of 4 to 48 MHz, direct or through the
+PLL (input 2.66 to 16 MHz, VCO 96 to 344 MHz, N 8 to 127, R 2, 4, 6 or 8). The
+core runs at `g_McuOsc.CoreFreq`: the fastest the part supports, 170 MHz,
+when it is 0, otherwise the fastest at or below it, or the slowest when it is
+below all of them. At the same frequency the HSE wins over the HSI16, and a
+direct source over the PLL. Default declaration, HSI16 and a 32768 Hz LSE
+crystal: 170 MHz is HSI16 / 4 x 85 / 2. The NUCLEO-G474RE has a 24 MHz crystal
+on the HSE input when the board declares it: 24 / 6 x 85 / 2. If the HSE is not
+ready after 1000000 polls, SystemInit uses the HSI16.
+
+Above 150 MHz the regulator runs in range 1 boost mode. Flash wait states are
+34 MHz per state in boost mode and 30 MHz in normal mode, set to the maximum
+before a switch and to the exact count after. A switch to or from a clock above
+80 MHz goes through HCLK divided by 2, as RM0440 requires. APB1 and APB2 run
+at half of HCLK. SystemPeriphClockSet selects the closest APB divider and
+returns the frequency in effect. The FPU is enabled when the code is built for
+it. The vector table base is set to `__Vectors`.
+
+`SystemHighFreqClockEnable` and `Disable` are counted, the clock of the CPU
+runs from SystemInit. `SystemLowFreqClockEnable` and `Disable` are counted and
+start the LSI, or the LSE when `g_McuOsc.LowPwrOsc` is a crystal or an
+external clock, and stop it with the last user unless the RTC counts on it or
+it ran before the first request. SystemInit does not start the LSE. LPTIM1 takes
+its kernel clock through this request.
+
+`SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` divides HCLK by two. The APB
+prescalers drop a step to keep the APB frequency, and the wait states follow.
+`SystemSleep` enters Stop 1. The HSE and the PLL start again on exit and the
+clock of before is selected, or the HSI16 when the source does not come back.
+A pin of the pin driver or an RTC interrupt wakes the MCU. `SystemPowerOff`
+enters Standby, or Shutdown when no RAM is kept, with the wake pins PA0, PC13,
+PE6, PA2 and PC5. The delay loop factors are estimates until CoreClockTest
+measures them on the board.
 
 ## Virtual device numbers
 
@@ -232,10 +257,14 @@ python3 tests/stm32/run_timer.py
 python3 tests/stm32/run_adc.py
 ```
 
-`tests/stm32g4/run.py` runs `system_stm32g4xx.c` with the ST STM32G474
-header and plain memory at the peripheral addresses, with UBSan: PLL
-settings from HSI16 and from 8, 12 and 24 MHz HSE, HSE bypass, HSE start
-failure, wait states and boost mode, APB dividers and SystemCoreClockUpdate.
+`tests/stm32g4/run.py` runs `tests/stm32g4/run_clock.py`: `system_stm32g4xx.c`
+in an instruction set emulator with a model of the RCC, the PLL limits, the
+flash wait states, the boost mode, the AHB step above 80 MHz, PWR and Stop 1.
+It checks the clock chosen for HSI16 and for HSE crystals and external clocks
+from 4 to 48 MHz at many CoreFreq values against a search of every PLL setting,
+HSE bypass, HSE start failure, entry with the PLL already running, the
+peripheral clocks, the power mode, the clock requests, SystemSleep and the
+delay factors.
 `tests/stm32/run_timer.py` runs the timer driver for the G474: LPTIM1 clock
 selection and prescaler, tick count across the counter wrap, continuous and
 single compare trigger, frequency change, disable and enable, every TIM with
