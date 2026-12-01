@@ -135,12 +135,12 @@ void Stm32LptimIRQHandler(int IrqNo);
 // series whose system file has the clock request, the other series do not
 // link it yet.
 #if defined(IOSONATA_STM32_F0) || defined(STM32L152xE) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || \
-	defined(IOSONATA_STM32_H7)
+	defined(IOSONATA_STM32_H7) || defined(IOSONATA_STM32_WBA)
 #define ST_TIM_HF_REQUEST		1
 #else
 #define ST_TIM_HF_REQUEST		0
 #endif
-#if defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4)
+#if defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || defined(IOSONATA_STM32_WBA)
 #define ST_LPTIM_LF_REQUEST		1
 #else
 #define ST_LPTIM_LF_REQUEST		0
