@@ -13,7 +13,7 @@ November 25, 2026.
 | SAM4E | No | No | Not reviewed | No |
 | nRF52, nRF5340 App/Net, nRF54L15/LM20A/LM20B, nRF9160/91x1 | Yes | Yes | Yes | Yes |
 | ST STM32F0 | Yes, F030x8 clock tested | Yes | Yes, F030x8 Stop tested | Yes, F030x8 PA0 tested in Stop and System OFF |
-| STM32L152RE | Yes, clock verified at 32 and 16 MHz | Yes | Stop restores the run clock before the GPIO handler | B1 on PC13 verified in Stop. PA0 System OFF wake pending. |
+| STM32L152RE | Yes, clock verified at 32 and 16 MHz | Yes | Stop restores the run clock before the GPIO handler | B1 on PC13 and external PA0 verified in Stop. PA0 verified through four System OFF wakes. |
 | ST STM32L4, L4+ | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST STM32G4 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST F4, H7, WBA | No | Not reviewed | Not reviewed | No |

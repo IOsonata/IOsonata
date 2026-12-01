@@ -55,7 +55,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
-| [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | 19 checks passed, including three B1 wakes from Stop. External PA0 System OFF wake pending. |
+| [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -456,8 +456,20 @@ CPU and peripheral clocks, UART rate, and static and stack RAM passed after
 each resume.
 
 The test reported resumable timer wake and System OFF RAM retention as
-unsupported. The B1 configuration skipped System OFF. Reset-on-wake and
-backup-register retention across System OFF await the external PA0 run.
+unsupported. The B1 configuration skipped System OFF.
+
+With the external button on PA0 (WKUP1), the first boot reported reset
+reason `0x02` (reset pin) and completed 19 checks with zero failures. Each
+of the next three boots completed 20 checks with zero failures. Across
+these four completed runs, PA0 woke the MCU from Stop 12 times. The CPU
+and peripheral clocks, UART rate, and static and stack RAM passed after
+each resume.
+
+Four System OFF wakes restarted the firmware with reset reason `0x100`
+(wake pin). All four boots passed the reset-on-wake check, which requires
+the marker written to backup register 1 before System OFF. The capture
+ended at the first Stop prompt of the fourth wake boot, before its final
+check and failure totals.
 
 ## RP2 hardware results
 

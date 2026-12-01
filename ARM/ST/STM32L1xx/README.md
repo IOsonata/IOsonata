@@ -4,8 +4,8 @@ The NUCLEO-L152RE uses the STM32L152RET6 Cortex-M3. CoreClockTest passed
 with zero failures at 32 and 16 MHz, including the first timing block at
 each speed using the compiled-in factors. TimerTest passed on all nine HF
 timers at 32 MHz with compensated one-second errors from -16 to +14 us.
-CorePowerTest passed 19 checks with three B1 wakes from Stop. System OFF
-wake on PA0 is pending. See the
+CorePowerTest verified three B1 wakes and 12 PA0 wakes from Stop. Four
+System OFF wakes on PA0 verified reset-on-wake and backup-register retention. See the
 [hardware record](../../../docs/architecture/core-clock-power-validation.md#nucleo-l152re-hardware-results).
 
 ## Build and board tests
