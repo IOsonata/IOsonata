@@ -58,12 +58,38 @@ extern "C" int main(void)
 	for (int i = 0; i < 2; i++)
 	{
 		CHECK(SystemPeriphClockGet(i) == 32000000UL);
-		CHECK(SystemPeriphClockSet(i, 7000000UL) == 8000000UL);
-		CHECK(SystemPeriphClockSet(i, 0) == 2000000UL);
+		CHECK(SystemPeriphClockSet(i, 7000000UL) == 32000000UL);
+		CHECK(SystemPeriphClockSet(i, 0) == 32000000UL);
 		CHECK(SystemPeriphClockSet(i, UINT32_MAX) == 32000000UL);
 	}
 	CHECK(SystemPeriphClockGet(-1) == 0);
 	CHECK(SystemPeriphClockSet(2, 1) == 0);
+
+	CHECK(SystemHighFreqClockEnable());
+	CHECK(SystemHighFreqClockEnable());
+	SystemHighFreqClockDisable();
+	SystemHighFreqClockDisable();
+	CHECK(SystemLowFreqClockEnable());
+	CHECK(SystemLowFreqClockEnable());
+	CHECK(SystemLowFreqClockStartTime() == 0U);
+	SystemLowFreqClockDisable();
+	CHECK(RCC->CSR & RCC_CSR_LSEON);
+	SystemLowFreqClockDisable();
+	CHECK(!(RCC->CSR & RCC_CSR_LSEON));
+	g_McuOsc.LowPwrOsc.Type = OSC_TYPE_RC;
+	CHECK(SystemLowFreqClockEnable());
+	RCC->CSR |= RCC_CSR_RTCEN | RCC_CSR_RTCSEL_LSI;
+	SystemLowFreqClockDisable();
+	CHECK(RCC->CSR & RCC_CSR_LSION);
+	CHECK(SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));
+	CHECK(SystemCoreClockGet() == 16000000U);
+	SystemSleep();
+	CHECK(SystemCoreClockGet() == 16000000U);
+	CHECK(SystemPeriphClockGet(0) == 16000000U);
+	CHECK((RCC->CFGR & RCC_CFGR_SWS) == RCC_CFGR_SWS_PLL);
+	CHECK(SystemPowerModeGet() == SYSTEM_POWER_MODE_LOW_POWER);
+	CHECK(SystemPowerModeSet(SYSTEM_POWER_MODE_PERFORMANCE));
+	CHECK(SystemCoreClockGet() == 32000000U);
 
 	// L1 GPIOH uses bit 5, not its alphabetical port index 7.
 	IOPinConfig(IOPORTH, 0, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL);
@@ -112,18 +138,36 @@ extern "C" int main(void)
 	CHECK(TimerGetHighFreqDevCount() == 9);
 	CHECK(TimerInit(&timer, &tc));
 	CHECK(TIM2->PSC == 319);
-	CHECK(SystemPeriphClockSet(0, 16000000) == 16000000);
+	CHECK(TimerPowerOff(&timer));
+	RCC->CFGR |= RCC_CFGR_PPRE1_DIV2;
+	SystemCoreClockUpdate();
 	CHECK(TimerInit(&timer, &tc));
 	CHECK(TIM2->PSC == 319);
-	CHECK(SystemPeriphClockSet(0, 8000000) == 8000000);
+	CHECK(TimerPowerOff(&timer));
+	RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_PPRE1) | RCC_CFGR_PPRE1_DIV4;
+	SystemCoreClockUpdate();
 	CHECK(TimerInit(&timer, &tc));
 	CHECK(TIM2->PSC == 159);
 	static const int channels[] = {1, 1, 1, 1, 2, 4, 4, 4, 4};
 	for (int i = 0; i < TimerGetHighFreqDevCount(); i++)
 	{
+		CHECK(TimerPowerOff(&timer));
 		tc.DevNo = i;
 		CHECK(TimerInit(&timer, &tc));
 		CHECK(TimerGetMaxTrigger(&timer) == channels[i]);
 	}
+	CHECK(TimerPowerOff(&timer));
+
+	// A board descriptor can select an external clock and a lower startup rate.
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_TCXO;
+	g_McuOsc.CoreOsc.Freq = 8000000U;
+	g_McuOsc.CoreFreq = 12000000U;
+	SystemInit();
+	CHECK(SystemCoreClockGet() == 12000000U);
+	CHECK(RCC->CR & RCC_CR_HSEBYP);
+	CHECK(RCC->CFGR & RCC_CFGR_PLLSRC);
+	SystemSleep();
+	CHECK((RCC->CFGR & RCC_CFGR_SWS) == RCC_CFGR_SWS_PLL);
+	CHECK(SystemPeriphClockGet(1) == 12000000U);
 	return 0;
 }

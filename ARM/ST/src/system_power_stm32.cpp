@@ -218,7 +218,7 @@ static bool s_bStPwrResetRead = false;
 static uint32_t s_StPwrResetReason = 0;
 static uint32_t s_StPwrWakeEn = 0;			// Wake up pins, bit 0 WKUP1
 static uint32_t s_StPwrWakeLow = 0;			// Wake up on low level
-#if defined(STM32F030x8)
+#if defined(STM32F030x8) || defined(STM32L152xE)
 static uint32_t s_StPwrExtiWakeEn;			// WKUP pins armed by GPIO interrupts
 #endif
 #if defined(ST_PWR_RETRAM_BASE)
@@ -360,7 +360,7 @@ uint32_t SystemPowerCapabilitiesGet(void)
 {
 	uint32_t caps = SYSTEM_POWER_CAP_SYSTEM_OFF;
 
-#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_L4)
+#if defined(IOSONATA_STM32_F0) || defined(STM32L152xE) || defined(IOSONATA_STM32_L4)
 	// Stop mode woken by a pin interrupt, and the AHB divider
 	caps |= SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_WAKE_PIN | SYSTEM_POWER_CAP_LOW_POWER;
 #endif
@@ -389,7 +389,7 @@ static uint32_t StPwrWakePinMask(int PortNo, int PinNo)
 	return 0;
 }
 
-#if defined(STM32F030x8)
+#if defined(STM32F030x8) || defined(STM32L152xE)
 // GPIO interrupt configuration for Standby. Apply EWUP on entry: enabling
 // it earlier would force a pull-down on the pin during normal operation.
 void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, bool Rising)
@@ -464,7 +464,7 @@ void SystemPowerOff(void)
 {
 	uint32_t en = s_StPwrWakeEn & ST_PWR_WAKEPIN_MSK;
 
-#if defined(STM32F030x8)
+#if defined(STM32F030x8) || defined(STM32L152xE)
 	en |= s_StPwrExtiWakeEn;
 #endif
 	StPwrClock();

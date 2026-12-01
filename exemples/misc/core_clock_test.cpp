@@ -49,9 +49,9 @@ SOFTWARE.
 #include "coredev/uart.h"
 #include <stdarg.h>
 #include "idelay.h"
-#include "system_core_clock_calibration.h"
 #include "iopinctrl.h"
 #include "board.h"
+#include "system_core_clock_calibration.h"
 
 // A board.h can set the oscillators and the CPU frequency of the test
 #ifdef MCUOSC
