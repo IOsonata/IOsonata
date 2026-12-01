@@ -140,8 +140,23 @@ static const char s_DistName[] = "VL53L0X";
 #error "board.h selects no distance sensor"
 #endif
 
+// Keep interrupts running so the UART can finish the last message.
+static void WaitForReset()
+{
+	fflush(stdout);
+	while (1)
+	{
+		__WFI();
+	}
+}
+
 int main()
 {
+#if defined(VL53L0X)
+	uint8_t reg = VL53L0X_IDENTIFICATION_MODEL_ID_REG;
+	uint8_t id = 0;
+#endif
+
 #ifdef UART_RETARGET
 	if (s_Uart.Init(s_UartCfg) == false)
 	{
@@ -166,20 +181,35 @@ int main()
 	{
 		printf("I2C init failed\r\n");
 
-		return 1;
+		WaitForReset();
 	}
 
 	if (s_Dist.Init(s_DistCfg, &s_I2c) == false)
 	{
-		printf("%s: not found\r\n", s_DistName);
+		printf("%s initialization failed\r\n", s_DistName);
+#if defined(VL53L0X)
+		if (s_I2c.Read(VL53L0X_I2C_DEV_ADDR, &reg, 1, &id, 1) == 1)
+		{
+			printf("Model ID at 0x%02X = 0x%02X (expected 0x%02X)\r\n",
+				   VL53L0X_I2C_DEV_ADDR, (unsigned)id, VL53L0X_IDENTIFICATION_MODEL_ID);
+		}
+		else
+		{
+			printf("Cannot read model ID at 0x%02X\r\n", VL53L0X_I2C_DEV_ADDR);
+		}
+#endif
 
-		return 1;
+		WaitForReset();
 	}
 
 	printf("%s at 0x%02lX: found, %lu us per measurement\r\n", s_DistName, (unsigned long)s_Dist.DeviceAddress(),
 		   (unsigned long)s_Dist.TimingBudget());
 
-	s_Dist.Enable();
+	if (s_Dist.Enable() == false)
+	{
+		printf("%s: could not start ranging\r\n", s_DistName);
+		WaitForReset();
+	}
 
 	while (1)
 	{
