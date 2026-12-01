@@ -390,15 +390,19 @@ static uint32_t StPwrWakePinMask(int PortNo, int PinNo)
 	return 0;
 }
 
-#if defined(STM32F030x8) || defined(STM32L152xE)
-// GPIO interrupt configuration for Standby. Apply EWUP on entry: enabling
-// it earlier would force a pull-down on the pin during normal operation.
-void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, bool Rising)
+#if defined(STM32F030x8) || defined(STM32L152xE) || defined(ST_PWR_V2) || defined(ST_PWR_H7)
+// GPIO interrupt configuration of the pin driver, as the wake up of the power
+// off. A pin interrupt on a WKUP pin wakes the MCU from power off with the
+// same edge. Sense is an IOPINSENSE value.
+void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense)
 {
+#if defined(STM32F030x8) || defined(STM32L152xE)
+	// Apply EWUP on entry: enabling it earlier would force a pull-down on the
+	// pin during normal operation.
 	uint32_t mask = StPwrWakePinMask(PortNo, PinNo);
 	uint32_t state = DisableInterrupt();
 
-	if (Rising)
+	if (Sense == IOPINSENSE_HIGH_TRANSITION || Sense == IOPINSENSE_TOGGLE)
 	{
 		s_StPwrExtiWakeEn |= mask;
 	}
@@ -407,6 +411,13 @@ void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, bool Rising)
 		s_StPwrExtiWakeEn &= ~mask;
 	}
 	EnableInterrupt(state);
+#else
+	// A level wakes the MCU, both edges at once cannot be armed
+	if (Sense != IOPINSENSE_TOGGLE)
+	{
+		(void)SystemWakePin(PortNo, PinNo, Sense);
+	}
+#endif
 }
 #endif
 

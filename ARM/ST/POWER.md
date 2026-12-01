@@ -41,7 +41,9 @@ PE6 and PC5 on the L432KC, PE6 on the LQFP64 parts, PI8 and PI11 on the
 LQFP144 H753). On the F0, F4 and L1 the hardware forces an enabled WKUP pin to
 input pull down. On the L4, L4+ and G4 the pull resistor of the pin GPIO
 configuration is kept in power off by PWR PUCRx/PDCRx and APC (left set after
-the wake up), on the H7 by PWR WKUPEPR WKUPPUPDx. A pin already at its wake up
+the wake up), on the H7 by PWR WKUPEPR WKUPPUPDx. A pin interrupt set up with the pin driver on a
+WKUP pin arms the wake up of the power off with the same edge (rising only on the F030x8 and
+L152xE), the interrupt removed disarms it. A pin already at its wake up
 level, or an RTC event flag left set, wakes the MCU at once. The RTC events
 are set up with `RtcStm32`.
 
