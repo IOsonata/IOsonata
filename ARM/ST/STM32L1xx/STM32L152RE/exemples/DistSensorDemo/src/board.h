@@ -56,6 +56,7 @@ SOFTWARE.
 #define I2C_PINS			STM32_BOARD_I2C(IOPORTB, 9, IOPINOP_FUNC4, IOPORTB, 8, IOPINOP_FUNC4)
 // The shield stays powered when the only I2C master resets.
 #define DIST_I2C_CLEAR_ON_BOOT
+#define DIST_DISPLAY_53L0A1_ADDR	0x42
 #define VL53L0X
 
 #endif // __BOARD_H__

@@ -53,6 +53,9 @@ SOFTWARE.
 #include "stddev.h"
 #include "sensors/dist_vl53l0x.h"
 #include "board.h"
+#ifdef DIST_DISPLAY_53L0A1_ADDR
+#include "display/display_x_nucleo_53l0a1.h"
+#endif
 
 // Console rate, board.h can give another one
 #ifndef UART_BAUDRATE
@@ -120,6 +123,13 @@ static const I2CCfg_t s_I2cCfg = {
 };
 
 static I2C s_I2c;
+
+#ifdef DIST_DISPLAY_53L0A1_ADDR
+static DisplayXnucleo53l0a1 s_Display;
+static const DisplayCfg_t s_DisplayCfg = {
+	.DevAddr = DIST_DISPLAY_53L0A1_ADDR,
+};
+#endif
 
 // Device default timing budget
 static const DistSensorCfg_t s_DistCfg = {
@@ -225,6 +235,10 @@ static void WaitForReset()
 
 int main()
 {
+#ifdef DIST_DISPLAY_53L0A1_ADDR
+	bool displayOk;
+	bool previousDisplayOk = true;
+#endif
 #if defined(VL53L0X)
 	uint8_t reg = VL53L0X_IDENTIFICATION_MODEL_ID_REG;
 	uint8_t id = 0;
@@ -285,6 +299,24 @@ int main()
 	printf("%s at 0x%02lX: found, %lu us per measurement\r\n", s_DistName, (unsigned long)s_Dist.DeviceAddress(),
 		   (unsigned long)s_Dist.TimingBudget());
 
+#ifdef DIST_DISPLAY_53L0A1_ADDR
+	if (s_Display.Init(s_DisplayCfg, &s_I2c))
+	{
+		displayOk = s_Display.Fill('8');
+		msDelay(600);
+		displayOk = s_Display.ShowNumber(1234) && displayOk;
+		msDelay(600);
+		displayOk = s_Display.Fill('-') && displayOk;
+		if (!displayOk)
+		{
+			printf("Display write failed\r\n");
+		}
+	}
+	else
+	{
+		printf("Display initialization failed\r\n");
+	}
+#endif
 	if (s_Dist.Enable() == false)
 	{
 		printf("%s: could not start ranging\r\n", s_DistName);
@@ -298,6 +330,24 @@ int main()
 			DistSensorData_t d;
 
 			s_Dist.Read(d);
+#ifdef DIST_DISPLAY_53L0A1_ADDR
+			if (s_Display.Valid())
+			{
+				if (d.Status == DISTSENSOR_STATUS_VALID && d.Distance <= 9999)
+				{
+					displayOk = s_Display.ShowNumber(d.Distance);
+				}
+				else
+				{
+					displayOk = s_Display.Fill('-');
+				}
+				if (!displayOk && previousDisplayOk)
+				{
+					printf("Display write failed\r\n");
+				}
+				previousDisplayOk = displayOk;
+			}
+#endif
 
 			if (d.Status == DISTSENSOR_STATUS_VALID)
 			{

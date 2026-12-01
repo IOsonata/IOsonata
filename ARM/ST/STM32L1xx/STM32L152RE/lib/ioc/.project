@@ -1,7 +1,7 @@
-<?xml version='1.0' encoding='UTF-8'?>
+<?xml version="1.0" encoding="UTF-8"?>
 <projectDescription>
 	<name>IOsonata_STM32L152RE</name>
-	<comment />
+	<comment></comment>
 	<projects>
 	</projects>
 	<buildSpec>
@@ -25,112 +25,25 @@
 		<nature>org.eclipse.cdt.managedbuilder.core.ScannerConfigNature</nature>
 	</natures>
 	<linkedResources>
-		<link><name>src/coredev/i2c_stm32v1.cpp</name><type>1</type><locationURI>PARENT-4-PROJECT_LOC/src/i2c_stm32v1.cpp</locationURI></link>
-		<link><name>src/coredev/i2c.cpp</name><type>1</type><locationURI>PARENT-6-PROJECT_LOC/src/coredev/i2c.cpp</locationURI></link>
-		<link>
-			<name>src</name>
-			<type>2</type>
-			<locationURI>virtual:/virtual</locationURI>
-		</link>
 		<link>
 			<name>include</name>
 			<type>2</type>
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
-			<name>src/iopincfg_stm32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/iopincfg_stm32.cpp</locationURI>
+			<name>src</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
-			<name>src/pwm_stm32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/pwm_stm32.cpp</locationURI>
+			<name>include/crypto</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
-			<name>src/semihost_arm.c</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/src/semihost_arm.c</locationURI>
-		</link>
-		<link>
-			<name>src/semihost_intrf.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/semihost_intrf.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/uart_stm32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/uart_stm32.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/timer_stm32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/timer_stm32.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/timer_tim_stm32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/timer_tim_stm32.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/timer_lptim_stm32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/timer_lptim_stm32.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/system_stm32l1xx.c</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/STM32L1xx/src/system_stm32l1xx.c</locationURI>
-		</link>
-		<link>
-			<name>src/Vector_STM32L152xE.c</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/STM32L1xx/STM32L152RE/lib/src/Vector_STM32L152xE.c</locationURI>
-		</link>
-		<link>
-			<name>src/ResetEntry.c</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/src/ResetEntry.c</locationURI>
-		</link>
-		<link>
-			<name>src/iatomic.c</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/src/iatomic.c</locationURI>
-		</link>
-		<link>
-			<name>src/device_intrf.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/device_intrf.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/device.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/device.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/cfifo.c</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/cfifo.c</locationURI>
-		</link>
-		<link>
-			<name>src/sdelay.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/sdelay.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/timer.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/coredev/timer.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/uart.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/coredev/uart.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/prbs.c</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/prbs.c</locationURI>
+			<name>include/video</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
 			<name>src/CppRuntimeOverload.cpp</name>
@@ -138,14 +51,14 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/CppRuntimeOverload.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/syslog.cpp</name>
+			<name>src/ResetEntry.c</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/syslog.cpp</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/src/ResetEntry.c</locationURI>
 		</link>
 		<link>
-			<name>src/uart_retarget.c</name>
+			<name>src/Vector_STM32L152xE.c</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/uart_retarget.c</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/STM32L1xx/STM32L152RE/lib/src/Vector_STM32L152xE.c</locationURI>
 		</link>
 		<link>
 			<name>src/app_evt_handler.cpp</name>
@@ -163,52 +76,12 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/app_wait.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/stddev.c</name>
+			<name>src/cfifo.c</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/stddev.c</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/src/cfifo.c</locationURI>
 		</link>
 		<link>
-			<name>src/nvm_stm32l1xx.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/STM32L1xx/src/nvm_stm32l1xx.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/nvm_region.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm_region.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/nvm.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/spi.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/coredev/spi.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/wdt_stm32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/wdt_stm32.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/system_power_stm32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/system_power_stm32.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/rtc_stm32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/rtc_stm32.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/rtc.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/miscdev/rtc.cpp</locationURI>
-		</link>
-		<link>
-			<name>include/crypto</name>
+			<name>src/coredev</name>
 			<type>2</type>
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
@@ -218,49 +91,169 @@
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
+			<name>src/device.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/device.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/device_intrf.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/device_intrf.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/display.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/display.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/display_x_nucleo_53l0a1.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/display_x_nucleo_53l0a1.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/iatomic.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/src/iatomic.c</locationURI>
+		</link>
+		<link>
+			<name>src/iopincfg_stm32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/iopincfg_stm32.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/micro-ecc</name>
 			<type>2</type>
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
-			<name>src/crypto/crypto_aes_modes.cpp</name>
+			<name>src/nvm.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_aes_modes.cpp</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/crypto/crypto_aes_soft.cpp</name>
+			<name>src/nvm_region.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_aes_soft.cpp</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm_region.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/crypto/crypto_softrng.cpp</name>
+			<name>src/nvm_stm32l1xx.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_softrng.cpp</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/STM32L1xx/src/nvm_stm32l1xx.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/crypto/crypto_softsha256.cpp</name>
+			<name>src/prbs.c</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_softsha256.cpp</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/src/prbs.c</locationURI>
 		</link>
 		<link>
-			<name>src/crypto/crypto_uecc.cpp</name>
+			<name>src/pwm_stm32.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_uecc.cpp</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/pwm_stm32.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/crypto/crypto_p256.cpp</name>
+			<name>src/rtc.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_p256.cpp</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/src/miscdev/rtc.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/micro-ecc/uECC.c</name>
+			<name>src/rtc_stm32.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/micro-ecc/uECC.c</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/rtc_stm32.cpp</locationURI>
 		</link>
 		<link>
-			<name>include/crypto/icrypto.h</name>
+			<name>src/sdelay.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/icrypto.h</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/src/sdelay.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/semihost_arm.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/src/semihost_arm.c</locationURI>
+		</link>
+		<link>
+			<name>src/semihost_intrf.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/semihost_intrf.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/sensors</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/spi.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/coredev/spi.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/stddev.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/stddev.c</locationURI>
+		</link>
+		<link>
+			<name>src/syslog.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/syslog.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/system_power_stm32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/system_power_stm32.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/system_stm32l1xx.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/STM32L1xx/src/system_stm32l1xx.c</locationURI>
+		</link>
+		<link>
+			<name>src/timer.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/coredev/timer.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/timer_lptim_stm32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/timer_lptim_stm32.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/timer_stm32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/timer_stm32.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/timer_tim_stm32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/timer_tim_stm32.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/uart.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/coredev/uart.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/uart_retarget.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/uart_retarget.c</locationURI>
+		</link>
+		<link>
+			<name>src/uart_stm32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/uart_stm32.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/video</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/wdt_stm32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/wdt_stm32.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/crypto/crypto.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto.h</locationURI>
 		</link>
 		<link>
 			<name>include/crypto/crypto_softaes.h</name>
@@ -283,24 +276,9 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto_uecc.h</locationURI>
 		</link>
 		<link>
-			<name>src/crypto/crypto_default_stm32.cpp</name>
+			<name>include/crypto/icrypto.h</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/crypto_default_stm32.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/crypto/crypto.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto.cpp</locationURI>
-		</link>
-		<link>
-			<name>include/crypto/crypto.h</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto.h</locationURI>
-		</link>
-			<link>
-			<name>include/video/videodev.h</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/video/videodev.h</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/icrypto.h</locationURI>
 		</link>
 		<link>
 			<name>include/video/cam_arducam_mega.h</name>
@@ -308,19 +286,74 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/video/cam_arducam_mega.h</locationURI>
 		</link>
 		<link>
-			<name>src/video/cam_arducam_mega.cpp</name>
+			<name>include/video/videodev.h</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/video/cam_arducam_mega.cpp</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/include/video/videodev.h</locationURI>
 		</link>
 		<link>
-			<name>src/sensors</name>
-			<type>2</type>
-			<locationURI>virtual:/virtual</locationURI>
+			<name>src/coredev/i2c.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/coredev/i2c.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/coredev/i2c_stm32v1.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/i2c_stm32v1.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto_aes_modes.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_aes_modes.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto_aes_soft.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_aes_soft.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto_default_stm32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/ST/src/crypto_default_stm32.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto_p256.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_p256.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto_softrng.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_softrng.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto_softsha256.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_softsha256.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto_uecc.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_uecc.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/micro-ecc/uECC.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/micro-ecc/uECC.c</locationURI>
 		</link>
 		<link>
 			<name>src/sensors/dist_vl53l0x.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/sensors/dist_vl53l0x.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/video/cam_arducam_mega.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/video/cam_arducam_mega.cpp</locationURI>
 		</link>
 	</linkedResources>
 	<variableList>
