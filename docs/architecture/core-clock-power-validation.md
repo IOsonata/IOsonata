@@ -55,7 +55,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake-pin retest on December 1 passed 17 checks on each of six boots. B1 on PA0 woke the MCU 18 times from Stop and five times from System OFF. |
-| [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
+| [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 (PC13) retest passed three Stop wakes and all 19 checks. The earlier PA0 run verified 12 Stop wakes and four System OFF wakes. PA0 retest pending. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
@@ -486,6 +486,19 @@ Four System OFF wakes restarted the firmware with reset reason `0x100`
 the marker written to backup register 1 before System OFF. The capture
 ended at the first Stop prompt of the fourth wake boot, before its final
 check and failure totals.
+
+### December 1 NUCLEO-L152RE B1 retest
+
+CorePowerTest started with capabilities `0x67` and reset reason `0x02`
+(reset pin). With the default B1 input on PC13, all 19 checks passed.
+Wake pin configuration and rearm passed. B1 woke the MCU from Stop three
+times. CPU and peripheral clocks, UART rate, and static and stack RAM passed
+after each resume. Backup-register write/read and invalid-index checks also
+passed.
+
+The B1 build skipped System OFF. Resumable timer wake and System OFF RAM
+retention were reported as unsupported. The external PA0 (WKUP1) System OFF
+retest remains pending.
 
 ## NUCLEO-G474RE hardware results
 
