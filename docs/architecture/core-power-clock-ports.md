@@ -12,7 +12,7 @@ November 25, 2026.
 | SAM4L | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | No |
 | SAM4E | No | No | Not reviewed | No |
 | nRF52, nRF5340 App/Net, nRF54L15/LM20A/LM20B, nRF9160/91x1 | Yes | Yes | Yes | Yes |
-| ST STM32F0 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| ST STM32F0 | Yes, F030x8 clock tested | Yes | Yes, not run on hardware | Yes, not run on hardware |
 | ST F4, G4, H7, L1, L4, L4+, WBA | No | Not reviewed | Not reviewed | No |
 | NXP LPC11Uxx, LPC17xx, LPC546xx | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | Renesas | No | Not reviewed | Not reviewed | No |
@@ -104,8 +104,8 @@ system file has the HF request, the other ST families link without it until
 they are ported. `tests/stm32f0/run_clock.py` runs the system file in an
 instruction set emulator with a model of the RCC, flash wait states, PWR and
 Stop mode. The F030x8 CoreClockTest, CorePowerTest and TimerTest build in
-Debug and Release. On the STM32F0308-DISCO the measured delay factors
-passed at 48 and 24 MHz. The compiled-in factors, TimerTest and CorePowerTest
+Debug and Release. On the STM32F0308-DISCO, CoreClockTest passed at 48 and
+24 MHz with the compiled-in delay factors. TimerTest and CorePowerTest
 await hardware verification.
 
 Arm GCC linked CoreClockTest and CorePowerTest in Debug and Release for

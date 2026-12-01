@@ -54,7 +54,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
-| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Measured factors passed at 48 and 24 MHz. Two checks failed with the old defaults. New defaults await a board run. | Pending | Pending |
+| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | Pending | Pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -336,12 +336,17 @@ the elapsed microseconds for a 100 ms sample.
 | --- | --- | ---: | ---: | ---: |
 | 48 MHz | Old defaults | 90924 | 90932 | 89856 |
 | 48 MHz | Measured | 100004 | 100004 | 99856 |
+| 48 MHz | Compiled-in, verification run | 100000 | 100008 | 99856 |
 | 24 MHz | Old defaults | 81852 | 81860 | 90000 |
 | 24 MHz | Measured | 99992 | 100000 | 99832 |
+| 24 MHz | Compiled-in, verification run | 99992 | 100000 | 99832 |
 
 The STM32F030x8 library now uses the measured usDelay and nsDelay rates:
 2665553 and 5967882 loops/s at 24 MHz, and 4799209 and 11954892 loops/s
-at 48 MHz. Verification of the first timing block at each speed is pending.
+at 48 MHz. With these defaults from `d88639e5`, the first 100 ms timing
+block passed at each speed before runtime calibration. Both runtime
+calibration checks passed, the CPU returned to 48 MHz, and all three
+peripheral clock cycles passed. CoreClockTest completed with zero failures.
 
 ## RP2 hardware results
 
