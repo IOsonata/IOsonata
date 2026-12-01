@@ -296,11 +296,12 @@ For the author of an MCU port and of its drivers.
    where the hardware can stop it. Use the count for nothing else.
 5. `SystemPeriphClockSet()` returns the frequency in effect. Change a
    divider only for a peripheral clock that feeds a single device.
-6. Store the frequency of a clock when the clock setup sets it, and return
-   the stored value from `SystemPeriphClockGet()`. `SystemCoreClockUpdate()`
-   applies the CPU divider to the stored main frequency, sets
-   `SystemCoreClock` and updates the delay factors. Do not rebuild a PLL
-   frequency from the registers on each call.
+6. Read the clock configuration registers to determine the frequency in
+   effect. On MCUs with limited resources, the port may store the frequency
+   when it sets the clock and return that value from `SystemPeriphClockGet()`.
+   Update the stored value whenever the clock changes. In either case,
+   `SystemCoreClockUpdate()` updates `SystemCoreClock` and the delay factors
+   for the current CPU frequency.
 7. `SystemSleep()` enters the MCU sleep state and returns after wake. It does
    not ask a driver whether sleep is allowed and does not pause or resume a
    driver. The application prepares its devices and arms the wake source

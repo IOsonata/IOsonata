@@ -132,6 +132,9 @@ static TimerDev_t s_RefTimer;	// Reference of the times
 static TimerDev_t s_Held[TIMER_TEST_MAX_HELD];	// Timers held for sDelay
 static volatile uint32_t s_TrigCount;
 static unsigned s_Failures;
+#ifdef TIMER_TEST_SDELAY_DIAGNOSTIC
+static const char *s_DelayFailure;
+#endif
 
 // As UARTprintf: the rest is sent again until 5 calls take nothing
 static void TimerTestWrite(char *pText, unsigned Length)
@@ -415,8 +418,6 @@ static bool TimerTestRefused(const TimerCfg_t *pCfg)
 }
 
 #ifdef TIMER_TEST_SDELAY_DIAGNOSTIC
-static const char *s_DelayFailure;
-
 // Record the first failed operation. Semihosting output waits until after timing.
 void TimerTestDelayFailure(const char *pOperation)
 {

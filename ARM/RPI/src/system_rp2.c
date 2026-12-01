@@ -22,6 +22,7 @@ uint32_t SystemCoreClock;
 #ifndef __riscv
 uint32_t SystemnsDelayFactor;
 extern uint32_t SystemMicroSecLoopCnt;
+extern void (*const __Vectors[])(void);
 #else
 uint64_t SystemCoreClockPeriodus;
 // Delay factors of idelay.h, IOsonataRiscvDelaySet
@@ -164,11 +165,8 @@ void SystemOscInit(void)
 	}
 }
 
-extern void (*const __Vectors[])(void);
-
 void SystemInit(void)
 {
-
 #ifdef __riscv
 	RpCoreInit();
 #else
@@ -194,20 +192,30 @@ void SystemInit(void)
 	SystemCoreClockUpdate();
 }
 
-uint32_t SystemCoreClockGet(void) { return SystemCoreClock; }
+uint32_t SystemCoreClockGet(void)
+{
+	return SystemCoreClock;
+}
+
 uint32_t SystemPeriphClockGet(int idx)
 {
 	uint32_t ctrl = RP_REG(CLOCKS_BASE, CLOCKS_CLK_PERI_CTRL_OFFSET);
 	uint32_t hz = RpPllHz();
+#ifdef RP2350
+	uint32_t div;
+#endif
 
-	if (idx != 0 || !(ctrl & CLOCKS_CLK_PERI_CTRL_ENABLE_BITS)) return 0;
+	if (idx != 0 || !(ctrl & CLOCKS_CLK_PERI_CTRL_ENABLE_BITS))
+	{
+		return 0;
+	}
 	if ((ctrl & CLOCKS_CLK_PERI_CTRL_AUXSRC_BITS) ==
 		(CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_XOSC_CLKSRC << CLOCKS_CLK_PERI_CTRL_AUXSRC_LSB))
 	{
 		hz = 12000000U;
 	}
 #ifdef RP2350
-	uint32_t div = RP_REG(CLOCKS_BASE, CLOCKS_CLK_PERI_DIV_OFFSET) >> CLOCKS_CLK_PERI_DIV_INT_LSB;
+	div = RP_REG(CLOCKS_BASE, CLOCKS_CLK_PERI_DIV_OFFSET) >> CLOCKS_CLK_PERI_DIV_INT_LSB;
 	hz /= div ? div : 4U;
 #endif
 	return hz;
@@ -221,6 +229,12 @@ uint32_t SystemPeriphClockSet(int idx, uint32_t hz)
 	uint32_t error = current > hz ? current - hz : hz - current;
 	uint32_t selected = 0;
 	uint32_t divider = 0;
+	uint32_t actual;
+	uint32_t diff;
+	uint32_t mux;
+	uint32_t wait;
+	unsigned i;
+	unsigned d;
 #ifdef RP2350
 	const uint32_t maxDiv = 4;
 #else
@@ -230,12 +244,12 @@ uint32_t SystemPeriphClockSet(int idx, uint32_t hz)
 	// A running UART holds this clock and its configured baud rate.
 	if (current && hz && !s_PeriUsers)
 	{
-		for (unsigned i = 0; i < 2; i++)
+		for (i = 0; i < 2; i++)
 		{
-			for (unsigned d = 1; d <= maxDiv; d++)
+			for (d = 1; d <= maxDiv; d++)
 			{
-				uint32_t actual = source[i] / d;
-				uint32_t diff = actual > hz ? actual - hz : hz - actual;
+				actual = source[i] / d;
+				diff = actual > hz ? actual - hz : hz - actual;
 				if (diff < error)
 				{
 					error = diff;
@@ -246,9 +260,9 @@ uint32_t SystemPeriphClockSet(int idx, uint32_t hz)
 		}
 		if (divider)
 		{
-			uint32_t mux = selected ? CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_XOSC_CLKSRC :
+			mux = selected ? CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_XOSC_CLKSRC :
 				CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS;
-			uint32_t wait = SystemCoreClock / current + 1U;
+			wait = SystemCoreClock / current + 1U;
 
 			RP_CLR(CLOCKS_BASE, CLOCKS_CLK_PERI_CTRL_OFFSET) = CLOCKS_CLK_PERI_CTRL_ENABLE_BITS;
 			// Allow at least three outgoing clk_peri cycles for the gate to close.
@@ -306,7 +320,10 @@ bool RpPeriClockEnable(void)
 	uint32_t state = DisableInterrupt();
 	bool ok = RpClockRequest(0, true);
 
-	if (ok) s_PeriUsers++;
+	if (ok)
+	{
+		s_PeriUsers++;
+	}
 	EnableInterrupt(state);
 	return ok;
 }
@@ -323,14 +340,46 @@ void RpPeriClockDisable(void)
 	EnableInterrupt(state);
 }
 
-bool SystemHighFreqClockEnable(void) { return RpClockRequest(0, true); }
-void SystemHighFreqClockDisable(void) { RpClockRequest(0, false); }
-bool SystemLowFreqClockEnable(void) { return RpClockRequest(1, true); }
-void SystemLowFreqClockDisable(void) { RpClockRequest(1, false); }
-uint32_t SystemHighFreqClockStartTime(void) { return 0; }
-uint32_t SystemLowFreqClockStartTime(void) { return 0; }
-bool SystemLowFreqClockCalibrate(void) { return false; }
-bool SystemHighFreqClockCalibrate(void) { return false; }
+bool SystemHighFreqClockEnable(void)
+{
+	return RpClockRequest(0, true);
+}
+
+void SystemHighFreqClockDisable(void)
+{
+	RpClockRequest(0, false);
+}
+
+bool SystemLowFreqClockEnable(void)
+{
+	return RpClockRequest(1, true);
+}
+
+void SystemLowFreqClockDisable(void)
+{
+	RpClockRequest(1, false);
+}
+
+uint32_t SystemHighFreqClockStartTime(void)
+{
+	return 0;
+}
+
+uint32_t SystemLowFreqClockStartTime(void)
+{
+	return 0;
+}
+
+bool SystemLowFreqClockCalibrate(void)
+{
+	return false;
+}
+
+bool SystemHighFreqClockCalibrate(void)
+{
+	return false;
+}
+
 uint32_t SystemPowerCapabilitiesGet(void)
 {
 	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE | SYSTEM_POWER_CAP_RET_REG | SYSTEM_POWER_CAP_WAKE_PIN | SYSTEM_POWER_CAP_LOW_POWER;
@@ -344,34 +393,71 @@ void SystemSleep(void)
 #endif
 	__WFI();
 }
-void SystemPowerOff(void) {}
+void SystemPowerOff(void)
+{
+}
+
 uint32_t SystemResetReason(void)
 {
 	uint32_t reason = RP_REG(WATCHDOG_BASE, WATCHDOG_REASON_OFFSET);
 	uint32_t flags = 0;
+	uint32_t reset;
 
-	if (reason & WATCHDOG_REASON_TIMER_BITS) flags |= SYSTEM_RESET_WDT;
-	if (reason & WATCHDOG_REASON_FORCE_BITS) flags |= SYSTEM_RESET_SOFT;
+	if (reason & WATCHDOG_REASON_TIMER_BITS)
+	{
+		flags |= SYSTEM_RESET_WDT;
+	}
+	if (reason & WATCHDOG_REASON_FORCE_BITS)
+	{
+		flags |= SYSTEM_RESET_SOFT;
+	}
 #ifdef RP2350
-	uint32_t reset = RP_REG(POWMAN_BASE, POWMAN_CHIP_RESET_OFFSET);
-	if (reset & (POWMAN_CHIP_RESET_HAD_POR_BITS | POWMAN_CHIP_RESET_HAD_BOR_BITS)) flags |= SYSTEM_RESET_POWERON;
-	if (reset & POWMAN_CHIP_RESET_HAD_RUN_LOW_BITS) flags |= SYSTEM_RESET_PIN;
-	if (reset & POWMAN_CHIP_RESET_HAD_DP_RESET_REQ_BITS) flags |= SYSTEM_RESET_DEBUG;
+	reset = RP_REG(POWMAN_BASE, POWMAN_CHIP_RESET_OFFSET);
+	if (reset & (POWMAN_CHIP_RESET_HAD_POR_BITS | POWMAN_CHIP_RESET_HAD_BOR_BITS))
+	{
+		flags |= SYSTEM_RESET_POWERON;
+	}
+	if (reset & POWMAN_CHIP_RESET_HAD_RUN_LOW_BITS)
+	{
+		flags |= SYSTEM_RESET_PIN;
+	}
+	if (reset & POWMAN_CHIP_RESET_HAD_DP_RESET_REQ_BITS)
+	{
+		flags |= SYSTEM_RESET_DEBUG;
+	}
 #else
-	uint32_t reset = RP_REG(VREG_AND_CHIP_RESET_BASE, VREG_AND_CHIP_RESET_CHIP_RESET_OFFSET);
-	if (reset & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_POR_BITS) flags |= SYSTEM_RESET_POWERON;
-	if (reset & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_RUN_BITS) flags |= SYSTEM_RESET_PIN;
-	if (reset & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_PSM_RESTART_BITS) flags |= SYSTEM_RESET_DEBUG;
+	reset = RP_REG(VREG_AND_CHIP_RESET_BASE, VREG_AND_CHIP_RESET_CHIP_RESET_OFFSET);
+	if (reset & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_POR_BITS)
+	{
+		flags |= SYSTEM_RESET_POWERON;
+	}
+	if (reset & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_RUN_BITS)
+	{
+		flags |= SYSTEM_RESET_PIN;
+	}
+	if (reset & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_PSM_RESTART_BITS)
+	{
+		flags |= SYSTEM_RESET_DEBUG;
+	}
 #endif
 	return flags;
 }
 // The boot ROM uses scratch 4 through 7 for watchdog reboot.
-int SystemRetRegCount(void) { return 4; }
-uint32_t SystemRetRegRead(int idx) {
+int SystemRetRegCount(void)
+{
+	return 4;
+}
+
+uint32_t SystemRetRegRead(int idx)
+{
 	return (unsigned)idx < 4U ? RP_REG(WATCHDOG_BASE, WATCHDOG_SCRATCH0_OFFSET + 4U * idx) : 0U;
 }
-bool SystemRetRegWrite(int idx, uint32_t value) {
-	if ((unsigned)idx >= 4U) return false;
+bool SystemRetRegWrite(int idx, uint32_t value)
+{
+	if ((unsigned)idx >= 4U)
+	{
+		return false;
+	}
 	RP_REG(WATCHDOG_BASE, WATCHDOG_SCRATCH0_OFFSET + 4U * idx) = value;
 	return true;
 }

@@ -90,6 +90,11 @@ __WEAK McuOsc_t g_McuOsc = {
 static uint32_t s_MainOscFreq;
 static uint32_t s_CoreSourceHz;
 static uint8_t s_CoreSource;
+static uint32_t s_PeriphClock[4];
+static uint32_t s_PerformanceDividers;
+// Startup keeps the CPU and low frequency time bases running.
+static uint32_t s_HfUsers;
+static uint32_t s_LfUsers;
 
 typedef struct __Ra4m1_Clock_Plan {
 	uint32_t SourceHz;
@@ -453,8 +458,6 @@ static uint32_t Ra4m1DividedClock(unsigned Shift)
 	return div <= 6U ? freq >> div : 0U;
 }
 
-static uint32_t s_PeriphClock[4];
-
 void SystemCoreClockUpdate(void)
 {
 	// Read/report only: never change flash timing in a clock query.
@@ -590,10 +593,6 @@ static bool Ra4m1LowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
 	return ok;
 }
 
-// Startup keeps the CPU and low frequency time bases running.
-static uint32_t s_HfUsers;
-static uint32_t s_LfUsers;
-
 static bool ClockEnable(uint32_t *pUsers, bool running)
 {
 	uintptr_t state = DisableInterrupt();
@@ -656,8 +655,6 @@ uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 	(void)Freq;
 	return SystemPeriphClockGet(Idx);
 }
-
-static uint32_t s_PerformanceDividers;
 
 SYSTEM_POWER_MODE SystemPowerModeGet(void)
 {

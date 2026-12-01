@@ -3,7 +3,7 @@
 ## December 1, 2026 merge review
 
 The Arm and RISC-V trees contain 45 managed MCU/core library projects.
-Of those, 38 have both CoreClockTest and CorePowerTest, and 36 also have
+Of those, 39 have both CoreClockTest and CorePowerTest, and 37 also have
 TimerTest. The counts include partial ports and count the RP2350 Arm and
 RISC-V builds separately. A project supplies a build target. The
 [hardware validation record](core-clock-power-validation.md) identifies the
@@ -12,9 +12,11 @@ boards, cores, speeds and wake modes actually exercised.
 | Target | Remaining migration or validation work |
 | --- | --- |
 | SAM4LC / SAM4LS | The power code still owns the EIC wake-pin configuration. `SystemSleep` acknowledges the EIC flags before WFI. Move wake-pin ownership to the pin driver. SAM4L clock and timer measurements are recorded separately. |
-| ESP32-C3 / C6 | Clock and power hardware runs are recorded. The source-selection path still calls `Esp32ClockBusy` to inspect peripheral clock enables. Review that path against the startup and ownership rules. |
+| ESP32-C3 / C6 | `Esp32ClockBusy` reads UART and timer registers on source selection and on the sleep path. `SystemSleep` falls back to WFI when `Esp32ClockSleepAllowed` refuses light sleep. The application owns device preparation for sleep. |
+| RP2040 / RP2350 | Startup source selection is private and GPIO owns wake. The RP2 port notes specify register-derived clock rates. `SystemPeriphClockSet(0, ...)` can still change the shared `clk_peri` mux when neither UART holds it. Port rule 5 permits a divider change only for a clock feeding a single device. |
 | Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
 | nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
+| STM32 System OFF wake | The shared STM32 power source and the WBA power source still define `SystemWakePin` and keep wake-pin masks. On F401 the GPIO interrupt path omits `Stm32PowerOffPinInterrupt`, so arming PA0 through GPIO alone does not set EWUP for System OFF. Stop wake uses EXTI. |
 | STM32L496 / STM32L4S9 | Both have managed core tests. Each still needs a target TimerTest project for the three-test sequence. |
 | nRF54H20 | The two Arm projects and the RISC-V skeleton are deferred in the supported-target inventory. |
 
