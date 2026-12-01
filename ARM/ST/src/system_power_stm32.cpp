@@ -218,6 +218,9 @@ static bool s_bStPwrResetRead = false;
 static uint32_t s_StPwrResetReason = 0;
 static uint32_t s_StPwrWakeEn = 0;			// Wake up pins, bit 0 WKUP1
 static uint32_t s_StPwrWakeLow = 0;			// Wake up on low level
+#if defined(STM32F030x8)
+static uint32_t s_StPwrExtiWakeEn;			// WKUP pins armed by GPIO interrupts
+#endif
 #if defined(ST_PWR_RETRAM_BASE)
 static bool s_bStPwrRamRet = false;			// RAM kept in power off
 #endif
@@ -372,22 +375,48 @@ uint32_t SystemPowerCapabilitiesGet(void)
 	return caps;
 }
 
+static uint32_t StPwrWakePinMask(int PortNo, int PinNo)
+{
+	uint32_t idx;
+
+	for (idx = 0; idx < ST_PWR_NB_WAKEPIN; idx++)
+	{
+		if (s_StPwrWakePins[idx].PortNo == PortNo && s_StPwrWakePins[idx].PinNo == PinNo)
+		{
+			return 1UL << idx;
+		}
+	}
+	return 0;
+}
+
+#if defined(STM32F030x8)
+// GPIO interrupt configuration for Standby. Apply EWUP on entry: enabling
+// it earlier would force a pull-down on the pin during normal operation.
+void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, bool Rising)
+{
+	uint32_t mask = StPwrWakePinMask(PortNo, PinNo);
+	uint32_t state = DisableInterrupt();
+
+	if (Rising)
+	{
+		s_StPwrExtiWakeEn |= mask;
+	}
+	else
+	{
+		s_StPwrExtiWakeEn &= ~mask;
+	}
+	EnableInterrupt(state);
+}
+#endif
+
 bool SystemWakePin(int PortNo, int PinNo, int Sense)
 {
-	uint32_t idx = 0;
+	uint32_t bit = StPwrWakePinMask(PortNo, PinNo);
 
-	while (idx < ST_PWR_NB_WAKEPIN &&
-		   (s_StPwrWakePins[idx].PortNo != PortNo || s_StPwrWakePins[idx].PinNo != PinNo))
-	{
-		idx++;
-	}
-	if (idx >= ST_PWR_NB_WAKEPIN)
+	if (bit == 0)
 	{
 		return false;
 	}
-
-	uint32_t bit = 1UL << idx;
-
 	switch (Sense)
 	{
 		case IOPINSENSE_DISABLE:
@@ -435,6 +464,9 @@ void SystemPowerOff(void)
 {
 	uint32_t en = s_StPwrWakeEn & ST_PWR_WAKEPIN_MSK;
 
+#if defined(STM32F030x8)
+	en |= s_StPwrExtiWakeEn;
+#endif
 	StPwrClock();
 
 #if defined(ST_PWR_V1)

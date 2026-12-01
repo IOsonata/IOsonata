@@ -54,7 +54,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
-| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz with IRQ priority 3. Setup compensation awaits a board run. | Pending |
+| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Initial run: 1 failure in 4 checks. Button wake rerun pending. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -362,18 +362,29 @@ and Release. With priority 3, TimerTest completed with zero failures at
 48 MHz. Before compensation, the first `sDelay(1)` took 1000184 us
 (+184 us). With the LF clock running the call took 1000173 us (+173 us).
 
-| Device | Timer | Error before compensation (us) | Measured setup (ns) |
-| ---: | --- | ---: | ---: |
-| 0 | TIM6 | +186 | 186604 |
-| 1 | TIM14 | +181 | 181834 |
-| 2 | TIM16 | +178 | 178480 |
-| 3 | TIM17 | +187 | 187020 |
-| 4 | TIM15 | +209 | 209750 |
-| 5 | TIM3 | +234 | 234750 |
-| 6 | TIM1 | +254 | 254688 |
+| Device | Timer | Error before compensation (us) | Compiled setup (ns) | Error after compensation (us) |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | TIM6 | +186 | 186604 | +11 |
+| 1 | TIM14 | +181 | 181834 | -5 |
+| 2 | TIM16 | +178 | 178480 | -9 |
+| 3 | TIM17 | +187 | 187020 | +4 |
+| 4 | TIM15 | +209 | 209750 | -4 |
+| 5 | TIM3 | +234 | 234750 | -11 |
+| 6 | TIM1 | +254 | 254688 | +10 |
 
-The STM32F030x8 timer driver uses these seven setup times. The one-second
-error after compensation awaits a repeat of TimerTest on the board.
+With the setup times from `da8046a8`, all seven timers passed at 48 MHz.
+The first `sDelay(1)` took 1000000 us and the call with the LF clock running
+took 999990 us (-10 us). TimerTest completed with zero failures.
+
+The initial CorePowerTest run reported capabilities `0x47`, reset reason
+`0x01` and one failure in four checks. Reset reason stability, reduced CPU
+power mode and performance restoration passed. Wake pin allocation failed:
+the test requested priority 6 on a part with priorities 0 to 3. The run
+reported retention registers, System OFF RAM retention and resumable timer
+wake unsupported. It did not enter System OFF. The board now requests EXTI
+priority 3. On the F030x8 a rising pin interrupt on PA0 or PC13 also arms
+the corresponding WKUP input for System OFF. Button wake from Stop and the
+subsequent boot after System OFF await a board rerun.
 
 ## RP2 hardware results
 

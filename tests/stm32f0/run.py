@@ -13,8 +13,10 @@ for device in ['STM32F030x6', 'STM32F030x8', 'STM32F030xC', 'STM32F070x6', 'STM3
     with tempfile.TemporaryDirectory() as tmp:
         opts = ['-D' + device, '-O2'] + ['-I' + str(root / p) for p in includes]
         objects = []
-        for i, src in enumerate(['ARM/ST/src/iopincfg_stm32.cpp',
-                                 'tests/stm32f0/register_test.cpp']):
+        sources = ['ARM/ST/src/iopincfg_stm32.cpp', 'tests/stm32f0/register_test.cpp']
+        if device == 'STM32F030x8':
+            sources.append('ARM/ST/src/system_power_stm32.cpp')
+        for i, src in enumerate(sources):
             obj = str(Path(tmp) / (str(i) + '.o'))
             cpp = src.endswith('.cpp')
             subprocess.run(['g++' if cpp else 'gcc', '-std=c++17' if cpp else '-std=c11',

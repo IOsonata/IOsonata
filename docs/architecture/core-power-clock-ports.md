@@ -106,8 +106,9 @@ instruction set emulator with a model of the RCC, flash wait states, PWR and
 Stop mode. The F030x8 CoreClockTest, CorePowerTest and TimerTest build in
 Debug and Release. On the STM32F0308-DISCO, CoreClockTest passed at 48 and
 24 MHz with the compiled-in delay factors. TimerTest passed on all seven
-timers at 48 MHz with interrupt priority 3. The per-timer setup compensation
-and CorePowerTest await hardware verification.
+timers at 48 MHz with interrupt priority 3. With setup compensation the
+one-second errors were within 11 us. CorePowerTest button wake from Stop
+and System OFF awaits hardware verification.
 
 Arm GCC linked CoreClockTest and CorePowerTest in Debug and Release for
 SAMD21, SAM4LCxC, SAM4LSxC and SAM4E16E using the project sources and
