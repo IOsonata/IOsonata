@@ -54,7 +54,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
-| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake pin configuration and rearm passed. B1 wake from Stop and System OFF pending. |
+| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -389,6 +389,15 @@ With `2682c5f9`, wake pin configuration and rearm passed. At the first
 Standby button prompt, pressing B2 RESET restarted the firmware with
 reset reason `0x02` (reset pin). The capture ended at the same prompt,
 before a B1 USER wake, System OFF entry or a final failure count.
+
+The B1 USER (PA0) run started with reset reason `0x02`. All eight
+completed runs reported 17 checks and zero failures. Each run passed
+three button wakes from Stop, including CPU and peripheral clock, UART
+rate, and static and stack RAM checks after each resume. Seven subsequent
+boots reported `0x00000100` (`SYSTEM_RESET_WAKE_PIN`) after System OFF.
+The capture ends at the eighth System OFF prompt. Capabilities were
+`0x47` throughout. The port reported resumable timer wake, retention
+registers and System OFF RAM retention unsupported.
 
 ## RP2 hardware results
 
