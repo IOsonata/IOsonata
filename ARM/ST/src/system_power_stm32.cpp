@@ -218,6 +218,9 @@ static bool s_bStPwrResetRead = false;
 static uint32_t s_StPwrResetReason = 0;
 static uint32_t s_StPwrWakeEn = 0;			// Wake up pins, bit 0 WKUP1
 static uint32_t s_StPwrWakeLow = 0;			// Wake up on low level
+#if defined(STM32F030x8) || defined(STM32L152xE)
+static uint32_t s_StPwrExtiWakeEn;			// WKUP pins armed by GPIO interrupts
+#endif
 #if defined(ST_PWR_RETRAM_BASE)
 static bool s_bStPwrRamRet = false;			// RAM kept in power off
 #endif
@@ -351,22 +354,81 @@ uint32_t SystemResetReason(void)
 	return r;
 }
 
+// Power off, retention registers and kept RAM are in this file. Sleep and the
+// low power running mode are in the system file of a family that has them.
+uint32_t SystemPowerCapabilitiesGet(void)
+{
+	uint32_t caps = SYSTEM_POWER_CAP_SYSTEM_OFF;
+
+#if defined(IOSONATA_STM32_F0) || defined(STM32L152xE) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || \
+	defined(IOSONATA_STM32_H7)
+	// Stop mode woken by a pin interrupt, and the AHB divider
+	caps |= SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_WAKE_PIN | SYSTEM_POWER_CAP_LOW_POWER;
+#endif
+	if (ST_PWR_NB_RETREG > 0)
+	{
+		caps |= SYSTEM_POWER_CAP_RET_REG;
+	}
+#if defined(ST_PWR_RETRAM_BASE)
+	caps |= SYSTEM_POWER_CAP_RAM_RETENTION;
+#endif
+
+	return caps;
+}
+
+static uint32_t StPwrWakePinMask(int PortNo, int PinNo)
+{
+	uint32_t idx;
+
+	for (idx = 0; idx < ST_PWR_NB_WAKEPIN; idx++)
+	{
+		if (s_StPwrWakePins[idx].PortNo == PortNo && s_StPwrWakePins[idx].PinNo == PinNo)
+		{
+			return 1UL << idx;
+		}
+	}
+	return 0;
+}
+
+#if defined(STM32F030x8) || defined(STM32L152xE) || defined(ST_PWR_V2) || defined(ST_PWR_H7)
+// GPIO interrupt configuration of the pin driver, as the wake up of the power
+// off. A pin interrupt on a WKUP pin wakes the MCU from power off with the
+// same edge. Sense is an IOPINSENSE value.
+void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense)
+{
+#if defined(STM32F030x8) || defined(STM32L152xE)
+	// Apply EWUP on entry: enabling it earlier would force a pull-down on the
+	// pin during normal operation.
+	uint32_t mask = StPwrWakePinMask(PortNo, PinNo);
+	uint32_t state = DisableInterrupt();
+
+	if (Sense == IOPINSENSE_HIGH_TRANSITION || Sense == IOPINSENSE_TOGGLE)
+	{
+		s_StPwrExtiWakeEn |= mask;
+	}
+	else
+	{
+		s_StPwrExtiWakeEn &= ~mask;
+	}
+	EnableInterrupt(state);
+#else
+	// A level wakes the MCU, both edges at once cannot be armed
+	if (Sense != IOPINSENSE_TOGGLE)
+	{
+		(void)SystemWakePin(PortNo, PinNo, Sense);
+	}
+#endif
+}
+#endif
+
 bool SystemWakePin(int PortNo, int PinNo, int Sense)
 {
-	uint32_t idx = 0;
+	uint32_t bit = StPwrWakePinMask(PortNo, PinNo);
 
-	while (idx < ST_PWR_NB_WAKEPIN &&
-		   (s_StPwrWakePins[idx].PortNo != PortNo || s_StPwrWakePins[idx].PinNo != PinNo))
-	{
-		idx++;
-	}
-	if (idx >= ST_PWR_NB_WAKEPIN)
+	if (bit == 0)
 	{
 		return false;
 	}
-
-	uint32_t bit = 1UL << idx;
-
 	switch (Sense)
 	{
 		case IOPINSENSE_DISABLE:
@@ -414,6 +476,9 @@ void SystemPowerOff(void)
 {
 	uint32_t en = s_StPwrWakeEn & ST_PWR_WAKEPIN_MSK;
 
+#if defined(STM32F030x8) || defined(STM32L152xE)
+	en |= s_StPwrExtiWakeEn;
+#endif
 	StPwrClock();
 
 #if defined(ST_PWR_V1)
@@ -565,7 +630,9 @@ bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 	ok = ok || StPwrInRange(Addr, Size, ST_PWR_RETRAM_ALIAS, ST_PWR_RETRAM_SIZE);
 #endif
 
-	if (ok && Size > 0)
+	// An empty range is refused
+	ok = ok && Size > 0;
+	if (ok)
 	{
 		s_bStPwrRamRet = bRetain;
 	}

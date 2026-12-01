@@ -1406,6 +1406,11 @@
 			<locationURI>PARENT-3-PROJECT_LOC/src/dmac_samd.c</locationURI>
 		</link>
 		<link>
+			<name>src/coredev/eic_samd.c</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/eic_samd.c</locationURI>
+		</link>
+		<link>
 			<name>src/coredev/iopincfg_samd.c</name>
 			<type>1</type>
 			<locationURI>PARENT-3-PROJECT_LOC/src/iopincfg_samd.c</locationURI>

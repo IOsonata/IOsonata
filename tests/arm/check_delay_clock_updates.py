@@ -10,7 +10,6 @@ DELAY = ROOT / "ARM/include/idelay.h"
 PORTS = (
 	"ARM/ST/STM32G4xx/src/system_stm32g4xx.c",
 	"ARM/ST/STM32L4xx/src/system_stm32l4xx.c",
-	"ARM/ST/STM32L4xx/src/system_stm32l4plus.c",
 	"ARM/ST/STM32F0xx/src/system_stm32f0xx.c",
 	"ARM/ST/STM32F4xx/src/system_stm32f4xx.c",
 	"ARM/ST/STM32H7xx/src/system_stm32h7xx.c",
@@ -38,7 +37,13 @@ class ArmClockDelayUpdates(unittest.TestCase):
 
 			with self.subTest(path=path):
 				self.assertIn('#include "idelay.h"', source)
-				self.assertIn("ArmDelayClockSetDivisors(SystemCoreClock,", source)
+				# The generic divisors, or the two measured points of a port
+				measured = (
+					"UsDelayFactor(CalcDelayFactor(SystemCoreClock," in source and
+					"NsDelayFactor(CalcDelayFactor(SystemCoreClock," in source)
+				self.assertTrue(
+					measured or
+					"ArmDelayClockSetDivisors(SystemCoreClock," in source)
 				self.assertNotIn(
 					"SystemMicroSecLoopCnt = ((uint64_t)SystemCoreClock << 16)",
 					source)
@@ -62,8 +67,8 @@ class ArmClockDelayUpdates(unittest.TestCase):
 		self.assertIn("usFactor = ((uint64_t)CpuHz * 1000000ULL) / UsDivisor", source)
 		self.assertIn("nsFactor = ((uint64_t)CpuHz * 1000000ULL) / NsDivisor", source)
 		for clock in (1000000, 4000000, 16000000, 64000000, 128000000):
-			for usdiv, nsdiv in ((13000000, 3000000), (14000000, 3000000),
-				(16000000, 3000000), (16000000, 2720000)):
+			for usdiv, nsdiv in ((8000000, 3000000), (9000000, 3000000),
+				(11000000, 3000000), (11000000, 2720000)):
 				with self.subTest(cpu=clock, usdiv=usdiv, nsdiv=nsdiv):
 					usfactor = clock * 1000000 // usdiv
 					nsfactor = clock * 1000000 // nsdiv

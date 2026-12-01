@@ -1,35 +1,40 @@
 /**-------------------------------------------------------------------------
 @file	system_stm32f0xx.c
 
-@brief	Implementation of CMSIS SystemInit for STM32F0xx Device Series
+@brief	Core clock, power mode and sleep of the STM32F0xx Device Series
 
+SystemInit sets the clock once from g_McuOsc. The PLL source is the HSI/2 or the
+HSE crystal or external clock, the CPU runs at g_McuOsc.CoreFreq, the fastest
+the part supports when it is 0. SystemSleep enters Stop mode: a pin interrupt
+of the pin driver or an RTC interrupt wakes the MCU, and the clock is
+restored before it returns.
 
 @author	Hoang Nguyen Hoan
-@date	June 5, 2019
+@date	Nov. 30, 2026
 
 @license
 
-Copyright (c) 2019, I-SYST inc., all rights reserved
+MIT License
 
-Permission to use, copy, modify, and distribute this software for any purpose
-with or without fee is hereby granted, provided that the above copyright
-notice and this permission notice appear in all copies, and none of the
-names : I-SYST or its contributors may be used to endorse or
-promote products derived from this software without specific prior written
-permission.
+Copyright (c) 2026, I-SYST inc., all rights reserved
 
-For info or contributing contact : hnhoan at i-syst dot com
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND ANY
-EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE FOR ANY
-DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
-(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
-ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
-THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
@@ -39,10 +44,32 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "stm32f0xx.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
 #define SYSTEM_CORE_CLOCK				48000000UL		// STM32F0 max core frequency
 #define SYSTEM_NSDELAY_CORE_FACTOR		(93UL)
+#define SYSTEM_HSI_FREQ					8000000UL
+#define SYSTEM_HSE_MIN					4000000UL
+#define SYSTEM_HSE_MAX					32000000UL
+#define SYSTEM_PLLIN_MIN				1000000UL
+#define SYSTEM_PLLIN_MAX				24000000UL
+#define SYSTEM_FLASH_NOWAIT_MAX			24000000UL		// HCLK without a flash wait state
+#define SYSTEM_CLOCK_POLLS				1000000UL		// Bound of a wait for an oscillator or the PLL
+#define SYSTEM_LF_POLL_US				10U
+#define SYSTEM_LF_START_MAX_US			4000000UL
 
+#pragma pack(push, 4)
+
+// Clock the setup selected
+typedef struct {
+	uint32_t Hz;			// SYSCLK frequency
+	uint32_t Div;			// PREDIV of the PLL input, 1 to 16
+	uint32_t Mul;			// PLL multiplier, 2 to 16
+	bool bHse;				// The source is the HSE, else the HSI
+	bool bPll;				// SYSCLK comes from the PLL
+} Stm32f0Clock_t;
+
+#pragma pack(pop)
 
 // Overload this variable in application firmware to change oscillator
 __WEAK McuOsc_t g_McuOsc = {
@@ -53,200 +80,579 @@ __WEAK McuOsc_t g_McuOsc = {
 
 // Calibrated delay-loop iterations per second, defined in ResetEntry.c
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 uint32_t SystemCoreClock = SYSTEM_CORE_CLOCK;
 
-static uint32_t s_XtlFreq = 0;
+static uint32_t s_MainHz = SYSTEM_HSI_FREQ;		// SYSCLK, before the AHB divider
+static uint32_t s_Sw = RCC_CFGR_SW_HSI;			// SW field of the clock in use
+static uint32_t s_HfUsers;
+static uint32_t s_LfUsers;
+static uint32_t s_LfStartUs;
+static bool s_bLfStarted;						// The low frequency oscillator was started by Enable
+static SYSTEM_POWER_MODE s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
 
-uint32_t SystemCoreClockGet()
+uint32_t SystemCoreClockGet(void)
 {
 	return SystemCoreClock;
 }
 
-void SystemCoreClockUpdate (void)
+// SYSCLK is stored by the clock setup, only the AHB divider is read
+void SystemCoreClockUpdate(void)
 {
-	uint32_t cfgr = RCC->CFGR;
+	static const uint8_t ahbshift[16] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 7, 8, 9};
 
-	if ((cfgr & RCC_CFGR_SWS_Msk) == RCC_CFGR_SWS_PLL)
+	SystemCoreClock = s_MainHz >> ahbshift[(RCC->CFGR & RCC_CFGR_HPRE_Msk) >> RCC_CFGR_HPRE_Pos];
+#if defined(STM32F030x8)
+	// TIM6 measurements on the STM32F0308-DISCO, in loops per second.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, 2665553UL, 48000000UL, 4799209UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, 5967882UL, 48000000UL, 11954892UL));
+#else
+	(void)ArmDelayClockSetDivisors(SystemCoreClock,
+		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
+#endif
+}
+
+// Wait until the bits of Mask are set, or clear. Bounded: a source that does
+// not start must not stop the MCU.
+static bool Stm32f0Wait(volatile uint32_t *pReg, uint32_t Mask, bool bSet)
+{
+	for (uint32_t n = 0; n < SYSTEM_CLOCK_POLLS; n++)
 	{
-		uint32_t sysclk = 0;
-
-		if (cfgr & RCC_CFGR_PLLSRC_HSE_PREDIV)
+		if (((*pReg & Mask) != 0U) == bSet)
 		{
-			// Crystal / external clock, divided by full 4-bit PREDIV field
-			sysclk = s_XtlFreq / ((RCC->CFGR2 & RCC_CFGR2_PREDIV_Msk) + 1);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+// The wait states follow HCLK. Going down, the divider is set first and the
+// latency after. Going up, the latency first.
+static void Stm32f0FlashLatency(uint32_t HclkHz)
+{
+	uint32_t acr = FLASH->ACR & ~FLASH_ACR_LATENCY;
+
+	FLASH->ACR = HclkHz > SYSTEM_FLASH_NOWAIT_MAX ? acr | FLASH_ACR_LATENCY : acr;
+}
+
+// At the same frequency the crystal or external clock of the board is more
+// accurate than the HSI, then the one without the PLL takes less power
+static bool Stm32f0ClockPrefer(const Stm32f0Clock_t *pA, const Stm32f0Clock_t *pB)
+{
+	if (pA->bHse != pB->bHse)
+	{
+		return pA->bHse;
+	}
+
+	return pA->bPll == false && pB->bPll;
+}
+
+static void Stm32f0ClockConsider(Stm32f0Clock_t *pBest, Stm32f0Clock_t *pLow,
+								 const Stm32f0Clock_t *pCand, uint32_t Target)
+{
+	if (pCand->Hz > SYSTEM_CORE_CLOCK)
+	{
+		return;
+	}
+	if (pLow->Hz == 0U || pCand->Hz < pLow->Hz ||
+		(pCand->Hz == pLow->Hz && Stm32f0ClockPrefer(pCand, pLow)))
+	{
+		*pLow = *pCand;
+	}
+	if (pCand->Hz <= Target && (pCand->Hz > pBest->Hz ||
+		(pCand->Hz == pBest->Hz && Stm32f0ClockPrefer(pCand, pBest))))
+	{
+		*pBest = *pCand;
+	}
+}
+
+// The fastest clock at or below Target, the slowest one when Target is below
+// all of them
+static bool Stm32f0ClockPlan(bool bHse, uint32_t HseHz, uint32_t Target, Stm32f0Clock_t *pPlan)
+{
+	Stm32f0Clock_t best = { 0, 1, 1, false, false };
+	Stm32f0Clock_t low = best;
+	Stm32f0Clock_t cand = best;
+
+	cand.Hz = SYSTEM_HSI_FREQ;
+	Stm32f0ClockConsider(&best, &low, &cand, Target);
+	cand.bPll = true;
+	for (uint32_t mul = 2; mul <= 16; mul++)
+	{
+		cand.Mul = mul;
+		cand.Hz = SYSTEM_HSI_FREQ / 2U * mul;
+		Stm32f0ClockConsider(&best, &low, &cand, Target);
+	}
+	if (bHse)
+	{
+		cand.bHse = true;
+		cand.bPll = false;
+		cand.Mul = 1;
+		cand.Hz = HseHz;
+		Stm32f0ClockConsider(&best, &low, &cand, Target);
+		cand.bPll = true;
+		for (uint32_t div = 1; div <= 16; div++)
+		{
+			uint32_t in = HseHz / div;
+
+			if (in < SYSTEM_PLLIN_MIN || in > SYSTEM_PLLIN_MAX)
+			{
+				continue;
+			}
+			cand.Div = div;
+			for (uint32_t mul = 2; mul <= 16; mul++)
+			{
+				cand.Mul = mul;
+				cand.Hz = (uint32_t)(((uint64_t)HseHz * mul + div / 2U) / div);
+				Stm32f0ClockConsider(&best, &low, &cand, Target);
+			}
+		}
+	}
+	*pPlan = best.Hz != 0U ? best : low;
+
+	return pPlan->Hz != 0U;
+}
+
+// HSEBYP changes only while the HSE is off: the oscillator first, then the bypass
+static void Stm32f0HseOff(void)
+{
+	RCC->CR &= ~(RCC_CR_CSSON | RCC_CR_HSEON);
+	(void)Stm32f0Wait(&RCC->CR, RCC_CR_HSERDY, false);
+	RCC->CR &= ~RCC_CR_HSEBYP;
+}
+
+// Start the clock of the plan. The core ends on the HSI when it fails.
+static bool Stm32f0ClockStart(const Stm32f0Clock_t *pClk, bool bBypass)
+{
+	uint32_t cfgr = 0;
+	uint32_t sw = RCC_CFGR_SW_HSI;
+
+	// Also handle entry from a bootloader without a peripheral reset: HSI on
+	// and selected before the PLL and the HSE are changed.
+	RCC->CR |= RCC_CR_HSION;
+	if (Stm32f0Wait(&RCC->CR, RCC_CR_HSIRDY, true) == false)
+	{
+		return false;
+	}
+	RCC->CFGR &= ~RCC_CFGR_SW_Msk;
+	if (Stm32f0Wait(&RCC->CFGR, RCC_CFGR_SWS_Msk, false) == false)
+	{
+		return false;
+	}
+	FLASH->ACR = FLASH_ACR_PRFTBE;
+	RCC->CR &= ~RCC_CR_PLLON;
+	(void)Stm32f0Wait(&RCC->CR, RCC_CR_PLLRDY, false);
+	Stm32f0HseOff();
+	RCC->CFGR = 0;
+	RCC->CFGR2 = 0;
+	RCC->CFGR3 = 0;
+	RCC->CIR = 0x00FF0000U;
+
+	if (pClk->bHse)
+	{
+		if (bBypass)
+		{
+			RCC->CR |= RCC_CR_HSEBYP;
+		}
+		RCC->CR |= RCC_CR_HSEON;
+		if (Stm32f0Wait(&RCC->CR, RCC_CR_HSERDY, true) == false)
+		{
+			Stm32f0HseOff();
+
+			return false;
+		}
+		sw = RCC_CFGR_SW_HSE;
+	}
+	if (pClk->bPll)
+	{
+		if (pClk->bHse)
+		{
+			cfgr = RCC_CFGR_PLLSRC_HSE_PREDIV;
+			RCC->CFGR2 = pClk->Div - 1U;
 		}
 		else
 		{
-			// HSI / 2
-			sysclk = 4000000;
+			cfgr = RCC_CFGR_PLLSRC_HSI_DIV2;
 		}
-
-		uint32_t m = ((cfgr & RCC_CFGR_PLLMUL_Msk) >> RCC_CFGR_PLLMUL_Pos) + 2;
-		if (m > 16) m = 16;
-		sysclk = sysclk * m;
-
-		SystemCoreClock = sysclk;
-	}
-	else if ((cfgr & RCC_CFGR_SWS_Msk) == RCC_CFGR_SWS_HSE)
-	{
-		// HSE
-		SystemCoreClock = s_XtlFreq;
-	}
-	else
-	{
-		// HSI 8 MHz
-		SystemCoreClock = 8000000;
-	}
-	static const uint8_t ahbshift[16] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 7, 8, 9};
-	SystemCoreClock >>= ahbshift[(cfgr & RCC_CFGR_HPRE_Msk) >> RCC_CFGR_HPRE_Pos];
-	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
-}
-
-//
-// ClkFreq = Crystal frequency (ignored when bCrystal == false)
-//
-static void Stm32f0ClockSet(OSC_TYPE Type, uint32_t ClkFreq)
-{
-	uint32_t cfgr = 0;
-	uint32_t cfgr2 = 0;
-
-	// Also handle entry from a bootloader without a peripheral reset.
-	// Switch away from PLL before changing its configuration.
-
-	// 1. HSI on and stable (safe fallback clock).
-	RCC->CR |= RCC_CR_HSION;
-	while ((RCC->CR & RCC_CR_HSIRDY) == 0);
-
-	// 2. Switch SYSCLK to HSI. If we were on PLL, the core drops to 8 MHz.
-	RCC->CFGR &= ~RCC_CFGR_SW_Msk;
-	while ((RCC->CFGR & RCC_CFGR_SWS_Msk) != 0);
-
-	// 3. Core is on HSI now — safe to relax flash to 0 WS.
-	FLASH->ACR = FLASH_ACR_PRFTBE;
-
-	// 4. Turn PLL off and wait until PLLRDY actually clears. Required
-	//    before any PLLSRC/PLLMUL/PREDIV write will take effect.
-	RCC->CR &= ~RCC_CR_PLLON;
-	while ((RCC->CR & RCC_CR_PLLRDY) != 0);
-
-	// 5. HSE off (in case previous firmware had it on). Clear HSEBYP too.
-	RCC->CR &= ~(RCC_CR_CSSON | RCC_CR_HSEON);
-	while ((RCC->CR & RCC_CR_HSERDY) != 0);
-	RCC->CR &= ~RCC_CR_HSEBYP;
-
-	// 6. Zero CFGR/CFGR2/CFGR3 so no stale PLLMUL/PREDIV/USART1SW.
-	RCC->CFGR  = 0;
-	RCC->CFGR2 = 0;
-	RCC->CFGR3 = 0;
-
-	// 7. Clear all RCC interrupts.
-	RCC->CIR = 0x00FF0000U;
-
-	// -------- From here: known state — HSI 8 MHz, PLL off, HSE off --------
-
-	if (Type != OSC_TYPE_RC)
-	{
-		s_XtlFreq = ClkFreq;
-
-		if (Type == OSC_TYPE_TCXO) RCC->CR |= RCC_CR_HSEBYP;
-		RCC->CR |= RCC_CR_HSEON;
-		while ((RCC->CR & RCC_CR_HSERDY) == 0);
-
-
-		cfgr |= RCC_CFGR_PLLSRC_HSE_PREDIV;
-
-		uint32_t div = 1;
-		int32_t  cdiff = SYSTEM_CORE_CLOCK;
-		uint32_t mul = 2;
-
-		// find best-fit div/mul for target core clock
-		for (int i = 1; i <= 16; i++)
+		RCC->CFGR = cfgr | (pClk->Mul - 2U) * RCC_CFGR_PLLMUL3;
+		RCC->CR |= RCC_CR_PLLON;
+		if (Stm32f0Wait(&RCC->CR, RCC_CR_PLLRDY, true) == false)
 		{
-			uint32_t clk = ClkFreq / i;
-			if (clk < 1000000U || clk > 24000000U) continue;
+			RCC->CR &= ~RCC_CR_PLLON;
+			Stm32f0HseOff();
+			RCC->CFGR = 0;
+			RCC->CFGR2 = 0;
 
-			for (int j = 2; j <= 16; j++)
-			{
-				uint32_t sysclk = clk * j;
-
-				if (sysclk <= SYSTEM_CORE_CLOCK)
-				{
-					int diff = SYSTEM_CORE_CLOCK - sysclk;
-					if (diff < cdiff)
-					{
-						cdiff = diff;
-						div = i;
-						mul = j;
-					}
-				}
-			}
+			return false;
 		}
-		cfgr |= (mul - 2U) * RCC_CFGR_PLLMUL3;
-		cfgr2 |= div - 1;
-		RCC->CFGR2 = cfgr2;
-	}
-	else
-	{
-		// HSI/2 x 12 = 48 MHz. PREDIV not used on the HSI path.
-		s_XtlFreq = 0;
-		cfgr |= RCC_CFGR_PLLSRC_HSI_DIV2 | RCC_CFGR_PLLMUL12;
+		sw = RCC_CFGR_SW_PLL;
 	}
 
-	// 8. Write PLL source/multiplier. SW stays at HSI (bits 0 in cfgr)
-	//    so the core keeps running on HSI while PLL spins up.
-	RCC->CFGR = cfgr;
-
-	// 9. Start PLL and wait for lock.
-	RCC->CR |= RCC_CR_PLLON;
-	while ((RCC->CR & RCC_CR_PLLRDY) == 0);
-
-	// 10. Flash MUST have >=1 wait state before SYSCLK exceeds 24 MHz.
-	FLASH->ACR = FLASH_ACR_PRFTBE | FLASH_ACR_LATENCY;
-
-	// 11. Switch SYSCLK to PLL and confirm the switch happened.
-	RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW_Msk) | RCC_CFGR_SW_PLL;
-	while ((RCC->CFGR & RCC_CFGR_SWS_Msk) != RCC_CFGR_SWS_PLL);
-
-	SystemCoreClockUpdate();
-}
-
-// Legacy target entry point retained for existing applications.
-void SystemCoreClockSet(bool bCrystal, uint32_t ClkFreq)
-{
-	if (!SystemCoreClockSelect(bCrystal ? OSC_TYPE_XTAL : OSC_TYPE_RC, ClkFreq))
-	{
-		Stm32f0ClockSet(OSC_TYPE_RC, 8000000U);
-	}
-}
-
-bool SystemCoreClockSelect(OSC_TYPE Type, uint32_t Freq)
-{
-	if (Type != OSC_TYPE_RC && Type != OSC_TYPE_XTAL && Type != OSC_TYPE_TCXO)
+	// The wait state before the clock goes above 24 MHz
+	Stm32f0FlashLatency(pClk->Hz);
+	RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW_Msk) | sw;
+	if (Stm32f0Wait(&RCC->CFGR, RCC_CFGR_SWS_Msk, sw != RCC_CFGR_SW_HSI) == false ||
+		((RCC->CFGR & RCC_CFGR_SWS_Msk) >> RCC_CFGR_SWS_Pos) != sw)
 	{
 		return false;
 	}
-	if (Type != OSC_TYPE_RC && (Freq < 4000000U || Freq > 32000000U))
-	{
-		return false;
-	}
-	Stm32f0ClockSet(Type, Freq);
+	s_Sw = sw;
+
 	return true;
-}
-
-uint32_t SystemPeriphClockGet(int Idx)
-{
-	if (Idx != 0) return 0;
-	uint32_t pre = (RCC->CFGR & RCC_CFGR_PPRE_Msk) >> RCC_CFGR_PPRE_Pos;
-	return SystemCoreClock >> (pre < 4 ? 0 : pre - 3);
 }
 
 void SystemInit(void)
 {
-	if (!SystemCoreClockSelect(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq))
+	Stm32f0Clock_t clk = { SYSTEM_HSI_FREQ, 1, 1, false, false };
+	uint32_t target = g_McuOsc.CoreFreq;
+	uint32_t hse = g_McuOsc.CoreOsc.Freq;
+	bool bHse = g_McuOsc.CoreOsc.Type != OSC_TYPE_RC && hse >= SYSTEM_HSE_MIN && hse <= SYSTEM_HSE_MAX;
+	bool ok = false;
+
+	if (target == 0U || target > SYSTEM_CORE_CLOCK)
 	{
-		Stm32f0ClockSet(OSC_TYPE_RC, 8000000U);
+		target = SYSTEM_CORE_CLOCK;
 	}
+	if (bHse && Stm32f0ClockPlan(true, hse, target, &clk))
+	{
+		ok = Stm32f0ClockStart(&clk, g_McuOsc.CoreOsc.Type == OSC_TYPE_TCXO);
+	}
+	// A crystal that does not start leaves the internal clock
+	if (ok == false && Stm32f0ClockPlan(false, 0, target, &clk))
+	{
+		ok = Stm32f0ClockStart(&clk, false);
+	}
+	if (ok == false)
+	{
+		clk.Hz = SYSTEM_HSI_FREQ;
+		s_Sw = RCC_CFGR_SW_HSI;
+	}
+	s_MainHz = clk.Hz;
+	SystemCoreClockUpdate();
+}
+
+// PCLK is HCLK: the APB prescaler stays 1 after the clock setup
+uint32_t SystemPeriphClockGet(int Idx)
+{
+	return Idx == 0 ? SystemCoreClock : 0U;
+}
+
+// The one peripheral clock feeds every device: its frequency in effect
+uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
+{
+	(void)Freq;
+
+	return SystemPeriphClockGet(Idx);
+}
+
+// SystemInit started the clock of the CPU: HF has nothing to start or stop
+bool SystemHighFreqClockEnable(void)
+{
+	uint32_t state = __get_PRIMASK();
+	bool ready;
+
+	__disable_irq();
+	ready = s_HfUsers != UINT32_MAX;
+	if (ready)
+	{
+		s_HfUsers++;
+	}
+	__set_PRIMASK(state);
+
+	return ready;
+}
+
+void SystemHighFreqClockDisable(void)
+{
+	uint32_t state = __get_PRIMASK();
+
+	__disable_irq();
+	if (s_HfUsers != 0U)
+	{
+		s_HfUsers--;
+	}
+	__set_PRIMASK(state);
+}
+
+bool SystemHighFreqClockCalibrate(void)
+{
+	return false;
+}
+
+uint32_t SystemHighFreqClockStartTime(void)
+{
+	// SystemInit starts the oscillator, Enable never waits for it
+	return 0U;
+}
+
+// The LSI, or the LSE for a crystal or an external clock, as g_McuOsc.LowPwrOsc
+static bool Stm32f0LfRunning(void)
+{
+	if (g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC)
+	{
+		return (RCC->CSR & RCC_CSR_LSIRDY) != 0U;
+	}
+
+	return (RCC->BDCR & RCC_BDCR_LSERDY) != 0U;
+}
+
+// LSEBYP changes only while the LSE is off: the oscillator first, then the bypass
+static void Stm32f0LseOff(void)
+{
+	RCC->BDCR &= ~RCC_BDCR_LSEON;
+	(void)Stm32f0Wait(&RCC->BDCR, RCC_BDCR_LSERDY, false);
+	RCC->BDCR &= ~RCC_BDCR_LSEBYP;
+}
+
+// Start the oscillator and wait for it, the wait in us
+static bool Stm32f0LfStart(uint32_t *pWaitUs)
+{
+	uint32_t us = 0;
+	bool bRc = g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC;
+
+	if (bRc)
+	{
+		RCC->CSR |= RCC_CSR_LSION;
+	}
+	else
+	{
+		RCC->APB1ENR |= RCC_APB1ENR_PWREN;
+		(void)RCC->APB1ENR;
+		PWR->CR |= PWR_CR_DBP;
+		if (g_McuOsc.LowPwrOsc.Type == OSC_TYPE_TCXO)
+		{
+			RCC->BDCR |= RCC_BDCR_LSEBYP;
+		}
+		RCC->BDCR |= RCC_BDCR_LSEON;
+	}
+	while (Stm32f0LfRunning() == false)
+	{
+		if (us >= SYSTEM_LF_START_MAX_US)
+		{
+			if (bRc)
+			{
+				RCC->CSR &= ~RCC_CSR_LSION;
+			}
+			else
+			{
+				Stm32f0LseOff();
+			}
+
+			return false;
+		}
+		usDelay(SYSTEM_LF_POLL_US);
+		us += SYSTEM_LF_POLL_US;
+	}
+	*pWaitUs = us;
+
+	return true;
+}
+
+// The RTC counts on the oscillator
+static bool Stm32f0LfInUse(void)
+{
+	uint32_t sel = (RCC->BDCR & RCC_BDCR_RTCSEL_Msk) >> RCC_BDCR_RTCSEL_Pos;
+
+	if ((RCC->BDCR & RCC_BDCR_RTCEN) == 0U)
+	{
+		return false;
+	}
+
+	return g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC ? sel == 3U : sel == 1U;
+}
+
+bool SystemLowFreqClockEnable(void)
+{
+	uint32_t state;
+	uint32_t us = 0;
+	bool first = false;
+	bool ready = true;
+
+	state = __get_PRIMASK();
+	__disable_irq();
+	first = s_LfUsers == 0U && Stm32f0LfRunning() == false;
+	__set_PRIMASK(state);
+	if (first)
+	{
+		ready = Stm32f0LfStart(&us);
+	}
+	state = __get_PRIMASK();
+	__disable_irq();
+	if (ready && s_LfUsers != UINT32_MAX)
+	{
+		if (first)
+		{
+			s_bLfStarted = true;
+		}
+		// Only the request that starts the oscillator waits for it.
+		s_LfStartUs = us;
+		s_LfUsers++;
+	}
+	else
+	{
+		ready = false;
+	}
+	__set_PRIMASK(state);
+
+	return ready;
+}
+
+void SystemLowFreqClockDisable(void)
+{
+	uint32_t state = __get_PRIMASK();
+
+	__disable_irq();
+	if (s_LfUsers != 0U)
+	{
+		s_LfUsers--;
+		if (s_LfUsers == 0U)
+		{
+			// An oscillator running before the first Enable, or counted on by
+			// the RTC, is not stopped
+			if (s_bLfStarted && Stm32f0LfInUse() == false)
+			{
+				if (g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC)
+				{
+					RCC->CSR &= ~RCC_CSR_LSION;
+				}
+				else
+				{
+					Stm32f0LseOff();
+				}
+			}
+			s_bLfStarted = false;
+		}
+	}
+	__set_PRIMASK(state);
+}
+
+bool SystemLowFreqClockCalibrate(void)
+{
+	return false;
+}
+
+uint32_t SystemLowFreqClockStartTime(void)
+{
+	return s_LfStartUs;
+}
+
+// The AHB divider of the running mode, PCLK follows it
+static bool Stm32f0RunningMode(SYSTEM_POWER_MODE Mode)
+{
+	uint32_t hpre = RCC->CFGR & RCC_CFGR_HPRE_Msk;
+	uint32_t expected = s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER ?
+						RCC_CFGR_HPRE_DIV2 : RCC_CFGR_HPRE_DIV1;
+
+	// The divider was changed by other code
+	if (hpre != expected)
+	{
+		return false;
+	}
+	if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
+	{
+		RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_HPRE_Msk) | RCC_CFGR_HPRE_DIV2;
+		Stm32f0FlashLatency(s_MainHz >> 1);
+	}
+	else
+	{
+		Stm32f0FlashLatency(s_MainHz);
+		RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_HPRE_Msk) | RCC_CFGR_HPRE_DIV1;
+	}
+	__DSB();
+	__ISB();
+	s_PowerMode = Mode;
+	SystemCoreClockUpdate();
+
+	return true;
+}
+
+bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
+{
+	uint32_t state;
+	bool result;
+
+	if (__get_IPSR() != 0U ||
+		(Mode != SYSTEM_POWER_MODE_LOW_POWER && Mode != SYSTEM_POWER_MODE_PERFORMANCE))
+	{
+		return false;
+	}
+	state = __get_PRIMASK();
+	__disable_irq();
+	result = Mode == s_PowerMode || Stm32f0RunningMode(Mode);
+	__set_PRIMASK(state);
+
+	return result;
+}
+
+SYSTEM_POWER_MODE SystemPowerModeGet(void)
+{
+	return s_PowerMode;
+}
+
+// Stop mode leaves the HSI as the system clock: the HSE and the PLL are
+// started again, and the clock of before is selected.
+static void Stm32f0ClockRestore(uint32_t Cr)
+{
+	bool ok = true;
+
+	if ((Cr & RCC_CR_HSEON) != 0U)
+	{
+		RCC->CR |= RCC_CR_HSEON;
+		ok = Stm32f0Wait(&RCC->CR, RCC_CR_HSERDY, true);
+	}
+	if (ok && (Cr & RCC_CR_PLLON) != 0U)
+	{
+		RCC->CR |= RCC_CR_PLLON;
+		ok = Stm32f0Wait(&RCC->CR, RCC_CR_PLLRDY, true);
+	}
+	if (ok)
+	{
+		RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW_Msk) | s_Sw;
+		ok = Stm32f0Wait(&RCC->CFGR, RCC_CFGR_SWS_Msk, s_Sw != RCC_CFGR_SW_HSI) &&
+			((RCC->CFGR & RCC_CFGR_SWS_Msk) >> RCC_CFGR_SWS_Pos) == s_Sw;
+	}
+	if (ok == false)
+	{
+		// The source did not come back: the core runs on the HSI
+		RCC->CFGR &= ~RCC_CFGR_SW_Msk;
+		s_Sw = RCC_CFGR_SW_HSI;
+		s_MainHz = SYSTEM_HSI_FREQ;
+	}
+}
+
+// Stop mode, regulator in low power. The wake sources are the interrupts the
+// application enabled through the drivers: a pin of the pin driver, the RTC.
+void SystemSleep(void)
+{
+	uint32_t state;
+	uint32_t scr;
+	uint32_t cr;
+
+	if (__get_IPSR() != 0U)
+	{
+		return;
+	}
+
+	// Maskable wake interrupts stay pending until WFI has completed
+	state = __get_PRIMASK();
+	__disable_irq();
+	RCC->APB1ENR |= RCC_APB1ENR_PWREN;
+	(void)RCC->APB1ENR;
+	PWR->CR = (PWR->CR & ~PWR_CR_PDDS) | PWR_CR_LPDS | PWR_CR_CWUF;
+	cr = RCC->CR;
+	scr = SCB->SCR;
+	// Stop returns to this caller: never inherit SLEEPONEXIT
+	SCB->SCR = (scr | SCB_SCR_SLEEPDEEP_Msk) & ~SCB_SCR_SLEEPONEXIT_Msk;
+	__DSB();
+	__WFI();
+	__ISB();
+	SCB->SCR = scr;
+	Stm32f0ClockRestore(cr);
+	SystemCoreClockUpdate();
+	__set_PRIMASK(state);
 }

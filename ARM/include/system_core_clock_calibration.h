@@ -7,9 +7,33 @@ Calibration uses CPU-local DWT when available, or an HF hardware Timer
 measurement supplied by CoreClockTest. Runtime delays never read DWT.
 This header contains no vendor or MCU-specific conditional behavior.
 
+@author	Hoang Nguyen Hoan
+@date	Nov. 22, 2026
+
 @license
+
 MIT License
-Copyright (c) 2026 I-SYST inc. All rights reserved.
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ----------------------------------------------------------------------------*/
 #ifndef __ARM_SYSTEM_CORE_CLOCK_CALIBRATION_H__
 #define __ARM_SYSTEM_CORE_CLOCK_CALIBRATION_H__
@@ -20,6 +44,7 @@ typedef struct {
 	uint32_t CpuHz;
 	uint32_t UsLoopsPerSecond;
 	uint32_t NsLoopsPerSecond;
+	uint32_t CallCycles;	// 0: the Arm delays are timed by their loop rates
 	bool Measured;
 } DelayCalibrationPoint_t;
 
@@ -34,6 +59,20 @@ typedef struct {
 #endif
 
 #define ARM_DELAY_CAL_LOOPS	8192U
+// nsDelay of ARM_DELAY_CAL_LOOPS loops at one loop per ns
+#define ARM_DELAY_CAL_NS	ARM_DELAY_CAL_LOOPS
+
+// Loop rates of the delay factors, rounded up: the inverse of UsDelayFactor
+// and NsDelayFactor, a factor from the rate gives the same factor back.
+static inline uint32_t UsDelayLoopsPerSecond(uint32_t Factor)
+{
+	return (uint32_t)(((uint64_t)Factor * 1000000U + 65535U) >> 16);
+}
+
+static inline uint32_t NsDelayLoopsPerSecond(uint32_t Factor)
+{
+	return (uint32_t)(((uint64_t)Factor * 1000000000U + 65535U) >> 16);
+}
 
 // Cycles of ARM_DELAY_CAL_LOOPS iterations, measured by ArmDelayCalibrate.
 typedef struct {
@@ -66,8 +105,8 @@ static inline bool ArmDelayClockUpdate(ArmDelayCalibration_t *pCal, uint32_t Cpu
 		return false;
 	}
 
-	SystemMicroSecLoopCnt = (uint32_t)usFactor;
-	SystemnsDelayFactor = (uint32_t)nsFactor;
+	SystemMicroSecLoopCnt = UsDelayFactor((uint32_t)usFactor);
+	SystemnsDelayFactor = NsDelayFactor((uint32_t)nsFactor);
 	pCal->CpuHz = CpuHz;
 
 	return true;
@@ -111,13 +150,11 @@ static inline bool ArmDelayClockSetDivisors(uint32_t CpuHz,
 		return false;
 	}
 
-	SystemMicroSecLoopCnt = (uint32_t)usFactor;
-	SystemnsDelayFactor = (uint32_t)nsFactor;
+	SystemMicroSecLoopCnt = UsDelayFactor((uint32_t)usFactor);
+	SystemnsDelayFactor = NsDelayFactor((uint32_t)nsFactor);
 
 	return true;
 }
-
-#define ARM_DELAY_CAL_NS	(ARM_DELAY_CAL_LOOPS * 1000U)
 
 // Optional CPU-cycle measurement of the assembly fallback, not DWT waits.
 // This is an explicit foreground initialization operation, not a clock
@@ -171,8 +208,9 @@ static inline bool ArmDelayCalibrate(ArmDelayCalibration_t *pCal, uint32_t CpuHz
 		valid = DWT->CYCCNT != start;
 		if (valid)
 		{
-			SystemMicroSecLoopCnt = 1000000U;
-			SystemnsDelayFactor = 1000000U;
+			// One loop per us and per ns: the delays run the count in loops
+			SystemMicroSecLoopCnt = 1UL << 16;
+			SystemnsDelayFactor = 1UL << 16;
 
 			usDelay(ARM_DELAY_CAL_LOOPS);
 			start = DWT->CYCCNT;
@@ -231,6 +269,7 @@ static inline bool DelayCalibrationMeasure(DelayCalibrationPoint_t *pPoint)
 	pPoint->CpuHz = cpuHz;
 	pPoint->UsLoopsPerSecond = 0U;
 	pPoint->NsLoopsPerSecond = 0U;
+	pPoint->CallCycles = 0U;
 	pPoint->Measured = false;
 
 	oldUs = SystemMicroSecLoopCnt;
@@ -240,10 +279,11 @@ static inline bool DelayCalibrationMeasure(DelayCalibrationPoint_t *pPoint)
 	measured.CpuHz = 0U;
 	measured.Measured = false;
 	success = ArmDelayCalibrate(&measured, cpuHz);
+
 	if (success)
 	{
-		pPoint->UsLoopsPerSecond = SystemMicroSecLoopCnt;
-		pPoint->NsLoopsPerSecond = SystemnsDelayFactor;
+		pPoint->UsLoopsPerSecond = UsDelayLoopsPerSecond(SystemMicroSecLoopCnt);
+		pPoint->NsLoopsPerSecond = NsDelayLoopsPerSecond(SystemnsDelayFactor);
 		pPoint->Measured = true;
 	}
 	SystemMicroSecLoopCnt = oldUs;
@@ -265,8 +305,9 @@ static inline bool DelayCalibrationFromTimer(uint32_t CpuHz,
 	{
 		return false;
 	}
-	us = (uint64_t)SystemMicroSecLoopCnt * 100000U / UsElapsed;
-	ns = (uint64_t)SystemnsDelayFactor * 100000U / NsElapsed;
+	us = (uint64_t)UsDelayLoopsPerSecond(SystemMicroSecLoopCnt) * 100000U / UsElapsed;
+	ns = (uint64_t)NsDelayLoopsPerSecond(SystemnsDelayFactor) * 100000U / NsElapsed;
+
 	if (us == 0U || ns == 0U || us > UINT32_MAX || ns > UINT32_MAX)
 	{
 		return false;
@@ -274,6 +315,7 @@ static inline bool DelayCalibrationFromTimer(uint32_t CpuHz,
 	pPoint->CpuHz = CpuHz;
 	pPoint->UsLoopsPerSecond = (uint32_t)us;
 	pPoint->NsLoopsPerSecond = (uint32_t)ns;
+	pPoint->CallCycles = 0U;
 	pPoint->Measured = true;
 	return true;
 }
@@ -292,12 +334,13 @@ static inline bool DelayCalibrationApply(const DelayCalibrationPoint_t *pPoint,
 	if (pOld != NULL)
 	{
 		pOld->CpuHz = SystemCoreClockGet();
-		pOld->UsLoopsPerSecond = SystemMicroSecLoopCnt;
-		pOld->NsLoopsPerSecond = SystemnsDelayFactor;
+		pOld->UsLoopsPerSecond = UsDelayLoopsPerSecond(SystemMicroSecLoopCnt);
+		pOld->NsLoopsPerSecond = NsDelayLoopsPerSecond(SystemnsDelayFactor);
+		pOld->CallCycles = 0U;
 		pOld->Measured = false;
 	}
-	SystemMicroSecLoopCnt = pPoint->UsLoopsPerSecond;
-	SystemnsDelayFactor = pPoint->NsLoopsPerSecond;
+	SystemMicroSecLoopCnt = UsDelayFactor(pPoint->UsLoopsPerSecond);
+	SystemnsDelayFactor = NsDelayFactor(pPoint->NsLoopsPerSecond);
 
 	return true;
 }

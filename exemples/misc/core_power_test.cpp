@@ -292,15 +292,16 @@ static void CorePowerTestRetention(bool Marker)
 		s_RetRam[i] = CorePowerTestRamPattern(i);
 	}
 #else
+	// The board does not define a test region: nothing to check
 	(void)Marker;
-	CorePowerTestResult("RAM retention test region configured", false);
+	CorePowerTestUnsupported("RAM retention test region");
 #endif
 }
 
 static void CorePowerTestRunningMode(uint32_t Caps)
 {
 	uint32_t before;
-	uint32_t reduced;
+	bool reduced;
 	bool ok;
 
 	before = SystemCoreClockGet();
@@ -312,11 +313,12 @@ static void CorePowerTestRunningMode(uint32_t Caps)
 	// Let UART finish pending output before changing the CPU power mode.
 	PowerTestFlush();
 	ok = SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER);
-	reduced = SystemCoreClockGet();
-	CorePowerTestResult("Reduced CPU power mode", ok &&
-		SystemPowerModeGet() == SYSTEM_POWER_MODE_LOW_POWER && reduced <= before);
-	PowerTestFlush();
+	// The UART clock can change with the CPU divider. Report both checks
+	// after restoring the clock used to configure the console.
+	reduced = ok && SystemPowerModeGet() == SYSTEM_POWER_MODE_LOW_POWER &&
+		SystemCoreClockGet() <= before;
 	ok = SystemPowerModeSet(SYSTEM_POWER_MODE_PERFORMANCE);
+	CorePowerTestResult("Reduced CPU power mode", reduced);
 	CorePowerTestResult("CPU performance restoration", ok &&
 		SystemCoreClockGet() == before &&
 		SystemPowerModeGet() == SYSTEM_POWER_MODE_PERFORMANCE);

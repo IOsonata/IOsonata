@@ -47,6 +47,9 @@ LpcTimer_t g_LpcTimer[] = {
 
 const int g_LpcTimerCount = sizeof(g_LpcTimer) / sizeof(g_LpcTimer[0]);
 
+// 0 until TimerTest measures them
+const int32_t g_LpcTimerSetup[sizeof(g_LpcTimer) / sizeof(g_LpcTimer[0])] = { 0 };
+
 uint32_t LpcTimerBaseFreq(const LpcTimer_t *pDev)
 {
 	(void)pDev;
@@ -58,6 +61,11 @@ void LpcTimerClockEnable(const LpcTimer_t *pDev)
 	// CT16B/CT32B have no PRESETCTRL bits. The shared driver resets via TCR.
 	LPC_SYSCON->SYSAHBCLKCTRL |= pDev->ClkMask;
 	(void)LPC_SYSCON->SYSAHBCLKCTRL;
+}
+
+void LpcTimerClockDisable(const LpcTimer_t *pDev)
+{
+	LPC_SYSCON->SYSAHBCLKCTRL &= ~pDev->ClkMask;
 }
 
 extern "C" void TIMER16_0_IRQHandler(void)

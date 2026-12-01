@@ -163,6 +163,12 @@ struct __Timer_Device {
     int DevNo;				//!< Timer device number.
 	uint32_t Freq;			//!< Frequency in Hz
 	uint64_t nsPeriod;		//!< Period in nsec
+	int32_t nsSetup;		//!< Time in nsec a delay on this timer takes besides
+							//!< the time it programs: Init, compare setup, wake
+							//!< and power off. Measured by TimerTest, kept in
+							//!< flash by the timer driver and set by TimerInit,
+							//!< 0 when not measured. sDelay programs its time
+							//!< less this.
 	uint64_t Rollover;     	//!< Rollover counter adjustment
 	uint32_t LastCount;		//!< Last counter read value
 	TimerEvtHandler_t EvtHandler;	//!< Pointer to user event handler callback
@@ -239,23 +245,6 @@ struct __Timer_Device {
 	// execute the task. ExecuteTask runs the same action from the CPU.
 	uintptr_t (*GetTaskEndpoint)(TimerDev_t * const pTimerDev, TIMER_TASK Task);
 	bool (*ExecuteTask)(TimerDev_t * const pTimerDev, TIMER_TASK Task);
-
-	/**
-	 * @brief   Disable timer trigger event.
-	 *
-     * @param   pTimerDev  : Trigger number to disable. Index value starting at 0
-	 */
-	void (*DisableExtTrigger)(TimerDev_t * const pTimerDev);
-
-    /**
-	 * @brief	Enable external timer trigger event.
-	 *
-	 * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
-	 * @param	Sense : External level sense
-	 *
-	 * @return  true - Success
-	 */
-	bool (*EnableExtTrigger)(TimerDev_t * const pTimerDev, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense);
 
 	// Power down the hardware timer. Init is required to start it again.
 	// Drivers without PowerOff support leave this pointer NULL.
@@ -389,24 +378,30 @@ static inline uint64_t msTimerEnableTrigger(TimerDev_t * const pTimer,  int Trig
 													   Type, Handler, pContext) / 1000000ULL);
 }
 
+// The external trigger functions are implemented by the MCU driver, in the
+// file of its TimerInit. The external trigger code is linked only when the
+// application calls them.
+
 /**
- * @brief   Disable timer trigger event.
+ * @brief   Disable the external trigger of the timer.
+ *
+ * Nothing is done if the timer has no external trigger.
  *
  * @param   pTimerDev   : Pointer to Timer device private data (timer handle)
  */
-static inline void TimerDisableExtTrigger(TimerDev_t * const pTimerDev) { pTimerDev->DisableExtTrigger(pTimerDev); }
+void TimerDisableExtTrigger(TimerDev_t * const pTimerDev);
 
 /**
  * @brief	Enable external timer trigger event.
  *
  * @param	pTimerDev   : Pointer to Timer device private data (timer handle)
  * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
+ * @param	Sense		: Trigger edge, TIMER_EXTTRIG_SENSE_DISABLE to disable
  *
  * @return  true - Success
+ * 			false - Failed, or the timer has no external trigger
  */
-static inline bool TimerEnableExtTrigger(TimerDev_t * const pTimerDev, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense) {
-	return pTimerDev->EnableExtTrigger(pTimerDev, TrigDevNo, Sense);
-}
+bool TimerEnableExtTrigger(TimerDev_t * const pTimerDev, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense);
 
 /**
  * @brief	Convert a tick count to time.
@@ -755,22 +750,22 @@ public:
 	 */
     virtual void DisableTimerTrigger(int TrigNo) { vTimer.DisableTrigger(&vTimer, TrigNo); }
 
-    /**
-     * @brief   Disable timer trigger event.
-     *
-     */
-    void DisableExtTrigger() { vTimer.DisableExtTrigger(&vTimer); }
+	/**
+	 * @brief   Disable timer trigger event.
+	 *
+	 */
+	void DisableExtTrigger() { TimerDisableExtTrigger(&vTimer); }
 
-    /**
-     * @brief	Enable external timer trigger event.
-     *
-     * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
-     *
-     * @return  true - Success
-     */
-    bool EnableExtTrigger(int TrigDevNo, TIMER_EXTTRIG_SENSE Sense) {
-    	return vTimer.EnableExtTrigger(&vTimer, TrigDevNo, Sense);
-    }
+	/**
+	 * @brief	Enable external timer trigger event.
+	 *
+	 * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
+	 *
+	 * @return  true - Success
+	 */
+	bool EnableExtTrigger(int TrigDevNo, TIMER_EXTTRIG_SENSE Sense) {
+		return TimerEnableExtTrigger(&vTimer, TrigDevNo, Sense);
+	}
 
     /**
      * @brief   Get current timer counter in millisecond.

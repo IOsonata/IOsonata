@@ -532,7 +532,7 @@ static uint32_t Esp32C6Request(const Esp32C6SleepState_t *pState, bool bDeep)
 	return status;
 }
 
-// SystemSleep owns wake routing and the UART lifecycle. This function
+// SystemSleep owns GPIO wake routing. This function
 // changes only C6 PMU, regulator, CPU and cache state.
 bool Esp32PowerSleep(void)
 {

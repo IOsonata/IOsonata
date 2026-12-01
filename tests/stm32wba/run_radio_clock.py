@@ -72,6 +72,42 @@ static struct { uint32_t CR; } icache = {1};
 #define ICACHE_CR_EN 1U
 McuOsc_t g_McuOsc;
 static const char *clockName;
+// The low frequency start of the system code, as the register model sees it
+bool SystemLowFreqClockEnable(void)
+{
+	uint32_t n = 4000000U;
+
+	PWR->DBPR |= PWR_DBPR_DBP;
+	if (g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC)
+	{
+		SET_BIT(RCC->BDCR1, RCC_BDCR1_LSI1ON);
+		return (uint32_t)RCC->BDCR1 & RCC_BDCR1_LSI1RDY;
+	}
+	if (((uint32_t)RCC->BDCR1 & RCC_BDCR1_LSEON) == 0U)
+	{
+		MODIFY_REG(RCC->BDCR1, RCC_BDCR1_LSEDRV, RCC_BDCR1_LSEDRV_0);
+		if (g_McuOsc.LowPwrOsc.Type == OSC_TYPE_TCXO)
+		{
+			SET_BIT(RCC->BDCR1, RCC_BDCR1_LSEBYP);
+		}
+		else
+		{
+			CLEAR_BIT(RCC->BDCR1, RCC_BDCR1_LSEBYP);
+		}
+	}
+	SET_BIT(RCC->BDCR1, RCC_BDCR1_LSEON | RCC_BDCR1_LSESYSEN);
+	while (((uint32_t)RCC->BDCR1 & (RCC_BDCR1_LSERDY | RCC_BDCR1_LSESYSRDY)) !=
+		   (RCC_BDCR1_LSERDY | RCC_BDCR1_LSESYSRDY) && n > 0U)
+	{
+		n--;
+	}
+	if (n == 0U)
+	{
+		CLEAR_BIT(RCC->BDCR1, RCC_BDCR1_LSEON | RCC_BDCR1_LSESYSEN);
+		return false;
+	}
+	return true;
+}
 static void *SysLogGet() { return nullptr; }
 static void SysLogPrintf(void *, const char *, const char *name) { clockName = name; }
 static void SysLogPrintf(void *, const char *, unsigned long hz, const char *cache)

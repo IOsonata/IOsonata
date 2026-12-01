@@ -62,6 +62,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "coredev/iopincfg.h"
 #include "esp32xx_uart.h"
 
+#define CORE_POWER_TEST_POLLING_CONSOLE 1
+
 #define UART_DEVNO 0
 #define UART_BAUDRATE 1000000
 #define UART_RX_PORT 0

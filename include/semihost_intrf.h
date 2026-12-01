@@ -80,6 +80,7 @@ SOFTWARE.
 // defined by the Arm semihosting specification, RISC-V uses the same ones.
 #define SEMIHOST_SYS_OPEN			0x01	//!< Open a host file, ":tt" is the console
 #define SEMIHOST_SYS_CLOSE			0x02	//!< Close a host file
+#define SEMIHOST_SYS_WRITE0			0x04	//!< Write a zero-terminated string to the console
 #define SEMIHOST_SYS_WRITE			0x05	//!< Write to a host file
 
 // SYS_OPEN mode for ":tt". Mode 4 ("w") selects the console output.

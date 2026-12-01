@@ -575,9 +575,9 @@ void SystemHighFreqClockDisable(void)
 	EnableInterrupt(state);
 }
 
-// System OFF requires HFXO stopped on nRF54L. Disable all active
+// System OFF requires HFXO stopped on nRF54L and nRF71. Disable all active
 // clock users before entering System OFF.
-#if defined(NRF54L_SERIES)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 bool nRFxClockPrepareSystemOff(void)
 {
 	uint32_t state;

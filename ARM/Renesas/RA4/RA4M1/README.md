@@ -154,9 +154,8 @@ measurement or low-voltage power optimization. The hardware's wider supply
 range does not permit 48 MHz across that entire range.
 
 `SystemPeriphClockGet` indices are 0=PCLKA, 1=PCLKB, 2=PCLKC, 3=PCLKD.
-`SystemFlashClockGet` reports FCLK. Queries decode the live source and divider
-registers and never change Flash timing. External input frequency is necessarily
-kept in software; software cannot discover a crystal's frequency from a selector.
+`SystemFlashClockGet` reports FCLK. SystemCoreClockUpdate applies the current dividers to the source frequency
+set at startup and stores the four peripheral clock rates for the getters.
 The oscillator-stop fallback is accounted for: MOSC redirected to MOCO reports
 MOCO, and a free-running PLL reports zero (unknown frequency).
 
@@ -193,17 +192,15 @@ with the actual resonator. No load-capacitance value is inferred from a board.
 
 ## Reconfiguration and failure handling
 
-`SystemInit` is a cold-start entry, not a runtime reinitialization API.
-`SystemCoreClockSelect` performs a checked switch through MOCO /16. Before
-calling it at runtime the application must quiesce **all** clock-dependent
-clients: peripheral transfers, DMA/DTC, timers/SysTick, trace/clock outputs,
-RTOS timing, and any other oscillator consumers. USBFS SCKE must be zero.
-The function masks CPU interrupts but cannot automatically quiesce DMA or an
-application. It refuses Subosc-mode/LOCO/SOSC system-clock entry and refuses an
-enabled or latched oscillator-stop detector. Low-frequency selection likewise
-requires quiesced consumers and masks interrupts during its startup wait.
-Independent bus-divider changes and low-power transition policy are deferred;
-`SystemPeriphClockSet` succeeds only for the already-established frequency.
+Startup takes the HF and LF clock sources from `g_McuOsc`. PCLK indices
+0 through 3 report PCLKA through PCLKD. A request on a shared bus returns
+the frequency in effect. Low-power running mode halves ICLK and limits the
+bus clocks to ICLK. At the 48 MHz startup setting SCI retains its 24 MHz
+PCLKB in both modes. Performance mode restores the startup dividers.
+
+The EK-RA4M1 clock, power and timer tests use SCI0 RX on P410 and TX on
+P411 at 1,000,000 baud. CorePowerTest uses AGT1 underflow and S1 on
+P105/IRQ0 to wake from Software Standby.
 
 Protected writes preserve unrelated PRCR bits and restore the prior protection
 and PRIMASK. Frequency and mode changes use readback/ready checks. Oscillator,
@@ -214,10 +211,10 @@ Check the return value, `g_Ra4m1StartupError`, and live clock queries before
 resuming clients. Cold-start failures stop before entering the application.
 The enum in `system_ra4m1.h` names the debugger-visible failure stages.
 
-The existing generic `nsDelay` factor starts at an uncalibrated value of 27;
-`RA4M1_NSDELAY_FACTOR` is build-time overridable. Startup never uses that API.
-The shared generic delay loops, low-frequency operation, and delay accuracy
-still require target measurement; no timing-accuracy claim is made here.
+SystemCoreClockUpdate sets the microsecond and nanosecond delay loop rates
+from EK-RA4M1 CoreClockTest measurements at 24 MHz and 48 MHz. A build can
+override the nanosecond calibration with `RA4M1_NSDELAY_FACTOR`, expressed
+in nanoseconds per loop at 48 MHz.
 
 ## Boot options and linker layout
 

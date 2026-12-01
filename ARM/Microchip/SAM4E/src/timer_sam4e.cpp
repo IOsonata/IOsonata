@@ -48,6 +48,11 @@ typedef struct {
 	Sam4eTimerTrigger_t Trigger[SAM4E_TIMER_TRIGGERS];
 } Sam4eTimerData_t;
 
+// Setup time of a delay on each timer in nsec, DevNo order: TimerInit sets
+// it in TimerDev_t nsSetup. TimerTest prints the value of each timer. 0 until
+// measured.
+static const int32_t s_Sam4eTimerSetup[SAM4E_TIMER_COUNT] = { 0 };
+
 static Sam4eTimerData_t s_Timer[SAM4E_TIMER_COUNT];
 
 static TcChannel *Sam4eChannel(int DevNo)
@@ -447,12 +452,13 @@ static uint64_t Sam4eEnableTrigger(TimerDev_t *pTimer, int TrigNo, uint64_t nsPe
 	return actual;
 }
 
-static void Sam4eDisableExtTrigger(TimerDev_t *pTimer)
+// The TIOA and TIOB inputs are not supported as external trigger
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
 {
 	(void)pTimer;
 }
 
-static bool Sam4eEnableExtTrigger(TimerDev_t *pTimer, int DevNo, TIMER_EXTTRIG_SENSE Sense)
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int DevNo, TIMER_EXTTRIG_SENSE Sense)
 {
 	(void)pTimer;
 	(void)DevNo;
@@ -627,6 +633,7 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 	pTimer->DevNo = pCfg->DevNo;
 	pTimer->Freq = frequency;
 	pTimer->nsPeriod = (1000000000ULL + frequency / 2) / frequency;
+	pTimer->nsSetup = s_Sam4eTimerSetup[pCfg->DevNo];
 	pTimer->Rollover = 0;
 	pTimer->LastCount = 0;
 	pTimer->EvtHandler = pCfg->EvtHandler;
@@ -640,8 +647,6 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 	pTimer->FindAvailTrigger = Sam4eFindTrigger;
 	pTimer->DisableTrigger = Sam4eDisableTrigger;
 	pTimer->EnableTrigger = Sam4eEnableTrigger;
-	pTimer->DisableExtTrigger = Sam4eDisableExtTrigger;
-	pTimer->EnableExtTrigger = Sam4eEnableExtTrigger;
 
 	// Every SAM4E TC channel uses one of peripheral IDs 21 through 29.
 	SAM4E_PMC->PMC_PCER0 = 1UL << (ID_TC0 + pCfg->DevNo);

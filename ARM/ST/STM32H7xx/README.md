@@ -19,8 +19,8 @@ NUCLEO-H753ZI board details, not requirements of the MCU library.
 
 For another STM32H753 board, select pins available on its MCU package and
 match the peripheral routing, power supply, external devices and linker memory
-layout to that board. The current startup uses the internal LDO and HSI64/PLL1;
-HSE selection is not implemented. See [Clocks and memory](#clocks-and-memory).
+layout to that board. The startup uses the internal LDO and sets the clock from `g_McuOsc`: HSI64, CSI
+or an HSE crystal or external clock. See [Clocks and memory](#clocks-and-memory).
 Ethernet currently supports the LAN8742A RMII PHY; a different PHY requires
 appropriate driver support.
 
@@ -380,17 +380,48 @@ these flash additions.
 
 ## Clocks and memory
 
-Startup selects the internal LDO, voltage scale 1 and HSI64 / 32 feeding PLL1
-with N=400 and P=2: 400 MHz CPU, 200 MHz AHB, 100 MHz APB1 through APB4.
-Flash uses four wait states. No external oscillator or ST-LINK clock bridge
-is required. HSI accuracy limits absolute baud and timer accuracy. HSE selection
-is not implemented. Ready waits are bounded; a failed PLL start leaves the CPU
-on HSI, with the clock variables reflecting the actual dividers.
+SystemInit selects the internal LDO and voltage scale 1, then sets the clock
+once from `g_McuOsc`. The sources are the HSI (64 MHz, undivided), the CSI
+(4 MHz) and the HSE, a crystal or an external clock of 4 to 48 MHz (type TCXO
+sets the bypass), direct or through PLL1 (input 1 to 16 MHz, VCO 150 to 836 MHz
+in the medium or wide range, N 4 to 512, P even 2 to 128, the Q and R outputs
+off). The CPU runs at `g_McuOsc.CoreFreq`: the fastest the part supports, 400
+MHz, when it is 0, otherwise the fastest at or below it, or the slowest when it
+is below all of them. At the same frequency the HSE wins over the HSI and the
+HSI over the CSI, and a direct source over PLL1. Default declaration, the
+HSI: 400 MHz is HSI 64 / 4 x 50 / 2. No external oscillator or ST-LINK clock
+bridge is required, but the HSI accuracy limits absolute baud and timer
+accuracy. If the HSE or the voltage scale is not ready, or PLL1 does not lock,
+after a bounded wait, SystemInit runs on the HSI.
 
-`SystemPeriphClockGet/Set` indices 0, 1, 2 and 3 select APB1, APB2, APB3 and
-APB4. APB setters choose the closest divider without exceeding 100 MHz.
-The timer driver accounts for the AHB divider and TIMPRE independently of the
-CPU clock.
+HCLK is the CPU clock divided by the AHB divider, 1 up to 200 MHz and 2 above,
+so the 400 MHz clock gives 200 MHz for the AXI and the AHBs. APB1 through APB4
+run at half of HCLK. `SystemCoreClock` is the CPU clock and `SystemD2Clock`
+HCLK. Flash wait states are set to the maximum before a switch and to one per
+45 MHz of HCLK after, at most 4, with WRHIGHFREQ following the HCLK range. The
+count is conservative against the reference manual until it is measured on the
+board. `SystemPeriphClockGet/Set` indices 0, 1, 2 and 3 select APB1, APB2, APB3
+and APB4. The setter chooses the closest divider without exceeding 100 MHz and
+returns the frequency in effect. The timer driver accounts for the APB divider
+and TIMPRE independently of the CPU clock.
+
+`SystemHighFreqClockEnable` and `Disable` are counted, the clock of the CPU
+runs from SystemInit. `SystemLowFreqClockEnable` and `Disable` are counted and
+start the LSI, or the LSE when `g_McuOsc.LowPwrOsc` is a crystal or an
+external clock, and stop it with the last user unless the RTC counts on it or
+it ran before the first request. SystemInit does not start the LSE. The HSI
+and the CSI stop when the clock does not use them, unless their kernel request
+bit is set.
+
+`SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` divides the CPU clock by two,
+and HCLK with it. The APB prescalers drop a step to keep the APB frequency, and
+the wait states follow. `SystemSleep` enters Stop with the domains in Stop and
+the regulator in low power. The HSE, the CSI and PLL1 start again on exit and
+the clock of before is selected, or the HSI when the source does not come back.
+A pin of the pin driver or an RTC interrupt wakes the MCU. The delay loop
+factors are estimates until CoreClockTest measures them on the board. The
+TimerTest example (`exemples/TimerTest`, USART3 on the ST-LINK virtual COM
+port) runs the shared `exemples/timer/timer_test.cpp`.
 
 The image uses 2 MiB flash and 128 KiB DTCM for data and stack. AXI SRAM is a
 separate 512 KiB RAM2 region. SRAM4 is a 64 KiB RAM4 region for bus DMA
@@ -511,6 +542,7 @@ Additional regressions:
 
 | Command | Coverage |
 |---|---|
+| `python3 tests/stm32h7/run_clock.py` | `system_stm32h7xx.c` in an instruction set emulator with a model of the RCC, PLL1 limits, voltage scale, flash wait states, PWR and Stop: the clock chosen for the HSI, the CSI and HSE sources at many CoreFreq values against a search of every PLL setting, HSE and voltage scale failure, entry with PLL1 running, peripheral clocks, power mode, clock requests, SystemSleep and delay factors |
 | `python3 tests/stm32h7/run_bus.py` | All I2C/SPI instances, DMA master/slave, staging, polling/IRQ, reload/NACK and clocks |
 | `python3 tests/stm32h7/run_dma.py` | DMA1/2 and BDMA routing, staging/partial stop, ownership, flags and timeout |
 | `python3 tests/stm32/run_uart.py` | Shared STM32 UART modes, FIFO, DMA and fault handling |

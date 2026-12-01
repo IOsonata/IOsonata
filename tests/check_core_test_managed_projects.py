@@ -61,12 +61,14 @@ class CoreTestProjects(unittest.TestCase):
                 cproject = (folder / ".cproject").read_text(encoding="utf-8")
                 board = (folder.parent / "src/board.h").read_text(encoding="utf-8")
                 self.assertIn("<name>TimerTest</name>", project)
-                self.assertIn("exemples/misc/timer_test.cpp", project)
+                self.assertIn("exemples/timer/timer_test.cpp", project)
                 self.assertIn("src/timer_test.cpp", project)
                 self.check_build_paths(cproject, "TimerTest")
                 self.assertNotIn("CoreClockTest", project + cproject + board)
                 self.assertNotIn("core_clock_test", project + cproject)
                 self.assertNotIn("CORE_CLOCK_TEST", board)
+                if '#include "pico_test_board.h"' in board:
+                    board += (ROOT / "ARM/RPI/include/pico_test_board.h").read_text()
                 self.assertIn("#define UART_DEVNO", board)
 
 

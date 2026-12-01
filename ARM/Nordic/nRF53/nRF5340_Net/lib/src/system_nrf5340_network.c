@@ -32,6 +32,7 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 /*lint ++flb "Enter library region" */
 
 
@@ -40,7 +41,8 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 // Runtime delays use CPU-local assembly loops only. The 64 MHz Network
 // Core keeps fixed, port-calibrated loop factors without enabling DWT.
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 #if defined ( __CC_ARM ) || defined ( __GNUC__ )
     uint32_t SystemCoreClock __attribute__((used)) = __SYSTEM_CLOCK_DEFAULT;
@@ -64,9 +66,10 @@ void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = __SYSTEM_CLOCK_DEFAULT;
 
-	// Audio DK, CoreClockTest at the fixed network-core rate.
+	// Audio DK, CoreClockTest at the fixed network-core rate. usDelay:
+	// five-NOP loop, November 30, 2026.
 	(void)ArmDelayClockSetDivisors(__SYSTEM_CLOCK_DEFAULT,
-		23003229UL, 3000329UL);
+		17001607UL, 3009210UL);
 }
 
 void SystemInit(void)

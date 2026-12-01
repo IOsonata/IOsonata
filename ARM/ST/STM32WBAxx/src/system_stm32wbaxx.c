@@ -3,9 +3,11 @@
 
 @brief	STM32WBA common Cortex-M33 system initialization for IOsonata ResetEntry.
 
-		SystemInit runs the core from PLL1R at up to 100 MHz. The source is HSE32
-		when g_McuOsc describes a 32 MHz crystal or oscillator and it starts,
-		HSI16 otherwise. HCLK and the APB buses are not divided. See SystemInit.
+		SystemInit sets the clock once from g_McuOsc. The source is HSE32 when
+		g_McuOsc describes a 32 MHz crystal or oscillator and it starts, HSI16
+		otherwise, direct or through PLL1R, at the fastest frequency up to
+		100 MHz that is at or below g_McuOsc.CoreFreq (0 is the fastest). HCLK
+		and the APB buses are not divided. Stop restores the clock on wake.
 
 @author	Hoang Nguyen Hoan
 @date	October 14, 2026
@@ -42,44 +44,75 @@ SOFTWARE.
 #include "system_stm32wbaxx.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
-#define HSI16_FREQ				16000000UL
-#define HSE32_FREQ				32000000UL		// The only HSE crystal frequency
-
-#define SYSTEM_CORE_CLOCK_MAX	100000000UL
+#define SYSTEM_HSI_FREQ					16000000UL
+#define SYSTEM_HSE_FREQ					32000000UL		// The only HSE crystal frequency
+#define SYSTEM_CORE_CLOCK_MAX			100000000UL
+#define SYSTEM_NSDELAY_CORE_FACTOR		(3UL)			// Cycles of an nsDelay loop
 
 // PLL1 limits, RM0515 and the STM32WBA65 datasheet
-#define PLLM_DIV_MAX			8
-#define PLLN_MUL_MIN			4
-#define PLLN_MUL_MAX			512
-#define PLLR_DIV_MAX			128
-#define PLL_IN_FREQ_MIN			4000000UL
-#define PLL_IN_FREQ_MAX			16000000UL
-#define PLL_IN_RANGE0_MAX		8000000UL		// VCO input range 0 is 4 to 8 MHz
-#define VCO_FREQ_MIN			128000000UL
-#define VCO_FREQ_MAX			544000000UL
+#define SYSTEM_PLLM_MAX					8U
+#define SYSTEM_PLLN_MIN					4U
+#define SYSTEM_PLLN_MAX					512U
+#define SYSTEM_PLLR_MAX					128U
+#define SYSTEM_PLLIN_MIN				4000000UL
+#define SYSTEM_PLLIN_MAX				16000000UL
+#define SYSTEM_PLLIN_RANGE0_MAX			8000000UL		// VCO input range 0 is 4 to 8 MHz
+#define SYSTEM_VCO_MIN					128000000UL
+#define SYSTEM_VCO_MAX					544000000UL
 
 // Voltage scaling range 1 is needed above 16 MHz
-#define VOS_RANGE1_MIN_FREQ		16000000UL
+#define SYSTEM_RANGE1_ABOVE				16000000UL
 
 // Highest HCLK5, the 2.4 GHz RADIO bus clock, in voltage scaling range 1 and 2
-#define HCLK5_FREQ_MAX_RANGE1	32000000UL
-#define HCLK5_FREQ_MAX_RANGE2	12000000UL
+#define SYSTEM_HCLK5_MAX_RANGE1			32000000UL
+#define SYSTEM_HCLK5_MAX_RANGE2			12000000UL
 
-// Polls of a ready flag before giving up on an oscillator, at least 50 ms
-// at 16 MHz
-#define OSC_READY_POLLS			200000
+#define SYSTEM_WS_MAX					3U				// Wait states at 100 MHz
 
-// Polls of the clock switch, PLL ready and voltage ready flags
-#define CLK_READY_POLLS			100000
+// Polls of a ready flag, at least 50 ms at 16 MHz. The host test shortens the
+// two limits.
+#ifndef SYSTEM_CLOCK_POLLS
+#define SYSTEM_CLOCK_POLLS				200000UL
+#endif
+#define SYSTEM_LF_POLL_US				10U
+#ifndef SYSTEM_LF_START_MAX_US
+#define SYSTEM_LF_START_MAX_US			4000000UL
+#endif
+
+// SW field of the system clock
+#define SYSTEM_SW_HSI					0U
+#define SYSTEM_SW_HSE					RCC_CFGR1_SW_1
+#define SYSTEM_SW_PLL					(RCC_CFGR1_SW_1 | RCC_CFGR1_SW_0)
+
+// Source of the core clock, the order is the preference at the same frequency
+#define SYSTEM_SRC_HSI					0U
+#define SYSTEM_SRC_HSE					1U
+
+#pragma pack(push, 4)
+
+// Clock the setup selected
+typedef struct {
+	uint32_t Hz;			// SYSCLK frequency
+	uint32_t SrcHz;			// Frequency of the source
+	uint32_t Src;			// SYSTEM_SRC_xxx
+	uint32_t M;				// PLL input divider, 1 to SYSTEM_PLLM_MAX
+	uint32_t N;				// PLL multiplier
+	uint32_t R;				// PLL output divider, 1 to SYSTEM_PLLR_MAX
+	bool bPll;				// SYSCLK comes from PLL1R
+} Stm32waClock_t;
+
+#pragma pack(pop)
 
 extern void (* const __Vectors[])(void);
 
 // Calibrated delay-loop iterations per second, defined in ResetEntry.c
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
-uint32_t SystemCoreClock = HSI16_FREQ;
+uint32_t SystemCoreClock = SYSTEM_HSI_FREQ;
 
 const uint8_t AHBPrescTable[8] = {0U, 0U, 0U, 0U, 1U, 2U, 3U, 4U};
 const uint8_t APBPrescTable[8] = {0U, 0U, 0U, 0U, 1U, 2U, 3U, 4U};
@@ -87,19 +120,54 @@ const uint8_t AHB5PrescTable[8] = {1U, 1U, 1U, 1U, 2U, 3U, 4U, 6U};
 
 /* Overload in the application firmware to describe the board oscillators.
  * HSE32 is used for the core clock when the type is crystal or external
- * oscillator and the frequency is 32 MHz. The LSE is not started here.
+ * oscillator and the frequency is 32 MHz. The LSE is started by the first
+ * request for the low frequency clock.
  */
 __WEAK McuOsc_t g_McuOsc = {
-	{OSC_TYPE_RC, HSI16_FREQ, 20, 0},
+	{OSC_TYPE_RC, SYSTEM_HSI_FREQ, 20, 0},
 	{OSC_TYPE_RC, 32000, 20, 0},
-	false
+	false,
+	0,
+	0
 };
 
-static bool WaitFlag(volatile uint32_t *pReg, uint32_t Mask, uint32_t Val, int Polls)
+static uint32_t s_MainHz = SYSTEM_HSI_FREQ;		// SYSCLK, before the AHB divider
+static uint32_t s_Sw = SYSTEM_SW_HSI;			// SW field of the clock in use
+static Stm32waClock_t s_Clk = { SYSTEM_HSI_FREQ, SYSTEM_HSI_FREQ, SYSTEM_SRC_HSI, 1, 1, 1, false };	// Clock in use, also what Stop restores
+static bool s_bRange1;							// Voltage scaling range 1
+static uint32_t s_Ppre[3];						// APB1, APB2 and APB7 prescaler fields of the performance mode
+static uint32_t s_HfUsers;
+static uint32_t s_LfUsers;
+static uint32_t s_LfStartUs;
+static bool s_bLfStarted;						// The low frequency oscillator was started by Enable
+static SYSTEM_POWER_MODE s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
+
+uint32_t SystemCoreClockGet(void)
 {
-	while (Polls-- > 0)
+	return SystemCoreClock;
+}
+
+// HCLK
+uint32_t SystemHFClockGet(void)
+{
+	return SystemCoreClock;
+}
+
+// SYSCLK is stored by the clock setup, only the AHB divider is read
+void SystemCoreClockUpdate(void)
+{
+	SystemCoreClock = s_MainHz >> AHBPrescTable[(RCC->CFGR2 & RCC_CFGR2_HPRE_Msk) >> RCC_CFGR2_HPRE_Pos];
+	(void)ArmDelayClockSetDivisors(SystemCoreClock,
+		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * 1000000UL));
+}
+
+// Wait until the bits of Mask are set, or clear. Bounded: a source that does
+// not start must not stop the MCU.
+static bool Stm32waWait(volatile uint32_t *pReg, uint32_t Mask, bool bSet)
+{
+	for (uint32_t n = 0; n < SYSTEM_CLOCK_POLLS; n++)
 	{
-		if ((*pReg & Mask) == Val)
+		if (((*pReg & Mask) != 0U) == bSet)
 		{
 			return true;
 		}
@@ -108,14 +176,32 @@ static bool WaitFlag(volatile uint32_t *pReg, uint32_t Mask, uint32_t Val, int P
 	return false;
 }
 
-/* Flash wait states of the core frequency in voltage scaling range 1,
- * as the ST LL utils: 0 up to 32 MHz, 1 up to 64, 2 up to 96, 3 up to 100.
- */
-static uint32_t FlashWaitState(uint32_t CoreFreq)
+// Wait until the clock Sw is the system clock
+static bool Stm32waSwsWait(uint32_t Sw)
+{
+	for (uint32_t n = 0; n < SYSTEM_CLOCK_POLLS; n++)
+	{
+		if (((RCC->CFGR1 & RCC_CFGR1_SWS_Msk) >> RCC_CFGR1_SWS_Pos) == Sw)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+// Flash wait states of HCLK. Voltage scaling range 1, as the ST LL utils: 0 up
+// to 32 MHz, 1 up to 64, 2 up to 96, 3 up to 100. Range 2: 0 up to 8 MHz, 1
+// up to 16.
+static uint32_t Stm32waLatencyIn(uint32_t HclkHz, bool bRange1)
 {
 	uint32_t ws = 0;
 
-	while (CoreFreq > 32000000UL * (ws + 1) && ws < 3)
+	if (bRange1 == false)
+	{
+		return HclkHz > 8000000UL ? 1U : 0U;
+	}
+	while (HclkHz > 32000000UL * (ws + 1U) && ws < SYSTEM_WS_MAX)
 	{
 		ws++;
 	}
@@ -123,15 +209,37 @@ static uint32_t FlashWaitState(uint32_t CoreFreq)
 	return ws;
 }
 
-// HPRE5 value for PLL1R as system clock at CoreFreq: the smallest AHB5 divider
+static uint32_t Stm32waLatency(uint32_t HclkHz)
+{
+	return Stm32waLatencyIn(HclkHz, s_bRange1);
+}
+
+static bool Stm32waFlashLatency(uint32_t Ws)
+{
+	uint32_t val = Ws << FLASH_ACR_LATENCY_Pos;
+
+	FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | val | FLASH_ACR_PRFTEN;
+
+	for (uint32_t n = 0; n < SYSTEM_CLOCK_POLLS; n++)
+	{
+		if ((FLASH->ACR & FLASH_ACR_LATENCY) == val)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+// HPRE5 value for PLL1R as system clock at HclkHz: the smallest AHB5 divider
 // that keeps HCLK5 within its limit for the voltage scaling range. Values 0 to
 // 3 do not divide, 4 to 7 divide by 2, 3, 4 and 6 (AHB5PrescTable).
-static uint32_t Ahb5PllPresc(uint32_t CoreFreq)
+static uint32_t Stm32waAhb5PllPresc(uint32_t SysHz)
 {
-	uint32_t limit = CoreFreq > VOS_RANGE1_MIN_FREQ ? HCLK5_FREQ_MAX_RANGE1 : HCLK5_FREQ_MAX_RANGE2;
+	uint32_t limit = SysHz > SYSTEM_RANGE1_ABOVE ? SYSTEM_HCLK5_MAX_RANGE1 : SYSTEM_HCLK5_MAX_RANGE2;
 	uint32_t presc = 0;
 
-	while (presc < 7U && CoreFreq > limit * AHB5PrescTable[presc])
+	while (presc < 7U && SysHz > limit * AHB5PrescTable[presc])
 	{
 		presc = presc < 4U ? 4U : presc + 1U;
 	}
@@ -139,74 +247,165 @@ static uint32_t Ahb5PllPresc(uint32_t CoreFreq)
 	return presc << RCC_CFGR4_HPRE5_Pos;
 }
 
-static bool SetFlashWaitState(uint32_t CoreFreq)
+// At the same frequency the crystal or external clock of the board is more
+// accurate than the HSI16, without the PLL takes less power, then the lower
+// VCO and input divider.
+static bool Stm32waClockPrefer(const Stm32waClock_t *pA, const Stm32waClock_t *pB)
 {
-	uint32_t ws = FlashWaitState(CoreFreq) << FLASH_ACR_LATENCY_Pos;
+	uint64_t vcoA;
+	uint64_t vcoB;
 
-	FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | ws | FLASH_ACR_PRFTEN;
+	if ((pA->Src == SYSTEM_SRC_HSE) != (pB->Src == SYSTEM_SRC_HSE))
+	{
+		return pA->Src == SYSTEM_SRC_HSE;
+	}
+	if (pA->bPll != pB->bPll)
+	{
+		return pA->bPll == false;
+	}
+	vcoA = (uint64_t)pA->SrcHz * pA->N / pA->M;
+	vcoB = (uint64_t)pB->SrcHz * pB->N / pB->M;
+	if (vcoA != vcoB)
+	{
+		return vcoA < vcoB;
+	}
 
-	return WaitFlag(&FLASH->ACR, FLASH_ACR_LATENCY, ws, CLK_READY_POLLS);
+	return pA->M < pB->M;
 }
 
-/* Closest PLL1R output at or below SYSTEM_CORE_CLOCK_MAX from SrcFreq. A lower
- * VCO is kept when two settings give the same output. Returns the frequency, 0
- * when none, and the M, N and R dividers.
- */
-static uint32_t FindPllCfg(uint32_t SrcFreq, uint32_t *pM, uint32_t *pN, uint32_t *pR)
+static void Stm32waClockConsider(Stm32waClock_t *pBest, Stm32waClock_t *pLow,
+								 const Stm32waClock_t *pCand, uint32_t Target)
 {
-	uint32_t best = 0;
-	uint32_t bestvco = 0;
-
-	for (uint32_t m = 1; m <= PLLM_DIV_MAX; m++)
+	if (pCand->Hz > SYSTEM_CORE_CLOCK_MAX)
 	{
-		uint32_t in = SrcFreq / m;
+		return;
+	}
+	if (pLow->Hz == 0U || pCand->Hz < pLow->Hz ||
+		(pCand->Hz == pLow->Hz && Stm32waClockPrefer(pCand, pLow)))
+	{
+		*pLow = *pCand;
+	}
+	if (pCand->Hz <= Target && (pCand->Hz > pBest->Hz ||
+		(pCand->Hz == pBest->Hz && Stm32waClockPrefer(pCand, pBest))))
+	{
+		*pBest = *pCand;
+	}
+}
 
-		if (in < PLL_IN_FREQ_MIN || in > PLL_IN_FREQ_MAX)
+// The source direct, then through PLL1R: for each input divider and output
+// divider the largest multiplier that keeps the clock at or below Target and
+// the VCO in its range. The slowest PLL clock is also a candidate, for a
+// Target below all of them.
+static void Stm32waClockSource(Stm32waClock_t *pBest, Stm32waClock_t *pLow, uint32_t Src,
+							   uint32_t SrcHz, uint32_t Target)
+{
+	Stm32waClock_t cand = { SrcHz, SrcHz, Src, 1, 1, 1, false };
+
+	Stm32waClockConsider(pBest, pLow, &cand, Target);
+	cand.bPll = true;
+	for (uint32_t m = 1; m <= SYSTEM_PLLM_MAX; m++)
+	{
+		uint64_t nmin;
+		uint64_t nmax;
+		uint32_t rmin;
+		uint32_t rmax;
+
+		if (SrcHz < m * SYSTEM_PLLIN_MIN || SrcHz > m * SYSTEM_PLLIN_MAX)
 		{
 			continue;
 		}
-
-		for (uint32_t n = PLLN_MUL_MIN; n <= PLLN_MUL_MAX; n++)
+		nmin = ((uint64_t)SYSTEM_VCO_MIN * m + SrcHz - 1U) / SrcHz;
+		nmax = (uint64_t)SYSTEM_VCO_MAX * m / SrcHz;
+		if (nmin < SYSTEM_PLLN_MIN)
 		{
-			uint32_t vco = in * n;
+			nmin = SYSTEM_PLLN_MIN;
+		}
+		if (nmax > SYSTEM_PLLN_MAX)
+		{
+			nmax = SYSTEM_PLLN_MAX;
+		}
+		if (nmin > nmax)
+		{
+			continue;
+		}
+		cand.M = m;
 
-			if (vco < VCO_FREQ_MIN)
-			{
-				continue;
-			}
-			if (vco > VCO_FREQ_MAX)
-			{
-				break;
-			}
+		// The slowest clock of this input divider
+		cand.N = (uint32_t)nmin;
+		cand.R = SYSTEM_PLLR_MAX;
+		cand.Hz = (uint32_t)((uint64_t)SrcHz * nmin / ((uint64_t)m * SYSTEM_PLLR_MAX));
+		Stm32waClockConsider(pBest, pLow, &cand, Target);
 
-			for (uint32_t r = 1; r <= PLLR_DIV_MAX; r++)
-			{
-				uint32_t f = vco / r;
+		// Output dividers that put the VCO of Target in its range
+		rmin = (SYSTEM_VCO_MIN + Target - 1U) / Target;
+		rmax = SYSTEM_VCO_MAX / Target;
+		if (rmax > SYSTEM_PLLR_MAX)
+		{
+			rmax = SYSTEM_PLLR_MAX;
+		}
+		for (uint32_t r = rmin; r <= rmax; r++)
+		{
+			uint64_t n = (uint64_t)Target * m * r / SrcHz;
 
-				if (f > SYSTEM_CORE_CLOCK_MAX)
-				{
-					continue;
-				}
-				if (f < best)
-				{
-					break;
-				}
-				if (f > best || (f == best && vco < bestvco))
-				{
-					best = f;
-					bestvco = vco;
-					*pM = m;
-					*pN = n;
-					*pR = r;
-				}
+			if (n < nmin)
+			{
+				n = nmin;
 			}
+			if (n > nmax)
+			{
+				n = nmax;
+			}
+			cand.N = (uint32_t)n;
+			cand.R = r;
+			cand.Hz = (uint32_t)((uint64_t)SrcHz * n / ((uint64_t)m * r));
+			Stm32waClockConsider(pBest, pLow, &cand, Target);
 		}
 	}
-
-	return best;
 }
 
-static void ShortDelay(uint32_t Cnt)
+// The fastest clock at or below Target, the slowest one when Target is below
+// all of them. The HSE when bHse, the HSI16 otherwise.
+static bool Stm32waClockPlan(bool bHse, uint32_t Target, Stm32waClock_t *pPlan)
+{
+	Stm32waClock_t best = { 0, 0, 0, 1, 1, 1, false };
+	Stm32waClock_t low = best;
+
+	if (bHse)
+	{
+		Stm32waClockSource(&best, &low, SYSTEM_SRC_HSE, SYSTEM_HSE_FREQ, Target);
+	}
+	else
+	{
+		Stm32waClockSource(&best, &low, SYSTEM_SRC_HSI, SYSTEM_HSI_FREQ, Target);
+	}
+	*pPlan = best.Hz != 0U ? best : low;
+
+	return pPlan->Hz != 0U;
+}
+
+static void Stm32waHseOff(void)
+{
+	RCC->CR &= ~(RCC_CR_HSEON | RCC_CR_HSEPRE);
+	(void)Stm32waWait(&RCC->CR, RCC_CR_HSERDY, false);
+}
+
+// Voltage scaling range 1 above 16 MHz, range 2 below
+static bool Stm32waRange(bool bRange1)
+{
+	if (bRange1)
+	{
+		PWR->VOSR |= PWR_VOSR_VOS;
+	}
+	else
+	{
+		PWR->VOSR &= ~PWR_VOSR_VOS;
+	}
+
+	return Stm32waWait(&PWR->VOSR, PWR_VOSR_VOSRDY, true) &&
+		   Stm32waWait(&PWR->SVMSR, PWR_SVMSR_ACTVOSRDY, true);
+}
+
+static void Stm32waShortDelay(uint32_t Cnt)
 {
 	while (Cnt-- > 0)
 	{
@@ -214,59 +413,155 @@ static void ShortDelay(uint32_t Cnt)
 	}
 }
 
-/* Decode the clock the RCC runs from now */
-void SystemCoreClockUpdate(void)
+// Select the system clock Sw. PLL1R goes through its two step divider: select
+// the 2 step mode, enable the divider with the 2 extra pulses of the ST HAL
+// for early silicon, then switch, release the divider and wait for it.
+static bool Stm32waSwitch(uint32_t Sw)
 {
-	uint32_t clk = HSI16_FREQ;
-	uint32_t cr = RCC->CR;
-
-	switch (RCC->CFGR1 & RCC_CFGR1_SWS)
+	if (Sw == SYSTEM_SW_PLL)
 	{
-		case RCC_CFGR1_SWS_1:		// HSE32, or HSE32 divided by 2
-			clk = HSE32_FREQ >> ((cr & RCC_CR_HSEPRE) >> RCC_CR_HSEPRE_Pos);
-			break;
-		case (RCC_CFGR1_SWS_1 | RCC_CFGR1_SWS_0):	// PLL1R
-		{
-			uint32_t cfgr = RCC->PLL1CFGR;
-			uint32_t divr = RCC->PLL1DIVR;
-			uint32_t src = HSI16_FREQ;
-
-			if ((cfgr & RCC_PLL1CFGR_PLL1SRC) == (RCC_PLL1CFGR_PLL1SRC_1 | RCC_PLL1CFGR_PLL1SRC_0))
-			{
-				src = HSE32_FREQ >> ((cr & RCC_CR_HSEPRE) >> RCC_CR_HSEPRE_Pos);
-			}
-
-			uint32_t m = ((cfgr & RCC_PLL1CFGR_PLL1M) >> RCC_PLL1CFGR_PLL1M_Pos) + 1;
-			uint32_t n = ((divr & RCC_PLL1DIVR_PLL1N) >> RCC_PLL1DIVR_PLL1N_Pos) + 1;
-			uint32_t r = ((divr & RCC_PLL1DIVR_PLL1R) >> RCC_PLL1DIVR_PLL1R_Pos) + 1;
-
-			clk = (uint32_t)((uint64_t)src * n / (m * r));
-			break;
-		}
-		default:					// HSI16
-			break;
+		RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1RCLKPRESTEP;
+		RCC->PLL1CFGR |= RCC_PLL1CFGR_PLL1RCLKPRE;
+		RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1RCLKPRE;
+		RCC->PLL1CFGR |= RCC_PLL1CFGR_PLL1RCLKPRE;
+		RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1RCLKPRE;
+		RCC->PLL1CFGR |= RCC_PLL1CFGR_PLL1RCLKPRE;
+	}
+	RCC->CFGR1 = (RCC->CFGR1 & ~RCC_CFGR1_SW) | Sw;
+	if (Stm32waSwsWait(Sw) == false)
+	{
+		return false;
+	}
+	if (Sw == SYSTEM_SW_PLL)
+	{
+		RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1RCLKPRE;
+		(void)Stm32waWait(&RCC->PLL1CFGR, RCC_PLL1CFGR_PLL1RCLKPRERDY, true);
+		Stm32waShortDelay(100);
 	}
 
-	SystemCoreClock = clk >> AHBPrescTable[(RCC->CFGR2 & RCC_CFGR2_HPRE) >> RCC_CFGR2_HPRE_Pos];
-	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, 3000000UL);
+	return true;
+}
+
+// Start the clock of the plan. The core ends on the HSI16 when it fails.
+static bool Stm32waClockStart(const Stm32waClock_t *pClk)
+{
+	uint32_t sw = SYSTEM_SW_HSI;
+	bool bRange1 = pClk->Hz > SYSTEM_RANGE1_ABOVE;
+
+	// Also handle entry from a bootloader or an earlier call: the HSI16 on and
+	// selected, PLL1 and the HSE off, no divider. The wait states cover the
+	// clock running now and the HSI16 in the range of now and in the range to
+	// come, as the range changes while the HSI16 runs.
+	uint32_t run = s_Clk.Hz > SYSTEM_HSI_FREQ ? s_Clk.Hz : SYSTEM_HSI_FREQ;
+	uint32_t next = pClk->Hz > SYSTEM_HSI_FREQ ? pClk->Hz : SYSTEM_HSI_FREQ;
+	uint32_t ws = Stm32waLatencyIn(run, s_bRange1);
+
+	if (Stm32waLatencyIn(next, bRange1) > ws)
+	{
+		ws = Stm32waLatencyIn(next, bRange1);
+	}
+	if (Stm32waFlashLatency(ws) == false)
+	{
+		return false;
+	}
+	RCC->CR |= RCC_CR_HSION;
+	if (Stm32waWait(&RCC->CR, RCC_CR_HSIRDY, true) == false)
+	{
+		return false;
+	}
+	RCC->CFGR1 &= ~RCC_CFGR1_SW;
+	if (Stm32waSwsWait(SYSTEM_SW_HSI) == false)
+	{
+		return false;
+	}
+	RCC->CR &= ~RCC_CR_PLL1ON;
+	if (Stm32waWait(&RCC->CR, RCC_CR_PLL1RDY, false) == false)
+	{
+		return false;
+	}
+	RCC->CFGR2 &= ~(RCC_CFGR2_HPRE | RCC_CFGR2_PPRE1 | RCC_CFGR2_PPRE2);
+	RCC->CFGR3 &= ~RCC_CFGR3_PPRE7;
+	Stm32waHseOff();
+
+	if (pClk->Src == SYSTEM_SRC_HSE)
+	{
+		RCC->CR |= RCC_CR_HSEON;
+		if (Stm32waWait(&RCC->CR, RCC_CR_HSERDY, true) == false)
+		{
+			Stm32waHseOff();
+
+			return false;
+		}
+		sw = SYSTEM_SW_HSE;
+	}
+	if (Stm32waRange(bRange1) == false)
+	{
+		return false;
+	}
+	s_bRange1 = bRange1;
+	// The HSI16 runs until the switch: the wait states cover it as well
+	if (Stm32waFlashLatency(Stm32waLatency(pClk->Hz > SYSTEM_HSI_FREQ ? pClk->Hz : SYSTEM_HSI_FREQ)) == false)
+	{
+		return false;
+	}
+	if (pClk->bPll)
+	{
+		uint32_t rge = (pClk->SrcHz / pClk->M) > SYSTEM_PLLIN_RANGE0_MAX ?
+					   (RCC_PLL1CFGR_PLL1RGE_1 | RCC_PLL1CFGR_PLL1RGE_0) : 0U;
+		uint32_t src = pClk->Src == SYSTEM_SRC_HSE ?
+					   (RCC_PLL1CFGR_PLL1SRC_1 | RCC_PLL1CFGR_PLL1SRC_0) : RCC_PLL1CFGR_PLL1SRC_1;
+
+		RCC->PLL1CFGR = src | rge | ((pClk->M - 1U) << RCC_PLL1CFGR_PLL1M_Pos) | RCC_PLL1CFGR_PLL1REN;
+		RCC->PLL1DIVR = ((pClk->N - 1U) << RCC_PLL1DIVR_PLL1N_Pos) | (1UL << RCC_PLL1DIVR_PLL1P_Pos) |
+						(1UL << RCC_PLL1DIVR_PLL1Q_Pos) | ((pClk->R - 1U) << RCC_PLL1DIVR_PLL1R_Pos);
+		RCC->CR |= RCC_CR_PLL1ON;
+		if (Stm32waWait(&RCC->CR, RCC_CR_PLL1RDY, true) == false)
+		{
+			RCC->CR &= ~RCC_CR_PLL1ON;
+			Stm32waHseOff();
+
+			return false;
+		}
+		// HCLK5 follows SYSCLK through HPRE5 once PLL1R is the system clock, and
+		// shall not exceed its limit (ST HAL HAL_RCC_ClockConfig). The reset
+		// value does not divide, so set it before the switch.
+		RCC->CFGR4 = (RCC->CFGR4 & ~RCC_CFGR4_HPRE5) | Stm32waAhb5PllPresc(pClk->Hz);
+		sw = SYSTEM_SW_PLL;
+	}
+	if (Stm32waSwitch(sw) == false)
+	{
+		return false;
+	}
+	s_Sw = sw;
+	s_Clk = *pClk;
+	if (pClk->Hz < SYSTEM_HSI_FREQ)
+	{
+		// Slower than the HSI16: fewer wait states. A refusal leaves more, safe.
+		(void)Stm32waFlashLatency(Stm32waLatency(pClk->Hz));
+	}
+
+	return true;
 }
 
 /* Core clock setup, run by ResetEntry before main.
  *
- * Returns to HSI16 with no divider first, so that a second call (see
- * SystemCoreClockSelect) starts from the reset state. Then the clock is
- * PLL1R from HSE32 when g_McuOsc.CoreOsc is a 32 MHz crystal or oscillator
- * and it starts, otherwise from HSI16, at the highest frequency up to 100 MHz
- * the PLL dividers give: 100 MHz from either source. The sequence is the ST
- * HAL one (HAL_RCC_OscConfig, HAL_RCC_ClockConfig): voltage scaling range 1
- * and the flash wait states first, then PLL1, the switch through the PLL1R
- * two step divider, and the divider released. HCLK, PCLK1, PCLK2 and PCLK7 are
- * not divided. HCLK5, the radio bus clock, is divided to 32 MHz or less. If the
- * PLL does not lock the clock stays on HSI16.
+ * The clock is the fastest at or below g_McuOsc.CoreFreq (the fastest the MCU
+ * gives, 100 MHz, when it is 0), or the slowest one when CoreFreq is below all
+ * of them: PLL1R from HSE32 when g_McuOsc.CoreOsc is a 32 MHz crystal or
+ * oscillator and it starts, otherwise from HSI16. The sequence is the ST HAL
+ * one (HAL_RCC_OscConfig, HAL_RCC_ClockConfig): voltage scaling range and the
+ * flash wait states first, then PLL1, the switch through the PLL1R two step
+ * divider, and the divider released. HCLK, PCLK1, PCLK2 and PCLK7 are not
+ * divided. HCLK5, the radio bus clock, is divided within its limit. If the
+ * clock does not start the core stays on HSI16.
  */
 void SystemInit(void)
 {
+	Stm32waClock_t clk;
+	uint32_t target = g_McuOsc.CoreFreq;
+	bool bHse = g_McuOsc.CoreOsc.Type != OSC_TYPE_RC && g_McuOsc.CoreOsc.Freq == SYSTEM_HSE_FREQ;
+	bool ok = false;
+
 #if (__FPU_PRESENT == 1) && (__FPU_USED == 1)
 	/* The library is built for the FPU (hard float ABI). Enable CP10 and CP11
 	   before any floating point instruction runs. */
@@ -281,8 +576,8 @@ void SystemInit(void)
 
 	// Match CubeWBA's MX_ICACHE_Init: retain the cache RAM and use the
 	// direct-mapped mode. Flash prefetch alone does not cache host/LL code.
-	// Preserve a cache already enabled by a boot loader or an earlier call
-	// to SystemCoreClockSelect; changing its mode while running is unsafe.
+	// Preserve a cache already enabled by a boot loader; changing its mode
+	// while running is unsafe.
 	PWR->CR2 &= ~PWR_CR2_ICRAMPDS;
 	if ((ICACHE->CR & ICACHE_CR_EN) == 0U)
 	{
@@ -292,156 +587,47 @@ void SystemInit(void)
 		__ISB();
 	}
 
-	// Run from HSI16 with PLL1 off, the reset state, also after a boot loader
-	// or an earlier call left another clock running
-	RCC->CR |= RCC_CR_HSION;
-	if (WaitFlag(&RCC->CR, RCC_CR_HSIRDY, RCC_CR_HSIRDY, CLK_READY_POLLS) == false)
+	if (target == 0U || target > SYSTEM_CORE_CLOCK_MAX)
 	{
-		SystemCoreClockUpdate();
-		return;
+		target = SYSTEM_CORE_CLOCK_MAX;
 	}
-	RCC->CFGR1 &= ~RCC_CFGR1_SW;
-	if (WaitFlag(&RCC->CFGR1, RCC_CFGR1_SWS, 0, CLK_READY_POLLS) == false)
+	if (bHse && Stm32waClockPlan(true, target, &clk))
 	{
-		SystemCoreClockUpdate();
-		return;
+		ok = Stm32waClockStart(&clk);
 	}
-	RCC->CR &= ~RCC_CR_PLL1ON;
-	if (WaitFlag(&RCC->CR, RCC_CR_PLL1RDY, 0, CLK_READY_POLLS) == false)
+	if (ok == false)
 	{
-		SystemCoreClockUpdate();
-		return;
-	}
-	RCC->CFGR2 &= ~(RCC_CFGR2_HPRE | RCC_CFGR2_PPRE1 | RCC_CFGR2_PPRE2);
-	RCC->CFGR3 &= ~RCC_CFGR3_PPRE7;
-	RCC->CR &= ~(RCC_CR_HSEON | RCC_CR_HSEPRE);
-
-	uint32_t src = HSI16_FREQ;
-	uint32_t pllsrc = RCC_PLL1CFGR_PLL1SRC_1;			// HSI16
-
-	if (g_McuOsc.CoreOsc.Type != OSC_TYPE_RC && g_McuOsc.CoreOsc.Freq == HSE32_FREQ)
-	{
-		RCC->CR |= RCC_CR_HSEON;
-
-		if (WaitFlag(&RCC->CR, RCC_CR_HSERDY, RCC_CR_HSERDY, OSC_READY_POLLS))
+		if (g_McuOsc.CoreOsc.Type != OSC_TYPE_RC)
 		{
-			src = HSE32_FREQ;
-			pllsrc = RCC_PLL1CFGR_PLL1SRC_1 | RCC_PLL1CFGR_PLL1SRC_0;	// HSE
-		}
-		else
-		{
-			// No oscillator: stay on HSI16 and record it
-			RCC->CR &= ~RCC_CR_HSEON;
+			// No usable oscillator: record it, the core runs from the internal one
 			g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
-			g_McuOsc.CoreOsc.Freq = HSI16_FREQ;
+			g_McuOsc.CoreOsc.Freq = SYSTEM_HSI_FREQ;
 		}
-	}
-
-	uint32_t m = 1;
-	uint32_t n = PLLN_MUL_MIN;
-	uint32_t r = 1;
-	uint32_t freq = FindPllCfg(src, &m, &n, &r);
-
-	if (freq == 0)
-	{
-		SystemCoreClockUpdate();
-		return;
-	}
-
-	if (freq > VOS_RANGE1_MIN_FREQ)
-	{
-		PWR->VOSR |= PWR_VOSR_VOS;
-		if (WaitFlag(&PWR->VOSR, PWR_VOSR_VOSRDY, PWR_VOSR_VOSRDY, CLK_READY_POLLS) == false ||
-			WaitFlag(&PWR->SVMSR, PWR_SVMSR_ACTVOSRDY, PWR_SVMSR_ACTVOSRDY, CLK_READY_POLLS) == false)
+		if (Stm32waClockPlan(false, target, &clk))
 		{
-			SystemCoreClockUpdate();
-			return;
+			ok = Stm32waClockStart(&clk);
 		}
 	}
-
-	if (SetFlashWaitState(freq) == false)
+	if (ok == false)
 	{
-		SystemCoreClockUpdate();
-		return;
+		// The HSI16 is the clock of the reset. When the switch to it does not
+		// happen the clock of before stays in use and is the one reported.
+		RCC->CR |= RCC_CR_HSION;
+		(void)Stm32waWait(&RCC->CR, RCC_CR_HSIRDY, true);
+		RCC->CFGR1 &= ~RCC_CFGR1_SW;
+		if (Stm32waSwsWait(SYSTEM_SW_HSI))
+		{
+			s_Sw = SYSTEM_SW_HSI;
+			s_Clk = (Stm32waClock_t){ SYSTEM_HSI_FREQ, SYSTEM_HSI_FREQ, SYSTEM_SRC_HSI, 1, 1, 1, false };
+		}
+		clk = s_Clk;
 	}
-
-	uint32_t rge = (src / m) > PLL_IN_RANGE0_MAX ? (RCC_PLL1CFGR_PLL1RGE_1 | RCC_PLL1CFGR_PLL1RGE_0) : 0;
-
-	RCC->PLL1CFGR = pllsrc | rge | ((m - 1) << RCC_PLL1CFGR_PLL1M_Pos) | RCC_PLL1CFGR_PLL1REN;
-	RCC->PLL1DIVR = ((n - 1) << RCC_PLL1DIVR_PLL1N_Pos) | (1UL << RCC_PLL1DIVR_PLL1P_Pos) |
-					(1UL << RCC_PLL1DIVR_PLL1Q_Pos) | ((r - 1) << RCC_PLL1DIVR_PLL1R_Pos);
-	RCC->CR |= RCC_CR_PLL1ON;
-
-	if (WaitFlag(&RCC->CR, RCC_CR_PLL1RDY, RCC_CR_PLL1RDY, CLK_READY_POLLS) == false)
-	{
-		RCC->CR &= ~RCC_CR_PLL1ON;
-		SystemCoreClockUpdate();
-		return;
-	}
-
-	// HCLK5 follows SYSCLK through HPRE5 once PLL1R is the system clock, and
-	// shall not exceed 32 MHz in range 1 (ST HAL HAL_RCC_ClockConfig). The reset
-	// value does not divide, so set it before the switch.
-	RCC->CFGR4 = (RCC->CFGR4 & ~RCC_CFGR4_HPRE5) | Ahb5PllPresc(freq);
-
-	// Switch through the PLL1R two step divider: select the 2 step mode, enable
-	// the divider with the 2 extra pulses of the ST HAL for early silicon, then
-	// switch, release the divider and wait for it
-	RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1RCLKPRESTEP;
-	RCC->PLL1CFGR |= RCC_PLL1CFGR_PLL1RCLKPRE;
-	RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1RCLKPRE;
-	RCC->PLL1CFGR |= RCC_PLL1CFGR_PLL1RCLKPRE;
-	RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1RCLKPRE;
-	RCC->PLL1CFGR |= RCC_PLL1CFGR_PLL1RCLKPRE;
-
-	RCC->CFGR1 = (RCC->CFGR1 & ~RCC_CFGR1_SW) | RCC_CFGR1_SW_1 | RCC_CFGR1_SW_0;
-	WaitFlag(&RCC->CFGR1, RCC_CFGR1_SWS, RCC_CFGR1_SWS_1 | RCC_CFGR1_SWS_0, CLK_READY_POLLS);
-
-	RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1RCLKPRE;
-	WaitFlag(&RCC->PLL1CFGR, RCC_PLL1CFGR_PLL1RCLKPRERDY, RCC_PLL1CFGR_PLL1RCLKPRERDY, CLK_READY_POLLS);
-	ShortDelay(100);
-
+	s_MainHz = clk.Hz;
+	s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
+	s_Ppre[0] = 0;
+	s_Ppre[1] = 0;
+	s_Ppre[2] = 0;
 	SystemCoreClockUpdate();
-}
-
-/**
- * @brief	Select core clock oscillator type
- *
- * @param	ClkSrc : OSC_TYPE_RC - HSI16
- *					 OSC_TYPE_XTAL - 32 MHz crystal
- *					 OSC_TYPE_TCXO - 32 MHz external oscillator
- * @param	OscFreq : Oscillator frequency, 32 MHz for a crystal or oscillator
- *
- * @return	true - success
- */
-bool SystemCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
-{
-	if (ClkSrc == OSC_TYPE_RC)
-	{
-		OscFreq = HSI16_FREQ;
-	}
-	else if (OscFreq != HSE32_FREQ)
-	{
-		return false;
-	}
-
-	g_McuOsc.CoreOsc.Type = ClkSrc;
-	g_McuOsc.CoreOsc.Freq = OscFreq;
-
-	SystemInit();
-
-	return true;
-}
-
-/* Core clock frequency (HCLK1) in Hz */
-uint32_t SystemHFClockGet(void)
-{
-	return SystemCoreClock;
-}
-
-uint32_t SystemCoreClockGet(void)
-{
-	return SystemCoreClock;
 }
 
 /* Peripheral clock frequency in Hz, HCLK1 divided by the APB prescaler.
@@ -469,6 +655,55 @@ uint32_t SystemPeriphClockGet(int Idx)
 	return SystemCoreClock >> APBPrescTable[ppre];
 }
 
+// The APB prescaler field of the performance mode, of the divider nearest to
+// Freq, 1 to 16
+static uint32_t Stm32waPpreField(uint32_t Freq)
+{
+	uint32_t div = Freq == 0U ? 16U : (s_MainHz + (Freq >> 1)) / Freq;
+
+	if (div < 2U)
+	{
+		return 0;
+	}
+	if (div < 4U)
+	{
+		return 4;
+	}
+	if (div < 8U)
+	{
+		return 5;
+	}
+	if (div < 16U)
+	{
+		return 6;
+	}
+
+	return 7;
+}
+
+// The prescaler of the low power mode keeps the APB frequency when the AHB
+// divides by two
+static uint32_t Stm32waPpreLow(uint32_t Field)
+{
+	return Field > 4U ? Field - 1U : 0U;
+}
+
+static void Stm32waPpreWrite(int Idx, uint32_t Field)
+{
+	switch (Idx)
+	{
+		case 0:
+			RCC->CFGR2 = (RCC->CFGR2 & ~RCC_CFGR2_PPRE1_Msk) | (Field << RCC_CFGR2_PPRE1_Pos);
+			break;
+		case 1:
+			RCC->CFGR2 = (RCC->CFGR2 & ~RCC_CFGR2_PPRE2_Msk) | (Field << RCC_CFGR2_PPRE2_Pos);
+			break;
+		default:
+			RCC->CFGR3 = (RCC->CFGR3 & ~RCC_CFGR3_PPRE7_Msk) | (Field << RCC_CFGR3_PPRE7_Pos);
+			break;
+	}
+}
+
 /* Set a peripheral clock (PCLK) frequency
  *
  * Selects the APB prescaler giving the closest frequency, HCLK divided by 1
@@ -476,55 +711,373 @@ uint32_t SystemPeriphClockGet(int Idx)
  *
  * Idx : 0 PCLK1 (APB1), 1 PCLK2 (APB2), 2 PCLK7 (APB7)
  *
- * Return the frequency set in Hz, 0 for a bad clock number.
+ * Return the frequency in effect in Hz, 0 for a bad clock number.
  */
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-	if (Idx < 0 || Idx > 2)
+	uint32_t field;
+	uint32_t state;
+
+	if (Idx < 0 || Idx > 2 || Freq > SYSTEM_CORE_CLOCK_MAX)
 	{
 		return 0;
 	}
+	state = __get_PRIMASK();
+	__disable_irq();
+	field = Stm32waPpreField(Freq);
+	s_Ppre[Idx] = field;
+	if (s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER)
+	{
+		field = Stm32waPpreLow(field);
+	}
+	Stm32waPpreWrite(Idx, field);
+	__set_PRIMASK(state);
 
-	uint32_t div = Freq > 0 ? (SystemCoreClock + (Freq >> 1)) / Freq : 16;
-	uint32_t shift;
+	return SystemPeriphClockGet(Idx);
+}
 
-	if (div < 2)
+// SystemInit started the clock of the CPU: HF has nothing to start or stop
+bool SystemHighFreqClockEnable(void)
+{
+	uint32_t state = __get_PRIMASK();
+	bool ready;
+
+	__disable_irq();
+	ready = s_HfUsers != UINT32_MAX;
+	if (ready)
 	{
-		shift = 0;
+		s_HfUsers++;
 	}
-	else if (div < 4)
+	__set_PRIMASK(state);
+
+	return ready;
+}
+
+void SystemHighFreqClockDisable(void)
+{
+	uint32_t state = __get_PRIMASK();
+
+	__disable_irq();
+	if (s_HfUsers != 0U)
 	{
-		shift = 1;
+		s_HfUsers--;
 	}
-	else if (div < 8)
+	__set_PRIMASK(state);
+}
+
+bool SystemHighFreqClockCalibrate(void)
+{
+	return false;
+}
+
+uint32_t SystemHighFreqClockStartTime(void)
+{
+	// SystemInit starts the oscillator, Enable never waits for it
+	return 0U;
+}
+
+// The LSI1, or the LSE with its system output for a crystal or an external
+// clock, as g_McuOsc.LowPwrOsc
+static bool Stm32waLfRunning(void)
+{
+	if (g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC)
 	{
-		shift = 2;
+		return (RCC->BDCR1 & RCC_BDCR1_LSI1RDY) != 0U;
 	}
-	else if (div < 16)
+
+	return (RCC->BDCR1 & (RCC_BDCR1_LSERDY | RCC_BDCR1_LSESYSRDY)) == (RCC_BDCR1_LSERDY | RCC_BDCR1_LSESYSRDY);
+}
+
+// LSEBYP changes only while the LSE is off: the oscillator first, then the bypass
+static void Stm32waLseOff(void)
+{
+	RCC->BDCR1 &= ~(RCC_BDCR1_LSESYSEN | RCC_BDCR1_LSEON);
+	(void)Stm32waWait(&RCC->BDCR1, RCC_BDCR1_LSERDY | RCC_BDCR1_LSESYSRDY, false);
+	RCC->BDCR1 &= ~RCC_BDCR1_LSEBYP;
+}
+
+// Start the oscillator and wait for it, the wait in us
+static bool Stm32waLfStart(uint32_t *pWaitUs)
+{
+	uint32_t us = 0;
+	bool bRc = g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC;
+
+	RCC->AHB4ENR |= RCC_AHB4ENR_PWREN;
+	(void)RCC->AHB4ENR;
+	PWR->DBPR |= PWR_DBPR_DBP;
+	(void)PWR->DBPR;
+	if (bRc)
 	{
-		shift = 3;
+		// The divider changes only while the LSI1 is off
+		if ((RCC->BDCR1 & RCC_BDCR1_LSI1ON) == 0U)
+		{
+			RCC->BDCR1 &= ~RCC_BDCR1_LSI1PREDIV;
+		}
+		RCC->BDCR1 |= RCC_BDCR1_LSI1ON;
 	}
 	else
 	{
-		shift = 4;
+		if ((RCC->BDCR1 & RCC_BDCR1_LSEON) == 0U)
+		{
+			// The drive level of the Cube WBA crystal start up, and the bypass
+			// of an external clock
+			RCC->BDCR1 = (RCC->BDCR1 & ~RCC_BDCR1_LSEDRV) | RCC_BDCR1_LSEDRV_0;
+			if (g_McuOsc.LowPwrOsc.Type == OSC_TYPE_TCXO)
+			{
+				RCC->BDCR1 |= RCC_BDCR1_LSEBYP;
+			}
+			else
+			{
+				RCC->BDCR1 &= ~RCC_BDCR1_LSEBYP;
+			}
+		}
+		RCC->BDCR1 |= RCC_BDCR1_LSEON | RCC_BDCR1_LSESYSEN;
 	}
-
-	// PPRE: 0 undivided, 4 + n divides by 2^(n + 1)
-	uint32_t ppre = shift == 0 ? 0 : (3 + shift);
-
-	switch (Idx)
+	while (Stm32waLfRunning() == false)
 	{
-		case 0:
-			RCC->CFGR2 = (RCC->CFGR2 & ~RCC_CFGR2_PPRE1) | (ppre << RCC_CFGR2_PPRE1_Pos);
-			break;
-		case 1:
-			RCC->CFGR2 = (RCC->CFGR2 & ~RCC_CFGR2_PPRE2) | (ppre << RCC_CFGR2_PPRE2_Pos);
-			break;
-		default:
-			RCC->CFGR3 = (RCC->CFGR3 & ~RCC_CFGR3_PPRE7) | (ppre << RCC_CFGR3_PPRE7_Pos);
-			break;
-	}
+		if (us >= SYSTEM_LF_START_MAX_US)
+		{
+			if (bRc)
+			{
+				RCC->BDCR1 &= ~RCC_BDCR1_LSI1ON;
+			}
+			else
+			{
+				Stm32waLseOff();
+			}
 
-	return SystemCoreClock >> shift;
+			return false;
+		}
+		usDelay(SYSTEM_LF_POLL_US);
+		us += SYSTEM_LF_POLL_US;
+	}
+	*pWaitUs = us;
+
+	return true;
 }
 
+// The RTC or the radio sleep timer counts on the oscillator
+static bool Stm32waLfInUse(void)
+{
+	uint32_t rtc = (RCC->BDCR1 & RCC_BDCR1_RTCSEL_Msk) >> RCC_BDCR1_RTCSEL_Pos;
+	uint32_t radio = (RCC->BDCR1 & RCC_BDCR1_RADIOSTSEL_Msk) >> RCC_BDCR1_RADIOSTSEL_Pos;
+	uint32_t sel = g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC ? 2U : 1U;
+
+	return rtc == sel || radio == sel;
+}
+
+bool SystemLowFreqClockEnable(void)
+{
+	uint32_t state;
+	uint32_t us = 0;
+	bool first = false;
+	bool ready = true;
+
+	state = __get_PRIMASK();
+	__disable_irq();
+	first = s_LfUsers == 0U && Stm32waLfRunning() == false;
+	__set_PRIMASK(state);
+	if (first)
+	{
+		ready = Stm32waLfStart(&us);
+	}
+	state = __get_PRIMASK();
+	__disable_irq();
+	if (ready && s_LfUsers != UINT32_MAX)
+	{
+		if (first)
+		{
+			s_bLfStarted = true;
+		}
+		// The wait belongs to this Enable. A request for a running clock takes zero.
+		s_LfStartUs = us;
+		s_LfUsers++;
+	}
+	else
+	{
+		ready = false;
+	}
+	__set_PRIMASK(state);
+
+	return ready;
+}
+
+void SystemLowFreqClockDisable(void)
+{
+	uint32_t state = __get_PRIMASK();
+
+	__disable_irq();
+	if (s_LfUsers != 0U)
+	{
+		s_LfUsers--;
+		if (s_LfUsers == 0U)
+		{
+			// An oscillator running before the first Enable, or counted on by
+			// the RTC or the radio, is not stopped
+			if (s_bLfStarted && Stm32waLfInUse() == false)
+			{
+				if (g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC)
+				{
+					RCC->BDCR1 &= ~RCC_BDCR1_LSI1ON;
+				}
+				else
+				{
+					Stm32waLseOff();
+				}
+			}
+			s_bLfStarted = false;
+		}
+	}
+	__set_PRIMASK(state);
+}
+
+bool SystemLowFreqClockCalibrate(void)
+{
+	return false;
+}
+
+uint32_t SystemLowFreqClockStartTime(void)
+{
+	return s_LfStartUs;
+}
+
+// The AHB divider of the running mode. The APB prescalers follow, so the APB
+// frequency stays when the prescaler can.
+static bool Stm32waRunningMode(SYSTEM_POWER_MODE Mode)
+{
+	uint32_t cfgr2 = RCC->CFGR2;
+	uint32_t cfgr3 = RCC->CFGR3;
+	bool bLow = s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER;
+	uint32_t p[3];
+
+	for (int i = 0; i < 3; i++)
+	{
+		p[i] = bLow ? Stm32waPpreLow(s_Ppre[i]) : s_Ppre[i];
+	}
+
+	// The dividers were changed by other code
+	if ((cfgr2 & RCC_CFGR2_HPRE_Msk) != (bLow ? RCC_CFGR2_HPRE_2 : 0U) ||
+		((cfgr2 & RCC_CFGR2_PPRE1_Msk) >> RCC_CFGR2_PPRE1_Pos) != p[0] ||
+		((cfgr2 & RCC_CFGR2_PPRE2_Msk) >> RCC_CFGR2_PPRE2_Pos) != p[1] ||
+		((cfgr3 & RCC_CFGR3_PPRE7_Msk) >> RCC_CFGR3_PPRE7_Pos) != p[2])
+	{
+		return false;
+	}
+	if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
+	{
+		RCC->CFGR2 = (cfgr2 & ~(RCC_CFGR2_HPRE_Msk | RCC_CFGR2_PPRE1_Msk | RCC_CFGR2_PPRE2_Msk)) |
+					 RCC_CFGR2_HPRE_2 | (Stm32waPpreLow(s_Ppre[0]) << RCC_CFGR2_PPRE1_Pos) |
+					 (Stm32waPpreLow(s_Ppre[1]) << RCC_CFGR2_PPRE2_Pos);
+		Stm32waPpreWrite(2, Stm32waPpreLow(s_Ppre[2]));
+		(void)Stm32waFlashLatency(Stm32waLatency(s_MainHz >> 1));
+	}
+	else
+	{
+		(void)Stm32waFlashLatency(Stm32waLatency(s_MainHz));
+		RCC->CFGR2 = (cfgr2 & ~(RCC_CFGR2_HPRE_Msk | RCC_CFGR2_PPRE1_Msk | RCC_CFGR2_PPRE2_Msk)) |
+					 (s_Ppre[0] << RCC_CFGR2_PPRE1_Pos) | (s_Ppre[1] << RCC_CFGR2_PPRE2_Pos);
+		Stm32waPpreWrite(2, s_Ppre[2]);
+	}
+	__DSB();
+	__ISB();
+	s_PowerMode = Mode;
+	SystemCoreClockUpdate();
+
+	return true;
+}
+
+bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
+{
+	uint32_t state;
+	bool result;
+
+	if (__get_IPSR() != 0U ||
+		(Mode != SYSTEM_POWER_MODE_LOW_POWER && Mode != SYSTEM_POWER_MODE_PERFORMANCE))
+	{
+		return false;
+	}
+	state = __get_PRIMASK();
+	__disable_irq();
+	result = Mode == s_PowerMode || Stm32waRunningMode(Mode);
+	__set_PRIMASK(state);
+
+	return result;
+}
+
+SYSTEM_POWER_MODE SystemPowerModeGet(void)
+{
+	return s_PowerMode;
+}
+
+// Stop mode leaves the HSI16 as the system clock: the HSE, the source of
+// PLL1 and PLL1 are started again, and the clock of before is selected.
+static void Stm32waClockRestore(uint32_t Cr)
+{
+	bool ok = true;
+
+	if (((RCC->CFGR1 & RCC_CFGR1_SWS_Msk) >> RCC_CFGR1_SWS_Pos) == s_Sw)
+	{
+		return;
+	}
+	if ((Cr & RCC_CR_HSEON) != 0U)
+	{
+		RCC->CR |= RCC_CR_HSEON;
+		ok = Stm32waWait(&RCC->CR, RCC_CR_HSERDY, true);
+	}
+	if (ok && (Cr & RCC_CR_PLL1ON) != 0U)
+	{
+		RCC->CR |= RCC_CR_PLL1ON;
+		ok = Stm32waWait(&RCC->CR, RCC_CR_PLL1RDY, true);
+	}
+	if (ok)
+	{
+		ok = Stm32waSwitch(s_Sw);
+	}
+	if (ok == false)
+	{
+		// The source did not come back: the core runs on the HSI16
+		s_Sw = SYSTEM_SW_HSI;
+		s_MainHz = SYSTEM_HSI_FREQ;
+	}
+}
+
+// Stop 1. The wake sources are the interrupts the application enabled through
+// the drivers: a pin of the pin driver, the RTC.
+void SystemSleep(void)
+{
+	uint32_t state;
+	uint32_t scr;
+	uint32_t cr;
+	uint32_t cr1;
+
+	if (__get_IPSR() != 0U)
+	{
+		return;
+	}
+
+	// Maskable wake interrupts stay pending until WFI has completed
+	state = __get_PRIMASK();
+	__disable_irq();
+	RCC->AHB4ENR |= RCC_AHB4ENR_PWREN;
+	(void)RCC->AHB4ENR;
+	cr1 = PWR->CR1;
+	PWR->CR1 = (cr1 & ~PWR_CR1_LPMS_Msk) | PWR_CR1_LPMS_0;
+	PWR->SR = PWR_SR_CSSF;
+	cr = RCC->CR;
+
+	// The core wakes up on the HSI16 at the wait states of the clock before:
+	// they cover the HSI16 too
+	(void)Stm32waFlashLatency(Stm32waLatency(SYSTEM_HSI_FREQ > SystemCoreClock ? SYSTEM_HSI_FREQ : SystemCoreClock));
+	scr = SCB->SCR;
+	// Stop returns to this caller: never inherit SLEEPONEXIT
+	SCB->SCR = (scr | SCB_SCR_SLEEPDEEP_Msk) & ~SCB_SCR_SLEEPONEXIT_Msk;
+	__DSB();
+	__WFI();
+	__ISB();
+	SCB->SCR = scr;
+	PWR->CR1 = cr1;
+	Stm32waClockRestore(cr);
+	SystemCoreClockUpdate();
+	(void)Stm32waFlashLatency(Stm32waLatency(SystemCoreClock));
+	__set_PRIMASK(state);
+}

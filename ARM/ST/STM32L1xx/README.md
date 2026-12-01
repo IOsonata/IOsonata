@@ -1,9 +1,12 @@
 # STM32L152RE / NUCLEO-L152RE
 
-Initial port for the STM32L152RET6 Cortex-M3 on NUCLEO-L152RE. Startup,
-GPIO/EXTI, polling and interrupt UART, and nine TIM instances are implemented.
-Library and examples compile and pass modeled register checks. Hardware
-validation is pending.
+The NUCLEO-L152RE uses the STM32L152RET6 Cortex-M3. CoreClockTest passed
+with zero failures at 32 and 16 MHz, including the first timing block at
+each speed using the compiled-in factors. TimerTest passed on all nine HF
+timers at 32 MHz with compensated one-second errors from -16 to +14 us.
+CorePowerTest verified three B1 wakes and 12 PA0 wakes from Stop. Four
+System OFF wakes on PA0 verified reset-on-wake and backup-register retention. See the
+[hardware record](../../../docs/architecture/core-clock-power-validation.md#nucleo-l152re-hardware-results).
 
 ## Build and board tests
 
@@ -41,6 +44,27 @@ OpenOCD debugger with `monitor arm semihosting enable`. Debug TimerDemo prints
 to the OpenOCD console. Use Release UART output for timing and throughput
 checks: semihosting halts the CPU and distorts interrupt timing.
 
+## Clock, timer and power validation
+
+Build the Release library and the three matching Eclipse projects. Capture the
+ST-LINK virtual COM port at 1000000 baud, 8N1.
+
+1. Run CoreClockTest at the default 32 MHz and the 16 MHz reduced speed. Keep
+   the first timing block at each speed and the measured factors. The test
+   can measure with DWT and uses a 250 kHz TIM6 reference for timing delays.
+2. Run TimerTest at 32 MHz. Record the first `sDelay(1)` separately, then
+   compare each timer's one-second error with its original measurement in
+   the hardware record. The library uses the nine measured setup times.
+3. Run CorePowerTest. Press and release B1 on PC13 at each Standby prompt
+   to resume from STM32 Stop mode. The GPIO, UART rate, clocks and SRAM can
+   be checked across resume. The TIM devices stop counting in Stop.
+4. For System OFF, build CorePowerTest with `NUCLEO_L152RE_WAKE_PA0` defined
+   in the project's C++ settings. Connect a normally open button from PA0
+   (Arduino A0) to 3.3 V. The test uses a pull-down. Press that button for
+   each Stop wake and again after the System OFF prompt. Capture the next
+   boot for the reset reason and backup-register marker. System OFF enters
+   STM32 Standby, which requires a rising wake input and loses SRAM.
+
 ## Clocks and memory
 
 Startup selects voltage range 1, 64-bit flash access, prefetch and one wait
@@ -49,10 +73,15 @@ oscillator or ST-LINK MCO bridge is required. Oscillator and voltage waits
 are bounded, and `SystemCoreClockUpdate` reports the selected clock even
 if startup cannot complete the PLL switch.
 
-`SystemPeriphClockGet/Set` indices 0 and 1 select APB1 and APB2. Setters choose
-the closest available divider. TIM clocks double PCLK when the APB prescaler
-is not 1. HSI accuracy limits absolute UART baud and timer accuracy. HSE and
-low-frequency oscillator selection are not implemented in this initial port.
+The board oscillator descriptor can select an HSE crystal or external clock
+and request a startup CPU speed. The default reduced running mode divides
+HCLK by two. APB1 (index 0) and APB2 (index 1) each supply multiple devices.
+`SystemPeriphClockSet` returns the active bus rate. TIM clocks double PCLK
+when an APB divider is greater than one.
+
+The shared LF clock uses the 32.768 kHz crystal by default. MB1136-L152RE-C01
+has no X2 crystal. For that revision, set `g_McuOsc.LowPwrOsc` to
+`OSC_TYPE_RC`, 37000 Hz. C02 and C03 have X2 fitted.
 
 The linker uses all 512 KiB of flash at 0x08000000 and 80 KiB of SRAM at
 0x20000000. The separate 16 KiB data EEPROM at 0x08080000 is available through
@@ -96,30 +125,28 @@ The library also builds the shared STM32 power functions of
 `system_core_clock.h`, `ARM/ST/src/system_power_stm32.cpp`: reset reason,
 power off in Standby, wake up on WKUP1 PA0, WKUP2 PC13 and WKUP3 PE6 (rising
 level), the 32 backup registers as retention registers, no RAM kept. See
-[STM32 power functions](../POWER.md). No example project; not run on hardware
-yet.
+[STM32 power functions](../POWER.md). CorePowerTest exercises the board wake inputs described above.
 
 ## Validation and limits
 
-`python3 tests/stm32l1/run.py` builds the library and all four examples in
+`python3 tests/stm32l1/run.py` builds the library and seven examples in
 Debug and Release with GNU Arm GCC. Python `unicorn` and `pyelftools` are
 required for the Cortex-M instruction tests. The tests use ST's CMSIS header
-and model oscillator-ready flags; they do not model electrical signals.
+and model oscillator readiness and the clock switch on wake from Stop.
 
 GNU Arm GCC 13.2.1 Debug and Release builds pass. Register checks cover the
-32 MHz startup, voltage/flash setup, APB divider selection, GPIO and L1 EXTI
+32 MHz startup, voltage/flash setup, shared APB rates, LF clock ownership,
+16 MHz Stop and clock restoration, GPIO and L1 EXTI
 port encoding, USART2 baud/pins/interrupt configuration, DMA rejection, all
 nine TIM indices and trigger counts, and TIM clock calculation with APB
 prescalers. H753 library/example/register tests also pass after the shared
 GPIO and timer additions. Hardware checks have confirmed Blinky and UART TX: the byte PRBS test at
 1 Mbaud delivered about 26.8 KB/s in Debug and 74.64 KB/s in Release.
-TimerDemo printed its trigger setup but no subsequent events; timer hardware
-validation remains unresolved.
+An earlier TimerDemo run printed its trigger setup without subsequent events.
+TimerTest subsequently verified single and continuous triggers on all nine timers.
 
-DMA, I2C, SPI, USB, RTC, LCD, ADC/DAC, program-flash NVM and low-power
-modes are not implemented by this port. UART initialization rejects DMA.
-Only the minimum core device, UART, timer and application support sources
-are included in the single library project.
+UART initialization rejects DMA. Timed wake from Stop through the generic
+timer API and SRAM retention in System OFF are unsupported.
 
 ## Data EEPROM
 

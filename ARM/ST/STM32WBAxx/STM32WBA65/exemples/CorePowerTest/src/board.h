@@ -2,7 +2,7 @@
 @file	board.h
 @brief	STM32WBA65I-DK1 CorePowerTest with external PC13 wake button
 
-Connect Arduino D4 (PC13) momentarily to GND to wake from Standby.
+Connect Arduino D4 (PC13) momentarily to GND to wake from Standby or System OFF.
 The VCOM is USART1 on PA8 RX and PB12 TX.
 MIT License
 Copyright (c) 2026 I-SYST inc.
@@ -27,6 +27,10 @@ Copyright (c) 2026 I-SYST inc.
 
 // WBA65 Standby requires stopping the diagnostic UART and its DMA.
 #define POWER_DEMO_UART_OFF	1
+
+// System OFF is Standby with SRAM2 kept. PC13 is WKUP2, the pin driver arms it
+// to wake on the falling edge.
+#define WAKE_BUT_SYSTEM_OFF	1
 
 // RAMRET is SRAM2. RAMDROP is the end of SRAM1, not .data/.bss/stack.
 #define POWER_DEMO_RAM_RET_TEST	1

@@ -33,6 +33,7 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 /*lint ++flb "Enter library region" */
 
 void SystemStoreFICRNS(void);
@@ -53,7 +54,8 @@ void SystemLockFICRNS(void);
 
 // Calibrated loop iterations per second.
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 #if defined ( __CC_ARM )
     uint32_t SystemCoreClock __attribute__((used)) = __SYSTEM_CLOCK_DEFAULT;  
@@ -92,9 +94,9 @@ uint32_t SystemCoreClockGet(void)
 void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = __SYSTEM_CLOCK_DEFAULT;
-	// Both nRF9160 DK and nRF91x1 DK reported these divisors at 64 MHz.
+	// nRF9160 and nRF9151 CoreClockTest at 64 MHz, November 30, 2026.
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16001920UL, 3000270UL);
+		13000998UL, 3006388UL);
 }
 
 void SystemInit(void)

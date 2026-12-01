@@ -37,13 +37,7 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 
 #define __SYSTEM_CLOCK_MHZ          (1000000ul)
 /* Must match the PLL frequency set up by SystemInit() or by the secure image. */
-#if defined(NRF_CONFIG_CPU_FREQ_MHZ)
-    #define __SYSTEM_CLOCK_DEFAULT  (NRF_CONFIG_CPU_FREQ_MHZ * __SYSTEM_CLOCK_MHZ)
-#elif !defined(__CORTEX_M) || defined(NRF_SKIP_CLOCK_CONFIGURATION)
-    #define __SYSTEM_CLOCK_DEFAULT  (256ul * __SYSTEM_CLOCK_MHZ)
-#else
-    #define __SYSTEM_CLOCK_DEFAULT  (256ul * __SYSTEM_CLOCK_MHZ)
-#endif
+#define __SYSTEM_CLOCK_DEFAULT      (256ul * __SYSTEM_CLOCK_MHZ)
 
 /* Trace configuration */
 #define TRACE_TRACECLK_PIN          (6ul)
@@ -94,22 +88,46 @@ void SystemCoreClockUpdate(void)
     }
 }
 
+#if defined(__CORTEX_M) && !defined(NRF_SKIP_CLOCK_CONFIGURATION)
+// Set the CPU frequency on boot from CoreFreq: 64, 128 or 256 MHz, 0 the
+// fastest.
+//
+// PLL.FREQ is retained through a reset. After power on the CPU starts at
+// 64 MHz and is raised here. A higher frequency retained from the previous
+// firmware is not lowered on the running CPU, as on the nRF54L where the MCU
+// faulted. The lower frequency is written and the MCU reset to start at it.
+// The firmware images started one after the other, such as a bootloader and
+// its application, must select the same frequency or each one resets into the
+// other.
+static void nRF71CpuFreqSet(uint32_t CoreFreq)
+{
+	uint32_t freq = OSCILLATORS_PLL_FREQ_FREQ_CK256M;
+	uint32_t current = NRF_OSCILLATORS->PLL.FREQ & OSCILLATORS_PLL_FREQ_FREQ_Msk;
+
+	if (CoreFreq != 0UL && CoreFreq < 128000000UL)
+	{
+		freq = OSCILLATORS_PLL_FREQ_FREQ_CK64M;
+	}
+	else if (CoreFreq != 0UL && CoreFreq < 256000000UL)
+	{
+		freq = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
+	}
+	NRF_OSCILLATORS->PLL.FREQ = freq;
+
+	// A larger value is a lower frequency
+	if (freq > current)
+	{
+		NVIC_SystemReset();
+	}
+}
+#endif
+
 void SystemInit(void)
 {
 
     #ifdef __CORTEX_M
         #ifndef NRF_SKIP_CLOCK_CONFIGURATION
-            #if defined(NRF_CONFIG_CPU_FREQ_MHZ) && (NRF_CONFIG_CPU_FREQ_MHZ==64)
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK64M;
-            #elif defined(NRF_CONFIG_CPU_FREQ_MHZ) && (NRF_CONFIG_CPU_FREQ_MHZ==128)
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
-            #elif defined(NRF_CONFIG_CPU_FREQ_MHZ) && (NRF_CONFIG_CPU_FREQ_MHZ==256)
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK256M;
-            #elif defined(NRF_CONFIG_CPU_FREQ_MHZ)
-                #error "Illegal CPU frequency set"
-            #else
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK256M;
-            #endif
+			nRF71CpuFreqSet(g_McuOsc.CoreFreq);
 
 			/* Start the selected PLL and wait for the clock to be ready. */
 			NRF_CLOCK_S->EVENTS_PLLSTARTED = 0UL;

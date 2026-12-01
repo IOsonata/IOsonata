@@ -8,6 +8,17 @@ families: `SystemResetReason`, `SystemPowerOff`, `SystemWakePin`,
 the CMSIS device header. STM32WBA65 uses its own implementation in
 `ARM/ST/STM32WBAxx/src/system_power_stm32wba.cpp` on the 0.14 working branch.
 
+`SystemPowerCapabilitiesGet` reports System Off on every family. The F0, L152RE,
+F4, L4, L4+, G4 and H7 also report sleep, wake pin and low power mode from
+their system files (`ARM/ST/STM32F0xx/src/system_stm32f0xx.c`,
+`ARM/ST/STM32F4xx/src/system_stm32f4xx.c`,
+`ARM/ST/STM32L1xx/src/system_stm32l1xx.c`,
+`ARM/ST/STM32L4xx/src/system_stm32l4xx.c`,
+`ARM/ST/STM32G4xx/src/system_stm32g4xx.c`,
+`ARM/ST/STM32H7xx/src/system_stm32h7xx.c`). The other families report their
+sleep and low power capabilities when they move to the 0.14 clock and power
+functions.
+
 ## Power off
 
 `SystemPowerOff` enters Standby, or Shutdown on the L4, L4+ and G4 when no RAM
@@ -31,7 +42,9 @@ PE6 and PC5 on the L432KC, PE6 on the LQFP64 parts, PI8 and PI11 on the
 LQFP144 H753). On the F0, F4 and L1 the hardware forces an enabled WKUP pin to
 input pull down. On the L4, L4+ and G4 the pull resistor of the pin GPIO
 configuration is kept in power off by PWR PUCRx/PDCRx and APC (left set after
-the wake up), on the H7 by PWR WKUPEPR WKUPPUPDx. A pin already at its wake up
+the wake up), on the H7 by PWR WKUPEPR WKUPPUPDx. A pin interrupt set up with the pin driver on a
+WKUP pin arms the wake up of the power off with the same edge (rising only on the F030x8 and
+L152xE), the interrupt removed disarms it. A pin already at its wake up
 level, or an RTC event flag left set, wakes the MCU at once. The RTC events
 are set up with `RtcStm32`.
 
@@ -100,7 +113,12 @@ F401xC, L152xE, L432, L476, L496, L4S9, G474 and H753 at -O0 and -Os and calls
 each function in Unicorn against a model of the RCC reset flags, PWR, the RTC
 backup registers and alarm flag, the GPIO pull resistors and SCB SCR. The wake
 up pins and the RAM kept come from the reference manuals and datasheets in the
-script. Not run on hardware yet.
+script. On the NUCLEO-L152RE, CorePowerTest also verified that B1 (PC13)
+wakes the MCU from Stop and that an external button on PA0 (WKUP1) wakes it
+from both Stop and System OFF. Each of the four System OFF wakes reported
+reset reason `0x100` and preserved the backup-register marker. SRAM retention
+was verified across Stop. The L152RE loses SRAM in System OFF.
+[NUCLEO-L152RE hardware results](../../docs/architecture/core-clock-power-validation.md#nucleo-l152re-hardware-results)
 
 ## STM32WBA65 (0.14 branch)
 
@@ -124,6 +142,16 @@ reserve a test range. Use a dedicated linker reservation when testing
 persistence after wake reset. The WBA65 G variant has less SRAM1; the
 current retention bounds apply to the I variant only. Standby, backup registers and SRAM retention have now been validated on STM32WBA65I-DK1. The earlier WBA2/WBA5 series are
 not covered by this source yet.
+
+The WBA65 clock and Stop are in `ARM/ST/STM32WBAxx/src/system_stm32wbaxx.c`
+(0.14 design, see the WBA README). `SystemPowerCapabilitiesGet` in
+`system_power_stm32wba.cpp` reports sleep, System OFF, wake pin, RAM
+retention, retention registers and low power mode. System OFF is Standby with
+SRAM2 kept. When a pin interrupt is enabled on a WKUP pin the pin driver arms
+the wake of System OFF through `SystemWakePin`, and disabling the interrupt
+disarms it. `SystemSleep` is Stop 1 and starts the HSE32 and PLL1 again on
+exit. The CorePowerTest board header enables System OFF on PC13, the button
+is wired to GND and wakes on the falling edge. Not run on hardware yet.
 
 Hardware validation on STM32WBA65I-DK1 (MB2143), November 14, 2026:
 two consecutive PC13 WKUP2 Standby wake resets (0x100) passed, with the

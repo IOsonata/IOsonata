@@ -6,8 +6,9 @@
 sDelay takes a free timer for the time of the call, a low power one when there
 is one, a high frequency one otherwise. TimerInit refuses a timer held by
 another Timer object, so the application timers are never taken. The time the
-clock code waited to start the timer clock is part of the delay, the call lasts
-the requested time from the call to the return.
+clock code waited to start the timer clock and the setup time of the timer,
+nsSetup, are part of the delay: the call lasts the requested time from the
+call to the return.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 27, 2026
@@ -44,6 +45,13 @@ SOFTWARE.
 #include "coredev/system_core_clock.h"
 #include "coredev/timer.h"
 #include "idelay.h"
+
+#ifdef TIMER_TEST_SDELAY_DIAGNOSTIC
+extern void TimerTestDelayFailure(const char *pOperation);
+#define SDELAY_FAILURE(op) TimerTestDelayFailure(op)
+#else
+#define SDELAY_FAILURE(op) ((void)0)
+#endif
 
 // Longest wait of one trigger, a longer delay is done in parts
 #define SDELAY_PART_SEC			60U
@@ -97,6 +105,38 @@ static bool SDelayIntContext(void)
 #endif
 }
 
+// Takes the delay for this call. False from an interrupt, with the interrupts
+// masked or during another delay: the timer interrupt could not end the wait,
+// or the timer is in use.
+static bool SDelayAcquire(void)
+{
+	uint32_t state;
+	bool success;
+
+	if (SDelayIntContext())
+	{
+		return false;
+	}
+	state = DisableInterrupt();
+	success = !s_bSDelayBusy;
+	if (success)
+	{
+		s_bSDelayBusy = true;
+	}
+	EnableInterrupt(state);
+
+	return success;
+}
+
+static void SDelayRelease(void)
+{
+	uint32_t state;
+
+	state = DisableInterrupt();
+	s_bSDelayBusy = false;
+	EnableInterrupt(state);
+}
+
 // Init the first free timer from DevNo First, Count timers, DevNo moving by
 // Step. The clock of the timers is requested before, so the time its start
 // took is known. The timer keeps its own request from its Init.
@@ -124,6 +164,8 @@ static bool SDelayTimerInit(int First, int Count, int Step, bool bLowFreq, uint3
 	for (i = 0; i < Count && !success; i++)
 	{
 		cfg.DevNo = First + i * Step;
+		// 0 for a timer driver that does not set it
+		s_SDelayTimer.nsSetup = 0;
 		success = TimerInit(&s_SDelayTimer, &cfg);
 	}
 
@@ -142,100 +184,119 @@ static bool SDelayTimerInit(int First, int Count, int Step, bool bLowFreq, uint3
 	return success;
 }
 
-bool sDelay(uint32_t Seconds)
+// The delay on the timer that SDelayTimerInit started, StartUs the time its
+// clock took to start. The timer is powered off at the end.
+static bool SDelayRun(uint32_t Seconds, uint32_t StartUs)
 {
-	uint64_t startNs;
+	uint64_t remaining;
+	uint64_t actual;
 	uint64_t ns;
-	uint32_t startUs;
-	uint32_t part;
+	int64_t setup;
 	uint32_t state;
-	int count;
 	bool success;
 #if defined(__arm__) || defined(__ICCARM__)
 	uint32_t scr;
 #endif
 
+	// The clock start and the setup of the timer are part of the call
+	remaining = (uint64_t)Seconds * 1000000000ULL;
+	setup = (int64_t)StartUs * 1000LL + s_SDelayTimer.nsSetup;
+	if (setup >= 0)
+	{
+		remaining -= (uint64_t)setup < remaining ? (uint64_t)setup : remaining;
+	}
+	else
+	{
+		remaining += (uint64_t)(-setup);
+	}
+	success = true;
+#if defined(__arm__) || defined(__ICCARM__)
+	// Light sleep, the timer keeps running
+	scr = SDELAY_SCR;
+	SDELAY_SCR = scr & ~(SDELAY_SCR_SLEEPDEEP | SDELAY_SCR_SLEEPONEXIT);
+#endif
+	while (success && remaining != 0U)
+	{
+		ns = SDELAY_PART_SEC * 1000000000ULL;
+		if (remaining < ns)
+		{
+			ns = remaining;
+		}
+		s_bSDelayDone = false;
+		actual = nsTimerEnableTrigger(&s_SDelayTimer, 0, ns, TIMER_TRIG_TYPE_SINGLE,
+			SDelayTimerHandler, nullptr);
+		success = actual != 0U;
+		if (!success)
+		{
+			SDELAY_FAILURE("enable trigger");
+		}
+		// A narrow counter can fit only part of the requested interval.
+		// Treat rounding within one timer tick as the full interval.
+		remaining -= actual < ns && ns - actual > s_SDelayTimer.nsPeriod ? actual : ns;
+
+		// With the interrupts masked a pending timer interrupt still ends
+		// the wait, its handler runs once they are on again. No interrupt
+		// is lost between the check and the wait.
+		state = DisableInterrupt();
+		while (success && !s_bSDelayDone)
+		{
+#if defined(__arm__) || defined(__ICCARM__)
+			__DSB();
+#endif
+			__WFI();
+			EnableInterrupt(state);
+			state = DisableInterrupt();
+		}
+		EnableInterrupt(state);
+	}
+#if defined(__arm__) || defined(__ICCARM__)
+	SDELAY_SCR = scr;
+#endif
+	TimerDisableTrigger(&s_SDelayTimer, 0);
+	if (!TimerPowerOff(&s_SDelayTimer))
+	{
+		SDELAY_FAILURE("TimerPowerOff");
+		success = false;
+	}
+
+	return success;
+}
+
+bool sDelay(uint32_t Seconds)
+{
+	uint32_t lowStartUs;
+	uint32_t startUs;
+	int count;
+	bool success;
+
 	if (Seconds == 0U)
 	{
 		return true;
 	}
-	if (SDelayIntContext())
+	if (!SDelayAcquire())
 	{
 		return false;
 	}
-	state = DisableInterrupt();
-	if (s_bSDelayBusy)
-	{
-		EnableInterrupt(state);
-		return false;
-	}
-	s_bSDelayBusy = true;
-	EnableInterrupt(state);
 
 	// A low power timer first, from the last one as the application timers
 	// usually start at DevNo 0. A high frequency timer otherwise, from the
 	// lowest power one.
+	lowStartUs = 0U;
 	count = TimerGetLowFreqDevCount();
-	success = count > 0 && SDelayTimerInit(count - 1, count, -1, true, &startUs);
+	success = count > 0 && SDelayTimerInit(count - 1, count, -1, true, &lowStartUs);
+	startUs = lowStartUs;
 	if (!success)
 	{
+		// The low frequency clock started to try the low power timers is
+		// part of the call as well
 		success = SDelayTimerInit(TimerGetHighFreqDevNo(), TimerGetHighFreqDevCount(), 1, false, &startUs);
+		startUs += lowStartUs;
 	}
-
 	if (success)
 	{
-		startNs = (uint64_t)startUs * 1000ULL;
-#if defined(__arm__) || defined(__ICCARM__)
-		// Light sleep, the timer keeps running
-		scr = SDELAY_SCR;
-		SDELAY_SCR = scr & ~(SDELAY_SCR_SLEEPDEEP | SDELAY_SCR_SLEEPONEXIT);
-#endif
-		while (success && Seconds != 0U)
-		{
-			part = Seconds > SDELAY_PART_SEC ? SDELAY_PART_SEC : Seconds;
-			Seconds -= part;
-			ns = (uint64_t)part * 1000000000ULL;
-			if (startNs >= ns)
-			{
-				// The clock start took this part of the delay
-				startNs -= ns;
-				continue;
-			}
-			ns -= startNs;
-			startNs = 0U;
-
-			s_bSDelayDone = false;
-			success = nsTimerEnableTrigger(&s_SDelayTimer, 0, ns, TIMER_TRIG_TYPE_SINGLE,
-				SDelayTimerHandler, nullptr) != 0U;
-
-			// With the interrupts masked a pending timer interrupt still ends
-			// the wait, its handler runs once they are on again. No interrupt
-			// is lost between the check and the wait.
-			state = DisableInterrupt();
-			while (success && !s_bSDelayDone)
-			{
-#if defined(__arm__) || defined(__ICCARM__)
-				__DSB();
-#endif
-				__WFI();
-				EnableInterrupt(state);
-				state = DisableInterrupt();
-			}
-			EnableInterrupt(state);
-		}
-#if defined(__arm__) || defined(__ICCARM__)
-		SDELAY_SCR = scr;
-#endif
-		TimerDisableTrigger(&s_SDelayTimer, 0);
-		if (!TimerPowerOff(&s_SDelayTimer))
-		{
-			success = false;
-		}
+		success = SDelayRun(Seconds, startUs);
 	}
-
-	state = DisableInterrupt();
-	s_bSDelayBusy = false;
-	EnableInterrupt(state);
+	SDelayRelease();
 
 	return success;
 }

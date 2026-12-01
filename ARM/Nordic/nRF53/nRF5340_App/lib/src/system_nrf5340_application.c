@@ -58,7 +58,8 @@ void SystemLockFICRNS(void);
 
 // Calibrated loop iterations per second.
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 #if defined ( __CC_ARM ) || defined ( __GNUC__ )
     uint32_t SystemCoreClock __attribute__((used)) = __SYSTEM_CLOCK_DEFAULT;
@@ -72,12 +73,6 @@ __WEAK McuOsc_t g_McuOsc = {
 	.LowPwrOsc = { OSC_TYPE_XTAL, 32768, 20, 0 },
 	.bUSBClk = false
 };
-
-uint32_t SystemCoreClockGet(void)
-{
-	SystemCoreClockUpdate();
-	return SystemCoreClock;
-}
 
 // The application core changes HCLK128M only. Peripheral PCLK domains
 // remain independent of this divider.
@@ -103,11 +98,26 @@ void SystemCoreClockUpdate(void)
 #endif
 	SystemCoreClock = cpuHz;
 
-	// Audio DK, CoreClockTest at both application-core speeds.
-	SystemMicroSecLoopCnt = CalcDelayFactor(cpuHz,
-		64000000UL, 2908624UL, 128000000UL, 6399488UL);
-	SystemnsDelayFactor = CalcDelayFactor(cpuHz,
-		64000000UL, 21330560UL, 128000000UL, 42664106UL);
+	// Audio DK, CoreClockTest at both application-core speeds. usDelay:
+	// five-NOP loop, November 30, 2026.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(cpuHz,
+		64000000UL, 3368024UL, 128000000UL, 7529008UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,
+		64000000UL, 21224415UL, 128000000UL, 42568222UL));
+}
+
+uint32_t SystemCoreClockGet(void)
+{
+	uint32_t cpuHz = __SYSTEM_CLOCK_MAX >>
+		(NRF_APP_CLOCK->HFCLKCTRL & CLOCK_HFCLKCTRL_HCLK_Msk);
+
+	// The delay factors in use stay while the clock is the same, as
+	// DelayCalibrationApply sets them. A changed clock sets them again.
+	if (cpuHz != SystemCoreClock)
+	{
+		SystemCoreClockUpdate();
+	}
+	return SystemCoreClock;
 }
 
 /**

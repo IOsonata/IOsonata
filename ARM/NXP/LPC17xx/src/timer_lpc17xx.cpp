@@ -48,6 +48,10 @@ LpcTimer_t g_LpcTimer[] = {
 };
 
 const int g_LpcTimerCount = sizeof(g_LpcTimer) / sizeof(g_LpcTimer[0]);
+
+// 0 until TimerTest measures them
+const int32_t g_LpcTimerSetup[sizeof(g_LpcTimer) / sizeof(g_LpcTimer[0])] = { 0 };
+
 static const int s_TimerPclk[] = {
 	LPC17_PCLK_TIMER0, LPC17_PCLK_TIMER1, LPC17_PCLK_TIMER2, LPC17_PCLK_TIMER3
 };
@@ -64,6 +68,15 @@ void LpcTimerClockEnable(const LpcTimer_t *pDev)
 	// Preserve the selected peripheral divider and other peripherals' power.
 	LPC_SC->PCONP |= pDev->ClkMask;
 	(void)LPC_SC->PCONP;
+	EnableInterrupt(state);
+}
+
+void LpcTimerClockDisable(const LpcTimer_t *pDev)
+{
+	uint32_t state = DisableInterrupt();
+
+	// The timer is powered down, the peripheral divider is kept
+	LPC_SC->PCONP &= ~pDev->ClkMask;
 	EnableInterrupt(state);
 }
 

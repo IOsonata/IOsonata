@@ -11,9 +11,7 @@ Clock parameters (ESP32-C6 TRM Rev 0.6 section 7):
   SPLL : 480 MHz  ->  /3 = 160 MHz,  /6 = 80 MHz
   FOSC :  ~20 MHz internal RC
 
-Define ESP32C6_CPU_160MHZ to run at 160 MHz.
-Default (no define): preserve the ROM bootloader clock setup.
-The 160 MHz option starts and calibrates PLL when it is not already running.
+SystemInit selects the CPU frequency from g_McuOsc.CoreFreq.
 
 @author	Hoang Nguyen Hoan
 @date	Mar. 5, 2026
@@ -52,7 +50,8 @@ SOFTWARE.
 extern void Esp32PcrSystemInit(uint32_t CpuHz);
 void Esp32C6PeripheralClockInit(void);
 extern void RISCV_VectorTable(void);
-bool Esp32PllClockSelect(void);
+void Esp32CpuClockInit(void);
+void SystemOscInit(void);
 
 volatile uintptr_t g_Esp32C6VectorBase;
 volatile uintptr_t g_Esp32C6MtvecWritten;
@@ -64,11 +63,7 @@ void SystemInit(void)
 	uintptr_t vt;
 	uintptr_t vector;
 
-#if defined(ESP32C6_CPU_160MHZ)
-	Esp32PcrSystemInit(160000000UL);
-#else
 	Esp32PcrSystemInit(0U);
-#endif
 
 	Esp32C6PeripheralClockInit();
 
@@ -76,9 +71,8 @@ void SystemInit(void)
 	__asm volatile("csrw 0x7E0, %0" : : "r"(1U));
 	__asm volatile("csrw 0x7E2, zero");
 	__asm volatile("csrw 0x7E1, %0" : : "r"(1U));
-#if defined(ESP32C6_CPU_160MHZ)
-	(void)Esp32PllClockSelect();
-#endif
+	Esp32CpuClockInit();
+	SystemOscInit();
 
 	vt = (uintptr_t)RISCV_VectorTable;
 	g_Esp32C6VectorBase = vt;

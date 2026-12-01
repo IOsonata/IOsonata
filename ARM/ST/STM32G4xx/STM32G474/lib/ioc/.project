@@ -328,7 +328,7 @@
 		<link>
 			<name>src/Vector_STM32G474xx.c</name>
 			<type>1</type>
-			<locationURI>copy_PARENT/src/Vector_STM32G474xx.c</locationURI>
+			<locationURI>PARENT-1-PROJECT_LOC/src/Vector_STM32G474xx.c</locationURI>
 		</link>
 		<link>
 			<name>src/base64.c</name>
@@ -529,6 +529,11 @@
 			<name>src/sbuffer.c</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/sbuffer.c</locationURI>
+		</link>
+		<link>
+			<name>src/sdelay.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/sdelay.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/semihost_arm.c</name>

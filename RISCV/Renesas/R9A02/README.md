@@ -173,6 +173,8 @@ interrupt and returns the slot number (or -1). Drivers keep the slot number
 for `R9a02UnregisterIntHandler` and `R9a02ClearPendingInt`. The ICU IR flag
 is cleared before the handler, except for a low-level pin IRQ, cleared after.
 `R9a02RegisterCoreIntHandler` does the same for MSIP and MTIP.
+`R9a02CoreIntEnable` turns a registered MSIP or MTIP input off and on. The
+timer driver keeps MTIP on only while the machine timer trigger is armed.
 
 `R9a02RouteEvent(EvtId)` routes an event to an IELSR slot with its CLIC
 interrupt off. The polling drivers read its IR flag with `R9a02EventFlag` and
@@ -737,7 +739,29 @@ character arrives.
 `TimerGetLowFreqDevCount` is 1, `TimerGetHighFreqDevCount` 8,
 `TimerGetHighFreqDevNo` 1. DevNo 0 counts MTCLK, which is always the LOCO
 (manual 8.5.9), also when the 32768 Hz crystal is the low frequency clock.
-The LOCO runs from reset and the library does not stop it. TAU channels share two prescalers (CK00, CK01): a channel
+The LOCO runs from reset and the library does not stop it. The first FPB board ran
+its LOCO 1.15 percent fast: `SystemLowFreqClockCalibrate` measures it against
+the CPU clock and trims it (LOCOUTCR, a signed offset on the factory trim, -128
+to 127). With the
+low frequency clock enabled it counts the CPU cycles of 512 machine timer
+ticks, 15.6 ms, finds the step of a trim code with two measures, then moves to
+where the error crosses zero, up to 8 measures in all, and keeps the best trim.
+The accuracy is the CPU clock's, the HOCO. On the first FPB board a trim
+code moves the LOCO about 3.5 percent (trim 0 was 1.2 percent fast, 1 was 4.7
+percent, 8 was 39 percent), more than its error, so the best code is 0 and the
+LOCO stays 1.2 percent off. The call measures the rate the LOCO has at the
+trim it keeps and `R9a02LocoFreqGet` returns it, 33,1xx Hz on that board: the
+machine timer, DevNo 0, takes it as its frequency when it is initialized after
+the calibration, so its time conversions are right and a 1 s delay on it ends
+within 0.1 percent. It returns true when the rate is known, and the status
+`R9A02_LOCO_DONE` when the LOCO is also within 0.2 percent of 32768 Hz. A timer
+that is running keeps the rate it started with. The UARTA baud rate does not
+depend on it: fSEL is the HOCO, EXTAL or MOCO. Call it again when the temperature changes much: the
+LOCO is an RC oscillator. LOCOUTCR resets to 0: call it after each
+reset. `g_R9a02LocoTrim` and `g_R9a02LocoErrorPpm` hold the trim and the error
+before and after. It leaves a machine timer that is held and stopped alone, as
+its count would move on, and it does not run while the CPU clock is the LOCO or
+the SOSC. TAU channels share two prescalers (CK00, CK01): a channel
 gets the closest frequency of a free prescaler, or of one a running channel
 already set. Freq 0 selects PCLKB, where a 16-bit period is at most 1.37 ms
 at 48 MHz; ask for a lower frequency for long periods (46875 Hz for up to

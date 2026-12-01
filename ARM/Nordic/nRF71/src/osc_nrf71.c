@@ -51,7 +51,8 @@ __WEAK McuOsc_t g_McuOsc = {
 	// 32.768kHz, 14pF internal load
 	.CoreOsc = { OSC_TYPE_XTAL,	64000000, 20, 0},
 	.LowPwrOsc = { OSC_TYPE_XTAL, 32768, 20, 140},
-	.bUSBClk = false
+	.bUSBClk = false,
+	.CoreFreq = 0,	// 0 - the fastest, 256 MHz. 128000000 or 64000000
 };
 
 void SystemOscInit(void)

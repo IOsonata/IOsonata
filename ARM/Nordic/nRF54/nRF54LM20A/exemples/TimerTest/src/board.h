@@ -68,5 +68,9 @@ SOFTWARE.
 // UART interrupts are enabled by the test; this board uses EasyDMA.
 #define TIMER_TEST_UART_DMA true
 
+// 4 GRTC and 7 TIMER: sDelay tries 9 timers before the last one, the
+// reference timer excluded
+#define TIMER_TEST_MAX_HELD 9
+
 
 #endif

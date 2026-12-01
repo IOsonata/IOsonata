@@ -204,7 +204,7 @@ int main() {
 		assert(TimerInit(&timers[dev], &cfg));
 		assert(timers[dev].Freq==(dev?375000u:1024u));
 		assert(timers[dev].GetMaxTrigger(&timers[dev])==(dev?3:1));
-		assert(!timers[dev].EnableExtTrigger(&timers[dev],0,TIMER_EXTTRIG_SENSE_TOGGLE));
+		assert(!TimerEnableExtTrigger(&timers[dev],0,TIMER_EXTTRIG_SENSE_TOGGLE));
 	}
 	assert(ast.AST_WER == AST_WER_OVF);
 	assert(bpm.BPM_BKUPWEN & (1U << 1));

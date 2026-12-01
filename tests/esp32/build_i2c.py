@@ -19,7 +19,8 @@ for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
              'uart_esp32.cpp', 'system_esp32_uart_clock.c', 'iopincfg_esp32.c',
              'device.cpp', 'device_intrf.cpp', 'cfifo.c', 'uart_retarget.c', 'stddev.c'}
     if chip in ('ESP32C3', 'ESP32C6'):
-        names.update({'system_' + chip.lower() + '.c',
+        names.update({'system_clock_esp32.c', 'system_lfclock_esp32.c',
+                      'system_' + chip.lower() + '.c',
                       'Vectors_' + chip.lower() + '.c'})
     else:
         names.update({'system_esp32.c', 'Vectors_esp32.c'})

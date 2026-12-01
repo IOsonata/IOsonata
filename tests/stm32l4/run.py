@@ -4,7 +4,9 @@
 This checks virtual-device routing and unsupported-mode refusal, not peripheral
 bus timing, a complete firmware build, or hardware operation. The UART driver,
 ARM/ST/src/uart_stm32.cpp, is tested by tests/stm32/run_uart.py, the timer
-driver, ARM/ST/src timer_*stm32.cpp, by tests/stm32/run_timer.py.
+driver, ARM/ST/src timer_*stm32.cpp, by tests/stm32/run_timer.py. The clock and
+power functions of ARM/ST/STM32L4xx/src/system_stm32l4xx.c, for the L4 and the
+L4+, are tested by tests/stm32l4/run_clock.py, which this script runs last.
 """
 from pathlib import Path
 import os
@@ -123,6 +125,6 @@ with tempfile.TemporaryDirectory(prefix='stm32l4-') as directory:
             subprocess.run(shlex.split(os.environ.get('CXX','g++'))+['-std=c++17','-O2','-g','-fsanitize=undefined','-fno-sanitize-recover=all','-D'+variant,str(file),'-o',str(exe)],check=True)
             subprocess.run([str(exe)],check=True)
 
-# Startup, framing, RX overflow and timer lifecycle regressions.
+# Clock, power mode and Stop of the system file, in the emulator.
 import sys
-subprocess.run([sys.executable, str(Path(__file__).with_name("runtime.py"))], check=True)
+subprocess.run([sys.executable, str(Path(__file__).with_name("run_clock.py"))], check=True)

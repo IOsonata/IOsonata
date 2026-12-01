@@ -48,6 +48,9 @@ LpcTimer_t g_LpcTimer[] = {
 
 const int g_LpcTimerCount = sizeof(g_LpcTimer) / sizeof(g_LpcTimer[0]);
 
+// 0 until TimerTest measures them
+const int32_t g_LpcTimerSetup[sizeof(g_LpcTimer) / sizeof(g_LpcTimer[0])] = { 0 };
+
 uint32_t LpcTimerBaseFreq(const LpcTimer_t *pDev)
 {
 	return pDev->bAsync ? CLK_FRO_12MHZ : SystemCoreClock;
@@ -72,6 +75,24 @@ void LpcTimerClockEnable(const LpcTimer_t *pDev)
 		SYSCON->PRESETCTRLCLR[1] = pDev->RstMask;
 	}
 
+}
+
+void LpcTimerClockDisable(const LpcTimer_t *pDev)
+{
+	if (pDev->bAsync)
+	{
+		ASYNC_SYSCON->ASYNCAPBCLKCTRLCLR = pDev->ClkMask;
+		// The async APB bridge serves CTIMER3 and 4 only
+		if ((ASYNC_SYSCON->ASYNCAPBCLKCTRL & (ASYNC_SYSCON_ASYNCAPBCLKCTRL_CTIMER3_MASK |
+			 ASYNC_SYSCON_ASYNCAPBCLKCTRL_CTIMER4_MASK)) == 0U)
+		{
+			SYSCON->ASYNCAPBCTRL = 0;
+		}
+	}
+	else
+	{
+		SYSCON->AHBCLKCTRLCLR[1] = pDev->ClkMask;
+	}
 }
 
 extern "C" void CTIMER0_IRQHandler(void)

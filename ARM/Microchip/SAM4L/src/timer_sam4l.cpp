@@ -39,18 +39,30 @@ static uint32_t s_TcClockMask;
 
 // Hardware of each DevNo, kept in flash. TimerInit copies it to the timer
 // data, which is zero initialized and takes no flash. A null TcReg is the AST.
+// nsSetup is the setup time of a delay on the timer in nsec, TimerInit sets
+// it in TimerDev_t nsSetup. TimerTest prints the value of each timer. 0 until
+// measured.
+// SAM4L8 Xplained Pro at 39.6 MHz, average of two TimerTest runs, November
+// 29, 2026, with the timers sDelay skips before each one held. The AST
+// counts at 1024 Hz: its value is good to about one tick, 977 us.
+#if defined(__SAM4LC8C__)
+#define SAM4LC8C_SETUP_NS(ns) (ns)
+#else
+#define SAM4LC8C_SETUP_NS(ns) 0
+#endif
 static const struct {
 	TcChannel *TcReg;
 	IRQn_Type Irq;
 	uint32_t ClockMask;
+	int32_t nsSetup;
 } s_Sam4lTimerHw[SAM4L_TIMER_MAXCNT] = {
-	{nullptr, AST_ALARM_IRQn, PM_PBDMASK_AST},
-	{&SAM4L_TC0->TC_CHANNEL[0], TC00_IRQn, PM_PBAMASK_TC0},
-	{&SAM4L_TC0->TC_CHANNEL[1], TC01_IRQn, PM_PBAMASK_TC0},
-	{&SAM4L_TC0->TC_CHANNEL[2], TC02_IRQn, PM_PBAMASK_TC0},
-	{&SAM4L_TC1->TC_CHANNEL[0], TC10_IRQn, PM_PBAMASK_TC1},
-	{&SAM4L_TC1->TC_CHANNEL[1], TC11_IRQn, PM_PBAMASK_TC1},
-	{&SAM4L_TC1->TC_CHANNEL[2], TC12_IRQn, PM_PBAMASK_TC1},
+	{nullptr, AST_ALARM_IRQn, PM_PBDMASK_AST, SAM4LC8C_SETUP_NS(3709671)},
+	{&SAM4L_TC0->TC_CHANNEL[0], TC00_IRQn, PM_PBAMASK_TC0, SAM4LC8C_SETUP_NS(205184)},
+	{&SAM4L_TC0->TC_CHANNEL[1], TC01_IRQn, PM_PBAMASK_TC0, SAM4LC8C_SETUP_NS(210033)},
+	{&SAM4L_TC0->TC_CHANNEL[2], TC02_IRQn, PM_PBAMASK_TC0, SAM4LC8C_SETUP_NS(200335)},
+	{&SAM4L_TC1->TC_CHANNEL[0], TC10_IRQn, PM_PBAMASK_TC1, SAM4LC8C_SETUP_NS(205183)},
+	{&SAM4L_TC1->TC_CHANNEL[1], TC11_IRQn, PM_PBAMASK_TC1, SAM4LC8C_SETUP_NS(208415)},
+	{&SAM4L_TC1->TC_CHANNEL[2], TC12_IRQn, PM_PBAMASK_TC1, SAM4LC8C_SETUP_NS(214882)},
 };
 
 Sam4l_TimerData_t g_Sam4lTimerData[SAM4L_TIMER_MAXCNT];
@@ -334,8 +346,6 @@ static uint64_t TriggerEnable(TimerDev_t *t, int n, uint64_t ns, TIMER_TRIG_TYPE
 	if (!ok) tr.Active = false;
 	EnableInterrupt(state); return ok ? actual : 0;
 }
-static void ExtDisable(TimerDev_t *) {}
-static bool ExtEnable(TimerDev_t *, int, TIMER_EXTTRIG_SENSE) { return false; }
 void Sam4lTimerIRQ(int devno)
 {
 	auto &d = g_Sam4lTimerData[devno];
@@ -440,12 +450,12 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 	}
 	d.Timer = t; d.Healthy = true;
 	t->DevNo = cfg->DevNo; t->Freq = freq; t->nsPeriod = (1000000000ULL + freq / 2) / freq;
+	t->nsSetup = s_Sam4lTimerHw[cfg->DevNo].nsSetup;
 	t->EvtHandler = cfg->EvtHandler;
 	t->Disable = Disable; t->Enable = Enable; t->Reset = Reset; t->GetTickCount = GetCount;
 	t->PowerOff = PowerOff;
 	t->SetFrequency = Frequency; t->GetMaxTrigger = MaxTrigger; t->FindAvailTrigger = FindTrigger;
 	t->DisableTrigger = TriggerDisable; t->EnableTrigger = TriggerEnable;
-	t->DisableExtTrigger = ExtDisable; t->EnableExtTrigger = ExtEnable;
 	Irq(d, false);
 	g_Sam4lTimerInitStage = SAM4L_TIMER_INIT_SETUP;
 	if (d.TcReg)
@@ -475,3 +485,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 int TimerGetLowFreqDevCount(void) { return SAM4L_AST_TIMER_MAXCNT; }
 int TimerGetHighFreqDevCount(void) { return SAM4L_TC_TIMER_MAXCNT; }
 int TimerGetHighFreqDevNo(void) { return SAM4L_AST_TIMER_MAXCNT; }
+
+// The AST and TC drivers have no external trigger
+bool TimerEnableExtTrigger(TimerDev_t *, int, TIMER_EXTTRIG_SENSE) { return false; }
+void TimerDisableExtTrigger(TimerDev_t *) {}

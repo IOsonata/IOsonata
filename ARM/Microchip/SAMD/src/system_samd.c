@@ -61,6 +61,7 @@ SOFTWARE.
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 #include "coredev/interrupt.h"
 #include "clock_samd.h"
 
@@ -127,7 +128,8 @@ __attribute__((weak)) McuOsc_t g_McuOsc = {
 	{ OSC_TYPE_RC, SAMD_OSC8M_FREQ, 0UL, 0UL },
 	{ OSC_TYPE_RC, SAMD_OSC32K_FREQ, 0UL, 0UL },
 	false,
-	0U	// No DC/DC regulator stage on SAM D11/D21
+	0U,	// No DC/DC regulator stage on SAM D11/D21
+	0U	// CoreFreq, 0 - the fastest
 };
 
 // Delay-loop iterations per second.
@@ -135,14 +137,15 @@ extern uint32_t SystemMicroSecLoopCnt;
 
 // CPU clock after reset is OSC8M divided by 8
 
-// Frequencies of generators 0 and 1, set by the clock setup. Kept in .data:
-// the C startup clears .bss after SystemInit.
+// Frequencies of generators 0 and 1, set by the clock setup. Generator 0
+// starts at the CPU clock after reset.
 static uint32_t s_GenFreq[2] = { SAMD_OSC8M_FREQ / 8UL, 0U };
 static uint32_t s_HfUsers;
 static SYSTEM_POWER_MODE s_PowerMode;
 static uint32_t s_LfUsers;
 uint32_t SystemCoreClock = SAMD_OSC8M_FREQ / 8UL;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 
 // Enable in the library build to inspect oscillator failures in the debugger.
@@ -155,20 +158,20 @@ uint32_t SystemnsDelayFactor = 1000000UL;
 #endif
 
 #if SAMD_CLOCK_DIAGNOSTICS
-// The frequencies of the DFLL48M and the FDPLL96M come from their registers:
-// the C startup clears .bss after SystemInit, a variable set there is lost.
-// The startup stage and line are kept in .data for the same reason.
-__attribute__((section(".data"))) static volatile uint32_t s_SamdStartupError;
+// The frequencies of the DFLL48M and the FDPLL96M come from their registers.
+
+// Startup stage of the first failure
+static volatile uint32_t s_SamdStartupError;
 
 // Source line of the failure. The compiler can merge the calls: the
 // debugger then shows one line for all of them, this one is exact.
-__attribute__((section(".data"))) static volatile uint32_t s_SamdStartupLine;
+static volatile uint32_t s_SamdStartupLine;
 
 // All the failures in order, stage << 16 | source line: the first one is
 // also in s_SamdStartupError and s_SamdStartupLine, the next ones are the
 // steps run after it
 #define SAMD_STARTUP_LOG_LEN	4U
-__attribute__((section(".data"))) static volatile uint32_t s_SamdStartupLog[SAMD_STARTUP_LOG_LEN];
+static volatile uint32_t s_SamdStartupLog[SAMD_STARTUP_LOG_LEN];
 
 // Clock registers at the end of the startup:
 // [0] CLKCTRL DFLL48M channel, [1] CLKCTRL FDPLL96M channel,
@@ -176,7 +179,7 @@ __attribute__((section(".data"))) static volatile uint32_t s_SamdStartupLog[SAMD
 // [6] GCLK STATUS, [7] PCLKSR, [8] OSC8M, [9] OSC32K, [10] DFLLCTRL,
 // [11] DPLLSTATUS << 8 | DPLLCTRLA
 #define SAMD_STARTUP_REG_LEN	12U
-__attribute__((section(".data"))) static volatile uint32_t s_SamdStartupReg[SAMD_STARTUP_REG_LEN];
+static volatile uint32_t s_SamdStartupReg[SAMD_STARTUP_REG_LEN];
 
 // Failure of a startup step, the caller returns false
 static bool SamdStartupFailed(uint32_t Error, uint32_t Line)
@@ -696,20 +699,22 @@ void SystemCoreClockUpdate(void)
 #if defined(__SAMD11D14AM__)
 	// HF timer measurements on the SAMD11 Xplained Pro at 24 and 48 MHz, in
 	// loops per second. Below 24 MHz the 24 MHz cycles per loop are kept.
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		24000000UL, 1844990UL, 48000000UL, 3691125UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		24000000UL, 7994643UL, 48000000UL, 15994721UL);
+	// CoreClockTest: usDelay(100000) and 1000 calls to nsDelay(100000).
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, 2998673UL, 48000000UL, 5998490UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, 7956160UL, 48000000UL, 15957062UL));
 #elif defined(__SAMD21J18A__)
 	// TC3 measurements at the two calibrated CPU speeds, in loops per second.
 	// Below 24 MHz the 24 MHz cycles per loop are kept.
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		24000000UL, 1844769UL, 48000000UL, 3690941UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		24000000UL, 7995282UL, 48000000UL, 15994881UL);
+	// CoreClockTest: usDelay(100000) and 1000 calls to nsDelay(100000).
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, 2998612UL, 48000000UL, 5998597UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, 7956160UL, 48000000UL, 15957222UL));
 #else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		13ULL * 1000000ULL, (uint64_t)SAMD_NSDELAY_LOOP_CLK * 1000000ULL);
+		8ULL * 1000000ULL, (uint64_t)SAMD_NSDELAY_LOOP_CLK * 1000000ULL);
 #endif
 }
 
@@ -966,7 +971,15 @@ void SystemInit(void)
 
 uint32_t SystemCoreClockGet(void)
 {
-	SystemCoreClockUpdate();
+	uint32_t freq = SamdGclkGenFreq(SAMD_GCLK_MAIN);
+	uint32_t clock = freq >> ((PM_REGS->PM_CPUSEL & PM_CPUSEL_CPUDIV_Msk) >> PM_CPUSEL_CPUDIV_Pos);
+
+	// The delay factors in use stay while the clock is the same, as
+	// DelayCalibrationApply sets them. A changed clock sets them again.
+	if (clock != SystemCoreClock)
+	{
+		SystemCoreClockUpdate();
+	}
 
 	return SystemCoreClock;
 }

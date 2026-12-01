@@ -178,6 +178,14 @@ uint32_t SystemResetReason(void)
 	return reason;
 }
 
+// Stop and its clock restore are in the system file, power off, retention
+// registers and kept RAM are in this file.
+uint32_t SystemPowerCapabilitiesGet(void)
+{
+	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_SYSTEM_OFF | SYSTEM_POWER_CAP_WAKE_PIN |
+		   SYSTEM_POWER_CAP_RAM_RETENTION | SYSTEM_POWER_CAP_RET_REG | SYSTEM_POWER_CAP_LOW_POWER;
+}
+
 bool SystemWakePin(int PortNo, int PinNo, int Sense)
 {
 	uint32_t i;
@@ -223,6 +231,18 @@ bool SystemWakePin(int PortNo, int PinNo, int Sense)
 
 	s_WakeConfigured |= bit;
 	return true;
+}
+
+// GPIO interrupt configuration of the pin driver, as the wake up of the power
+// off. A pin interrupt on a WKUP pin wakes the MCU from power off with the
+// same level. Sense is an IOPINSENSE value.
+void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense)
+{
+	// A level wakes the MCU, both edges at once cannot be armed
+	if (Sense != IOPINSENSE_TOGGLE)
+	{
+		(void)SystemWakePin(PortNo, PinNo, Sense);
+	}
 }
 
 // Preserve the GPIO pull setting of wakeup inputs through Standby.

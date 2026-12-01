@@ -9,7 +9,7 @@ volatile uint32_t DmaTestActive;
 volatile uint32_t DmaSlaveCase;
 volatile uint32_t IrqTestActive;
 uint32_t SystemCoreClock = 400000000;
-uint32_t SystemMicroSecLoopCnt = 1000000UL;
+uint32_t SystemMicroSecLoopCnt = 65536UL;	// 1 loop per us, 16 fraction bits
 uint32_t SystemPeriphClockGet(int n) { return n == 3 ? 50000000 : 100000000; }
 }
 // A master reports no completion: its transfers return their count

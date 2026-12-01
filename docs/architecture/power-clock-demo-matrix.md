@@ -148,13 +148,14 @@ external oscillator accuracy have not been measured here.
 LPC54605 has no existing board example to supply console wiring. nRF52805 and
 nRF52810 lack a suitable UART board configuration; no pin maps were guessed.
 nRF5340 network-core CoreClockTest has no companion CorePowerTest because the
-application core controls system power. RP2040, nRF54H20 and ESP32C2/C5/C61
+application core controls system power. Pico and Pico 2 have core 0 test projects.
+nRF54H20 and ESP32C2/C5/C61
 remain outside this batch because their relevant ports are incomplete.
 
 ## Delay calibration after clock changes
 
 The ARM delay loops use SystemMicroSecLoopCnt and SystemnsDelayFactor as
-iterations per microsecond, with 16 fractional bits.
+loops per microsecond and loops per nanosecond, with 16 fraction bits.
 Each port refreshes it in SystemCoreClockUpdate. LPC11 and SAM4L also refresh
 it on their direct clock assignments during transitions and fallback. ResetEntry
 no longer overwrites the port calibration after startup. Rebuild the library
@@ -181,7 +182,10 @@ fallback remains in use. None of these methods takes ownership of Timer,
 RTC or SysTick. Fallback cycle costs still need hardware validation.
 
 Both factors are recalculated at each clock change. Zero delays execute no
-loop, and nanosecond scaling retains 64-bit arithmetic.
+loop. Since November 29, 2026 a delay only multiplies its count by its
+factor in the asm, with no division, and `nsDelay` is for short delays, up
+to 65535 loops a call (see "Delay loops and their count" in
+system-clock-timer-lifecycle.md).
 RISC-V cycle-counter delays preserve fractional MHz for every target, using
 the current SystemCoreClock. Loop overhead, interrupt handling and flash stalls
 can extend delays; these functions do not replace a hardware timer.
@@ -206,20 +210,26 @@ compiled for six Cortex-M cores at -O0/-Os; RISC-V counter and fallback
 paths compiled at both optimization levels. None of these checks measures
 physical instruction timing.
 
-The RISC-V delay header contains no MCU checks or CSR addresses.
-IOsonataRiscvCycle32 is supplied by the MCU system implementation: the
-Espressif performance counter or standard cycle counter, and Renesas mcycle.
-The shared code handles fractional frequencies and divides long waits into
-intervals shorter than half the 32-bit counter range. msDelay calculates
-cycles directly instead of overflowing a millisecond-to-microsecond product.
-The non-CSR path remains an approximate two-instruction loop.
+The RISC-V delay header contains no MCU checks or CSR addresses. Each port
+names its cycle counter CSR with RISCV_CYCLE_CSR in its riscv_cycle_csr.h:
+the Espressif performance counter MPCCR on the C2, C3, C6 and H2, the
+standard cycle counter on the C5 and C61, mcycle on the R9A02 and RP2350.
+IOsonataRiscvCycle32 of the port reads the same CSR. Since November 30,
+2026 the delays multiply their count by a factor the port sets from the
+CPU clock in SystemCoreClockUpdate, IOsonataRiscvDelaySet, and poll the
+counter in their asm; the count no longer goes through a 64-bit division
+on each call. Long waits are divided into parts of 2^31 cycles. The delays
+need the Zicsr and M extensions; the two-instruction loop for cores
+without a counter is removed. See "Delay loops and their count" in
+system-clock-timer-lifecycle.md.
 
-The RISC-V counter model passed 108 cases covering zero, fractional MHz,
-counter wrap and long durations. The header compiled for RV32, RV32E and
-RV64, with and without CSR use. C3/C6 CoreClockTest and R9A02 CoreClockTest/CorePowerTest
-relinked in Debug and Release. C2/C5/C61 startup and GPIO/UART host checks
-passed, along with 24 C/C++ UART demo links. These do not establish hardware
-support or measured timing on those additional chips.
+Before that change, the RISC-V counter model passed 108 cases covering
+zero, fractional MHz, counter wrap and long durations. The header compiled
+for RV32, RV32E and RV64, with and without CSR use. C3/C6 CoreClockTest and
+R9A02 CoreClockTest/CorePowerTest relinked in Debug and Release. C2/C5/C61
+startup and GPIO/UART host checks passed, along with 24 C/C++ UART demo
+links. These do not establish hardware support or measured timing on those
+additional chips.
 
 SAMD11 CoreClockTest now defaults to three SW0 Standby wake cycles after startup
 clock checks and a baseline delay measurement. CPU/APB clocks, oscillator
@@ -271,10 +281,13 @@ remains pending. D21 was not available for that run; subsequent results are reco
 
 ## ARM delay range and code size
 
-ARM usDelay and nsDelay retain the complete 64-bit iteration count. The low
-word runs first, then each high-word count runs another 2^32 iterations. The
-instructions inside each timed iteration and the MCU calibration remain the
-same. msDelay splits requests before multiplying by 1000, preserving the full
+Since November 29, 2026, `nsDelay` is for short delays, up to 65535 loops a
+call. `usDelay` keeps the full uint32_t range: the low 16 bits of the count
+take a multiply, each 65536 us of the high bits runs SystemMicroSecLoopCnt
+loops. The `nsDelay` loop and its calibration are the same. The `usDelay`
+loop now has five NOPs instead of ten, about 0.5 us at 16 MHz: its port
+rates are the ten-NOP rates less 5 cycles per loop until CoreClockTest
+measures each MCU again. msDelay splits requests before multiplying by 1000, preserving the full
 uint32_t millisecond range. Previously msDelay(4294968) converted to only
 704 microseconds through 32-bit wraparound. On a port calibrated to four
 iterations per microsecond, usDelay(1073741824) also wrapped to zero iterations.

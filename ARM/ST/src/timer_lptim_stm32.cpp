@@ -157,6 +157,9 @@ typedef struct {
 	volatile bool bDue[ST_LPTIM_TRIG_MAXCNT];	//!< Compare passed before it was taken
 	volatile uint8_t WaitMask;			//!< Compare writes of the interrupt not yet taken
 	TimerTrig_t Trigger[ST_LPTIM_TRIG_MAXCNT];
+	bool bClk;						//!< Holds the request of its kernel clock oscillator
+	bool bHsiOwn;					//!< The HSI16 was started by this timer
+	bool bSysLf;					//!< The kernel clock is the oscillator of SystemLowFreqClockEnable
 } StLptDev_t;
 
 #pragma pack(pop)
@@ -201,6 +204,16 @@ static const StLptInfo_t s_StLptInfo[ST_LPTIM_CNT] = {
 };
 
 static StLptDev_t s_StLptDev[ST_LPTIM_CNT];
+
+// Setup time of a delay on each timer in nsec. TimerInit sets it in
+// TimerDev_t nsSetup, TimerTest prints the value of each timer. 0 until
+// measured.
+#if defined(STM32G474xx)
+// NUCLEO-G474RE at 170 MHz, LPTIM1 on the 32768 Hz LSE.
+static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 882647 };
+#else
+static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 0, };
+#endif
 
 #ifdef LPTIM_DIER_ARRMIE
 static inline volatile uint32_t *StLptCmpReg(LPTIM_TypeDef *pReg, int TrigNo)
@@ -369,6 +382,82 @@ static bool StLptRestart(int DevNo)
 	return true;
 }
 
+#if ST_LPTIM_LF_REQUEST
+// The kernel clock oscillator stays on while the timer counts. The low
+// frequency one is the oscillator of the system, through its request. The
+// HSI16 is started here, and stopped when this timer started it: it is not
+// stopped by the hardware while it is a system clock.
+static bool StLptClockHold(int DevNo)
+{
+	StLptDev_t *dev = &s_StLptDev[DevNo];
+
+	if (dev->bClk)
+	{
+		return true;
+	}
+	if (dev->bSysLf)
+	{
+		if (SystemLowFreqClockEnable() == false)
+		{
+			return false;
+		}
+	}
+	else
+	{
+		if ((RCC->CR & RCC_CR_HSION) == 0)
+		{
+			RCC->CR |= RCC_CR_HSION;
+			dev->bHsiOwn = true;
+		}
+		if (StLptWaitFlag(&RCC->CR, RCC_CR_HSIRDY, ST_LPTIM_READY_POLLS) == false)
+		{
+			if (dev->bHsiOwn)
+			{
+				RCC->CR &= ~RCC_CR_HSION;
+				dev->bHsiOwn = false;
+			}
+
+			return false;
+		}
+	}
+	dev->bClk = true;
+
+	return true;
+}
+
+static void StLptClockRelease(int DevNo)
+{
+	StLptDev_t *dev = &s_StLptDev[DevNo];
+
+	if (dev->bClk == false)
+	{
+		return;
+	}
+	dev->bClk = false;
+	if (dev->bSysLf)
+	{
+		SystemLowFreqClockDisable();
+	}
+	else if (dev->bHsiOwn)
+	{
+		dev->bHsiOwn = false;
+		RCC->CR &= ~RCC_CR_HSION;
+	}
+}
+#else
+static bool StLptClockHold(int DevNo)
+{
+	(void)DevNo;
+
+	return true;
+}
+
+static void StLptClockRelease(int DevNo)
+{
+	(void)DevNo;
+}
+#endif
+
 static bool StLptEnable(TimerDev_t * const pTimer)
 {
 	int devno = StLptDevNo(pTimer);
@@ -380,6 +469,10 @@ static bool StLptEnable(TimerDev_t * const pTimer)
 
 	const StLptInfo_t *info = &s_StLptInfo[devno];
 
+	if (StLptClockHold(devno) == false)
+	{
+		return false;
+	}
 	*info->pEnReg |= info->Mask;
 	(void)*info->pEnReg;
 
@@ -387,6 +480,8 @@ static bool StLptEnable(TimerDev_t * const pTimer)
 	{
 		if (StLptRestart(devno) == false)
 		{
+			StLptClockRelease(devno);
+
 			return false;
 		}
 	}
@@ -405,6 +500,7 @@ static void StLptStop(int DevNo)
 	info->pReg->CR = 0;
 	*info->pEnReg &= ~info->Mask;
 	NVIC_ClearPendingIRQ(info->IrqNo);
+	StLptClockRelease(DevNo);
 }
 
 static void StLptDisable(TimerDev_t * const pTimer)
@@ -677,15 +773,6 @@ static void StLptDisableTrigger(TimerDev_t * const pTimer, int TrigNo)
 	}
 }
 
-static bool StLptEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	return false;
-}
-
-static void StLptDisableExtTrigger(TimerDev_t * const pTimer)
-{
-}
-
 static void StLptIRQHandler(int DevNo)
 {
 	StLptDev_t *dev = &s_StLptDev[DevNo];
@@ -770,6 +857,7 @@ void Stm32LptimIRQHandler(int IrqNo)
 	}
 }
 
+#if !ST_LPTIM_LF_REQUEST
 // Backup domain write access, for the LSE bits (and LSI1 on WBA)
 static void StLptBackupAccess(void)
 {
@@ -783,11 +871,55 @@ static void StLptBackupAccess(void)
 	PWR->CR1 |= PWR_CR1_DBP;
 #endif
 }
+#endif
 
+#if ST_LPTIM_LF_REQUEST
+// LPTIM kernel clock, LPTIMxSEL value in *pSel and whether it is the low
+// frequency oscillator of the system in *pbSysLf. The low frequency
+// oscillator is the one of g_McuOsc.LowPwrOsc: the LSI for an RC, the LSE
+// otherwise. A source of the other kind is refused. The oscillator is started
+// by StLptClockHold. Returns 0 for a source not available.
+static uint32_t StLptClock(TIMER_CLKSRC ClkSrc, uint32_t *pSel, bool *pbSysLf)
+{
+	bool bRc = GetLowFreqOscType() == OSC_TYPE_RC;
+
+	*pbSysLf = true;
+	if (ClkSrc == TIMER_CLKSRC_DEFAULT)
+	{
+		ClkSrc = bRc ? TIMER_CLKSRC_LFRC : TIMER_CLKSRC_LFXTAL;
+	}
+	switch (ClkSrc)
+	{
+		case TIMER_CLKSRC_LFRC:
+			if (bRc == false)
+			{
+				return 0;
+			}
+			*pSel = ST_LPTIM_CLKSEL_LSI;
+
+			return ST_LSI_FREQ;
+		case TIMER_CLKSRC_LFXTAL:
+			if (bRc)
+			{
+				return 0;
+			}
+			*pSel = ST_LPTIM_CLKSEL_LSE;
+
+			return ST_LSE_FREQ;
+		default:
+			*pbSysLf = false;
+			*pSel = ST_LPTIM_CLKSEL_HSI;
+
+			return ST_HSI_FREQ;
+	}
+}
+#else
 // LPTIM kernel clock, LPTIMxSEL value in *pSel. Returns 0 if the oscillator
 // does not start.
-static uint32_t StLptClock(TIMER_CLKSRC ClkSrc, uint32_t *pSel)
+static uint32_t StLptClock(TIMER_CLKSRC ClkSrc, uint32_t *pSel, bool *pbSysLf)
 {
+	*pbSysLf = false;
+
 	if (ClkSrc == TIMER_CLKSRC_DEFAULT)
 	{
 		ClkSrc = GetLowFreqOscType() == OSC_TYPE_RC ? TIMER_CLKSRC_LFRC : TIMER_CLKSRC_LFXTAL;
@@ -887,6 +1019,22 @@ static uint32_t StLptClock(TIMER_CLKSRC ClkSrc, uint32_t *pSel)
 			return ST_HSI_FREQ;
 	}
 }
+#endif
+
+// Release the timer, Init is required to start it again
+static bool StLptPowerOff(TimerDev_t * const pTimer)
+{
+	int devno = StLptDevNo(pTimer);
+
+	if (devno < 0)
+	{
+		return false;
+	}
+	Stm32LptimRelease(devno);
+	pTimer->PowerOff = NULL;
+
+	return true;
+}
 
 /**
  * @brief   LPTIM initialization, called by TimerInit.
@@ -907,6 +1055,12 @@ bool Stm32LptimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	const StLptInfo_t *info = &s_StLptInfo[devno];
 	StLptDev_t *dev = &s_StLptDev[devno];
 
+	// A timer held by another TimerDev_t stays with it until its PowerOff
+	if (dev->pTimer != nullptr && dev->pTimer != pTimer)
+	{
+		return false;
+	}
+
 	// Vector replaced by an application handler, or running without this
 	// driver: used by other code
 	if (Stm32TimerVectorOwned(info->IrqNo) == false ||
@@ -916,9 +1070,18 @@ bool Stm32LptimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	}
 
 	uint32_t sel = 0;
-	uint32_t base = StLptClock(pCfg->ClkSrc, &sel);
+	bool bSysLf = false;
+	uint32_t base = StLptClock(pCfg->ClkSrc, &sel, &bSysLf);
 
 	if (base == 0)
+	{
+		return false;
+	}
+
+	// The same TimerDev_t asking again keeps its request for the new clock
+	StLptClockRelease(devno);
+	dev->bSysLf = bSysLf;
+	if (StLptClockHold(devno) == false)
 	{
 		return false;
 	}
@@ -936,7 +1099,8 @@ bool Stm32LptimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	pTimer->Rollover = 0;
 	pTimer->LastCount = 0;
 	pTimer->Disable = StLptDisable;
-	pTimer->PowerOff = NULL;
+	pTimer->nsSetup = s_StLptSetup[devno];
+	pTimer->PowerOff = StLptPowerOff;
 	pTimer->Enable = StLptEnable;
 	pTimer->Reset = StLptReset;
 	pTimer->GetTickCount = StLptGetTickCount;
@@ -945,8 +1109,6 @@ bool Stm32LptimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	pTimer->FindAvailTrigger = StLptFindAvailTrigger;
 	pTimer->DisableTrigger = StLptDisableTrigger;
 	pTimer->EnableTrigger = StLptEnableTrigger;
-	pTimer->DisableExtTrigger = StLptDisableExtTrigger;
-	pTimer->EnableExtTrigger = StLptEnableExtTrigger;
 
 	dev->pTimer = pTimer;
 	dev->BaseFreq = base;
@@ -956,6 +1118,8 @@ bool Stm32LptimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	if (StLptRestart(devno) == false)
 	{
 		*info->pEnReg &= ~info->Mask;
+		dev->pTimer = nullptr;
+		StLptClockRelease(devno);
 
 		return false;
 	}

@@ -15,6 +15,7 @@ not, the Snooze end also setting the IR of the SAU route or not.
 python3 tests/r9a02/build_spi_slave_emu.py
 python3 tests/r9a02/build_uart_snooze_emu.py
 python3 tests/r9a02/build_i2c_emu.py
+python3 tests/r9a02/loco_trim_emu.py
 python3 tests/r9a02/build_spi_slave_emu.py --tool-prefix /path/to/bin/riscv-none-elf-
 ```
 
@@ -472,3 +473,21 @@ Intermediate values (1700-2627 mV) occurred while moving the jumper; the
 final return-to-GND condition was not independently captured. This validates
 observed quiet below-threshold behavior and repeated high-input reporting,
 but not power consumption or independent internal DTC/ELC transaction counts.
+
+## LOCO trim (2026-11-30)
+
+`loco_trim_emu.py` links `system_r9a02.c` and runs `SystemLowFreqClockCalibrate`
+on unicorn, at -Os and -O0. The model gives mcycle (one cycle an instruction),
+the machine timer counting a LOCO whose rate is a straight line of LOCOUTCR,
+PRCR and MACTCR. The manual gives no step for a trim code and no direction, so
+the cases change them: 0.05, 0.15 and 0.3 percent a code, a code that speeds
+the LOCO up and one that slows it, a LOCO 1.2 percent fast and 2 percent slow,
+24, 32 and 48 MHz, and a start trim other than 0. Each finds the trim within
+half a step, and the error it measured is within 10 ppm of the model. The rate
+it keeps (`R9a02LocoFreqGet`) is within 200 ppm of the model rate at the trim it
+ended on, also for a code of 4 percent where the best trim stays 1.2 percent
+off. A LOCO further off than the range reaches ends at the end of the range
+with status 9 (`R9A02_LOCO_RATE`) and a true return: the rate is known. A held machine timer that is stopped, no low frequency clock user, and
+a CPU clock from the LOCO or the SOSC leave the trim alone; a running machine
+timer stays running and one that was off is off again. This checks the search
+and the register handling, not the step of the real LOCO.

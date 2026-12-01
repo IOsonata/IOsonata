@@ -33,13 +33,15 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
 #define __SYSTEM_CLOCK_DEFAULT      (64000000UL)
 
 
 // Calibrated loop iterations per second.
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 #if defined ( __CC_ARM ) || defined ( __GNUC__ )
     uint32_t SystemCoreClock __attribute__((used)) = __SYSTEM_CLOCK_DEFAULT;
@@ -154,13 +156,18 @@ void SystemCoreClockUpdate(void)
 {
     SystemCoreClock = __SYSTEM_CLOCK_DEFAULT;
 #if defined(NRF52840_XXAA)
-	// nRF52840 DK, CoreClockTest at 64 MHz.
+	// nRF52840 DK, CoreClockTest at 64 MHz. usDelay: five-NOP loop, November
+	// 30, 2026.
 	(void)ArmDelayClockSetDivisors(__SYSTEM_CLOCK_DEFAULT,
-		13001174UL, 3000210UL);
-#else
-	// nRF52832, CoreClockTest at 64 MHz.
+		8000629UL, 3004177UL);
+#elif defined(IS_NRF52832)
+	// nRF52832, CoreClockTest at 64 MHz, November 30, 2026.
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		13001042UL, 3000240UL);
+		8000583UL, 3003505UL);
+#else
+	// Other nRF52 targets use the November 29 nRF52832 calibration.
+	(void)ArmDelayClockSetDivisors(SystemCoreClock,
+		8000493UL, 3000240UL);
 #endif
 }
 

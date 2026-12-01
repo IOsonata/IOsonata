@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 root = Path(__file__).resolve().parents[3]
-includes = ['tests/lpc/lpc546xx/shim', 'include', 'ARM/NXP/include', 'ARM/NXP/LPC546xx/include',
+includes = ['tests/lpc/lpc546xx/shim', 'include', 'ARM/include', 'ARM/NXP/include', 'ARM/NXP/LPC546xx/include',
             'ARM/NXP/LPC546xx/LPC54628/lib/include', 'micro-ecc', 'tests/crypto']
 crypto = ['src/device.cpp', 'src/device_intrf.cpp', 'src/coredev/timer.cpp', 'tests/crypto/timer_fixture.cpp',
           'src/crypto/crypto.cpp', 'src/crypto/crypto_aes_modes.cpp', 'src/crypto/crypto_aes_soft.cpp',

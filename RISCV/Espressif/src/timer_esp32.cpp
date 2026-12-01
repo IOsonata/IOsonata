@@ -51,12 +51,16 @@ static const uint32_t s_TimerSources[] = { 23 };
 static const uint32_t s_TimerBases[] = { ESP32_TIMG0_BASE, ESP32_TIMG1_BASE };
 #if defined(ESP32C3)
 static const uint32_t s_TimerSources[] = { 32, 34 };
+// ESP32-C3 TimerTest at 160 MHz, in ns for TIMG0 and TIMG1.
+static const int32_t s_TimerSetup[ESP32_TIMG_COUNT] = { 53000, 16325 };
 #elif defined(ESP32C5)
 static const uint32_t s_TimerSources[] = { 57, 59 };
 #define ESP32_TIMER_PCR_OFFSET	0x54UL
 #define ESP32_TIMER_PCR_SEL		2UL
 #elif defined(ESP32C6)
 static const uint32_t s_TimerSources[] = { 51, 54 };
+// ESP32-C6 TimerTest at 160 MHz, in ns for TIMG0 and TIMG1.
+static const int32_t s_TimerSetup[ESP32_TIMG_COUNT] = { 47025, 23200 };
 #define ESP32_TIMER_PCR_OFFSET	0x3CUL
 #define ESP32_TIMER_PCR_SEL		1UL
 #elif defined(ESP32C61)
@@ -113,21 +117,6 @@ typedef struct {
 
 static Esp32TimerData_t s_Timer[ESP32_TIMG_COUNT];
 
-#if defined(ESP32C3) || defined(ESP32C6)
-// The APB timer groups do not run at their configured rate in RTC
-// Light-sleep. Do not silently lose count or scheduled compare events.
-extern "C" bool Esp32TimerAllowLightSleep(void)
-{
-	for (int i = 0; i < ESP32_TIMG_COUNT; i++)
-	{
-		if (s_Timer[i].pTimer != NULL && s_Timer[i].Running)
-		{
-			return false;
-		}
-	}
-	return true;
-}
-#endif
 
 #define Esp32Reg(Base, Offset) ESP32_REG32((Base) + (Offset))
 
@@ -325,7 +314,11 @@ static void Esp32Disable(TimerDev_t *pTimer)
 		return;
 	}
 	state = DisableInterrupt();
-	Esp32Run(pData, false);
+	if (pData->Running)
+	{
+		Esp32Run(pData, false);
+		SystemHighFreqClockDisable();
+	}
 	EnableInterrupt(state);
 }
 
@@ -333,6 +326,8 @@ static bool Esp32Enable(TimerDev_t *pTimer)
 {
 	Esp32TimerData_t *pData;
 	uint32_t state;
+	uint32_t divider;
+	uint32_t config;
 
 	pData = Esp32Data(pTimer);
 	if (pData == NULL)
@@ -340,8 +335,53 @@ static bool Esp32Enable(TimerDev_t *pTimer)
 		return false;
 	}
 	state = DisableInterrupt();
-	Esp32Run(pData, true);
+	if (!pData->Running)
+	{
+		if (!SystemHighFreqClockEnable())
+		{
+			EnableInterrupt(state);
+			return false;
+		}
+		if (Esp32ClockSelect(pTimer->Freq, &divider) != pTimer->Freq)
+		{
+			SystemHighFreqClockDisable();
+			EnableInterrupt(state);
+			return false;
+		}
+		if (divider != pData->Divider)
+		{
+			config = Esp32Reg(pData->Base, ESP32_T0_CONFIG);
+
+			config &= ~ESP32_T0_DIV_MASK;
+			config |= (divider & 0xFFFFUL) << ESP32_T0_DIV_SHIFT;
+			Esp32Reg(pData->Base, ESP32_T0_CONFIG) = config | ESP32_T0_DIVCNT_RST;
+			pData->Divider = divider;
+		}
+		Esp32Run(pData, true);
+	}
 	EnableInterrupt(state);
+	return true;
+}
+
+static bool Esp32PowerOff(TimerDev_t *pTimer)
+{
+	uintptr_t state;
+	Esp32TimerData_t *pData;
+
+	state = DisableInterrupt();
+	pData = Esp32Data(pTimer);
+	if (pData == NULL)
+	{
+		EnableInterrupt(state);
+		return false;
+	}
+	Esp32Disable(pTimer);
+	Esp32DisableSourceIrq(pData->IrqSource, pData->CpuInt);
+	Esp32Reg(pData->Base, ESP32_T0_INT_CLR) = ESP32_T0_INT_BIT;
+	*pData = {};
+	pTimer->PowerOff = NULL;
+	EnableInterrupt(state);
+
 	return true;
 }
 
@@ -513,13 +553,14 @@ static uint64_t Esp32EnableTrigger(TimerDev_t *pTimer, int TrigNo,
 	return actual;
 }
 
-static void Esp32DisableExtTrigger(TimerDev_t *pTimer)
+// The timer group driver has no external trigger
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
 {
 	(void)pTimer;
 }
 
-static bool Esp32EnableExtTrigger(TimerDev_t *pTimer, int DevNo,
-									TIMER_EXTTRIG_SENSE Sense)
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int DevNo,
+							TIMER_EXTTRIG_SENSE Sense)
 {
 	(void)pTimer;
 	(void)DevNo;
@@ -598,11 +639,6 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 	{
 		return false;
 	}
-	frequency = Esp32ClockSelect(pCfg->Freq, &divider);
-	if (frequency == 0U)
-	{
-		return false;
-	}
 	state = DisableInterrupt();
 	pData = &s_Timer[pCfg->DevNo];
 	for (i = 0; i < ESP32_TIMG_COUNT; i++)
@@ -619,6 +655,18 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 		return false;
 	}
 
+	if (!SystemHighFreqClockEnable())
+	{
+		EnableInterrupt(state);
+		return false;
+	}
+	frequency = Esp32ClockSelect(pCfg->Freq, &divider);
+	if (frequency == 0U)
+	{
+		SystemHighFreqClockDisable();
+		EnableInterrupt(state);
+		return false;
+	}
 	pData->Base = s_TimerBases[pCfg->DevNo];
 	pData->pTimer = pTimer;
 	pData->Divider = divider;
@@ -636,11 +684,16 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 	pTimer->DevNo = pCfg->DevNo;
 	pTimer->Freq = frequency;
 	pTimer->nsPeriod = (1000000000ULL + frequency / 2) / frequency;
+#if defined(ESP32C3) || defined(ESP32C6)
+	pTimer->nsSetup = s_TimerSetup[pCfg->DevNo];
+#else
+	pTimer->nsSetup = 0;
+#endif
 	pTimer->Rollover = 0;
 	pTimer->LastCount = 0;
 	pTimer->EvtHandler = pCfg->EvtHandler;
 	pTimer->Disable = Esp32Disable;
-	pTimer->PowerOff = NULL;
+	pTimer->PowerOff = Esp32PowerOff;
 	pTimer->Enable = Esp32Enable;
 	pTimer->Reset = Esp32Reset;
 	pTimer->GetTickCount = Esp32Count;
@@ -649,8 +702,6 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 	pTimer->FindAvailTrigger = Esp32FindTrigger;
 	pTimer->DisableTrigger = Esp32DisableTrigger;
 	pTimer->EnableTrigger = Esp32EnableTrigger;
-	pTimer->DisableExtTrigger = Esp32DisableExtTrigger;
-	pTimer->EnableExtTrigger = Esp32EnableExtTrigger;
 	pTimer->GetTaskEndpoint = NULL;
 	pTimer->ExecuteTask = NULL;
 
@@ -671,6 +722,8 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 		s_TimerHandlers[pCfg->DevNo]))
 	{
 		pData->pTimer = NULL;
+		pTimer->PowerOff = NULL;
+		SystemHighFreqClockDisable();
 		EnableInterrupt(state);
 		return false;
 	}

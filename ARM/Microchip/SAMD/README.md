@@ -18,7 +18,8 @@ Microchip device CMSIS headers; no vendor driver library is linked.
 | Function | Source | Implementation |
 | --- | --- | --- |
 | Startup and clocks | `system_samd.c`, `clock_samd.h` | 48 MHz main clock from `g_McuOsc`, generators 0 to 2 |
-| GPIO and pin interrupts | `iopincfg_samd.c`, `iopinctrl.h` | PORT pins, functions A to H, EIC lines |
+| GPIO | `iopincfg_samd.c`, `iopinctrl.h` | PORT pins, functions A to H |
+| Pin interrupts | `eic_samd.c` | EIC lines, NMI pin on SAM D11, EIC event outputs for the event system. Linked only when used |
 | UART | `uart_samd.cpp` | SERCOM USART, polling or interrupt with CFIFO, TX by DMA |
 | Timers | `timer_samd.cpp`, `timer_samd_rtc.cpp`, `timer_samd_tc.cpp`, `timer_samd_tcc.cpp` | RTC, TC and TCC, 64-bit count, triggers, RTC tick interrupt, TC and TCC external trigger capture |
 | Event system | `evsys_samd.c`, `evsys_samd.h` | EVSYS channels for the timer tick and external trigger, EIC event outputs |

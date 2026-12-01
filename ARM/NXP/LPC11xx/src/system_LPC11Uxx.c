@@ -4,7 +4,6 @@ File   : system_LPC11Uxx.c
 Author : Hoang Nguyen Hoan          Dec. 9, 2014
 
 Desc   : Implementation of CMSIS Cortex-M0 Device for LPC11Uxx Device Series
-		 Added SystemSetCoreClock for on the fly clock setting
 
 Copyright (c) 2014, I-SYST inc., all rights reserved
 
@@ -38,20 +37,24 @@ Modified by          Date              Description
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 #include "coredev/interrupt.h"
 #include "LPC11Uxx.h"
 
 
-#define OSC_FREQ				XTAL_FREQ_12MHZ	// Installed oscillator frequency
-#define IRC_FREQ				(12000000UL)	// Internal RC freq */
+#define IRC_FREQ				(12000000UL)	// Internal RC freq
+#define IRC_ACCURACY			10000U			// ppm, UM10462 +/-1 percent
 
-#define SYSTEM_CORE_CLOCK				48000000UL		// TODO: Adjust value for CPU with fixed core frequency
+#define SYSTEM_CORE_CLOCK				48000000UL		// nsDelay loop factor reference
+#define LPC11_CPU_MAX				50000000UL		// Highest CPU frequency
+#define LPC11_DIV_MAX				255U			// SYSAHBCLKDIV maximum
+#define LPC11_USB_CLOCK				48000000UL		// USB clock
 #define SYSTEM_NSDELAY_CORE_FACTOR		(93UL)			// TODO: Adjustment value
 
 #define LPC11_CLOCK_WAIT_MAX		100000U
-
-// Select system clock oscillator source
-#define DEF_CLK_SRC				IRC_FREQ
+#define LPC11_WDTOSC_ACCURACY		400000U			// ppm, +/-40 percent
+#define LPC11_FLASH_1CLK_MAX		20000000UL		// Flash access in 1 system clock
+#define LPC11_FLASH_2CLK_MAX		40000000UL		// Flash access in 2 system clocks
 
 __WEAK McuOsc_t g_McuOsc = {
 	{OSC_TYPE_XTAL, 12000000, 20},
@@ -63,10 +66,9 @@ __WEAK McuOsc_t g_McuOsc = {
 extern uint32_t SystemMicroSecLoopCnt;
 
 uint32_t SystemCoreClock = IRC_FREQ;	// System Clock Frequency (Core Clock)
-uint32_t SystemMainClkFreq = IRC_FREQ;		// System clock frequency, reset default IRC
-uint32_t SystemnsDelayFactor = 1000000UL;
-
-static uint32_t s_SysOscFreq = OSC_FREQ;
+uint32_t SystemMainClkFreq = IRC_FREQ;	// Main clock set by the clock setup, reset default IRC
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 // Nominal watchdog analog frequencies, UM10462 Table 14. Index zero is undefined.
 static const uint32_t s_WdtOscFreq[] = {
@@ -76,63 +78,22 @@ static const uint32_t s_WdtOscFreq[] = {
 	4000000, 4200000, 4400000, 4600000,
 };
 
-static inline uint32_t GetSysPllClk(void)
-{
-	switch (LPC_SYSCON->SYSPLLCLKSEL & SYSPLLCLKSEL_MASK)
-	{
-	case SYSPLLCLKSEL_SYSOSC:
-		return (LPC_SYSCON->PDRUNCFG & PDRUNCFG_SYSOSC_PD) == 0 ? s_SysOscFreq : 0;
-	case SYSPLLCLKSEL_IRC:
-		return (LPC_SYSCON->PDRUNCFG & (PDRUNCFG_IRC_PD | PDRUNCFG_IRCOUT_PD)) == 0 ? IRC_FREQ : 0;
-	default:
-		return 0;
-	}
-}
+static uint32_t s_HfUsers;
+static uint32_t s_LfUsers;
+static uint32_t s_LfFreq;				// Watchdog oscillator started by SystemInit
+static uint32_t s_PerformanceDiv;		// SYSAHBCLKDIV set by SystemInit
+static SYSTEM_POWER_MODE s_PowerMode;
 
-// Update clock frequencies from the selected source and AHB divider.
+// CPU clock from the main clock the clock setup set and the AHB divider
 void SystemCoreClockUpdate(void)
 {
-	uint32_t sysclk = 0;
-	uint32_t mainclk = LPC_SYSCON->MAINCLKSEL & MAINCLKSEL_MASK;
-	uint32_t div = LPC_SYSCON->SYSAHBCLKDIV & 0xffU;
+	uint32_t div;
 
-	switch (mainclk)
-	{
-	case MAINCLKSEL_PLLIN:
-		sysclk = GetSysPllClk();
-		break;
-	case MAINCLKSEL_PLLOUT:
-		// PLL output is FIN * M; P selects the internal CCO frequency.
-		if ((LPC_SYSCON->PDRUNCFG & PDRUNCFG_SYSPLL_PD) == 0 &&
-			(LPC_SYSCON->SYSPLLSTAT & 1U) != 0)
-		{
-			sysclk = GetSysPllClk() * ((LPC_SYSCON->SYSPLLCTRL & 0x1fU) + 1U);
-		}
-		break;
-	case MAINCLKSEL_WDT:
-	{
-		uint32_t ctrl = LPC_SYSCON->WDTOSCCTRL;
-		uint32_t wdtdiv = 2U * ((ctrl & 0x1fU) + 1U);
-
-		if ((LPC_SYSCON->PDRUNCFG & PDRUNCFG_WDTOSC_PD) == 0)
-		{
-			sysclk = s_WdtOscFreq[(ctrl >> 5) & 0xfU] / wdtdiv;
-		}
-		break;
-	}
-	case MAINCLKSEL_IRC:
-		if ((LPC_SYSCON->PDRUNCFG & (PDRUNCFG_IRC_PD | PDRUNCFG_IRCOUT_PD)) == 0)
-		{
-			sysclk = IRC_FREQ;
-		}
-		break;
-	}
-
-	SystemMainClkFreq = sysclk;
-	// Divider zero disables the system clock; do not retain a stale frequency.
-	SystemCoreClock = div != 0 ? sysclk / div : 0;
+	div = LPC_SYSCON->SYSAHBCLKDIV & 0xffU;
+	// Divider zero stops the system clock
+	SystemCoreClock = div != 0U ? SystemMainClkFreq / div : 0U;
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
+		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
 }
 
 // A register-read budget bounds startup even if an oscillator or PLL fails.
@@ -165,56 +126,203 @@ static void Lpc11ClockDelay(uint32_t Reads)
 	}
 }
 
+// Main clock on the IRC, AHB divider 1. Interrupts are disabled.
 static bool Lpc11MainClockIRC(void)
 {
 	LPC_SYSCON->MAINCLKSEL = MAINCLKSEL_IRC;
 	if (!Lpc11ClockLatch(&LPC_SYSCON->MAINCLKUEN))
 	{
+		// The main clock source is not known
 		SystemMainClkFreq = 0;
-		SystemCoreClock = 0;
-		(void)ArmDelayClockSetDivisors(SystemCoreClock,
-			16000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
+		SystemCoreClockUpdate();
 		return false;
 	}
 	LPC_SYSCON->SYSAHBCLKDIV = 1;
 	SystemMainClkFreq = IRC_FREQ;
-	SystemCoreClock = IRC_FREQ;
-	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
+	SystemCoreClockUpdate();
 
 	return true;
 }
 
-// The caller has selected IRC and holds the interrupt lock.
-static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, uint32_t pll,
-		uint32_t div, bool UsbClock)
+// CPU clock plan: the main clock and the AHB divider, with the system PLL
+// setting when the main clock comes from it.
+typedef struct {
+	uint32_t Freq;		// CPU frequency
+	uint32_t Main;		// Main clock, before the AHB divider
+	uint32_t Pll;		// SYSPLLCTRL value, when bPll
+	uint32_t Div;		// SYSAHBCLKDIV
+	bool bPll;			// Main clock from the system PLL
+} Lpc11Plan_t;
+
+static void Lpc11FlashTime(uint32_t Freq);
+
+// Keep the candidate when it is closer to what g_McuOsc.CoreFreq asks for: the
+// fastest at or below the target, or the slowest when all are above it. At the
+// same frequency the first one offered stays.
+static void Lpc11Offer(Lpc11Plan_t *pBest, const Lpc11Plan_t *pCand, uint32_t Target)
+{
+	bool better;
+
+	if (pBest->Freq == 0U)
+	{
+		better = true;
+	}
+	else if (pBest->Freq <= Target)
+	{
+		better = pCand->Freq <= Target && pCand->Freq > pBest->Freq;
+	}
+	else
+	{
+		better = pCand->Freq <= Target || pCand->Freq < pBest->Freq;
+	}
+	if (better)
+	{
+		*pBest = *pCand;
+	}
+}
+
+// Offer the divided main clock. The smallest divider that keeps the CPU at or
+// below the target and divides the main clock exactly, or the largest one when
+// Slowest.
+static void Lpc11OfferDiv(Lpc11Plan_t *pBest, uint32_t Main, uint32_t Target, bool Slowest,
+		bool bPll, uint32_t Pll)
+{
+	Lpc11Plan_t cand;
+	uint32_t div;
+
+	if (Slowest)
+	{
+		for (div = LPC11_DIV_MAX; div > 1U && (Main % div) != 0U; div--)
+		{
+		}
+	}
+	else
+	{
+		for (div = (Main + Target - 1U) / Target; div <= LPC11_DIV_MAX && (Main % div) != 0U; div++)
+		{
+		}
+		if (div > LPC11_DIV_MAX)
+		{
+			return;
+		}
+	}
+	cand.Freq = Main / div;
+	cand.Main = Main;
+	cand.Pll = Pll;
+	cand.Div = div;
+	cand.bPll = bPll;
+	Lpc11Offer(pBest, &cand, Target);
+}
+
+// PLL settings with the CCO in range, ordered by P then M, from the input
+// clock Fin. A PLL output must be a multiple of Multiple when it is not zero.
+static bool Lpc11PllNext(uint32_t Fin, uint32_t Multiple, uint32_t *pIdx, uint32_t *pOut, uint32_t *pPll)
+{
+	for (uint32_t i = *pIdx; i < 4U * 32U; i++)
+	{
+		uint32_t p = i / 32U;
+		uint32_t m = (i % 32U) + 1U;
+		uint32_t output = m * Fin;
+		uint64_t cco = (uint64_t)output * (2U << p);
+
+		if (cco < 156000000ULL || cco > 320000000ULL ||
+			(Multiple != 0U && (output % Multiple) != 0U))
+		{
+			continue;
+		}
+		*pIdx = i + 1U;
+		*pOut = output;
+		*pPll = (m - 1U) | (p << 5);
+
+		return true;
+	}
+
+	return false;
+}
+
+// The CPU clock for g_McuOsc.CoreFreq, from the IRC or from the crystal or
+// external clock input Fin, direct or through the system PLL.
+static bool Lpc11ClockPlan(uint32_t Fin, uint32_t Target, Lpc11Plan_t *pPlan)
+{
+	uint32_t idx;
+	uint32_t output;
+	uint32_t pll;
+
+	if (Target == 0U || Target > LPC11_CPU_MAX)
+	{
+		Target = LPC11_CPU_MAX;
+	}
+	pPlan->Freq = 0;
+	for (int pass = 0; pass < 2 && pPlan->Freq == 0U; pass++)
+	{
+		// Second pass, nothing at or below the target: the slowest
+		bool slowest = pass == 1;
+
+		Lpc11OfferDiv(pPlan, Fin, Target, slowest, false, 0);
+		idx = 0;
+		while (Lpc11PllNext(Fin, 0, &idx, &output, &pll))
+		{
+			Lpc11OfferDiv(pPlan, output, Target, slowest, true, pll);
+		}
+	}
+
+	return pPlan->Freq != 0U;
+}
+
+// The USB clock, 48 MHz, from its own PLL on the crystal or external clock.
+static bool Lpc11UsbPlan(uint32_t Fin, uint32_t *pPll, uint32_t *pDiv)
+{
+	uint32_t idx = 0;
+	uint32_t output;
+
+	if (Lpc11PllNext(Fin, LPC11_USB_CLOCK, &idx, &output, pPll) == false)
+	{
+		return false;
+	}
+	*pDiv = output / LPC11_USB_CLOCK;
+
+	return true;
+}
+
+// The oscillator input of the PLL: the crystal or the external clock, powered
+// up. The caller has selected IRC and holds the interrupt lock.
+static void Lpc11StartOsc(OSC_TYPE Type, uint32_t sysclk)
+{
+	LPC_SYSCON->PDRUNCFG |= PDRUNCFG_SYSOSC_PD;
+	LPC_SYSCON->SYSOSCCTRL = (LPC_SYSCON->SYSOSCCTRL & ~3U) |
+		(sysclk > 20000000U ? SYSOSCCTRL_FREQRANGE15 : SYSOSCCTRL_FREQRANGE0) |
+		(Type == OSC_TYPE_TCXO ? SYSOSCCTRL_BYPASS : 0U);
+	LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_SYSOSC_PD;
+	// At least 1 ms at the 12 MHz IRC; PLL lock is checked separately.
+	Lpc11ClockDelay(12000U);
+}
+
+// The caller has selected IRC and holds the interrupt lock. The plan comes
+// from Lpc11ClockPlan.
+static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, const Lpc11Plan_t *pPlan,
+		bool UsbClock, uint32_t UsbPll, uint32_t UsbDiv)
 {
 	bool external = Type != OSC_TYPE_RC;
 
-	// Callers must stop USB and other clock-dependent peripherals first.
 	LPC_SYSCON->USBCLKDIV = 0;
 	LPC_SYSCON->PDRUNCFG |= PDRUNCFG_USBPAD_PD | PDRUNCFG_SYSPLL_PD | PDRUNCFG_USBPLL_PD;
 	if (external)
 	{
-		LPC_SYSCON->PDRUNCFG |= PDRUNCFG_SYSOSC_PD;
-		LPC_SYSCON->SYSOSCCTRL = (LPC_SYSCON->SYSOSCCTRL & ~3U) |
-			(sysclk > 20000000U ? SYSOSCCTRL_FREQRANGE15 : SYSOSCCTRL_FREQRANGE0) |
-			(Type == OSC_TYPE_TCXO ? SYSOSCCTRL_BYPASS : 0U);
-		LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_SYSOSC_PD;
-		// At least 1 ms at the 12 MHz IRC; PLL lock is checked separately.
-		Lpc11ClockDelay(12000U);
-		s_SysOscFreq = sysclk;
+		Lpc11StartOsc(Type, sysclk);
 	}
 	LPC_SYSCON->SYSPLLCLKSEL = external ? SYSPLLCLKSEL_SYSOSC : SYSPLLCLKSEL_IRC;
 	if (!Lpc11ClockLatch(&LPC_SYSCON->SYSPLLCLKUEN))
 	{
 		return false;
 	}
-	LPC_SYSCON->SYSPLLCTRL = pll;
-	LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_SYSPLL_PD;
-	if (!Lpc11ClockReady(&LPC_SYSCON->SYSPLLSTAT))
+	if (pPlan->bPll)
 	{
-		return false;
+		LPC_SYSCON->SYSPLLCTRL = pPlan->Pll;
+		LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_SYSPLL_PD;
+		if (!Lpc11ClockReady(&LPC_SYSCON->SYSPLLSTAT))
+		{
+			return false;
+		}
 	}
 
 	if (external && UsbClock)
@@ -224,7 +332,7 @@ static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, uint32_t pll,
 		{
 			return false;
 		}
-		LPC_SYSCON->USBPLLCTRL = pll;
+		LPC_SYSCON->USBPLLCTRL = UsbPll;
 		LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_USBPLL_PD;
 		if (!Lpc11ClockReady(&LPC_SYSCON->USBPLLSTAT))
 		{
@@ -232,9 +340,9 @@ static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, uint32_t pll,
 		}
 	}
 
-	// Install the divider before connecting the faster PLL output.
-	LPC_SYSCON->SYSAHBCLKDIV = div;
-	LPC_SYSCON->MAINCLKSEL = MAINCLKSEL_PLLOUT;
+	// Install the divider before connecting the faster main clock.
+	LPC_SYSCON->SYSAHBCLKDIV = pPlan->Div;
+	LPC_SYSCON->MAINCLKSEL = pPlan->bPll ? MAINCLKSEL_PLLOUT : MAINCLKSEL_PLLIN;
 	if (!Lpc11ClockLatch(&LPC_SYSCON->MAINCLKUEN))
 	{
 		return false;
@@ -246,21 +354,28 @@ static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, uint32_t pll,
 		{
 			return false;
 		}
-		LPC_SYSCON->USBCLKDIV = div;
+		LPC_SYSCON->USBCLKDIV = UsbDiv;
 		LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_USBPAD_PD;
 	}
 	LPC_SYSCON->SYSAHBCLKCTRL |= 1U << 16;
 	return true;
 }
 
-static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock)
+// The CPU clock for Target (g_McuOsc.CoreFreq). ClkFreq is the crystal or
+// external clock input, the IRC is 12 MHz. Returns the CPU frequency, 0 when
+// the input cannot give a clock, a 48 MHz USB clock when it is asked for, or
+// the PLL does not lock, the CPU is then on the 12 MHz IRC.
+static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock, uint32_t Target)
 {
-	bool external = Type != OSC_TYPE_RC;
-	uint32_t sysclk = IRC_FREQ;
-	uint32_t pll = 0;
-	uint32_t div = 0;
-	uint32_t fclko = 0;
+	bool external;
+	uint32_t sysclk;
+	uint32_t usbPll = 0;
+	uint32_t usbDiv = 0;
+	uint32_t state;
+	Lpc11Plan_t plan;
 
+	external = Type != OSC_TYPE_RC;
+	sysclk = IRC_FREQ;
 	if (external)
 	{
 		// ClkFreq describes the physical input, not a requested CPU rate.
@@ -275,33 +390,16 @@ static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock
 		sysclk = (uint32_t)ClkFreq;
 	}
 
-	// Plan both PLLs before touching the running clock. USB requires 48 MHz.
-	for (uint32_t p = 0; p < 4 && div == 0; p++)
-	{
-		for (uint32_t m = 1; m <= 32; m++)
-		{
-			uint32_t output = m * sysclk;
-			uint64_t cco = (uint64_t)output * (2U << p);
-
-			if (cco < 156000000ULL || cco > 320000000ULL ||
-				output % SYSTEM_CORE_CLOCK != 0)
-			{
-				continue;
-			}
-			fclko = output;
-			div = output / SYSTEM_CORE_CLOCK;
-			pll = (m - 1U) | (p << 5);
-			break;
-		}
-	}
-	if (div == 0)
+	// Plan before touching the running clock. USB requires 48 MHz from its PLL.
+	if (Lpc11ClockPlan(sysclk, Target, &plan) == false ||
+		(external && UsbClock && Lpc11UsbPlan(sysclk, &usbPll, &usbDiv) == false))
 	{
 		return 0;
 	}
 
-	uint32_t state = DisableInterrupt();
+	state = DisableInterrupt();
 
-	// Three flash clocks are required at 48 MHz. Preserve reserved bits.
+	// Three flash clocks until the CPU clock is known. Preserve reserved bits.
 	LPC_SYSCON->SYSAHBCLKCTRL |= 1U << 3;
 	LPC_FLASHCTRL->FLASHCFG = (LPC_FLASHCTRL->FLASHCFG & ~3U) | 2U;
 	LPC_SYSCON->PDRUNCFG &= ~(PDRUNCFG_IRC_PD | PDRUNCFG_IRCOUT_PD);
@@ -313,12 +411,21 @@ static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock
 		return 0;
 	}
 
-	if (Lpc11ConnectPll(Type, sysclk, pll, div, UsbClock))
+	if (!external && plan.bPll == false)
 	{
-		SystemMainClkFreq = fclko;
-		SystemCoreClock = fclko / div;
-		(void)ArmDelayClockSetDivisors(SystemCoreClock,
-			16000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
+		// The IRC direct, only the divider
+		LPC_SYSCON->SYSAHBCLKDIV = plan.Div;
+		SystemMainClkFreq = IRC_FREQ;
+		SystemCoreClockUpdate();
+		Lpc11FlashTime(SystemCoreClock);
+		EnableInterrupt(state);
+		return SystemCoreClock;
+	}
+	if (Lpc11ConnectPll(Type, sysclk, &plan, UsbClock, usbPll, usbDiv))
+	{
+		SystemMainClkFreq = plan.Main;
+		SystemCoreClockUpdate();
+		Lpc11FlashTime(SystemCoreClock);
 		EnableInterrupt(state);
 		return SystemCoreClock;
 	}
@@ -329,79 +436,84 @@ static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock
 	{
 		LPC_SYSCON->PDRUNCFG |= PDRUNCFG_SYSPLL_PD | PDRUNCFG_USBPLL_PD;
 	}
-	else
-	{
-		// A failed clock-source latch leaves the active frequency unknown.
-		SystemMainClkFreq = 0;
-		SystemCoreClock = 0;
-		(void)ArmDelayClockSetDivisors(SystemCoreClock,
-			16000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
-	}
 	EnableInterrupt(state);
 
 	return 0;
 }
 
-// Enabled peripheral gates must be released before a runtime clock change.
-// The I2C gate is enabled at reset, so inspect its controller enable bit.
-static uint32_t Lpc11SelectCoreClock(OSC_TYPE Type, uint32_t Freq, bool UsbClock)
+// CPU clock from g_McuOsc.CoreOsc. A missing crystal or a PLL that does not
+// lock gives 48 MHz from the IRC, without USB, and the descriptor then
+// describes the IRC.
+static void Lpc11CoreClockInit(void)
 {
-	uint32_t state = DisableInterrupt();
-	uint32_t clocks = LPC_SYSCON->SYSAHBCLKCTRL;
-	uint32_t freq = 0;
-	uint32_t busy = (0x1ffU << 7) | (1U << 18);
-
-	if ((clocks & busy) == 0 && LPC_SYSCON->CLKOUTDIV == 0 &&
-		((clocks & (1U << 5)) == 0 || (LPC_I2C->CONSET & (1U << 6)) == 0))
+	if (g_McuOsc.CoreOsc.Type != OSC_TYPE_RC &&
+		Lpc11SetCoreClock(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq, g_McuOsc.bUSBClk,
+			g_McuOsc.CoreFreq) != 0)
 	{
-		freq = Lpc11SetCoreClock(Type, Freq, UsbClock);
+		return;
 	}
-	EnableInterrupt(state);
-	return freq;
+	if (Lpc11SetCoreClock(OSC_TYPE_RC, IRC_FREQ, false, g_McuOsc.CoreFreq) == 0)
+	{
+		return;
+	}
+	if (g_McuOsc.CoreOsc.Type != OSC_TYPE_RC)
+	{
+		// External accuracy and crystal load do not describe the IRC.
+		// Application calibration of an RC descriptor is kept.
+		g_McuOsc.CoreOsc.Accuracy = IRC_ACCURACY;
+		g_McuOsc.CoreOsc.LoadCap = 0;
+	}
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
+	g_McuOsc.CoreOsc.Freq = IRC_FREQ;
 }
 
-/**
- * Select the physical PLL input for the fixed 48 MHz CPU target.
- * USB follows g_McuOsc.bUSBClk and is disabled for IRC input.
- * Callers must stop clock-dependent peripherals before changing clocks.
- * Failure preserves the requested oscillator descriptor. PLL lock failure
- * leaves the CPU on IRC; SystemCoreClock reports that fallback frequency.
- */
-bool SystemCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
+// Watchdog oscillator from g_McuOsc.LowPwrOsc, the closest nominal rate to
+// its frequency. It stays powered down with a frequency of 0, the default.
+// The watchdog is neither enabled nor fed.
+static void Lpc11LowFreqInit(void)
 {
-	if (ClkSrc == OSC_TYPE_RC && OscFreq != IRC_FREQ)
-	{
-		return false;
-	}
-	if (Lpc11SelectCoreClock(ClkSrc, OscFreq, g_McuOsc.bUSBClk) == 0)
-	{
-		return false;
-	}
-	g_McuOsc.CoreOsc.Type = ClkSrc;
-	g_McuOsc.CoreOsc.Freq = OscFreq;
+	uint32_t best;
+	uint32_t value;
+	uint32_t error;
+	uint32_t rate;
+	uint32_t diff;
 
-	return true;
+	s_LfFreq = 0;
+	if (g_McuOsc.LowPwrOsc.Type != OSC_TYPE_RC || g_McuOsc.LowPwrOsc.Freq == 0)
+	{
+		return;
+	}
+	best = 0;
+	value = 0;
+	error = UINT32_MAX;
+	for (uint32_t sel = 1; sel < 16; sel++)
+	{
+		for (uint32_t div = 0; div < 32; div++)
+		{
+			rate = s_WdtOscFreq[sel] / (2U * (div + 1U));
+			diff = rate > g_McuOsc.LowPwrOsc.Freq ? rate - g_McuOsc.LowPwrOsc.Freq :
+				g_McuOsc.LowPwrOsc.Freq - rate;
+			if (diff < error)
+			{
+				error = diff;
+				best = rate;
+				value = (sel << 5) | div;
+			}
+		}
+	}
+	LPC_SYSCON->WDTOSCCTRL = value;
+	LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_WDTOSC_PD;
+	g_McuOsc.LowPwrOsc.Freq = best;
+	g_McuOsc.LowPwrOsc.Accuracy = LPC11_WDTOSC_ACCURACY;
+	s_LfFreq = best;
 }
 
-uint32_t SystemCoreClockSet(bool Crystal, int ClkFreq)
+void SystemInit(void)
 {
-	return Lpc11SelectCoreClock(Crystal ? OSC_TYPE_XTAL : OSC_TYPE_RC,
-		(uint32_t)ClkFreq, Crystal);
-}
-
-uint32_t SystemSetCoreClock(bool Crystal, int ClkFreq)
-{
-	return SystemCoreClockSet(Crystal, ClkFreq);
-}
-
-void SystemInit (void)
-{
-	Lpc11SetCoreClock(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq, g_McuOsc.bUSBClk);
-	SystemCoreClockUpdate();
-	if (g_McuOsc.LowPwrOsc.Freq != 0)
-	{
-		SystemLowFreqClockSelect(g_McuOsc.LowPwrOsc.Type, g_McuOsc.LowPwrOsc.Freq);
-	}
+	Lpc11CoreClockInit();
+	Lpc11LowFreqInit();
+	s_PerformanceDiv = LPC_SYSCON->SYSAHBCLKDIV & 0xffU;
+	s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
 }
 
 /**
@@ -419,79 +531,145 @@ uint32_t SystemPeriphClockGet(int Idx)
 }
 
 /**
- * @brief Independent peripheral bus clock changes are not supported.
+ * @brief Peripheral bus clock frequency in effect.
  *
- * Changing SYSAHBCLKDIV also changes the CPU clock. Do not silently change
- * it through a peripheral-only request.
+ * The bus clock is the CPU clock, SYSAHBCLKDIV divides both. A peripheral
+ * request does not change it.
  *
- * @return Zero; no clock registers are changed.
+ * @return Frequency in Hz of the bus clock, 0 for an invalid index.
  */
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-	(void)Idx;
 	(void)Freq;
 
-	return 0;
+	return SystemPeriphClockGet(Idx);
 }
 
-uint32_t SystemCoreClockGet()
+uint32_t SystemCoreClockGet(void)
 {
 	return SystemCoreClock;
 }
 
-
-// Select the closest nominal watchdog oscillator output without enabling WWDT.
-bool SystemLowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
+bool SystemHighFreqClockEnable(void)
 {
-	if (ClkSrc != OSC_TYPE_RC || OscFreq == 0)
+	uint32_t state;
+	bool ready;
+
+	state = DisableInterrupt();
+	ready = s_HfUsers != UINT32_MAX && SystemMainClkFreq != 0U;
+	if (ready)
+	{
+		s_HfUsers++;
+	}
+	EnableInterrupt(state);
+	return ready;
+}
+
+void SystemHighFreqClockDisable(void)
+{
+	uint32_t state;
+
+	state = DisableInterrupt();
+	if (s_HfUsers != 0U)
+	{
+		s_HfUsers--;
+	}
+	EnableInterrupt(state);
+}
+
+uint32_t SystemHighFreqClockStartTime(void)
+{
+	// The oscillator is started in SystemInit, Enable never waits for it
+	return 0U;
+}
+
+// The watchdog oscillator, when g_McuOsc.LowPwrOsc gave SystemInit a frequency
+bool SystemLowFreqClockEnable(void)
+{
+	uint32_t state;
+	bool ready;
+
+	state = DisableInterrupt();
+	ready = s_LfUsers != UINT32_MAX && s_LfFreq != 0U;
+	if (ready)
+	{
+		s_LfUsers++;
+	}
+	EnableInterrupt(state);
+	return ready;
+}
+
+void SystemLowFreqClockDisable(void)
+{
+	uint32_t state;
+
+	state = DisableInterrupt();
+	if (s_LfUsers != 0U)
+	{
+		s_LfUsers--;
+	}
+	EnableInterrupt(state);
+}
+
+uint32_t SystemLowFreqClockStartTime(void)
+{
+	// The oscillator is started in SystemInit, Enable never waits for it
+	return 0U;
+}
+
+// Flash access time for a system clock frequency. FLASHCFG is in the flash
+// controller, its clock was enabled by the clock setup.
+static void Lpc11FlashTime(uint32_t Freq)
+{
+	uint32_t tim;
+
+	tim = Freq <= LPC11_FLASH_1CLK_MAX ? 0U : (Freq <= LPC11_FLASH_2CLK_MAX ? 1U : 2U);
+	LPC_FLASHCTRL->FLASHCFG = (LPC_FLASHCTRL->FLASHCFG & ~3U) | tim;
+}
+
+/**
+ * @brief	CPU running mode.
+ *
+ * LOW_POWER doubles SYSAHBCLKDIV: the CPU, AHB and APB clocks, and the timers
+ * and the SysTick on them, run at half the frequency. The UART, SSP and USB
+ * clocks come from the main clock through their own dividers and do not
+ * change. The flash access time follows the system clock.
+ */
+bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
+{
+	uint32_t state;
+	uint32_t div;
+	uint32_t freq;
+
+	if (__get_IPSR() != 0U ||
+		(Mode != SYSTEM_POWER_MODE_PERFORMANCE && Mode != SYSTEM_POWER_MODE_LOW_POWER) ||
+		s_PerformanceDiv == 0U || s_PerformanceDiv > 0x7fU)
 	{
 		return false;
 	}
-	uint32_t best = 0;
-	uint32_t value = 0;
-	uint32_t error = UINT32_MAX;
-
-	for (uint32_t sel = 1; sel < 16; sel++)
+	div = Mode == SYSTEM_POWER_MODE_LOW_POWER ? s_PerformanceDiv << 1 : s_PerformanceDiv;
+	freq = SystemMainClkFreq / div;
+	state = DisableInterrupt();
+	if (Mode != s_PowerMode)
 	{
-		for (uint32_t div = 0; div < 32; div++)
+		// The longer flash access before the faster clock, after the slower one
+		if (Mode == SYSTEM_POWER_MODE_PERFORMANCE)
 		{
-			uint32_t rate = s_WdtOscFreq[sel] / (2U * (div + 1U));
-			uint32_t diff = rate > OscFreq ? rate - OscFreq : OscFreq - rate;
-
-			if (diff < error)
-			{
-				error = diff;
-				best = rate;
-				value = (sel << 5) | div;
-			}
+			Lpc11FlashTime(freq);
 		}
+		LPC_SYSCON->SYSAHBCLKDIV = div;
+		if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
+		{
+			Lpc11FlashTime(freq);
+		}
+		SystemCoreClockUpdate();
+		s_PowerMode = Mode;
 	}
-	uint32_t state = DisableInterrupt();
-
-	if ((LPC_SYSCON->SYSAHBCLKCTRL & (1U << 15)) != 0 ||
-		(LPC_SYSCON->MAINCLKSEL & 3U) == MAINCLKSEL_WDT ||
-		(LPC_SYSCON->CLKOUTDIV != 0 && (LPC_SYSCON->CLKOUTSEL & 3U) == 2U))
-	{
-		EnableInterrupt(state);
-		return false;
-	}
-	uint32_t clocks = LPC_SYSCON->SYSAHBCLKCTRL;
-
-	LPC_SYSCON->SYSAHBCLKCTRL = clocks | (1U << 15);
-	(void)LPC_SYSCON->SYSAHBCLKCTRL;
-	bool running = (LPC_WWDT->MOD & 1U) != 0;
-
-	LPC_SYSCON->SYSAHBCLKCTRL = clocks;
-	if (running)
-	{
-		EnableInterrupt(state);
-		return false;
-	}
-	LPC_SYSCON->WDTOSCCTRL = value;
-	LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_WDTOSC_PD;
-	g_McuOsc.LowPwrOsc.Type = OSC_TYPE_RC;
-	g_McuOsc.LowPwrOsc.Freq = best;
-	g_McuOsc.LowPwrOsc.Accuracy = 400000;
 	EnableInterrupt(state);
 	return true;
+}
+
+SYSTEM_POWER_MODE SystemPowerModeGet(void)
+{
+	return s_PowerMode;
 }

@@ -87,13 +87,138 @@ library of a port whose `TimerInit` refuses a timer held by another
   start time of that request. It releases its request after the Init, the
   timer keeps its own. The programmed time is the delay less the start
   time, so the call lasts the requested time when the clock was stopped.
+  When no low power timer is free, the start of the low frequency clock it
+  requested to try them is subtracted as well.
 - It waits in light sleep, SLEEPDEEP cleared on Cortex-M, with WFI and the
   interrupts masked so the timer interrupt cannot be lost between the check
   and the wait. A delay over 60 s is done in 60 s parts.
 - It calls `TimerPowerOff` at the end, the timer is free again.
-- The setup left, timer Init and power off, was under a millisecond in the
-  earlier Nordic runs, against 20 ms for 2 percent of `sDelay(1)`. There is
-  no per-timer correction.
+- The programmed time is also less the setup time of the timer, the
+  `nsSetup` field of `TimerDev_t`: the time the call takes besides the time
+  it programs, that is Init, compare setup, wake and power off. It differs
+  from one timer to another, and `sDelay` takes whichever timer is free. It
+  is a constant of each timer: the timer driver keeps it for each DevNo in a
+  const table, 0 until measured, and `TimerInit` sets it (rule 8 of the timer
+  section). It can be negative.
+- TimerTest measures the setup time of each timer with `sDelay(1)` itself,
+  timed from the call to the return. It holds the timers `sDelay` tries
+  before the one measured, so `TimerInit` refuses them and `sDelay` takes
+  that timer: the low power timers above it, or every low power timer and
+  the high frequency timers below it. The held timers are disabled during
+  the delay. The clock of the timer is held running, and for a high
+  frequency timer the low frequency clock as well, so no clock start is in
+  the measure. It prints the setup time to put in the table.
+
+#### Delay loops and their count
+
+`usDelay`, `msDelay` and `nsDelay` are calibrated busy-wait loops. The
+factor of each is the measured time of one loop, set by the port at every
+CPU frequency change. A delay only multiplies its count by its factor: no
+division, no library call. The loop instructions are what the calibration
+measures: a change to them needs every MCU calibrated again.
+
+- `SystemMicroSecLoopCnt` is the `usDelay` loops per microsecond and
+  `SystemnsDelayFactor` the `nsDelay` loops per nanosecond, both with 16
+  fraction bits. The ports keep their measured rates in loops per second;
+  `UsDelayFactor()` and `NsDelayFactor()` of `idelay.h` turn a rate into a
+  factor with a multiply and a shift, when the clock changes.
+- The count and the loop are one asm block, the same instructions in a
+  Debug and a Release build. Only loading cnt and the factor is compiler
+  code. The count is rounded down: the few cycles before the loop make up
+  the rest.
+- `nsDelay` is the fastest loop, SUBS and BGT. Its count is one MULS and a
+  shift: 4 instructions besides the loop. It is for short delays: the
+  product stays below 2^32 up to 65535 loops, about 12 ms at 16 MHz and
+  over 200 us on the fastest MCU. Use `usDelay` above.
+- `usDelay` runs five NOPs, SUBS and BGT, about 8 cycles: 0.5 us steps at
+  16 MHz, the slowest Arm MCU, and finer steps on a faster one. The low 16
+  bits of the count take two 16-bit multiplies, each 65536 us of the high
+  bits runs `SystemMicroSecLoopCnt` loops: the full `uint32_t` range, no
+  64-bit operation, 12 instructions besides the loop. `msDelay` calls it in
+  parts, for the full `uint32_t` range of milliseconds.
+- Except the STM32F030x8 at 24 and 48 MHz, STM32L152RE at 16 and 32 MHz,
+  SAMD11, SAMD21, SAM4L, RA4M1, nRF52832, nRF52840, both
+  nRF5340 cores, RP2040, RP2350 Arm, nRF54L15 and nRF54LM20A at 64 and 128 MHz, and
+  nRF9160 and nRF9151 at 64 MHz, the `usDelay` rates of the
+  ports are not measured yet for the five-NOP loop. Other estimates use the
+  ten-NOP loop rates less 5 cycles, one cycle per NOP. Where the loop loses
+  another number of cycles the delay is off until CoreClockTest measures
+  the MCU again: the nRF5340 application core loses 3 (22 cycles to 19 at
+  64 MHz, 20 to 17 at 128 MHz), the SAM4L (14 to 8) and the nRF5340
+  network core (23 to 17) lose 6.
+- On a Cortex-M0+ (cycle model, with the calling function), `nsDelay` takes
+  15 to 17 cycles besides the loop and `usDelay` 25 to 26 in a Release
+  build, about 20 more in a Debug build for the frame of the calling
+  function. With the 64-bit division it was 38 to 105 cycles for `nsDelay`
+  and 350 to 590 for `usDelay`.
+- CoreClockTest times `usDelay` and `msDelay` of 100 ms and 1000 `nsDelay`
+  of 100 us, each within 2 percent, and prints the time of 1000 `nsDelay`
+  of 1 us.
+- `tests/arm/run_delay_count.py` checks in the Arm emulator, on the
+  Cortex-M0, M0+, M3, M4 and M33 at -O0, -Og, -Os and -O2, that each count
+  is cnt * factor / 2^16, that the asm instructions besides the loop are the
+  same at every level, and that each countdown is in one 32-byte block.
+
+64-bit arithmetic in the library uses the C operators and the compiler
+routines. Replacing them call by call with helper functions does not make
+an image smaller: the timer and UART drivers keep the compiler routines in
+every Cortex-M0/M0+ example image, and the helper becomes a second copy.
+Replacing the compiler routines themselves was measured on all 181
+Cortex-M0/M0+ example images (November 29, 2026) and not done: about 224
+bytes less per image, with some divisions slower than the compiler
+routines.
+
+On RISC-V the delays wait on the CPU cycle counter, the CSR the port names
+with `RISCV_CYCLE_CSR` in its `riscv_cycle_csr.h`. Their factors are
+cycles, not loops: `IOsonataRiscvDelaySet` sets them from the CPU clock in
+`SystemCoreClockUpdate`, each rounded up, `SystemnsCycleFactor` per ns with
+32 fraction bits, `SystemusCycleFactor` per us with 16 and
+`SystemmsCycleCnt` per ms. There is nothing to calibrate but the time of
+a call beyond its count, `RISCV_DELAY_OVERHEAD_CYCLES` of the same header,
+which the delays take off each count.
+
+- A delay reads the counter first, then loads its factor and multiplies its
+  count by it in its asm, MULHU for `nsDelay`, MUL and MULHU for the
+  others, then polls with CSRR, SUB and BLTU. Only the address of the factor
+  is formed before the counter read, the rest of the call is part of the
+  count. The instructions are the same at every optimization level.
+- The counter value read is moved back by `RISCV_DELAY_OVERHEAD_CYCLES`,
+  one ADDI: a delay ends within a few cycles of its count, earlier or later
+  by the phase of the poll, and a count below it ends at the first poll.
+  CoreClockTest measures the value with `DelayCalibrationMeasure` of
+  `RISCV/include/system_core_clock_calibration.h`: with the interrupts off,
+  32 `nsDelay` calls one cycle apart and 32 `usDelay` calls of 1 to 32 us,
+  each timed by two counter reads, less the time of the reads and the
+  count, with the compiled value added back. The average, the phase of the
+  poll included, is printed as "Delay call <Hz> Hz: <n> cycles beyond the
+  count"; the port puts it in its header, and a rebuilt CoreClockTest prints
+  the same value with the delays centred on their count. The R9A02 value,
+  6, is that line from the Release build at 48 and 24 MHz. The other ports
+  use 6 until measured.
+- `usDelay` and `msDelay` take the count apart from the product: the rest
+  below 2^31 cycles and the number of 2^31-cycle parts. The same poll loop
+  waits the rest, then each part, so a counter difference never misses its
+  target. `nsDelay` needs its count below 2^31 cycles: the full range up to
+  a 500 MHz CPU clock.
+- An interrupt extends a delay only when its handler runs past the end.
+- Until November 30, 2026 each delay divided its count by 10^9, 10^6 or
+  10^3 in 64 bits before reading the counter: about 215 cycles added to
+  every delay, 1.6 us for `nsDelay(100)` at 160 MHz, and 160 to 170 bytes
+  per call at -Os. A call is now 30 bytes for `nsDelay` and 58 for
+  `usDelay` and `msDelay` at -Os.
+- `tests/riscv/run_delay.py` runs the header on unicorn for the ISAs of
+  the ports at -O0, -Os and -O2, with an in-order cycle table: no division
+  in the delays, the factors of the formulas, an offset of 4 cycles: no
+  delay more than 5 cycles shorter than its count, a call at most 6 cycles
+  beyond it at -Os and -O2 and 28 at -O0, the frame of the calling function
+  included, and counts beyond 2^32 cycles. The cycle table is a model, not
+  a measure of a core.
+- The fraction in the factors costs nothing at a whole-MHz CPU clock and
+  keeps the count exact at the others. With whole cycles per us, rounded up,
+  `usDelay(1000)` in the same model is 2.9 percent long at 17.5 MHz, 5
+  percent at 13.33 MHz, twice as long at 500 kHz and 30 times at 32.768 kHz,
+  against 0.05, 0.04, 1.6 and 16 percent with the factors (November 30,
+  2026).
 
 ### RC oscillator calibration
 
@@ -159,8 +284,7 @@ For the author of an MCU port and of its drivers.
    crystal uses it, a board without one uses the RC. `g_McuOsc.CoreFreq`
    is the CPU frequency to select: 0 is the fastest the MCU supports,
    otherwise the fastest supported frequency at or below it, or the slowest
-   one when it is below all of them. The 0.14 port branch adds this field
-   to the board descriptor.
+   one when it is below all of them.
 2. Assign the peripheral clocks in the clock tree configuration and number
    them. Each driver of the port requests the one its device runs from.
 3. The device asks for its clock. The clock code does not read device
@@ -358,6 +482,9 @@ prescaler for `Freq`:
    `TimerDev_t` can call Init again after Disable. A port also refuses a
    timer that a running radio stack uses directly. `sDelay` relies on this
    to take only a free timer.
+8. `TimerInit()` sets `nsSetup` of the `TimerDev_t` from a const table of
+   the timer driver, one value for each DevNo, in nanoseconds. TimerTest
+   measures the values. A timer not measured has 0.
 
 An explicit `ClkSrc` remains available for users who require a
 particular supported timer clock. Unsupported explicit selections fail
@@ -706,9 +833,9 @@ original duration. RTC and peripheral Timer drivers own their counters;
 none are appropriated by System Core for delay-factor updates.
 
 RISC-V ports use the counter-based delay implementation in
-`RISCV/include/idelay.h`, which obtains the effective CPU frequency
-without ARM loop factors. Do not introduce ARM delay-factor globals on
-RISC-V targets.
+`RISCV/include/idelay.h`. `SystemCoreClockUpdate` of the port sets its
+cycle factors with `IOsonataRiscvDelaySet` after each CPU clock change. Do
+not introduce ARM delay-factor globals on RISC-V targets.
 
 Verify at least 250 ms delays before reduction, at reduced CPU speed,
 and after restoration, using an independent hardware timing reference.

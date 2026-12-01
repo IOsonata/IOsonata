@@ -1291,29 +1291,6 @@ static int nRFxRtcFindAvailTrigger(TimerDev_t * const pTimer)
 	return -1;
 }
 
-/**
- * @brief   Disable timer trigger event.
- *
- * @param   TrigNo : Trigger number to disable. Index value starting at 0
- */
-static inline void nRFxRtcDisableExtTrigger(TimerDev_t * const) {
-}
-
-/**
- * @brief	Enable external timer trigger event.
- *
- * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
- * @param   pContext : Optional pointer to user private data to be passed
- *                     to the callback. This could be a class or structure pointer.
- *
- * @return  true - Success
- */
-bool nRFxRtcEnableExtTrigger(TimerDev_t * const, int, TIMER_EXTTRIG_SENSE)
-{
-	// No support for external trigger
-	return false;
-}
-
 // Release the RTC's physical ownership, not merely its LFCLK request.
 // A live PEI binding must be disconnected by its caller before shutdown.
 static bool nRFxRtcPowerOff(TimerDev_t * const pTimer)
@@ -1541,8 +1518,6 @@ bool nRFxRtcInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
     pTimer->EnableTrigger = nRFxRtcEnableTrigger;
 	pTimer->GetTaskEndpoint = nRFxRtcTaskEndpoint;
 	pTimer->ExecuteTask = nRFxRtcExecuteTask;
-    pTimer->DisableExtTrigger = nRFxRtcDisableExtTrigger;
-    pTimer->EnableExtTrigger = nRFxRtcEnableExtTrigger;
 
     reg->TASKS_STOP = 1;
     reg->EVENTS_OVRFLW = 0;
