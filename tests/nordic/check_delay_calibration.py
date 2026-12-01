@@ -22,9 +22,9 @@ class Nrf52DelayCalibration(unittest.TestCase):
 
     def test_measured_nrf52832_factor_is_retained(self):
         self.assertIn("ArmDelayClockSetDivisors(SystemCoreClock,", self.system)
-        self.assertIn("13001042UL, 3000240UL", self.system)
-        self.assertIn("13001174UL, 3000210UL", self.system)
-        self.assertEqual(64000000 * 1000000 // 13001042, 4922682)
+        self.assertIn("8000493UL, 3000240UL", self.system)
+        self.assertIn("8000535UL, 3000210UL", self.system)
+        self.assertEqual(64000000 * 1000000 // 8000493, 7999507)
         self.assertEqual(64000000 * 1000000 // 3000240, 21331626)
         self.assertIn('#include "idelay.h"', self.system)
 
@@ -36,17 +36,22 @@ class Nrf52DelayCalibration(unittest.TestCase):
         self.assertIn("nsFactor = ((uint64_t)CpuHz * 1000000ULL) / NsDivisor", helper)
 
     def test_fixed_point_loop_units(self):
-        self.assertIn("SystemMicroSecLoopCnt + 999999ULL) / 1000000ULL", self.delay)
-        self.assertIn("SystemnsDelayFactor + 999999999ULL) / 1000000000ULL",
-                      self.delay)
+        # Loops per us and per ns with 16 fraction bits, from loops per second
+        # with a multiply: 2^16 / 10^6 and 2^16 / 10^9 times 2^32, rounded up
+        self.assertIn("LoopsPerSecond * 281474977U) >> 32", self.delay)
+        self.assertIn("LoopsPerSecond * 281475U) >> 32", self.delay)
+        self.assertEqual(-(-2 ** 48 // 1000000), 281474977)
+        self.assertEqual(-(-2 ** 48 // 1000000000), 281475)
+        self.assertIn('[factor] "l" (SystemMicroSecLoopCnt)', self.delay)
+        self.assertIn('[factor] "l" (SystemnsDelayFactor)', self.delay)
 
     def test_250ms_scale_at_64mhz(self):
         frequency = 64000000
-        us_factor = frequency * 1000000 // 13001042
+        us_factor = frequency * 1000000 // 8000493
         ns_factor = frequency * 1000000 // 3000240
         long_loops = (250000 * us_factor + 999999) // 1000000
         short_loops = (250000000 * ns_factor + 999999999) // 1000000000
-        self.assertLess(abs(long_loops * 13001042 // 1000000 - 16000000), 128)
+        self.assertLess(abs(long_loops * 8000493 // 1000000 - 16000000), 128)
         # nRF52832 hardware measured 21331626 SUBS/BGT iterations/s.
         # A previous divisor of 3189000 measured 235299 us.
         self.assertLess(abs(short_loops * 3000240 // 1000 - 16000000000), 128000)

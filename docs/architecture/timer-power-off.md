@@ -65,9 +65,24 @@ SYSCOUNTER.
 
 | MCU | Hardware | PowerOff clock behavior |
 | --- | --- | --- |
+| STM32F0, F4, L152RE, L4, L4+, G4, H7 and WBA65 TIM (shared ST TIM driver) | TIM and the timer interrupts | Stops the counter, disables the bus clock and the interrupts of the timer, gives the HF request back. `TimerInit` refuses the timer until then when another `TimerDev_t` holds it. |
+| STM32L4, L4+, G4 and WBA65 LPTIM (shared ST LPTIM driver) | LPTIM1, LPTIM2 and their interrupts | Stops the counter, disables the bus clock and the interrupt, gives back the `SystemLowFreqClockEnable` request of the LSI or LSE kernel clock, or stops the HSI16 when the timer started it. `TimerInit` refuses the timer until then when another `TimerDev_t` holds it. |
 | SAM D11 and D21 | RTC, TC, TCC and SysTick | Stops the peripheral and disables its bus clock. TC and TCC keep a shared generic clock channel while a sibling uses it. SysTick stops its counter and clears its pending interrupt. |
 | SAM4L | AST and TC | Stops the AST prescaler or TC channel. Releases a driver-enabled TC block clock after the last assigned channel powers off. |
 | SAM4E | TC | Stops the channel, disables its interrupt and gates its peripheral clock. |
+
+## NXP timer drivers
+
+The LPC11Uxx, LPC17xx and LPC546xx ports share `ARM/NXP/src/timer_lpcxx.cpp`.
+PowerOff stops the counter, clears the match interrupts, the triggers and the
+pending NVIC interrupt, releases the high frequency clock request of a running
+timer and turns the timer clock off.
+
+| MCU | Hardware | PowerOff clock behavior |
+| --- | --- | --- |
+| LPC11Uxx | CT16B0, CT16B1, CT32B0 and CT32B1 | Clears the SYSAHBCLKCTRL bit of the timer. |
+| LPC17xx | TIMER0 to TIMER3 | Clears the PCONP bit of the timer. The PCLKSEL divider is kept. |
+| LPC546xx | CTIMER3 and 4 on the async APB bridge, CTIMER0 to 2 | Clears the AHBCLKCTRL or async bridge clock bit of the timer. Turns the async bridge off after the last of CTIMER3 and 4. |
 
 Initialize C timer structures to zero before their first use. Drivers with
 no PowerOff callback return false. Other MCU families will implement

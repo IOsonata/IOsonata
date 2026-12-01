@@ -78,6 +78,51 @@ typedef struct {
 static uint8_t s_Before[MAP_SIZE];
 static volatile bool s_Watched;
 
+// Divider value of an NDEC, PDEC or MDEC encoding (UM10912, NXP SDK
+// pllDecodeN, pllDecodeP, pllDecodeM), independent of the encoders under test
+static uint32_t TestPllDecode(uint32_t Dec, uint32_t Max, uint32_t Seed, uint32_t Mask)
+{
+	uint32_t x;
+	uint32_t i;
+
+	x = Seed;
+	for (i = Max; i >= 3U; i--)
+	{
+		if (Max == 0x100U)
+		{
+			x = (((x ^ (x >> 2U) ^ (x >> 3U) ^ (x >> 4U)) & 1U) << 7U) | ((x >> 1U) & 0x7FU);
+		}
+		else if (Max == 0x20U)
+		{
+			x = (((x ^ (x >> 2U)) & 1U) << 4U) | ((x >> 1U) & 0xFU);
+		}
+		else
+		{
+			x = (((x ^ (x >> 1U)) & 1U) << 14U) | ((x >> 1U) & 0x3FFFU);
+		}
+		if ((x & Mask) == Dec)
+		{
+			return i;
+		}
+	}
+	return UINT32_MAX;
+}
+
+static uint32_t pllDecodeN(uint32_t NDEC)
+{
+	return NDEC == 0x302U ? 1U : NDEC == 0x202U ? 2U : TestPllDecode(NDEC, 0x100U, 0x80U, 0x3FFU);
+}
+
+static uint32_t pllDecodeP(uint32_t PDEC)
+{
+	return PDEC == 0x62U ? 1U : PDEC == 0x42U ? 2U : TestPllDecode(PDEC, 0x20U, 0x10U, 0x7FU);
+}
+
+static uint32_t pllDecodeM(uint32_t MDEC)
+{
+	return MDEC == 0x18003U ? 1U : MDEC == 0x10003U ? 2U : TestPllDecode(MDEC, 0x8000U, 0x4000U, 0x1FFFFU);
+}
+
 static volatile uint32_t *VdStatus(void)
 {
 	return (volatile uint32_t *)0x40020054UL;
@@ -354,77 +399,234 @@ static void TestFailures(void)
 	printf("failures: PASS\n");
 }
 
-// Runtime core selection must leave every register unchanged when busy.
-static void TestCoreClockUsers(void)
+// Startup core clock: the PLL at the closest frequency to the device limit,
+// the 12 MHz FRO when the PLL does not lock. The CPU clock is the stored main
+// clock divided by AHBCLKDIV, the PLL registers are not read.
+static void TestCoreClock(void)
 {
-	for (unsigned bank = 0; bank < 3; bank++)
-	{
-		for (unsigned bit = 0; bit < 32; bit++)
-		{
-			Fresh();
-			SYSCON->PDRUNCFG[1] = SYSCON_PDRUNCFG_PDEN_AUD_PLL_MASK |
-				SYSCON_PDRUNCFG_PDEN_USB1_PLL_MASK;
-			SYSCON->CLKOUTDIV = SYSCON_CLKOUTDIV_HALT_MASK;
-			SYSCON->AHBCLKCTRL[bank] = 1U << bit;
-			if (!Lpc546xxClockUsers())
-			{
-				continue;
-			}
-			Snapshot();
-			g_IrqMasked = bit & 1U;
-			assert(!SystemCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ));
-			assert(g_IrqMasked == (bit & 1U));
-			assert(memcmp(s_Before, (const void *)MAP_BASE, MAP_SIZE) == 0);
-		}
-	}
-	for (unsigned busy = 0; busy < 3; busy++)
-	{
-		Fresh();
-		SYSCON->PDRUNCFG[1] = SYSCON_PDRUNCFG_PDEN_AUD_PLL_MASK |
-			SYSCON_PDRUNCFG_PDEN_USB1_PLL_MASK;
-		SYSCON->CLKOUTDIV = SYSCON_CLKOUTDIV_HALT_MASK;
-		if (busy == 0)
-		{
-			SYSCON->PDRUNCFG[1] &= ~SYSCON_PDRUNCFG_PDEN_AUD_PLL_MASK;
-		}
-		else if (busy == 1)
-		{
-			SYSCON->PDRUNCFG[1] &= ~SYSCON_PDRUNCFG_PDEN_USB1_PLL_MASK;
-		}
-		else
-		{
-			SYSCON->CLKOUTDIV = 0;
-		}
-		Snapshot();
-		assert(!SystemCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ));
-		assert(memcmp(s_Before, (const void *)MAP_BASE, MAP_SIZE) == 0);
-	}
 	Fresh();
-	SYSCON->PDRUNCFG[1] = SYSCON_PDRUNCFG_PDEN_AUD_PLL_MASK |
-		SYSCON_PDRUNCFG_PDEN_USB1_PLL_MASK;
-	SYSCON->CLKOUTDIV = SYSCON_CLKOUTDIV_HALT_MASK;
 	SYSCON->AHBCLKCTRL[0] = SYSCON_AHBCLKCTRL_RTC_MASK | SYSCON_AHBCLKCTRL_GPIO0_MASK;
+	SYSCON->AHBCLKCTRL[1] = SYSCON_AHBCLKCTRL_CTIMER0_MASK;
 	SYSCON->SYSPLLSTAT = SYSCON_SYSPLLSTAT_LOCK_MASK;
-	assert(SystemCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ));
+	assert(Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, 0));
 	assert(SystemCoreClock > 210000000U && SystemCoreClock <= SYSTEM_CORE_CLOCK_MAX);
+	assert(s_Lpc546xxMainFreq == SystemCoreClock);
+	// Peripheral clocks of the application are not checked or changed
 	assert(SYSCON->AHBCLKCTRL[0] == (SYSCON_AHBCLKCTRL_RTC_MASK | SYSCON_AHBCLKCTRL_GPIO0_MASK));
+	assert(SYSCON->AHBCLKCTRL[1] == SYSCON_AHBCLKCTRL_CTIMER0_MASK);
+	assert(SystemPeriphClockGet(0) == SystemCoreClock && SystemPeriphClockGet(1) == 0);
+	assert(SystemPeriphClockSet(0, 1000000) == SystemCoreClock);
+	assert(SystemPeriphClockSet(1, 1000000) == 0);
 	SYSCON->SYSPLLSTAT = 0;
-	SystemCoreClockUpdate();
-	assert(SystemCoreClock == 0);
-	SYSCON->SYSPLLSTAT = SYSCON_SYSPLLSTAT_LOCK_MASK;
 	SYSCON->SYSPLLNDEC = 0x3ff;
 	SystemCoreClockUpdate();
-	assert(SystemCoreClock == 0);
-	SYSCON->SYSPLLSTAT = 0;
-	assert(!SystemCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ));
-	assert(SystemCoreClock == CLK_FRO_12MHZ);
-	SYSCON->PDRUNCFG[0] = SYSCON_PDRUNCFG_PDEN_FRO_MASK;
+	assert(SystemCoreClock == s_Lpc546xxMainFreq);
+	for (uint32_t div = 0; div < 256; div++)
+	{
+		SYSCON->AHBCLKDIV = div;
+		SystemCoreClockUpdate();
+		assert(SystemCoreClock == s_Lpc546xxMainFreq / (div + 1U));
+	}
+	SYSCON->AHBCLKDIV = 0;
 	SystemCoreClockUpdate();
-	assert(SystemCoreClock == 0);
+
+	// Clock requests count the users of the core clock. The RTC crystal is
+	// not a clock the drivers request.
+	SystemHighFreqClockDisable();
+	assert(SystemHighFreqClockEnable());
+	assert(SystemHighFreqClockEnable());
+	SystemHighFreqClockDisable();
+	SystemHighFreqClockDisable();
+	assert(SystemHighFreqClockEnable());
+	SystemHighFreqClockDisable();
+	assert(SystemHighFreqClockStartTime() == 0);
+	assert(!SystemLowFreqClockEnable());
+	SystemLowFreqClockDisable();
+	assert(SystemLowFreqClockStartTime() == 0);
+
+	// LOW_POWER halves the AHB clock with the flash access time for it, the
+	// core voltage stays. PERFORMANCE restores both.
+	{
+		uint32_t perf = SystemCoreClock;
+		uint32_t flash = SYSCON->FLASHCFG;
+		uint32_t vd[6];
+
+		memcpy(vd, (const void *)LPC546XX_VD_LEVEL, sizeof(vd));
+		assert(SystemPowerModeGet() == SYSTEM_POWER_MODE_PERFORMANCE);
+		assert(SystemPowerModeSet(SYSTEM_POWER_MODE_PERFORMANCE));
+		assert(SystemCoreClock == perf && SYSCON->AHBCLKDIV == 0);
+		assert(SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));
+		assert(SystemPowerModeGet() == SYSTEM_POWER_MODE_LOW_POWER);
+		assert(SYSCON->AHBCLKDIV == 1 && SystemCoreClock == perf / 2U);
+		assert(SystemPeriphClockGet(0) == perf / 2U);
+		assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 11000000U)));
+		assert((SYSCON->FLASHCFG & SYSCON_FLASHCFG_FLASHTIM_MASK) < (flash & SYSCON_FLASHCFG_FLASHTIM_MASK));
+		assert(memcmp(vd, (const void *)LPC546XX_VD_LEVEL, sizeof(vd)) == 0);
+		assert(SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));
+		assert(SYSCON->AHBCLKDIV == 1);
+		assert(SystemPowerModeSet(SYSTEM_POWER_MODE_PERFORMANCE));
+		assert(SystemPowerModeGet() == SYSTEM_POWER_MODE_PERFORMANCE);
+		assert(SYSCON->AHBCLKDIV == 0 && SystemCoreClock == perf);
+		assert(SYSCON->FLASHCFG == flash);
+		assert(!SystemPowerModeSet((SYSTEM_POWER_MODE)2));
+		assert(SystemPowerModeGet() == SYSTEM_POWER_MODE_PERFORMANCE && SYSCON->AHBCLKDIV == 0);
+	}
+
+	SYSCON->SYSPLLSTAT = 0;
+	assert(!Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, 0));
+	assert(SystemCoreClock == CLK_FRO_12MHZ && s_Lpc546xxMainFreq == CLK_FRO_12MHZ);
+	assert(SYSCON->AHBCLKDIV == 0);
 	Snapshot();
-	assert(!SystemLowFreqClockSelect(OSC_TYPE_XTAL, 32768));
+	assert(!Lpc546xxCoreClockSelect(OSC_TYPE_RC, 11999999, 0));
+	assert(!Lpc546xxCoreClockSelect(OSC_TYPE_XTAL, 999999, 0));
+	assert(!Lpc546xxCoreClockSelect(OSC_TYPE_XTAL, 25000001, 0));
+	assert(!Lpc546xxCoreClockSelect((OSC_TYPE)99, 12000000, 0));
 	assert(memcmp(s_Before, (const void *)MAP_BASE, MAP_SIZE) == 0);
-	printf("core clock ownership and failure: PASS\n");
+	printf("core clock setup, clock requests, running modes and failure: PASS\n");
+}
+
+// CPU frequency the core clock setup picks for a wanted frequency, by an
+// exhaustive search of the PLL dividers: the fastest not above the wanted
+// one, the lowest output when the wanted one is below all
+static uint32_t RefCoreFreq(uint32_t Fin, uint32_t Want)
+{
+	uint32_t best = 0;
+	uint32_t slow = UINT32_MAX;
+	uint32_t pmax = PVALMAX;
+
+	if (Want == 0 || Want > SYSTEM_CORE_CLOCK_MAX)
+	{
+		Want = SYSTEM_CORE_CLOCK_MAX;
+	}
+	for (uint32_t p = 0; p <= pmax; p++)
+	{
+		uint32_t div = p == 0 ? 1U : 2U * p;
+
+		for (uint32_t n = 1; n <= 256 && Fin / n >= 1000000U; n++)
+		{
+			for (uint32_t m = 1; m <= 32768; m++)
+			{
+				uint64_t cco = ((uint64_t)Fin * 2U * m) / n;
+				uint32_t f;
+
+				if (cco > LPC546XX_PLL_CCO_MAX)
+				{
+					break;
+				}
+				if (cco < LPC546XX_PLL_CCO_MIN)
+				{
+					continue;
+				}
+				f = (uint32_t)(cco / div);
+				if (f < slow)
+				{
+					slow = f;
+				}
+				if (cco <= (uint64_t)Want * div && f > best)
+				{
+					best = f;
+				}
+			}
+		}
+	}
+
+	return best != 0 ? best : slow;
+}
+
+static uint32_t RefFlashTim(uint32_t Freq)
+{
+	uint32_t tim = 0;
+
+	if (Freq > LPC546XX_VD_FREQ_HIGH)
+	{
+		return LPC546XX_FLASHTIM_VD_HIGH;
+	}
+	while (tim < sizeof(s_FlashTimFreq) / sizeof(s_FlashTimFreq[0]) - 1U && Freq > s_FlashTimFreq[tim])
+	{
+		tim++;
+	}
+
+	return tim;
+}
+
+static void CheckCoreFreq(OSC_TYPE Type, uint32_t Fin, uint32_t Want)
+{
+	uint32_t f = RefCoreFreq(Fin, Want);
+	uint32_t n, m, p, out;
+	uint32_t vd = f > LPC546XX_VD_FREQ_HIGH ? LPC546XX_VD_1V40 :
+				  (f > LPC546XX_VD_FREQ_MID ? LPC546XX_VD_1V30 : LPC546XX_VD_1V20);
+
+	Fresh();
+	SYSCON->SYSPLLSTAT = SYSCON_SYSPLLSTAT_LOCK_MASK;
+	assert(Lpc546xxCoreClockSelect(Type, Fin, Want));
+	assert(f != 0 && SystemCoreClock == f && s_Lpc546xxMainFreq == f);
+	assert(SYSCON->AHBCLKDIV == 0);
+	assert(SYSCON->SYSPLLCLKSEL == (Type == OSC_TYPE_RC ? 0U : 1U));
+	assert(SYSCON->MAINCLKSELB == LPC546XX_MAINCLKSELB_PLL);
+	// The registers decode to the frequency
+	n = pllDecodeN(SYSCON->SYSPLLNDEC & SYSCON_SYSPLLNDEC_NDEC_MASK);
+	m = pllDecodeM(SYSCON->SYSPLLMDEC & SYSCON_SYSPLLMDEC_MDEC_MASK);
+	p = (SYSCON->SYSPLLCTRL & SYSCON_SYSPLLCTRL_DIRECTO_MASK) != 0 ? 0U :
+		pllDecodeP(SYSCON->SYSPLLPDEC & SYSCON_SYSPLLPDEC_PDEC_MASK);
+	out = (uint32_t)((((uint64_t)Fin * 2U * m) / n) / (p == 0 ? 1U : 2U * p));
+	assert(out == f);
+	// Core voltage and flash access time follow the CPU frequency
+	assert(LPC546XX_VD_LEVEL[0] == vd && LPC546XX_VD_LEVEL[3] == vd);
+	assert(LPC546XX_VD_LEVEL[1] == LPC546XX_VD_1V25 && LPC546XX_VD_LEVEL[2] == LPC546XX_VD_1V20);
+	assert((SYSCON->FLASHCFG & SYSCON_FLASHCFG_FLASHTIM_MASK) == SYSCON_FLASHCFG_FLASHTIM(RefFlashTim(f)));
+}
+
+// g_McuOsc.CoreFreq: the fastest PLL output not above it
+static void TestCoreFreq(void)
+{
+	static const uint32_t want[] = {
+		0, 1, 1000000, 4296874, 4296875, 4300000, 12000000, 12000001, 24000000, 48000000, 50000000, 96000000,
+		100000000, 100000001, 120000000, 150000000, 180000000, 180000001, 200000000, 219999999,
+		220000000, 220000001, UINT32_MAX,
+	};
+	static const struct { OSC_TYPE Type; uint32_t Freq; } osc[] = {
+		{ OSC_TYPE_RC, 12000000 }, { OSC_TYPE_XTAL, 12000000 }, { OSC_TYPE_XTAL, 16000000 },
+		{ OSC_TYPE_XTAL, 24000000 }, { OSC_TYPE_TCXO, 25000000 }, { OSC_TYPE_XTAL, 1000000 },
+	};
+
+	for (size_t o = 0; o < sizeof(osc) / sizeof(osc[0]); o++)
+	{
+		for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++)
+		{
+			CheckCoreFreq(osc[o].Type, osc[o].Freq, want[i]);
+		}
+	}
+	// Named results with the FRO
+	Fresh();
+	SYSCON->SYSPLLSTAT = SYSCON_SYSPLLSTAT_LOCK_MASK;
+	assert(Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, 100000000));
+	assert(SystemCoreClock == 100000000 && LPC546XX_VD_LEVEL[0] == LPC546XX_VD_1V20);
+	assert(Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, 102000000));
+	assert(SystemCoreClock > 100000000 && SystemCoreClock <= 102000000 && LPC546XX_VD_LEVEL[0] == LPC546XX_VD_1V30);
+	assert(Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, 180000000));
+	assert(SystemCoreClock == 180000000 && LPC546XX_VD_LEVEL[0] == LPC546XX_VD_1V30);
+	assert(Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, 0));
+	assert(SystemCoreClock > 210000000U && LPC546XX_VD_LEVEL[0] == LPC546XX_VD_1V40);
+	// The lock failure keeps the FRO whatever the wanted frequency
+	SYSCON->SYSPLLSTAT = 0;
+	assert(!Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, 100000000));
+	assert(SystemCoreClock == CLK_FRO_12MHZ && SYSCON->AHBCLKDIV == 0);
+	// SystemInit with the board descriptor
+	SYSCON->SYSPLLSTAT = SYSCON_SYSPLLSTAT_LOCK_MASK;
+	g_McuOsc.CoreFreq = 60000000;
+	SystemInit();
+	assert(SystemCoreClock == RefCoreFreq(12000000, 60000000) && SystemCoreClock <= 60000000);
+	g_McuOsc.CoreFreq = 0;
+	SystemInit();
+	assert(SystemCoreClock == RefCoreFreq(12000000, 0));
+	// An unusable crystal falls back to the FRO, keeping the wanted frequency
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_XTAL;
+	g_McuOsc.CoreOsc.Freq = 999999;
+	g_McuOsc.CoreFreq = 60000000;
+	SystemInit();
+	assert(SystemCoreClock == RefCoreFreq(12000000, 60000000));
+	g_McuOsc.CoreFreq = 0;
+	printf("core frequency selection: PASS\n");
 }
 
 int main(void)
@@ -432,7 +634,8 @@ int main(void)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	assert(mmap((void *)MAP_BASE, MAP_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) ==
 		   (void *)MAP_BASE);
-	TestCoreClockUsers();
+	TestCoreClock();
+	TestCoreFreq();
 	TestAudioRates();
 	TestClosest();
 	TestFailures();

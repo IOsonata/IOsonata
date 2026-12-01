@@ -93,10 +93,6 @@ int main()
 		SYSTEM_RESET_POWERON, SYSTEM_RESET_WAKE_PIN, SYSTEM_RESET_WDT,
 		SYSTEM_RESET_SOFT, SYSTEM_RESET_PIN
 	};
-	static const int ports[] = {0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0};
-	static const int pins[] = {0,1,2,4,5,8,9,11,14,19,20,30,2,5,15,16};
-	uint32_t before;
-	uint32_t bit;
 	int i;
 
 	for (i = 0; i < 5; i++)
@@ -118,23 +114,6 @@ int main()
 	s_Supc.SUPC_WUMR = SUPC_WUMR_RTTEN;
 	s_Rtt.RTT_SR = RTT_SR_ALMS;
 	assert(SystemResetReason() == SYSTEM_RESET_WAKE_TIMER);
-	for (i = 0; i < 16; i++)
-	{
-		bit = 1U << i;
-		s_Supc.SUPC_WUIR = 0xffffffffU;
-		assert(SystemWakePin(ports[i], pins[i], IOPINSENSE_LOW_TRANSITION));
-		assert(s_Supc.SUPC_WUIR == (0xffffffffU & ~(bit << 16)));
-		assert(SystemWakePin(ports[i], pins[i], IOPINSENSE_HIGH_TRANSITION));
-		assert(s_Supc.SUPC_WUIR == 0xffffffffU);
-		assert(SystemWakePin(ports[i], pins[i], IOPINSENSE_DISABLE));
-		assert(s_Supc.SUPC_WUIR == (0xffffffffU & ~(bit | (bit << 16))));
-		assert(s_Mask == 0);
-	}
-	before = s_Supc.SUPC_WUIR;
-	assert(!SystemWakePin(-1, 0, IOPINSENSE_LOW_TRANSITION));
-	assert(!SystemWakePin(0, 3, IOPINSENSE_LOW_TRANSITION));
-	assert(!SystemWakePin(0, 0, IOPINSENSE_TOGGLE));
-	assert(s_Supc.SUPC_WUIR == before);
 	assert(SystemRetRegCount() == 20);
 	for (i = 0; i < 20; i++)
 	{
@@ -153,24 +132,24 @@ int main()
 		assert(false);
 	}
 	assert(s_Supc.SUPC_CR == (SUPC_CR_KEY_PASSWD | SUPC_CR_VROFF));
-	assert(SystemLowFreqClockSelect(OSC_TYPE_RC, 32000));
+	assert(Sam4eSlowClockSelect(OSC_TYPE_RC, 32000));
 	assert(g_McuOsc.LowPwrOsc.Freq == 32000);
-	assert(!SystemLowFreqClockSelect(OSC_TYPE_XTAL, 40000));
+	assert(!Sam4eSlowClockSelect(OSC_TYPE_XTAL, 40000));
 	assert(s_ClockCommand == 0);
-	assert(!SystemLowFreqClockSelect(OSC_TYPE_XTAL, 32768));
+	assert(!Sam4eSlowClockSelect(OSC_TYPE_XTAL, 32768));
 	assert(g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC);
 	assert(s_ClockCommand == (SUPC_CR_KEY_PASSWD | SUPC_CR_XTALSEL));
 	s_ClockStarts = true;
-	assert(SystemLowFreqClockSelect(OSC_TYPE_XTAL, 32768));
+	assert(Sam4eSlowClockSelect(OSC_TYPE_XTAL, 32768));
 	assert(g_McuOsc.LowPwrOsc.Type == OSC_TYPE_XTAL);
 	assert(g_McuOsc.LowPwrOsc.Freq == 32768);
-	assert(!SystemLowFreqClockSelect(OSC_TYPE_RC, 32000));
-	assert(!SystemLowFreqClockSelect(OSC_TYPE_TCXO, 32768));
+	assert(!Sam4eSlowClockSelect(OSC_TYPE_RC, 32000));
+	assert(!Sam4eSlowClockSelect(OSC_TYPE_TCXO, 32768));
 	s_Clock.SUPC_SR.Value = 0;
 	s_ClockCommand = 0;
 	s_Clock.SUPC_MR = SUPC_MR_BODRSTEN;
-	assert(SystemLowFreqClockSelect(OSC_TYPE_TCXO, 32768));
+	assert(Sam4eSlowClockSelect(OSC_TYPE_TCXO, 32768));
 	assert(s_Clock.SUPC_MR == (SUPC_MR_KEY_PASSWD | SUPC_MR_BODRSTEN | SUPC_MR_OSCBYPASS));
-	assert(!SystemLowFreqClockSelect(OSC_TYPE_XTAL, 32768));
-	puts("SAM4E reset, wake pins, retention, Backup entry and slow clock PASS");
+	assert(!Sam4eSlowClockSelect(OSC_TYPE_XTAL, 32768));
+	puts("SAM4E reset, retention, Backup entry and slow clock PASS");
 }

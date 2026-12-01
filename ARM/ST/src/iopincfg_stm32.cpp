@@ -50,6 +50,12 @@ typedef struct {
 
 static Stm32ExtiHook_t s_ExtiHook[IOPIN_MAX_INT];
 
+#if defined(STM32F030x8) || defined(STM32L152xE) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || \
+	defined(IOSONATA_STM32_H7) || defined(IOSONATA_STM32_WBA)
+// GPIO-only applications need not link SystemPowerOff.
+extern void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense) __attribute__((weak));
+#endif
+
 static bool Stm32GpioEnableClock(int PortNo)
 {
 	if (Stm32Gpio(PortNo) == NULL)
@@ -345,19 +351,27 @@ static void Stm32ExtiMask(uint32_t Mask, bool Enable)
 #endif
 }
 
-static void Stm32ExtiEdges(uint32_t Mask, IOPINSENSE Sense)
+static void Stm32ExtiEdges(int PinNo, IOPINSENSE Sense)
 {
+	uint32_t mask = 1UL << PinNo;
 	uint32_t rising = (Sense == IOPINSENSE_HIGH_TRANSITION ||
-					   Sense == IOPINSENSE_TOGGLE) ? Mask : 0U;
+					   Sense == IOPINSENSE_TOGGLE) ? mask : 0U;
 	uint32_t falling = (Sense == IOPINSENSE_LOW_TRANSITION ||
-						Sense == IOPINSENSE_TOGGLE) ? Mask : 0U;
+						Sense == IOPINSENSE_TOGGLE) ? mask : 0U;
 
 #if defined(IOSONATA_STM32_WBA) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || defined(IOSONATA_STM32_H7)
-	EXTI->RTSR1 = (EXTI->RTSR1 & ~Mask) | rising;
-	EXTI->FTSR1 = (EXTI->FTSR1 & ~Mask) | falling;
+	EXTI->RTSR1 = (EXTI->RTSR1 & ~mask) | rising;
+	EXTI->FTSR1 = (EXTI->FTSR1 & ~mask) | falling;
 #else
-	EXTI->RTSR = (EXTI->RTSR & ~Mask) | rising;
-	EXTI->FTSR = (EXTI->FTSR & ~Mask) | falling;
+	EXTI->RTSR = (EXTI->RTSR & ~mask) | rising;
+	EXTI->FTSR = (EXTI->FTSR & ~mask) | falling;
+#endif
+#if defined(STM32F030x8) || defined(STM32L152xE) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || \
+	defined(IOSONATA_STM32_H7) || defined(IOSONATA_STM32_WBA)
+	if (Stm32PowerOffPinInterrupt != NULL)
+	{
+		Stm32PowerOffPinInterrupt(s_ExtiHook[PinNo].PortNo, PinNo, (int)Sense);
+	}
 #endif
 }
 
@@ -511,7 +525,7 @@ void IOPinDisableInterrupt(int IntNo)
 	IRQn_Type irq = Stm32ExtiIRQ(IntNo);
 
 	Stm32ExtiMask(mask, false);
-	Stm32ExtiEdges(mask, IOPINSENSE_DISABLE);
+	Stm32ExtiEdges(IntNo, IOPINSENSE_DISABLE);
 	Stm32ExtiClear(mask);
 
 	s_ExtiHook[IntNo].Handler = NULL;
@@ -559,10 +573,10 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio, uint32_t PortNo,
 
 	Stm32ExtiMask(mask, false);
 	Stm32ExtiSelect((int)PortNo, (int)PinNo);
-	Stm32ExtiEdges(mask, Sense);
+	s_ExtiHook[PinNo].PortNo = (uint8_t)PortNo;
+	Stm32ExtiEdges((int)PinNo, Sense);
 	Stm32ExtiClear(mask);
 
-	s_ExtiHook[PinNo].PortNo = (uint8_t)PortNo;
 	s_ExtiHook[PinNo].pContext = pContext;
 	s_ExtiHook[PinNo].Handler = Handler;
 
@@ -597,7 +611,7 @@ void IOPinSetSense(int PortNo, int PinNo, IOPINSENSE Sense)
 		return;
 	}
 
-	Stm32ExtiEdges(1UL << (unsigned)PinNo, Sense);
+	Stm32ExtiEdges(PinNo, Sense);
 }
 
 extern "C" {

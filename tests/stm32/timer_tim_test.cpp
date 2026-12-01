@@ -201,6 +201,27 @@ extern "C" uint32_t SystemPeriphClockGet(int Idx)
 	return Idx >= 0 && Idx < 2 ? s_Pclk[Idx] : 0;
 }
 
+// Requests of the shared high frequency clock
+static int s_HfEnable;
+static int s_HfDisable;
+static bool s_HfFail;
+
+extern "C" bool SystemHighFreqClockEnable(void)
+{
+	if (s_HfFail)
+	{
+		return false;
+	}
+	s_HfEnable++;
+
+	return true;
+}
+
+extern "C" void SystemHighFreqClockDisable(void)
+{
+	s_HfDisable++;
+}
+
 static bool s_NvicEn[256];
 static bool s_NvicPend[256];
 static uint32_t s_NvicPrio[256];
@@ -704,7 +725,7 @@ static void TestEach(void)
 		CHECK(s_NvicEn[info.IrqNo] && s_NvicEn[info.CcIrqNo]);
 		CHECK(s_NvicPrio[info.IrqNo] == 2 && s_NvicPrio[info.CcIrqNo] == 2);
 		CHECK(d.GetMaxTrigger(&d) == trig && d.FindAvailTrigger(&d) == 0);
-		CHECK(d.EnableExtTrigger(&d, 0, TIMER_EXTTRIG_SENSE_TOGGLE) == false);
+		CHECK(TimerEnableExtTrigger(&d, 0, TIMER_EXTTRIG_SENSE_TOGGLE) == false);
 
 		// All triggers, single shot, 1 ms
 		for (int n = 0; n < trig; n++)
@@ -1064,8 +1085,13 @@ static void TestBinding(void)
 	CHECK((Reg(0).CR1 & TIM_CR1_CEN) == 0 && Reg(0).DIER == 0);
 	CHECK((*s_StTimInfo[0].pEnReg & s_StTimInfo[0].Mask) == 0);
 
-	// Taken by another TimerDev_t: the first one does nothing
+	// Held by another TimerDev_t: refused until its PowerOff
+	CHECK(TimerInit(&t2, &cfg) == false && t2.Enable == nullptr);
+	CHECK(Stm32TimFind(&t1) == DevNo(1) && Stm32TimFind(&t2) == -1);
+	CHECK(TimerPowerOff(&t1) && t1.PowerOff == nullptr && TimerPowerOff(&t1) == false);
 	CHECK(TimerInit(&t2, &cfg));
+
+	// Powered off: the first one does nothing
 	CHECK(Stm32TimFind(&t1) == -1 && Stm32TimFind(&t2) == DevNo(1));
 	Advance(100);
 	CHECK(t1.GetTickCount(&t1) == 0 && t1.GetMaxTrigger(&t1) == 0 && t1.FindAvailTrigger(&t1) == -1);
@@ -1087,6 +1113,69 @@ static void TestBinding(void)
 	CHECK(s_LptRelease == 0 && s_LptBound[0] == nullptr);
 #endif
 	Stm32TimRelease(DevNo(1));
+}
+
+// A test leaves its timers held by TimerDev_t that go out of use: give them back
+static void ReleaseAll(void)
+{
+	for (int i = 0; i < ST_TIM_CNT; i++)
+	{
+		Stm32TimRelease(DevNo(i));
+	}
+}
+
+// Clock requests, PowerOff, the ownership of a timer and its setup time
+static void TestPower(void)
+{
+	static TimerDev_t t, u;
+	TimerCfg_t cfg = { DevNo(0), TIMER_CLKSRC_DEFAULT, 1000000, 2, EvtHandler, false };
+	const int on = ST_TIM_HF_REQUEST;
+	int en = s_HfEnable;
+	int dis = s_HfDisable;
+
+	memset(&t, 0, sizeof(t));
+	memset(&u, 0, sizeof(u));
+
+	// A clock that does not start refuses Init
+	if (on)
+	{
+		s_HfFail = true;
+		CHECK(TimerInit(&t, &cfg) == false);
+		CHECK(s_StTimDev[0].pTimer == nullptr && (Reg(0).CR1 & TIM_CR1_CEN) == 0);
+		s_HfFail = false;
+	}
+
+	// Init holds one request, also when called again
+	CHECK(TimerInit(&t, &cfg));
+	CHECK(t.PowerOff != nullptr && t.nsSetup == s_StTimSetup[0]);
+	CHECK(s_HfEnable == en + on && s_HfDisable == dis);
+	CHECK(TimerInit(&t, &cfg));
+	CHECK(s_HfEnable == en + on && s_HfDisable == dis);
+
+	// Disable releases it once, Enable requests it again
+	t.Disable(&t);
+	t.Disable(&t);
+	CHECK(s_HfDisable == dis + on && (Reg(0).CR1 & TIM_CR1_CEN) == 0);
+	if (on)
+	{
+		s_HfFail = true;
+		CHECK(t.Enable(&t) == false && (Reg(0).CR1 & TIM_CR1_CEN) == 0);
+		s_HfFail = false;
+	}
+	CHECK(t.Enable(&t) && (Reg(0).CR1 & TIM_CR1_CEN) != 0);
+	CHECK(s_HfEnable == en + 2 * on);
+
+	// Another TimerDev_t is refused, the first keeps counting
+	CHECK(TimerInit(&u, &cfg) == false && u.Enable == nullptr);
+	CHECK(s_HfEnable == en + 2 * on && (Reg(0).CR1 & TIM_CR1_CEN) != 0);
+
+	// PowerOff stops it, gives the clock and the timer back
+	CHECK(TimerPowerOff(&t));
+	CHECK(s_HfDisable == dis + 2 * on && (Reg(0).CR1 & TIM_CR1_CEN) == 0);
+	CHECK((*s_StTimInfo[0].pEnReg & s_StTimInfo[0].Mask) == 0);
+	CHECK(TimerInit(&u, &cfg));
+	CHECK(TimerPowerOff(&u));
+	CHECK(s_HfEnable - en == s_HfDisable - dis);
 }
 
 #ifdef TEST_VECTOR_OVERRIDE
@@ -1141,11 +1230,18 @@ int main(int argc, char **argv)
 	TestTable();
 	TestInitRefusal();
 	TestClock();
+	ReleaseAll();
 	TestEach();
+	ReleaseAll();
 	TestFour();
+	ReleaseAll();
 	TestAdvanced();
+	ReleaseAll();
 	TestShared();
+	ReleaseAll();
 	TestBinding();
+	ReleaseAll();
+	TestPower();
 #endif
 
 	CHECK(g_TestIrqState == 0);

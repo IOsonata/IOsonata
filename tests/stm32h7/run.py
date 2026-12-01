@@ -76,9 +76,12 @@ def emulate(path):
         u.mem_write(address, struct.pack('<I', value))
 
     def ready(uc, access, address, size, value, data):
-        if address == 0x58024400:  # RCC CR, HSI and PLL1 ready
+        if address == 0x58024400:  # RCC CR, HSI, CSI, HSE and PLL1 ready
             value = read(address)
             value = (value | 4) if value & 1 else value & ~4
+            value |= 1 << 5  # HSIDIVF
+            value = (value | (1 << 8)) if value & (1 << 7) else value & ~(1 << 8)  # CSIRDY
+            value = (value | (1 << 17)) if value & (1 << 16) else value & ~(1 << 17)  # HSERDY
             value = (value | (1 << 13)) if value & (1 << 12) and not read(symbols["UsbClockFailure"]) else value & ~(1 << 13)
             value = (value | (1 << 25)) if value & (1 << 24) else value & ~(1 << 25)
             write(address, value)

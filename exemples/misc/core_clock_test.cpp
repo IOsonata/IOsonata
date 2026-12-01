@@ -8,9 +8,15 @@ come from the System Core configuration, not from board-specific test lists.
 Both build configurations log to UART without a debugger.
 One LF timer and one HF timer check counting after clock requests are
 released. The HF timer, with the interrupts off, times usDelay, msDelay and
-nsDelay at the highest and lowest CPU frequency, within 2 percent. With
-CORE_CLOCK_TEST_DELAY_CALIBRATION, the delay factors are measured at both
-frequencies, timed again with the measured values, and printed for the port.
+nsDelay at the highest and lowest CPU frequency, within 2 percent, and prints
+the time of 1000 calls of nsDelay of 1 us and of usDelay of 100 us and 1 us.
+With CORE_CLOCK_TEST_DELAY_CALIBRATION, the delay factors are measured at
+both frequencies, timed again with the measured values, and printed for the
+port. Delays that count CPU cycles print the cycles of a call beyond its
+count instead.
+
+@author	Hoang Nguyen Hoan
+@date	Nov. 21, 2026
 
 @license
 
@@ -45,6 +51,12 @@ SOFTWARE.
 #include "idelay.h"
 #include "iopinctrl.h"
 #include "board.h"
+#include "system_core_clock_calibration.h"
+
+// A board.h can set the oscillators and the CPU frequency of the test
+#ifdef MCUOSC
+McuOsc_t g_McuOsc = MCUOSC;
+#endif
 
 #ifndef UART_BAUDRATE
 #define UART_BAUDRATE 1000000
@@ -71,6 +83,11 @@ SOFTWARE.
 #define CORE_CLOCK_TEST_DELAY_US	100000U
 #define CORE_CLOCK_TEST_DELAY_MIN_US	98000U
 #define CORE_CLOCK_TEST_DELAY_MAX_US	102000U
+// Short delays are timed as 1000 calls: the time in us of the 1000 calls is
+// the time in ns of one call, its overhead and the loop included
+#define CORE_CLOCK_TEST_CALLS		1000U
+// usDelay of each short call
+#define CORE_CLOCK_TEST_SHORT_US	100U
 
 // The generic API is declared for every target. A weak reference lets the
 // diagnostic report a missing MCU implementation instead of failing at link
@@ -464,6 +481,7 @@ static uint32_t CoreClockTestDelayTime(int Function)
 	uint32_t start;
 	uint32_t elapsed;
 	uint32_t state;
+	uint32_t i;
 
 	state = DisableInterrupt();
 	start = TimerGetMicrosecond(&s_Timer);
@@ -475,9 +493,33 @@ static uint32_t CoreClockTestDelayTime(int Function)
 	{
 		msDelay(CORE_CLOCK_TEST_DELAY_US / 1000U);
 	}
+	else if (Function == 2)
+	{
+		for (i = 0U; i < CORE_CLOCK_TEST_CALLS; i++)
+		{
+			nsDelay(CORE_CLOCK_TEST_DELAY_US * 1000U / CORE_CLOCK_TEST_CALLS);
+		}
+	}
+	else if (Function == 3)
+	{
+		for (i = 0U; i < CORE_CLOCK_TEST_CALLS; i++)
+		{
+			nsDelay(1000U);
+		}
+	}
+	else if (Function == 4)
+	{
+		for (i = 0U; i < CORE_CLOCK_TEST_CALLS; i++)
+		{
+			usDelay(CORE_CLOCK_TEST_SHORT_US);
+		}
+	}
 	else
 	{
-		nsDelay(100000000U);
+		for (i = 0U; i < CORE_CLOCK_TEST_CALLS; i++)
+		{
+			usDelay(1U);
+		}
 	}
 	elapsed = TimerGetMicrosecond(&s_Timer) - start;
 	EnableInterrupt(state);
@@ -485,11 +527,16 @@ static uint32_t CoreClockTestDelayTime(int Function)
 	return elapsed;
 }
 
-// Time usDelay, msDelay and nsDelay of 100 ms, the result Name passes when
-// each is within 2 percent. pUs and pNs return the usDelay and nsDelay times.
+// Time usDelay and msDelay of 100 ms and 1000 nsDelay of 100 us, the result
+// Name passes when each is within 2 percent. pUs and pNs return the usDelay
+// and nsDelay times. 1000 nsDelay of 1 us, 1000 usDelay of 100 us and 1000
+// usDelay of 1 us are timed and printed.
 static bool CoreClockTestDelayCheck(const char *pName, uint32_t *pUs, uint32_t *pNs)
 {
 	uint32_t elapsed[3];
+	uint32_t shortNs;
+	uint32_t shortUs;
+	uint32_t us1;
 	bool passed;
 	int i;
 
@@ -506,13 +553,20 @@ static bool CoreClockTestDelayCheck(const char *pName, uint32_t *pUs, uint32_t *
 		passed = passed && elapsed[i] >= CORE_CLOCK_TEST_DELAY_MIN_US &&
 			elapsed[i] <= CORE_CLOCK_TEST_DELAY_MAX_US;
 	}
+	shortNs = CoreClockTestDelayTime(3);
+	shortUs = CoreClockTestDelayTime(4);
+	us1 = CoreClockTestDelayTime(5);
 	CoreClockTestReleaseTimer();
 
 	*pUs = elapsed[0];
 	*pNs = elapsed[2];
-	CoreClockTestPrint("CPU %u Hz, 100 ms: usDelay %u us, msDelay %u us, nsDelay %u us\r\n",
+	CoreClockTestPrint("CPU %u Hz, 100 ms: usDelay %u us, msDelay %u us, "
+		"nsDelay 1000 x 100 us %u us\r\n",
 		(unsigned)SystemCoreClockGet(), (unsigned)elapsed[0],
 		(unsigned)elapsed[1], (unsigned)elapsed[2]);
+	CoreClockTestPrint("nsDelay 1000 x 1 us: %u us\r\n", (unsigned)shortNs);
+	CoreClockTestPrint("usDelay 1000 x 100 us: %u us, 1000 x 1 us: %u us\r\n",
+		(unsigned)shortUs, (unsigned)us1);
 	CoreClockTestResult(pName, passed);
 
 	return passed;
@@ -521,6 +575,8 @@ static bool CoreClockTestDelayCheck(const char *pName, uint32_t *pUs, uint32_t *
 // Measure the delay factors at this frequency, DWT when the core has it,
 // the HF timer times otherwise. The delays are timed again with the measured
 // factors before they are printed, then the factors of the code are back.
+// Delays that count CPU cycles have no loop factor: the CPU cycles of a call
+// beyond its count are printed, the value the port takes off each count.
 static void CoreClockTestDelayCalibrate(DelayCalibrationPoint_t *pSample,
 	uint32_t UsElapsed, uint32_t NsElapsed)
 {
@@ -533,6 +589,12 @@ static void CoreClockTestDelayCalibrate(DelayCalibrationPoint_t *pSample,
 		!DelayCalibrationFromTimer(SystemCoreClockGet(), UsElapsed, NsElapsed, pSample))
 	{
 		CoreClockTestPrint("Delay calibration: UNSUPPORTED\r\n");
+		return;
+	}
+	if (pSample->UsLoopsPerSecond == 0U || pSample->NsLoopsPerSecond == 0U)
+	{
+		CoreClockTestPrint("Delay call %u Hz: %u cycles beyond the count\r\n",
+			(unsigned)pSample->CpuHz, (unsigned)pSample->CallCycles);
 		return;
 	}
 	CoreClockTestPrint("Measured %u Hz: us loop/s %u, ns loop/s %u\r\n",
@@ -606,6 +668,32 @@ static void CoreClockTestFlush(void)
 	msDelay(2);
 #endif
 }
+
+#ifdef CORE_CLOCK_TEST_PCLK0_HZ
+// Release the console's clock request before testing a board-supported rate.
+static void CoreClockTestPclk0(void)
+{
+	uint32_t initial = SystemPeriphClockGet(0);
+	uint32_t selected;
+	uint32_t restored;
+	bool selectedOk;
+	bool restoredOk;
+
+	CoreClockTestFlush();
+	UARTDisable(&s_Uart);
+	selected = SystemPeriphClockSet(0, CORE_CLOCK_TEST_PCLK0_HZ);
+	selectedOk = initial != selected && selected == CORE_CLOCK_TEST_PCLK0_HZ &&
+		SystemPeriphClockGet(0) == selected;
+	restored = SystemPeriphClockSet(0, initial);
+	restoredOk = initial != 0U && restored == initial && SystemPeriphClockGet(0) == initial;
+	UARTEnable(&s_Uart);
+
+	CoreClockTestPrint("PCLK0: %u -> %u -> %u Hz\r\n", (unsigned)initial,
+		(unsigned)selected, (unsigned)restored);
+	CoreClockTestResult("PCLK0 selection", selectedOk);
+	CoreClockTestResult("PCLK0 restoration", restoredOk);
+}
+#endif
 
 static void CoreClockTestComplete(void)
 {
@@ -689,6 +777,9 @@ int main(void)
 
 	}
 
+#ifdef CORE_CLOCK_TEST_PCLK0_HZ
+	CoreClockTestPclk0();
+#endif
 	CoreClockTestCalibrationTest();
 	CoreClockTestResult("Invalid PCLK index",
 		SystemPeriphClockGet(-1) == 0U);

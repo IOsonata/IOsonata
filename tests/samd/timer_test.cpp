@@ -250,10 +250,159 @@ static void __WFI()
 	s_WfiTicks = s_SamdTimerData[s_SDelayTimer.DevNo]->pTrig[0].Ticks;
 	Advance(s_SDelayTimer.DevNo, s_WfiTicks);
 }
+// The 64-bit formulas SamdTimerPeriod and SamdTimerNextDeadline replace
+static void RefPeriod(uint32_t Freq, uint64_t nsPeriod, uint32_t *pTicks, uint64_t *pActual)
+{
+	uint64_t ticks = UINT32_MAX;
+
+	if (nsPeriod <= (UINT32_MAX * 1000000000ULL) / Freq)
+	{
+		ticks = (nsPeriod * Freq + 500000000ULL) / 1000000000ULL;
+	}
+	if (ticks < SAMD_TIMER_MIN_TICKS)
+	{
+		ticks = SAMD_TIMER_MIN_TICKS;
+	}
+	*pTicks = (uint32_t)ticks;
+	*pActual = (ticks * 1000000000ULL + Freq / 2) / Freq;
+}
+
+static uint64_t s_Lcg = 0x123456789ABCDEFULL;
+
+static uint64_t Rand64()
+{
+	s_Lcg = s_Lcg * 6364136223846793005ULL + 1442695040888963407ULL;
+
+	return s_Lcg ^ (s_Lcg >> 29);
+}
+
+static void CheckPeriod(uint32_t Freq, uint64_t nsPeriod)
+{
+	uint32_t ticks;
+	uint32_t refTicks;
+	uint64_t actual;
+	uint64_t refActual;
+
+	assert(SamdTimerPeriod(Freq, nsPeriod, &ticks, &actual));
+	RefPeriod(Freq, nsPeriod, &refTicks, &refActual);
+	if (ticks != refTicks || actual != refActual)
+	{
+		printf("Period %u Hz %llu ns: %u %llu, expected %u %llu\n", Freq,
+			   (unsigned long long)nsPeriod, ticks, (unsigned long long)actual,
+			   refTicks, (unsigned long long)refActual);
+		assert(false);
+	}
+}
+
+static void CheckDeadline(uint64_t Deadline, uint32_t Ticks, uint64_t Late)
+{
+	uint64_t now = Deadline + Late;
+	uint64_t res = SamdTimerNextDeadline(Deadline, Ticks, now);
+
+	assert(res == Deadline + (Late / Ticks + 1) * Ticks);
+	assert(res > now && res - now <= Ticks);
+}
+
+// Timer period and deadline computations against the 64-bit formulas
+static void MathCheck()
+{
+	static const uint32_t freqs[] = {
+		1, 3, 32, 1000, 1024, 32768, 46875, 1000000, 1000001, 8000000,
+		47999999, 48000000, 96000000, 999999999, 1000000000, 0x7FFFFFFFU,
+		0x80000000U, 0xFFFFFFFFU
+	};
+	static const uint32_t ticks[] = {
+		SAMD_TIMER_MIN_TICKS, 5, 255, 1000, 65535, 65536, 1000003, 0x7FFFFFFFU,
+		0x80000000U, 0xFFFFFFFEU, 0xFFFFFFFFU
+	};
+	uint64_t limit;
+	uint64_t period[15];
+	uint64_t late[8];
+	uint32_t t;
+
+	assert(SamdTimerMul(0xFFFFFFFFU, 0xFFFFFFFFU) == 0xFFFFFFFE00000001ULL);
+	for (int i = 0; i < 100000; i++)
+	{
+		uint32_t a = (uint32_t)Rand64();
+		uint32_t b = (uint32_t)Rand64();
+
+		assert(SamdTimerMul(a, b) == (uint64_t)a * b);
+	}
+
+	for (uint32_t f : freqs)
+	{
+		limit = (UINT32_MAX * 1000000000ULL) / f;
+		period[0] = 1;
+		period[1] = 2;
+		period[2] = 999;
+		period[3] = 1000;
+		period[4] = 999999999;
+		period[5] = 1000000000;
+		period[6] = 1000000001;
+		period[7] = 0xFFFFFFFFULL;
+		period[8] = 0x100000000ULL;
+		period[9] = limit - 1;
+		period[10] = limit;
+		period[11] = limit + 1;
+		period[12] = 1000000000ULL << 32;
+		period[13] = (1000000000ULL << 32) - 1;
+		period[14] = ~0ULL;
+		for (uint64_t p : period)
+		{
+			if (p != 0)
+			{
+				CheckPeriod(f, p);
+			}
+		}
+		for (int i = 0; i < 20000; i++)
+		{
+			uint64_t p = Rand64() >> (Rand64() % 64);
+
+			if (p != 0)
+			{
+				CheckPeriod(f, p);
+			}
+		}
+	}
+
+	for (uint32_t tk : ticks)
+	{
+		late[0] = tk;
+		late[1] = (uint64_t)tk + 1;
+		late[2] = 2ULL * tk - 1;
+		late[3] = 2ULL * tk;
+		late[4] = 0xFFFFFFFFULL;
+		late[5] = 0x100000000ULL;
+		late[6] = (uint64_t)tk << 32;
+		late[7] = ((uint64_t)tk << 32) + tk - 1;
+		for (uint64_t l : late)
+		{
+			if (l >= tk)
+			{
+				CheckDeadline(0x0000123400005678ULL, tk, l);
+			}
+		}
+		for (int i = 0; i < 20000; i++)
+		{
+			CheckDeadline(Rand64() >> 2, tk, tk + (Rand64() >> (Rand64() % 62 + 2)));
+		}
+	}
+	for (int i = 0; i < 20000; i++)
+	{
+		t = (uint32_t)Rand64();
+		if (t >= SAMD_TIMER_MIN_TICKS)
+		{
+			CheckDeadline(Rand64() >> 2, t, t + (Rand64() >> (Rand64() % 62 + 2)));
+		}
+	}
+}
+
 int main()
 {
 	TimerDev_t timer = {};
 	TimerCfg_t cfg = { .DevNo = 0, .IntPrio = 1, .EvtHandler = Event };
+
+	MathCheck();
 
 	// A long compare followed immediately by WFI must have no pending
 	// synchronization interrupt. Only advancing to the deadline fires it.

@@ -12,7 +12,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include "sam4lxxx.h"
 
 // Supplied by ARM startup in firmware builds.
-uint32_t SystemMicroSecLoopCnt = 1000000UL;
+uint32_t SystemMicroSecLoopCnt = 65536UL;	// 1 loop per us, 16 fraction bits
 uint32_t g_TestMask;
 uint32_t g_TestIpsr;
 static jmp_buf s_Halt;
@@ -67,11 +67,19 @@ int main(void)
 	// with a user of the high frequency clock.
 	*(volatile uint32_t *)&SAM4L_PM->PM_SR = PM_SR_CKRDY;
 	uint32_t performance = SystemCoreClockGet();
+	SystemCoreClockUpdate();
+	uint32_t codeFactor = SystemMicroSecLoopCnt;
+	// A clock read and the HF clock request keep factors set by the caller
+	SystemMicroSecLoopCnt = codeFactor + 1U;
+	assert(SystemCoreClockGet() == performance);
 	assert(SystemHighFreqClockEnable());
+	assert(SystemMicroSecLoopCnt == codeFactor + 1U);
 	assert(SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));
 	assert(SystemCoreClockGet() == performance / 2U);
+	assert(SystemMicroSecLoopCnt != codeFactor + 1U);
 	assert(SystemPowerModeSet(SYSTEM_POWER_MODE_PERFORMANCE));
 	assert(SystemCoreClockGet() == performance);
+	assert(SystemMicroSecLoopCnt == codeFactor);
 	SystemHighFreqClockDisable();
 
 	*(volatile uint32_t *)&SAM4L_BSCIF->BSCIF_PCLKSR = BSCIF_PCLKSR_RC32KRDY;

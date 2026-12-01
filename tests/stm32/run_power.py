@@ -339,6 +339,26 @@ def test_wakepin(e, pins, low):
 	return n
 
 
+def test_pinhook(e, pins):
+	"""The pin driver arms and disarms the wake up of the power off"""
+	for p, b in pins:
+		e.call('SystemWakePin', p, b, DISABLE)
+	p, b = pins[1] if len(pins) > 1 else pins[0]
+	m = e.m
+	set_pull(e, p, b, 2)
+	e.call('PwrTestPinHook', p, b, HIGH)
+	m.set(e.t[12], 0)
+	e.call('SystemPowerOff')
+	reg = m.cr3 if m.fam == 2 else m.wkupepr
+	en = 1 << pins.index((p, b))
+	check(f'P{chr(65 + p)}{b} armed by the pin driver', m.get(reg) & en, en)
+	e.call('PwrTestPinHook', p, b, TOGGLE)
+	e.call('PwrTestPinHook', p, b, DISABLE)
+	e.call('SystemPowerOff')
+	check(f'P{chr(65 + p)}{b} disarmed by the pin driver', m.get(reg) & en, 0)
+	return 2
+
+
 def gpio(e, port):
 	return e.t[13 + port]
 
@@ -435,7 +455,7 @@ def test_ram(e):
 	cases = [
 		('first byte', base, 1, 1), ('whole', base, size, 1), ('last byte', base + size - 1, 1, 1),
 		('past the end', base + size - 8, 16, 0), ('after', base + size, 4, 0), ('before', base - 4, 8, 0),
-		('size 0', base + 16, 0, 1), ('SRAM1', 0x20000000, 16, 0),
+		('size 0', base + 16, 0, 0), ('SRAM1', 0x20000000, 16, 0),
 	]
 	if alias:
 		cases += [('alias', alias, size, 1), ('alias past the end', alias + size - 4, 8, 0)]
@@ -479,6 +499,8 @@ def main():
 						n += test(Emu(exe, cpu))
 					n += test_wakepin(Emu(exe, cpu), pins, low)
 					n += test_poweroff(Emu(exe, cpu), pins, low)
+					if family in ("STM32L4xx", "STM32G4xx", "STM32H7xx"):
+						n += test_pinhook(Emu(exe, cpu), pins)
 				except (Fail, UcError) as ex:
 					raise SystemExit(f'FAIL {part} {opt}: {ex}')
 				print(f'{part} {opt}: {n} checks PASS', flush=True)

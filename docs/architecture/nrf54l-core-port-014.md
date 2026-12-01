@@ -710,8 +710,9 @@ frequency, and CoreClockTest therefore correctly observed only one
 
 To measure the 64-MHz endpoint, create an independently booted,
 matching-library-and-application **64-MHz calibration build** of
-CoreClockTest for each MCU variant, using its existing
-`NRF_CONFIG_CPU_FREQ_MHZ=64` startup selection. Do not mix a
+CoreClockTest for each MCU variant, using the
+`NRF_CONFIG_CPU_FREQ_MHZ=64` startup selection of that time, since
+removed (see the end of this document). Do not mix a
 128-MHz-prebuilt library with a 64-MHz application; clean-build both and
 check `PLL.CURRENTFREQ` / `SystemCoreClockGet()` at startup. Measure
 both loops with the same HF reference, record 64-MHz and 128-MHz
@@ -757,9 +758,9 @@ nanoseconds. Runtime factors select the matching endpoint or
 interpolate at intermediate CPU frequencies.
 
 The temporary `SystemInit()` 64-MHz default has been **reverted**.
-Normal nRF54LM20A boot again defaults to **128 MHz**, while explicit
-`NRF_CONFIG_CPU_FREQ_MHZ=64` continues to select 64 MHz for a dedicated
-calibration or verification build. No LM20B, L15, timer-driver or
+Normal nRF54LM20A boot again defaults to **128 MHz**. At that time an
+explicit `NRF_CONFIG_CPU_FREQ_MHZ=64` still selected 64 MHz for a
+dedicated calibration or verification build; it has since been removed. No LM20B, L15, timer-driver or
 `g_McuOsc` setting was changed by this correction.
 
 **Validation outstanding:** clean-build both LM20A library and
@@ -893,3 +894,70 @@ Core tests and BLE examples using the remote files. A complete local
 Eclipse Debug/Release build matrix and execution of the new Python
 regression have not yet been performed; these remain acceptance checks
 before merging into main.
+
+## CPU frequency compiler define removed (November 29, 2026)
+
+`SystemInit()` of the nRF54L (`system_nrf54l.c`) and of the nRF71
+(`system_nrf71.c`) no longer reads `NRF_CONFIG_CPU_FREQ_MHZ`. That
+compiler define came from the Nordic MDK and is not how IOsonata
+configures an application: configuration is C or C++ data beside the
+application. The nRF54L always boots at 128 MHz and the nRF71 at
+256 MHz, the fastest, as the other IOsonata ports boot at their
+maximum core clock.
+
+`CoreOsc.Freq` is the frequency of the high frequency oscillator, not
+of the CPU. The runtime CPU speed service is `SystemPowerModeSet()`, but
+Nordic documents `PLL.FREQ` as a retained setting chosen on boot only: a
+change on a running system has undefined behavior. The nRF54L and nRF71
+therefore keep refusing `SYSTEM_POWER_MODE_LOW_POWER`.
+
+The boot selection is `McuOsc_t.CoreFreq`, the CPU frequency in Hz the
+application sets in its `g_McuOsc`. 0, the default, selects the fastest.
+Otherwise `SystemInit()` selects the fastest supported frequency at or
+below it:
+
+| `CoreFreq` | nRF54L | nRF71 |
+| --- | --- | --- |
+| 0 | 128 MHz | 256 MHz |
+| below 128 MHz | 64 MHz | 64 MHz |
+| 128 MHz to below 256 MHz | 128 MHz | 128 MHz |
+| 256 MHz and above | 128 MHz | 256 MHz |
+
+`ResetEntry` copies the initialized data before it calls `SystemInit()`,
+so the `g_McuOsc` of the application is in place when `PLL.FREQ` is set.
+The 64-MHz delay points of the nRF54L15 and nRF54LM20 in
+`SystemCoreClockUpdate()` are the ones used at 64 MHz.
+
+### Lower frequency than the retained one: write and reset
+
+`PLL.FREQ` is retained through a reset. After power on the CPU starts at
+64 MHz, and `SystemInit()` raising it to 128 MHz is the boot setting
+Nordic describes. The first IBK-nRF54L15 CoreClockTest at 64 MHz followed
+128 MHz images: the debugger reset kept 128 MHz, `SystemInit()` wrote
+64 MHz on the running CPU and the MCU took a HardFault in the first
+`CalcDelayFactor()` division of `SystemCoreClockUpdate()`. That write was
+retained, and the next reset started at 64 MHz and ran with 0 failures.
+
+`nRF54LCpuFreqSet()` and `nRF71CpuFreqSet()` now do the same on purpose.
+The `PLL.FREQ` values grow as the frequency goes down, on both MCU. When
+the value selected is larger than the retained one, it is written and
+`NVIC_SystemReset()` follows at once, the MCU then starts at the new
+frequency. A raise, or the same frequency, continues without a reset. The
+reset adds the soft reset reason to `RESETREAS`.
+
+Firmware images started one after the other without a power cycle, such
+as a bootloader and its application, must select the same `CoreFreq`.
+With a bootloader at 128 MHz and an application at 64 MHz, each image
+resets into the other.
+
+The nRF71 has not run this code on hardware.
+
+### nRF54L15 at 64 MHz (November 29, 2026)
+
+Two CoreClockTest runs on the IBK-nRF54L15 at 64 MHz, 0 failures. With the
+estimated rates, 1000 `nsDelay` of 100 us took 100,116 us and usDelay
+100,006 us. The DWT measured 10,665,773 us loops and 21,307,071 ns loops
+per second, 6.0005 cycles per usDelay loop; with them usDelay took
+100,000 us and the 1000 `nsDelay` 99,974 us. These are the 64-MHz points
+now. The nsDelay factor steps by 1/1396 at 64 MHz, the 99,974 us is the
+nearest step.

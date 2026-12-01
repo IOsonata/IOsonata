@@ -22,6 +22,47 @@ example projects Blinky, TimerDemo, UartLoopback and UartPrbsTxTest built from
 the same L4 sources (2026-10-13, Blinky 2026-10-19). It is not tested on
 hardware yet; see the STM32L432 paragraph under Validation.
 
+## Clock, power and timers
+
+`SystemInit` (`src/system_stm32l4xx.c`, one file for the L4 and the L4+) sets
+the clock once from `g_McuOsc`. `CoreOsc` is the MSI for an RC, at the largest
+range at or below `CoreOsc.Freq` (the default declares 48 MHz), or the HSE
+crystal (4 to 48 MHz) or external clock (TCXO sets the bypass). The sources are
+the MSI, the HSI16 and the HSE, direct or through the PLL: input 4 to 16 MHz
+(2.66 to 16 MHz on the L4+), VCO 64 to 344 MHz, output 80 MHz at most (120 MHz
+on the L4+, range 1 boost mode above 80 MHz). `CoreFreq` 0 selects the fastest,
+any other value the fastest at or below it, the slowest when the value is
+below all. At the same frequency the crystal is used before the internal
+clocks, then the clock without the PLL, then the MSI before the HSI16. A
+crystal that does not start leaves the internal clocks. The flash wait states
+are set before a clock goes up and after one goes down. APB1 and APB2 run at
+HCLK / 2.
+
+`SystemPowerModeSet` divides HCLK by two for `SYSTEM_POWER_MODE_LOW_POWER`; the
+APB prescalers drop one step so the APB clocks keep their frequency, and the
+wait states follow. `SystemSleep` enters Stop 1, woken by the interrupts the
+drivers enabled (a pin of the pin driver, the RTC), and starts the HSE, the
+HSI16 and the PLL again on exit. `SystemPowerOff` enters Standby.
+
+`SystemHighFreqClockEnable` and `Disable` count the requests, the oscillator
+runs from `SystemInit`. `SystemLowFreqClockEnable` starts the LSI, or the LSE
+for a crystal or an external clock set in `LowPwrOsc`, and the last
+`SystemLowFreqClockDisable` stops it unless it ran before the first Enable or
+the RTC counts on it. While the LSE runs and the core runs on the MSI, the MSI
+is locked to the LSE (MSI PLL mode). `SystemInit` no longer starts the LSE or
+selects the RTC clock. The USB and RNG drivers start the MSI at 48 MHz they
+need when the core does not run on it.
+
+A LPTIM takes its low frequency kernel clock as a request to
+`SystemLowFreqClockEnable`, from the oscillator of `LowPwrOsc` (the LSI or the
+LSE, a clock source of the other kind is refused), and gives it back at
+`Disable` or `TimerPowerOff`. `TimerInit` refuses a timer held by another
+`TimerDev_t` until its `TimerPowerOff`. The delay loop factors keep their
+estimates until CoreClockTest measures them on the board; TimerTest prints the
+setup time of each timer. `tests/stm32l4/run_clock.py` runs the system file for
+the STM32L476 and the STM32L4R5 in an instruction set emulator. Hardware not
+tested.
+
 ## Virtual device numbers
 
 UART indices are 0 for LPUART1, 1 for USART1, 2 for USART2, 3 for USART3,
@@ -424,8 +465,10 @@ small register and dispatch models, with UBSan. It covers SPI versus
 extended-controller dispatch (L432, L476, L496 and L4S9), OSPI clock masks
 and prescaler limits, I2C configuration refusal, and the refusal of an
 instance the MCU does not have (SPI2 and I2C2 on the L432). It
-also covers direct/PLL clock sources and MSI range selection in both startup
-files. It does not simulate the complete I2C or SPI hardware.
+does not simulate the complete I2C or SPI hardware. It also runs
+`tests/stm32l4/run_clock.py`: the system file in an instruction set emulator
+with a model of the RCC, PLL limits, flash wait states, boost mode, PWR and
+Stop mode, for the STM32L476 and the STM32L4R5.
 
 `tests/stm32/run_timer.py` runs the shared timer driver: the TIM with a
 register model and the LPTIM with plain memory registers, for L432, L476,
@@ -443,8 +486,7 @@ The changed SPI and I2C translation units compile
 for L476, L496 and L4S9 with Arm GNU 14.3.1, GNU C++17, Cortex-M4 hard-float,
 no exceptions/RTTI, at -O0 and -Os. The changed OSPI translation unit also
 compiles for L4S9. Startup compiles for all three targets at both
-optimization levels; the alternative system_stm32l4plus.c compiles for L4S9
-(the L4S9 project uses system_stm32l4xx.c). These are source compilation
+optimization levels. These are source compilation
 checks with staged headers,
 not complete IOC library/application links or on-board tests.
 

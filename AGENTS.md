@@ -266,6 +266,16 @@ Driver and real-time paths use static or caller-owned memory:
 Use fixed storage, caller-provided buffers, CFIFO, and explicit operation state.
 Record the minimum fact in interrupt context and defer substantial processing.
 
+64-bit arithmetic uses the C operators and the compiler routines. Do not
+replace them call by call with helper functions to save flash: the timer and
+UART drivers keep the compiler routines in every Cortex-M0/M0+ image, so a
+helper is a second copy and the image grows. A change made for size is
+measured on the example images of the MCU, Debug and Release, against the
+previous code. The Arm delays are the exception: each multiplies its count
+by its factor in the asm with the loop, no division. A change to the delay
+loops needs every MCU calibrated again; see "Delay loops and their count" in
+`docs/architecture/system-clock-timer-lifecycle.md`.
+
 FreeRTOS and TaktOS are orthogonal to the IOsonata object hierarchy. Do not make
 RTOS classes derive from `DeviceIntrf`. Bare-metal and RTOS examples should use
 the same IOsonata interfaces.

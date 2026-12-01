@@ -66,6 +66,23 @@ static bool Re01AgtStop(RE01_TimerData_t *dev)
 	return false;
 }
 
+// Compare match A wakes the MCU from Software Standby. Only an AGT counting
+// LOCO or SOSC runs in Software Standby, the wake is set while trigger 0 is
+// armed. A wake bit set before TimerInit is kept.
+static void Re01AgtWake(RE01_TimerData_t *dev, bool bEnable)
+{
+	uint32_t bit = ICU_WUPEN_AGT0CAWUPEN_Msk >> dev->DevNo;
+
+	if (bEnable && dev->LowClock)
+	{
+		ICU->WUPEN |= bit;
+	}
+	else if (!bEnable && !dev->WakeWasEnabled)
+	{
+		ICU->WUPEN &= ~bit;
+	}
+}
+
 static void Re01AgtUnfIRQHandler(int IntNo, void *pCtx)
 {
 	RE01_TimerData_t *dev = (RE01_TimerData_t*)pCtx;
@@ -228,7 +245,7 @@ static bool Re01AgtEnable(TimerDev_t * const pTimer)
 {
 	RE01_TimerData_t *dev = Re01TimerData(pTimer);
 
-	if (dev == NULL) return false;
+	if (dev == NULL || !Re01TimerClockEnable(dev)) return false;
 	dev->pAgtReg->AGTCR |= AGT0_AGTCR_TSTART_Msk;
 
 	return true;
@@ -244,7 +261,11 @@ static void Re01AgtDisable(TimerDev_t * const pTimer)
 {
 	RE01_TimerData_t *dev = Re01TimerData(pTimer);
 
-	if (dev) dev->pAgtReg->AGTCR &= ~AGT0_AGTCR_TSTART_Msk;
+	if (dev)
+	{
+		dev->pAgtReg->AGTCR &= ~AGT0_AGTCR_TSTART_Msk;
+		Re01TimerClockDisable(dev);
+	}
 }
 
 /**
@@ -471,6 +492,10 @@ uint64_t Re01AgtEnableTrigger(TimerDev_t * const pTimer, int TrigNo, uint64_t ns
 		Re01AgtArm(dev, other, count, off);
 	}
 	dev->pAgtReg->AGTCMSR |= (1 << (TrigNo << 2));
+	if (TrigNo == 0)
+	{
+		Re01AgtWake(dev, true);
+	}
 
 	if (running)
 	{
@@ -505,33 +530,13 @@ void Re01AgtDisableTrigger(TimerDev_t * const pTimer, int TrigNo)
 	dev->IrqMatch[TrigNo] = (IRQn_Type)-1;
 	dev->CC[TrigNo] = 0;
 	dev->Trigger[TrigNo] = {};
+	if (TrigNo == 0)
+	{
+		Re01AgtWake(dev, false);
+	}
 	// Do not write the compare register while the counter is running.
 	EnableInterrupt(state);
 }
-
-/**
- * @brief   Disable timer trigger event.
- *
- * @param   TrigNo : Trigger number to disable. Index value starting at 0
- */
-void Re01AgtDisableExtTrigger(TimerDev_t * const pTimer)
-{
-}
-
-/**
- * @brief	Enable external timer trigger event.
- *
- * @param   TrigDevNo : External trigger device number to enable. Index value starting at 0
- * @param   pContext : Optional pointer to user private data to be passed
- *                     to the callback. This could be a class or structure pointer.
- *
- * @return  true - Success
- */
-bool Re01AgtEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	return false;
-}
-
 
 /**
  * @brief	Get first available timer trigger index.
@@ -573,7 +578,6 @@ bool Re01AgtInit(RE01_TimerData_t * const pTimerData, const TimerCfg_t * const p
 	pTimerData->pTimer->DevNo = pCfg->DevNo;
 	pTimerData->pTimer->EvtHandler = pCfg->EvtHandler;
 	pTimerData->pTimer->Disable = Re01AgtDisable;
-	pTimerData->pTimer->PowerOff = NULL;
 	pTimerData->pTimer->Enable = Re01AgtEnable;
 	pTimerData->pTimer->Reset = Re01AgtReset;
 	pTimerData->pTimer->GetTickCount = Re01AgtGetTickCount;
@@ -582,8 +586,6 @@ bool Re01AgtInit(RE01_TimerData_t * const pTimerData, const TimerCfg_t * const p
 	pTimerData->pTimer->FindAvailTrigger = Re01AgtFindAvailTrigger;
 	pTimerData->pTimer->DisableTrigger = Re01AgtDisableTrigger;
 	pTimerData->pTimer->EnableTrigger = Re01AgtEnableTrigger;
-	pTimerData->pTimer->DisableExtTrigger = Re01AgtDisableExtTrigger;
-	pTimerData->pTimer->EnableExtTrigger = Re01AgtEnableExtTrigger;
 
 
 	TIMER_CLKSRC clksrc = pCfg->ClkSrc;
@@ -600,7 +602,6 @@ bool Re01AgtInit(RE01_TimerData_t * const pTimerData, const TimerCfg_t * const p
 		}
 	}
 
-	MSTP->MSTPCRD &= ~(0x8 >> pCfg->DevNo) ;
 
 	if (!Re01AgtStop(pTimerData))
 	{
@@ -663,11 +664,6 @@ bool Re01AgtInit(RE01_TimerData_t * const pTimerData, const TimerCfg_t * const p
 	if (pCfg->DevNo == 0)
 	{
 		pTimerData->pAgtReg->AGTCMB = 0xFFFF;
-		ICU->WUPEN_b.AGT0CAWUPEN = 1;
-	}
-	else
-	{
-		ICU->WUPEN_b.AGT1CAWUPEN = 1;
 	}
 	Re01AgtReset(pTimerData->pTimer);
 	return Re01AgtEnable(pTimerData->pTimer);

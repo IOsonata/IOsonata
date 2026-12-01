@@ -41,14 +41,156 @@ SOFTWARE.
 #include <stdbool.h>
 #include <stddef.h>
 #include "coredev/system_core_clock.h"
+
+/** @addtogroup Utilities
+  * @{
+  */
+
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 // Core frequency is maintained by each MCU System Core implementation.
 extern uint32_t SystemCoreClock;
-// Calibrated loop iterations per second for each existing assembly loop.
+// Calibrated loop factors, set at each CPU clock change from the measured
+// time of one loop: usDelay loops per microsecond and nsDelay loops per
+// nanosecond, both with 16 fraction bits. A delay only multiplies its count
+// by its factor, there is no division.
 extern uint32_t SystemMicroSecLoopCnt;
 extern uint32_t SystemnsDelayFactor;
+
+/**
+ * @brief	usDelay factor from a measured rate, for SystemMicroSecLoopCnt.
+ *
+ * 2^16 / 10^6 is 281474977 / 2^32, rounded up: a multiply, no division.
+ *
+ * @param	LoopsPerSecond : usDelay loops per second
+ *
+ * @return	usDelay loops per microsecond, 16 fraction bits
+ */
+static inline uint32_t UsDelayFactor(uint32_t LoopsPerSecond) {
+	return (uint32_t)(((uint64_t)LoopsPerSecond * 281474977U) >> 32);
+}
+
+/**
+ * @brief	nsDelay factor from a measured rate, for SystemnsDelayFactor.
+ *
+ * 2^16 / 10^9 is 281475 / 2^32, rounded up: a multiply, no division.
+ *
+ * @param	LoopsPerSecond : nsDelay loops per second
+ *
+ * @return	nsDelay loops per nanosecond, 16 fraction bits
+ */
+static inline uint32_t NsDelayFactor(uint32_t LoopsPerSecond) {
+	return (uint32_t)(((uint64_t)LoopsPerSecond * 281475U) >> 32);
+}
+
+/**
+ * @brief	Nanosecond delay, for short delays.
+ *
+ * The fastest loop, SUBS and BGT, cnt * SystemnsDelayFactor / 2^16 times,
+ * one multiply and a shift in the asm, the same instructions at every
+ * optimization level. The product stays below 2^32 up to 65535 loops: about
+ * 12 ms at 16 MHz and over 200 us on the fastest MCU. Use usDelay above.
+ *
+ * @param	cnt : nanosecond count
+ */
+static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt) {
+	__asm__ volatile (
+#ifdef __GNUC__
+		".syntax unified\n"
+#endif
+		" MULS %[loops], %[factor], %[loops]\n"
+		" LSRS %[loops], %[loops], #16\n"
+		" BEQ 2f\n"
+		" B 1f\n"
+		// Countdown in one 32-byte flash fetch block, the padding branched over
+		" .p2align 5\n"
+		"1:\n"
+		" SUBS %[loops], #1\n"
+		" BGT 1b\n"
+		"2:\n"
+#if defined ( __ARMCC_VERSION )
+#elif defined ( __GNUC__ )
+		".syntax divided\n"
+#endif
+		: [loops] "+l" (cnt)
+		: [factor] "l" (SystemnsDelayFactor)
+		: "cc"
+	);
+}
+
+/**
+ * @brief	Microsecond delay.
+ *
+ * A loop of five NOPs, SUBS and BGT, about 8 cycles or 0.5 us at 16 MHz, run
+ * cnt * SystemMicroSecLoopCnt / 2^16 times: the low 16 bits of cnt take two
+ * 16-bit multiplies, each 65536 us of the high bits runs SystemMicroSecLoopCnt
+ * loops. The count is calculated in the asm, the same instructions at every
+ * optimization level. Interrupt service and instruction fetch stalls can
+ * extend this delay. This delay is only approximate, it is NOT 100% accurate.
+ *
+ * @param	cnt : microsecond delay count
+ */
+static inline __attribute__((always_inline)) void usDelay(uint32_t cnt) {
+	uint32_t loops;
+	uint32_t whole;
+	uint32_t part;
+
+	__asm__ volatile (
+#ifdef __GNUC__
+		".syntax unified\n"
+#endif
+		" UXTH %[part], %[factor]\n"
+		" UXTH %[loops], %[cnt]\n"
+		" LSRS %[cnt], %[cnt], #16\n"
+		" MULS %[part], %[loops], %[part]\n"
+		" LSRS %[part], %[part], #16\n"
+		" LSRS %[whole], %[factor], #16\n"
+		" MULS %[loops], %[whole], %[loops]\n"
+		" ADDS %[loops], %[loops], %[part]\n"
+		" BEQ 2f\n"
+		" B 1f\n"
+		// Countdown in one 32-byte flash fetch block, the padding branched over
+		" .p2align 5\n"
+		"1:\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" NOP\n"
+		" SUBS %[loops], #1\n"
+		" BGT 1b\n"
+		"2:\n"
+		" SUBS %[cnt], #1\n"
+		" BCC 3f\n"
+		" MOVS %[loops], %[factor]\n"
+		" B 1b\n"
+		"3:\n"
+#if defined ( __ARMCC_VERSION )
+#elif defined ( __GNUC__ )
+		".syntax divided\n"
+#endif
+		: [loops] "=&l" (loops), [whole] "=&l" (whole), [part] "=&l" (part),
+		  [cnt] "+l" (cnt)
+		: [factor] "l" (SystemMicroSecLoopCnt)
+		: "cc"
+	);
+}
+
+/**
+ * @brief	Millisecond delay.
+ * @param	ms : Milliseconds to wait.
+ */
+static inline void msDelay(uint32_t ms) {
+	// Split before converting milliseconds to the 32-bit microsecond count.
+	while (ms > UINT32_MAX / 1000U)
+	{
+		usDelay((UINT32_MAX / 1000U) * 1000U);
+		ms -= UINT32_MAX / 1000U;
+	}
+	usDelay(ms * 1000U);
+}
 
 /**
  * @brief Sleep for a number of seconds on a timer.
@@ -56,8 +198,10 @@ extern uint32_t SystemnsDelayFactor;
  * src/sdelay.cpp takes a free timer for the time of the call: a low power
  * timer when one is free, a high frequency timer otherwise. The CPU waits in
  * light sleep. The whole call, timer setup, clock start, sleep and release,
- * lasts the requested time. TimerInit refuses a timer held by another Timer
- * object, so the application timers are never taken.
+ * lasts the requested time: the time programmed is less the clock start time
+ * and the setup time of the timer, TimerDev_t nsSetup. TimerInit refuses a
+ * timer held by another Timer object, so the application timers are never
+ * taken.
  *
  * Interrupt context, masked interrupts, a call during another sDelay or no
  * free timer return false. Zero seconds succeeds immediately.
@@ -72,152 +216,6 @@ bool sDelay(uint32_t Seconds);
 }
 #endif
 
-/** @addtogroup Utilities
-  * @{
-  */
-
-/**
- * @brief	Microsecond delay.
- *
- * SystemCoreClockUpdate refreshes the calibrated iterations per second
- * after a CPU clock change.
- * Long intervals retain the full calculated loop count.
- * Interrupt service and instruction fetch stalls can extend this delay.
- * This delay is only approximate, it is NOT 100% accurate.
- *
- * @param	cnt : microsecond delay count
- */
-static inline __attribute__((always_inline)) void usDelay(uint32_t cnt)
-{
-	uint64_t loops;
-	uint32_t chunk;
-	uint32_t remaining;
-
-#ifdef __GNUC__
-	// A constant interval that divides one second needs only a 32-bit
-	// ceiling division. Subtract before dividing to avoid overflow.
-	if (__builtin_constant_p(cnt) && cnt != 0U && 1000000U % cnt == 0U)
-	{
-		uint32_t rate = SystemMicroSecLoopCnt;
-		loops = rate ? 1U + (rate - 1U) / (1000000U / cnt) : 0U;
-	}
-	else
-#endif
-	{
-		loops = ((uint64_t)cnt * SystemMicroSecLoopCnt + 999999ULL) / 1000000ULL;
-	}
-
-	// Keep the original ten-NOP signed countdown inside usDelay.
-	// Each chunk is bounded because BGT compares a signed counter.
-	while (loops != 0U)
-	{
-		chunk = loops > INT32_MAX ? INT32_MAX : (uint32_t)loops;
-		__asm__ volatile (
-#ifdef __GNUC__
-			".syntax unified\n"
-#endif
-			" MOVS %[remaining], %[count]\n"
-			// Keep the ten-NOP countdown inside one 32-byte flash fetch block.
-			" .p2align 5\n"
-			"1:\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" NOP\n"
-			" SUBS %[remaining], #1\n"
-			" BGT 1b\n"
-#if defined ( __ARMCC_VERSION )
-#elif defined ( __GNUC__ )
-			".syntax divided\n"
-#endif
-			: [remaining] "=&l" (remaining)
-			: [count] "l" (chunk)
-			: "cc"
-		);
-		loops -= chunk;
-	}
-}
-
-/**
- * @brief	Nanosecond delay.
- *
- * SystemnsDelayFactor is the calibrated loop rate in iterations per second.
- * Keep the original signed countdown in this public function. Long delays
- * are split into signed-counter-sized chunks before entering assembly.
- *
- * @param	cnt : nanosecond count
- */
-static inline __attribute__((always_inline)) void nsDelay(uint32_t cnt)
-{
-	uint64_t loops;
-	uint32_t chunk;
-	uint32_t remaining;
-
-#ifdef __GNUC__
-	// A constant interval that divides one second needs only a 32-bit
-	// ceiling division. Subtract before dividing to avoid overflow.
-	if (__builtin_constant_p(cnt) && cnt != 0U && 1000000000U % cnt == 0U)
-	{
-		uint32_t rate = SystemnsDelayFactor;
-		loops = rate ? 1U + (rate - 1U) / (1000000000U / cnt) : 0U;
-	}
-	else
-#endif
-	{
-		loops = ((uint64_t)cnt * SystemnsDelayFactor + 999999999ULL) / 1000000000ULL;
-	}
-
-	while (loops != 0U)
-	{
-		chunk = loops > INT32_MAX ? INT32_MAX : (uint32_t)loops;
-		__asm__ volatile (
-#ifdef __GNUC__
-			".syntax unified\n"
-#endif
-			" MOVS %[remaining], %[count]\n"
-			// Align the inlined countdown to a flash fetch boundary.
-			" .p2align 5\n"
-			"1:\n"
-			" SUBS %[remaining], #1\n"
-			" BGT 1b\n"
-#if defined ( __ARMCC_VERSION )
-#elif defined ( __GNUC__ )
-			".syntax divided\n"
-#endif
-			: [remaining] "=&l" (remaining)
-			: [count] "l" (chunk)
-			: "cc"
-		);
-		loops -= chunk;
-	}
-}
-
-/**
- * @brief	Millisecond delay.
- * @param	ms : Milliseconds to wait.
- */
-static inline void msDelay(uint32_t ms)
-{
-	// Split before converting milliseconds to the 32-bit microsecond count.
-	while (ms > UINT32_MAX / 1000U)
-	{
-		usDelay((UINT32_MAX / 1000U) * 1000U);
-		ms -= UINT32_MAX / 1000U;
-	}
-	usDelay(ms * 1000U);
-}
-
 /** @} End of group Utilities */
 
-// Compatibility with existing MCU systems and managed-project include paths.
-// The implementation is in system_core_clock_calibration.h.
-#include "system_core_clock_calibration.h"
-
-#endif
-
+#endif // __IDELAY_H__

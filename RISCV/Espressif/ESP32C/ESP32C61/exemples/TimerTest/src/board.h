@@ -1,0 +1,22 @@
+/**-------------------------------------------------------------------------
+@file board.h
+@brief ESP32C61 TimerTest UART configuration.
+@license MIT License
+Copyright (c) 2026 I-SYST inc. All rights reserved.
+----------------------------------------------------------------------------*/
+#ifndef __BOARD_H__
+#define __BOARD_H__
+
+#include "coredev/iopincfg.h"
+#include "esp32xx_uart.h"
+
+#define UART_DEVNO 0
+#define UART_BAUDRATE 1000000
+#define UART_RX_PORT 0
+#define UART_TX_PORT 0
+#define UART_RX_PIN 5
+#define UART_TX_PIN 4
+#define UART_RX_PINOP ESP32_PINOP_U0RXD
+#define UART_TX_PINOP ESP32_PINOP_U0TXD
+
+#endif // __BOARD_H__

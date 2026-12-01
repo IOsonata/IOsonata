@@ -39,6 +39,7 @@ SOFTWARE.
 
 #include "sam4e.h"
 #include "coredev/iopincfg.h"
+#include "sam4e_wakepin.h"
 
 #define IOPIN_MAX_PINOP			(5)
 
@@ -64,6 +65,7 @@ typedef struct {
 #pragma pack(pop)
 
 static IOPINSENS_EVTHOOK s_GpIOSenseEvt[IOPIN_MAX_INT + 1] = { {0, NULL}, };
+
 
 /**
  * @brief Configure individual I/O pin.
@@ -195,6 +197,8 @@ void IOPinDisableInterrupt(int IntNo)
 	Sam4ePio *reg = (Sam4ePio *)((uint32_t)SAM4E_PIOA + ((s_GpIOSenseEvt[IntNo].PortPinNo >> 8) & 0xFF) * 0x200);
 
 	reg->PIO_IDR = 1 << (s_GpIOSenseEvt[IntNo].PortPinNo & 0xFF);
+	(void)Sam4eWakePinSet((s_GpIOSenseEvt[IntNo].PortPinNo >> 8) & 0xFF,
+			s_GpIOSenseEvt[IntNo].PortPinNo & 0xFF, IOPINSENSE_DISABLE);
 	
     s_GpIOSenseEvt[IntNo].PortPinNo = -1;
     s_GpIOSenseEvt[IntNo].Sense = IOPINSENSE_DISABLE;
@@ -260,6 +264,8 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio, uint32_t PortNo, uint32_t PinN
 	s_GpIOSenseEvt[IntNo].pCtx = pCtx;
 
 	reg->PIO_IER = 1 << PinNo; 
+	// The pin wakes the Backup mode with the level it senses
+	(void)Sam4eWakePinSet(PortNo, PinNo, Sense);
 	
 	switch (IntNo)
 	{

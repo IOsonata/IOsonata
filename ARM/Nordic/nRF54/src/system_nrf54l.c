@@ -34,6 +34,7 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
 /*lint ++flb "Enter library region" */
 
@@ -80,7 +81,8 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 
 // Calibrated loop iterations per second.
 extern uint32_t SystemMicroSecLoopCnt;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 
 #if defined ( __CC_ARM ) || defined ( __GNUC__ )
     uint32_t SystemCoreClock __attribute__((used)) = __SYSTEM_CLOCK_DEFAULT;
@@ -113,38 +115,58 @@ void SystemCoreClockUpdate(void)
 #endif
 #if defined(NRF54L15_XXAA)
 	// IBK-nRF54L15 CoreClockTest, measured loop rates at both CPU speeds.
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		64000000UL, 7998880UL, 128000000UL, 15999199UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		64000000UL, 21331839UL, 128000000UL, 42664533UL);
+	// 64 MHz verified and 128 MHz measured on November 30, 2026.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		64000000UL, 10665773UL, 128000000UL, 21332398UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		64000000UL, 21307071UL, 128000000UL, 42641827UL));
 #elif defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
-	// Both variants use the same core. Measured on LM20A:
-	// 64 MHz: 7,998,400 us and 21,331,413 ns loops/s.
-	// 128 MHz: 15,999,360 us and 42,664,533 ns loops/s.
-	// System Core owns runtime factors; the test only measures endpoints.
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		64000000UL, 7998400UL, 128000000UL, 15999360UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		64000000UL, 21331413UL, 128000000UL, 42664533UL);
+	// LM20A CoreClockTest at 64 and 128 MHz, November 30, 2026. The us loop
+	// rate at 128 MHz is calculated from the reported divisor of 6000241.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		64000000UL, 10665770UL, 128000000UL, 21332476UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		64000000UL, 21312266UL, 128000000UL, 42642680UL));
 #else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, 3000000UL);
+		11000000UL, 3000000UL);
 #endif
 }
+
+#if defined(__CORTEX_M) && !defined(NRF_SKIP_CLOCK_CONFIGURATION)
+// Set the CPU frequency on boot from CoreFreq: 64 or 128 MHz, 0 the fastest.
+//
+// PLL.FREQ is retained through a reset. After power on the CPU starts at
+// 64 MHz and is raised here. A higher frequency retained from the previous
+// firmware cannot be lowered on the running CPU, the MCU faulted right after.
+// The lower frequency is written and the MCU reset to start at it. The
+// firmware images started one after the other, such as a bootloader and its
+// application, must select the same frequency or each one resets into the
+// other.
+static void nRF54LCpuFreqSet(uint32_t CoreFreq)
+{
+	uint32_t freq = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
+	uint32_t current = NRF_OSCILLATORS->PLL.FREQ & OSCILLATORS_PLL_FREQ_FREQ_Msk;
+
+	if (CoreFreq != 0UL && CoreFreq < 128000000UL)
+	{
+		freq = OSCILLATORS_PLL_FREQ_FREQ_CK64M;
+	}
+	NRF_OSCILLATORS->PLL.FREQ = freq;
+
+	// A larger value is a lower frequency
+	if (freq > current)
+	{
+		NVIC_SystemReset();
+	}
+}
+#endif
 
 void SystemInit(void)
 {
     #ifdef __CORTEX_M
         #ifndef NRF_SKIP_CLOCK_CONFIGURATION
-            #if defined(NRF_CONFIG_CPU_FREQ_MHZ) && (NRF_CONFIG_CPU_FREQ_MHZ==64)
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK64M;
-            #elif defined(NRF_CONFIG_CPU_FREQ_MHZ) && (NRF_CONFIG_CPU_FREQ_MHZ==128)
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
-            #elif defined(NRF_CONFIG_CPU_FREQ_MHZ)
-                #error "Illegal CPU frequency set"
-            #else
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
-            #endif
+			nRF54LCpuFreqSet(g_McuOsc.CoreFreq);
 
 			/* Start the selected PLL and wait for the clock to be ready. */
 			NRF_CLOCK_S->EVENTS_PLLSTARTED = 0UL;

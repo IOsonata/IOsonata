@@ -438,7 +438,7 @@ static void TestTrigger(void)
 	// Wrong trigger number
 	CHECK(t.EnableTrigger(&t, 2, 10000000ULL, TIMER_TRIG_TYPE_SINGLE, TrigHandler, nullptr) == 0);
 	CHECK(t.EnableTrigger(&t, -1, 10000000ULL, TIMER_TRIG_TYPE_SINGLE, TrigHandler, nullptr) == 0);
-	CHECK(t.EnableExtTrigger(&t, 0, TIMER_EXTTRIG_SENSE_HIGH_TRANSITION) == false);
+	CHECK(TimerEnableExtTrigger(&t, 0, TIMER_EXTTRIG_SENSE_HIGH_TRANSITION) == false);
 	// Compare write not taken
 	LPTIM1->ISR = OK_ALL & ~LPTIM_ISR_CMP1OK;
 	CHECK(t.EnableTrigger(&t, 0, 10000000ULL, TIMER_TRIG_TYPE_SINGLE, TrigHandler, nullptr) == 0);

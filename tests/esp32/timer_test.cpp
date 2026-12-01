@@ -12,6 +12,17 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 
 #define __INTERRUPT_H__
 static uintptr_t s_Masked;
+static unsigned s_HfRequests;
+bool SystemHighFreqClockEnable(void)
+{
+	s_HfRequests++;
+	return true;
+}
+void SystemHighFreqClockDisable(void)
+{
+	assert(s_HfRequests > 0);
+	s_HfRequests--;
+}
 #if defined(ESP32C3)
 static uint32_t s_ApbClock = 80000000UL;
 
@@ -240,17 +251,17 @@ int main()
 		SetCount(dev, (1ULL << 32) + 42);
 		assert(TimerGetTickCount(&timers[dev]) == (1ULL << 32) + 42);
 	}
-#if defined(ESP32C3) || defined(ESP32C6)
-	assert(!Esp32TimerAllowLightSleep());
+	assert(s_HfRequests == ESP32_TIMG_COUNT);
 	for (int i = 0; i < ESP32_TIMG_COUNT; i++)
 	{
 		TimerDisable(&timers[i]);
+		TimerDisable(&timers[i]);
 	}
-	assert(Esp32TimerAllowLightSleep());
+	assert(s_HfRequests == 0);
 	assert(TimerEnable(&timers[0]));
-	assert(!Esp32TimerAllowLightSleep());
+	assert(TimerEnable(&timers[0]));
+	assert(s_HfRequests == 1);
 	TimerDisable(&timers[0]);
-#endif
 	assert(Esp32ClockSelect(UINT32_MAX, &divider) == ESP32_TIMER_APB_HZ / 2);
 	assert(divider == 2);
 	assert(Esp32ClockSelect(0, &divider) == ESP32_TIMER_APB_HZ / 2);
@@ -267,5 +278,14 @@ int main()
 	TimerSetFrequency(&timers[0], 1);
 	assert((s_Regs[s_TimerBases[0]] & ESP32_T0_DIV_MASK) == 0);
 	assert(!s_Started);
+	for (dev = 0; dev < ESP32_TIMG_COUNT; dev++)
+	{
+		cfg.DevNo = dev;
+		assert(TimerPowerOff(&timers[dev]));
+		assert(!TimerPowerOff(&timers[dev]));
+		assert(TimerInit(&duplicate, &cfg));
+		assert(TimerPowerOff(&duplicate));
+	}
+	assert(s_HfRequests == 0);
 	assert(s_Masked == 0);
 }

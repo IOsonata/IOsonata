@@ -142,3 +142,18 @@ int TimerGetHighFreqDevNo(void)
 {
 	return ST_LPTIM_CNT;
 }
+
+// The LPTIM and TIM drivers have no external trigger
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
+{
+	(void)pTimer;
+	(void)TrigDevNo;
+	(void)Sense;
+
+	return false;
+}
+
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
+{
+	(void)pTimer;
+}

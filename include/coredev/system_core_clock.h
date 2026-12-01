@@ -115,6 +115,12 @@ typedef struct __Oscillator_Desc {
 /// enabled on a board without one stops the MCU from running properly. 0 keeps
 /// the linear regulators, the reset setting. SystemInit applies it.
 ///
+/// CoreFreq is the CPU frequency in Hz SystemInit selects. 0 selects the fastest
+/// the MCU supports. Otherwise SystemInit selects the fastest supported frequency
+/// at or below CoreFreq, or the slowest one when CoreFreq is below all of them.
+/// SystemCoreClockGet returns the frequency selected. A port that does not read
+/// it yet runs at its fastest.
+///
 /// Modern compiler such as the GNU GCC allow declaration of weak type global variable
 /// that can be overloaded.  In the library system startup code contains a weak global
 /// variable '__WEAK MCU_OSC g_McuOsc' that define a default oscillator.  Firmware can
@@ -127,6 +133,7 @@ typedef struct __Mcu_Osc {
 	OscDesc_t LowPwrOsc;	//!< Low power, low frequency oscillator descriptor
 	bool bUSBClk;			//!< Enable USB clock support
 	uint8_t DcDc;			//!< DC/DC regulator stages, SYSTEM_DCDC_xxx ORed. 0 - linear regulators
+	uint32_t CoreFreq;		//!< CPU frequency in Hz. 0 - the fastest
 } McuOsc_t;
 
 //typedef McuOsc_t	MCU_OSC;
@@ -225,9 +232,11 @@ typedef enum {
 /**
  * @brief Select a CPU running power mode.
  *
- * A transition unsupported by the MCU or its current clock ownership must
- * return false without changing the operating mode. This API is for
- * foreground use, not an interrupt handler. It does not call SystemSleep.
+ * The caller prepares devices whose timing depends on the clocks being
+ * changed. The port sets the MCU power and clock registers. It checks MCU
+ * clock limits and respects clock ownership by another core or radio stack.
+ * An unsupported transition returns false and leaves the mode unchanged.
+ * Call from foreground context.
  *
  * @return true if the requested mode is active.
  */
@@ -404,8 +413,10 @@ static inline uint32_t CalcDelayFactor(uint32_t CpuHz, uint32_t LowHz,
 /**
  * @brief	Get peripheral clock frequency (PCLK)
  *
- * Most often the PCLK numbering starts from 1 (PCLK1, PCLK2,...).
- * Therefore the clock Idx parameter = 0 indicate PCK1, 1 indicate PCLK2
+ * The MCU port assigns a zero-based index to each peripheral clock.
+ * A driver reads its device's input clock and programs its own divider.
+ * Read the clock configuration registers for the frequency in effect.
+ * A resource-limited port may return a stored rate updated at each change.
  *
  * @param	Idx : Zero based peripheral clock number. Many processors can
  * 				  have more than 1 peripheral clock settings.
@@ -418,8 +429,8 @@ uint32_t SystemPeriphClockGet(int Idx);
 /**
  * @brief	Set peripheral clock (PCLK) frequency
  *
- * Most often the PCLK numbering starts from 1 (PCLK1, PCLK2,...).
- * Therefore the clock Idx parameter = 0 indicate PCK1, 1 indicate PCLK2
+ * For a clock dedicated to one device, select the closest supported
+ * divider. For a shared clock, return the frequency already in effect.
  *
  * @param	Idx  : Zero based peripheral clock number. Many processors can
  * 				   have more than 1 peripheral clock settings.

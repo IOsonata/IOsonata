@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	board.h
 
-@brief	NUCLEO-L152RE board definitions for TimerDemo: VCP UART, LED and the timer used.
+@brief	NUCLEO-L152RE board definitions for CorePowerTest.
 
 @author	Hoang Nguyen Hoan
 @date	Oct. 18, 2026
@@ -37,15 +37,6 @@ SOFTWARE.
 #define BOARD NUCLEO_L152RE
 #include "stm32_boards.h"
 #define UART_DEVNO BOARD_VCP_DEVNO
-#define UART_PINS BOARD_VCP_PINS
-#define UART_INT_MODE true
-#define UART_DMA_MODE false
-#define LED_PINS_MAP BOARD_LED_PINS
-// DevNo 5 selects TIM2 with four triggers.
-#ifndef TIMER_DEMO_DEVNO
-#define TIMER_DEMO_DEVNO 5
-#endif
-#define TIMER_DEMO_FREQ 100000
 #define UART_RX_PORT IOPORTA
 #define UART_RX_PIN 3
 #define UART_RX_PINOP IOPINOP_FUNC7
@@ -53,8 +44,19 @@ SOFTWARE.
 #define UART_TX_PIN 2
 #define UART_TX_PINOP IOPINOP_FUNC7
 
-// No wake pin is assumed. Reset or power-cycle to leave power off.
-#define POWER_DEMO_UART_DMA false
-#define POWER_DEMO_UART_OFF 1
+#define CORE_POWER_TEST_POLLING_CONSOLE 1
+#define WAKE_BUT_PINOP IOPINOP_GPIO
+#ifdef NUCLEO_L152RE_WAKE_PA0
+// External button from PA0 (A0 / WKUP1) to 3.3 V, idle low.
+#define WAKE_BUT_PORT IOPORTA
+#define WAKE_BUT_PIN 0
+#define WAKE_BUT_SENSE IOPINSENSE_HIGH_TRANSITION
+#define WAKE_BUT_SYSTEM_OFF 1
+#else
+// B1 on PC13 pulls low. EXTI wakes from Stop on the falling edge.
+#define WAKE_BUT_PORT IOPORTC
+#define WAKE_BUT_PIN 13
+#define WAKE_BUT_SENSE BOARD_BUT1_SENSE
+#endif
 
 #endif

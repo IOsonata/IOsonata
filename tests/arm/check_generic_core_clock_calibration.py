@@ -8,6 +8,7 @@ TEST = ROOT / "exemples/misc/core_clock_test.cpp"
 ARM = ROOT / "ARM/include/idelay.h"
 ARM_CAL = ROOT / "ARM/include/system_core_clock_calibration.h"
 RISCV = ROOT / "RISCV/include/idelay.h"
+RISCV_CAL = RISCV.with_name("system_core_clock_calibration.h")
 
 
 class GenericDelayCalibration(unittest.TestCase):
@@ -26,7 +27,11 @@ class GenericDelayCalibration(unittest.TestCase):
 		arm = ARM.read_text(encoding="utf-8")
 		cal = ARM_CAL.read_text(encoding="utf-8")
 		riscv = RISCV.read_text(encoding="utf-8")
-		for source in (cal, riscv):
+		self.assertNotIn("DelayCalibration", riscv)
+		self.assertNotIn("system_core_clock_calibration.h", riscv)
+		self.assertNotIn("system_core_clock_calibration.h", arm)
+		self.assertIn('#include "system_core_clock_calibration.h"', TEST.read_text())
+		for source in (cal, RISCV_CAL.read_text()):
 			self.assertIn("} DelayCalibrationPoint_t;", source)
 			self.assertIn("bool DelayCalibrationMeasure(", source)
 			self.assertIn("bool DelayCalibrationFromTimer(", source)
@@ -34,7 +39,7 @@ class GenericDelayCalibration(unittest.TestCase):
 		self.assertNotIn("DWT->", arm)
 		self.assertNotIn("NRF52_SERIES", cal)
 		self.assertNotIn("ArmDelay", riscv)
-		self.assertIn("IOsonataRiscvDelayCycles", riscv)
+		self.assertIn("static inline void IOsonataRiscvDelaySet(uint32_t CoreHz)", riscv)
 
 	def test_interpolation_is_owned_by_system_core(self):
 		source = TEST.read_text(encoding="utf-8")
@@ -52,9 +57,20 @@ class GenericDelayCalibration(unittest.TestCase):
 		self.assertIn("CoreClockTestDelay(&s_DelayLow);", source)
 		self.assertIn('CoreClockTestPrint("CalcDelayFactor us:', source)
 		self.assertIn("static inline bool DelayCalibrationApply(", cal)
-		self.assertIn("static inline bool DelayCalibrationApply(", riscv)
+		self.assertIn("static inline bool DelayCalibrationApply(", RISCV_CAL.read_text())
 		self.assertNotIn("DelayCalibrationInterpolate(", arm)
 		self.assertNotIn("DelayCalibrationInterpolate(", riscv)
+
+	def test_cycle_delays_report_call_cycles(self):
+		source = TEST.read_text(encoding="utf-8")
+		cal = RISCV_CAL.read_text(encoding="utf-8")
+		for header in (ARM_CAL.read_text(encoding="utf-8"), cal):
+			self.assertIn("uint32_t CallCycles;", header)
+		# The RISC-V delays count cycles: the measure gives the call cycles
+		# beyond the count, the value of RISCV_DELAY_OVERHEAD_CYCLES
+		self.assertIn("RISCV_DELAY_OVERHEAD_CYCLES", cal)
+		self.assertIn("pPoint->CallCycles = ((uint32_t)beyond", cal)
+		self.assertIn('"Delay call %u Hz: %u cycles beyond the count\\r\\n"', source)
 
 	def test_only_generic_system_core_clock_header_remains(self):
 		canonical = ROOT / "include/coredev/system_core_clock.h"

@@ -46,10 +46,11 @@
 #include "system_sam4l.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "system_core_clock_calibration.h"
 
 #define SYSTEM_CORE_CLOCK               48000000UL
-// Ten NOPs, decrement and taken branch in the aligned ARM microsecond loop.
-#define SAM4L_USDELAY_LOOP_CYCLES       14UL
+// Five NOPs, decrement and taken branch in the aligned ARM microsecond loop.
+#define SAM4L_USDELAY_LOOP_CYCLES       8UL
 #define SAM4L_NSDELAY_LOOP_CYCLES       3UL
 #define RCSYS_FREQ                      115000UL
 #define USB_FREQ                        48000000UL
@@ -104,7 +105,8 @@ static uint32_t s_HfUsers;
 static SYSTEM_POWER_MODE s_PowerMode;
 static uint32_t s_LfUsers;
 uint32_t SystemCoreClock = RCSYS_FREQ;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 static uint32_t s_MainClock = RCSYS_FREQ;
 static uint32_t s_PllFreq;
 static uint32_t s_DfllFreq = DFLL_CORE_MHZ * 1000000UL;
@@ -1013,10 +1015,12 @@ static void Sam4lDelayUpdate(void)
 #if defined(__SAM4LC8C__) || defined(__ATSAM4LC8C__)
 	// SAM4L Xplained Pro. The RC clock rate varies between boots: outside the
 	// two measured rates the cycles per loop of the nearest one are kept.
-	SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,
-		19804096UL, 1414026UL, 39608192UL, 2828703UL);
-	SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,
-		19804096UL, 6599649UL, 39608192UL, 13201014UL);
+	// usDelay: five-NOP loop, CoreClockTest November 29, 2026, at the RC
+	// rates of that boot.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		19798080UL, 2474078UL, 39596160UL, 4948883UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		19804096UL, 6599649UL, 39608192UL, 13201014UL));
 #else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		(SAM4L_USDELAY_LOOP_CYCLES * 1000000UL), (SAM4L_NSDELAY_LOOP_CYCLES * 1000000UL));
@@ -1292,7 +1296,16 @@ void SystemCoreClockUpdate(void)
 
 uint32_t SystemCoreClockGet(void)
 {
-	SystemCoreClockUpdate();
+	uint32_t mainClock = Sam4lMainClockGet();
+	uint32_t clock = Sam4lApplyClkDiv(mainClock, SAM4L_PM->PM_CPUSEL);
+
+	// The delay factors in use stay while the clock is the same, as
+	// DelayCalibrationApply sets them. A changed clock, such as a fallback
+	// to RCSYS, sets them again.
+	if (mainClock != s_MainClock || clock != SystemCoreClock)
+	{
+		SystemCoreClockUpdate();
+	}
 	return SystemCoreClock;
 }
 

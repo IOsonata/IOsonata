@@ -232,38 +232,56 @@ clone_pinned_commit_repo() {
 clone_cube_wba() {
   local target_dir="$EXT/STM32CubeWBA"
   local ref="v1.10.0"
-  local current=""
-
+  local required=(
+    Projects/Common/WPAN/Interfaces
+    Utilities/lpm/tiny_lpm
+    Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_p2pServer/STM32_WPAN/Target/linklayer_plat.c
+    Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_DataThroughput_Client/Core/Src/app_entry.c
+    Drivers/STM32WBAxx_HAL_Driver/Inc/stm32wbaxx_hal.h
+    Drivers/CMSIS/Device/ST/STM32WBAxx/Include/stm32wbaxx.h
+    Middlewares/ST/STM32_WPAN/link_layer/ll_sys/src/ll_sys_cs.c
+  )
+  local item missing="" changes
   if [[ ( -e "$target_dir" || -L "$target_dir" ) && "$MODE" != "force" ]]; then
-    current=$(cd "$target_dir" && git describe --tags --exact-match 2>/dev/null || true)
-    if [[ "$current" == "$ref" \
-      && -d "$target_dir/Projects/Common/WPAN/Interfaces" \
-      && -d "$target_dir/Utilities/lpm/tiny_lpm" \
-      && -f "$target_dir/Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_p2pServer/STM32_WPAN/Target/linklayer_plat.c" \
-      && -f "$target_dir/Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_DataThroughput_Client/Core/Src/app_entry.c" \
-      && -f "$target_dir/Drivers/STM32WBAxx_HAL_Driver/Inc/stm32wbaxx_hal.h" \
-      && -f "$target_dir/Drivers/CMSIS/Device/ST/STM32WBAxx/Include/stm32wbaxx.h" \
-      && -f "$target_dir/Middlewares/ST/STM32_WPAN/link_layer/ll_sys/src/ll_sys_cs.c" ]]; then
+    if [[ -L "$target_dir" || ! -e "$target_dir/.git" ]] ||
+       ! git -C "$target_dir" rev-parse --verify -q "refs/tags/$ref^{commit}" >/dev/null ||
+       [[ "$(git -C "$target_dir" rev-parse HEAD)" != "$(git -C "$target_dir" rev-parse "refs/tags/$ref^{commit}")" ]]; then
+      echo "Preserved $target_dir: expected a Git checkout at $ref." >&2
+      return 1
+    fi
+    for item in "${required[@]}"; do
+      [[ -e "$target_dir/$item" ]] || missing="$item"
+    done
+    if [[ -z "$missing" ]]; then
       echo "Keeping $target_dir at $ref"
       return 0
     fi
-		echo "Pinned checkout needs attention; preserved: $target_dir (required $ref). Align it manually or use force mode to replace it." >&2
-		return 1
+    changes=$(git -C "$target_dir" status --porcelain --untracked-files=all --ignore-submodules=none) || return 1
+    if [[ -n "$changes" ]]; then
+      echo "Preserved $target_dir: missing $missing and the checkout has local changes." >&2
+      return 1
+    fi
+    echo "Completing $target_dir at $ref ..."
+  else
+    rm -rf "$target_dir"
+    echo "Cloning $target_dir at $ref ..."
+    git clone --depth=1 --branch "$ref" --filter=blob:none --sparse \
+      https://github.com/STMicroelectronics/STM32CubeWBA.git "$target_dir" || return 1
   fi
-
-  rm -rf "$target_dir"
-  echo "Cloning $target_dir at $ref ..."
-  git clone --depth=1 --branch "$ref" --filter=blob:none --sparse \
-    https://github.com/STMicroelectronics/STM32CubeWBA.git "$target_dir"
-  (cd "$target_dir" \
-    && git sparse-checkout set --skip-checks Projects/Common/WPAN \
-          Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_p2pServer \
-          Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_DataThroughput_Client \
-          Drivers/CMSIS Drivers/STM32WBAxx_HAL_Driver \
-          Middlewares/ST/STM32_WPAN Utilities \
-     && git submodule update --init --depth=1 -- \
-          Drivers/CMSIS/Device/ST/STM32WBAxx \
-          Drivers/STM32WBAxx_HAL_Driver Middlewares/ST/STM32_WPAN)
+  if [[ "$(git -C "$target_dir" config --bool core.sparseCheckout)" == true ]]; then
+    git -C "$target_dir" sparse-checkout add --skip-checks Projects/Common/WPAN \
+      Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_p2pServer \
+      Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_DataThroughput_Client \
+      Drivers/CMSIS Drivers/STM32WBAxx_HAL_Driver Middlewares/ST/STM32_WPAN Utilities || return 1
+  fi
+  git -C "$target_dir" submodule update --init --depth=1 -- \
+    Drivers/CMSIS/Device/ST/STM32WBAxx Drivers/STM32WBAxx_HAL_Driver Middlewares/ST/STM32_WPAN || return 1
+  for item in "${required[@]}"; do
+    if [[ ! -e "$target_dir/$item" ]]; then
+      echo "Incomplete $target_dir at $ref: missing $item." >&2
+      return 1
+    fi
+  done
 }
 
 # --- IOsonata Library Build Function ---
@@ -312,6 +330,7 @@ done
 
 # Legacy LVGL graphics and LM20 TinyUSB ISO builds use validated revisions.
 # Shared external/lvgl and external/tinyusb continue to track current SDKs.
+clone_pinned_commit_repo "https://github.com/raspberrypi/pico-sdk.git" "$EXT/pico-sdk" "a1438dff1d38bd9c65dbd693f0e5db4b9ae91779"
 clone_pinned_commit_repo "https://github.com/lvgl/lvgl.git" "$EXT/lvgl_legacy" "69aa421acd78e0d3809200b9bc1f21c8586f5cf0"
 clone_pinned_commit_repo "https://github.com/hathach/tinyusb.git" "$EXT/tinyusb_lm20" "064afa3774cbbb2093d6af9805bdaa15b4e0f751"
 

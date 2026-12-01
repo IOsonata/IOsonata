@@ -56,6 +56,7 @@ SOFTWARE.
 #include "system_r9a02.h"
 #include "interrupt_r9a02.h"
 #include "clic.h"
+#include "idelay.h"
 
 #define R9A02_EXTAL_FREQ_MIN		1000000UL	//!< Datasheet 2.3.3
 #define R9A02_LOCO_START_US			100U		//!< tLOCO, manual 37.3
@@ -63,6 +64,18 @@ SOFTWARE.
 #define R9A02_SOSC_STOP_US			200U		//!< 5 SOSC cycles before WUTMMCK0 = 1
 
 #define R9A02_PRCR_MSK				(R9A02_PRCR_PRC0 | R9A02_PRCR_PRC1 | R9A02_PRCR_PRC3)
+
+// LOCO trim, SystemLowFreqClockCalibrate. The LOCO ticks counted in each
+// measure: 512 ticks are 15.6 ms and about 10 ppm of the CPU cycles at 48 MHz.
+#define R9A02_LOCO_CAL_TICKS		512U
+// Measures of the search: the first two give the step of the trim, the rest
+// move to the trim that makes the LOCO 32768 Hz
+#define R9A02_LOCO_CAL_MEASURES		8U
+// The trim is accepted when the LOCO is within this error, ppm
+#define R9A02_LOCO_CAL_LIMIT_PPM	2000
+// Trim step of the first two measures, codes: the first FPB board moved the LOCO
+// 37 percent in 8 codes, so the step is found at the code next to it
+#define R9A02_LOCO_CAL_PROBE		1
 
 /// Core clock setting computed by SystemCoreClockSelect
 typedef struct __R9a02_Clock_Plan {
@@ -75,19 +88,26 @@ typedef struct __R9a02_Clock_Plan {
 // ICLK after reset is MOCO / 16. ResetEntry initializes this storage before
 // calling SystemInit, including an application's strong g_McuOsc.
 uint32_t SystemCoreClock = 500000UL;
-uint64_t SystemCoreClockPeriodns = 2000ULL;
 uint64_t SystemCoreClockPeriodus = 1ULL;
+
+// Delay factors of idelay.h for the 500 kHz ICLK after reset,
+// IOsonataRiscvDelaySet
+uint32_t SystemnsCycleFactor = 2147484UL;
+uint32_t SystemusCycleFactor = 32768UL;
+uint32_t SystemmsCycleCnt = 500UL;
 volatile uint32_t g_R9a02StartupError;
 
 __attribute__((weak)) McuOsc_t g_McuOsc = {
 	{ OSC_TYPE_RC, R9A02_HOCO_48MHZ, 0U, 0U },
 	{ OSC_TYPE_RC, R9A02_LOCO_FREQ, 0U, 0U },
 	false,
-	0
+	0,
+	0	// CoreFreq, 0 - the fastest
 };
 
 // Nominal EXTAL frequency, the registers do not give it
 static uint32_t s_ExtalFreq;
+static uint32_t s_SourceHz = R9A02_MOCO_FREQ;
 
 // Snooze set by R9a02SnoozeSet: SNZCR without SNZE, 0 when off
 static uint8_t s_R9a02SnzCr;
@@ -100,18 +120,26 @@ static void *s_R9a02SnzCtx;
 static R9a02StandbyHook_t s_R9a02SbyHook[R9A02_STANDBY_HOOK_CNT];
 static void *s_R9a02SbyHookCtx[R9A02_STANDBY_HOOK_CNT];
 
-// PCLKB divider relative to ICLK, as a power of 2, from SystemPeriphClockSet
-static uint8_t s_PclkbShift;
+static uint32_t s_HfUsers;
+static uint32_t s_LfUsers;
+
+volatile int8_t g_R9a02LocoTrim;
+volatile int32_t g_R9a02LocoErrorPpm[2];
+volatile uint32_t g_R9a02LocoStatus;
+static volatile uint32_t s_LocoHz;
+volatile int32_t g_R9a02LocoLogTrim[R9A02_LOCO_LOG_MAX];
+volatile int32_t g_R9a02LocoLogPpm[R9A02_LOCO_LOG_MAX];
+volatile uint32_t g_R9a02LocoMeasures;
 static uint32_t s_ResetReason;
 static bool s_ResetRead;
 
-static bool R9a02ClockUsers(void);
+
 
 uint32_t IOsonataRiscvCycle32(void)
 {
 	uint32_t v;
 
-	__asm volatile ("csrr %0, mcycle" : "=r"(v));
+	__asm volatile ("csrr %0, " RISCV_CYCLE_CSR : "=r"(v));
 
 	return v;
 }
@@ -190,13 +218,6 @@ static uint32_t R9a02SourceHz(void)
 	}
 }
 
-static uint32_t R9a02IclkHz(void)
-{
-	uint32_t ick = (R9A02_SYSC_SCKDIVCR & R9A02_SCKDIVCR_ICK_Msk) >> R9A02_SCKDIVCR_ICK_Pos;
-
-	return ick <= R9A02_SCKDIVCR_DIV_MAX ? R9a02SourceHz() >> ick : 0U;
-}
-
 uint32_t R9a02HocoClockGet(void)
 {
 	if ((R9A02_SYSC_HOCOCR & R9A02_HOCOCR_HCSTP) || (R9A02_SYSC_OSCSF & R9A02_OSCSF_HOCOSF) == 0U)
@@ -214,52 +235,7 @@ uint32_t R9a02ExtalClockGet(void)
 
 void R9a02DelayUs(uint32_t Us)
 {
-	uint32_t hz = R9a02IclkHz();
-	uint32_t mhz;
-	uint32_t rhz;
-	uint32_t sec;
-	uint32_t rem;
-	uint32_t a;
-	uint32_t b;
-	uint32_t c;
-	uint32_t d;
-	uint32_t frac;
-	uint32_t start;
-	uint64_t cycles;
-
-	if (hz == 0U)
-	{
-		// Unknown EXTAL frequency, wait for the fastest ICLK
-		hz = R9A02_ICLK_MAX;
-	}
-
-	// Exact ceil(Us * hz / 1000000), using only 32-bit divisions.
-	// Avoid pulling the large 64-bit division helper into a DFU image.
-	mhz = hz / 1000000U;
-	rhz = hz % 1000000U;
-	sec = Us / 1000000U;
-	rem = Us % 1000000U;
-	a = rem / 1000U;
-	b = rem % 1000U;
-	c = rhz / 1000U;
-	d = rhz % 1000U;
-	// frac + 999999 is below 2^31 for all a,b,c,d <= 999.
-	frac = (a * d + b * c) * 1000U + b * d;
-	cycles = (uint64_t)Us * mhz + (uint64_t)sec * rhz;
-	cycles += (uint64_t)a * c + (frac + 999999U) / 1000000U;
-	start = IOsonataRiscvCycle32();
-
-	// Wait in parts so the 32-bit counter difference never wraps
-	while (cycles > 0U)
-	{
-		uint32_t part = cycles > 0x40000000ULL ? 0x40000000UL : (uint32_t)cycles;
-
-		while ((uint32_t)(IOsonataRiscvCycle32() - start) < part)
-		{
-		}
-		start += part;
-		cycles -= part;
-	}
+	usDelay(Us);
 }
 
 static volatile uint32_t *R9a02MstpReg(R9A02_MSTPCR Reg)
@@ -560,7 +536,7 @@ static R9a02StartupError_t R9a02ApplyPlan(const R9a02ClockPlan_t *pPlan)
 	}
 
 	// Type B needs ICK and PCKB equal
-	uint32_t pckb = typea ? s_PclkbShift : 0U;
+	uint32_t pckb = typea ? 1U : 0U;
 	uint32_t divcr = (pckb << R9A02_SCKDIVCR_PCKB_Pos) | R9A02_SCKDIVCR_FIXED;
 
 	R9A02_SYSC_SCKDIVCR = divcr;
@@ -597,110 +573,400 @@ static R9a02StartupError_t R9a02ApplyPlan(const R9a02ClockPlan_t *pPlan)
 
 void SystemCoreClockUpdate(void)
 {
-	uint32_t hz = R9a02IclkHz();
+	uint32_t divcr = R9A02_SYSC_SCKDIVCR;
+	uint32_t ick = (divcr & R9A02_SCKDIVCR_ICK_Msk) >> R9A02_SCKDIVCR_ICK_Pos;
+	uint32_t hz = ick <= R9A02_SCKDIVCR_DIV_MAX ? s_SourceHz >> ick : 0U;
 
 	if (hz == 0U)
 	{
 		SystemCoreClock = 0U;
 		SystemCoreClockPeriodus = 0U;
-		SystemCoreClockPeriodns = 0U;
+		// Unknown EXTAL frequency: delays for the fastest ICLK, never short
+		IOsonataRiscvDelaySet(R9A02_ICLK_MAX);
 		return;
 	}
 
 	SystemCoreClock = hz;
 	SystemCoreClockPeriodus = (hz + 500000UL) / 1000000UL;
-	SystemCoreClockPeriodns = (1000000000ULL + hz / 2U) / hz;
+	IOsonataRiscvDelaySet(hz);
 }
 
 uint32_t SystemCoreClockGet(void)
 {
-	return R9a02IclkHz();
+	return SystemCoreClock;
 }
 
 uint32_t SystemPeriphClockGet(int Idx)
 {
+	uint32_t div;
+
 	if (Idx != 0)
 	{
 		return 0U;
 	}
 
-	uint32_t div = (R9A02_SYSC_SCKDIVCR & R9A02_SCKDIVCR_PCKB_Msk) >> R9A02_SCKDIVCR_PCKB_Pos;
+	div = (R9A02_SYSC_SCKDIVCR & R9A02_SCKDIVCR_PCKB_Msk) >> R9A02_SCKDIVCR_PCKB_Pos;
 
 	return div <= R9A02_SCKDIVCR_DIV_MAX ? R9a02SourceHz() >> div : 0U;
 }
 
-// Idx 0 is PCLKB, the only peripheral clock. Sets the closest PCLKB at or
-// below ICLK with ICLK : PCLKB = 2^n : 1 (8.2.1) and returns it. Enabled
-// peripheral modules refuse a change; select PCLKB before their Init.
+// PCLKB is shared. Peripheral drivers select their own prescalers.
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-	if (Idx != 0 || Freq == 0U)
-	{
-		return 0U;
-	}
+	(void)Freq;
+	return SystemPeriphClockGet(Idx);
+}
 
+static bool R9a02ClockEnable(uint32_t *pCount, bool Running)
+{
 	uintptr_t state = DisableInterrupt();
-	if (R9a02ClockUsers() || R9A02_FLCN_FENTRYR != 0U)
+	bool ready = Running && *pCount != UINT32_MAX;
+
+	if (ready)
 	{
-		EnableInterrupt(state);
+		(*pCount)++;
+	}
+	EnableInterrupt(state);
+	return ready;
+}
+
+static void R9a02ClockDisable(uint32_t *pCount)
+{
+	uintptr_t state = DisableInterrupt();
+
+	if (*pCount)
+	{
+		(*pCount)--;
+	}
+	EnableInterrupt(state);
+}
+
+bool SystemHighFreqClockEnable(void)
+{
+	return R9a02ClockEnable(&s_HfUsers, SystemCoreClock != 0U);
+}
+
+void SystemHighFreqClockDisable(void)
+{
+	R9a02ClockDisable(&s_HfUsers);
+}
+
+bool SystemLowFreqClockEnable(void)
+{
+	bool running = g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC ?
+		(R9A02_SYSC_LOCOCR & R9A02_LOCOCR_LCSTP) == 0U :
+		(R9A02_SYSC_SOSCCR & R9A02_SOSCCR_SOSTP) == 0U;
+
+	return R9a02ClockEnable(&s_LfUsers, running);
+}
+
+void SystemLowFreqClockDisable(void)
+{
+	R9a02ClockDisable(&s_LfUsers);
+}
+
+// The CPU cycles of Ticks machine timer ticks. Both ends wait for a tick, so
+// the interval is exact to the poll loop. 0 when the machine timer does not
+// count, or an interrupt held the end past its tick. The interrupts are off
+// only while waiting for a tick.
+static uint32_t R9a02LocoCycles(uint32_t Ticks)
+{
+	uint32_t limit = SystemCoreClock / 8192U + 16U;
+	uint32_t state;
+	uint32_t t0;
+	uint32_t t1;
+	uint32_t c0;
+	uint32_t c1;
+	uint32_t n;
+
+	state = DisableInterrupt();
+	t0 = R9A02_IMT->MTIME_LO;
+	n = limit;
+	do {
+		t1 = R9A02_IMT->MTIME_LO;
+	} while (t1 == t0 && --n != 0U);
+	c0 = IOsonataRiscvCycle32();
+	EnableInterrupt(state);
+	if (n == 0U)
+	{
 		return 0U;
 	}
-	uint32_t src = R9a02SourceHz();
-	uint32_t ick = (R9A02_SYSC_SCKDIVCR & R9A02_SCKDIVCR_ICK_Msk) >> R9A02_SCKDIVCR_ICK_Pos;
 
-	if (src != 0U && R9a02ClockTypeA())
+	// To the tick before the end with the interrupts on, then to the end
+	n = limit * (Ticks + 2U);
+	while ((int32_t)(R9A02_IMT->MTIME_LO - (t1 + Ticks - 1U)) < 0 && --n != 0U)
 	{
-		uint32_t best = ick;
-		uint32_t besterr = UINT32_MAX;
-
-		for (uint32_t k = ick; k <= R9A02_SCKDIVCR_DIV_MAX; k++)
-		{
-			uint32_t f = src >> k;
-			uint32_t err = f > Freq ? f - Freq : Freq - f;
-
-			if (err < besterr)
-			{
-				best = k;
-				besterr = err;
-			}
-		}
-
-		uint16_t prev = R9a02Unprotect(R9A02_PRCR_PRC0);
-		uint32_t divcr = (ick << R9A02_SCKDIVCR_ICK_Pos) |
-			(best << R9A02_SCKDIVCR_PCKB_Pos) | R9A02_SCKDIVCR_FIXED;
-		bool ok = (R9A02_SYSC_PRCR & R9A02_PRCR_PRC0) != 0U;
-
-		if (ok)
-		{
-			R9A02_SYSC_SCKDIVCR = divcr;
-			ok = R9A02_SYSC_SCKDIVCR == divcr;
-		}
-		R9a02Protect(prev);
-		if (!ok)
-		{
-			EnableInterrupt(state);
-			return 0U;
-		}
-		s_PclkbShift = (uint8_t)(best - ick);
 	}
-
-	uint32_t actual = SystemPeriphClockGet(0);
-
+	state = DisableInterrupt();
+	while ((int32_t)(R9A02_IMT->MTIME_LO - (t1 + Ticks)) < 0 && --n != 0U)
+	{
+	}
+	t0 = R9A02_IMT->MTIME_LO;
+	c1 = IOsonataRiscvCycle32();
 	EnableInterrupt(state);
 
-	return actual;
+	return n != 0U && t0 == t1 + Ticks ? c1 - c0 : 0U;
 }
 
-static bool R9a02ClockUsers(void)
+// Error of the LOCO in ppm, positive when slow: the cycles counted over the
+// cycles of a 32768 Hz LOCO. INT32_MIN when it does not count.
+static int32_t R9a02LocoError(void)
 {
-	return (R9A02_SYSC_MSTPCRA & R9A02_MSTPCRA_DTC) == 0U ||
-		R9A02_MSTP_MSTPCRB != UINT32_MAX ||
-		R9A02_MSTP_MSTPCRC != UINT32_MAX ||
-		R9A02_MSTP_MSTPCRD != UINT32_MAX ||
-		(R9A02_SYSC_CKOCR & 0x80U) != 0U || s_bR9a02Snooze;
+	uint64_t expected = ((uint64_t)SystemCoreClock * R9A02_LOCO_CAL_TICKS + 16384U) / 32768U;
+	uint32_t cycles = 0U;
+	uint32_t i;
+
+	// An interrupt that runs past a tick spoils a measure: the next is clean
+	for (i = 0U; i < 3U && cycles == 0U; i++)
+	{
+		cycles = R9a02LocoCycles(R9A02_LOCO_CAL_TICKS);
+	}
+	if (cycles == 0U || expected == 0U)
+	{
+		return INT32_MIN;
+	}
+
+	return (int32_t)(((int64_t)cycles - (int64_t)expected) * 1000000LL / (int64_t)expected);
 }
 
-static bool R9a02CoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq, bool CheckUsers)
+// LOCOUTCR written and the LOCO given the time it takes to settle
+static bool R9a02LocoTrimSet(int32_t Trim)
+{
+	uint16_t prev = R9a02Unprotect(R9A02_PRCR_PRC0);
+	bool ok = (R9A02_SYSC_PRCR & R9A02_PRCR_PRC0) != 0U;
+
+	if (ok)
+	{
+		R9A02_SYSC_LOCOUTCR = (uint8_t)Trim;
+		ok = R9A02_SYSC_LOCOUTCR == (uint8_t)Trim;
+	}
+	R9a02Protect(prev);
+	if (ok)
+	{
+		g_R9a02LocoTrim = (int8_t)Trim;
+		R9a02DelayUs(R9A02_LOCO_START_US);
+	}
+
+	return ok;
+}
+
+static int32_t R9a02Abs(int32_t Val)
+{
+	return Val < 0 ? -Val : Val;
+}
+
+uint32_t R9a02LocoFreqGet(void)
+{
+	return s_LocoHz != 0U ? s_LocoHz : R9A02_LOCO_FREQ;
+}
+
+// Trim the LOCO to 32768 Hz against the CPU clock. LOCOUTCR is a signed
+// offset on the factory trim, -128 to 127. The manual gives no step: the
+// first two measures, a probe apart, find it on this chip, then each measure
+// moves to where the line through the last two crosses zero. The best trim
+// measured is kept, and the rate the LOCO has at it is measured: a code is
+// 3.5 percent on the first board, the LOCO can be off by more than half of it.
+// True when the rate is known, DONE when the LOCO is also within the limit.
+bool SystemLowFreqClockCalibrate(void)
+{
+	uint32_t sck = R9A02_SYSC_SCKSCR & R9A02_SCKSCR_CKSEL_Msk;
+	uint32_t mactcr = R9A02_CPU_AUX_MACTCR;
+	int32_t trim[2];
+	int32_t err[2];
+	int32_t next;
+	int32_t best;
+	int32_t besterr;
+	int32_t slope;
+	uint32_t i;
+	bool owned = (mactcr & R9A02_MACTCR_ENABLE) == 0U;
+	bool ok = false;
+
+	g_R9a02LocoStatus = R9A02_LOCO_NOT_RUN;
+	g_R9a02LocoMeasures = 0U;
+	// The CPU clock is the reference, not the LOCO or the SOSC. The machine
+	// timer counts the LOCO. A held timer that is not running keeps its count.
+	if (sck == R9A02_SCKSCR_LOCO || sck == R9A02_SCKSCR_SOSC || SystemCoreClock == 0U)
+	{
+		g_R9a02LocoStatus = R9A02_LOCO_REFUSED_CLOCK;
+	}
+	else if ((R9A02_SYSC_LOCOCR & R9A02_LOCOCR_LCSTP) != 0U)
+	{
+		g_R9a02LocoStatus = R9A02_LOCO_REFUSED_LOCO;
+	}
+	else if ((mactcr & R9A02_MACTCR_CLOCKSOURCE) != 0U)
+	{
+		g_R9a02LocoStatus = R9A02_LOCO_REFUSED_MACTCR;
+	}
+	else if (owned && R9a02MtimerHeld())
+	{
+		g_R9a02LocoStatus = R9A02_LOCO_REFUSED_TIMER;
+	}
+	else if (s_LfUsers == 0U)
+	{
+		g_R9a02LocoStatus = R9A02_LOCO_REFUSED_USERS;
+	}
+	if (g_R9a02LocoStatus != R9A02_LOCO_NOT_RUN)
+	{
+		return false;
+	}
+	if (owned)
+	{
+		R9A02_CPU_AUX_MACTCR = R9A02_MACTCR_ENABLE;
+	}
+
+	g_R9a02LocoStatus = R9A02_LOCO_NO_TICK;
+	trim[1] = (int8_t)R9A02_SYSC_LOCOUTCR;
+	err[1] = R9a02LocoError();
+	if (err[1] != INT32_MIN)
+	{
+		g_R9a02LocoLogTrim[0] = trim[1];
+		g_R9a02LocoLogPpm[0] = err[1];
+		g_R9a02LocoMeasures = 1U;
+		g_R9a02LocoStatus = R9A02_LOCO_RATE;
+		best = trim[1];
+		besterr = err[1];
+		g_R9a02LocoErrorPpm[0] = err[1];
+		next = trim[1] + R9A02_LOCO_CAL_PROBE;
+		if (next > 127)
+		{
+			next = trim[1] - R9A02_LOCO_CAL_PROBE;
+		}
+		for (i = 1U; i < R9A02_LOCO_CAL_MEASURES; i++)
+		{
+			if (!R9a02LocoTrimSet(next))
+			{
+				g_R9a02LocoStatus = R9A02_LOCO_TRIM_WRITE;
+				break;
+			}
+			trim[0] = trim[1];
+			err[0] = err[1];
+			trim[1] = next;
+			err[1] = R9a02LocoError();
+			if (err[1] == INT32_MIN)
+			{
+				g_R9a02LocoStatus = R9A02_LOCO_NO_TICK;
+				break;
+			}
+			g_R9a02LocoLogTrim[i] = trim[1];
+			g_R9a02LocoLogPpm[i] = err[1];
+			g_R9a02LocoMeasures = i + 1U;
+			if (R9a02Abs(err[1]) < R9a02Abs(besterr))
+			{
+				best = trim[1];
+				besterr = err[1];
+			}
+			if (R9a02Abs(besterr) <= R9A02_LOCO_CAL_LIMIT_PPM / 8)
+			{
+				break;
+			}
+			// ppm a step, negative when a larger trim speeds the LOCO up
+			slope = (err[1] - err[0]) / (trim[1] - trim[0]);
+			if (slope == 0)
+			{
+				break;
+			}
+			// The trim where the line through the last two crosses 0, rounded
+			next = trim[1] - (2 * err[1] + (err[1] < 0 ? -R9a02Abs(slope) : R9a02Abs(slope))) / (2 * slope);
+			// Past the range the end of it is measured
+			if (next < -128)
+			{
+				next = -128;
+			}
+			else if (next > 127)
+			{
+				next = 127;
+			}
+			if (next == trim[1])
+			{
+				// Within half a step: the neighbour on the side of the error
+				next = trim[1] + ((err[1] > 0) == (slope < 0) ? 1 : -1);
+			}
+			if (next < -128 || next > 127 || next == trim[0])
+			{
+				break;
+			}
+		}
+		if (best != trim[1])
+		{
+			(void)R9a02LocoTrimSet(best);
+		}
+		g_R9a02LocoErrorPpm[1] = besterr;
+		if (R9a02Abs(besterr) <= R9A02_LOCO_CAL_LIMIT_PPM)
+		{
+			g_R9a02LocoStatus = R9A02_LOCO_DONE;
+		}
+		// The rate at the trim kept: the cycles counted over those of 32768 Hz
+		s_LocoHz = (uint32_t)((32768ULL * 1000000ULL + (uint64_t)(1000000 + besterr) / 2U) /
+			(uint64_t)(1000000 + besterr));
+		ok = true;
+	}
+	if (owned)
+	{
+		R9A02_CPU_AUX_MACTCR = 0U;
+	}
+
+	return ok;
+}
+
+uint32_t SystemHighFreqClockStartTime(void)
+{
+	return 0;
+}
+
+uint32_t SystemLowFreqClockStartTime(void)
+{
+	return 0;
+}
+
+SYSTEM_POWER_MODE SystemPowerModeGet(void)
+{
+	return (R9A02_SYSC_SCKDIVCR & R9A02_SCKDIVCR_ICK_Msk) ?
+		SYSTEM_POWER_MODE_LOW_POWER : SYSTEM_POWER_MODE_PERFORMANCE;
+}
+
+bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
+{
+	uintptr_t state;
+	uint16_t protection;
+	uint32_t divcr;
+	bool ready;
+
+	if (Mode != SYSTEM_POWER_MODE_PERFORMANCE &&
+		(Mode != SYSTEM_POWER_MODE_LOW_POWER || !R9a02ClockTypeA()))
+	{
+		return false;
+	}
+	state = DisableInterrupt();
+	divcr = R9A02_SYSC_SCKDIVCR & ~R9A02_SCKDIVCR_ICK_Msk;
+	if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
+	{
+		if (!(divcr & R9A02_SCKDIVCR_PCKB_Msk))
+		{
+			EnableInterrupt(state);
+			return false;
+		}
+		divcr |= 1UL << R9A02_SCKDIVCR_ICK_Pos;
+	}
+	ready = R9A02_SYSC_SCKDIVCR == divcr;
+	if (!ready && R9A02_FLCN_FENTRYR == 0U)
+	{
+		protection = R9a02Unprotect(R9A02_PRCR_PRC0);
+		R9A02_SYSC_SCKDIVCR = divcr;
+		ready = R9A02_SYSC_SCKDIVCR == divcr;
+		R9a02Protect(protection);
+		SystemCoreClockUpdate();
+	}
+	EnableInterrupt(state);
+	return ready;
+}
+
+uint32_t SystemPowerCapabilitiesGet(void)
+{
+	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE | SYSTEM_POWER_CAP_WAKE_PIN |
+		(R9a02ClockTypeA() ? SYSTEM_POWER_CAP_LOW_POWER : 0U);
+}
+
+static bool R9a02CoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 {
 	R9a02ClockPlan_t plan;
 
@@ -712,12 +978,6 @@ static bool R9a02CoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq, bool CheckUs
 	}
 
 	uintptr_t state = DisableInterrupt();
-	if (CheckUsers && (R9a02ClockUsers() || R9A02_FLCN_FENTRYR != 0U))
-	{
-		g_R9a02StartupError = R9A02_STARTUP_CLOCK;
-		EnableInterrupt(state);
-		return false;
-	}
 	uint16_t prev = R9a02Unprotect(R9A02_PRCR_PRC0 | R9A02_PRCR_PRC1);
 	R9a02StartupError_t err = R9A02_STARTUP_PROTECT;
 
@@ -734,19 +994,15 @@ static bool R9a02CoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq, bool CheckUs
 		g_McuOsc.CoreOsc.Freq = OscFreq;
 	}
 	g_R9a02StartupError = err;
+	s_SourceHz = R9a02SourceHz();
 	SystemCoreClockUpdate();
 	EnableInterrupt(state);
 
 	return err == R9A02_STARTUP_OK;
 }
 
-bool SystemCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
-{
-	return R9a02CoreClockSelect(ClkSrc, OscFreq, true);
-}
-
 // The shared subsystem clock may change only with its users stopped.
-bool SystemLowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
+static bool R9a02LowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 {
 	if (OscFreq != R9A02_LOCO_FREQ || (ClkSrc != OSC_TYPE_RC && ClkSrc != OSC_TYPE_XTAL))
 	{
@@ -840,7 +1096,7 @@ bool SystemLowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 // Applies g_McuOsc: core clock, then subsystem clock
 void SystemOscInit(void)
 {
-	if (R9a02CoreClockSelect(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq, false))
+	if (R9a02CoreClockSelect(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq))
 	{
 		OSC_TYPE lf = g_McuOsc.LowPwrOsc.Type;
 
@@ -848,7 +1104,7 @@ void SystemOscInit(void)
 		{
 			lf = (R9A02_SYSC_OSMCR & R9A02_OSMCR_WUTMMCK0) ? OSC_TYPE_RC : OSC_TYPE_XTAL;
 		}
-		SystemLowFreqClockSelect(lf, g_McuOsc.LowPwrOsc.Freq);
+		R9a02LowFreqClockSelect(lf, g_McuOsc.LowPwrOsc.Freq);
 	}
 }
 
@@ -1257,7 +1513,7 @@ static void R9a02StandbyHooks(bool bEnter)
 // uses it, and Snooze is enabled when set, both put back after the wake-up.
 // The Snooze wake-up interrupt (ICU_SNZCANCEL) is on from after the hooks
 // to the wake-up, a request left from Normal mode dropped first.
-bool R9a02LowPowerEnter(bool bStandby)
+static bool R9a02EnterSleep(bool bStandby, bool bDriverHooks)
 {
 	// No SYSTEM register write during flash P/E (10.9.1)
 	if (R9A02_FLCN_FENTRYR != 0U)
@@ -1276,13 +1532,13 @@ bool R9a02LowPowerEnter(bool bStandby)
 		return false;
 	}
 
-	if (bStandby)
+	if (bStandby && bDriverHooks)
 	{
 		R9a02StandbyHooks(true);
 	}
 
 	uint16_t sbycr = bStandby ? R9A02_SBYCR_SSBY : 0U;
-	bool dtc = bStandby && R9a02ModuleRunning(R9A02_MSTPCR_A, R9A02_MSTPCRA_DTC);
+	bool dtc = bDriverHooks && bStandby && R9a02ModuleRunning(R9A02_MSTPCR_A, R9A02_MSTPCRA_DTC);
 	uint8_t dtcst = dtc ? R9A02_DTC->DTCST : 0U;
 	bool snooze = bStandby && s_bR9a02Snooze;
 	int snzint = snooze ? s_R9a02SnzIntNo : -1;
@@ -1346,10 +1602,18 @@ bool R9a02LowPowerEnter(bool bStandby)
 			R9a02IntEnable(snzint, false);
 		}
 
-		R9a02StandbyHooks(false);
+		if (bDriverHooks)
+		{
+			R9a02StandbyHooks(false);
+		}
 	}
 
 	return entered;
+}
+
+bool R9a02LowPowerEnter(bool bStandby)
+{
+	return R9a02EnterSleep(bStandby, true);
 }
 
 uint32_t SystemResetReason(void)
@@ -1389,8 +1653,9 @@ void SystemSleep(void)
 {
 	uintptr_t state = DisableInterrupt();
 	uint8_t enables[R9A02_CLIC_INT_COUNT];
+	// MTIP wakes ordinary Sleep. Software Standby accepts ICU wake sources.
 	bool standby = !s_bR9a02Snooze && R9A02_SYSC_SNZCR == 0U &&
-		(R9A02_DTC->DTCST & R9A02_DTCST_DTCST) == 0U;
+		!CLIC_INT_IE_REG(R9A02_CLIC_CTRL_BASE, R9A02_CLIC_ID_MTIP);
 	bool wake = false;
 	bool pending = false;
 
@@ -1426,13 +1691,13 @@ void SystemSleep(void)
 	standby = standby && wake;
 	if (!standby)
 	{
-		R9a02LowPowerEnter(false);
+		R9a02EnterSleep(false, false);
 		EnableInterrupt(state);
 		return;
 	}
 
 	// TN-RIS-A0001B/E procedure B. Leave IELSR and pending flags intact.
-	// DTC is already stopped; this path does not enter Snooze.
+	// The application prepares its peripherals before entering Standby.
 	for (unsigned id = 0; id < R9A02_CLIC_INT_COUNT; id++)
 	{
 		bool keep = false;
@@ -1451,12 +1716,17 @@ void SystemSleep(void)
 		}
 	}
 	__asm volatile ("fence iorw, iorw" ::: "memory");
-	R9a02LowPowerEnter(true);
+	R9a02EnterSleep(true, false);
 	for (unsigned id = 0; id < R9A02_CLIC_INT_COUNT; id++)
 	{
 		CLIC_INT_IE_REG(R9A02_CLIC_CTRL_BASE, id) = enables[id];
 	}
 	EnableInterrupt(state);
+}
+
+// This MCU has no reset-on-wake System OFF mode.
+void SystemPowerOff(void)
+{
 }
 
 int SystemRetRegCount(void)

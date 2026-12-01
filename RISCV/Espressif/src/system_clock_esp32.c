@@ -7,10 +7,7 @@ Call with peripherals stopped, before starting modem or LP-core firmware.
 A UART using XTAL may remain enabled. Existing crystal, PLL and flash clock
 settings are preserved. XTAL selects
 40 MHz directly; C6 measures RC_FAST against XTAL before selecting it.
-C3 measures RC_FAST through its divide-by-256 calibration input. The optional
-ESP32C3_CPU_160MHZ / ESP32C6_CPU_160MHZ profile starts the PLL at boot and
-selects its 160 MHz CPU output for XTAL requests. The default profile selects
-XTAL directly. PLL setup uses the ESP-IDF v5.5.1 per-chip clock sequence.
+C3 measures RC_FAST through its divide-by-256 calibration input. SystemInit selects the CPU frequency from g_McuOsc.CoreFreq. PLL setup uses the ESP-IDF v5.5.1 per-chip clock sequence.
 
 @license MIT
 Copyright (c) 2026, I-SYST inc., all rights reserved.
@@ -47,6 +44,9 @@ static const uint8_t s_ClockUsers[] = {
 #error "Runtime clock selection requires ESP32C3/C6"
 #endif
 #define CLOCK_SOURCE_MASK (3UL << CLOCK_SOURCE_SHIFT)
+
+static uint32_t s_HfUsers;
+static uint32_t s_PerformanceHz;
 
 extern uint64_t SystemCoreClockPeriodus;
 void SystemCoreClockUpdate(void);
@@ -122,6 +122,11 @@ static bool Esp32ClockBusy(void)
 		(ESP32_REG32(CLOCK_TIMG1) & (1UL << 31)) != 0U ||
 		(ESP32_REG32(CLOCK_TIMG0 + 0x48U) & ((1UL << 31) | (1UL << 14))) != 0U ||
 		(ESP32_REG32(CLOCK_TIMG1 + 0x48U) & ((1UL << 31) | (1UL << 14))) != 0U;
+}
+
+bool Esp32ClockSleepAllowed(void)
+{
+	return s_HfUsers == 0U && !Esp32ClockBusy();
 }
 
 // Keep the mux write and readback in instruction RAM. No flash clock changes.
@@ -434,7 +439,7 @@ bool SystemCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 	uint32_t cpu = CLOCK_CPU_REG;
 	uint32_t ahb = CLOCK_AHB_REG;
 #endif
-	if (SystemCoreClockGet() < 1000000U || Esp32ClockBusy())
+	if (SystemCoreClockGet() < 1000000U || s_HfUsers || Esp32ClockBusy())
 	{
 		EnableInterrupt(state);
 		return false;
@@ -454,14 +459,7 @@ bool SystemCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 			return false;
 		}
 	}
-#if defined(ESP32C3_CPU_160MHZ) || defined(ESP32C6_CPU_160MHZ)
-	if (ClkSrc == OSC_TYPE_XTAL)
-	{
-		bool ready = Esp32PllClockSelect();
-		EnableInterrupt(state);
-		return ready;
-	}
-#endif
+
 	if (ClkSrc == OSC_TYPE_RC)
 	{
 #if defined(ESP32C3)
@@ -622,10 +620,10 @@ uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 	frequency = input / best;
 	if (frequency != actual)
 	{
-		if (Esp32ClockBusy())
+		if (s_HfUsers || Esp32ClockBusy())
 		{
 			EnableInterrupt(state);
-			return 0;
+			return actual;
 		}
 #if defined(ESP32C3)
 		// Hardware requires clearing PRE_DIV before selecting another divider.
@@ -647,4 +645,133 @@ uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 	}
 	EnableInterrupt(state);
 	return frequency;
+}
+
+bool SystemHighFreqClockEnable(void)
+{
+	uintptr_t state = DisableInterrupt();
+	bool ready = SystemCoreClock != 0U && s_HfUsers != UINT32_MAX;
+
+	if (ready)
+	{
+		s_HfUsers++;
+	}
+	EnableInterrupt(state);
+
+	return ready;
+}
+
+void SystemHighFreqClockDisable(void)
+{
+	uintptr_t state = DisableInterrupt();
+
+	if (s_HfUsers != 0U)
+	{
+		s_HfUsers--;
+	}
+	EnableInterrupt(state);
+}
+
+uint32_t SystemHighFreqClockStartTime(void)
+{
+	return 0U;
+}
+
+// Both chips can divide the PLL CPU clock independently of the APB.
+static bool Esp32PllCpuSet(uint32_t Hz)
+{
+	uint32_t saved;
+	bool ready;
+
+	if ((CLOCK_ROOT_REG & CLOCK_SOURCE_MASK) != (1UL << CLOCK_SOURCE_SHIFT))
+	{
+		return false;
+	}
+#if defined(ESP32C3)
+	saved = ESP32_REG32(0x600C0008UL);
+	ESP32_REG32(0x600C0008UL) = (saved & ~3UL) | (Hz == 160000000U ? 1U : 0U);
+#else
+	saved = CLOCK_CPU_REG;
+	CLOCK_CPU_REG = (saved & ~((0xFFUL << 8) | (1UL << 16))) |
+		(Hz == 120000000U ? 1UL << 16 : Hz == 80000000U ? 1UL << 8 : 0U);
+#endif
+	ready = SystemCoreClockGet() == Hz;
+
+	if (!ready)
+	{
+#if defined(ESP32C3)
+		ESP32_REG32(0x600C0008UL) = saved;
+#else
+		CLOCK_CPU_REG = saved;
+#endif
+	}
+	Esp32ClockUpdate();
+
+	return ready;
+}
+
+void Esp32CpuClockInit(void)
+{
+	uint32_t hz = g_McuOsc.CoreFreq;
+
+	if (g_McuOsc.CoreOsc.Type == OSC_TYPE_RC)
+	{
+		(void)SystemCoreClockSelect(OSC_TYPE_RC, g_McuOsc.CoreOsc.Freq);
+	}
+	else if (hz != 0U && hz < 80000000U)
+	{
+		(void)SystemCoreClockSelect(OSC_TYPE_XTAL, 40000000U);
+	}
+	else if (Esp32PllClockSelect() && hz != 0U && hz < 160000000U)
+	{
+#if defined(ESP32C6)
+		(void)Esp32PllCpuSet(hz >= 120000000U ? 120000000U : 80000000U);
+#else
+		(void)Esp32PllCpuSet(80000000U);
+#endif
+	}
+	s_PerformanceHz = SystemCoreClockGet();
+}
+
+SYSTEM_POWER_MODE SystemPowerModeGet(void)
+{
+	return SystemCoreClockGet() < s_PerformanceHz ?
+		SYSTEM_POWER_MODE_LOW_POWER : SYSTEM_POWER_MODE_PERFORMANCE;
+}
+
+bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
+{
+	uintptr_t state = DisableInterrupt();
+	uint32_t hz = s_PerformanceHz;
+	bool ready = false;
+
+	if (Mode == SYSTEM_POWER_MODE_LOW_POWER && hz > 80000000U)
+	{
+		hz = 80000000U;
+	}
+	else if (Mode != SYSTEM_POWER_MODE_PERFORMANCE)
+	{
+		hz = 0U;
+	}
+
+	if (hz != 0U)
+	{
+		ready = SystemCoreClockGet() == hz || Esp32PllCpuSet(hz);
+	}
+	EnableInterrupt(state);
+
+	return ready;
+}
+
+uint32_t SystemPowerCapabilitiesGet(void)
+{
+	uint32_t caps = SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE |
+		SYSTEM_POWER_CAP_WAKE_PIN | SYSTEM_POWER_CAP_SYSTEM_OFF | SYSTEM_POWER_CAP_RAM_RETENTION;
+
+	if (s_PerformanceHz > 80000000U)
+	{
+		caps |= SYSTEM_POWER_CAP_LOW_POWER;
+	}
+
+	return caps;
 }

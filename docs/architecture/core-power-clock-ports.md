@@ -1,6 +1,32 @@
 # MCU core power and clock ports
 
-## Port rules status
+## December 1, 2026 merge review
+
+The Arm and RISC-V trees contain 45 managed MCU/core library projects.
+Of those, 39 have both CoreClockTest and CorePowerTest, and 37 also have
+TimerTest. The counts include partial ports and count the RP2350 Arm and
+RISC-V builds separately. A project supplies a build target. The
+[hardware validation record](core-clock-power-validation.md) identifies the
+boards, cores, speeds and wake modes actually exercised.
+
+| Target | Remaining migration or validation work |
+| --- | --- |
+| SAM4LC / SAM4LS | The power code still owns the EIC wake-pin configuration. `SystemSleep` acknowledges the EIC flags before WFI. Move wake-pin ownership to the pin driver. SAM4L clock and timer measurements are recorded separately. |
+| ESP32-C3 / C6 | `Esp32ClockBusy` reads UART and timer registers on source selection and on the sleep path. `SystemSleep` falls back to WFI when `Esp32ClockSleepAllowed` refuses light sleep. The application owns device preparation for sleep. |
+| RP2040 / RP2350 | Startup source selection is private and GPIO owns wake. The RP2 port notes specify register-derived clock rates. `SystemPeriphClockSet(0, ...)` can still change the shared `clk_peri` mux when neither UART holds it. Port rule 5 permits a divider change only for a clock feeding a single device. |
+| Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
+| nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
+| STM32 System OFF wake | The shared STM32 power source and the WBA power source still define `SystemWakePin` and keep wake-pin masks. On F401 the GPIO interrupt path omits `Stm32PowerOffPinInterrupt`, so arming PA0 through GPIO alone does not set EWUP for System OFF. Stop wake uses EXTI. |
+| STM32L496 / STM32L4S9 | Both have managed core tests. Each still needs a target TimerTest project for the three-test sequence. |
+| nRF54H20 | The two Arm projects and the RISC-V skeleton are deferred in the supported-target inventory. |
+
+The STM32F0 and L4/L4+ register tests now check the startup time of a
+second LF clock request. A request for an already running LSI or LSE reports
+zero microseconds. The original oscillator owner keeps its request until it
+calls Disable. This also prevents `sDelay` from subtracting another user's
+startup wait.
+
+## November 25 port rules status
 
 State of each port against "Rules for an MCU port" in
 [MCU core power, clock and timer lifecycle](system-clock-timer-lifecycle.md),
@@ -10,10 +36,18 @@ November 25, 2026.
 | --- | --- | --- | --- | --- |
 | SAM D11, SAM D21 | Yes | Yes | Yes | Yes |
 | SAM4L | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | No |
-| SAM4E | No | No | Not reviewed | No |
+| SAM4E | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | nRF52, nRF5340 App/Net, nRF54L15/LM20A/LM20B, nRF9160/91x1 | Yes | Yes | Yes | Yes |
-| ST | No | Not reviewed | Not reviewed | No |
-| NXP | No | Not reviewed | Not reviewed | No |
+| nRF7120 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| ST STM32F0 | Yes, F030x8 clock tested | Yes | Yes, F030x8 Stop tested | Yes, F030x8 PA0 tested in Stop and System OFF |
+| STM32L152RE | Yes, clock verified at 32 and 16 MHz | Yes | Stop restores the run clock before the GPIO handler | B1 on PC13 and external PA0 verified in Stop. PA0 verified through four System OFF wakes. |
+| ST STM32L4, L4+ | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| ST STM32G4 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| ST STM32H7 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| ST STM32F4 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| ST WBA65 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| NXP LPC11Uxx, LPC17xx, LPC546xx | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| RP2040, RP2350 (Arm and RISC-V) | Yes, builds checked | Yes, builds checked | Yes, builds checked | Yes, builds checked |
 | Renesas | No | Not reviewed | Not reviewed | No |
 | Espressif | No | Not reviewed | No | No |
 
@@ -67,6 +101,25 @@ The nRF54LM20B library, CoreClockTest and CorePowerTest built in Debug and
 Release with zero errors and warnings. The LM20A and LM20B share the same core. The LM20A DK runs cover the
 shared core power and clock implementation for both build targets.
 
+## nRF7120 power and clock port (0.14)
+
+The nRF7120 uses the shared Nordic clock code (`system_clock_nrfx.cpp`) and
+the shared power code (`system_power_nrfx.cpp`) with the nRF54L style CLOCK,
+GRTC and REGULATORS blocks. The library provides the counted HF and LF clock
+requests, `SystemPowerModeSet`, `SystemSleep` (Standby with a timer or pin
+wake), System OFF with wake pins and the retention registers.
+
+RAM retention is not configured. The MEMCONF block has RET and RET2 registers,
+but the size of a retention block is not documented for this part, so System
+OFF keeps the reset state and `SystemRamRetain` returns false. The DK button
+GPIOTE mapping is not confirmed either, so the CorePowerTest board.h has no
+wake button and the test wakes from Standby with its timer.
+
+CoreClockTest, CorePowerTest and TimerTest are in
+[nRF7120x/exemples](../ARM/Nordic/nRF71/nRF7120x/exemples/). The library and
+the three tests build in Debug and Release with zero errors and warnings.
+They are not run on hardware.
+
 During the SAM D refactor, `system_samd.c` went from 4,466 to
 2,366 bytes at `-Os`, and the SAM D11 `CoreClockTest` Release image from
 14,960 to 11,684 bytes of flash on a 16 KB part. The removed code was the
@@ -87,7 +140,101 @@ false on these ports.
 | --- | --- | --- | --- |
 | SAM D11/D21 | Standby with RTC or configured EIC wake. The seconds delay borrows an unassigned RTC. | Unavailable | Divides the CPU and APB clocks by two. Peripheral generic-clock frequencies are preserved. |
 | SAM4L | RETENTION. Wake by an EIC pin, the AST timer or the UART receive wake armed with `UARTEnableWake`. The seconds delay borrows an unassigned AST. | Backup with wake pins and backup registers | Changes synchronous dividers together. Active peripherals can refuse the change. |
-| SAM4E | CPU sleep keeps TC and MCK running for interrupt wake. A nonzero seconds delay is unavailable because the Timer driver exposes TC channels only. | Backup with wake pins and backup registers | Changes the MCK prescaler when peripheral clock users permit it. |
+| SAM4E | CPU sleep keeps TC and MCK running for interrupt wake. A nonzero seconds delay is unavailable because the Timer driver exposes TC channels only. | Backup with wake pins and backup registers | Divides the MCK by two more, the peripheral clocks follow. The write protect of the PMC can refuse it. |
+
+| STM32F0 | Stop with RTC or pin interrupt wake, the HSE and PLL start again on exit. On F030x8, `sDelay` uses an HF timer in light sleep. | Standby, wake pins PA0 and PC13 | Divides HCLK by two, flash wait states follow. |
+| STM32F4 | Stop with the regulator in low power, RTC or pin interrupt wake, the HSE and PLL start again on exit and over-drive again above 168 MHz. The seconds delay is unavailable. | Standby, wake pin PA0 (WKUP) | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
+| STM32WBA65 | Stop 1 with RTC or pin interrupt wake, the HSE32 and PLL1 start again on exit. The seconds delay is unavailable. | Standby with SRAM2 kept, wake pins on WKUP1 to WKUP8 (PC13 is WKUP2) | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
+| STM32G4 | Stop 1 with RTC or pin interrupt wake, the HSE and PLL start again on exit. The seconds delay is unavailable. | Standby, or Shutdown when no RAM is kept, wake pins PA0, PC13, PE6, PA2 and PC5 | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
+| STM32H7 | Stop with RTC or pin interrupt wake, the HSE, CSI and PLL1 start again on exit. The seconds delay is unavailable. | Standby, wake pins WKUP1 to WKUP6 (PA0, PA2, PI8, PC13, PI11, PC1) | Divides the CPU clock and HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
+| STM32L4, L4+ | Stop 1 with RTC or pin interrupt wake, the HSE, HSI16 and PLL start again on exit. The seconds delay is unavailable. | Standby, or Shutdown when no RAM is kept, wake pins PA0, PC13, PE6, PA2 and PC5 | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
+
+The STM32F0 port sets the clock once in `SystemInit` from `g_McuOsc`:
+HSI, HSI/2 PLL, or the HSE crystal or external clock with PREDIV and PLL, the
+fastest at or below `CoreFreq`. A crystal wins over the HSI at the same
+frequency. HF requests are counted with nothing to start. LF requests start the LSI,
+or the LSE for a crystal or external clock, and stop it on the last
+Disable unless it ran before or the RTC counts on it. The TIM driver shared by
+the ST families holds an HF request while a timer counts, refuses a timer held
+by another `TimerDev_t` until `TimerPowerOff` and sets `nsSetup`; only the F0
+system file has the HF request, the other ST families link without it until
+they are ported. `tests/stm32f0/run_clock.py` runs the system file in an
+instruction set emulator with a model of the RCC, flash wait states, PWR and
+Stop mode. The F030x8 CoreClockTest, CorePowerTest and TimerTest build in
+Debug and Release. On the STM32F0308-DISCO, CoreClockTest passed at 48 and
+24 MHz with the compiled-in delay factors. TimerTest passed on all seven
+timers at 48 MHz with interrupt priority 3. With setup compensation the
+one-second errors were within 11 us. CorePowerTest passed all 17 checks
+on each completed run. B1 on PA0 resumed execution from Stop and restarted
+the MCU from System OFF with wake-pin reset reason `0x100`.
+
+The STM32L4 and L4+ system file (`ARM/ST/STM32L4xx/src/system_stm32l4xx.c`)
+follows the same rules with the MSI, the HSI16 and the HSE as sources, direct
+or through the PLL, 80 MHz on the L4 and 120 MHz on the L4+ with range 1 boost
+mode above 80 MHz. `SystemInit` no longer starts the LSE or selects the RTC
+clock: the LF request does, and the MSI is locked to the LSE while both run.
+The USB and RNG drivers start the MSI at 48 MHz when the core does not run on
+it. `tests/stm32l4/run_clock.py` runs the system file for the L476 and the
+L4R5 in an instruction set emulator. Hardware runs are open and the delay loop
+factors are the previous estimates until CoreClockTest measures them.
+
+The STM32G4 system file (`ARM/ST/STM32G4xx/src/system_stm32g4xx.c`) follows the
+same rules with the HSI16 and the HSE as sources, direct or through the PLL, up
+to 170 MHz with range 1 boost mode above 150 MHz and the AHB divider step above
+80 MHz. `SystemCoreClockSelect` is gone, the clock is set once in `SystemInit`.
+LPTIM1 takes its kernel clock through the LF request. `tests/stm32g4/run_clock.py`
+runs the system file in an instruction set emulator. Hardware runs on the
+NUCLEO-G474RE are open and the delay loop factors are the previous values until
+CoreClockTest measures them.
+
+The STM32H7 system file (`ARM/ST/STM32H7xx/src/system_stm32h7xx.c`) follows the
+same rules with the HSI64, the CSI and the HSE as sources, direct or through
+PLL1, up to 400 MHz in voltage scale 1 with HCLK at most 200 MHz and the APBs
+at half of it. The low power mode divides the CPU clock by two. The flash wait
+states are one per 45 MHz of HCLK, more than the reference manual minimum, until
+they are measured. `SystemCoreClockSelect` and `SystemLowFreqClockSelect` are
+gone, the clock is set once in `SystemInit`. `tests/stm32h7/run_clock.py` runs
+the system file in an instruction set emulator. Hardware runs on the
+NUCLEO-H753ZI are open and the delay loop factors are the previous values until
+CoreClockTest measures them.
+
+The STM32F4 system file (`ARM/ST/STM32F4xx/src/system_stm32f4xx.c`) follows the
+same rules with the HSI and the HSE as sources, direct or through the PLL
+(input 1 to 2 MHz, VCO 192 to 432 MHz, P 2 to 8, N 50 to 432), up to the limit
+of the part: 84 MHz on the F401, 100 MHz on the F410, F411, F412, F413 and F423,
+168 MHz on the F405, F407, F415 and F417, 180 MHz with over-drive on the F427,
+F429, F437, F439, F446, F469 and F479. Between two PLL settings of the same
+frequency the one with a 48 MHz clock for the USB is chosen. The regulator
+stays in scale 1. Each APB runs at the highest frequency within the limit of
+its bus. The flash wait states are one per 30 MHz of HCLK, for a supply of
+2.7 V to 3.6 V (`SYSTEM_FLASH_STEP` changes it). `SystemCoreClockSelect` and
+`SystemLowFreqClockSelect` are not present, the clock is set once in
+`SystemInit`. `tests/stm32f4/run_clock.py` runs the system file in an
+instruction set emulator for the F401, F411, F407 and F429. Hardware runs on
+the NUCLEO-F401RE are open and the delay loop factors are the previous values
+until CoreClockTest measures them.
+
+The STM32WBA65 system file (`ARM/ST/STM32WBAxx/src/system_stm32wbaxx.c`)
+follows the same rules with the HSI16 and the HSE32 as sources, direct or
+through PLL1R (input 4 to 16 MHz, VCO 128 to 544 MHz, M 1 to 8, N 4 to 512,
+R 1 to 128), up to 100 MHz. The HSE32 is used when `g_McuOsc.CoreOsc` is a
+32 MHz crystal or oscillator and it starts, the HSI16 otherwise, and the
+record in `g_McuOsc.CoreOsc` follows what runs. At the same frequency the HSE32
+wins over the HSI16, a direct source over the PLL. The voltage scaling range 1
+is set above 16 MHz, and the flash wait states cover the HSI16 that runs during
+the switch. HCLK5, the bus of the radio, is divided to stay within its limit
+(32 MHz in range 1, 12 MHz in range 2). The low frequency clock is the LSI1, or
+the LSE with its system output for a crystal or an external clock, started by
+the first `SystemLowFreqClockEnable` and stopped with the last
+`SystemLowFreqClockDisable` unless the RTC or the radio sleep timer counts on it.
+The Bluetooth platform code still starts the LSE itself.
+`SystemCoreClockSelect` and `SystemLowFreqClockSelect` are not present, the clock
+is set once in `SystemInit`. The pin driver arms the wake pin of System OFF when
+a pin interrupt is enabled on a WKUP pin. `tests/stm32wba/run_clock.py` runs the
+system file in an instruction set emulator with a model of the RCC, PWR, flash
+and BDCR1 registers (86 checks, including Stop). Hardware runs on the
+STM32WBA65I-DK1 are open and the delay loop factors are 0 until CoreClockTest
+measures them.
 
 Arm GCC linked CoreClockTest and CorePowerTest in Debug and Release for
 SAMD21, SAM4LCxC, SAM4LSxC and SAM4E16E using the project sources and
@@ -250,17 +397,18 @@ of every clock mode. Existing clock code still needs a family-by-family review.
 | --- | --- | --- |
 | nRF52 | Existing dedicated implementation | Preserve SoftDevice/MPSL ownership and tested HFXO requests |
 | nRF53, nRF54L, nRF91 | Existing shared implementation, with per-core restrictions | Verify per-core and SDK configurations |
-| STM32 F0/F4/L1/L4/G4/H7 | Existing shared implementation | Audit selectors, ready waits and active clock users |
+| nRF7120 | Shared implementation: Standby, System OFF, wake pins, retention registers; no RAM retention | Build checked; MEMCONF block size and DK button wake mapping to confirm, hardware pending |
+| STM32 L1 | Existing shared implementation | Audit selectors, ready waits and active clock users |
 | STM32 WBA | WBA65I Standby, GPIO wake, reset reason, backup registers and bank-wide SRAM retention on working branch | Validate radio ownership, SRAM bank retention and target build |
-| SAM4E | Reset, Backup mode, wake pins, GPBR; no SRAM retention in Backup | Slow-clock and main-clock/PLLA selection implemented; hardware validation pending |
+| SAM4E | Reset, Backup mode, wake pins, GPBR; no SRAM retention in Backup | Slow clock and the main clock and PLLA set once in SystemInit from g_McuOsc, with CoreFreq; shared clock requests; hardware validation pending |
 | SAM4L | Reset, Backup mode, EIC wake pins, four backup registers; SLEEP0/WAIT/RETENTION resume implemented | SAM4LC clock/delay checks and eight consecutive Backup wakes passed; three Release SLEEP0 cycles passed with clocks, delays, timer IRQs and UART RX; six EIC RETENTION cycles and PBA dividers passed; AST RETENTION and four Backup timer wakes passed; TWIS WAIT hardware validation deferred |
 | SAM D11/D21 | PM reset reasons and interrupt-resumable Standby; D11 SW0 and D21 SW0/OLED1 BUTTON1 repeated resume passed | D21 clocks, delays, timer IRQs, UART RX and SRAM samples passed; full SRAM continuity, LF switching and sleep current remain unverified |
-| LPC11Uxx | Deep power-down, fixed wake pin, four retention words, reset causes and ordinary Sleep implemented | Core/LF selectors and enabled peripheral checks compiled; hardware pending |
-| LPC17xx | Deep Power-down, reset reasons, five backup words and ordinary Sleep implemented | Runtime core/USB clock checks compiled; fixed RTC source has no selector; hardware pending |
-| LPC546xx | Deep power-down, ordinary Sleep, reset causes and seven RTC backup words implemented | Runtime peripheral/PLL ownership and clock decoding checked; hardware pending |
-| RA4M1 | Reset reporting, external-IRQ Software Standby and ordinary Sleep; no reset-on-wake power-off mode | Runtime module/CLKOUT checks added; protected clock models and firmware builds passed; hardware pending |
-| R9A02G021 | Reset reporting, wake pins and resumable Sleep/Software Standby; no reset-on-wake power off | Runtime module and LF ownership checks added; explicit Snooze entry still needs erratum review; hardware pending |
-| RE01 | Reset reporting, external-IRQ Software Standby, ordinary Sleep and reset-on-wake Deep Software Standby | Core/LF selectors, active-module checks and Boost exit implemented; hardware pending |
+| LPC11Uxx | Deep power-down, fixed wake pin, four retention words, reset causes and ordinary Sleep implemented | Clocks set once in SystemInit, shared clock requests, divider running mode and timer PowerOff checked in host models and firmware builds; hardware pending |
+| LPC17xx | Deep Power-down, reset reasons, five backup words and ordinary Sleep implemented | Clocks set once in SystemInit, shared clock requests, divider running mode and timer PowerOff checked in host models and firmware builds; hardware pending |
+| LPC546xx | Deep power-down, ordinary Sleep, reset causes and seven RTC backup words implemented | Clocks set once in SystemInit, shared clock requests, AHB divider running mode and timer PowerOff checked in host models and firmware builds; LPCXpresso54628 runs pending |
+| RA4M1 | Reset reporting, external IRQ and AGT1 Software Standby wake, ordinary Sleep | CPU divider and wake routing covered by register models. Board tests pending |
+| R9A02G021 | Reset reporting, wake pins and resumable Sleep/Software Standby; no reset-on-wake power off | Clock supply type A supports reduced CPU speed. Timer and GPIO wake require board validation |
+| RE01 | Reset reporting, external IRQ and AGT Software Standby wake, ordinary Sleep and reset-on-wake Deep Software Standby | Startup oscillator setup, CPU divider modes and shared timer clocks implemented. Hardware validation pending |
 | ESP32 C-series | C3 RTC and C6 PMU Light-sleep/Deep-sleep implemented; C6 repeated GPIO9 resume and GPIO3 reset-on-wake passed with UART output drained and Disable() called; C3 repeated Light-sleep and GPIO3 Deep-sleep wake passed | LF calibration, direct XTAL/RC CPU selection and APB rates implemented; C3/C6 combined sleep/clock checks passed; current measurements pending; optional 160 MHz PLL profile and RTC/LP SRAM retention implemented, hardware validation pending |
 | nRF54H, Raspberry Pi ports | No generic power implementation found | Review port maturity and vendor startup integration first |
 
@@ -501,18 +649,64 @@ consumption and nRF91x1 CoreClockTest/CorePowerTest remain unverified.
 Outstanding family-specific build checks and the nRF5340 network-core
 power limitations still require review.
 
+## RP2040 and RP2350 power and clock port (0.14)
+
+`SystemInit` sets the system PLL once from `g_McuOsc.CoreFreq`: 0 is the stock
+frequency, 125 MHz on the RP2040 and 150 MHz on the RP2350 (Arm and RISC-V),
+otherwise the fastest exact output at or below it, or the slowest (18 MHz)
+when it is below all of them. The PLL runs from the 12 MHz crystal, the VCO at
+750 to 1600 MHz with two post dividers of 1 to 7. Of two settings of one output
+the higher VCO is used, as the Pico SDK does. The part has the flash for it, so
+`SystemCoreClockUpdate` reads the PLL and the system clock divider registers and
+reports what the hardware runs, not a stored value. `clk_peri` keeps the PLL as its source, so a UART sees the PLL output
+at CoreFreq, not the divided CPU clock of the low power mode.
+
+`SystemPowerModeSet` writes the system clock divider only (1 for performance, 2
+for low power). It no longer asks the SysTick timer whether it runs: the caller
+sets the timing of a SysTick driven by the CPU clock again. `SystemOscInit` selects the
+sources and sets the clock tree up once, from `g_McuOsc`, with private startup
+functions for the core and the low frequency source. The 12 MHz crystal is the
+one source of the part, a request for another one falls back to it. The public
+`SystemCoreClockSelect`, `SystemLowFreqClockSelect` and `SystemWakePin` are not
+defined: a GPIO interrupt of the pin driver wakes `SystemSleep`.
+
+`python3 tests/rp2/run_plan.py` checks the PLL setting on the host. The RP2040,
+RP2350 Arm and RP2350 RISC-V CoreClockTest, CorePowerTest and TimerTest build in
+Debug and Release. Not run on hardware: delay factors at a frequency other than
+the stock one come from the two measured points of each part.
+
 ## SAM4E
 
 `system_power_sam4e.cpp` implements the power functions. `SystemInit` captures
 reset/wake status before a clock read can clear SUPC status. Reset reasons are
-cached. Wake pins use the WKUP0..15 assignments in datasheet tables 10-2/10-3.
-The application must configure a pin as a GPIO input; analog or capture uses of
+cached. Wake pins use the WKUP0..15 assignments in datasheet tables 10-2/10-3,
+set by the pin driver. The application enables the pin interrupt with the pin
+driver and configures the pin as a GPIO input; analog or capture uses of
 the same pin must be stopped first. Both high and low wake levels are supported.
 
 Backup mode switches off the core regulator and all SRAM. It keeps 20 GPBR
 words while VDDIO remains supplied. `SystemRamRetain` returns false because
 SRAM retention is not available in that mode. GPBR writes are checked by readback;
 tamper protection may prevent a write.
+
+`SystemInit` sets the main clock, the PLLA and the MCK prescaler once from
+`g_McuOsc`. `g_McuOsc.CoreFreq` is the CPU frequency: 0 is 120 MHz, otherwise
+the fastest frequency at or below it, or the slowest (1.25 MHz) when it is below
+all of them. The PLLA output is 80 to 240 MHz and the prescaler a power of two
+from 1 to 64. Of two settings of the same CPU frequency the lower PLLA output is
+used; with `bUSBClk` the PLLA output is a multiple of 48 MHz. The flash wait
+states follow the MCK, one more for each 16 MHz. The PLLA output and the
+prescaler are stored when set; `SystemCoreClockUpdate` does not read them back.
+`SystemPowerModeSet` writes the prescaler only: the low power mode divides the
+performance clock by two more, and returns false at the prescaler of 64. It
+reads no peripheral or HF user state; the caller sets the timing of its devices
+again, as the peripheral clocks are the MCK. `SystemCoreClockSelect` and
+`SystemLowFreqClockSelect` are not defined: the sources are selected at
+startup only. The wake setting is not
+part of the core power code: the pin driver (`iopincfg_sam4e.c`, with
+`sam4e_wakepin.h`) sets the SUPC wake input of a pin to the level its interrupt
+senses and clears it when the interrupt is disabled. No `SystemWakePin` is
+defined.
 
 `system_clock_sam4e.cpp` implements slow-clock selection and oscillator
 initialization. RC is 32 kHz; crystal/bypass is 32768 Hz. Switching to the external
@@ -736,55 +930,68 @@ sections 6.1.3, 10.7.15, 11.5, 11.6.9..11, 12.7.18 and 21.6.
 
 ## LPC11Uxx power and clock port
 
-The LPC11U35 library implements the existing generic power functions using
-UM10462 chapters 3 and 4. `SystemPowerOff` enters Deep power-down and discards
-pending CPU interrupts. PIO0_16 wakes the chip on a falling edge and starts a
-reset. The pin needs an external pull-up; the RESET pin is inactive in this
-mode. `SystemWakePin` accepts only that pin and polarity. It returns false for
-disable because the hardware wake input cannot be disabled. Applications must
-not set the write-once PCON NODPD bit if they intend to use Deep power-down.
+The LPC11U35 library implements the generic power functions using UM10462
+chapters 3 and 4. `SystemPowerOff` enters Deep power-down and discards pending
+CPU interrupts. PIO0_16 wakes the chip on a falling edge and starts a reset.
+The pin needs an external pull-up; the RESET pin is inactive in this mode. The
+wake input is fixed in hardware and cannot be disabled. Applications must not
+set the write-once PCON NODPD bit if they intend to use Deep power-down.
 
 `SystemResetReason` caches the first read and clears the recorded flags.
 DPDFLAG identifies wakeup rather than a cold power-on, even though wakeup
 internally generates POR. Four full-width GPREG words survive Deep power-down
 and software reset. GPREG4 is left to the application because it also contains
 wake-pin hysteresis control. SRAM retention in Deep power-down is unsupported.
-`SystemSleep` currently uses ordinary Sleep, preserves RAM and peripheral
-clocks, and wakes from an enabled NVIC interrupt. Deep-sleep and Power-down
-with clock restoration are not implemented. `SystemWakePin` selects the
-Deep power-down input only; ordinary Sleep uses the normal interrupt drivers.
+`SystemSleep` uses ordinary Sleep, preserves RAM and peripheral clocks, calls
+no driver and wakes from an enabled NVIC interrupt, a pin interrupt set up with
+`IOPinAllocateInterrupt` or `IOPinEnableInterrupt` included. Deep-sleep and
+Power-down with clock restoration are not implemented.
 
-Runtime core-clock requests refuse enabled timer, SSP, UART, ADC, USB and WWDT
-clock gates, an enabled I2C controller, or CLKOUT. Stopped timers whose gates
-remain enabled are conservatively refused. These checks apply to the legacy
-setters as well as `SystemCoreClockSelect`; startup configures the clocks before
-drivers take ownership. Applications must stop and reconfigure SysTick and
-scheduler timing around an accepted runtime change. Clock decoding reports
-zero for powered-down sources or an unlocked PLL. The existing fixed 48 MHz
-CPU target and bounded PLL recovery to 12 MHz IRC remain unchanged.
+`SystemInit` sets the clocks once from `g_McuOsc`. The CPU runs from the IRC,
+a crystal or an external clock on XTALIN, direct or through the system PLL and
+SYSAHBCLKDIV, at the fastest frequency not above `g_McuOsc.CoreFreq`, 50 MHz
+at most. CoreFreq 0 gives the fastest, 48 MHz with a 12 MHz source. A
+CoreFreq below every setting gives the slowest one. The flash access time
+follows the CPU clock. USB uses the USB PLL with a crystal and `bUSBClk` and
+stays at 48 MHz whatever the CPU frequency. A crystal input outside 10 to
+25 MHz, one with no 48 MHz USB setting when `bUSBClk` is set, or a PLL that
+does not lock, gives the CPU clock from the IRC at the same CoreFreq without
+USB and the descriptor then describes the IRC. A system PLL that does not
+lock leaves the CPU on the 12 MHz IRC. The watchdog oscillator starts at the closest
+nominal rate when `g_McuOsc.LowPwrOsc` is an RC with a nonzero frequency; the
+default has frequency zero and leaves it off. There is no run time source
+selection and the clock code reads no peripheral register.
 
-`SystemLowFreqClockSelect` selects the closest nominal watchdog-oscillator
-rate for an RC request. Actual nominal frequency and 40-percent oscillator
-accuracy are recorded in `g_McuOsc.LowPwrOsc`. A running WWDT, its enabled bus
-clock, a main-clock WDO selection, or a WDO CLKOUT selection prevents changing
-it. This does not enable or feed the watchdog. The default LF descriptor has
-frequency zero, so startup leaves WDO unconfigured; an application-supplied
-nonzero LF descriptor is applied during startup.
+`SystemCoreClockUpdate` divides the main clock stored by the setup by
+SYSAHBCLKDIV. `SystemPeriphClockGet(0)` and `SystemPeriphClockSet(0)` give the
+bus clock, the CPU clock; the bus has no divider of its own. The high
+frequency request counts the users of the CPU clock, the low frequency request
+the users of the watchdog oscillator and fails when it was not started. Both
+oscillators start in `SystemInit`, the start times are 0. There is no
+calibration.
 
-The managed `CorePowerTest` project links the existing generic demo, with UART
-DMA disabled for LPC11U35. Validation includes all 115 enabled library source
-files in Debug and Release, TimerDemo, UART PRBS TX and loopback, SPI loopback,
-I2CScan and CorePowerTest links in both configurations, existing clock tests in
-C and C++, and temporary power-register checks at O0/O2. These are compilation
-and register-model results; sleep entry, wake reset, retention and current draw
-still need hardware validation. D11 remains the current hardware test target.
+`SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` doubles SYSAHBCLKDIV, from
+48 MHz to 24 MHz, with the flash access time for the system clock.
+PERFORMANCE restores the divider of `SystemInit`. The CPU, AHB and APB clocks,
+the CT16B/CT32B timers and SysTick follow. The UART, SSP and USB clocks come
+from the main clock through their own dividers and keep their rate. The setter
+refuses an interrupt context.
+
+The CT16B0, CT16B1, CT32B0 and CT32B1 timers hold the high frequency request
+while running. PowerOff stops the timer and clears its SYSAHBCLKCTRL bit.
+
+Host register models cover the clock setup with each descriptor and failure,
+the stored clock, the clock requests, both running modes and the timer rules.
+The library, CoreClockTest, CorePowerTest, TimerTest, TimerDemo and the USB
+examples link in Debug and Release. Sleep entry, wake reset, retention, delay
+factors and current draw still need hardware validation.
 
 ## LPC17xx power and clock port
 
 The LPC1769 managed library includes reset reporting, Deep Power-down,
 ordinary interrupt-resumable Sleep and five full-width RTC backup registers.
 RTC register access temporarily enables PCONP.PCRTC and restores the previous
-gate state. Backup contents survive software reset and Deep Power-down while
+power state. Backup contents survive software reset and Deep Power-down while
 the VBAT domain remains supplied. SRAM cannot be retained in Deep Power-down.
 The watchdog is neither enabled nor fed by these functions.
 
@@ -792,10 +999,10 @@ Deep Power-down wakes through the RESET pin or an application-configured RTC
 interrupt. `SystemPowerOff` preserves the RTC interrupt enable and pending
 state, stops SysTick, and disables other CPU interrupts before entry. The
 application must arm a future RTC event and handle any already-pending event
-before entering. `SystemWakePin` returns false because there is no selectable
-GPIO wake input for this mode. `SystemSleep` uses ordinary Sleep and enabled
-NVIC interrupts; Deep Sleep and Power-down with PLL restoration are not yet
-implemented.
+before entering. There is no GPIO wake input for this mode. `SystemSleep` uses
+ordinary Sleep, calls no driver and wakes from enabled NVIC interrupts, a pin
+interrupt set up through the pin driver included; Deep Sleep and Power-down
+with PLL restoration are not implemented.
 
 `SystemResetReason` caches and clears RSID and DPDFLAG on the first call.
 It reports power-on/brownout, external reset and watchdog reset. After Deep
@@ -806,33 +1013,43 @@ Read the reset reason before application RTC initialization clears wake flags.
 With a separately supplied VBAT domain, retention and DPDFLAG can outlive a
 loss of core supply; the registers do not identify every such power sequence.
 
-Runtime core-clock changes refuse enabled peripheral gates except RTC and
-GPIO, active PLL1, CLKOUT, a PCLK-clocked running watchdog, and the DAC counter.
-The gate check is conservative: powered but idle peripherals must also be
-released. Startup configures clocks before application drivers own them.
-The divider/PLL search remains outside the interrupt lock; register changes
-and ownership checks run under the lock. The closest-frequency calculation,
-100/120 MHz device limits and bounded PLL failure handling remain in place.
-Applications must stop and reconfigure SysTick and scheduler timing around a
-runtime change. Peripheral-clock setters remain caller-controlled because
-drivers use them while configuring their own peripherals.
+`SystemInit` sets the CPU clock once from `g_McuOsc.CoreOsc`: the 4 MHz IRC, a
+crystal or an external clock on XTAL1 at 1 to 25 MHz, at CORE_FREQ or the
+closest rate below the device limit, 120 MHz on LPC1759/LPC1769 and 100 MHz on
+the others. The PLL0 search, the bounded oscillator, lock, connect,
+disconnect and stop waits, the safe flash timing during the change and the
+USB divider for a MAIN PLL0 at 288, 384 or 480 MHz are kept. A PLL0 left
+running by a bootloader is disconnected and stopped first; a range change of a
+main oscillator that drives the CPU is refused. A failure leaves the CPU on the
+undivided IRC and the descriptor then describes it. There is no run time
+source selection, the RTC is not a PLL0 input, and the clock code reads no
+peripheral register.
 
-The port refuses an oscillator-range change while MAIN feeds the CPU. Switch
-to IRC first; changing the range of an unused oscillator stops and restarts it
-with bounded ready checks. Other SCS fields are preserved. PLL1 configuration
-refuses an enabled USB peripheral. The RTC has a fixed 32768 Hz external clock;
-`SystemLowFreqClockSelect` returns false because there is no programmable LF
-source selector. This does not stop or reset the RTC.
+`SystemCoreClockUpdate` divides the clock the setup left at the CPU divider,
+the PLL0 output or the input with PLL0 off, by CCLKCFG. When PLL0 does not
+acknowledge a disconnect or a stop, that clock is not known and
+`SystemCoreClock` is 0. `SystemPeriphClockGet` and `SystemPeriphClockSet` use
+the `LPC17_PCLK` indices; the setter selects the closest PCLKSEL divider and
+returns the rate in effect. The high frequency request counts the users of
+the CPU clock. The RTC crystal is the only low frequency oscillator and the
+RTC drives it: no driver takes a clock from the low frequency request, which
+returns false. The start times are 0. There is no calibration.
 
-Validation covers all 124 enabled library sources in Debug and Release,
-TimerDemo, CorePowerTest, UART PRBS TX/loopback, SPI loopback, I2CScan and the six
-USB demos in both configurations. Clock register tests cover C/C++ callers,
-LPC1758/1759/1768/1769 limits, oscillator/PLL failures and busy-user rejection.
-Temporary power-register checks cover reset caching, backup access, interrupt
-selection and sleep register restoration at O0/O2. USB project source links
-and four C++ event initializers were corrected; USB_IRQHandler now has the C
-linkage required by the vector table. Hardware sleep/wake, retention and current
-measurements remain pending. D11 remains the current hardware test board.
+`SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` doubles the CPU divider, from
+120 MHz to 60 MHz on the LPC1769, with the flash access time for the CPU clock.
+PERFORMANCE restores the divider of `SystemInit`. Every PCLK is CCLK divided by
+PCLKSEL and follows: a UART sets its baud rate again, timers and SysTick count
+at half the rate. The USB clock keeps its PLL0 divider. The setter refuses an
+interrupt context.
+
+TIMER0 to TIMER3 hold the high frequency request while running. PowerOff
+stops the timer and clears its PCONP bit; the PCLKSEL divider is kept.
+
+Host register models cover the clock setup, PLL0 sequencing and failures, the
+stored clock, the peripheral clocks, the clock requests, both running modes
+and the timer rules. The library, CoreClockTest, CorePowerTest, TimerTest,
+TimerDemo, DfuBoot and the USB examples link in Debug and Release. Hardware
+sleep/wake, retention, delay factors and current measurements remain pending.
 
 ## LPC546xx power and clock port
 
@@ -850,63 +1067,74 @@ Deep power-down leaves only the RTC domain and RESET wake input. RTC CTRL
 alarm/countdown wake configuration is preserved. Applications must arm a
 future RTC event and handle existing flags before entry. CPU interrupts and
 SysTick are stopped; ordinary Sleep preserves their configuration and restores
-the incoming SCR and interrupt mask. Deep-sleep clock and voltage restoration
-is not implemented. No watchdog is enabled or fed by these functions.
+the incoming SCR and interrupt mask, calls no driver and wakes from enabled
+interrupts, a pin interrupt set up through the pin driver included. Deep-sleep
+clock and voltage restoration is not implemented. No watchdog is enabled or
+fed by these functions.
 
-There is no selectable GPIO wake input for Deep power-down, so SystemWakePin
-returns false. SRAM retention is unsupported. Seven full-width backup words
-alias the RTC driver's GPREG0..6; applications must coordinate their use.
-GPREG7 remains the RTC time-valid marker. Backup access temporarily enables the
-RTC bus clock and restores its prior state without resetting the RTC.
-Reset reporting uses only the hardware POR, BOD, EXTRST, WDT and SYSRST flags.
-It does not infer a Deep power-down wake cause from a possibly stale RTC flag.
+There is no GPIO wake input for Deep power-down. SRAM retention is
+unsupported. Seven full-width backup words alias the RTC driver's GPREG0..6;
+applications must coordinate their use. GPREG7 remains the RTC time-valid
+marker. Backup access temporarily enables the RTC bus clock and restores its
+prior state without resetting the RTC. Reset reporting uses only the hardware
+POR, BOD, EXTRST, WDT and SYSRST flags. It does not infer a Deep power-down
+wake cause from a possibly stale RTC flag.
 
-Runtime core selection refuses peripheral clock gates other than memory,
-GPIO/pin routing and RTC, active audio/USB PLLs, or CLKOUT. This is conservative:
-a stopped peripheral with its gate enabled must still release it. The PLL
-search precedes the interrupt lock; the ownership check and transition are
-atomic against interrupts. Startup uses the same setup without application
-ownership checks. Applications must stop and reconfigure SysTick and scheduler
-rates around a runtime change. An external oscillator is stopped before its
-mode/range is changed. Failed PLL setup leaves the core on the 12 MHz FRO.
+`SystemInit` sets the core clock once from `g_McuOsc`: the system PLL at the
+fastest frequency not above `g_McuOsc.CoreFreq`, from the 12 MHz FRO or the
+system oscillator, with the core voltage and the flash access time for that
+frequency. CoreFreq 0, or above SYSTEM_CORE_CLOCK_MAX (220 MHz on LPC54628,
+180 MHz on LPC54605), gives SYSTEM_CORE_CLOCK_MAX or the closest frequency
+below it. A CoreFreq below every PLL setting gives the lowest PLL output,
+about 4.3 MHz. When the oscillator or the PLL does not start, the PLL is tried
+from the FRO at the same CoreFreq; if it does not lock either, the core stays
+on the 12 MHz FRO. There is no run time
+source selection and the clock code reads no peripheral register.
 
-Clock decoding rejects powered-down FRO, system oscillator and PLL sources,
-unlocked PLLs, disabled FRO high-frequency output, and invalid PLL divisors.
-The RTC's system-clock output must be enabled to be decoded. This is register
-state, not an oscillator-health measurement. The LF descriptor now describes
-the fixed 32768 Hz crystal; SystemLowFreqClockSelect returns false, and the RTC
-driver retains ownership of oscillator startup and verification.
+`SystemCoreClockUpdate` divides the main clock stored by the setup by
+AHBCLKDIV. `SystemPeriphClockGet(0)` and `SystemPeriphClockSet(0)` give the AHB
+clock; Flexcomm and timer function clocks are selected by their drivers. The
+high frequency request counts the users of the core clock. The low frequency
+oscillator is the 32768 Hz RTC crystal; its power-down bit is in RTC CTRL and
+the RTC driver starts and checks it. No driver takes a clock from the low
+frequency request, which returns false. The start times are 0. There is no
+calibration.
 
-The new LPC54628 CorePowerTest uses the existing generic example and VCOM UART.
-It wakes through hardware RESET; P0.4 cannot wake Deep power-down. All 179 LPC54628 and 32 LPC54605 managed library sources compile in Debug
-and Release. The LPC54628 timer, peripheral and USB checks pass 60 firmware
-links across those configurations. Existing register tests cover clock ownership, failed PLL setup,
-RTC, timers, transfers, storage, audio and other peripherals. Temporary power
-register checks ran at O0/O2. These do not establish hardware wake behavior,
-backup retention or current draw. D11 remains the current hardware test board.
+`SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` sets AHBCLKDIV to divide the
+main clock by two, from 220 MHz to 110 MHz on the LPC54628, with the flash
+access time for the CPU clock. PERFORMANCE restores it. The core voltage stays
+at the level of the PLL output, which still drives the divider. The CPU, the
+AHB clock, CTIMER0 to 2 and SysTick follow; the Flexcomm function clocks and
+CTIMER3 and 4 stay on the 12 MHz FRO, so the console UART keeps its baud rate.
+The setter refuses an interrupt context.
 
+CTIMER3 and 4 (DevNo 0 and 1, async bridge on the FRO) and CTIMER0 to 2 (DevNo
+2 to 4) hold the high frequency request while running. PowerOff stops the
+timer and clears its clock enable; the async bridge is turned off after the
+last of CTIMER3 and 4.
+
+The LPC54628 CorePowerTest uses the generic example and VCOM UART. It wakes
+through hardware RESET; P0.4 cannot wake Deep power-down. Host register models
+cover the core clock setup and failure, the stored clock, the clock requests,
+both running modes, the audio PLL and the timer rules. The LPC54628 library and
+its examples, CoreClockTest, CorePowerTest and TimerTest included, link in
+Debug and Release; the LPC54605 library builds. The LPCXpresso54628 runs of
+CoreClockTest, with the delay calibration, TimerTest and CorePowerTest are
+pending; the delay factors are nominal values until then.
 
 ## RA4M1 power and clock port
 
 RA4M1 has Sleep, Software Standby and Snooze, but no Deep Software Standby.
 The shared vendor header includes registers belonging to other RA variants;
-the port does not use those as evidence of RA4M1 capabilities. There is no
-SystemPowerOff implementation. The existing generic CorePowerTest uses its
-resume path through SystemSleep, with P000/IRQ6 and SCI0 P100/P101.
+the port does not use those as evidence of RA4M1 capabilities. CorePowerTest uses AGT1 for timer wake and P105 for button wake.
+UART device 0 uses P410 (RX) and P411 (TX) at 1 Mbaud.
 
-SystemWakePin uses the existing GPIO interrupt allocator. Falling and rising
-edges are supported, with the IRQ filter disabled. A pin, IRQ line or event
-route already owned by GPIO, DMA/DTC or another wake source is refused.
-Disabling the owned pin releases its WUPEN bit and interrupt route. Ordinary
-GPIO interrupt release also removes a wake bit owned by this port. Unrelated
-WUPEN bits and pin routes are preserved.
-
-SystemSleep uses Software Standby when external IRQ wake is configured and
-an associated NVIC interrupt is enabled, DMA/DTC are stopped, Snooze is off,
-and oscillator-stop detection is disabled. Otherwise it uses ordinary Sleep.
-Other Software Standby wake sources are not yet handled by this implementation.
-Active SysTick/PendSV pending work returns without sleep so it can be serviced.
-Applications must stop incompatible peripheral transfers before entry.
+The GPIO interrupt driver arms the external IRQ wake bit when allocating the
+interrupt and releases it with the interrupt route. Software Standby supports
+external IRQs and AGT1 underflow. At least one corresponding NVIC interrupt
+must be enabled. Other wake configurations, Snooze and oscillator-stop
+detection use ordinary Sleep. The application prepares its peripherals before
+calling SystemSleep. Pending SysTick or PendSV work returns to the caller.
 
 The Standby entry follows procedure B of Renesas technical update
 [TN-RA*-A0146A/E](https://www.renesas.com/en/document/tcu/note-about-interruption-during-transition-low-power-modes-0):
@@ -926,31 +1154,16 @@ have no exact generic reason bit and are not mislabeled as CPU lockup. RSTSR2
 cold/warm history is left untouched. Startup option words keep WDT and IWDT
 auto-start disabled; sleep and clock selection do not feed or start them.
 
-Runtime core-clock changes now refuse enabled peripheral module gates,
-DMAC/DTC's enabled module gate, and CLKOUT before unlocking protected registers.
-The SRAM gates and MSTPC0 clock-domain policy are excluded from that test.
-This is conservative: a stopped but ungated peripheral still prevents a change.
-Startup bypasses the application-ownership check. The existing oscillator
-plans, bounded ready waits and protection/interrupt restoration are retained.
-LF selection starts LOCO or SOSC without stopping the other oscillator or
-resetting the RTC; the peripheral chooses its own LF source. Callers still
-own SysTick/scheduler retiming after a successful core-clock change. Module-gate
-checks do not track a watchdog started directly through registers; applications
-must not change its PCLK timing while it is running.
+SystemInit configures the oscillators from g_McuOsc. LOW_POWER halves ICLK
+and divides any bus or flash clock that would exceed the reduced CPU rate.
+With the default 48 MHz setup, PCLKB stays at 24 MHz. PERFORMANCE restores
+the startup dividers. The clock update applies the dividers to the configured
+source frequency and updates the delay factors. Both modes preserve the
+oscillator-stop fallback.
 
-All 305 enabled library sources compile in Debug and Release. All 19 managed
-demo projects link in both configurations, including CorePowerTest. GCC host
-checks run the existing clock and GPIO models at O0/O2 with undefined-behavior
-checks, including wake ownership and runtime busy refusal. The existing timer
-model also passes at O0/O2. UART passes at O0/Os/O2 and with address/undefined-
-behavior checks (1,167,463 interrupts per run). I2C and SPI models pass their optimization and
-address/undefined-behavior checks, with leak detection disabled because the
-workspace runs under ptrace. Temporary power
-register checks cover reset caching, mode selection, pending work, interrupt
-masking and register restoration at O0/O2. The original all-in-one validation
-runner additionally requires Clang/LLD, which are not installed in this workspace;
-its separate Clang ELF probes were not run. Hardware wake, current draw and
-oscillator restoration remain pending; D11 is still the hardware test target.
+The clock register model covers startup, CPU divider changes, oscillator
+faults and USB clock selection. Hardware wake, delay timing and current
+measurements remain pending.
 
 Reference: RA4M1 hardware manual R01UH0887EJ0110, chapters 5, 8, 10 and 13,
 and the RA4M1 feature definitions in Renesas FSP.
@@ -964,59 +1177,29 @@ reset to SOFT. An all-zero status maps to PIN following the manual's reset
 source flow. SRAM parity/ECC and bus faults have no matching generic reason
 bit and are not reported as CPU lockup. RSTSR2 cold/warm history is preserved.
 
-SystemWakePin uses the existing GPIO/ICU allocator, supports falling and rising
-edges, and refuses owned pins, wake bits and Snooze requests. Releasing the
-owned GPIO interrupt also releases its wake bit. It does not change another
-source's WUPEN bits. Watchdogs remain application-controlled and stopped by
-the default option words.
+The GPIO interrupt driver arms the ICU wake bit on allocation and clears it
+on release. An IRQ assigned to a Snooze request keeps that configuration.
+On FPB-R9A02G021, SW1 uses P108/IRQ4. UART0 uses P303 (RX) and P302 (TX)
+at 1 Mbaud.
 
-SystemSleep uses the existing target sleep implementation. Software Standby
-is selected only with DTC stopped, Snooze unconfigured and an enabled wake
-interrupt. Other configurations use Sleep. Enabled pending CLIC/ICU work
-returns immediately. In Standby the generic wrapper masks non-wake CLIC
-interrupts and restores their enables afterward without clearing pending flags
-or routes, following procedure B of
-[TN-RIS-A0001B/E](https://www.renesas.com/en/document/tcu/note-about-interruption-during-transition-low-power-modes-1).
-Call it from normal application context after stopping incompatible transfers.
-There is no reset-on-wake mode or generic retention storage on this part.
+Clock supply type A uses half the source frequency for PCLKB (peripheral
+clock 0). LOW_POWER halves ICLK and leaves PCLKB unchanged. Type B keeps
+ICLK and PCLKB equal and supports PERFORMANCE only. The delay functions
+read the machine cycle counter and use the current ICLK frequency.
 
-The existing explicit R9a02LowPowerEnter Snooze path is retained for the
-UART, SPI and ADC demos. It is not covered by the generic wrapper's interrupt
-masking. Its DTC/Snooze transition still needs a separate erratum review;
-passing the existing emulator does not validate that hardware transition.
+Timer 0 uses the machine timer clocked by LOCO. Timers 1 through 8 use TAU
+channels 0 through 7. A disabled channel keeps its prescaler until PowerOff.
+The last channel to power off restores the TAU module gate if the timer
+driver started the module.
 
-Core and peripheral clock changes refuse enabled module gates, CLKOUT,
-Snooze and flash programming before protected writes. Startup bypasses the
-runtime module check. A stopped peripheral with its module gate enabled still
-prevents retiming. Direct-register watchdog use is not represented by module
-gates; callers must not retime a running PCLK watchdog. Machine-timer and
-scheduler handling remain application-owned.
-
-LF selection no longer stops an RTC or silently substitutes the requested
-source. A source change is refused while RTC, UARTA, TML32, REMC, CLKOUT,
-Snooze or a core using SOSC owns the clock. Startup preserves a running RTC's
-current source. Clock getters return zero for stopped sources and reserved
-dividers; HOCO reporting also requires the stable flag. This does not measure
-external clock presence or crystal stability.
-
-CorePowerTest uses the shared example's resume path on FPB-R9A02G021 with SW1
-and the existing UART pins. RE01 remains a separate task: its startup still
-needs boost/PLL failure-path cleanup and generic power integration.
-
-Validation uses xPack RISC-V GCC 15.2.0. All 196 managed library sources
-compile in both configurations, including Release LTO. Direct builds using
-project source links, defines and linker flags pass 34 of 36 demo configurations.
-All 18 Release configurations pass. CryptoTest Debug and DfuBoot Debug overflow
-flash; both also fail with the previous commit's sources. I2CScan Debug's
-forced semihost syscall archive caused duplicate stddev definitions and is now
-linked without whole-archive.
-
-Temporary checks execute the compiled RISC-V code at O0 and Os for reset
-caching, clock refusal, divider changes, wake ownership/release, CLIC masking,
-pending work and Sleep fallback. Existing UART/Snooze, I2C and SPI slave
-emulators pass at O0 and Os. These are compiler/linker and register checks,
-not an Eclipse headless build or hardware power validation. D11 remains the
-current hardware target.
+The machine timer cannot end Software Standby. Its driver turns the MTIP
+interrupt on only while its trigger is armed, and SystemSleep uses ordinary
+Sleep while MTIP is on. With an enabled ICU wake source and Snooze off,
+SystemSleep can use Software Standby. The application prepares
+its peripherals before the call. The port temporarily masks non-wake CLIC
+interrupts for Software Standby and restores their enables on return, as
+required by Renesas TN-RIS-A0001B/E. Explicit Snooze entry for UART, SPI and
+ADC retains its driver hooks. There is no reset-on-wake System OFF mode.
 
 ## RE01
 
@@ -1028,21 +1211,20 @@ and clears the Deep Standby mode selection without clearing those wake flags.
 No retention registers or reset-on-wake RAM retention are exposed.
 
 `SystemSleep()` uses Software Standby only in normal ALLPWON mode, with Snooze
-disabled, the DMAC/DTC module stopped, and an enabled external IRQ wake route.
+disabled, the DMAC/DTC module stopped, and only IRQ0-IRQ9 or AGT wake sources
+enabled. The AGT driver enables the compare match A wake of AGT0 or AGT1 while
+trigger 0 is armed on an AGT counting LOCO or SOSC; an AGT counting PCLKB
+stops in Software Standby. A wake bit set before TimerInit is kept.
 It selects ALLPWON -> EXFPWON -> ALLPWON and retains all eight SRAM banks.
-Boost, other power-domain modes, Snooze, enabled DMAC/DTC, or other wake policies
+Boost, other power-domain modes, Snooze, enabled DMAC/DTC, or other wake sources
 use ordinary Sleep. Both paths preserve the caller's interrupt mask, register
 protection, sleep settings and pending interrupts. Drivers still own stopping
 peripherals before Standby. The port does not enable a watchdog.
 
-`SystemWakePin()` uses the existing GPIO interrupt allocator for IRQ0 through
-IRQ9. It accepts rising or falling edges on the fixed interrupt pin mappings.
-An application GPIO handler or a pin already used for another function is not
-replaced. Reconfiguring the same wake pin changes its edge; disabling it
-releases only its own route. Disable wake before changing that pin's function.
-On the four dedicated Deep Standby pins, it also reserves the corresponding
-DPSIER0/DPSIEGR0 setting, preserving unrelated wake sources. Other IRQ pins
-remain usable for `SystemSleep()` only.
+Configure a GPIO interrupt with `IOPinAllocateInterrupt()` or
+`IOPinEnableInterrupt()`. Rising and falling edges on the four dedicated pins
+also enable Deep Standby wake. Toggle sensing uses the ordinary IRQ. Disabling
+the interrupt releases the wake setting that the GPIO driver enabled.
 
 | Deep Standby source | Pin |
 | --- | --- |
@@ -1051,21 +1233,22 @@ remain usable for `SystemSleep()` only.
 | IRQ2-DS | P4.10 |
 | IRQ3-DS | P4.9 |
 
-P4.11 and P2.7 share debug functions and are refused while debug is enabled.
+P4.11 and P2.7 share debug functions. Their dedicated Deep Standby wake
+inputs remain disabled during debugging.
 
-Startup no longer uses `goto`. Core-clock changes share the startup sequence
-and preserve a live MOCO fallback when oscillator setup fails. Frequency
-reporting returns zero for stopped or unready sources and reserved dividers.
-Runtime core/divider changes refuse enabled peripheral modules, CLKOUT and
-flash programming. Startup does not apply that runtime module check. Core RC
-and divider requests select the nearest supported frequency; PCLKB remains at
-or below ICLK and 32 MHz. External oscillator descriptors must describe a real
-8-32 MHz input. Applications own retiming SysTick and software delays after a
-runtime clock change. Selecting an internal core clock at 32 MHz or below
-now exits Boost through MOCO, with PLL and HOCO stopped before the transition.
-Changing only a divider does not exit Boost.
-The LF selector starts LOCO or SOSC without stopping a source used by RTC/AGT;
-TCXO selection is unsupported.
+Startup selects the oscillator and sets ICLK and PCLKB. Peripheral clock
+requests return the actual frequency of the shared domain. LOW_POWER divides
+ICLK by two and keeps PCLKB unchanged. PERFORMANCE restores ICLK. HF clock
+requests remain valid at either CPU speed. Both transitions update the delay
+factors. Clock getters report zero for stopped sources and reserved dividers.
+The GPT timers 3 to 8 count from ICLK and change rate with the mode; call
+TimerSetFrequency after the change. AGT and TMR count from PCLKB, LOCO or
+SOSC and keep their rate.
+
+The timer driver numbers AGT0/1 first, followed by the paired TMR and six
+GPT channels. Disable keeps the timer configuration. PowerOff releases its
+interrupts and restores the module-stop bit when the last channel using the
+module powers off. TimerTest exercises all nine devices and sDelay.
 
 The new `CorePowerTest` has six package/configuration targets and uses the
 shared resume-on-interrupt demo, including static and stack RAM samples.

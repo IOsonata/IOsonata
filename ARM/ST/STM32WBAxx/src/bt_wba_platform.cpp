@@ -208,16 +208,18 @@ static uint32_t BtWbaHseTrimGet(void)
  * @brief	Start HSE32 and select the radio sleep timer clock.
  *
  * The link layer reads the sleep timer clock source and stops when it is not
- * set. LSE is used when the project asks for a crystal low power oscillator
- * and it starts,
- * otherwise LSI1 is used. LSI1 is less accurate, which limits connections.
+ * set. The low frequency oscillator of g_McuOsc.LowPwrOsc is started with
+ * SystemLowFreqClockEnable, and the request stays for the life of the stack.
+ * LSE is the sleep timer clock when the project asks for a crystal low power
+ * oscillator and it starts, otherwise LSI1 is used. LSI1 is less accurate,
+ * which limits connections.
  */
 extern "C" void BtWbaPlatformInit(void)
 {
 	uint32_t n;
 	uint32_t src;
-	uint32_t ready = RCC_BDCR1_LSERDY | RCC_BDCR1_LSESYSRDY;
-	bool bLse = false;
+	bool bLf;
+	bool bLse;
 
 	MODIFY_REG(RCC->ECSCR1, RCC_ECSCR1_HSETRIM,
 		BtWbaHseTrimGet() << RCC_ECSCR1_HSETRIM_Pos);
@@ -225,38 +227,8 @@ extern "C" void BtWbaPlatformInit(void)
 
 	SET_BIT(PWR->DBPR, PWR_DBPR_DBP);
 
-	if (g_McuOsc.LowPwrOsc.Type != OSC_TYPE_RC)
-	{
-		if ((RCC->BDCR1 & RCC_BDCR1_LSEON) == 0U)
-		{
-			// Match Cube WBA crystal startup. Preserve an already running LSE.
-			MODIFY_REG(RCC->BDCR1, RCC_BDCR1_LSEDRV, RCC_BDCR1_LSEDRV_0);
-			if (g_McuOsc.LowPwrOsc.Type == OSC_TYPE_TCXO)
-			{
-				SET_BIT(RCC->BDCR1, RCC_BDCR1_LSEBYP);
-			}
-			else
-			{
-				CLEAR_BIT(RCC->BDCR1, RCC_BDCR1_LSEBYP);
-			}
-		}
-		// LSE starts much more slowly than HSE. Use the LPTIM driver's
-		// clock-scaled allowance (at least 2 s at four cycles per poll).
-		n = SystemCoreClock / 2U;
-		// Cube RCC_LSE_ON enables both the oscillator and its system output.
-		// Complete both before entering BleStack_Init.
-		SET_BIT(RCC->BDCR1, RCC_BDCR1_LSEON | RCC_BDCR1_LSESYSEN);
-		while ((RCC->BDCR1 & ready) != ready && n > 0U)
-		{
-			n--;
-		}
-		bLse = (RCC->BDCR1 & ready) == ready;
-		if (bLse == false)
-		{
-			// No crystal answered, use the internal oscillator.
-			CLEAR_BIT(RCC->BDCR1, RCC_BDCR1_LSEON | RCC_BDCR1_LSESYSEN);
-		}
-	}
+	bLf = SystemLowFreqClockEnable();
+	bLse = bLf && g_McuOsc.LowPwrOsc.Type != OSC_TYPE_RC;
 
 	if (bLse)
 	{
@@ -264,11 +236,16 @@ extern "C" void BtWbaPlatformInit(void)
 	}
 	else
 	{
-		n = BT_WBA_HSE_POLL_MAX;
-		SET_BIT(RCC->BDCR1, RCC_BDCR1_LSI1ON);
-		while ((RCC->BDCR1 & RCC_BDCR1_LSI1RDY) == 0U && n > 0U)
+		if (bLf == false)
 		{
-			n--;
+			// The crystal did not answer, or the system start failed: the
+			// radio runs on the internal oscillator
+			n = BT_WBA_HSE_POLL_MAX;
+			SET_BIT(RCC->BDCR1, RCC_BDCR1_LSI1ON);
+			while ((RCC->BDCR1 & RCC_BDCR1_LSI1RDY) == 0U && n > 0U)
+			{
+				n--;
+			}
 		}
 		src = RCC_BDCR1_RADIOSTSEL_1;
 	}

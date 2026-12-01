@@ -23,6 +23,7 @@ nav:
       - Software SPI: spi_soft.md
   - Architecture:
       - Overview: architecture/README.md
+      - MCU core power and clock: architecture/system-clock-timer-lifecycle.md
       - Bluetooth: architecture/bluetooth.md
       - USB: architecture/usb.md
       - Device composition: architecture/device-composition.md

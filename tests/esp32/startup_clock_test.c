@@ -58,10 +58,11 @@ int main(void)
 	assert(SystemCoreClockGet() == 8750000U);
 	REG(0x600C0058) = 3U << 10;
 	assert(SystemCoreClockGet() == 0);
-	assert(SystemCoreClockPeriodns == 0);
+	assert(SystemnsCycleFactor == 0 && SystemusCycleFactor == 0 && SystemmsCycleCnt == 0);
 	REG(0x600C0058) = 1U << 10;
 	REG(0x600C0008) = 2;
 	assert(SystemCoreClockGet() == 0);
+	REG(0x600C0008) = 1;
 	REG(0x60008090) = (1U << 31) | (1U << 12);
 	REG(0x6001F048) = (1U << 31) | (1U << 14);
 	REG(0x60020048) = (1U << 31) | (1U << 14);
@@ -76,13 +77,8 @@ int main(void)
 	assert(REG(0x600C0014) == 0);
 	assert(REG(0x6000803C) == 0);
 
-#if defined(ESP32C3_CPU_160MHZ)
 	assert(SystemCoreClock == 160000000U);
 	assert(s_RomMHz == 160U);
-#else
-	assert(SystemCoreClock == 80000000U);
-	assert(s_RomMHz == 80U);
-#endif
 	assert(s_RomUpdates == 1U);
 	assert(REG(0x60008090) == 0);
 	assert(REG(0x600080A8) == 0);
@@ -97,7 +93,9 @@ int main(void)
 	assert(REG(0x600C0058) == 3U);
 	assert(REG(0x600C0008) == 0xA5A5A5A5U);
 	assert(SystemCoreClock == 10000000U && s_RomMHz == 10U);
-	assert(SystemCoreClockPeriodus == 10U && SystemCoreClockPeriodns == 100U);
+	assert(SystemCoreClockPeriodus == 10U);
+	assert(SystemnsCycleFactor == 42949673U && SystemusCycleFactor == 655360U &&
+		SystemmsCycleCnt == 10000U);
 	REG(0x600C0058) = (2U << 10) | 1U;
 	Esp32SystemInit();
 	assert(REG(0x600C0058) == ((2U << 10) | 1U));
@@ -183,7 +181,8 @@ int main(void)
 	assert(REG(timer + 0x48) == 0);
 	assert(REG(timer + 0x64) == 0);
 	assert(SystemCoreClockPeriodus == 20);
-	assert(SystemCoreClockPeriodns == 50);
+	assert(SystemnsCycleFactor == 85899346U && SystemusCycleFactor == 1310720U &&
+		SystemmsCycleCnt == 20000U);
 	puts("Startup watchdog/clock MMIO PASS");
 	return 0;
 }

@@ -58,4 +58,13 @@ SOFTWARE.
 #define WAKE_BUT_PINOP		IOPINOP_GPIO
 #define WAKE_BUT_SENSE		IOPINSENSE_HIGH_TRANSITION
 
+// System OFF is Standby with SRAM2 kept, the wake pin of B1 is WKUP2
+#define WAKE_BUT_SYSTEM_OFF	1
+
+// RAMRET is the start of SRAM2, kept in Standby, below the stack at its end.
+// SRAM2 is kept as a whole, so there is no separate region to drop.
+#define POWER_DEMO_RAM_RET_TEST	1
+#define POWER_DEMO_RAM_RET_ADDR	0x20014000UL
+#define POWER_DEMO_RAM_RET_SIZE	4096UL
+
 #endif // __BOARD_H__

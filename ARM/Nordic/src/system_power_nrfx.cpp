@@ -112,11 +112,23 @@ SOFTWARE.
 #define SYS_PWR_RAM_PERBLK			32UL		// One RET bit per section
 #define SYS_PWR_NB_RAMBLK			1			// POWER[0], RAM sections
 #define SYS_PWR_VPR_BLK				1			// POWER[1], VPR saved context
+#define SYS_PWR_HFXO_OFF			1
+#elif defined(NRF71_SERIES)
+// The size of a MEMCONF retention block is not documented for this part, so
+// the RAM retention is not configured: System OFF keeps the reset state of the
+// RET registers.
+#define SYS_PWR_RESET				NRF_RESET
+#define SYS_PWR_POWER				NRF_POWER
+#define SYS_PWR_REGULATORS			NRF_REGULATORS
+#define SYS_PWR_SYSTEMOFF			REGULATORS_SYSTEMOFF_SYSTEMOFF_Enter
+#define SYS_PWR_FICR				NRF_FICR
+#define SYS_PWR_RAM_BASE			0x20000000UL
+#define SYS_PWR_HFXO_OFF			1
 #else
-#error "system_power_nrfx.cpp is for the nRF53, nRF54L and nRF91"
+#error "system_power_nrfx.cpp is for the nRF53, nRF54L, nRF71 and nRF91"
 #endif
 
-#ifdef SYS_PWR_MEMCONF
+#ifdef SYS_PWR_HFXO_OFF
 // Implemented in system_clock_nrfx.cpp; do not bypass radio clock ownership.
 bool nRFxClockPrepareSystemOff(void);
 #endif
@@ -241,8 +253,8 @@ uint32_t SystemResetReason(void)
 }
 
 #if defined(NRF5340_XXAA_NETWORK) || defined(NRF5340_XXAA_APPLICATION) || \
-	defined(NRF54L_SERIES) || defined(NRF91_SERIES)
-// Resumable CPU sleep on nRF53, nRF54L and nRF91. Leave existing NVIC wake
+	defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF91_SERIES)
+// Resumable CPU sleep on nRF53, nRF54L, nRF71 and nRF91. Leave existing NVIC wake
 // sources and the shared LFCLK configured. System OFF is independent.
 void SystemSleep(void)
 {
@@ -282,6 +294,12 @@ uint32_t SystemPowerCapabilitiesGet(void)
 	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE |
 		SYSTEM_POWER_CAP_SYSTEM_OFF | SYSTEM_POWER_CAP_WAKE_PIN |
 		SYSTEM_POWER_CAP_RAM_RETENTION | SYSTEM_POWER_CAP_RET_REG;
+#elif defined(NRF71_SERIES)
+	// GRTC compare interrupts wake the CPU from System ON sleep. The RAM
+	// retention blocks are not described for this part.
+	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE |
+		SYSTEM_POWER_CAP_SYSTEM_OFF | SYSTEM_POWER_CAP_WAKE_PIN |
+		SYSTEM_POWER_CAP_RET_REG;
 #elif defined(NRF91_SERIES)
 	// RTC interrupts wake System ON IDLE without resetting the CPU.
 	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE |
@@ -303,14 +321,15 @@ void SystemPowerOff(void)
 		return;
 	}
 #endif
-#ifdef SYS_PWR_MEMCONF
+#ifdef SYS_PWR_HFXO_OFF
 	// Nordic requires HFXO stopped before System OFF. Refuse shutdown
 	// while an application clock request or the radio still owns it.
 	if (nRFxClockPrepareSystemOff() == false)
 	{
 		return;
 	}
-
+#endif
+#ifdef SYS_PWR_MEMCONF
 	uint32_t nbsect = SYS_PWR_FICR->INFO.RAM * 1024UL / SYS_PWR_RAM_SECT;
 	uint32_t msk = nbsect < 32 ? (1UL << nbsect) - 1 : 0xFFFFFFFFUL;
 
@@ -319,6 +338,8 @@ void SystemPowerOff(void)
 	SYS_PWR_MEMCONF->POWER[0].RET2 = (SYS_PWR_MEMCONF->POWER[0].RET2 & ~msk) | s_SysPwrRamRet;
 #endif
 	SYS_PWR_MEMCONF->POWER[SYS_PWR_VPR_BLK].RET &= ~MEMCONF_POWER_RET_MEM0_Msk;
+#endif
+#ifdef SYS_PWR_HFXO_OFF
 	SYS_PWR_RESET->RESETREAS = 0xFFFFFFFFUL;
 #endif
 
@@ -363,6 +384,13 @@ bool SystemRetRegWrite(int Idx, uint32_t Val)
 
 bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 {
+#ifndef SYS_PWR_RAM_SECT
+	(void)Addr;
+	(void)Size;
+	(void)bRetain;
+
+	return false;
+#else
 	uint32_t ramsize = SYS_PWR_FICR->INFO.RAM * 1024UL;
 
 	if (Addr < SYS_PWR_RAM_BASE || Addr - SYS_PWR_RAM_BASE >= ramsize)
@@ -429,4 +457,5 @@ bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 	}
 
 	return true;
+#endif
 }

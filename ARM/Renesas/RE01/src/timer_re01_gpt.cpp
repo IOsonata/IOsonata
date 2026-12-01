@@ -205,7 +205,7 @@ static void Re01GptOverflowIRQHandler(int IntNo, void *pCtx)
 static bool Re01GptEnable(TimerDev_t *pTimer)
 {
 	RE01_TimerData_t *dev = Re01TimerData(pTimer);
-	if (dev == NULL)
+	if (dev == NULL || !Re01TimerClockEnable(dev))
 	{
 		return false;
 	}
@@ -219,6 +219,7 @@ static void Re01GptDisable(TimerDev_t *pTimer)
 	if (dev)
 	{
 		dev->pGptReg->GTCR &= ~GPT320_GTCR_CST_Msk;
+		Re01TimerClockDisable(dev);
 	}
 }
 
@@ -250,7 +251,13 @@ static void Re01GptReset(TimerDev_t *pTimer)
 static uint32_t Re01GptSetFrequency(TimerDev_t *pTimer, uint32_t Freq)
 {
 	RE01_TimerData_t *dev = Re01TimerData(pTimer);
-	if (dev == NULL || dev->BaseFreq == 0)
+	if (dev == NULL)
+	{
+		return 0;
+	}
+	// The count clock is ICLK, which SystemPowerModeSet changes
+	dev->BaseFreq = SystemPeriphClockGet(0);
+	if (dev->BaseFreq == 0)
 	{
 		return 0;
 	}
@@ -369,21 +376,11 @@ static uint64_t Re01GptEnableTrigger(TimerDev_t *pTimer, int TrigNo, uint64_t ns
 	return period;
 }
 
-static void Re01GptDisableExtTrigger(TimerDev_t *pTimer)
-{
-}
-
-static bool Re01GptEnableExtTrigger(TimerDev_t *pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	return false;
-}
-
 bool Re01GptInit(RE01_TimerData_t * const dev, const TimerCfg_t * const pCfg)
 {
 	TimerDev_t *timer = dev->pTimer;
 	timer->DevNo = pCfg->DevNo;
 	timer->EvtHandler = pCfg->EvtHandler;
-	timer->PowerOff = NULL;
 	timer->Enable = Re01GptEnable;
 	timer->Disable = Re01GptDisable;
 	timer->Reset = Re01GptReset;
@@ -393,15 +390,10 @@ bool Re01GptInit(RE01_TimerData_t * const dev, const TimerCfg_t * const pCfg)
 	timer->FindAvailTrigger = Re01GptFindAvailTrigger;
 	timer->EnableTrigger = Re01GptEnableTrigger;
 	timer->DisableTrigger = Re01GptDisableTrigger;
-	timer->EnableExtTrigger = Re01GptEnableExtTrigger;
-	timer->DisableExtTrigger = Re01GptDisableExtTrigger;
 	dev->IntPrio = pCfg->IntPrio;
 	dev->BaseFreq = SystemPeriphClockGet(0); // PCLKA = ICLK; register bus uses PCLKB.
 	if (dev->BaseFreq == 0) return false;
 
-	uint32_t clkmask = dev->DevNo < RE01_TIMER_GPT_DEVNO + 2 ?
-		MSTP_MSTPCRD_MSTPD5_Msk : MSTP_MSTPCRD_MSTPD6_Msk;
-	MSTP->MSTPCRD &= ~clkmask;
 	GPT320_Type *reg = dev->pGptReg;
 	reg->GTWP = 0xA500UL;
 	reg->GTCR = 0;

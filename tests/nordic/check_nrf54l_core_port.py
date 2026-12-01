@@ -166,37 +166,65 @@ class Nrf54lCorePort(unittest.TestCase):
         source = (ROOT / "ARM/Nordic/nRF54/src/system_nrf54l.c").read_text()
         start = source.index("#if defined(NRF54L15_XXAA)", source.index("void SystemCoreClockUpdate(void)"))
         l15 = source[start:source.index("#elif", start)]
-        self.assertIn("64000000UL, 7998880UL, 128000000UL, 15999199UL", l15)
-        self.assertIn("64000000UL, 21331839UL, 128000000UL, 42664533UL", l15)
+        self.assertIn("64000000UL, 10665773UL, 128000000UL, 21332398UL", l15)
+        self.assertIn("64000000UL, 21307071UL, 128000000UL, 42641827UL", l15)
 
     def test_lm20_shared_two_point_delay_interpolation(self):
         source = (ROOT / "ARM/Nordic/nRF54/src/system_nrf54l.c").read_text()
         start = source.index("#elif defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)")
         end = source.index("\n#else\n", start)
         lm20a = source[start:end]
-        self.assertIn("64000000UL, 7998400UL, 128000000UL, 15999360UL", lm20a)
-        self.assertIn("64000000UL, 21331413UL, 128000000UL, 42664533UL", lm20a)
-        self.assertIn("SystemMicroSecLoopCnt = CalcDelayFactor(SystemCoreClock,", lm20a)
-        self.assertIn("SystemnsDelayFactor = CalcDelayFactor(SystemCoreClock,", lm20a)
-        self.assertNotIn("16000000UL, 3000000UL", lm20a)
-        self.assertEqual(64000000 * 1000000 // 8001600, 7998400)
-        self.assertEqual(128000000 * 1000000 // 8000320, 15999360)
+        self.assertIn("64000000UL, 10665770UL, 128000000UL, 21332476UL", lm20a)
+        self.assertIn("64000000UL, 21312266UL, 128000000UL, 42642680UL", lm20a)
+        self.assertIn("SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,", lm20a)
+        self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,", lm20a)
+        self.assertNotIn("11000000UL, 3000000UL", lm20a)
         # Verify interpolation arithmetic at the midpoint (96 MHz).
-        us_mid = (7998400 + 15999360 + 1) // 2
-        ns_mid = (21331413 + 42664533 + 1) // 2
-        self.assertEqual(us_mid, 11998880)
-        self.assertEqual(ns_mid, 31997973)
+        us_mid = (10665770 + 21332476 + 1) // 2
+        ns_mid = (21312266 + 42642680 + 1) // 2
+        self.assertEqual(us_mid, 15999123)
+        self.assertEqual(ns_mid, 31977473)
 
     def test_lm20a_startup_default_restored_to_128mhz(self):
         source = (ROOT / "ARM/Nordic/nRF54/src/system_nrf54l.c").read_text()
         init = source[source.index("void SystemInit(void)"):]
-        self.assertIn("NRF_CONFIG_CPU_FREQ_MHZ", init)
-        self.assertIn("OSCILLATORS_PLL_FREQ_FREQ_CK64M", init)
-        self.assertIn("OSCILLATORS_PLL_FREQ_FREQ_CK128M", init)
+        # The CPU frequency is not a compiler define. g_McuOsc.CoreFreq
+        # selects it on boot, PLL.FREQ is a boot setting. 0 is the fastest.
+        header = (ROOT / "include/coredev/system_core_clock.h").read_text()
+        osc = header[header.index("typedef struct __Mcu_Osc"):
+                     header.index("} McuOsc_t;")]
+        self.assertTrue(osc.rstrip().endswith(
+            "uint32_t CoreFreq;\t\t//!< CPU frequency in Hz. 0 - the fastest"))
+        self.assertNotIn("NRF_CONFIG_CPU_FREQ_MHZ", source)
         self.assertNotIn("TEMPORARY: LM20A 64-MHz", init)
-        self.assertIn('''#else
-                NRF_OSCILLATORS->PLL.FREQ = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
-            #endif''', init)
+        nrf71 = (ROOT / "ARM/Nordic/nRF71/src/system_nrf71.c").read_text()
+        self.assertNotIn("NRF_CONFIG_CPU_FREQ_MHZ", nrf71)
+        # A frequency lower than the retained one is written, then a reset
+        reset = "\n".join((
+            "\tNRF_OSCILLATORS->PLL.FREQ = freq;",
+            "",
+            "\t// A larger value is a lower frequency",
+            "\tif (freq > current)",
+            "\t{",
+            "\t\tNVIC_SystemReset();",
+            "\t}"))
+        for name, text in (("nRF54LCpuFreqSet", source),
+                           ("nRF71CpuFreqSet", nrf71)):
+            with self.subTest(name=name):
+                body = text[text.index("static void %s(uint32_t CoreFreq)" % name):]
+                body = body[:body.index("\n}\n")]
+                self.assertIn("uint32_t current = NRF_OSCILLATORS->PLL.FREQ & "
+                              "OSCILLATORS_PLL_FREQ_FREQ_Msk;", body)
+                self.assertIn("freq = OSCILLATORS_PLL_FREQ_FREQ_CK64M;", body)
+                self.assertIn(reset, body)
+                after = text[text.index("void SystemInit(void)"):]
+                self.assertIn("%s(g_McuOsc.CoreFreq);" % name, after)
+        # SystemInit sets PLL.FREQ before it starts the PLL
+        self.assertLess(init.index("nRF54LCpuFreqSet(g_McuOsc.CoreFreq);"),
+                        init.index("TASKS_PLLSTART"))
+        for relative in ("ARM/Nordic/nRF54/src/osc_nrf54l.c",
+                         "ARM/Nordic/nRF71/src/osc_nrf71.c"):
+            self.assertIn(".CoreFreq = 0,", (ROOT / relative).read_text())
 
     def test_lm20_managed_projects_use_their_target_variant(self):
         # nRF54LM20A and nRF54LM20B are separate targets. Every managed

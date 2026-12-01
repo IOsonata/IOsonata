@@ -272,6 +272,8 @@ if ($MODE -eq "uninstall") {
 	Remove-Item "$([Environment]::GetFolderPath('Desktop'))\IOcomposer.lnk", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\IOcomposer.lnk" -Force -ErrorAction SilentlyContinue
     
 	Remove-Item $PYOCD_DIR -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item "$TOOL_BIN\picotool.exe" -Force -ErrorAction SilentlyContinue
+    Remove-Item "$ROOT\Tools\picotool" -Recurse -Force -ErrorAction SilentlyContinue
     # Remove IDAP tools
     Write-Host ">>> Removing IDAP tools..."
     $IDAP_DIR = "$TOOL_BIN"
@@ -960,6 +962,26 @@ Remove-Item $TMP_CLONE -Force -ErrorAction SilentlyContinue
 
 if (Test-Path $CLONE_LOG) {
     Remove-Item $CLONE_LOG -Force -ErrorAction SilentlyContinue
+}
+
+# --- Install picotool for Pico UF2 builds ---
+$picoHelper = $null
+if ($PSScriptRoot) { $picoHelper = Join-Path $PSScriptRoot 'install_picotool.py' }
+$picoStage = $null
+try {
+	if (-not $picoHelper -or -not (Test-Path $picoHelper)) {
+		$picoStage = Join-Path $env:TEMP ("pico-" + [guid]::NewGuid().ToString('N'))
+		New-Item $picoStage -ItemType Directory | Out-Null
+		$picoHelper = Join-Path $picoStage 'install_picotool.py'
+		curl.exe -fL "https://raw.githubusercontent.com/IOsonata/IOsonata/$installerRef/Installer/install_picotool.py" -o $picoHelper
+		if ($LASTEXITCODE -ne 0) { throw "picotool installer download failed." }
+	}
+	$picoArgs = @('--root', $ROOT)
+	if ($MODE -eq 'force') { $picoArgs += '--force' }
+	& $PythonExecutablePath $picoHelper @picoArgs
+	if ($LASTEXITCODE -ne 0) { throw "picotool installation failed. Rerun the installer to retry." }
+} finally {
+	if ($picoStage) { Remove-Item $picoStage -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 # --- Install IDAP tools and download probe firmware ---

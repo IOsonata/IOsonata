@@ -162,11 +162,47 @@ static const SamdTimerHw_t s_SamdTimerHw[SAMD_TIMER_MAXCNT] = {
 #endif
 };
 
+// Setup time of a delay on each timer in nsec, DevNo order, SysTick last:
+// TimerInit sets it in TimerDev_t nsSetup. TimerTest prints the value of each
+// timer. 0 until measured.
+static const int32_t s_SamdTimerSetup[SAMD_SYSTICK_TIMER_DEVNO + 1] = {
+#if defined(__SAMD11D14AM__)
+	// SAMD11 Xplained Pro, 48 MHz, Debug TimerTest with semihosting.
+	// The RTC measurement includes OSC32K drift over the one-second delay.
+	176334,		// RTC
+	225334,		// TC1
+	229334,		// TC2
+	259000,		// TCC0
+	188834		// SysTick
+#elif defined(__SAMD21J18A__)
+	// SAMD21 Xplained Pro, 48 MHz. RTC delays of 1 s and 2 s took
+	// 1014736.667 us and 2027992 us against TC3. Subtract the fixed
+	// overhead in nominal RTC time; the LF clock rate varies by device.
+	// TC, TCC and SysTick measured by TimerTest at 48 MHz.
+	// TC and TCC measurements include rounding to the 46875 Hz timer tick.
+	1460000,	// RTC
+	239001,		// TC3
+	245751,		// TC4
+	251417,		// TC5
+	257250,		// TC6
+	265333,		// TC7
+	298250,		// TCC0
+	281417,		// TCC1
+	279083,		// TCC2
+	241667		// SysTick
+#else
+	0
+#endif
+};
+
 static SamdTimerData_t s_SamdRtcData;
 static SamdTimerData_t *s_SamdTimerData[SAMD_TIMER_MAXCNT];
 static TimerDev_t *s_SamdSysTickOwner;
 static bool (*s_SamdSysTickBusy)(void);
 static bool (*s_SamdReleaseHardware)(TimerDev_t *pTimer, int DevNo);
+// Set by TimerEnableExtTrigger: the release of a timer turns off its external
+// trigger without linking that code in the applications that do not use it.
+static void (*s_SamdTimerExtOff)(SamdTimerData_t *pData);
 
 static bool SamdTimerTickOpen(SamdTimerData_t *pData, int IntPrio);
 static void SamdTimerTickClose(SamdTimerData_t *pData);
@@ -548,30 +584,103 @@ static bool SamdTimerPlan(SamdTimerData_t *pData, uint32_t Request, uint32_t *pP
 	return *pFreq != 0;
 }
 
-// Counts of a period, rounded, the closest supported value
+// The timer computations below use only 32-bit multiplications and
+// divisions. The Cortex-M0+ has no divide instruction and no 64-bit
+// multiply: the compiler library functions for the 64-bit ones add about
+// 600 bytes.
+
+// A * B
+static uint64_t SamdTimerMul(uint32_t A, uint32_t B)
+{
+	uint32_t ll = (A & 0xFFFFU) * (B & 0xFFFFU);
+	uint32_t lh = (A & 0xFFFFU) * (B >> 16);
+	uint32_t hl = (A >> 16) * (B & 0xFFFFU);
+	uint32_t mid = (ll >> 16) + (lh & 0xFFFFU) + (hl & 0xFFFFU);
+	uint32_t hi = (A >> 16) * (B >> 16) + (lh >> 16) + (hl >> 16) + (mid >> 16);
+
+	return ((uint64_t)hi << 32) | (mid << 16) | (ll & 0xFFFFU);
+}
+
+// N / D and its remainder, one quotient bit per step. The upper 32 bits of
+// N are less than D: the quotient fits 32 bits.
+static uint32_t SamdTimerDiv(uint64_t N, uint32_t D, uint32_t *pRem)
+{
+	uint32_t r = (uint32_t)(N >> 32);
+	uint32_t q = (uint32_t)N;
+
+	for (int i = 0; i < 32; i++)
+	{
+		// Bit 31 of r shifted out: r is above D
+		uint32_t top = r >> 31;
+
+		r = (r << 1) | (q >> 31);
+		q <<= 1;
+		if (top != 0 || r >= D)
+		{
+			r -= D;
+			q |= 1U;
+		}
+	}
+	*pRem = r;
+
+	return q;
+}
+
+// Counts of a period, rounded, the closest supported value. The period is
+// split into seconds and nsec.
 static __attribute__((noinline)) bool SamdTimerPeriod(uint32_t Freq, uint64_t nsPeriod, uint32_t *pTicks, uint64_t *pActual)
 {
-	uint64_t ticks = UINT32_MAX;
+	uint32_t ticks = UINT32_MAX;
+	uint32_t sec;
+	uint32_t ns;
+	uint32_t frac;
+	uint32_t rem;
 
 	if (Freq == 0 || nsPeriod == 0)
 	{
 		return false;
 	}
 
-	// Saturate at the maximum count before multiplying a 64-bit period.
-	if (nsPeriod <= (UINT32_MAX * 1000000000ULL) / Freq)
+	// From 2^32 seconds, the count saturates at any frequency
+	if ((uint32_t)(nsPeriod >> 32) < 1000000000U)
 	{
-		ticks = (nsPeriod * Freq + 500000000ULL) / 1000000000ULL;
+		sec = SamdTimerDiv(nsPeriod, 1000000000U, &ns);
+		if (sec <= UINT32_MAX / Freq)
+		{
+			frac = SamdTimerDiv(SamdTimerMul(ns, Freq) + 500000000U, 1000000000U, &rem);
+			ticks = sec * Freq + frac;
+			if (ticks < frac)
+			{
+				ticks = UINT32_MAX;
+			}
+		}
 	}
 	if (ticks < SAMD_TIMER_MIN_TICKS)
 	{
 		ticks = SAMD_TIMER_MIN_TICKS;
 	}
 
-	*pTicks = (uint32_t)ticks;
-	*pActual = (ticks * 1000000000ULL + Freq / 2) / Freq;
+	sec = ticks / Freq;
+	rem = ticks - sec * Freq;
+	ns = SamdTimerDiv(SamdTimerMul(rem, 1000000000U) + Freq / 2U, Freq, &rem);
+
+	*pTicks = ticks;
+	*pActual = SamdTimerMul(sec, 1000000000U) + ns;
 
 	return true;
+}
+
+// Deadline of the first period after Now, in the phase of the trigger: the
+// missed periods are one event.
+static uint64_t SamdTimerNextDeadline(uint64_t Deadline, uint32_t Ticks, uint64_t Now)
+{
+	uint64_t late = Now - Deadline;
+	uint32_t hi = (uint32_t)(late >> 32) % Ticks;
+	uint32_t back;
+
+	(void)SamdTimerDiv(((uint64_t)hi << 32) | (uint32_t)late, Ticks, &back);
+
+	return Now - back + Ticks;
 }
 
 // Counter at zero, the active triggers set again from zero. The counter
@@ -907,7 +1016,7 @@ static void SamdTimerExtOff(SamdTimerData_t *pData)
 	pData->bExtOn = false;
 }
 
-static void SamdTimerDisableExtTrigger(TimerDev_t * const pTimer)
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
 {
 	SamdTimerData_t *d = SamdTimerGet(pTimer);
 
@@ -919,8 +1028,8 @@ static void SamdTimerDisableExtTrigger(TimerDev_t * const pTimer)
 
 // The EIC line TrigDevNo goes through an asynchronous event channel to the
 // capture input of the last compare channel, which is then not a trigger.
-// The RTC has no capture.
-static bool SamdTimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
+// The RTC and SysTick have no capture.
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
 {
 	SamdTimerData_t *d = SamdTimerGet(pTimer);
 	IOPINSENSE sense;
@@ -955,6 +1064,7 @@ static bool SamdTimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, 
 	}
 
 	SamdTimerExtOff(d);
+	s_SamdTimerExtOff = SamdTimerExtOff;
 
 	int chan = SamdEvsysOpen(SAMD_EVSYS_GEN_EIC_EXTINT(TrigDevNo), SAMD_EVSYS_PATH_ASYNC, SAMD_EVSYS_EDGE_NONE,
 							 d->EvUser, NULL, NULL, 0);
@@ -1153,7 +1263,7 @@ static void SamdTimerService(SamdTimerData_t *d, bool bRtc, int NbTrig)
 			}
 			else
 			{
-				trig->Deadline += ((now - trig->Deadline) / trig->Ticks + 1) * trig->Ticks;
+				trig->Deadline = SamdTimerNextDeadline(trig->Deadline, trig->Ticks, now);
 			}
 			(void)SamdTimerArm(d, i, true, count, &pending[i].bCheck);
 		}
@@ -1232,7 +1342,10 @@ void SamdTimerIrq(int DevNo)
 // A timer device not bound to any timer, its interrupt off
 static void SamdTimerRelease(SamdTimerData_t *pData)
 {
-	pData->pTimer->DisableExtTrigger(pData->pTimer);
+	if (s_SamdTimerExtOff != NULL)
+	{
+		s_SamdTimerExtOff(pData);
+	}
 	if (pData->pTickOps != NULL)
 	{
 		pData->pTickOps->Close(pData);
@@ -1248,20 +1361,6 @@ static void SamdTimerRelease(SamdTimerData_t *pData)
 	s_SamdTimerData[pData->pTimer->DevNo] = NULL;
 	pData->pTimer = NULL;
 	EnableInterrupt(state);
-}
-
-// RTC has no external capture input.
-static void SamdTimerNoExtDisable(TimerDev_t * const pTimer)
-{
-	(void)pTimer;
-}
-
-static bool SamdTimerNoExtEnable(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	(void)pTimer;
-	(void)TrigDevNo;
-
-	return Sense == TIMER_EXTTRIG_SENSE_DISABLE;
 }
 
 // Release this handle's previous timer, or the selected hardware timer.
@@ -1380,6 +1479,7 @@ static __attribute__((noinline)) bool SamdSysTickInit(TimerDev_t * const pTimer,
 		return false;
 	}
 	pTimer->DevNo = pCfg->DevNo;
+	pTimer->nsSetup = s_SamdTimerSetup[pCfg->DevNo];
 	pTimer->PowerOff = SamdSysTickPowerOff;
 	s_SamdSysTickBusy = SysTickTimerEnabled;
 	s_SamdSysTickOwner = pTimer;
@@ -1389,8 +1489,7 @@ static __attribute__((noinline)) bool SamdSysTickInit(TimerDev_t * const pTimer,
 
 static __attribute__((noinline)) bool SamdHardwareTimerInit(TimerDev_t *pTimer,
 	const TimerCfg_t *pCfg, SamdTimerData_t *d, const SamdTimerOps_t *ops,
-	const SamdTimerTickOps_t *tickOps, decltype(pTimer->EnableExtTrigger) enableExt,
-	decltype(pTimer->DisableExtTrigger) disableExt)
+	const SamdTimerTickOps_t *tickOps)
 {
 	int DevNo = pCfg->DevNo;
 
@@ -1471,6 +1570,7 @@ static __attribute__((noinline)) bool SamdHardwareTimerInit(TimerDev_t *pTimer,
 	pTimer->DevNo = DevNo;
 	pTimer->Freq = freq;
 	pTimer->nsPeriod = (1000000000U + freq / 2U) / freq;
+	pTimer->nsSetup = s_SamdTimerSetup[DevNo];
 	pTimer->Rollover = 0;
 	pTimer->LastCount = 0;
 	pTimer->EvtHandler = pCfg->EvtHandler;
@@ -1484,8 +1584,6 @@ static __attribute__((noinline)) bool SamdHardwareTimerInit(TimerDev_t *pTimer,
 	pTimer->FindAvailTrigger = SamdTimerFindAvailTrigger;
 	pTimer->DisableTrigger = SamdTimerDisableTrigger;
 	pTimer->EnableTrigger = SamdTimerEnableTrigger;
-	pTimer->DisableExtTrigger = disableExt;
-	pTimer->EnableExtTrigger = enableExt;
 
 	d->pTimer = pTimer;
 	s_SamdTimerData[DevNo] = d;
@@ -1528,9 +1626,7 @@ __attribute__((always_inline)) bool TimerInit(TimerDev_t * const pTimer, const T
 	ops = rtc ? &s_SamdRtcOps :
 		(dev < SAMD_RTC_TIMER_MAXCNT + SAMD_TC_TIMER_MAXCNT ? &s_SamdTcOps : &s_SamdTccOps);
 	return SamdHardwareTimerInit(pTimer, pCfg, SamdTimerStorage(dev), ops,
-		pCfg->bTickInt ? &s_SamdTickOps : NULL,
-		rtc ? SamdTimerNoExtEnable : SamdTimerEnableExtTrigger,
-		rtc ? SamdTimerNoExtDisable : SamdTimerDisableExtTrigger);
+		pCfg->bTickInt ? &s_SamdTickOps : NULL);
 }
 #pragma GCC diagnostic pop
 

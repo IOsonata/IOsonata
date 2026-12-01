@@ -194,11 +194,24 @@ extern "C" __attribute__((used)) const uint32_t g_PwrTestAddr[] = {
 	TEST_PWR,
 };
 
+#if defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || defined(IOSONATA_STM32_H7)
+// The hook of the pin driver, called when a pin interrupt is set up or removed
+extern void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense);
+
+extern "C" __attribute__((used, noinline)) void PwrTestPinHook(int PortNo, int PinNo, int Sense)
+{
+	Stm32PowerOffPinInterrupt(PortNo, PinNo, Sense);
+}
+#endif
+
 // Keeps the power functions the emulator calls, never run
 extern "C" void ResetHandler(void)
 {
 	SystemRetRegWrite(SystemRetRegCount(), SystemRetRegRead((int)SystemResetReason()));
 	(void)SystemWakePin(0, 0, 0);
+#if defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || defined(IOSONATA_STM32_H7)
+	PwrTestPinHook(0, 0, 0);
+#endif
 	(void)SystemRamRetain(0, 0, true);
 	SystemPowerOff();
 }

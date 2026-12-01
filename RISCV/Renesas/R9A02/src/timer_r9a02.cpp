@@ -7,7 +7,8 @@ coredev/timer.h implementation. Device numbers, from low frequency to high
 frequency, are in timer_r9a02.h:
 
 DevNo 0, machine timer (R9A02G021 User's Manual R01UH1036EJ0110, 2.5.4).
-64-bit mtime counting MTCLK, the LOCO at 32768 Hz. The frequency is fixed.
+64-bit mtime counting MTCLK, the LOCO at 32768 Hz. The frequency is fixed: the
+rate SystemLowFreqClockCalibrate measured when it ran before the Init.
 One trigger on mtimecmp. A continuous trigger moves mtimecmp on from the
 previous deadline, missed periods are merged into one event. The count does
 not overflow. TimerDisable stops the MTCLK supply (MACTCR.ENABLE).
@@ -73,6 +74,7 @@ typedef struct __R9a02_Timer_Dev {
 	int IntNo;						// TAU: IELSR number, -1 when not routed
 	uint8_t Chan;					// TAU channel
 	bool bRunning;
+	bool ClockHeld;
 	bool bTrigEn;
 	TIMER_TRIG_TYPE TrigType;
 	uint64_t TrigNs;				// Trigger period asked for
@@ -88,6 +90,79 @@ typedef struct __R9a02_Timer_Dev {
 } R9a02TimerDev_t;
 
 static R9a02TimerDev_t s_R9a02TimerDev[R9A02_TIMER_DEV_CNT];
+
+// Setup time of a delay on each timer in nsec, DevNo order: TimerInit sets it
+// in TimerDev_t nsSetup. FPB-R9A02G021 at 48 MHz, TimerTest November 30,
+// 2026, with the timers sDelay skips before each one held. sDelay runs a TAU
+// channel on CK01 at PCLKB / 1024, 23437.5 Hz: the values include the
+// rounding of its 42.7 us tick. Timer 2 gave 552 us again on the last line
+// of the test, where sDelay takes it as well.
+// The machine timer counts the LOCO: its 1 s delay was 11.3 ms short, and
+// its count 1.18 percent over the TAU count, a rate error and not a setup
+// time. It stays 0 until the LOCO rate is corrected.
+static const int32_t s_R9a02TimerSetup[R9A02_TIMER_DEV_CNT] = {
+	0,				// Machine timer, LOCO
+	395125,			// TAU channel 0
+	564792,			// TAU channel 1
+	251167,			// TAU channel 2
+	286625,			// TAU channel 3
+	269791,			// TAU channel 4
+	315167,			// TAU channel 5
+	341208,			// TAU channel 6
+	345125			// TAU channel 7
+};
+
+static bool s_TauGateOwned;
+
+bool R9a02MtimerHeld(void)
+{
+	return s_R9a02TimerDev[R9A02_TIMER_MTIMER_DEVNO].pTimer != nullptr;
+}
+
+static bool R9a02TimerClockEnable(R9a02TimerDev_t *pDev)
+{
+	if (!pDev->ClockHeld)
+	{
+		pDev->ClockHeld = pDev == s_R9a02TimerDev ? SystemLowFreqClockEnable() : SystemHighFreqClockEnable();
+	}
+	return pDev->ClockHeld;
+}
+
+static void R9a02TimerClockDisable(R9a02TimerDev_t *pDev)
+{
+	if (pDev->ClockHeld)
+	{
+		if (pDev == s_R9a02TimerDev)
+		{
+			SystemLowFreqClockDisable();
+		}
+		else
+		{
+			SystemHighFreqClockDisable();
+		}
+		pDev->ClockHeld = false;
+	}
+}
+
+static void R9a02TauReleaseModule(void)
+{
+	if (!s_TauGateOwned)
+	{
+		return;
+	}
+	for (unsigned i = R9A02_TIMER_TAU_DEVNO(0); i < R9A02_TIMER_DEV_CNT; i++)
+	{
+		if (s_R9a02TimerDev[i].pTimer)
+		{
+			return;
+		}
+	}
+	if (R9A02_TAU->TE == 0U)
+	{
+		R9a02ModuleStop(R9A02_MSTPCR_D, R9A02_MSTPCRD_TAU);
+	}
+	s_TauGateOwned = false;
+}
 
 static void R9a02TimerEvent(R9a02TimerDev_t * const pDev, uint32_t Evt, TimerTrigEvtHandler_t Handler, void *pCtx)
 {
@@ -153,6 +228,7 @@ static void R9a02MtimerIRQHandler(int IntNo, void *pCtx)
 		{
 			dev->bTrigEn = false;
 			R9a02MtimecmpWrite(UINT64_MAX);
+			R9a02CoreIntEnable(R9A02_CLIC_ID_MTIP, false);
 		}
 	}
 
@@ -166,19 +242,37 @@ static void R9a02MtimerIRQHandler(int IntNo, void *pCtx)
 
 static void R9a02MtimerDisable(TimerDev_t * const pTimer)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return;
+	}
+
 	R9a02TimerDev_t *dev = &s_R9a02TimerDev[pTimer->DevNo];
 	uintptr_t state = DisableInterrupt();
 
 	R9A02_CPU_AUX_MACTCR = 0U;
 	dev->bRunning = false;
 
+	R9a02TimerClockDisable(&s_R9a02TimerDev[pTimer->DevNo]);
+
 	EnableInterrupt(state);
 }
 
 static bool R9a02MtimerEnable(TimerDev_t * const pTimer)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return false;
+	}
+
 	R9a02TimerDev_t *dev = &s_R9a02TimerDev[pTimer->DevNo];
 	uintptr_t state = DisableInterrupt();
+	if (!R9a02TimerClockEnable(dev))
+	{
+		EnableInterrupt(state);
+		return false;
+	}
+
 
 	R9A02_CPU_AUX_MACTCR = R9A02_MACTCR_ENABLE;
 	dev->bRunning = true;
@@ -190,6 +284,11 @@ static bool R9a02MtimerEnable(TimerDev_t * const pTimer)
 
 static void R9a02MtimerReset(TimerDev_t * const pTimer)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return;
+	}
+
 	R9a02TimerDev_t *dev = &s_R9a02TimerDev[pTimer->DevNo];
 	uintptr_t state = DisableInterrupt();
 	uint64_t now = R9a02MtimeRead();
@@ -206,14 +305,27 @@ static void R9a02MtimerReset(TimerDev_t * const pTimer)
 
 static uint64_t R9a02MtimerGetTickCount(TimerDev_t * const pTimer)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return 0;
+	}
+
 	return R9a02MtimeRead() - s_R9a02TimerDev[pTimer->DevNo].Base;
 }
 
-// MTCLK is the LOCO, the only frequency
+// MTCLK is the LOCO, the only frequency: 32768 Hz, or the rate
+// SystemLowFreqClockCalibrate measured
 static uint32_t R9a02MtimerSetFrequency(TimerDev_t * const pTimer, uint32_t Freq)
 {
-	pTimer->Freq = R9A02_LOCO_FREQ;
-	pTimer->nsPeriod = (1000000000ULL + R9A02_LOCO_FREQ / 2U) / R9A02_LOCO_FREQ;
+	uint32_t loco = R9a02LocoFreqGet();
+
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return 0;
+	}
+
+	pTimer->Freq = loco;
+	pTimer->nsPeriod = (1000000000ULL + loco / 2U) / loco;
 	R9a02MtimerReset(pTimer);
 
 	return pTimer->Freq;
@@ -226,11 +338,21 @@ static int R9a02TimerGetMaxTrigger(TimerDev_t * const pTimer)
 
 static int R9a02TimerFindAvailTrigger(TimerDev_t * const pTimer)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return -1;
+	}
+
 	return s_R9a02TimerDev[pTimer->DevNo].bTrigEn ? -1 : 0;
 }
 
 static void R9a02MtimerDisableTrigger(TimerDev_t * const pTimer, int TrigNo)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return;
+	}
+
 	if (TrigNo != 0)
 	{
 		return;
@@ -241,6 +363,7 @@ static void R9a02MtimerDisableTrigger(TimerDev_t * const pTimer, int TrigNo)
 
 	dev->bTrigEn = false;
 	R9a02MtimecmpWrite(UINT64_MAX);
+	R9a02CoreIntEnable(R9A02_CLIC_ID_MTIP, false);
 
 	EnableInterrupt(state);
 }
@@ -249,6 +372,11 @@ static uint64_t R9a02MtimerEnableTrigger(TimerDev_t * const pTimer, int TrigNo, 
 										 TIMER_TRIG_TYPE Type, TimerTrigEvtHandler_t const Handler,
 										 void * const pContext)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return 0;
+	}
+
 	if (TrigNo != 0 || (Type != TIMER_TRIG_TYPE_SINGLE && Type != TIMER_TRIG_TYPE_CONTINUOUS))
 	{
 		return 0;
@@ -281,6 +409,9 @@ static uint64_t R9a02MtimerEnableTrigger(TimerDev_t * const pTimer, int TrigNo, 
 	dev->pTrigCtx = pContext;
 	dev->Deadline = R9a02MtimeRead() + ticks;
 	dev->bTrigEn = true;
+	// The interrupt is on only while the trigger is armed. SystemSleep then
+	// uses Software Standby when no machine timer trigger is armed.
+	R9a02CoreIntEnable(R9A02_CLIC_ID_MTIP, true);
 	R9a02MtimecmpWrite(dev->Deadline);
 
 	EnableInterrupt(state);
@@ -288,13 +419,18 @@ static uint64_t R9a02MtimerEnableTrigger(TimerDev_t * const pTimer, int TrigNo, 
 	return TimerTickToNanosecond(pTimer, ticks);
 }
 
-static void R9a02TimerDisableExtTrigger(TimerDev_t * const pTimer)
+// The machine timer and TAU drivers have no external trigger
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
 {
+	(void)pTimer;
 }
 
-// No external trigger
-static bool R9a02TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
 {
+	(void)pTimer;
+	(void)TrigDevNo;
+	(void)Sense;
+
 	return false;
 }
 
@@ -404,17 +540,35 @@ static void R9a02TauIRQHandler(int IntNo, void *pCtx)
 
 static void R9a02TauDisable(TimerDev_t * const pTimer)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return;
+	}
+
 	uintptr_t state = DisableInterrupt();
 
 	R9a02TauStop(&s_R9a02TimerDev[pTimer->DevNo]);
+
+	R9a02TimerClockDisable(&s_R9a02TimerDev[pTimer->DevNo]);
 
 	EnableInterrupt(state);
 }
 
 static bool R9a02TauEnable(TimerDev_t * const pTimer)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return false;
+	}
+
 	R9a02TimerDev_t *dev = &s_R9a02TimerDev[pTimer->DevNo];
 	uintptr_t state = DisableInterrupt();
+	if (!R9a02TimerClockEnable(dev))
+	{
+		EnableInterrupt(state);
+		return false;
+	}
+
 
 	if (!dev->bRunning)
 	{
@@ -428,6 +582,11 @@ static bool R9a02TauEnable(TimerDev_t * const pTimer)
 
 static void R9a02TauReset(TimerDev_t * const pTimer)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return;
+	}
+
 	R9a02TimerDev_t *dev = &s_R9a02TimerDev[pTimer->DevNo];
 	uintptr_t state = DisableInterrupt();
 	bool running = dev->bRunning;
@@ -445,6 +604,11 @@ static void R9a02TauReset(TimerDev_t * const pTimer)
 
 static uint64_t R9a02TauGetTickCount(TimerDev_t * const pTimer)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return 0;
+	}
+
 	R9a02TimerDev_t *dev = &s_R9a02TimerDev[pTimer->DevNo];
 	uintptr_t state = DisableInterrupt();
 	uint64_t cnt = dev->bRunning ? R9a02TauCount(dev) : dev->Base;
@@ -483,7 +647,8 @@ static uint32_t R9a02TauFindClock(uint32_t Chan, uint32_t Freq, uint16_t *pCks, 
 
 		for (uint32_t k = 0; k < R9A02_TAU_CHAN_COUNT; k++)
 		{
-			if (k != Chan && (R9A02_TAU->TE & (1U << k)) && (R9A02_TAU->TMR[k] & R9A02_TAU_TMR_CKS_Msk) == cks)
+			if (k != Chan && (s_R9a02TimerDev[R9A02_TIMER_TAU_DEVNO(k)].pTimer ||
+				(R9A02_TAU->TE & (1U << k))) && (R9A02_TAU->TMR[k] & R9A02_TAU_TMR_CKS_Msk) == cks)
 			{
 				used = true;
 			}
@@ -529,6 +694,11 @@ static void R9a02TauSetClock(uint32_t Chan, uint16_t Cks, uint32_t Prs)
 
 static uint32_t R9a02TauSetFrequency(TimerDev_t * const pTimer, uint32_t Freq)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return 0;
+	}
+
 	R9a02TimerDev_t *dev = &s_R9a02TimerDev[pTimer->DevNo];
 	uint16_t cks = R9A02_TAU_TMR_CKS_CK00;
 	uint32_t prs = 0;
@@ -580,6 +750,11 @@ static uint32_t R9a02TauSetFrequency(TimerDev_t * const pTimer, uint32_t Freq)
 
 static void R9a02TauDisableTrigger(TimerDev_t * const pTimer, int TrigNo)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return;
+	}
+
 	R9a02TimerDev_t *dev = &s_R9a02TimerDev[pTimer->DevNo];
 
 	if (TrigNo != 0 || !dev->bTrigEn)
@@ -604,6 +779,11 @@ static uint64_t R9a02TauEnableTrigger(TimerDev_t * const pTimer, int TrigNo, uin
 									  TIMER_TRIG_TYPE Type, TimerTrigEvtHandler_t const Handler,
 									  void * const pContext)
 {
+	if (s_R9a02TimerDev[pTimer->DevNo].pTimer != pTimer)
+	{
+		return 0;
+	}
+
 	if (TrigNo != 0 || (Type != TIMER_TRIG_TYPE_SINGLE && Type != TIMER_TRIG_TYPE_CONTINUOUS))
 	{
 		return 0;
@@ -647,6 +827,37 @@ static uint64_t R9a02TauEnableTrigger(TimerDev_t * const pTimer, int TrigNo, uin
 	return TimerTickToNanosecond(pTimer, ticks);
 }
 
+static bool R9a02TimerPowerOff(TimerDev_t *pTimer)
+{
+	uintptr_t state = DisableInterrupt();
+	R9a02TimerDev_t *dev = &s_R9a02TimerDev[pTimer->DevNo];
+
+	if (dev->pTimer != pTimer)
+	{
+		EnableInterrupt(state);
+		return false;
+	}
+	pTimer->Disable(pTimer);
+	if (dev == s_R9a02TimerDev)
+	{
+		R9a02MtimecmpWrite(UINT64_MAX);
+		R9a02UnregisterCoreIntHandler(R9A02_CLIC_ID_MTIP);
+	}
+	else
+	{
+		R9a02UnregisterIntHandler(dev->IntNo);
+	}
+	*dev = {};
+	pTimer->Freq = 0;
+	pTimer->nsPeriod = 0;
+	if (dev != s_R9a02TimerDev)
+	{
+		R9a02TauReleaseModule();
+	}
+	EnableInterrupt(state);
+	return true;
+}
+
 static bool R9a02MtimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 {
 	R9a02TimerDev_t *dev = &s_R9a02TimerDev[R9A02_TIMER_MTIMER_DEVNO];
@@ -660,7 +871,12 @@ static bool R9a02MtimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const 
 
 	uintptr_t state = DisableInterrupt();
 
-	R9a02UnregisterCoreIntHandler(R9A02_CLIC_ID_MTIP);
+	if (!R9a02RegisterCoreIntHandler(R9A02_CLIC_ID_MTIP, pCfg->IntPrio, R9a02MtimerIRQHandler, dev))
+	{
+		EnableInterrupt(state);
+		return false;
+	}
+	R9a02CoreIntEnable(R9A02_CLIC_ID_MTIP, false);
 	dev->bTrigEn = false;
 	R9a02MtimecmpWrite(UINT64_MAX);
 	R9A02_CPU_AUX_MACTCR = R9A02_MACTCR_ENABLE;
@@ -670,7 +886,7 @@ static bool R9a02MtimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const 
 	pTimer->Rollover = 0;
 	pTimer->LastCount = 0;
 	pTimer->Disable = R9a02MtimerDisable;
-	pTimer->PowerOff = NULL;
+	pTimer->PowerOff = R9a02TimerPowerOff;
 	pTimer->Enable = R9a02MtimerEnable;
 	pTimer->Reset = R9a02MtimerReset;
 	pTimer->GetTickCount = R9a02MtimerGetTickCount;
@@ -679,26 +895,14 @@ static bool R9a02MtimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const 
 	pTimer->FindAvailTrigger = R9a02TimerFindAvailTrigger;
 	pTimer->DisableTrigger = R9a02MtimerDisableTrigger;
 	pTimer->EnableTrigger = R9a02MtimerEnableTrigger;
-	pTimer->DisableExtTrigger = R9a02TimerDisableExtTrigger;
-	pTimer->EnableExtTrigger = R9a02TimerEnableExtTrigger;
 
 	dev->pTimer = pTimer;
 	dev->IntNo = -1;
 	dev->bRunning = true;
 	R9a02MtimerSetFrequency(pTimer, pCfg->Freq);
 
-	bool ok = R9a02RegisterCoreIntHandler(R9A02_CLIC_ID_MTIP, pCfg->IntPrio, R9a02MtimerIRQHandler, dev);
-
-	if (!ok)
-	{
-		R9A02_CPU_AUX_MACTCR = 0U;
-		dev->bRunning = false;
-		dev->pTimer = NULL;
-	}
-
 	EnableInterrupt(state);
-
-	return ok;
+	return true;
 }
 
 static bool R9a02TauInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
@@ -730,6 +934,10 @@ static bool R9a02TauInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCf
 
 	uintptr_t state = DisableInterrupt();
 
+	if (!R9a02ModuleRunning(R9A02_MSTPCR_D, R9A02_MSTPCRD_TAU))
+	{
+		s_TauGateOwned = true;
+	}
 	R9a02ModuleStart(R9A02_MSTPCR_D, R9A02_MSTPCRD_TAU);
 
 	// A channel running for something else is not taken over
@@ -770,7 +978,7 @@ static bool R9a02TauInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCf
 	pTimer->Rollover = 0;
 	pTimer->LastCount = 0;
 	pTimer->Disable = R9a02TauDisable;
-	pTimer->PowerOff = NULL;
+	pTimer->PowerOff = R9a02TimerPowerOff;
 	pTimer->Enable = R9a02TauEnable;
 	pTimer->Reset = R9a02TauReset;
 	pTimer->GetTickCount = R9a02TauGetTickCount;
@@ -779,8 +987,6 @@ static bool R9a02TauInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCf
 	pTimer->FindAvailTrigger = R9a02TimerFindAvailTrigger;
 	pTimer->DisableTrigger = R9a02TauDisableTrigger;
 	pTimer->EnableTrigger = R9a02TauEnableTrigger;
-	pTimer->DisableExtTrigger = R9a02TimerDisableExtTrigger;
-	pTimer->EnableExtTrigger = R9a02TimerEnableExtTrigger;
 
 	dev->pTimer = pTimer;
 	dev->Chan = (uint8_t)chan;
@@ -813,20 +1019,46 @@ bool TimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 		return false;
 	}
 
-	// One timer object per device
-	TimerDev_t *owner = s_R9a02TimerDev[pCfg->DevNo].pTimer;
+	uintptr_t state = DisableInterrupt();
+	R9a02TimerDev_t *dev = &s_R9a02TimerDev[pCfg->DevNo];
+	bool machine = pCfg->DevNo == R9A02_TIMER_MTIMER_DEVNO;
+	bool ready = false;
 
-	if (owner != NULL && owner != pTimer)
+	if (dev->pTimer && dev->pTimer != pTimer)
 	{
+		EnableInterrupt(state);
 		return false;
 	}
-
-	if (pCfg->DevNo == R9A02_TIMER_MTIMER_DEVNO)
+	for (unsigned i = 0; i < R9A02_TIMER_DEV_CNT; i++)
 	{
-		return R9a02MtimerInit(pTimer, pCfg);
+		if (s_R9a02TimerDev[i].pTimer == pTimer)
+		{
+			if (s_R9a02TimerDev[i].bRunning)
+			{
+				EnableInterrupt(state);
+				return false;
+			}
+			R9a02TimerPowerOff(pTimer);
+			break;
+		}
 	}
-
-	return R9a02TauInit(pTimer, pCfg);
+	if (R9a02TimerClockEnable(dev))
+	{
+		ready = machine ? R9a02MtimerInit(pTimer, pCfg) : R9a02TauInit(pTimer, pCfg);
+		pTimer->nsSetup = s_R9a02TimerSetup[pCfg->DevNo];
+		if (!ready)
+		{
+			R9a02TimerClockDisable(dev);
+			pTimer->Freq = 0;
+			pTimer->nsPeriod = 0;
+			if (!machine && R9a02ModuleRunning(R9A02_MSTPCR_D, R9A02_MSTPCRD_TAU))
+			{
+				R9a02TauReleaseModule();
+			}
+		}
+	}
+	EnableInterrupt(state);
+	return ready;
 }
 
 int TimerGetLowFreqDevCount(void)

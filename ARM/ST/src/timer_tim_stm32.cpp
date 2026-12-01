@@ -198,6 +198,7 @@ typedef struct {
 	uint32_t Epoch;					//!< Changed by each counter reset
 	uint32_t Cycle;					//!< Counter period, ARR + 1
 	uint32_t Dier;					//!< Interrupt enables while counting
+	bool bClk;						//!< Holds a SystemHighFreqClockEnable request
 } StTimDev_t;
 
 #pragma pack(pop)
@@ -502,6 +503,30 @@ static const StTimInfo_t s_StTimInfo[] = {
 
 static StTimDev_t s_StTimDev[ST_TIM_CNT];
 
+// Setup time of a delay on each timer in nsec, in the order of s_StTimInfo.
+// TimerInit sets it in TimerDev_t nsSetup, TimerTest prints the value of each
+// timer. 0 until measured.
+#if defined(STM32F030x8)
+// STM32F0308-DISCO at 48 MHz: TIM6, TIM14, TIM16, TIM17, TIM15, TIM3, TIM1.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	186604, 181834, 178480, 187020, 209750, 234750, 254688
+};
+#elif defined(STM32G474xx)
+// NUCLEO-G474RE at 170 MHz: TIM6, TIM7, TIM16, TIM17, TIM15, TIM2,
+// TIM3, TIM4, TIM5, TIM1, TIM8, TIM20.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	9541, 12682, 7047, 10236, 13824, 22400,
+	24718, 24035, 27342, 29047, 33718, 36906
+};
+#elif defined(STM32L152xE)
+// NUCLEO-L152RE at 32 MHz: TIM6, TIM7, TIM10, TIM11, TIM9, TIM2, TIM3, TIM4, TIM5.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	157750, 172125, 121562, 132188, 149031, 168157, 182719, 197312, 211875
+};
+#else
+static const int32_t s_StTimSetup[ST_TIM_CNT] = { 0, };
+#endif
+
 static void StTimTriggerDisable(TimerDev_t * const pTimer, int TrigNo);
 
 // Table index of a TimerDev_t bound to this driver, -1 if it is not
@@ -779,6 +804,34 @@ static void StTimResetCounter(int Idx)
 	}
 }
 
+// The clock requirement of a timer that counts
+static bool StTimClockHold(int Idx)
+{
+	if (s_StTimDev[Idx].bClk == false)
+	{
+#if ST_TIM_HF_REQUEST
+		if (SystemHighFreqClockEnable() == false)
+		{
+			return false;
+		}
+#endif
+		s_StTimDev[Idx].bClk = true;
+	}
+
+	return true;
+}
+
+static void StTimClockRelease(int Idx)
+{
+	if (s_StTimDev[Idx].bClk)
+	{
+		s_StTimDev[Idx].bClk = false;
+#if ST_TIM_HF_REQUEST
+		SystemHighFreqClockDisable();
+#endif
+	}
+}
+
 static void StTimDisable(TimerDev_t * const pTimer)
 {
 	int idx = StTimIdx(pTimer);
@@ -793,13 +846,14 @@ static void StTimDisable(TimerDev_t * const pTimer)
 	// Count, triggers and a pending update are kept
 	StTimRun(idx, false);
 	EnableInterrupt(state);
+	StTimClockRelease(idx);
 }
 
 static bool StTimEnable(TimerDev_t * const pTimer)
 {
 	int idx = StTimIdx(pTimer);
 
-	if (idx < 0)
+	if (idx < 0 || StTimClockHold(idx) == false)
 	{
 		return false;
 	}
@@ -1035,15 +1089,6 @@ static uint64_t StTimTriggerEnable(TimerDev_t * const pTimer, int TrigNo, uint64
 	return actual;
 }
 
-static void StTimDisableExtTrigger(TimerDev_t * const pTimer)
-{
-}
-
-static bool StTimEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
-{
-	return false;
-}
-
 static void StTimService(int Idx)
 {
 	const StTimInfo_t *info = &s_StTimInfo[Idx];
@@ -1159,6 +1204,21 @@ static bool StTimIrqUsed(IRQn_Type IrqNo, int Idx)
 	return false;
 }
 
+// Release the timer, Init is required to start it again
+static bool StTimPowerOff(TimerDev_t * const pTimer)
+{
+	int idx = StTimIdx(pTimer);
+
+	if (idx < 0)
+	{
+		return false;
+	}
+	Stm32TimRelease(idx + ST_LPTIM_CNT);
+	pTimer->PowerOff = NULL;
+
+	return true;
+}
+
 /**
  * @brief   TIM initialization, called by TimerInit.
  *
@@ -1191,6 +1251,12 @@ bool Stm32TimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 		return false;
 	}
 
+	// A timer held by another TimerDev_t stays with it until its PowerOff
+	if (dev->pTimer != nullptr && dev->pTimer != pTimer)
+	{
+		return false;
+	}
+
 	uint32_t state = DisableInterrupt();
 
 	// Vector replaced by an application handler, or counting without this
@@ -1202,6 +1268,14 @@ bool Stm32TimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 
 		return false;
 	}
+	EnableInterrupt(state);
+
+	// The timer starts counting: the clock stays while it does
+	if (StTimClockHold(idx) == false)
+	{
+		return false;
+	}
+	state = DisableInterrupt();
 
 	*info->pEnReg |= info->Mask;
 	(void)*info->pEnReg;
@@ -1220,11 +1294,12 @@ bool Stm32TimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 
 	dev->pTimer = pTimer;
 	pTimer->DevNo = pCfg->DevNo;
+	pTimer->nsSetup = s_StTimSetup[idx];
 	pTimer->Freq = freq;
 	pTimer->nsPeriod = (1000000000ULL + (freq >> 1)) / freq;
 	pTimer->EvtHandler = pCfg->EvtHandler;
 	pTimer->Disable = StTimDisable;
-	pTimer->PowerOff = NULL;
+	pTimer->PowerOff = StTimPowerOff;
 	pTimer->Enable = StTimEnable;
 	pTimer->Reset = StTimReset;
 	pTimer->GetTickCount = StTimGetTickCount;
@@ -1233,8 +1308,6 @@ bool Stm32TimInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	pTimer->FindAvailTrigger = StTimFindAvailTrigger;
 	pTimer->DisableTrigger = StTimTriggerDisable;
 	pTimer->EnableTrigger = StTimTriggerEnable;
-	pTimer->DisableExtTrigger = StTimDisableExtTrigger;
-	pTimer->EnableExtTrigger = StTimEnableExtTrigger;
 
 	StTimResetCounter(idx);
 	NVIC_SetPriority(info->IrqNo, pCfg->IntPrio);
@@ -1279,6 +1352,7 @@ void Stm32TimRelease(int DevNo)
 	}
 	s_StTimDev[idx].pTimer = nullptr;
 	*info->pEnReg &= ~info->Mask;
+	StTimClockRelease(idx);
 
 	// A vector shared with another timer stays enabled
 	if (StTimIrqUsed(info->IrqNo, idx) == false)

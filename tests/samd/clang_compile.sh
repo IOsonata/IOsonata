@@ -84,6 +84,8 @@ do
 		-o "$OUT/$DEVICE-power.o"
 	"$CC" $COMMON -std=c11 -D"$PART" $CMSIS $GENERIC $FAMILY -I"$PART_INC" \
 		-c "$ROOT/ARM/Microchip/SAMD/src/iopincfg_samd.c" -o "$OUT/$DEVICE-gpio.o"
+	"$CC" $COMMON -std=c11 -D"$PART" $CMSIS $GENERIC $FAMILY -I"$PART_INC" \
+		-c "$ROOT/ARM/Microchip/SAMD/src/eic_samd.c" -o "$OUT/$DEVICE-eic.o"
 
 	"$CC" $COMMON -std=c11 -D"$PART" $CMSIS $GENERIC $FAMILY -I"$PART_INC" \
 		-c "$ROOT/ARM/Microchip/SAMD/src/sercom_samd.c" \

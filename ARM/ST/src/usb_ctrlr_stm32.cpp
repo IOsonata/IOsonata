@@ -39,6 +39,7 @@ SOFTWARE.
 #include <string.h>
 
 #include "stm32.h"
+#include "clk48_stm32l4.h"
 #include "istddef.h"
 #include "idelay.h"
 #include "coredev/interrupt.h"
@@ -237,18 +238,19 @@ bool Stm32UsbOtgPowerInit(const UsbCtrlrCfg_t *pCfg)
 		return false;
 	}
 #else
-	// The L476/L496 system port already provides MSI at 48 MHz. Lock it
-	// to LSE for USB accuracy; never change the MSI range under a live PLL.
-	const uint32_t range = (RCC->CR & RCC_CR_MSIRGSEL) != 0 ?
-		(RCC->CR & RCC_CR_MSIRANGE) >> RCC_CR_MSIRANGE_Pos :
-		(RCC->CSR & RCC_CSR_MSISRANGE) >> RCC_CSR_MSISRANGE_Pos;
-	if (range != 11 || (RCC->CR & RCC_CR_MSIRDY) == 0 ||
-		(RCC->BDCR & RCC_BDCR_LSERDY) == 0)
+	// The 48 MHz clock is the MSI at 48 MHz locked to the LSE for USB
+	// accuracy. The LSE is the low frequency oscillator of the system, a
+	// crystal or an external clock set in g_McuOsc.LowPwrOsc.
+	if (GetLowFreqOscType() == OSC_TYPE_RC || SystemLowFreqClockEnable() == false)
 	{
 		return false;
 	}
+	if (Stm32l4Clk48Msi() == false)
+	{
+		SystemLowFreqClockDisable();
+		return false;
+	}
 	RCC->CR |= RCC_CR_MSIPLLEN;
-	RCC->CCIPR |= RCC_CCIPR_CLK48SEL;
 	RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
 	(void)RCC->APB1ENR1;
 	PWR->CR2 |= PWR_CR2_USV;

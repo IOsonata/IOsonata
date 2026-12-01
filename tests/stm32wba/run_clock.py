@@ -23,6 +23,11 @@ HAL_RCC_ClockConfig):
 - HCLK5, the 2.4 GHz RADIO bus clock, never above 32 MHz in range 1 or
   12 MHz in range 2: HPRE5 divides PLL1, HDIV5 divides HSI16 and HSE32
 - the order of the register writes is recorded and checked
+- BDCR1: LSI1 and LSE ready flags follow the enable bits, LSEBYP, LSEDRV and
+  LSI1PREDIV change only while their oscillator is off, the LSE can be made
+  to fail
+- Stop: WFI with SLEEPDEEP and PWR CR1 LPMS Stop 1 stops HSE32 and PLL1 and
+  selects HSI16, the clock setup restarts them
 
 Not hardware validation: no PLL lock time, no electrical behavior.
 
@@ -107,7 +112,9 @@ def build(tmp):
          '-c', HERE / 'clock_fw.cpp', '-o', obj])
     objs.append(obj)
     obj = tmp / 'system_stm32wbaxx.o'
-    run(['arm-none-eabi-gcc', *cpu, '-std=gnu17', '-Wall', '-Werror', *inc, '-c',
+    # Shorter waits for a clock that does not start: the model reads are slow
+    run(['arm-none-eabi-gcc', *cpu, '-std=gnu17', '-Wall', '-Werror', *inc,
+         '-DSYSTEM_CLOCK_POLLS=1000UL', '-DSYSTEM_LF_START_MAX_US=20000UL', '-c',
          ROOT / 'ARM/ST/STM32WBAxx/src/system_stm32wbaxx.c', '-o', obj])
     objs.append(obj)
     elf = tmp / 'clock_fw.elf'
@@ -139,12 +146,16 @@ class Clocks:
         self.log = log
         self.viol = violations
         self.hse_works = True
+        self.lse_works = True
+        self.bdcr = 0
         self.reg = collections.defaultdict(int)
         self.cr = (1 << hdr('RCC_CR_HSION_Pos')) | (1 << hdr('RCC_CR_HSIRDY_Pos'))
         self.sw = 0
         self.vosr = 0
         self.vosrdy = 0
         self.actvosrdy = 0
+        # The range in effect. A write the regulator does not acknowledge leaves it.
+        self.range1 = False
         # Reset state: 16 MHz runs in voltage range 2 with one wait state
         self.acr = 1
         self.icache_cr = hdr('ICACHE_CR_WAYSEL')
@@ -152,11 +163,12 @@ class Clocks:
         self.pll_cfg = None
         self.pll_up = False
         self.max_freq = 0
-        self.o = {n: reg_off('RCC_TypeDef', n) for n in ('CR', 'CFGR1', 'CFGR2', 'CFGR3', 'CFGR4', 'PLL1CFGR', 'PLL1DIVR')}
+        self.o = {n: reg_off('RCC_TypeDef', n) for n in ('CR', 'CFGR1', 'CFGR2', 'CFGR3', 'CFGR4', 'PLL1CFGR',
+                                                         'PLL1DIVR', 'BDCR1')}
         # Reset value: HPRE5 PLL1 not divided, HDIV5 HSI16 or HSE32 divided by 2
         self.reg[self.o['CFGR4']] = self.bit('RCC_CFGR4_HDIV5_Pos')
         self.max_hclk5 = 0
-        self.po = {n: reg_off('PWR_TypeDef', n) for n in ('VOSR', 'SVMSR')}
+        self.po = {n: reg_off('PWR_TypeDef', n) for n in ('VOSR', 'SVMSR', 'CR1', 'SR', 'DBPR')}
         self.fo = reg_off('FLASH_TypeDef', 'ACR')
 
     def v(self, what):
@@ -201,7 +213,7 @@ class Clocks:
     def allowed(self):
         """Highest HCLK the wait states and the voltage scaling allow."""
         ws = self.acr & 0xF
-        if self.vosr & self.bit('PWR_VOSR_VOS_Pos') and self.actvosrdy:
+        if self.range1:
             return {0: 32_000_000, 1: 64_000_000, 2: 96_000_000}.get(ws, 100_000_000)
         return {0: 8_000_000}.get(ws, 16_000_000)
 
@@ -212,7 +224,7 @@ class Clocks:
             self.v(f'{what}: HCLK {h} above {self.allowed()} allowed by wait states {self.acr & 0xF} and voltage scaling')
         h5 = self.hclk5()
         self.max_hclk5 = max(self.max_hclk5, h5)
-        limit5 = 32_000_000 if self.vosr & self.bit('PWR_VOSR_VOS_Pos') and self.actvosrdy else 12_000_000
+        limit5 = 32_000_000 if self.range1 else 12_000_000
         if h5 > limit5:
             self.v(f'{what}: HCLK5 {h5} above {limit5}')
 
@@ -225,6 +237,8 @@ class Clocks:
                 return self.cr
             if off == self.o['CFGR1']:
                 return (self.reg[off] & ~0xC) | (self.sw << hdr('RCC_CFGR1_SWS_Pos'))
+            if off == self.o['BDCR1']:
+                return self.bdcr_read()
             if off == self.o['PLL1CFGR']:
                 v = self.reg[off]
                 if not v & self.bit('RCC_PLL1CFGR_PLL1RCLKPRE_Pos') and self.pll_up:
@@ -254,8 +268,10 @@ class Clocks:
         elif base == 'PWR':
             if off == self.po['VOSR']:
                 self.vosr = val & ~self.bit('PWR_VOSR_VOSRDY_Pos')
-                self.vosrdy = self.log.mark != 6
-                self.actvosrdy = self.log.mark != 7
+                self.vosrdy = self.log.mark != 16
+                self.actvosrdy = self.log.mark != 17
+                if self.vosrdy and self.actvosrdy:
+                    self.range1 = bool(val & self.bit('PWR_VOSR_VOS_Pos'))
                 self.log.add(('VOS', (val >> hdr('PWR_VOSR_VOS_Pos')) & 1))
             else:
                 self.reg[(base, off)] = val
@@ -267,9 +283,39 @@ class Clocks:
             else:
                 self.reg[(base, off)] = val
 
+    def bdcr_read(self):
+        b = self.bdcr
+        v = b
+        if b & self.bit('RCC_BDCR1_LSI1ON_Pos'):
+            v |= self.bit('RCC_BDCR1_LSI1RDY_Pos')
+        if b & self.bit('RCC_BDCR1_LSEON_Pos') and self.lse_works:
+            v |= self.bit('RCC_BDCR1_LSERDY_Pos')
+            if b & self.bit('RCC_BDCR1_LSESYSEN_Pos'):
+                v |= self.bit('RCC_BDCR1_LSESYSRDY_Pos')
+        return v
+
+    def bdcr_write(self, val):
+        ro = (self.bit('RCC_BDCR1_LSI1RDY_Pos') | self.bit('RCC_BDCR1_LSERDY_Pos') |
+              self.bit('RCC_BDCR1_LSESYSRDY_Pos'))
+        new = val & ~ro
+        old = self.bdcr
+        lse = self.bit('RCC_BDCR1_LSEON_Pos')
+        if old & lse and (old ^ new) & (self.bit('RCC_BDCR1_LSEBYP_Pos') | hdr('RCC_BDCR1_LSEDRV')):
+            self.v('LSEBYP or LSEDRV changed while the LSE is on')
+        if old & self.bit('RCC_BDCR1_LSI1ON_Pos') and (old ^ new) & hdr('RCC_BDCR1_LSI1PREDIV'):
+            self.v('LSI1PREDIV changed while the LSI1 is on')
+        if new & self.bit('RCC_BDCR1_LSESYSEN_Pos') and not new & lse:
+            self.v('LSESYSEN without LSEON')
+        if not self.reg[('PWR', self.po['DBPR'])] & hdr('PWR_DBPR_DBP'):
+            self.v('BDCR1 written with the backup domain write protected')
+        self.bdcr = new
+        self.log.add(('BDCR', new))
+
     def wr_rcc(self, off, val):
         o = self.o
-        if off == o['CR']:
+        if off == o['BDCR1']:
+            self.bdcr_write(val)
+        elif off == o['CR']:
             old = self.cr
             on = lambda n: bool(val & self.bit(f'RCC_CR_{n}ON_Pos'))
             if on('HSE'):
@@ -294,7 +340,7 @@ class Clocks:
             if pllon and not self.pll_up:
                 self.pll_start()
             elif not pllon and self.pll_up:
-                if self.log.mark == 10:
+                if self.log.mark == 20:
                     return
                 if self.sw == 3:
                     self.v('PLL1 switched off while it is the system clock')
@@ -305,7 +351,7 @@ class Clocks:
                 self.v('HSI switched off while it is the system clock')
         elif off == o['CFGR1']:
             sw = val & 3
-            if self.log.mark == 9 and sw == 0:
+            if self.log.mark == 19 and sw == 0:
                 self.reg[off] = val
                 return
             if sw != self.sw:
@@ -387,7 +433,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix='wba-clock-') as tmp:
         elf_path = build(Path(tmp))
         elf = ELFFile(open(elf_path, 'rb'))
-        syms = {s.name: s['st_value'] for s in elf.get_section_by_name('.symtab').iter_symbols()}
+        symtab = list(elf.get_section_by_name('.symtab').iter_symbols())
+        syms = {s.name: s['st_value'] for s in symtab}
+        sizes = {s.name: s['st_size'] for s in symtab}
 
         uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M33)
@@ -433,18 +481,49 @@ def main():
 
         def on_mark(uc, addr, size, user):
             log.mark = uc.reg_read(UC_ARM_REG_R0)
-            clk.hse_works = log.mark != 4
+            clk.hse_works = log.mark != 7
+            clk.lse_works = log.mark != 14
+            if log.mark == 14:
+                # The wait of a crystal that does not start polls with usDelay: no loops
+                uc.mem_write(syms['SystemMicroSecLoopCnt'], bytes(4))
             if log.mark == 1:
                 # A boot loader/application's enabled two-way mode is retained.
                 clk.icache_cr |= hdr('ICACHE_CR_WAYSEL')
 
         state = {'done': False}
 
+        # Stop: the WFI of SystemSleep, replaced by a nop with a hook on it
+        fn = syms['SystemSleep'] & ~1
+        code = bytes(uc.mem_read(fn, sizes['SystemSleep']))
+        wfi_at = None
+        for i in range(0, len(code) - 1, 2):
+            if code[i:i + 2] == b'\x30\xbf':
+                wfi_at = fn + i
+                uc.mem_write(wfi_at, b'\x00\xbf')
+        if wfi_at is None:
+            raise SystemExit('FAIL no WFI in SystemSleep')
+        wfi = []
+
+        def on_wfi(uc, addr, size, user):
+            scr = int.from_bytes(uc.mem_read(0xE000ED10, 4), 'little')
+            cr1 = clk.reg[('PWR', clk.po['CR1'])]
+            wfi.append((log.mark, scr, cr1, clk.sysclk(), clk.acr & 0xF, clk.reg[('PWR', clk.po['SR'])]))
+            if scr & 4 and cr1 & 7 == 1:
+                # Stop 1: HSE32 and PLL1 stop, HSI16 is the system clock
+                clk.cr &= ~(clk.bit('RCC_CR_HSEON_Pos') | clk.bit('RCC_CR_HSERDY_Pos') |
+                            clk.bit('RCC_CR_PLL1ON_Pos') | clk.bit('RCC_CR_PLL1RDY_Pos'))
+                clk.cr |= clk.bit('RCC_CR_HSION_Pos') | clk.bit('RCC_CR_HSIRDY_Pos')
+                clk.pll_up = False
+                clk.sw = 0
+                clk.check_speed('wake from Stop')
+                clk.hse_works = log.mark != 25
+
         def on_done(uc, addr, size, user):
             state['done'] = True
             uc.emu_stop()
 
         uc.hook_add(UC_HOOK_CODE, on_mark, begin=syms['ClkTestMark'] & ~1, end=syms['ClkTestMark'] & ~1)
+        uc.hook_add(UC_HOOK_CODE, on_wfi, begin=wfi_at, end=wfi_at + 1)
         uc.hook_add(UC_HOOK_CODE, on_done, begin=syms['ClkTestDoneHook'] & ~1, end=syms['ClkTestDoneHook'] & ~1)
 
         vec = bytes(uc.mem_read(0x08000000, 8))
@@ -455,10 +534,10 @@ def main():
         except Exception as ex:
             raise SystemExit(f'FAIL emulator stopped at {uc.reg_read(UC_ARM_REG_PC):#x}: {ex}')
         if not state['done']:
-            raise SystemExit('FAIL firmware did not finish')
+            raise SystemExit(f'FAIL firmware did not finish, mark {log.mark}, pc {uc.reg_read(UC_ARM_REG_PC):#x}')
 
         res_addr = syms['g_ClkTestResult']
-        n = int.from_bytes(uc.mem_read(res_addr + 4 * 63, 4), 'little', signed=True)
+        n = int.from_bytes(uc.mem_read(res_addr + 4 * 191, 4), 'little', signed=True)
         res = [int.from_bytes(uc.mem_read(res_addr + 4 * i, 4), 'little', signed=True) for i in range(n)]
 
     errors = []
@@ -472,90 +551,226 @@ def main():
 
     P = log.of
     f100 = 100_000_000
+    it = iter(res)
+
+    def take(n):
+        return [next(it) for _ in range(n)]
+
+    def kinds(mark):
+        return [x[0] for x in P(mark)]
+
+    def has(mark, ev):
+        return ev in P(mark)
+
+    def writes(mark):
+        return [x[1] for x in P(mark) if x[0] == 'BDCR']
+
+    def plls(mark):
+        return [x for x in P(mark) if x[0] == 'PLL']
+
+    def hclk5_before_switch(mark):
+        e = P(mark)
+        h5 = [i for i, x in enumerate(e) if x[0] == 'CFG' and x[1] == clk.o['CFGR4']]
+        sw = [i for i, x in enumerate(e) if x == ('SW', 3)]
+        return bool(h5 and sw and h5[-1] < sw[0])
+
+    LSI1ON = 1 << hdr('RCC_BDCR1_LSI1ON_Pos')
+    LSEON = 1 << hdr('RCC_BDCR1_LSEON_Pos')
+    LSESYSEN = 1 << hdr('RCC_BDCR1_LSESYSEN_Pos')
+    LSEBYP = 1 << hdr('RCC_BDCR1_LSEBYP_Pos')
+    LSEDRV0 = hdr('RCC_BDCR1_LSEDRV_0')
+    RC, XTAL = 0, 1
 
     # 0 default: HSI16 into PLL1, 100 MHz, buses undivided
-    expect(res[0:4] == [f100] * 4, f'default clocks {res[0:4]}')
-    expect(res[4] == 0, f'default oscillator type {res[4]}')
+    r = take(6)
+    expect(r == [f100] * 4 + [RC, 0], f'default {r}')
     e = P(0)
-    pll = [x for x in e if x[0] == 'PLL']
-    expect(len(pll) == 1 and pll[0][1] == 'HSI' and pll[0][4] * 0 == 0, f'PLL setup from HSI {pll}')
+    pll = plls(0)
+    expect(len(pll) == 1 and pll[0][1] == 'HSI', f'PLL setup from HSI {pll}')
     if pll:
-        _, s, m, nn, r, vin, vco = pll[0]
-        expect(vin // 1 * nn // r == f100 and vco == 200_000_000, f'PLL1 settings {pll[0]}')
-    kinds = [x[0] for x in e]
-    expect(kinds.index('VOS') < kinds.index('WS') < kinds.index('PLL') < kinds.index('SW'),
-           f'order of the steps {kinds}')
+        _, src, m, nn, rr, vin, vco = pll[0]
+        expect(HSI // m * nn // rr == f100 and vco == 200_000_000, f'PLL1 settings {pll[0]}')
+    k = kinds(0)
+    lastws = len(k) - 1 - k[::-1].index('WS')
+    expect(k.index('VOS') < lastws < k.index('PLL') < k.index('SW'), f'order of the steps {k}')
     expect(('VOS', 1) in e and ('WS', 3) in e, 'range 1 and 3 wait states for 100 MHz')
     expect(('SW', 3) in e, 'no switch to PLL1R')
     pre = [x[1] for x in e if x[0] == 'PRE']
     expect(pre and pre[-1] == 0 and 1 in pre, f'PLL1R pre divider sequence {pre}')
-    expect(kinds.index('SW') < len(kinds) - 1 and e[-1] == ('PRE', 0), 'pre divider not released after the switch')
-
-    expect([x[1] for x in P(0) if x[0] == 'ICACHE'] == [0, hdr('ICACHE_CR_EN')],
+    expect(e[-1] == ('PRE', 0), 'pre divider not released after the switch')
+    expect([x[1] for x in e if x[0] == 'ICACHE'] == [0, hdr('ICACHE_CR_EN')],
            'cold start must select direct-mapped mode before enabling ICACHE')
     expect(clk.reg[('PWR', reg_off('PWR_TypeDef', 'CR2'))] & hdr('PWR_CR2_ICRAMPDS') == 0,
            'ICACHE RAM retention not enabled')
     expect(clk.icache_cr == hdr('ICACHE_CR_EN') | hdr('ICACHE_CR_WAYSEL'),
            'enabled cache mode was not preserved across clock changes')
-    expect(not any(x[0] == 'ICACHE' for mark in range(1, 11) for x in P(mark)),
+    expect(not any(x[0] == 'ICACHE' for mark in range(1, 28) for x in P(mark)),
            'clock changes or fallback reconfigured an enabled cache')
 
-    # 1 crystal: HSE into PLL1
-    expect(res[5] == 1, 'SystemCoreClockSelect(XTAL, 32 MHz) failed')
-    expect(res[6:10] == [f100] * 4, f'HSE clocks {res[6:10]}')
-    expect(res[10] == 1, f'oscillator type after select {res[10]}')
-    e = P(1)
-    pll = [x for x in e if x[0] == 'PLL']
-    expect(len(pll) == 1 and pll[0][1] == 'HSE' and pll[0][2] * 0 == 0, f'PLL setup from HSE {pll}')
+    # 1 crystal: HSE32 into PLL1
+    r = take(6)
+    expect(r == [f100] * 4 + [XTAL, HSE], f'HSE clocks {r}')
+    pll = plls(1)
+    expect(len(pll) == 1 and pll[0][1] == 'HSE', f'PLL setup from HSE {pll}')
     if pll:
-        _, s, m, nn, r, vin, vco = pll[0]
-        expect(HSE // m * nn // r == f100 and vco == 200_000_000 and (m, nn, r) == (4, 25, 2), f'PLL1 HSE settings {pll[0]}')
-    kinds = [x[0] for x in e]
-    expect(kinds.index('HSEON') < kinds.index('PLL'), 'HSE started before PLL1')
-    expect(('SW', 0) in e and kinds.index(('SW')) < kinds.index('PLLOFF'), 'back to HSI16 before PLL1 is turned off')
+        _, src, m, nn, rr, vin, vco = pll[0]
+        expect(HSE // m * nn // rr == f100 and vco == 200_000_000 and (m, nn, rr) == (4, 25, 2),
+               f'PLL1 HSE settings {pll[0]}')
+    k = kinds(1)
+    expect(k.index('HSEON') < k.index('PLL'), 'HSE started before PLL1')
+    expect(('SW', 0) in P(1) and k.index('SW') < k.index('PLLOFF'), 'back to HSI16 before PLL1 is turned off')
+    expect(hclk5_before_switch(1), 'HCLK5 divider set before the switch to PLL1R')
 
-    # 2 refused frequency
-    expect(res[11] == 0 and res[12] == f100, f'24 MHz crystal: {res[11:13]}')
-    expect(not P(2), f'registers touched by a refused select: {P(2)[:3]}')
+    # 2 CoreFreq 32 MHz with the crystal: HSE32 direct
+    r = take(6)
+    expect(r == [HSE] * 4 + [XTAL, HSE], f'HSE direct {r}')
+    expect(not plls(2) and ('SW', 2) in P(2) and ('SW', 3) not in P(2), f'HSE direct switch {P(2)}')
+    expect(('VOS', 1) in P(2) and ('WS', 0) in P(2), 'range 1 and no wait state for 32 MHz')
 
-    # 3 back to RC
-    expect(res[13] == 1 and res[14:18] == [f100] * 4, f'RC select {res[13:18]}')
-    k3 = [x[0] for x in P(3)]
-    expect('HSEOFF' in k3 and 'HSEON' not in k3, f'HSE not stopped for the RC select: {k3}')
+    # 3 CoreFreq 16 MHz: HSI16 direct, range 2
+    r = take(6)
+    expect(r == [HSI] * 4 + [RC, 0], f'HSI direct {r}')
+    k = kinds(3)
+    expect(not plls(3) and 'HSEOFF' in k and 'HSEON' not in k, f'HSI direct sequence {k}')
+    e = P(3)
+    expect(('VOS', 0) in e and ('WS', 1) in e and e.index(('WS', 1)) < e.index(('VOS', 0)),
+           f'wait states before the lower range {e}')
 
-    # 4 crystal that does not start
-    expect(res[18] == 1 and res[19:23] == [f100] * 4, f'failed crystal clocks {res[18:23]}')
-    expect(res[23] == 0 and res[24] == HSI, f'failed crystal recorded as type {res[23]} freq {res[24]}')
-    pll = [x for x in P(4) if x[0] == 'PLL']
+    # 4 CoreFreq 50 MHz: PLL1 from HSI16
+    r = take(6)
+    expect(r == [50_000_000] * 4 + [RC, 0], f'50 MHz {r}')
+    pll = plls(4)
+    expect(len(pll) == 1 and pll[0][1] == 'HSI' and HSI // pll[0][2] * pll[0][3] // pll[0][4] == 50_000_000,
+           f'50 MHz PLL {pll}')
+    expect(('VOS', 1) in P(4) and ('WS', 1) in P(4), 'range 1 and 1 wait state for 50 MHz')
+    expect(hclk5_before_switch(4), 'HCLK5 divider set before the switch to PLL1R')
+
+    # 5 CoreFreq below every clock: the slowest, PLL1 at 1 MHz
+    r = take(6)
+    expect(r == [1_000_000] * 4 + [RC, 0], f'slowest {r}')
+    pll = plls(5)
+    expect(len(pll) == 1 and pll[0][3:5] == (8, 128), f'slowest PLL {pll}')
+    expect(('VOS', 0) in P(5) and P(5)[-1] != ('PRE', 1) and [x for x in P(5) if x[0] == 'WS'][-1] == ('WS', 0),
+           'range 2 and no wait state for 1 MHz')
+
+    # 6 a crystal frequency the part does not take: HSI16, recorded as RC
+    r = take(6)
+    expect(r == [f100] * 4 + [RC, HSI], f'24 MHz crystal {r}')
+    expect('HSEON' not in kinds(6), 'HSE started for a frequency the part does not take')
+
+    # 7 crystal that does not start
+    r = take(6)
+    expect(r == [f100] * 4 + [RC, HSI], f'failed crystal {r}')
+    k = kinds(7)
+    expect('HSEON' in k and k.index('HSEON') < k.index('HSEOFF'), f'HSE stopped after the failure {k}')
+    pll = plls(7)
     expect(len(pll) == 1 and pll[0][1] == 'HSI', f'fallback PLL source {pll}')
 
-    # 5 bus prescalers
-    expect(res[25:29] == [50_000_000, 25_000_000, f100 >> 4, 0], f'prescaler results {res[25:29]}')
-    expect(res[29:33] == [f100, 50_000_000, 25_000_000, f100 >> 4], f'clocks after the prescalers {res[29:33]}')
+    # 8 bus prescalers at 100 MHz
+    r = take(14)
+    expect(r[:6] == [f100] * 4 + [XTAL, HSE], f'before the prescalers {r[:6]}')
+    expect(r[6:10] == [50_000_000, 25_000_000, f100 >> 4, 0], f'prescaler results {r[6:10]}')
+    expect(r[10:] == [f100, 50_000_000, 25_000_000, f100 >> 4], f'clocks after the prescalers {r[10:]}')
 
-    expect(res[33:37] == [HSI] * 4, f'VOSRDY failure clocks {res[33:37]}')
-    expect(res[37:41] == [HSI] * 4, f'ACTVOSRDY failure clocks {res[37:41]}')
-    for mark in (6, 7):
-        expect(not any(e[0] == 'PLL' for e in P(mark)),
-               f'PLL started without voltage acknowledgement at mark {mark}')
-    expect(res[41:45] == [f100] * 4, f'voltage recovery clocks {res[41:45]}')
-    expect(res[45:49] == [f100] * 4, f'HSI switch failure clocks {res[45:49]}')
-    expect(not any(e[0] == 'PLLOFF' for e in P(9)),
-           'PLL stopped after the switch to HSI failed')
-    expect(res[49:53] == [HSI] * 4, f'PLL stop failure clocks {res[49:53]}')
+    # 9 low power mode: HCLK divided by 2 and the APB dividers one step down
+    r = take(13)
+    expect(r == [1, 1, 50_000_000, 50_000_000, 25_000_000, f100 >> 4, 1, 0, f100, 50_000_000, 25_000_000, f100 >> 4, 0],
+           f'power modes {r}')
+    expect(kinds(9) == ['CFG', 'CFG', 'WS', 'WS', 'CFG', 'CFG'] and [x[1] for x in P(9) if x[0] == 'WS'] == [1, 3],
+           f'wait states follow the AHB divider {P(9)}')
 
-    # SystemCoreClockUpdate decodes the registers: the value matches the model
-    expect(clk.sysclk() == HSI, f'model sysclk {clk.sysclk()}')
+    # 10 HF clock users
+    r = take(4)
+    expect(r == [1, 1, f100, 0] and not P(10), f'HF clock {r} {P(10)}')
+
+    # 11 LF RC users: started once, stopped with the last user
+    r = take(4)
+    expect(r == [1, 1, 0, 0], f'LF RC {r}')
+    w = writes(11)
+    expect(len(w) == 2 and w[-1] & LSI1ON and not w[0] & LSI1ON, f'LSI1 start {w}')
+    expect(writes(111) and not writes(111)[-1] & LSI1ON and not P(112), f'LSI1 stop {writes(111)} {P(112)}')
+
+    # 12 LF crystal
+    r = take(2)
+    expect(r == [1, 0], f'LF crystal {r}')
+    w = writes(12)
+    on = [x for x in w if x & LSEON]
+    expect(on and on[0] & LSESYSEN and on[0] & LSEDRV0 and not on[0] & LSEBYP, f'LSE start {w}')
+    expect(not w[-1] & (LSEON | LSESYSEN | LSEBYP), f'LSE stop {w}')
+
+    # 13 LF external clock: bypass while the LSE is off
+    r = take(1)
+    expect(r == [1], f'LF clock {r}')
+    w = writes(13)
+    byp = [i for i, x in enumerate(w) if x & LSEBYP]
+    on = [i for i, x in enumerate(w) if x & LSEON]
+    expect(byp and on and byp[0] < on[0], f'bypass before the LSE start {w}')
+    expect(w[-2] & LSEBYP and not w[-2] & LSEON and not w[-1] & LSEBYP, f'bypass released after the LSE stop {w}')
+
+    # 14 LF crystal that does not start
+    r = take(1)
+    expect(r == [0], f'LF crystal failure {r}')
+    w = writes(14)
+    expect(w and not w[-1] & (LSEON | LSESYSEN | LSEBYP), f'LSE left on after the failure {w}')
+
+    # 15 the RTC counts on the LSI1: the last Disable keeps it
+    r = take(1)
+    expect(r == [1], f'LF RC with RTC {r}')
+    w = writes(15)
+    expect(w and w[-1] & LSI1ON and writes(115)[-1] & LSI1ON, f'LSI1 stopped under the RTC {w}')
+
+    # 16, 17 the regulator does not acknowledge the range: PLL1 not started
+    for mark in (16, 17):
+        r = take(6)
+        expect(r == [HSI] * 4 + [RC, 0], f'range failure {mark} {r}')
+        expect(not plls(mark), f'PLL started without the voltage acknowledgement at mark {mark}')
+    # 18 recovery, 19 HSI switch refused, 20 PLL stop refused, 21 recovery
+    r = take(6)
+    expect(r == [f100] * 4 + [RC, 0], f'voltage recovery {r}')
+    r = take(6)
+    expect(r == [f100] * 4 + [RC, 0], f'HSI switch failure {r}')
+    expect('PLLOFF' not in kinds(19), 'PLL stopped after the switch to HSI failed')
+    r = take(6)
+    expect(r == [HSI] * 4 + [RC, 0], f'PLL stop failure {r}')
+    r = take(6)
+    expect(r == [f100] * 4 + [RC, 0], f'recovery after the PLL stop failure {r}')
+
+    # 22, 23 Stop from PLL1 on HSE32: back to the same clock
+    r = take(6)
+    expect(r == [f100] * 4 + [XTAL, HSE], f'before Stop {r}')
+    r = take(4)
+    expect(r == [f100] * 4, f'after Stop {r}')
+    k = kinds(23)
+    expect(k.index('HSEON') < k.index('PLL') < k.index('SW') and ('SW', 3) in P(23) and P(23)[-3:] == [('SW', 3), ('PRE', 0), ('WS', 3)],
+           f'Stop restore sequence {k}')
+    # 24, 25 Stop, HSE32 does not restart: HSI16
+    r = take(6)
+    expect(r == [f100] * 4 + [XTAL, HSE], f'before Stop with a failing HSE {r}')
+    r = take(4)
+    expect(r == [HSI] * 4, f'after Stop with a failing HSE {r}')
+    expect('PLL' not in kinds(25) and ('SW', 3) not in P(25), f'PLL1 started without the HSE {P(25)}')
+    # 26, 27 Stop in low power mode
+    r = take(7)
+    expect(r == [f100] * 4 + [RC, 0, 1], f'before Stop in low power {r}')
+    r = take(4)
+    expect(r == [50_000_000] * 4, f'after Stop in low power {r}')
+    expect(len(plls(27)) == 1 and plls(27)[0][1] == 'HSI', f'Stop restore of HSI16 PLL1 {plls(27)}')
+
+    # WFI: Stop 1, SLEEPDEEP, no SLEEPONEXIT, the clock before Stop, wait states, flags cleared
+    expect(len(wfi) == 3, f'WFI count {len(wfi)}')
+    for (mk, scr, cr1, sysclk, ws, sr), clk_hz, ws_exp in zip(wfi, (f100, f100, f100), (3, 3, 1)):
+        expect(scr & 6 == 4 and cr1 & 7 == 1, f'Stop 1 at WFI of mark {mk}: SCR {scr:#x} CR1 {cr1:#x}')
+        expect(sysclk == clk_hz and ws == ws_exp, f'clock {sysclk} and wait states {ws} at WFI of mark {mk}')
+        expect(sr & 1 == 1, f'Stop flags not cleared before WFI of mark {mk}')
+
     expect(clk.max_freq <= f100, f'peak HCLK {clk.max_freq}')
     expect(0 < clk.max_hclk5 <= 32_000_000, f'peak HCLK5 {clk.max_hclk5}')
-    for mark in (0, 1, 3, 4):
-        e = P(mark)
-        h5 = [i for i, x in enumerate(e) if x[0] == 'CFG' and x[1] == clk.o['CFGR4']]
-        sw = [i for i, x in enumerate(e) if x == ('SW', 3)]
-        expect(h5 and sw and h5[-1] < sw[0] and e[h5[-1]][2] & 7 == 6,
-               f'HPRE5 divide by 4 before the switch to 100 MHz PLL1R at mark {mark}: {[e[i] for i in h5]}')
-
     expect(not viol, f'model violations: {viol[:6]}')
+    try:
+        next(it)
+        expect(False, 'results not all checked')
+    except StopIteration:
+        pass
 
     for m in errors:
         print('FAIL:', m)

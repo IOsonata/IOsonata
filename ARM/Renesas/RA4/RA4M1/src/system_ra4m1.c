@@ -60,8 +60,8 @@ SOFTWARE.
 #if RA4M1_SOSC_STARTUP_US == 0 || RA4M1_SOSC_STARTUP_US > 60000000UL
 #error "RA4M1 SOSC startup delay must be 1..60000000 us"
 #endif
-#if RA4M1_STARTUP_TIMEOUT == 0 || RA4M1_NSDELAY_FACTOR == 0
-#error "RA4M1 startup timeout and delay factor must be nonzero"
+#if RA4M1_STARTUP_TIMEOUT == 0
+#error "RA4M1 startup timeout must be nonzero"
 #endif
 
 #define RA4M1_USB_SCKE       0x0400U
@@ -71,7 +71,8 @@ SOFTWARE.
 // Reset is MOCO /16, not HOCO. ResetEntry initializes this storage before
 // calling SystemInit, including an application's strong g_McuOsc override.
 uint32_t SystemCoreClock = 500000UL;
-uint32_t SystemnsDelayFactor = 1000000UL;
+// nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
+uint32_t SystemnsDelayFactor = 65UL;
 volatile uint32_t g_Ra4m1StartupError;
 extern uint32_t SystemMicroSecLoopCnt;
 extern void (* const __Vectors[])(void);
@@ -80,12 +81,20 @@ __WEAK McuOsc_t g_McuOsc = {
 	{ OSC_TYPE_RC, 48000000UL, 0U, 0U },
 	{ OSC_TYPE_RC, 32768UL, 0U, 0U },
 	false,
-	0
+	0,
+	0	// CoreFreq, 0 - the fastest
 };
 
 // Only an external oscillator's frequency is not recoverable from registers.
 // Keep its configured nominal frequency independently of the selected source.
 static uint32_t s_MainOscFreq;
+static uint32_t s_CoreSourceHz;
+static uint8_t s_CoreSource;
+static uint32_t s_PeriphClock[4];
+static uint32_t s_PerformanceDividers;
+// Startup keeps the CPU and low frequency time bases running.
+static uint32_t s_HfUsers;
+static uint32_t s_LfUsers;
 
 typedef struct __Ra4m1_Clock_Plan {
 	uint32_t SourceHz;
@@ -402,7 +411,7 @@ static Ra4m1StartupError_t Ra4m1ApplyPlan(const Ra4m1ClockPlan_t *pPlan,
 		RA4M1_STARTUP_OK : RA4M1_STARTUP_FLASH;
 }
 
-static uint32_t Ra4m1SourceHz(uint8_t Source)
+static uint32_t Ra4m1SourceHz(uint8_t Source, uint32_t ConfiguredHz)
 {
 	const uint8_t ready = R_SYSTEM->OSCSF;
 	if ((R_SYSTEM->OSTDSR & 1U) != 0U)
@@ -419,7 +428,7 @@ static uint32_t Ra4m1SourceHz(uint8_t Source)
 		case RA4M1_CK_HOCO:
 			return (R_SYSTEM->HOCOCR & 1U) == 0U &&
 				(ready & RA4M1_OSCSF_HOCO) != 0U ?
-				Ra4m1HocoHz(RA4M1_HOCOCR2) : 0U;
+				(ConfiguredHz ? ConfiguredHz : Ra4m1HocoHz(RA4M1_HOCOCR2)) : 0U;
 		case RA4M1_CK_MOCO:
 			return (R_SYSTEM->MOCOCR & 1U) == 0U ? RA4M1_MOCO_HZ : 0U;
 		case RA4M1_CK_LOCO:
@@ -434,7 +443,7 @@ static uint32_t Ra4m1SourceHz(uint8_t Source)
 				(ready & (RA4M1_OSCSF_PLL | RA4M1_OSCSF_MOSC)) !=
 						 (RA4M1_OSCSF_PLL | RA4M1_OSCSF_MOSC))
 				return 0U;
-			return Ra4m1PllHz(s_MainOscFreq, R_SYSTEM->PLLCCR2);
+			return ConfiguredHz ? ConfiguredHz : Ra4m1PllHz(s_MainOscFreq, R_SYSTEM->PLLCCR2);
 		default: return 0U;
 	}
 }
@@ -444,7 +453,7 @@ static uint32_t Ra4m1DividedClock(unsigned Shift)
 	const uint32_t state = DisableInterrupt();
 	const uint8_t source = R_SYSTEM->SCKSCR & 7U;
 	const uint32_t div = (R_SYSTEM->SCKDIVCR >> Shift) & 7U;
-	const uint32_t freq = Ra4m1SourceHz(source);
+	const uint32_t freq = Ra4m1SourceHz(source, source == s_CoreSource ? s_CoreSourceHz : 0U);
 	EnableInterrupt(state);
 	return div <= 6U ? freq >> div : 0U;
 }
@@ -452,19 +461,32 @@ static uint32_t Ra4m1DividedClock(unsigned Shift)
 void SystemCoreClockUpdate(void)
 {
 	// Read/report only: never change flash timing in a clock query.
-	SystemCoreClock = Ra4m1DividedClock(24U);
-	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		16000000UL, ((uint64_t)RA4M1_NSDELAY_FACTOR * 48000UL));
+	uint8_t selected = R_SYSTEM->SCKSCR & 7U;
+	uint32_t source = Ra4m1SourceHz(selected, selected == s_CoreSource ? s_CoreSourceHz : 0U);
+	uint32_t dividers = R_SYSTEM->SCKDIVCR;
+	uint32_t shift = (dividers >> 24) & 7U;
+
+	SystemCoreClock = shift <= 6U ? source >> shift : 0;
+	for (unsigned i = 0; i < 4; i++)
+	{
+		shift = (dividers >> (4U * (3U - i))) & 7U;
+		s_PeriphClock[i] = shift <= 6U ? source >> shift : 0;
+	}
+	// usDelay: five-NOP loop measured by CoreClockTest at 24 and 48 MHz.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, 2999192UL, 48000000UL, 5999192UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		24000000UL, RA4M1_NS_LOOPS_24MHZ, 48000000UL, RA4M1_NS_LOOPS_48MHZ));
 }
 
 uint32_t SystemCoreClockGet(void)
 {
-	return Ra4m1DividedClock(24U);
+	return SystemCoreClock;
 }
 
 uint32_t SystemPeriphClockGet(int Idx)
 {
-	return Idx >= 0 && Idx < 4 ? Ra4m1DividedClock((unsigned)(3 - Idx) * 4U) : 0U;
+	return Idx >= 0 && Idx < 4 ? s_PeriphClock[Idx] : 0U;
 }
 
 uint32_t SystemFlashClockGet(void)
@@ -479,7 +501,7 @@ uint32_t SystemUsbClockGet(void)
 	if (g_McuOsc.bUSBClk)
 	{
 		const bool hoco = (R_SYSTEM->USBCKCR_ALT & 1U) != 0U;
-		hz = Ra4m1SourceHz(hoco ? RA4M1_CK_HOCO : RA4M1_CK_PLL);
+		hz = Ra4m1SourceHz(hoco ? RA4M1_CK_HOCO : RA4M1_CK_PLL, 0U);
 		if (hoco && R_SYSTEM->HOCOUTCR != 0U)
 			hz = 0U;
 	}
@@ -487,17 +509,7 @@ uint32_t SystemUsbClockGet(void)
 	return hz == 48000000UL ? hz : 0U;
 }
 
-static bool Ra4m1ClockUsers(void)
-{
-	// Module-stop bits read as one for stopped modules and reserved fields.
-	// SRAM remains enabled. DMAC/DTC must be stopped before retiming ICLK.
-	return (R_SYSTEM->MSTPCRA & (1UL << 22)) == 0 ||
-		R_MSTP->MSTPCRB != UINT32_MAX ||
-		(R_MSTP->MSTPCRC & ~1UL) != (UINT32_MAX & ~1UL) ||
-		R_MSTP->MSTPCRD != UINT32_MAX || (R_SYSTEM->CKOCR & 0x80U) != 0;
-}
-
-static bool Ra4m1CoreClockSelect(OSC_TYPE ClkSrc, uint32_t Freq, bool CheckUsers)
+static bool Ra4m1CoreClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
 {
 	Ra4m1ClockPlan_t plan;
 	if (!Ra4m1MakePlan(ClkSrc, Freq, g_McuOsc.bUSBClk, &plan))
@@ -506,12 +518,6 @@ static bool Ra4m1CoreClockSelect(OSC_TYPE ClkSrc, uint32_t Freq, bool CheckUsers
 		return false;
 	}
 	const uint32_t state = DisableInterrupt();
-	if (CheckUsers && Ra4m1ClockUsers())
-	{
-		g_Ra4m1StartupError = RA4M1_STARTUP_BAD_ENTRY;
-		EnableInterrupt(state);
-		return false;
-	}
 	const uint16_t protect = R_SYSTEM->PRCR & 0x0BU;
 	R_SYSTEM->PRCR =  RA4M1_PRCR_KEY | protect | 3U;
 	Ra4m1StartupError_t result = RA4M1_STARTUP_PROTECT;
@@ -522,8 +528,14 @@ static bool Ra4m1CoreClockSelect(OSC_TYPE ClkSrc, uint32_t Freq, bool CheckUsers
 		result = RA4M1_STARTUP_PROTECT;
 	if (result == RA4M1_STARTUP_OK)
 	{
+		s_CoreSource = plan.Source;
+		s_CoreSourceHz = plan.SourceHz;
 		g_McuOsc.CoreOsc.Type = ClkSrc;
 		g_McuOsc.CoreOsc.Freq = Freq;
+	}
+	else
+	{
+		s_CoreSourceHz = 0U;
 	}
 	SystemCoreClockUpdate();
 	g_Ra4m1StartupError = result;
@@ -531,12 +543,7 @@ static bool Ra4m1CoreClockSelect(OSC_TYPE ClkSrc, uint32_t Freq, bool CheckUsers
 	return result == RA4M1_STARTUP_OK;
 }
 
-bool SystemCoreClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
-{
-	return Ra4m1CoreClockSelect(ClkSrc, Freq, true);
-}
-
-bool SystemLowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
+static bool Ra4m1LowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
 {
 	if (!Ra4m1ValidLf(ClkSrc, Freq))
 	{
@@ -586,12 +593,107 @@ bool SystemLowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
 	return ok;
 }
 
+static bool ClockEnable(uint32_t *pUsers, bool running)
+{
+	uintptr_t state = DisableInterrupt();
+	bool ready = running && *pUsers < UINT32_MAX;
+
+	if (ready)
+	{
+		(*pUsers)++;
+	}
+	EnableInterrupt(state);
+	return ready;
+}
+
+static void ClockDisable(uint32_t *pUsers)
+{
+	uintptr_t state = DisableInterrupt();
+
+	if (*pUsers > 0)
+	{
+		(*pUsers)--;
+	}
+	EnableInterrupt(state);
+}
+
+bool SystemHighFreqClockEnable(void)
+{
+	return ClockEnable(&s_HfUsers, SystemCoreClock != 0);
+}
+
+void SystemHighFreqClockDisable(void)
+{
+	ClockDisable(&s_HfUsers);
+}
+
+bool SystemLowFreqClockEnable(void)
+{
+	bool running = g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC ?
+		(R_SYSTEM->LOCOCR & 1U) == 0 : (R_SYSTEM->SOSCCR & 1U) == 0;
+
+	return ClockEnable(&s_LfUsers, running);
+}
+
+void SystemLowFreqClockDisable(void)
+{
+	ClockDisable(&s_LfUsers);
+}
+
+uint32_t SystemHighFreqClockStartTime(void)
+{
+	return 0;
+}
+
+uint32_t SystemLowFreqClockStartTime(void)
+{
+	return 0;
+}
+
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-	// No independent runtime bus-divider policy in this initial port. Return
-	// failure for a change, not a fictitious successful frequency setting.
-	const uint32_t actual = SystemPeriphClockGet(Idx);
-	return Freq == actual ? actual : 0U;
+	(void)Freq;
+	return SystemPeriphClockGet(Idx);
+}
+
+SYSTEM_POWER_MODE SystemPowerModeGet(void)
+{
+	return R_SYSTEM->SCKDIVCR == s_PerformanceDividers ?
+		SYSTEM_POWER_MODE_PERFORMANCE : SYSTEM_POWER_MODE_LOW_POWER;
+}
+
+bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
+{
+	uint32_t dividers = s_PerformanceDividers;
+	uint32_t state;
+	uint16_t protect;
+	bool ready;
+
+	if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
+	{
+		// Divide ICLK by two. PCLK and FCLK must stay at or below ICLK.
+		// Keep domains already divided, including SCI's 24 MHz PCLKB.
+		for (unsigned shift = 0; shift <= 28; shift += 4)
+		{
+			if (shift != 20 && ((dividers >> shift) & 7U) == 0)
+			{
+				dividers |= 1UL << shift;
+			}
+		}
+	}
+	else if (Mode != SYSTEM_POWER_MODE_PERFORMANCE)
+	{
+		return false;
+	}
+
+	state = DisableInterrupt();
+	protect = R_SYSTEM->PRCR & 0x0bU;
+	R_SYSTEM->PRCR = RA4M1_PRCR_KEY | protect | RA4M1_PRCR_PRC0;
+	ready = Ra4m1SetDividers(dividers);
+	R_SYSTEM->PRCR = RA4M1_PRCR_KEY | protect;
+	SystemCoreClockUpdate();
+	EnableInterrupt(state);
+	return ready;
 }
 
 void SystemOscInit(void)
@@ -630,10 +732,11 @@ void SystemInit(void)
 	if (!Ra4m1MakePlan(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq,
 					  g_McuOsc.bUSBClk, &plan))
 		Ra4m1StartupStop(RA4M1_STARTUP_BAD_OSC);
-	if (!Ra4m1CoreClockSelect(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq, false))
+	if (!Ra4m1CoreClockSelect(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq))
 		Ra4m1StartupStop((Ra4m1StartupError_t)g_Ra4m1StartupError);
-	if (!SystemLowFreqClockSelect(g_McuOsc.LowPwrOsc.Type, g_McuOsc.LowPwrOsc.Freq))
+	if (!Ra4m1LowFreqClockSelect(g_McuOsc.LowPwrOsc.Type, g_McuOsc.LowPwrOsc.Freq))
 		Ra4m1StartupStop((Ra4m1StartupError_t)g_Ra4m1StartupError);
+	s_PerformanceDividers = R_SYSTEM->SCKDIVCR;
 	SystemCoreClockUpdate();
 	EnableInterrupt(state);
 }

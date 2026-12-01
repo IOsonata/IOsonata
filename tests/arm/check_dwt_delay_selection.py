@@ -18,9 +18,9 @@ class DelayCalibrationDwt(unittest.TestCase):
 	def test_runtime_delays_have_no_counter_dependency(self):
 		src = self.delay
 		start = src.index("static inline __attribute__((always_inline)) void usDelay(")
-		end = src.index('"system_core_clock_calibration.h"', start)
+		end = src.index('static inline void msDelay(', start)
 		runtime = src[start:end]
-		self.assertIn('" SUBS %[remaining], #1\\n"', runtime)
+		self.assertIn('" SUBS %[loops], #1\\n"', runtime)
 		self.assertIn('" BGT 1b\\n"', runtime)
 		self.assertIn('" .p2align 5\\n"', runtime)
 		for forbidden in ("DWT->", "CoreDebug->", "ArmDelayCalibrate(",
@@ -53,8 +53,8 @@ class DelayCalibrationDwt(unittest.TestCase):
 
 	def test_clock_changes_use_measured_factors(self):
 		app = APP.read_text(encoding="utf-8")
-		self.assertIn("SystemnsDelayFactor = CalcDelayFactor(cpuHz,", app)
-		self.assertIn("64000000UL, 2908624UL, 128000000UL, 6399488UL", app)
+		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", app)
+		self.assertIn("64000000UL, 3368067UL, 128000000UL, 7529084UL", app)
 		self.assertIn("64000000UL, 21330560UL, 128000000UL, 42664106UL", app)
 
 

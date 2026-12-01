@@ -73,6 +73,55 @@ extern "C" bool nrf_sdh_is_enabled(void);
 #pragma weak nrf_sdh_is_enabled
 #endif
 
+// Setup time of a delay on each timer in nsec, DevNo order: TimerInit sets
+// it in TimerDev_t nsSetup. TimerTest prints the value of each timer. The
+// values depend on the MCU, 0 until measured.
+static const int32_t s_nRFxTimerSetup[TIMER_NRFX_RTC_MAX + TIMER_NRFX_HF_MAX] = {
+#if defined(NRF52832_XXAA)
+	// nRF52832 at 64 MHz, TimerTest, November 30, 2026.
+	99781, 95874, 99438,				// RTC0, RTC1, RTC2
+	76657, 80562, 85500, 81282, 84250	// TIMER0 to TIMER4
+#elif defined(NRF52840_XXAA)
+	// nRF52840 DK at 64 MHz, TimerTest, November 30, 2026.
+	141032, 132125, 121249,				// RTC0, RTC1, RTC2
+	75375, 80126, 83844, 79343, 82844	// TIMER0 to TIMER4
+#elif defined(NRF5340_XXAA_NETWORK)
+	// nRF5340 network core at 64 MHz, TimerTest, November 30, 2026.
+	// Both RTCs counted fast against the HF reference. Keep their clock
+	// rate error out of the setup compensation.
+	0, 0,						// RTC0, RTC1
+	173531, 178063, 182093		// TIMER0 to TIMER2
+#elif defined(NRF5340_XXAA_APPLICATION)
+	// nRF5340 application core at 128 MHz, TimerTest, November 30, 2026.
+	// Both RTCs counted fast against the HF reference. Keep their clock
+	// rate error out of the setup compensation.
+	0, 0,						// RTC0, RTC1
+	72095, 77407, 82016			// TIMER0 to TIMER2
+#elif defined(NRF54L15_XXAA)
+	// IBK-nRF54L15 at 128 MHz, TimerTest, November 30, 2026.
+	// GRTC counted fast against the HF reference on all four channels.
+	// Keep its clock rate error out of the setup compensation.
+	0, 0, 0, 0,					// GRTC 0 to 3
+	57271, 63216,				// TIMER00, TIMER10
+	57206, 58722, 60531, 62893, 63336	// TIMER20 to TIMER24
+#elif defined(NRF54LM20A_XXAA)
+	// nRF54LM20 DK at 128 MHz, TimerTest, November 30, 2026.
+	0, 0, 0, 0,					// GRTC 0 to 3
+	59469, 63625,				// TIMER00, TIMER10
+	61602, 62453, 63305, 64328, 64844	// TIMER20 to TIMER24
+#elif defined(NRF9160_XXAA)
+	// nRF9160 at 64 MHz, TimerTest, November 30, 2026.
+	164813, 181687,				// RTC0, RTC1
+	137562, 139937, 143438		// TIMER0 to TIMER2
+#elif defined(NRF9120_XXAA)
+	// nRF9151 at 64 MHz, TimerTest, November 30, 2026.
+	161000, 176500,				// RTC0, RTC1
+	137375, 140187, 143188		// TIMER0 to TIMER2
+#else
+	0
+#endif
+};
+
 #if defined(NRF52_SERIES) || defined(NRF52805_XXAA) || \
 	defined(NRF52810_XXAA) || defined(NRF52811_XXAA) || \
 	defined(NRF52820_XXAA) || defined(NRF52832_XXAA) || \
@@ -173,6 +222,22 @@ bool TimerDisablePeiEvent(TimerDev_t *pTimer, PeiDev_t *pPei,
 #endif
 }
 
+// The RTC, GRTC and TIMER drivers have no external trigger. An event can
+// start or stop a TIMER through PEI, see TimerConnectTask.
+bool TimerEnableExtTrigger(TimerDev_t * const pTimer, int TrigDevNo, TIMER_EXTTRIG_SENSE Sense)
+{
+	(void)pTimer;
+	(void)TrigDevNo;
+	(void)Sense;
+
+	return false;
+}
+
+void TimerDisableExtTrigger(TimerDev_t * const pTimer)
+{
+	(void)pTimer;
+}
+
 // The timer is used by the running radio stack
 static bool nRFxTimerStackHeld(int DevNo)
 {
@@ -193,6 +258,8 @@ static bool nRFxTimerStackHeld(int DevNo)
 
 bool TimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 {
+	bool success;
+
 	if (pTimer == NULL || pCfg == NULL || nRFxTimerStackHeld(pCfg->DevNo))
 	{
 		return false;
@@ -201,13 +268,22 @@ bool TimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const pCfg)
 	if (pCfg->DevNo < TIMER_NRFX_RTC_MAX)
 	{
 #if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
-		return nRFxGrtcInit(pTimer, pCfg);
+		success = nRFxGrtcInit(pTimer, pCfg);
 #else
-		return nRFxRtcInit(pTimer, pCfg);
+		success = nRFxRtcInit(pTimer, pCfg);
 #endif
 	}
+	else
+	{
+		success = nRFxTimerInit(pTimer, pCfg);
+	}
+	if (success)
+	{
+		// DevNo -1 selects a low power timer, pTimer->DevNo is the one taken
+		pTimer->nsSetup = s_nRFxTimerSetup[pTimer->DevNo];
+	}
 
-	return nRFxTimerInit(pTimer, pCfg);
+	return success;
 }
 
 int TimerGetLowFreqDevCount()
