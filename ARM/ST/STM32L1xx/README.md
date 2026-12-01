@@ -1,8 +1,9 @@
 # STM32L152RE / NUCLEO-L152RE
 
-The NUCLEO-L152RE uses the STM32L152RET6 Cortex-M3. CoreClockTest measured and verified
-the runtime delay factors at 32 and 16 MHz. Verification of the
-compiled-in factors and the timer and power runs are pending. See the
+The NUCLEO-L152RE uses the STM32L152RET6 Cortex-M3. CoreClockTest passed
+with zero failures at 32 and 16 MHz, including the first timing block at
+each speed using the compiled-in factors. TimerTest and CorePowerTest
+hardware runs are pending. See the
 [hardware record](../../../docs/architecture/core-clock-power-validation.md#nucleo-l152re-hardware-results).
 
 ## Build and board tests

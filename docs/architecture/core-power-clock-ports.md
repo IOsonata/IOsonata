@@ -13,7 +13,7 @@ November 25, 2026.
 | SAM4E | No | No | Not reviewed | No |
 | nRF52, nRF5340 App/Net, nRF54L15/LM20A/LM20B, nRF9160/91x1 | Yes | Yes | Yes | Yes |
 | ST STM32F0 | Yes, F030x8 clock tested | Yes | Yes, F030x8 Stop tested | Yes, F030x8 PA0 tested in Stop and System OFF |
-| STM32L152RE | Yes | Yes | Stop restores the run clock before the GPIO handler | EXTI in Stop, rising WKUP input in System OFF. Board runs pending. |
+| STM32L152RE | Yes, clock verified at 32 and 16 MHz | Yes | Stop restores the run clock before the GPIO handler | EXTI in Stop, rising WKUP input in System OFF. Hardware wake tests pending. |
 | ST STM32L4, L4+ | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST F4, G4, H7, WBA | No | Not reviewed | Not reviewed | No |
 | NXP LPC11Uxx, LPC17xx, LPC546xx | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
