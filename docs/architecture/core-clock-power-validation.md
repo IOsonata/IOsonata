@@ -54,7 +54,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
-| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
+| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake-pin retest on December 1 passed 17 checks on each of six boots. B1 on PA0 woke the MCU 18 times from Stop and five times from System OFF. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
 
@@ -400,6 +400,21 @@ boots reported `0x00000100` (`SYSTEM_RESET_WAKE_PIN`) after System OFF.
 The capture ends at the eighth System OFF prompt. Capabilities were
 `0x47` throughout. The port reported resumable timer wake, retention
 registers and System OFF RAM retention unsupported.
+
+### December 1 wake-pin retest
+
+The STM32F0308-DISCO started with reset reason `0x00000001` (power on).
+All six completed CorePowerTest runs reported 17 checks and zero failures.
+Wake pin configuration and rearm passed on every boot. B1 USER on PA0
+woke the MCU from Stop three times per run, for 18 wakes. After every
+resume, the CPU and peripheral clocks, UART rate, and static and stack
+RAM checks passed.
+
+Five System OFF entries were followed by a new boot with reset reason
+`0x00000100` (`SYSTEM_RESET_WAKE_PIN`). The capture ended at the sixth
+System OFF prompt. Capabilities remained `0x47`. The port reported
+resumable timer wake, retention registers and System OFF RAM retention
+as unsupported.
 
 ## NUCLEO-L152RE hardware results
 
