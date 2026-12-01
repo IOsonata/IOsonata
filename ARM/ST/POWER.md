@@ -9,8 +9,9 @@ the CMSIS device header. STM32WBA65 uses its own implementation in
 `ARM/ST/STM32WBAxx/src/system_power_stm32wba.cpp` on the 0.14 working branch.
 
 `SystemPowerCapabilitiesGet` reports System Off on every family. The F0, L152RE,
-L4, L4+, G4 and H7 also report sleep, wake pin and low power mode from their
-system files (`ARM/ST/STM32F0xx/src/system_stm32f0xx.c`,
+F4, L4, L4+, G4 and H7 also report sleep, wake pin and low power mode from
+their system files (`ARM/ST/STM32F0xx/src/system_stm32f0xx.c`,
+`ARM/ST/STM32F4xx/src/system_stm32f4xx.c`,
 `ARM/ST/STM32L1xx/src/system_stm32l1xx.c`,
 `ARM/ST/STM32L4xx/src/system_stm32l4xx.c`,
 `ARM/ST/STM32G4xx/src/system_stm32g4xx.c`,
