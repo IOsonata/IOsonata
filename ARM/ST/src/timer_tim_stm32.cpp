@@ -506,7 +506,14 @@ static StTimDev_t s_StTimDev[ST_TIM_CNT];
 // Setup time of a delay on each timer in nsec, in the order of s_StTimInfo.
 // TimerInit sets it in TimerDev_t nsSetup, TimerTest prints the value of each
 // timer. 0 until measured.
+#if defined(STM32F030x8)
+// STM32F0308-DISCO at 48 MHz: TIM6, TIM14, TIM16, TIM17, TIM15, TIM3, TIM1.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	186604, 181834, 178480, 187020, 209750, 234750, 254688
+};
+#else
 static const int32_t s_StTimSetup[ST_TIM_CNT] = { 0, };
+#endif
 
 static void StTimTriggerDisable(TimerDev_t * const pTimer, int TrigNo);
 
