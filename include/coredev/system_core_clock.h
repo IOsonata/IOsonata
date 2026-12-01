@@ -225,9 +225,11 @@ typedef enum {
 /**
  * @brief Select a CPU running power mode.
  *
- * A transition unsupported by the MCU or its current clock ownership must
- * return false without changing the operating mode. This API is for
- * foreground use, not an interrupt handler. It does not call SystemSleep.
+ * The caller prepares devices whose timing depends on the clocks being
+ * changed. The port sets the MCU power and clock registers. It checks MCU
+ * clock limits and respects clock ownership by another core or radio stack.
+ * An unsupported transition returns false and leaves the mode unchanged.
+ * Call from foreground context.
  *
  * @return true if the requested mode is active.
  */
@@ -404,8 +406,10 @@ static inline uint32_t CalcDelayFactor(uint32_t CpuHz, uint32_t LowHz,
 /**
  * @brief	Get peripheral clock frequency (PCLK)
  *
- * Most often the PCLK numbering starts from 1 (PCLK1, PCLK2,...).
- * Therefore the clock Idx parameter = 0 indicate PCK1, 1 indicate PCLK2
+ * The MCU port assigns a zero-based index to each peripheral clock.
+ * A driver reads its device's input clock and programs its own divider.
+ * Read the clock configuration registers for the frequency in effect.
+ * A resource-limited port may return a stored rate updated at each change.
  *
  * @param	Idx : Zero based peripheral clock number. Many processors can
  * 				  have more than 1 peripheral clock settings.
@@ -418,8 +422,8 @@ uint32_t SystemPeriphClockGet(int Idx);
 /**
  * @brief	Set peripheral clock (PCLK) frequency
  *
- * Most often the PCLK numbering starts from 1 (PCLK1, PCLK2,...).
- * Therefore the clock Idx parameter = 0 indicate PCK1, 1 indicate PCLK2
+ * For a clock dedicated to one device, select the closest supported
+ * divider. For a shared clock, return the frequency already in effect.
  *
  * @param	Idx  : Zero based peripheral clock number. Many processors can
  * 				   have more than 1 peripheral clock settings.
