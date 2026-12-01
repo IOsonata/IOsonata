@@ -53,6 +53,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [IBK-nRF54L15](#ibk-nrf54l15-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | Three completed runs passed 33, 36 and 36 checks. Three System OFF wakes verified. |
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
+| [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -288,6 +289,29 @@ Standby, including CPU and peripheral clock, UART rate, and static and
 stack RAM checks after each resume. Both System OFF wakes reported reset
 reason `0x00000100` and passed reset-on-wake and RAM retention. The third
 run was waiting for a Standby button press when the capture ended.
+
+## nRF9151 hardware results
+
+At 64 MHz CPU and 16 MHz PCLK0, the initial 100 ms `usDelay` took
+118,170 us. The measured divisors matched the nRF9160 values. With the
+shared nRF91 defaults from `64c648af`, both `usDelay` and `msDelay`
+took 100,001 us before calibration. A thousand 100 us `nsDelay` calls
+took 99,993 us. CoreClockTest completed with zero failures.
+
+TimerTest passed on both RTCs and all three HF timers. With the setup
+times from `2649758c`, the one-second delay errors on devices 0 through
+4 were +8, -15, +8, +11 and +15 us. The first call ran 3,147 us long.
+With the LF clock running, the delay was 47 us short. With both RTCs
+held, the delay was 11 us long.
+
+CorePowerTest reported capabilities `0x0000003f` and reduced CPU power
+mode unsupported. The initial run completed 32 checks. Its failure count
+was lost in the UART capture. After System OFF button wake, the next run
+passed all 34 checks, including reset-on-wake and RAM retention. Three
+timer wakes and three button wakes from Standby passed, with CPU and
+peripheral clocks, UART rate, and static and stack RAM checked on resume.
+Both System OFF restarts reported reset reason `0x00000100`. The capture
+ends during the third run at the Standby button prompt.
 
 ## RP2 hardware results
 

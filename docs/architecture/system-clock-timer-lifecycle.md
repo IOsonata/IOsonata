@@ -138,7 +138,7 @@ measures: a change to them needs every MCU calibrated again.
   parts, for the full `uint32_t` range of milliseconds.
 - Except the SAMD11, SAMD21, SAM4L, RA4M1, nRF52832, nRF52840, both
   nRF5340 cores, RP2040, RP2350 Arm, nRF54L15 and nRF54LM20A at 64 and 128 MHz, and
-  nRF9160 at 64 MHz, the `usDelay` rates of the
+  nRF9160 and nRF9151 at 64 MHz, the `usDelay` rates of the
   ports are not measured yet for the five-NOP loop. Other estimates use the
   ten-NOP loop rates less 5 cycles, one cycle per NOP. Where the loop loses
   another number of cycles the delay is off until CoreClockTest measures
