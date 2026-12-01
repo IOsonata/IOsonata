@@ -340,6 +340,7 @@ extern "C" bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *cfg)
 	DevIntrf_t *intrf = &pDev->DevIntrf;
 	intrf->pDevData = d;
 	intrf->Type = DEVINTRF_TYPE_I2C;
+	intrf->MaxRetry = cfg->MaxRetry;
 	intrf->Reset = Stm32V1Reset;
 	intrf->Enable = Stm32V1Enable;
 	intrf->Disable = Stm32V1Disable;
