@@ -105,7 +105,8 @@ uint32_t SystemResetReason(void)
 	return reason;
 }
 
-bool SystemWakePin(int PortNo, int PinNo, int Sense)
+// Wake up of the Backup mode by a pin: the sense of the wake pin input.
+static bool Sam4eWakePin(int PortNo, int PinNo, int Sense)
 {
 	uint32_t state;
 	uint32_t reg;
@@ -138,6 +139,18 @@ bool SystemWakePin(int PortNo, int PinNo, int Sense)
 		}
 	}
 	return false;
+}
+
+// Pin interrupt configuration of the pin driver, as the wake up of the Backup
+// mode. A pin interrupt on a wake pin of the SUPC wakes the MCU from Backup
+// with the same level. Sense is an IOPINSENSE value. A wake up by both levels
+// cannot be armed.
+void Sam4ePowerOffPinInterrupt(int PortNo, int PinNo, int Sense)
+{
+	if (Sense != IOPINSENSE_TOGGLE)
+	{
+		(void)Sam4eWakePin(PortNo, PinNo, Sense);
+	}
 }
 
 void SystemPowerOff(void)

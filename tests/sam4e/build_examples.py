@@ -103,8 +103,11 @@ def main():
                                 '-T' + str(next(iter(scripts))), *app,
                                 str(archive), '-o', str(elf)], check=True)
                 symbols = subprocess.check_output([cc + 'nm', str(elf)], text=True)
-                for symbol in ('SystemInit', 'SystemResetReason', 'SystemLowFreqClockSelect'):
+                for symbol in ('SystemInit', 'SystemResetReason', 'SystemOscInit'):
                     assert ' T ' + symbol + '\n' in symbols, symbol
+                # The sources are selected at startup only
+                for symbol in ('SystemCoreClockSelect', 'SystemLowFreqClockSelect', 'SystemWakePin'):
+                    assert ' T ' + symbol + '\n' not in symbols, symbol
                 print(mode + ': ' + name + ' linked with SAM4E clock/reset implementation', flush=True)
 
 

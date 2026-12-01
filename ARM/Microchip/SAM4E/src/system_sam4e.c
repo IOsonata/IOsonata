@@ -43,6 +43,13 @@ SOFTWARE.
 #define SYSTEM_CORE_CLOCK				120000000UL	// Default core frequency
 #define SYSTEM_NSDELAY_CORE_FACTOR		(27UL)		// Adjustment value for nanosec delay
 
+#define CORE_FREQ_MAX			120000000UL	// Maximum MCK
+#define PLLA_FREQ_MIN			80000000UL
+#define PRES_SHIFT_MAX			6			// MCK prescaler 1 to 64
+// Flash wait state: one more cycle for each 16 MHz of the MCK, 5 at most
+#define FLASH_WS_HZ				16000000UL
+#define FLASH_WS_MAX			5U
+
 #define MAINOSC_FREQ_MIN		3000000
 #define MAINOSC_FREQ_MAX		20000000
 
@@ -64,6 +71,12 @@ extern uint32_t SystemMicroSecLoopCnt;
 
 static uint32_t s_HfUsers;
 static SYSTEM_POWER_MODE s_PowerMode;
+// The frequency of the clock before the MCK prescaler, stored when the clock is
+// set up, and the prescaler as a power of two: the CPU runs at
+// s_MainHz >> s_PresShift. s_PerfShift is the prescaler of the performance mode.
+static uint32_t s_MainHz = SYSTEM_CORE_CLOCK;
+static uint32_t s_PresShift;
+static uint32_t s_PerfShift;
 uint32_t SystemCoreClock = SYSTEM_CORE_CLOCK;
 // nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
 uint32_t SystemnsDelayFactor = 65UL;
@@ -81,14 +94,126 @@ static bool Sam4eClockWait(uint32_t Mask, uint32_t Value)
 	return false;
 }
 
-static bool Sam4eClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
+typedef struct {
+	uint32_t Div;		// PLLA divider
+	uint32_t Mul;		// PLLA multiplier
+	uint32_t Shift;		// MCK prescaler as a power of two
+	uint32_t PllHz;		// PLLA output
+	uint32_t Mck;		// CPU frequency
+} Sam4eClkPlan_t;
+
+// Flash wait states of an MCK frequency
+static uint32_t Sam4eFlashWait(uint32_t Mck)
 {
+	uint32_t ws = Mck > 0U ? (Mck - 1U) / FLASH_WS_HZ : 0U;
+
+	return ws > FLASH_WS_MAX ? FLASH_WS_MAX : ws;
+}
+
+static void Sam4eFlashWaitSet(uint32_t Ws)
+{
+	SAM4E_EFC->EEFC_FMR = (SAM4E_EFC->EEFC_FMR & ~EEFC_FMR_FWS_Msk) |
+			EEFC_FMR_FWS(Ws) | EEFC_FMR_CLOE;
+}
+
+// Find the PLLA setting and the MCK prescaler of the CPU frequency. Target is
+// the frequency of g_McuOsc.CoreFreq: 0 is the fastest, otherwise the fastest at
+// or below it, or the slowest one when it is below all of them. The lower PLLA
+// output wins between two settings of the same CPU frequency.
+// PLL input: 3..32 MHz, output: 80..240 MHz, multiplier: 2..81, MCK: 120 MHz
+// at most.
+static bool Sam4eClockPlan(uint32_t Freq, uint32_t Target, bool bUsb, Sam4eClkPlan_t *pPlan)
+{
+	Sam4eClkPlan_t fit = { 0, 0, 0, 0, 0 };		// Fastest at or below the target
+	Sam4eClkPlan_t slow = { 0, 0, 0, 0, 0 };	// Slowest of all
+	uint32_t limit = (Target == 0U || Target > CORE_FREQ_MAX) ? CORE_FREQ_MAX : Target;
 	uint32_t div;
 	uint32_t mul;
-	uint32_t bestdiv = 0;
-	uint32_t bestmul = 0;
-	uint32_t bestfreq = 0;
-	uint32_t rate;
+	uint32_t shift;
+	uint32_t pll;
+	uint32_t mck;
+
+	for (div = 1; div <= 16; div++)
+	{
+		if (Freq < 3000000U * div || Freq > 32000000U * div)
+		{
+			continue;
+		}
+		for (mul = 2; mul <= 81; mul++)
+		{
+			if ((uint64_t)Freq * mul > (uint64_t)PLLA_FREQ * div)
+			{
+				break;
+			}
+			pll = (uint32_t)((uint64_t)Freq * mul / div);
+			if (pll < PLLA_FREQ_MIN)
+			{
+				continue;
+			}
+			if (bUsb && ((uint64_t)Freq * mul % ((uint64_t)USB_FREQ * div)))
+			{
+				continue;
+			}
+			for (shift = 0; shift <= PRES_SHIFT_MAX; shift++)
+			{
+				mck = pll >> shift;
+				if (mck > CORE_FREQ_MAX)
+				{
+					continue;
+				}
+				if (slow.Mck == 0U || mck < slow.Mck || (mck == slow.Mck && pll < slow.PllHz))
+				{
+					slow.Div = div;
+					slow.Mul = mul;
+					slow.Shift = shift;
+					slow.PllHz = pll;
+					slow.Mck = mck;
+				}
+				if (mck <= limit &&
+					(fit.Mck == 0U || mck > fit.Mck || (mck == fit.Mck && pll < fit.PllHz)))
+				{
+					fit.Div = div;
+					fit.Mul = mul;
+					fit.Shift = shift;
+					fit.PllHz = pll;
+					fit.Mck = mck;
+				}
+			}
+		}
+	}
+	if (fit.Mck != 0U)
+	{
+		*pPlan = fit;
+	}
+	else if (slow.Mck != 0U)
+	{
+		*pPlan = slow;
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+// The clock hardware stopped on the slow clock: report it
+static void Sam4eClockFallback(void)
+{
+	s_MainHz = (SAM4E_SUPC->SUPC_SR & SUPC_SR_OSCSEL) ? 32768U : 32000U;
+	s_PresShift = (SAM4E_PMC->PMC_MCKR & PMC_MCKR_PRES_Msk) >> PMC_MCKR_PRES_Pos;
+	if (s_PresShift > PRES_SHIFT_MAX)
+	{
+		s_PresShift = 0;
+	}
+	s_PerfShift = s_PresShift;
+	s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
+	SystemCoreClockUpdate();
+}
+
+// Startup only: SystemInit sets the core clock once, from g_McuOsc.
+static bool Sam4eClockSelect(OSC_TYPE ClkSrc, uint32_t Freq, uint32_t Target)
+{
+	Sam4eClkPlan_t plan;
 	uint32_t mor;
 	uint32_t rc = CKGR_MOR_MOSCRCF_4_MHz;
 	volatile uint32_t delay;
@@ -112,53 +237,23 @@ static bool Sam4eClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
 		return false;
 	}
 
-	// Do not retune a source feeding an enabled USB or programmable clock.
-	if ((SAM4E_PMC->PMC_SCSR & (PMC_SCSR_UDP | PMC_SCSR_PCK0 |
-			PMC_SCSR_PCK1 | PMC_SCSR_PCK2)) ||
-			(SAM4E_PMC->PMC_WPMR & PMC_WPMR_WPEN))
+	// The clock registers are write protected
+	if (SAM4E_PMC->PMC_WPMR & PMC_WPMR_WPEN)
 	{
 		return false;
 	}
-	// PLL input: 3..32 MHz, output: 80..240 MHz, multiplier: 2..81.
-	// Choose the fastest legal core clock at or below 120 MHz.
-	for (div = 1; div <= 16; div++)
-	{
-		if (Freq < 3000000U * div || Freq > 32000000U * div)
-		{
-			continue;
-		}
-		for (mul = 2; mul <= 81; mul++)
-		{
-			if (Freq * mul > PLLA_FREQ * div)
-			{
-				break;
-			}
-			rate = Freq * mul / div;
-			if (rate < 80000000U || rate <= bestfreq)
-			{
-				continue;
-			}
-			if (g_McuOsc.bUSBClk && (Freq * mul % (USB_FREQ * div)))
-			{
-				continue;
-			}
-			bestdiv = div;
-			bestmul = mul;
-			bestfreq = rate;
-		}
-	}
-	if (bestdiv == 0)
+	if (!Sam4eClockPlan(Freq, Target, g_McuOsc.bUSBClk, &plan))
 	{
 		return false;
 	}
 
 	// Raise flash wait states before changing frequency. Preserve other settings.
-	SAM4E_EFC->EEFC_FMR = (SAM4E_EFC->EEFC_FMR & ~EEFC_FMR_FWS_Msk) |
-			EEFC_FMR_FWS(5) | EEFC_FMR_CLOE;
+	Sam4eFlashWaitSet(FLASH_WS_MAX);
 	// Use SLCK while changing MAINCK and PLLA, including repeated selections.
 	SAM4E_PMC->PMC_MCKR &= ~PMC_MCKR_CSS_Msk;
 	if (!Sam4eClockWait(PMC_SR_MCKRDY, PMC_SR_MCKRDY))
 	{
+		Sam4eClockFallback();
 		return false;
 	}
 	SAM4E_PMC->CKGR_PLLAR = CKGR_PLLAR_ONE;
@@ -171,6 +266,7 @@ static bool Sam4eClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
 	SAM4E_PMC->CKGR_MOR = mor;
 	if (!Sam4eClockWait(PMC_SR_MOSCRCS | PMC_SR_MOSCSELS, PMC_SR_MOSCRCS))
 	{
+		Sam4eClockFallback();
 		return false;
 	}
 	mor &= ~(CKGR_MOR_MOSCRCF_Msk | CKGR_MOR_MOSCXTEN | CKGR_MOR_MOSCXTBY |
@@ -187,77 +283,57 @@ static bool Sam4eClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
 	SAM4E_PMC->CKGR_MOR = mor;
 	if (!Sam4eClockWait(PMC_SR_MOSCRCS, PMC_SR_MOSCRCS))
 	{
+		Sam4eClockFallback();
 		return false;
 	}
 	if (ClkSrc != OSC_TYPE_RC)
 	{
 		if (ClkSrc == OSC_TYPE_XTAL && !Sam4eClockWait(PMC_SR_MOSCXTS, PMC_SR_MOSCXTS))
 		{
+			Sam4eClockFallback();
 			return false;
 		}
 		SAM4E_PMC->CKGR_MOR = mor | CKGR_MOR_MOSCSEL;
 		if (!Sam4eClockWait(PMC_SR_MOSCSELS, PMC_SR_MOSCSELS))
 		{
+			Sam4eClockFallback();
 			return false;
 		}
 	}
 	g_McuOsc.CoreOsc.Type = ClkSrc;
 	g_McuOsc.CoreOsc.Freq = Freq;
 	SAM4E_PMC->CKGR_PLLAR = CKGR_PLLAR_ONE | CKGR_PLLAR_PLLACOUNT(0x3f) |
-			CKGR_PLLAR_DIVA(bestdiv) | CKGR_PLLAR_MULA(bestmul - 1);
+			CKGR_PLLAR_DIVA(plan.Div) | CKGR_PLLAR_MULA(plan.Mul - 1);
 	if (!Sam4eClockWait(PMC_SR_LOCKA, PMC_SR_LOCKA))
 	{
+		Sam4eClockFallback();
 		return false;
 	}
 	// PRES and CSS must be written separately, each followed by MCKRDY.
 	SAM4E_PMC->PMC_MCKR = (SAM4E_PMC->PMC_MCKR &
-			~(PMC_MCKR_PRES_Msk | PMC_MCKR_PLLADIV2)) | PMC_MCKR_PRES_CLK_2;
+			~(PMC_MCKR_PRES_Msk | PMC_MCKR_PLLADIV2)) | (plan.Shift << PMC_MCKR_PRES_Pos);
 	if (!Sam4eClockWait(PMC_SR_MCKRDY, PMC_SR_MCKRDY))
 	{
+		Sam4eClockFallback();
 		return false;
 	}
 	SAM4E_PMC->PMC_MCKR = (SAM4E_PMC->PMC_MCKR & ~PMC_MCKR_CSS_Msk) |
 			PMC_MCKR_CSS_PLLA_CLK;
 	if (!Sam4eClockWait(PMC_SR_MCKRDY, PMC_SR_MCKRDY))
 	{
+		Sam4eClockFallback();
 		return false;
 	}
 	if (g_McuOsc.bUSBClk)
 	{
-		SAM4E_PMC->PMC_USB = PMC_USB_USBDIV(bestfreq / USB_FREQ - 1);
+		SAM4E_PMC->PMC_USB = PMC_USB_USBDIV(plan.PllHz / USB_FREQ - 1);
 	}
+	s_MainHz = plan.PllHz;
+	s_PresShift = plan.Shift;
+	s_PerfShift = plan.Shift;
+	s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
+	Sam4eFlashWaitSet(Sam4eFlashWait(plan.Mck));
 	return true;
-}
-
-bool SystemCoreClockSelect(OSC_TYPE ClkSrc, uint32_t Freq)
-{
-	uint32_t state;
-	bool result;
-
-	if (__get_IPSR() != 0U)
-	{
-		return false;
-	}
-	state = __get_PRIMASK();
-
-	__disable_irq();
-	if (ClkSrc == GetHighFreqOscType() && Freq == GetHighFreqOscFreq() &&
-		(SAM4E_PMC->PMC_MCKR & PMC_MCKR_CSS_Msk) == PMC_MCKR_CSS_PLLA_CLK &&
-		(SAM4E_PMC->PMC_SR & (PMC_SR_LOCKA | PMC_SR_MCKRDY)) == (PMC_SR_LOCKA | PMC_SR_MCKRDY))
-	{
-		__set_PRIMASK(state);
-		return true;
-	}
-	if (s_HfUsers || s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER ||
-		SAM4E_PMC->PMC_PCSR0 != 0U || SAM4E_PMC->PMC_PCSR1 != 0U)
-	{
-		__set_PRIMASK(state);
-		return false;
-	}
-	result = Sam4eClockSelect(ClkSrc, Freq);
-	SystemCoreClockUpdate();
-	__set_PRIMASK(state);
-	return result;
 }
 
 void SystemInit(void)
@@ -266,7 +342,7 @@ void SystemInit(void)
 	(void)SystemResetReason();
 	SystemOscInit();
 	SAM4E_WDT->WDT_MR = WDT_MR_WDDIS;
-	(void)Sam4eClockSelect(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq);
+	(void)Sam4eClockSelect(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq, g_McuOsc.CoreFreq);
 	SystemCoreClockUpdate();
 
 #if (__FPU_USED == 1)
@@ -278,76 +354,7 @@ void SystemInit(void)
 
 void SystemCoreClockUpdate( void )
 {
-	uint32_t clk = 0;
-	uint32_t mckr = SAM4E_PMC->PMC_MCKR;
-	uint32_t tmp = 0;
-	uint32_t div;
-
-	switch (mckr & PMC_MCKR_CSS_Msk)
-	{
-		case PMC_MCKR_CSS_SLOW_CLK:	// SLCK
-			if ( SAM4E_SUPC->SUPC_SR & SUPC_SR_OSCSEL)
-			{
-				clk = 32768;
-			}
-			else
-			{
-				clk = 32000;
-			}
-		break;
-
-		case PMC_MCKR_CSS_PLLA_CLK:
-		case PMC_MCKR_CSS_MAIN_CLK:	// MAINCK
-			if (SAM4E_PMC->CKGR_MOR & CKGR_MOR_MOSCSEL)
-			{
-				clk = g_McuOsc.CoreOsc.Freq;
-			}
-			else
-			{
-				switch (SAM4E_PMC->CKGR_MOR & CKGR_MOR_MOSCRCF_Msk)
-				{
-					case CKGR_MOR_MOSCRCF_4_MHz:
-						clk = 4000000;
-						break;
-
-					case CKGR_MOR_MOSCRCF_8_MHz:
-						clk = 8000000;
-						break;
-
-					case CKGR_MOR_MOSCRCF_12_MHz:
-						clk = 12000000;
-						break;
-
-					default:
-						break;
-				}
-			}
-			break;
-
-	}
-	if ((mckr & PMC_MCKR_CSS_Msk) == PMC_MCKR_CSS_PLLA_CLK)
-	{
-		tmp = SAM4E_PMC->CKGR_PLLAR;
-		div = (tmp & CKGR_PLLAR_DIVA_Msk) >> CKGR_PLLAR_DIVA_Pos;
-		tmp = (tmp & CKGR_PLLAR_MULA_Msk) >> CKGR_PLLAR_MULA_Pos;
-		clk = div != 0 && tmp != 0 ? (uint64_t)clk * (tmp + 1U) / div : 0;
-		if (mckr & PMC_MCKR_PLLADIV2)
-		{
-			clk /= 2;
-		}
-	}
-
-	mckr &= PMC_MCKR_PRES_Msk;
-	if (mckr == PMC_MCKR_PRES_CLK_3)
-	{
-		clk /= 3;
-	}
-	else
-	{
-		clk >>= (mckr >> PMC_MCKR_PRES_Pos);
-	}
-
-	SystemCoreClock = clk;
+	SystemCoreClock = s_MainHz >> s_PresShift;
 
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
@@ -432,39 +439,47 @@ uint32_t SystemHighFreqClockStartTime(void)
 	return 0U;
 }
 
+// The MCK prescaler of the running mode. The low power mode divides the
+// performance clock by two more. The peripheral clocks are the MCK, they follow:
+// the caller sets the timing of its devices again.
 static bool Sam4eSetRunningMode(SYSTEM_POWER_MODE Mode)
 {
-	static uint32_t performance;
+	uint32_t shift = s_PerfShift;
 	uint32_t previous = SAM4E_PMC->PMC_MCKR;
-	uint32_t divider;
 
-	if (s_HfUsers || SAM4E_PMC->PMC_PCSR0 != 0U || SAM4E_PMC->PMC_PCSR1 != 0U ||
-		(SAM4E_PMC->PMC_SCSR & (PMC_SCSR_UDP | PMC_SCSR_PCK0 | PMC_SCSR_PCK1 | PMC_SCSR_PCK2)) ||
-		(SAM4E_PMC->PMC_WPMR & PMC_WPMR_WPEN))
+	if (SAM4E_PMC->PMC_WPMR & PMC_WPMR_WPEN)
 	{
 		return false;
 	}
-	divider = performance;
 	if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
 	{
-		performance = previous & PMC_MCKR_PRES_Msk;
-		if (performance >= PMC_MCKR_PRES_CLK_64)
+		if (shift >= PRES_SHIFT_MAX)
 		{
 			return false;
 		}
-		divider = performance + PMC_MCKR_PRES_CLK_2;
+		shift++;
 	}
-	SAM4E_PMC->PMC_MCKR = (previous & ~PMC_MCKR_PRES_Msk) | divider;
+	else
+	{
+		// Flash wait states first, the clock gets faster
+		Sam4eFlashWaitSet(Sam4eFlashWait(s_MainHz >> shift));
+	}
+	SAM4E_PMC->PMC_MCKR = (previous & ~PMC_MCKR_PRES_Msk) | (shift << PMC_MCKR_PRES_Pos);
 	if (!Sam4eClockWait(PMC_SR_MCKRDY, PMC_SR_MCKRDY) ||
-		(SAM4E_PMC->PMC_MCKR & PMC_MCKR_PRES_Msk) != divider)
+		(SAM4E_PMC->PMC_MCKR & PMC_MCKR_PRES_Msk) != (shift << PMC_MCKR_PRES_Pos))
 	{
 		SAM4E_PMC->PMC_MCKR = previous;
 		(void)Sam4eClockWait(PMC_SR_MCKRDY, PMC_SR_MCKRDY);
-		SystemCoreClockUpdate();
+		Sam4eFlashWaitSet(Sam4eFlashWait(s_MainHz >> s_PresShift));
 		return false;
 	}
-	SystemCoreClockUpdate();
+	s_PresShift = shift;
 	s_PowerMode = Mode;
+	if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
+	{
+		Sam4eFlashWaitSet(Sam4eFlashWait(s_MainHz >> shift));
+	}
+	SystemCoreClockUpdate();
 	return true;
 }
 

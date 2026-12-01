@@ -11,7 +11,6 @@ boards, cores, speeds and wake modes actually exercised.
 
 | Target | Remaining migration or validation work |
 | --- | --- |
-| SAM4E16E | `Sam4eSetRunningMode` can refuse a speed change when an HF user or a peripheral clock is enabled. The public source selector also checks the PMC peripheral status. Move these decisions to the startup and running-mode paths described by the port rules. The board run is pending. |
 | SAM4LC / SAM4LS | The power code still owns the EIC wake-pin configuration. `SystemSleep` acknowledges the EIC flags before WFI. Move wake-pin ownership to the pin driver. SAM4L clock and timer measurements are recorded separately. |
 | ESP32-C3 / C6 | Clock and power hardware runs are recorded. The source-selection path still calls `Esp32ClockBusy` to inspect peripheral clock enables. Review that path against the startup and ownership rules. |
 | Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup, and the RP2040 and RP2350 use fixed PLL and startup divider settings. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
@@ -36,7 +35,7 @@ November 25, 2026.
 | --- | --- | --- | --- | --- |
 | SAM D11, SAM D21 | Yes | Yes | Yes | Yes |
 | SAM4L | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | No |
-| SAM4E | No | No | Not reviewed | No |
+| SAM4E | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | nRF52, nRF5340 App/Net, nRF54L15/LM20A/LM20B, nRF9160/91x1 | Yes | Yes | Yes | Yes |
 | nRF7120 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST STM32F0 | Yes, F030x8 clock tested | Yes | Yes, F030x8 Stop tested | Yes, F030x8 PA0 tested in Stop and System OFF |
@@ -139,7 +138,7 @@ false on these ports.
 | --- | --- | --- | --- |
 | SAM D11/D21 | Standby with RTC or configured EIC wake. The seconds delay borrows an unassigned RTC. | Unavailable | Divides the CPU and APB clocks by two. Peripheral generic-clock frequencies are preserved. |
 | SAM4L | RETENTION. Wake by an EIC pin, the AST timer or the UART receive wake armed with `UARTEnableWake`. The seconds delay borrows an unassigned AST. | Backup with wake pins and backup registers | Changes synchronous dividers together. Active peripherals can refuse the change. |
-| SAM4E | CPU sleep keeps TC and MCK running for interrupt wake. A nonzero seconds delay is unavailable because the Timer driver exposes TC channels only. | Backup with wake pins and backup registers | Changes the MCK prescaler when peripheral clock users permit it. |
+| SAM4E | CPU sleep keeps TC and MCK running for interrupt wake. A nonzero seconds delay is unavailable because the Timer driver exposes TC channels only. | Backup with wake pins and backup registers | Divides the MCK by two more, the peripheral clocks follow. The write protect of the PMC can refuse it. |
 
 | STM32F0 | Stop with RTC or pin interrupt wake, the HSE and PLL start again on exit. On F030x8, `sDelay` uses an HF timer in light sleep. | Standby, wake pins PA0 and PC13 | Divides HCLK by two, flash wait states follow. |
 | STM32F4 | Stop with the regulator in low power, RTC or pin interrupt wake, the HSE and PLL start again on exit and over-drive again above 168 MHz. The seconds delay is unavailable. | Standby, wake pin PA0 (WKUP) | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
@@ -399,7 +398,7 @@ of every clock mode. Existing clock code still needs a family-by-family review.
 | nRF7120 | Shared implementation: Standby, System OFF, wake pins, retention registers; no RAM retention | Build checked; MEMCONF block size and DK button wake mapping to confirm, hardware pending |
 | STM32 L1 | Existing shared implementation | Audit selectors, ready waits and active clock users |
 | STM32 WBA | WBA65I Standby, GPIO wake, reset reason, backup registers and bank-wide SRAM retention on working branch | Validate radio ownership, SRAM bank retention and target build |
-| SAM4E | Reset, Backup mode, wake pins, GPBR; no SRAM retention in Backup | Slow-clock and main-clock/PLLA selection implemented; hardware validation pending |
+| SAM4E | Reset, Backup mode, wake pins, GPBR; no SRAM retention in Backup | Slow clock and the main clock and PLLA set once in SystemInit from g_McuOsc, with CoreFreq; shared clock requests; hardware validation pending |
 | SAM4L | Reset, Backup mode, EIC wake pins, four backup registers; SLEEP0/WAIT/RETENTION resume implemented | SAM4LC clock/delay checks and eight consecutive Backup wakes passed; three Release SLEEP0 cycles passed with clocks, delays, timer IRQs and UART RX; six EIC RETENTION cycles and PBA dividers passed; AST RETENTION and four Backup timer wakes passed; TWIS WAIT hardware validation deferred |
 | SAM D11/D21 | PM reset reasons and interrupt-resumable Standby; D11 SW0 and D21 SW0/OLED1 BUTTON1 repeated resume passed | D21 clocks, delays, timer IRQs, UART RX and SRAM samples passed; full SRAM continuity, LF switching and sleep current remain unverified |
 | LPC11Uxx | Deep power-down, fixed wake pin, four retention words, reset causes and ordinary Sleep implemented | Clocks set once in SystemInit, shared clock requests, divider running mode and timer PowerOff checked in host models and firmware builds; hardware pending |
@@ -653,13 +652,31 @@ power limitations still require review.
 `system_power_sam4e.cpp` implements the power functions. `SystemInit` captures
 reset/wake status before a clock read can clear SUPC status. Reset reasons are
 cached. Wake pins use the WKUP0..15 assignments in datasheet tables 10-2/10-3.
-The application must configure a pin as a GPIO input; analog or capture uses of
+The application enables the pin interrupt with the pin driver and configures
+the pin as a GPIO input; analog or capture uses of
 the same pin must be stopped first. Both high and low wake levels are supported.
 
 Backup mode switches off the core regulator and all SRAM. It keeps 20 GPBR
 words while VDDIO remains supplied. `SystemRamRetain` returns false because
 SRAM retention is not available in that mode. GPBR writes are checked by readback;
 tamper protection may prevent a write.
+
+`SystemInit` sets the main clock, the PLLA and the MCK prescaler once from
+`g_McuOsc`. `g_McuOsc.CoreFreq` is the CPU frequency: 0 is 120 MHz, otherwise
+the fastest frequency at or below it, or the slowest (1.25 MHz) when it is below
+all of them. The PLLA output is 80 to 240 MHz and the prescaler a power of two
+from 1 to 64. Of two settings of the same CPU frequency the lower PLLA output is
+used; with `bUSBClk` the PLLA output is a multiple of 48 MHz. The flash wait
+states follow the MCK, one more for each 16 MHz. The PLLA output and the
+prescaler are stored when set; `SystemCoreClockUpdate` does not read them back.
+`SystemPowerModeSet` writes the prescaler only: the low power mode divides the
+performance clock by two more, and returns false at the prescaler of 64. It
+reads no peripheral or HF user state; the caller sets the timing of its devices
+again, as the peripheral clocks are the MCK. `SystemCoreClockSelect` and
+`SystemLowFreqClockSelect` are not defined: the sources are selected at
+startup only. A pin interrupt of the pin driver on a SUPC wake pin arms the
+same wake level for the Backup mode (`Sam4ePowerOffPinInterrupt`); no
+`SystemWakePin` is defined.
 
 `system_clock_sam4e.cpp` implements slow-clock selection and oscillator
 initialization. RC is 32 kHz; crystal/bypass is 32768 Hz. Switching to the external

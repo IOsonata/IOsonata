@@ -38,6 +38,8 @@ SOFTWARE.
 
 static uint32_t s_LfUsers;
 
+// Startup only: SystemOscInit selects the slow clock once, from g_McuOsc. The
+// crystal cannot be left again without a backup reset.
 static bool Sam4eSlowClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 {
 	uint32_t status;
@@ -45,7 +47,7 @@ static bool Sam4eSlowClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 	uint32_t i;
 	bool bypass;
 
-	if (s_LfUsers != 0U || (ClkSrc != OSC_TYPE_RC && ClkSrc != OSC_TYPE_XTAL && ClkSrc != OSC_TYPE_TCXO))
+	if (ClkSrc != OSC_TYPE_RC && ClkSrc != OSC_TYPE_XTAL && ClkSrc != OSC_TYPE_TCXO)
 	{
 		return false;
 	}
@@ -90,25 +92,9 @@ static bool Sam4eSlowClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 	return true;
 }
 
-bool SystemLowFreqClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
-{
-	uint32_t state;
-	bool selected;
-
-	if (__get_IPSR() != 0U)
-	{
-		return false;
-	}
-	state = __get_PRIMASK();
-	__disable_irq();
-	selected = Sam4eSlowClockSelect(ClkSrc, OscFreq);
-	__set_PRIMASK(state);
-	return selected;
-}
-
 void SystemOscInit(void)
 {
-	(void)SystemLowFreqClockSelect(g_McuOsc.LowPwrOsc.Type, g_McuOsc.LowPwrOsc.Freq);
+	(void)Sam4eSlowClockSelect(g_McuOsc.LowPwrOsc.Type, g_McuOsc.LowPwrOsc.Freq);
 }
 
 bool SystemLowFreqClockEnable(void)
