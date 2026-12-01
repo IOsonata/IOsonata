@@ -728,10 +728,8 @@ bool SystemLowFreqClockEnable(void)
 		{
 			s_bLfStarted = true;
 		}
-		if (s_LfUsers == 0U)
-		{
-			s_LfStartUs = us;
-		}
+		// The wait belongs to this Enable. A request for a running clock takes zero.
+		s_LfStartUs = us;
 		s_LfUsers++;
 	}
 	else

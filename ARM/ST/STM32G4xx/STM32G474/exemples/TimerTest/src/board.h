@@ -68,4 +68,7 @@ SOFTWARE.
 // Interrupt priority of the UART and of the timers
 #define TIMER_TEST_IRQ_PRIO 1
 
+// TIM20 is DevNo 12. One of the preceding timers is the reference.
+#define TIMER_TEST_MAX_HELD 11
+
 #endif // __BOARD_H__

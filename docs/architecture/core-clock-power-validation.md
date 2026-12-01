@@ -56,7 +56,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
-| [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | Pending | Pending |
+| [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | Initial run reported 15 failures. Clock startup accounting and the held-timer limit were corrected. Rerun pending. | Pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -515,6 +515,37 @@ with zero failures. HF RC calibration reported `UNSUPPORTED or failed`.
 | --- | ---: | ---: |
 | 85 MHz | 10621430 | 28320313 |
 | 170 MHz | 21238968 | 56610108 |
+
+### TimerTest at 170 MHz
+
+The first `sDelay(1)` took 1,005,883 us (+5,883 us) and passed. All 13
+timers passed the count, trigger and lifecycle checks. TimerTest reported
+15 failures: ten individual one-second delays, three attempts to hold the
+timers needed for a measurement, and two final one-second delays.
+
+| DevNo | Timer | Error from one second (us), initial run |
+| ---: | --- | ---: |
+| 0 | LPTIM1 | -121085 |
+| 1 | TIM6 | -121817 |
+| 2 | TIM7 | -121845 |
+| 3 | TIM16 | -121820 |
+| 4 | TIM17 | -121847 |
+| 5 | TIM15 | -121844 |
+| 6 | TIM2 | -121835 |
+| 7 | TIM3 | -121800 |
+| 8 | TIM4 | -121833 |
+| 9 | TIM5 | -121800 |
+| 10 | TIM1 | No measurement |
+| 11 | TIM8 | No measurement |
+| 12 | TIM20 | No measurement |
+
+With the LF clock running, the delay was 121,066 us short. With LPTIM1 held,
+the HF fallback was 121,840 us short. On the G4, a second LF clock request
+returned the first user's startup wait, so `sDelay` subtracted time spent
+before the call. A request for the running oscillator now reports zero wait.
+The G474 test also reserves eleven held-timer slots so it can reach TIM20
+while the reference timer is in use. Per-timer setup compensation awaits
+a new hardware run with both corrections.
 
 ## RP2 hardware results
 
