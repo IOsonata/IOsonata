@@ -511,6 +511,11 @@ static StTimDev_t s_StTimDev[ST_TIM_CNT];
 static const int32_t s_StTimSetup[ST_TIM_CNT] = {
 	186604, 181834, 178480, 187020, 209750, 234750, 254688
 };
+#elif defined(STM32L152xE)
+// NUCLEO-L152RE at 32 MHz: TIM6, TIM7, TIM10, TIM11, TIM9, TIM2, TIM3, TIM4, TIM5.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	157750, 172125, 121562, 132188, 149031, 168157, 182719, 197312, 211875
+};
 #else
 static const int32_t s_StTimSetup[ST_TIM_CNT] = { 0, };
 #endif

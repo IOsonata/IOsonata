@@ -2,8 +2,8 @@
 
 The NUCLEO-L152RE uses the STM32L152RET6 Cortex-M3. CoreClockTest passed
 with zero failures at 32 and 16 MHz, including the first timing block at
-each speed using the compiled-in factors. TimerTest and CorePowerTest
-hardware runs are pending. See the
+each speed using the compiled-in factors. TimerTest passed on all nine HF
+timers at 32 MHz. The compensated timing and CorePowerTest runs are pending. See the
 [hardware record](../../../docs/architecture/core-clock-power-validation.md#nucleo-l152re-hardware-results).
 
 ## Build and board tests
@@ -51,8 +51,8 @@ ST-LINK virtual COM port at 1000000 baud, 8N1.
    the first timing block at each speed and the measured factors. The test
    can measure with DWT and uses a 250 kHz TIM6 reference for timing delays.
 2. Run TimerTest at 32 MHz. Record the first `sDelay(1)` separately, then
-   the setup time for each of the nine timers in the device order below.
-   The initial setup table is zero pending measurement.
+   compare each timer's one-second error with its original measurement in
+   the hardware record. The library uses the nine measured setup times.
 3. Run CorePowerTest. Press and release B1 on PC13 at each Standby prompt
    to resume from STM32 Stop mode. The GPIO, UART rate, clocks and SRAM can
    be checked across resume. The TIM devices stop counting in Stop.
@@ -140,8 +140,8 @@ nine TIM indices and trigger counts, and TIM clock calculation with APB
 prescalers. H753 library/example/register tests also pass after the shared
 GPIO and timer additions. Hardware checks have confirmed Blinky and UART TX: the byte PRBS test at
 1 Mbaud delivered about 26.8 KB/s in Debug and 74.64 KB/s in Release.
-TimerDemo printed its trigger setup but no subsequent events; timer hardware
-validation remains unresolved.
+An earlier TimerDemo run printed its trigger setup without subsequent events.
+TimerTest subsequently verified single and continuous triggers on all nine timers.
 
 UART initialization rejects DMA. Timed wake from Stop through the generic
 timer API and SRAM retention in System OFF are unsupported.
