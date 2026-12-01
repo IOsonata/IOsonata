@@ -94,15 +94,9 @@ uint32_t SystemCoreClockGet(void)
 void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = __SYSTEM_CLOCK_DEFAULT;
-#if defined(NRF9160_XXAA)
-	// nRF9160 CoreClockTest at 64 MHz, November 30, 2026.
+	// nRF9160 and nRF9151 CoreClockTest at 64 MHz, November 30, 2026.
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		13000998UL, 3006388UL);
-#else
-	// nRF91x1 usDelay estimate from the ten-NOP loop.
-	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		11001920UL, 3000270UL);
-#endif
 }
 
 void SystemInit(void)
