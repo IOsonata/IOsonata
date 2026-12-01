@@ -13,8 +13,7 @@ boards, cores, speeds and wake modes actually exercised.
 | --- | --- |
 | SAM4LC / SAM4LS | The power code still owns the EIC wake-pin configuration. `SystemSleep` acknowledges the EIC flags before WFI. Move wake-pin ownership to the pin driver. SAM4L clock and timer measurements are recorded separately. |
 | ESP32-C3 / C6 | Clock and power hardware runs are recorded. The source-selection path still calls `Esp32ClockBusy` to inspect peripheral clock enables. Review that path against the startup and ownership rules. |
-| Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup, and the RP2040 and RP2350 use fixed PLL and startup divider settings. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
-| nRF7120x | The library project links the shared Nordic clock code. Its linked sources lack a power backend for sleep, System OFF, capabilities, reset reason and retention. There are no managed core validation projects for this target. |
+| Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
 | nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
 | STM32L496 / STM32L4S9 | Both have managed core tests. Each still needs a target TimerTest project for the three-test sequence. |
 | nRF54H20 | The two Arm projects and the RISC-V skeleton are deferred in the supported-target inventory. |
@@ -46,6 +45,7 @@ November 25, 2026.
 | ST STM32F4 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST WBA65 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | NXP LPC11Uxx, LPC17xx, LPC546xx | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| RP2040, RP2350 (Arm and RISC-V) | Yes, builds checked | Yes, builds checked | Yes, builds checked | Yes, builds checked |
 | Renesas | No | Not reviewed | Not reviewed | No |
 | Espressif | No | Not reviewed | No | No |
 
@@ -646,6 +646,29 @@ consumption and nRF91x1 CoreClockTest/CorePowerTest remain unverified.
 
 Outstanding family-specific build checks and the nRF5340 network-core
 power limitations still require review.
+
+## RP2040 and RP2350 power and clock port (0.14)
+
+`SystemInit` sets the system PLL once from `g_McuOsc.CoreFreq`: 0 is the stock
+frequency, 125 MHz on the RP2040 and 150 MHz on the RP2350 (Arm and RISC-V),
+otherwise the fastest exact output at or below it, or the slowest (18 MHz)
+when it is below all of them. The PLL runs from the 12 MHz crystal, the VCO at
+750 to 1600 MHz with two post dividers of 1 to 7. Of two settings of one output
+the higher VCO is used, as the Pico SDK does. The PLL output and the divider of
+the running mode are stored when set and `SystemCoreClockUpdate` does not read
+them back. `clk_peri` keeps the PLL as its source, so a UART sees the PLL output
+at CoreFreq, not the divided CPU clock of the low power mode.
+
+`SystemPowerModeSet` writes the system clock divider only (1 for performance, 2
+for low power). It no longer asks the SysTick timer whether it runs: the caller
+sets the timing of a SysTick driven by the CPU clock again. The empty
+`SystemCoreClockSelect`, `SystemLowFreqClockSelect` and `SystemWakePin`
+are removed. A GPIO interrupt wakes `SystemSleep` through the pin driver.
+
+`python3 tests/rp2/run_plan.py` checks the PLL setting on the host. The RP2040,
+RP2350 Arm and RP2350 RISC-V CoreClockTest, CorePowerTest and TimerTest build in
+Debug and Release. Not run on hardware: delay factors at a frequency other than
+the stock one come from the two measured points of each part.
 
 ## SAM4E
 

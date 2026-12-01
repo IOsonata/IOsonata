@@ -7,17 +7,15 @@
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
 #include "coredev/interrupt.h"
+#include "rp2_clock_plan.h"
 #ifdef RP2350
 #include "hardware/regs/ticks.h"
 #include "hardware/regs/powman.h"
+// Fastest CPU frequency, the PLL setting of CoreFreq 0
 #define RP_SYS_HZ 150000000UL
-#define RP_PLL_FB 125U
-#define RP_PLL_DIV1 5U
 #else
 #include "hardware/regs/vreg_and_chip_reset.h"
 #define RP_SYS_HZ 125000000UL
-#define RP_PLL_FB 125U
-#define RP_PLL_DIV1 6U
 #endif
 
 uint32_t SystemCoreClock;
@@ -36,11 +34,14 @@ __attribute__((weak)) McuOsc_t g_McuOsc = {
 };
 static uint32_t s_Users[2];
 static uint32_t s_PeriUsers;
+// The PLL output, stored when the PLL is set up, and the divider of the
+// running mode: the CPU runs at s_PllHz / s_SysDiv
+static uint32_t s_PllHz = RP_SYS_HZ;
+static uint32_t s_SysDiv = 1U;
 
 void SystemCoreClockUpdate(void)
 {
-	uint32_t div = RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_DIV_OFFSET) >> CLOCKS_CLK_SYS_DIV_INT_LSB;
-	SystemCoreClock = div ? RP_SYS_HZ / div : 0U;
+	SystemCoreClock = s_PllHz / s_SysDiv;
 #if defined(__riscv)
 	SystemCoreClockPeriodus = SystemCoreClock / 1000000U;
 	IOsonataRiscvDelaySet(SystemCoreClock);
@@ -59,8 +60,25 @@ void SystemCoreClockUpdate(void)
 #endif
 }
 
+// Startup only: the clock tree is set once from g_McuOsc.
 void SystemOscInit(void)
 {
+	RpPllPlan_t plan;
+
+	// CoreFreq 0 is the fastest. A crystal other than 12 MHz is not supported.
+	if (!RpPllPlan(g_McuOsc.CoreFreq, RP_SYS_HZ, &plan))
+	{
+		plan.Fb = 125U;
+#ifdef RP2350
+		plan.Div1 = 5U;
+#else
+		plan.Div1 = 6U;
+#endif
+		plan.Div2 = 2U;
+		plan.Hz = RP_SYS_HZ;
+	}
+	s_PllHz = plan.Hz;
+	s_SysDiv = 1U;
 	RP_REG(XOSC_BASE, XOSC_STARTUP_OFFSET) = 47U;
 	RP_REG(XOSC_BASE, XOSC_CTRL_OFFSET) = XOSC_CTRL_FREQ_RANGE_VALUE_1_15MHZ |
 		(XOSC_CTRL_ENABLE_VALUE_ENABLE << XOSC_CTRL_ENABLE_LSB);
@@ -78,12 +96,12 @@ void SystemOscInit(void)
 	RP_SET(RESETS_BASE, RESETS_RESET_OFFSET) = RESETS_RESET_PLL_SYS_BITS;
 	RpReleaseReset(RESETS_RESET_PLL_SYS_BITS);
 	RP_REG(PLL_SYS_BASE, PLL_CS_OFFSET) = 1;
-	RP_REG(PLL_SYS_BASE, PLL_FBDIV_INT_OFFSET) = RP_PLL_FB;
+	RP_REG(PLL_SYS_BASE, PLL_FBDIV_INT_OFFSET) = plan.Fb;
 	RP_CLR(PLL_SYS_BASE, PLL_PWR_OFFSET) = PLL_PWR_VCOPD_BITS | PLL_PWR_PD_BITS;
 	while (!(RP_REG(PLL_SYS_BASE, PLL_CS_OFFSET) & PLL_CS_LOCK_BITS))
 	{
 	}
-	RP_REG(PLL_SYS_BASE, PLL_PRIM_OFFSET) = (RP_PLL_DIV1 << PLL_PRIM_POSTDIV1_LSB) | (2U << PLL_PRIM_POSTDIV2_LSB);
+	RP_REG(PLL_SYS_BASE, PLL_PRIM_OFFSET) = (plan.Div1 << PLL_PRIM_POSTDIV1_LSB) | (plan.Div2 << PLL_PRIM_POSTDIV2_LSB);
 	RP_CLR(PLL_SYS_BASE, PLL_PWR_OFFSET) = PLL_PWR_POSTDIVPD_BITS;
 	RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_DIV_OFFSET) = 1U << CLOCKS_CLK_SYS_DIV_INT_LSB;
 	RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_CTRL_OFFSET) = CLOCKS_CLK_SYS_CTRL_SRC_BITS;
@@ -129,7 +147,7 @@ uint32_t SystemCoreClockGet(void) { return SystemCoreClock; }
 uint32_t SystemPeriphClockGet(int idx)
 {
 	uint32_t ctrl = RP_REG(CLOCKS_BASE, CLOCKS_CLK_PERI_CTRL_OFFSET);
-	uint32_t hz = RP_SYS_HZ;
+	uint32_t hz = s_PllHz;
 
 	if (idx != 0 || !(ctrl & CLOCKS_CLK_PERI_CTRL_ENABLE_BITS)) return 0;
 	if ((ctrl & CLOCKS_CLK_PERI_CTRL_AUXSRC_BITS) ==
@@ -146,7 +164,7 @@ uint32_t SystemPeriphClockGet(int idx)
 
 uint32_t SystemPeriphClockSet(int idx, uint32_t hz)
 {
-	static const uint32_t source[] = {RP_SYS_HZ, 12000000U};
+	uint32_t source[] = {s_PllHz, 12000000U};
 	uint32_t state = DisableInterrupt();
 	uint32_t current = SystemPeriphClockGet(idx);
 	uint32_t error = current > hz ? current - hz : hz - current;
@@ -200,30 +218,24 @@ uint32_t SystemPeriphClockSet(int idx, uint32_t hz)
 	EnableInterrupt(state);
 	return current;
 }
-bool SystemCoreClockSelect(OSC_TYPE src, uint32_t hz) { return src == OSC_TYPE_XTAL && hz == 12000000U; }
-bool SystemLowFreqClockSelect(OSC_TYPE src, uint32_t hz) { return src == OSC_TYPE_XTAL && hz == 12000000U; }
-extern bool SysTickTimerEnabled(void) __attribute__((weak));
 
+// The divider of the running mode. The CPU clock changes, clk_peri keeps its
+// source. The caller sets the timing of its devices again, a SysTick driven by
+// the CPU clock included.
 bool SystemPowerModeSet(SYSTEM_POWER_MODE mode)
 {
 	if (mode != SYSTEM_POWER_MODE_PERFORMANCE && mode != SYSTEM_POWER_MODE_LOW_POWER)
 	{
 		return false;
 	}
-#ifndef __riscv
-	if (mode != SystemPowerModeGet() && SysTickTimerEnabled && SysTickTimerEnabled())
-	{
-		return false;
-	}
-#endif
-	RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_DIV_OFFSET) =
-		(mode == SYSTEM_POWER_MODE_LOW_POWER ? 2U : 1U) << CLOCKS_CLK_SYS_DIV_INT_LSB;
+	s_SysDiv = mode == SYSTEM_POWER_MODE_LOW_POWER ? 2U : 1U;
+	RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_DIV_OFFSET) = s_SysDiv << CLOCKS_CLK_SYS_DIV_INT_LSB;
 	SystemCoreClockUpdate();
 	return true;
 }
 SYSTEM_POWER_MODE SystemPowerModeGet(void)
 {
-	return SystemCoreClock == RP_SYS_HZ ? SYSTEM_POWER_MODE_PERFORMANCE : SYSTEM_POWER_MODE_LOW_POWER;
+	return s_SysDiv > 1U ? SYSTEM_POWER_MODE_LOW_POWER : SYSTEM_POWER_MODE_PERFORMANCE;
 }
 // Both roots also supply the running system. The last user leaves them running.
 static bool RpClockRequest(unsigned idx, bool enable)
@@ -282,7 +294,6 @@ void SystemSleep(void)
 	__WFI();
 }
 void SystemPowerOff(void) {}
-bool SystemWakePin(int port, int pin, int sense) { (void)port; (void)pin; (void)sense; return false; }
 uint32_t SystemResetReason(void)
 {
 	uint32_t reason = RP_REG(WATCHDOG_BASE, WATCHDOG_REASON_OFFSET);
