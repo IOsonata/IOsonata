@@ -349,14 +349,28 @@ def test_pinhook(e, pins):
 	e.call('PwrTestPinHook', p, b, HIGH)
 	m.set(e.t[12], 0)
 	e.call('SystemPowerOff')
-	reg = m.cr3 if m.fam == 2 else m.wkupepr
 	en = 1 << pins.index((p, b))
-	check(f'P{chr(65 + p)}{b} armed by the pin driver', m.get(reg) & en, en)
+
+	def armed():
+		if m.fam == 1:
+			return (m.get(m.csr) // m.ewup) & en
+		return m.get(m.cr3 if m.fam == 2 else m.wkupepr) & en
+
+	check(f'P{chr(65 + p)}{b} armed by the pin driver', armed(), en)
+	if m.fam == 1:
+		# Rising level only: a toggle arms, a falling sense clears
+		e.call('PwrTestPinHook', p, b, DISABLE)
+		e.call('PwrTestPinHook', p, b, TOGGLE)
+		check(f'P{chr(65 + p)}{b} armed by a toggle', armed(), en)
+		e.call('PwrTestPinHook', p, b, LOW)
+		check(f'P{chr(65 + p)}{b} cleared by a falling sense', armed(), 0)
+		return 4
 	e.call('PwrTestPinHook', p, b, TOGGLE)
+	check(f'P{chr(65 + p)}{b} left alone by a toggle', armed(), en)
 	e.call('PwrTestPinHook', p, b, DISABLE)
 	e.call('SystemPowerOff')
-	check(f'P{chr(65 + p)}{b} disarmed by the pin driver', m.get(reg) & en, 0)
-	return 2
+	check(f'P{chr(65 + p)}{b} disarmed by the pin driver', armed(), 0)
+	return 4
 
 
 def gpio(e, port):
@@ -383,16 +397,14 @@ def test_poweroff(e, pins, low):
 		check('SLEEPDEEP', m.get(scr) & 4, 4)
 
 	if m.fam == 1:
+		m.set(m.csr, m.sbf | m.wuf)
 		e.call('PwrTestWakePin', *pins[0], HIGH)
 		e.call('PwrTestWakePin', *pins[-1], HIGH)
-		m.set(m.csr, m.sbf | m.wuf)
 		off()
 		en = 1 | (1 << (len(pins) - 1))
 		check('EWUP', (m.get(m.csr) // m.ewup) & 7, en)
 		check('PDDS, SBF and WUF cleared', (m.get(m.cr) & m.pdds, m.get(m.csr) & (m.sbf | m.wuf)), (m.pdds, 0))
-		ewup_at = next(i for i, (a, v) in enumerate(m.log) if a == m.csr)
-		cwuf_at = next(i for i, (a, v) in enumerate(m.log) if a == m.cr and v & m.cwuf)
-		check('WUF cleared after EWUP', ewup_at < cwuf_at, True)
+		check('EWUP not written at entry', any(a == m.csr for a, v in m.log), False)
 		n += 6
 	elif m.fam == 2:
 		set_pull(e, A, 0, 1)
@@ -499,8 +511,7 @@ def main():
 						n += test(Emu(exe, cpu))
 					n += test_wakepin(Emu(exe, cpu), pins, low)
 					n += test_poweroff(Emu(exe, cpu), pins, low)
-					if family in ("STM32L4xx", "STM32G4xx", "STM32H7xx"):
-						n += test_pinhook(Emu(exe, cpu), pins)
+					n += test_pinhook(Emu(exe, cpu), pins)
 				except (Fail, UcError) as ex:
 					raise SystemExit(f'FAIL {part} {opt}: {ex}')
 				print(f'{part} {opt}: {n} checks PASS', flush=True)

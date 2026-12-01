@@ -2,7 +2,7 @@
 
 `ARM/ST/src/system_power_stm32.cpp` implements the power functions of
 `include/coredev/system_core_clock.h` on the F0, F4, L1, L4, L4+, G4 and H7
-families: `SystemResetReason`, `SystemPowerOff`, `SystemWakePin`,
+families: `SystemResetReason`, `SystemPowerOff`,
 `SystemRetRegCount`, `SystemRetRegRead`, `SystemRetRegWrite` and
 `SystemRamRetain`. One source serves them all; the differences are keyed on
 the CMSIS device header. STM32WBA65 uses its own implementation in
@@ -27,7 +27,9 @@ out reset and its exit is a power on reset. The function returns only when a
 debugger keeps the MCU running.
 
 Standby and Shutdown wake up on the WKUP pins, the RTC alarms and wakeup
-timer, the IWDG and NRST. `SystemWakePin` accepts only the WKUP pins:
+timer, the IWDG and NRST. Only the WKUP pins wake the MCU from power off. The
+pin driver arms them, `IOPinSetSense` or the pin interrupt, through
+`ARM/ST/src/stm32_wakepin.h`; the power source keeps no wake state:
 
 | Family | WKUP1 | WKUP2 | WKUP3 | WKUP4 | WKUP5 | WKUP6 | Levels |
 |---|---|---|---|---|---|---|---|

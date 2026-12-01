@@ -18,8 +18,8 @@ as a power on.
 
 Power off is Standby, Shutdown on the L4 and G4 when no RAM is kept. Only
 the WKUP pins wake the MCU. The pin driver arms them, with IOPinSetSense or
-the interrupt of the pin (stm32_wakepin.h, L4, L4+, G4 and H7); this file only
-enters the mode. The WKUP pins:
+the interrupt of the pin (stm32_wakepin.h); this file only enters the mode.
+The WKUP pins:
 - F030x8: WKUP1 PA0, WKUP2 PC13, rising level only;
 - F401: WKUP PA0, rising level only;
 - L152xE: WKUP1 PA0, WKUP2 PC13, WKUP3 PE6, rising level only;
@@ -103,13 +103,6 @@ SOFTWARE.
 
 #define ST_PWR_NB_RETREG			IOSONATA_STM32_NB_BKP
 
-// First wake up pin enable bit of PWR CSR
-#if defined(PWR_CSR_EWUP1_Pos)
-#define ST_PWR_EWUP_POS				PWR_CSR_EWUP1_Pos
-#elif defined(PWR_CSR_EWUP_Pos)
-#define ST_PWR_EWUP_POS				PWR_CSR_EWUP_Pos
-#endif
-
 #define ST_PWR_BRRDY_POLLS			100000U		// Backup regulator ready
 
 #pragma pack(push, 4)
@@ -118,11 +111,6 @@ typedef struct {
 	uint32_t Msk;		// Reset flag
 	uint32_t Reason;	// SYSTEM_RESET_xxx
 } StPwrResetMap_t;
-
-typedef struct {
-	uint8_t PortNo;
-	uint8_t PinNo;
-} StPwrWakePin_t;
 
 #pragma pack(pop)
 
@@ -181,22 +169,10 @@ static const StPwrResetMap_t s_StPwrResetMap[] = {
 #endif
 #endif
 
-// WKUP pins of the PWR, WKUP1 first
-#if defined(ST_PWR_V1)
-static const StPwrWakePin_t s_StPwrWakePins[] = {
-#if defined(IOSONATA_STM32_F0)
-	{ IOPORTA, 0 }, { IOPORTC, 13 },
-#elif defined(IOSONATA_STM32_F4)
-	{ IOPORTA, 0 },
-#else
-	{ IOPORTA, 0 }, { IOPORTC, 13 }, { IOPORTE, 6 },
-#endif
-};
-
-#define ST_PWR_NB_WAKEPIN			(sizeof(s_StPwrWakePins) / sizeof(s_StPwrWakePins[0]))
-#elif defined(ST_PWR_V2)
+// Number of WKUP pins of the PWR, set by the pin driver
+#if defined(ST_PWR_V2)
 #define ST_PWR_NB_WAKEPIN			5U
-#else
+#elif defined(ST_PWR_H7)
 #define ST_PWR_NB_WAKEPIN			6U
 #endif
 #define ST_PWR_WAKEPIN_MSK			((1UL << ST_PWR_NB_WAKEPIN) - 1U)
@@ -220,13 +196,6 @@ static const StPwrWakePin_t s_StPwrWakePins[] = {
 
 static bool s_bStPwrResetRead = false;
 static uint32_t s_StPwrResetReason = 0;
-#if defined(ST_PWR_V1)
-static uint32_t s_StPwrWakeEn = 0;			// Wake up pins, bit 0 WKUP1
-static uint32_t s_StPwrWakeLow = 0;			// Wake up on low level
-#if defined(STM32F030x8) || defined(STM32L152xE)
-static uint32_t s_StPwrExtiWakeEn;			// WKUP pins armed by GPIO interrupts
-#endif
-#endif
 #if defined(ST_PWR_RETRAM_BASE)
 static bool s_bStPwrRamRet = false;			// RAM kept in power off
 #endif
@@ -382,90 +351,13 @@ uint32_t SystemPowerCapabilitiesGet(void)
 	return caps;
 }
 
-#if defined(ST_PWR_V1)
-static uint32_t StPwrWakePinMask(int PortNo, int PinNo)
-{
-	uint32_t idx;
-
-	for (idx = 0; idx < ST_PWR_NB_WAKEPIN; idx++)
-	{
-		if (s_StPwrWakePins[idx].PortNo == PortNo && s_StPwrWakePins[idx].PinNo == PinNo)
-		{
-			return 1UL << idx;
-		}
-	}
-	return 0;
-}
-
-#if defined(STM32F030x8) || defined(STM32L152xE)
-// GPIO interrupt configuration of the pin driver, as the wake up of the power
-// off. A pin interrupt on a WKUP pin wakes the MCU from power off with the
-// same edge. Sense is an IOPINSENSE value.
-void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense)
-{
-	// Apply EWUP on entry: enabling it earlier would force a pull-down on the
-	// pin during normal operation.
-	uint32_t mask = StPwrWakePinMask(PortNo, PinNo);
-	uint32_t state = DisableInterrupt();
-
-	if (Sense == IOPINSENSE_HIGH_TRANSITION || Sense == IOPINSENSE_TOGGLE)
-	{
-		s_StPwrExtiWakeEn |= mask;
-	}
-	else
-	{
-		s_StPwrExtiWakeEn &= ~mask;
-	}
-	EnableInterrupt(state);
-}
-#endif
-
-bool SystemWakePin(int PortNo, int PinNo, int Sense)
-{
-	uint32_t bit = StPwrWakePinMask(PortNo, PinNo);
-
-	if (bit == 0)
-	{
-		return false;
-	}
-	switch (Sense)
-	{
-		case IOPINSENSE_DISABLE:
-			s_StPwrWakeEn &= ~bit;
-			break;
-		case IOPINSENSE_HIGH_TRANSITION:
-			s_StPwrWakeEn |= bit;
-			s_StPwrWakeLow &= ~bit;
-			break;
-		case IOPINSENSE_LOW_TRANSITION:
-#if defined(ST_PWR_V1)
-			// Rising level only
-			return false;
-#else
-			s_StPwrWakeEn |= bit;
-			s_StPwrWakeLow |= bit;
-			break;
-#endif
-		default:
-			return false;
-	}
-
-	return true;
-}
-#endif
-
 void SystemPowerOff(void)
 {
 #if defined(ST_PWR_V1)
-	uint32_t en = s_StPwrWakeEn & ST_PWR_WAKEPIN_MSK;
-
-#if defined(STM32F030x8) || defined(STM32L152xE)
-	en |= s_StPwrExtiWakeEn;
-#endif
 	StPwrClock();
 
-	// The pins enabled first, a pin already high sets WUF, cleared after
-	PWR->CSR = (PWR->CSR & ~(ST_PWR_WAKEPIN_MSK << ST_PWR_EWUP_POS)) | (en << ST_PWR_EWUP_POS);
+	// The pin driver enabled the wake up pins first, a pin already high sets
+	// WUF, cleared here
 	PWR->CR |= PWR_CR_CWUF | PWR_CR_CSBF;
 	PWR->CR |= PWR_CR_PDDS;
 #elif defined(ST_PWR_V2)

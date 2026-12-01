@@ -195,7 +195,6 @@ extern "C" __attribute__((used)) const uint32_t g_PwrTestAddr[] = {
 	TEST_PWR,
 };
 
-#if defined(STM32_WAKE_AVAILABLE)
 // Wake up of the power off, armed by the pin driver
 extern "C" __attribute__((used, noinline)) int PwrTestWakePin(int PortNo, int PinNo, int Sense)
 {
@@ -207,21 +206,13 @@ extern "C" __attribute__((used, noinline)) void PwrTestPinHook(int PortNo, int P
 {
 	Stm32WakePinSense(PortNo, PinNo, Sense);
 }
-#else
-extern "C" __attribute__((used, noinline)) int PwrTestWakePin(int PortNo, int PinNo, int Sense)
-{
-	return SystemWakePin(PortNo, PinNo, Sense) ? 1 : 0;
-}
-#endif
 
 // Keeps the power functions the emulator calls, never run
 extern "C" void ResetHandler(void)
 {
 	SystemRetRegWrite(SystemRetRegCount(), SystemRetRegRead((int)SystemResetReason()));
 	(void)PwrTestWakePin(0, 0, 0);
-#if defined(STM32_WAKE_AVAILABLE)
 	PwrTestPinHook(0, 0, 0);
-#endif
 	(void)SystemRamRetain(0, 0, true);
 	SystemPowerOff();
 }

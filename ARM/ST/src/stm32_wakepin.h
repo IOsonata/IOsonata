@@ -55,7 +55,9 @@ SOFTWARE.
 #include "coredev/iopincfg.h"
 #include "iopinctrl.h"
 
-#if defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4)
+#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L1)
+#define STM32_WAKE_V1				// PWR CSR EWUPx, rising level only
+#elif defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4)
 #define STM32_WAKE_V2				// PWR CR3 EWUPx, CR4 WPx, PUCRx, PDCRx
 #elif defined(IOSONATA_STM32_H7)
 #define STM32_WAKE_H7				// PWR WKUPEPR
@@ -63,9 +65,16 @@ SOFTWARE.
 #define STM32_WAKE_WBA				// PWR WUCR1 to WUCR3, IORETENRx
 #endif
 
-#if defined(STM32_WAKE_V2) || defined(STM32_WAKE_H7) || defined(STM32_WAKE_WBA)
+#if defined(STM32_WAKE_V1) || defined(STM32_WAKE_V2) || defined(STM32_WAKE_H7) || defined(STM32_WAKE_WBA)
 
 #define STM32_WAKE_AVAILABLE
+
+// First wake up pin enable bit of PWR CSR
+#if defined(PWR_CSR_EWUP1_Pos)
+#define STM32_WAKE_EWUP_POS			PWR_CSR_EWUP1_Pos
+#elif defined(PWR_CSR_EWUP_Pos)
+#define STM32_WAKE_EWUP_POS			PWR_CSR_EWUP_Pos
+#endif
 
 typedef struct {
 	uint8_t Port;
@@ -75,7 +84,15 @@ typedef struct {
 } Stm32WakePin_t;
 
 static const Stm32WakePin_t s_Stm32WakePins[] = {
-#if defined(STM32_WAKE_V2)
+#if defined(STM32_WAKE_V1)
+#if defined(IOSONATA_STM32_F0)
+	{ IOPORTA, 0, 0, 0 }, { IOPORTC, 13, 1, 0 },
+#elif defined(IOSONATA_STM32_F4)
+	{ IOPORTA, 0, 0, 0 },
+#else
+	{ IOPORTA, 0, 0, 0 }, { IOPORTC, 13, 1, 0 }, { IOPORTE, 6, 2, 0 },
+#endif
+#elif defined(STM32_WAKE_V2)
 	{ IOPORTA, 0, 0, 0 }, { IOPORTC, 13, 1, 0 }, { IOPORTE, 6, 2, 0 },
 	{ IOPORTA, 2, 3, 0 }, { IOPORTC, 5, 4, 0 },
 #elif defined(STM32_WAKE_H7)
@@ -98,13 +115,14 @@ static const Stm32WakePin_t s_Stm32WakePins[] = {
 static inline uint32_t Stm32WakePull(int PortNo, int PinNo)
 {
 	GPIO_TypeDef *reg = Stm32Gpio(PortNo);
+	uint32_t pull;
 
 	if (reg == NULL)
 	{
 		return 0;
 	}
 
-	uint32_t pull = (reg->PUPDR >> (2U * (unsigned)PinNo)) & 3U;
+	pull = (reg->PUPDR >> (2U * (unsigned)PinNo)) & 3U;
 
 	return pull == 3U ? 0U : pull;
 }
@@ -131,14 +149,18 @@ static inline bool Stm32WakePinSet(int PortNo, int PinNo, int Sense)
 	bool on = Sense != IOPINSENSE_DISABLE;
 	uint32_t line;
 	uint32_t bit;
-	uint32_t pull;
-#if defined(STM32_WAKE_V2)
+#if defined(STM32_WAKE_V1)
+	// No pull resistor to keep
+#elif defined(STM32_WAKE_V2)
 	volatile uint32_t *pucr;
 	volatile uint32_t *pdcr;
 	uint32_t pin = 1UL << (unsigned)PinNo;
+	uint32_t pull;
 #elif defined(STM32_WAKE_H7)
 	uint32_t epr;
+	uint32_t pull;
 #else
+	uint32_t pull;
 	volatile uint32_t *pRet = NULL;
 	uint32_t shift;
 	uint32_t sel;
@@ -164,7 +186,6 @@ static inline bool Stm32WakePinSet(int PortNo, int PinNo, int Sense)
 
 	line = s_Stm32WakePins[idx].Line;
 	bit = 1UL << line;
-	pull = on ? Stm32WakePull(PortNo, PinNo) : 0U;
 
 #if defined(RCC_APB1ENR1_PWREN)
 	RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
@@ -174,9 +195,21 @@ static inline bool Stm32WakePinSet(int PortNo, int PinNo, int Sense)
 	(void)RCC->APB1ENR;
 #endif
 
-#if defined(STM32_WAKE_V2)
+#if defined(STM32_WAKE_V1)
+	// Rising level only. The hardware forces the pin to input pull down while
+	// the bit is set.
+	if (low)
+	{
+		return false;
+	}
+	PWR->CSR = on ? (PWR->CSR | (bit << STM32_WAKE_EWUP_POS)) :
+					(PWR->CSR & ~(bit << STM32_WAKE_EWUP_POS));
+
+	return true;
+#elif defined(STM32_WAKE_V2)
 	pucr = &PWR->PUCRA + 2U * (unsigned)PortNo;
 	pdcr = pucr + 1;
+	pull = on ? Stm32WakePull(PortNo, PinNo) : 0U;
 
 	// The wake is off while it is changed
 	PWR->CR3 &= ~bit;
@@ -204,6 +237,7 @@ static inline bool Stm32WakePinSet(int PortNo, int PinNo, int Sense)
 
 	return true;
 #elif defined(STM32_WAKE_H7)
+	pull = on ? Stm32WakePull(PortNo, PinNo) : 0U;
 	epr = PWR->WKUPEPR;
 	epr &= ~(bit | (bit << PWR_WKUPEPR_WKUPP1_Pos) |
 			 (3UL << (PWR_WKUPEPR_WKUPPUPD1_Pos + 2U * line)));
@@ -216,6 +250,7 @@ static inline bool Stm32WakePinSet(int PortNo, int PinNo, int Sense)
 
 	return true;
 #else
+	pull = on ? Stm32WakePull(PortNo, PinNo) : 0U;
 	shift = line * 2U;
 	sel = (uint32_t)s_Stm32WakePins[idx].Select << shift;
 
@@ -266,7 +301,8 @@ static inline bool Stm32WakePinSet(int PortNo, int PinNo, int Sense)
  * @brief	Wake up of the power off for a pin sense of the pin driver
  *
  * A level wakes the MCU, both edges at once cannot be set: a toggle sense is
- * left alone.
+ * left alone. The F0, F4 and L1 wake on a rising level only: a rising or toggle
+ * sense arms the pin, any other sense clears it.
  *
  * @param	PortNo : Port number
  * @param	PinNo  : Pin number
@@ -274,10 +310,17 @@ static inline bool Stm32WakePinSet(int PortNo, int PinNo, int Sense)
  */
 static inline void Stm32WakePinSense(int PortNo, int PinNo, int Sense)
 {
+#if defined(STM32_WAKE_V1)
+	// Rising level only: a rising or toggle sense arms, any other clears
+	(void)Stm32WakePinSet(PortNo, PinNo,
+						  (Sense == IOPINSENSE_HIGH_TRANSITION || Sense == IOPINSENSE_TOGGLE) ?
+						  IOPINSENSE_HIGH_TRANSITION : IOPINSENSE_DISABLE);
+#else
 	if (Sense != IOPINSENSE_TOGGLE)
 	{
 		(void)Stm32WakePinSet(PortNo, PinNo, Sense);
 	}
+#endif
 }
 
 #endif // STM32 wake up pins

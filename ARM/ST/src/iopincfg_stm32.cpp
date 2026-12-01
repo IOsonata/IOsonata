@@ -51,11 +51,6 @@ typedef struct {
 
 static Stm32ExtiHook_t s_ExtiHook[IOPIN_MAX_INT];
 
-#if defined(STM32F030x8) || defined(STM32L152xE)
-// GPIO-only applications need not link SystemPowerOff.
-extern void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense) __attribute__((weak));
-#endif
-
 static bool Stm32GpioEnableClock(int PortNo)
 {
 	if (Stm32Gpio(PortNo) == NULL)
@@ -365,12 +360,6 @@ static void Stm32ExtiEdges(int PinNo, IOPINSENSE Sense)
 #else
 	EXTI->RTSR = (EXTI->RTSR & ~mask) | rising;
 	EXTI->FTSR = (EXTI->FTSR & ~mask) | falling;
-#endif
-#if defined(STM32F030x8) || defined(STM32L152xE)
-	if (Stm32PowerOffPinInterrupt != NULL)
-	{
-		Stm32PowerOffPinInterrupt(s_ExtiHook[PinNo].PortNo, PinNo, (int)Sense);
-	}
 #endif
 }
 
