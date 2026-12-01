@@ -159,8 +159,8 @@ int main()
 	// Out of shutdown
 	IOPinConfig(DIST_XSHUT_PORT, DIST_XSHUT_PIN, DIST_XSHUT_PINOP, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL);
 	IOPinSet(DIST_XSHUT_PORT, DIST_XSHUT_PIN);
-	msDelay(DIST_DEMO_BOOT_MS);
 #endif
+	msDelay(DIST_DEMO_BOOT_MS);
 
 	if (s_I2c.Init(s_I2cCfg) == false)
 	{

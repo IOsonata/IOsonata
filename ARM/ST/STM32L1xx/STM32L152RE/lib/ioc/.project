@@ -312,6 +312,16 @@
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/video/cam_arducam_mega.cpp</locationURI>
 		</link>
+		<link>
+			<name>src/sensors</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/sensors/dist_vl53l0x.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/sensors/dist_vl53l0x.cpp</locationURI>
+		</link>
 	</linkedResources>
 	<variableList>
 		<variable>

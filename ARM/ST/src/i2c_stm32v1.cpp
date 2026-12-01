@@ -288,7 +288,11 @@ static void Stm32V1StopTx(DevIntrf_t *p)
 static void Stm32V1Enable(DevIntrf_t *p)
 {
 	Stm32I2cv1_t *d = Stm32V1Handle(p);
-	if (d) d->pReg->CR1 |= I2C_CR1_PE;
+	if (d)
+	{
+		IOPinCfg(d->pDev->Cfg.pIOPinMap, d->pDev->Cfg.NbIOPins);
+		d->pReg->CR1 |= I2C_CR1_PE;
+	}
 }
 
 static void Stm32V1Disable(DevIntrf_t *p)
@@ -349,11 +353,6 @@ extern "C" bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *cfg)
 	RCC->APB1RSTR &= ~s_Rst[cfg->DevNo];
 	IOPinCfg(cfg->pIOPinMap, cfg->NbIOPins);
 	return Stm32V1Rate(intrf, cfg->Rate) != 0U;
-}
-
-extern "C" void I2CBusReset(I2CDev_t *pDev)
-{
-	if (pDev) Stm32V1Reset(&pDev->DevIntrf);
 }
 
 extern "C" void I2CSetReadRqstData(I2CDev_t *, int, uint8_t *, int) {}
