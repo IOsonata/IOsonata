@@ -54,6 +54,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
+| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | 4 delay check failures across 48 and 24 MHz. Rerun pending with TIM6 at 250 kHz. | Pending | Pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -312,6 +313,21 @@ timer wakes and three button wakes from Standby passed, with CPU and
 peripheral clocks, UART rate, and static and stack RAM checked on resume.
 Both System OFF restarts reported reset reason `0x00000100`. The capture
 ends during the third run at the Standby button prompt.
+
+## STM32F0308-DISCO hardware results
+
+The STM32F030R8 Cortex-M0 started at 48 MHz with PCLK0 at 48 MHz.
+Shared LF and HF clock checks passed. Low-power mode selected 24 MHz and
+performance mode restored 48 MHz. CoreClockTest reported four failures:
+the startup-factor and measured-factor timing checks at each CPU speed.
+
+At 48 MHz the first 100 ms sample reported 2180 us for `usDelay`, 818 us
+for `msDelay` and 1108 us for 1000 calls to `nsDelay(100000)`. TIM6 ran
+at 48 MHz and wrapped every 1.365 ms while interrupts were masked. Its
+update flag records only one pending wrap. The 24 MHz measurements also
+lost wraps. The board configuration now requests 250 kHz for TIM6, giving
+a 262.144 ms counter period at both CPU speeds. Delay calibration awaits
+a new board run.
 
 ## RP2 hardware results
 

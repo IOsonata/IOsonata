@@ -60,6 +60,9 @@ SOFTWARE.
 #define UART_DMA_MODE		false
 #define UART_INT_PRIO		2
 
+// A 100 ms sample with interrupts masked takes 25000 of TIM6's 65536 ticks.
+#define CORE_CLOCK_TEST_HF_TIMER_FREQ 250000U
+
 // CoreClockTest has no wake pin profile, CorePowerTest tests the button.
 // The clock set is the internal oscillator: the crystal of this board is not
 // assumed.
