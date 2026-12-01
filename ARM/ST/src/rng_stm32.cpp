@@ -11,8 +11,9 @@
 		STM32F0/F030 does not have hardware RNG and must not link this file.
 
 		H753 selects HSI48 for the RNG kernel without changing PLL or USB clock
-		selection. Other families require a valid RNG kernel clock configured by
-		their system clock code. Clock and data-ready waits are bounded.
+		selection. The L4 family selects the MSI at 48 MHz, started by the RNG
+		when the core does not run on it. Other families require a valid RNG
+		kernel clock configured by their system clock code. Clock and data-ready waits are bounded.
 
 @author	Hoang Nguyen Hoan
 @date	Jul 2026
@@ -47,6 +48,7 @@ SOFTWARE.
 #include <string.h>
 
 #include "stm32.h"
+#include "clk48_stm32l4.h"
 #include "crypto_rng_stm32.h"
 
 #ifndef RNG_STM32_TIMEOUT
@@ -92,6 +94,12 @@ static bool RngClockEnable(void)
 	}
 	// RNGSEL=0 selects HSI48. USBSEL and all PLL settings are preserved.
 	RCC->D2CCIP2R &= ~RCC_D2CCIP2R_RNGSEL;
+#elif defined(IOSONATA_STM32_L4)
+	// The MSI at 48 MHz is the 48 MHz clock
+	if (Stm32l4Clk48Msi() == false)
+	{
+		return false;
+	}
 #endif
 #if defined(RCC_AHB2ENR_RNGEN)
 	RCC->AHB2ENR |= RCC_AHB2ENR_RNGEN;

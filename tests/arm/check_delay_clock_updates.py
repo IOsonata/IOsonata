@@ -10,7 +10,6 @@ DELAY = ROOT / "ARM/include/idelay.h"
 PORTS = (
 	"ARM/ST/STM32G4xx/src/system_stm32g4xx.c",
 	"ARM/ST/STM32L4xx/src/system_stm32l4xx.c",
-	"ARM/ST/STM32L4xx/src/system_stm32l4plus.c",
 	"ARM/ST/STM32F0xx/src/system_stm32f0xx.c",
 	"ARM/ST/STM32F4xx/src/system_stm32f4xx.c",
 	"ARM/ST/STM32H7xx/src/system_stm32h7xx.c",
