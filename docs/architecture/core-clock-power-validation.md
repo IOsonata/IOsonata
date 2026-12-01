@@ -54,7 +54,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
-| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | Pending | Pending |
+| [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed the direct timer checks at 48 MHz. Nine one-second delay checks failed. Rerun pending with IRQ priority 3. | Pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -347,6 +347,19 @@ at 48 MHz. With these defaults from `d88639e5`, the first 100 ms timing
 block passed at each speed before runtime calibration. Both runtime
 calibration checks passed, the CPU returned to 48 MHz, and all three
 peripheral clock cycles passed. CoreClockTest completed with zero failures.
+
+TimerTest at 48 MHz reported zero low-power and seven HF timers. All seven
+passed the count, frequency, single and continuous trigger, Disable/Enable
+and PowerOff checks. The first `sDelay(1)` call returned in 62 us. Devices
+0 to 6 (TIM6, TIM14, TIM16, TIM17, TIM15, TIM3, TIM1) returned in 67, 67,
+55, 43, 44, 45 and 45 us. The call with the LF clock running took 62 us.
+These nine checks account for all nine failures.
+
+The F030 accepts timer interrupt priorities 0 to 3. The library requested
+priority 5 for `sDelay`, so every TimerInit attempt failed before a trigger
+was armed. The F030x8 managed library now sets `IRQ_PRIO_LOW=3` in Debug
+and Release. Per-timer setup compensation awaits a successful one-second
+measurement on the board.
 
 ## RP2 hardware results
 

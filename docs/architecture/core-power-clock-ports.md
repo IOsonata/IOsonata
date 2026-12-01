@@ -90,7 +90,7 @@ false on these ports.
 | SAM4L | RETENTION. Wake by an EIC pin, the AST timer or the UART receive wake armed with `UARTEnableWake`. The seconds delay borrows an unassigned AST. | Backup with wake pins and backup registers | Changes synchronous dividers together. Active peripherals can refuse the change. |
 | SAM4E | CPU sleep keeps TC and MCK running for interrupt wake. A nonzero seconds delay is unavailable because the Timer driver exposes TC channels only. | Backup with wake pins and backup registers | Changes the MCK prescaler when peripheral clock users permit it. |
 
-| STM32F0 | Stop with RTC or pin interrupt wake, the HSE and PLL start again on exit. The seconds delay is unavailable. | Standby, wake pins PA0 and PC13 | Divides HCLK by two, flash wait states follow. |
+| STM32F0 | Stop with RTC or pin interrupt wake, the HSE and PLL start again on exit. On F030x8, `sDelay` uses an HF timer in light sleep. | Standby, wake pins PA0 and PC13 | Divides HCLK by two, flash wait states follow. |
 
 The STM32F0 port sets the clock once in `SystemInit` from `g_McuOsc`:
 HSI, HSI/2 PLL, or the HSE crystal or external clock with PREDIV and PLL, the
@@ -105,8 +105,9 @@ they are ported. `tests/stm32f0/run_clock.py` runs the system file in an
 instruction set emulator with a model of the RCC, flash wait states, PWR and
 Stop mode. The F030x8 CoreClockTest, CorePowerTest and TimerTest build in
 Debug and Release. On the STM32F0308-DISCO, CoreClockTest passed at 48 and
-24 MHz with the compiled-in delay factors. TimerTest and CorePowerTest
-await hardware verification.
+24 MHz with the compiled-in delay factors. The direct timer checks passed
+on all seven timers. The one-second delays await a rerun with interrupt
+priority 3. CorePowerTest hardware verification is pending.
 
 Arm GCC linked CoreClockTest and CorePowerTest in Debug and Release for
 SAMD21, SAM4LCxC, SAM4LSxC and SAM4E16E using the project sources and
