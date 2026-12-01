@@ -93,10 +93,6 @@ int main()
 		SYSTEM_RESET_POWERON, SYSTEM_RESET_WAKE_PIN, SYSTEM_RESET_WDT,
 		SYSTEM_RESET_SOFT, SYSTEM_RESET_PIN
 	};
-	static const int ports[] = {0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0};
-	static const int pins[] = {0,1,2,4,5,8,9,11,14,19,20,30,2,5,15,16};
-	uint32_t before;
-	uint32_t bit;
 	int i;
 
 	for (i = 0; i < 5; i++)
@@ -118,35 +114,6 @@ int main()
 	s_Supc.SUPC_WUMR = SUPC_WUMR_RTTEN;
 	s_Rtt.RTT_SR = RTT_SR_ALMS;
 	assert(SystemResetReason() == SYSTEM_RESET_WAKE_TIMER);
-	for (i = 0; i < 16; i++)
-	{
-		bit = 1U << i;
-		s_Supc.SUPC_WUIR = 0xffffffffU;
-		assert(Sam4eWakePin(ports[i], pins[i], IOPINSENSE_LOW_TRANSITION));
-		assert(s_Supc.SUPC_WUIR == (0xffffffffU & ~(bit << 16)));
-		assert(Sam4eWakePin(ports[i], pins[i], IOPINSENSE_HIGH_TRANSITION));
-		assert(s_Supc.SUPC_WUIR == 0xffffffffU);
-		assert(Sam4eWakePin(ports[i], pins[i], IOPINSENSE_DISABLE));
-		assert(s_Supc.SUPC_WUIR == (0xffffffffU & ~(bit | (bit << 16))));
-		assert(s_Mask == 0);
-	}
-	before = s_Supc.SUPC_WUIR;
-	assert(!Sam4eWakePin(-1, 0, IOPINSENSE_LOW_TRANSITION));
-	assert(!Sam4eWakePin(0, 3, IOPINSENSE_LOW_TRANSITION));
-	assert(!Sam4eWakePin(0, 0, IOPINSENSE_TOGGLE));
-	assert(s_Supc.SUPC_WUIR == before);
-	// The pin driver arms and disarms the wake pin with its interrupt
-	s_Supc.SUPC_WUIR = 0;
-	Sam4ePowerOffPinInterrupt(IOPORTA, 0, IOPINSENSE_HIGH_TRANSITION);
-	assert(s_Supc.SUPC_WUIR == (1U | (1U << 16)));
-	Sam4ePowerOffPinInterrupt(IOPORTA, 0, IOPINSENSE_LOW_TRANSITION);
-	assert(s_Supc.SUPC_WUIR == 1U);
-	Sam4ePowerOffPinInterrupt(IOPORTA, 0, IOPINSENSE_TOGGLE);
-	assert(s_Supc.SUPC_WUIR == 1U);
-	Sam4ePowerOffPinInterrupt(IOPORTA, 0, IOPINSENSE_DISABLE);
-	assert(s_Supc.SUPC_WUIR == 0U);
-	Sam4ePowerOffPinInterrupt(IOPORTA, 3, IOPINSENSE_HIGH_TRANSITION);
-	assert(s_Supc.SUPC_WUIR == 0U);
 	assert(SystemRetRegCount() == 20);
 	for (i = 0; i < 20; i++)
 	{
@@ -184,5 +151,5 @@ int main()
 	assert(Sam4eSlowClockSelect(OSC_TYPE_TCXO, 32768));
 	assert(s_Clock.SUPC_MR == (SUPC_MR_KEY_PASSWD | SUPC_MR_BODRSTEN | SUPC_MR_OSCBYPASS));
 	assert(!Sam4eSlowClockSelect(OSC_TYPE_XTAL, 32768));
-	puts("SAM4E reset, wake pins, retention, Backup entry and slow clock PASS");
+	puts("SAM4E reset, retention, Backup entry and slow clock PASS");
 }

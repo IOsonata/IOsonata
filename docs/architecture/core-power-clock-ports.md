@@ -679,9 +679,9 @@ the stock one come from the two measured points of each part.
 
 `system_power_sam4e.cpp` implements the power functions. `SystemInit` captures
 reset/wake status before a clock read can clear SUPC status. Reset reasons are
-cached. Wake pins use the WKUP0..15 assignments in datasheet tables 10-2/10-3.
-The application enables the pin interrupt with the pin driver and configures
-the pin as a GPIO input; analog or capture uses of
+cached. Wake pins use the WKUP0..15 assignments in datasheet tables 10-2/10-3,
+set by the pin driver. The application enables the pin interrupt with the pin
+driver and configures the pin as a GPIO input; analog or capture uses of
 the same pin must be stopped first. Both high and low wake levels are supported.
 
 Backup mode switches off the core regulator and all SRAM. It keeps 20 GPBR
@@ -702,9 +702,11 @@ performance clock by two more, and returns false at the prescaler of 64. It
 reads no peripheral or HF user state; the caller sets the timing of its devices
 again, as the peripheral clocks are the MCK. `SystemCoreClockSelect` and
 `SystemLowFreqClockSelect` are not defined: the sources are selected at
-startup only. A pin interrupt of the pin driver on a SUPC wake pin arms the
-same wake level for the Backup mode (`Sam4ePowerOffPinInterrupt`); no
-`SystemWakePin` is defined.
+startup only. The wake setting is not
+part of the core power code: the pin driver (`iopincfg_sam4e.c`, with
+`sam4e_wakepin.h`) sets the SUPC wake input of a pin to the level its interrupt
+senses and clears it when the interrupt is disabled. No `SystemWakePin` is
+defined.
 
 `system_clock_sam4e.cpp` implements slow-clock selection and oscillator
 initialization. RC is 32 kHz; crystal/bypass is 32768 Hz. Switching to the external

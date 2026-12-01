@@ -1,10 +1,9 @@
 /**-------------------------------------------------------------------------
 @file system_power_sam4e.cpp
-@brief SAM4E reset reason, Backup mode, wake pins and retention registers.
+@brief SAM4E reset reason, Backup mode and retention registers.
 
 Backup mode removes power from all SRAM. GPBR retains 20 words while VDDIO
-is supplied. The caller configures wake pins as GPIO inputs before selecting
-wake polarity. Pin assignments follow SAM4E datasheet tables 10-2 and 10-3.
+is supplied. The wake pins are set by the pin driver, see sam4e_wakepin.h.
 Reset status is captured during SystemInit before another SUPC_SR read can
 clear wake flags. RTC and RTT wake sources remain owned by their drivers.
 
@@ -39,16 +38,6 @@ SOFTWARE.
 
 static bool s_Sam4eResetRead;
 static uint32_t s_Sam4eResetReason;
-
-static const struct {
-	int Port;
-	int Pin;
-} s_Sam4eWakePins[] = {
-	{ IOPORTA, 0 }, { IOPORTA, 1 }, { IOPORTA, 2 }, { IOPORTA, 4 },
-	{ IOPORTA, 5 }, { IOPORTA, 8 }, { IOPORTA, 9 }, { IOPORTA, 11 },
-	{ IOPORTA, 14 }, { IOPORTA, 19 }, { IOPORTA, 20 }, { IOPORTA, 30 },
-	{ IOPORTB, 2 }, { IOPORTB, 5 }, { IOPORTA, 15 }, { IOPORTA, 16 }
-};
 
 uint32_t SystemResetReason(void)
 {
@@ -103,54 +92,6 @@ uint32_t SystemResetReason(void)
 	s_Sam4eResetReason = reason;
 	s_Sam4eResetRead = true;
 	return reason;
-}
-
-// Wake up of the Backup mode by a pin: the sense of the wake pin input.
-static bool Sam4eWakePin(int PortNo, int PinNo, int Sense)
-{
-	uint32_t state;
-	uint32_t reg;
-	uint32_t bit;
-	unsigned i;
-
-	if (Sense != IOPINSENSE_DISABLE && Sense != IOPINSENSE_LOW_TRANSITION &&
-		Sense != IOPINSENSE_HIGH_TRANSITION)
-	{
-		return false;
-	}
-	for (i = 0; i < sizeof(s_Sam4eWakePins) / sizeof(s_Sam4eWakePins[0]); i++)
-	{
-		if (PortNo == s_Sam4eWakePins[i].Port && PinNo == s_Sam4eWakePins[i].Pin)
-		{
-			bit = 1UL << i;
-			state = DisableInterrupt();
-			reg = SAM4E_SUPC->SUPC_WUIR & ~(bit | (bit << 16));
-			if (Sense != IOPINSENSE_DISABLE)
-			{
-				reg |= bit;
-			}
-			if (Sense == IOPINSENSE_HIGH_TRANSITION)
-			{
-				reg |= bit << 16;
-			}
-			SAM4E_SUPC->SUPC_WUIR = reg;
-			EnableInterrupt(state);
-			return true;
-		}
-	}
-	return false;
-}
-
-// Pin interrupt configuration of the pin driver, as the wake up of the Backup
-// mode. A pin interrupt on a wake pin of the SUPC wakes the MCU from Backup
-// with the same level. Sense is an IOPINSENSE value. A wake up by both levels
-// cannot be armed.
-void Sam4ePowerOffPinInterrupt(int PortNo, int PinNo, int Sense)
-{
-	if (Sense != IOPINSENSE_TOGGLE)
-	{
-		(void)Sam4eWakePin(PortNo, PinNo, Sense);
-	}
 }
 
 void SystemPowerOff(void)
