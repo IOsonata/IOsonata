@@ -61,8 +61,8 @@ extern "C" int main(void)
 	for (int i = 0; i < 4; i++)
 	{
 		CHECK(SystemPeriphClockGet(i) == 100000000UL);
-		CHECK(SystemPeriphClockSet(i, 24000000UL) == 25000000UL);
-		CHECK(SystemPeriphClockSet(i, 0) == 12500000UL);
+		CHECK(SystemPeriphClockSet(i, 24000000UL) == 100000000UL);
+		CHECK(SystemPeriphClockSet(i, 0) == 100000000UL);
 		CHECK(SystemPeriphClockSet(i, UINT32_MAX) == 100000000UL);
 	}
 	CHECK(SystemPeriphClockGet(-1) == 0);

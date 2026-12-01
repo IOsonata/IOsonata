@@ -139,6 +139,7 @@ static uint32_t s_Ppre[3];						// APB1, APB2 and APB7 prescaler fields of the p
 static uint32_t s_HfUsers;
 static uint32_t s_LfUsers;
 static uint32_t s_LfStartUs;
+static bool s_bLfStarting;
 static bool s_bLfStarted;						// The low frequency oscillator was started by Enable
 static SYSTEM_POWER_MODE s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
 
@@ -655,32 +656,6 @@ uint32_t SystemPeriphClockGet(int Idx)
 	return SystemCoreClock >> APBPrescTable[ppre];
 }
 
-// The APB prescaler field of the performance mode, of the divider nearest to
-// Freq, 1 to 16
-static uint32_t Stm32waPpreField(uint32_t Freq)
-{
-	uint32_t div = Freq == 0U ? 16U : (s_MainHz + (Freq >> 1)) / Freq;
-
-	if (div < 2U)
-	{
-		return 0;
-	}
-	if (div < 4U)
-	{
-		return 4;
-	}
-	if (div < 8U)
-	{
-		return 5;
-	}
-	if (div < 16U)
-	{
-		return 6;
-	}
-
-	return 7;
-}
-
 // The prescaler of the low power mode keeps the APB frequency when the AHB
 // divides by two
 static uint32_t Stm32waPpreLow(uint32_t Field)
@@ -704,34 +679,10 @@ static void Stm32waPpreWrite(int Idx, uint32_t Field)
 	}
 }
 
-/* Set a peripheral clock (PCLK) frequency
- *
- * Selects the APB prescaler giving the closest frequency, HCLK divided by 1
- * to 16. 0 Hz gives the lowest.
- *
- * Idx : 0 PCLK1 (APB1), 1 PCLK2 (APB2), 2 PCLK7 (APB7)
- *
- * Return the frequency in effect in Hz, 0 for a bad clock number.
- */
+// Each APB clock is shared by the peripherals on that bus.
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-	uint32_t field;
-	uint32_t state;
-
-	if (Idx < 0 || Idx > 2 || Freq > SYSTEM_CORE_CLOCK_MAX)
-	{
-		return 0;
-	}
-	state = __get_PRIMASK();
-	__disable_irq();
-	field = Stm32waPpreField(Freq);
-	s_Ppre[Idx] = field;
-	if (s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER)
-	{
-		field = Stm32waPpreLow(field);
-	}
-	Stm32waPpreWrite(Idx, field);
-	__set_PRIMASK(state);
+	(void)Freq;
 
 	return SystemPeriphClockGet(Idx);
 }
@@ -868,34 +819,30 @@ static bool Stm32waLfInUse(void)
 
 bool SystemLowFreqClockEnable(void)
 {
-	uint32_t state;
+	uint32_t state = __get_PRIMASK();
 	uint32_t us = 0;
-	bool first = false;
 	bool ready = true;
 
-	state = __get_PRIMASK();
 	__disable_irq();
-	first = s_LfUsers == 0U && Stm32waLfRunning() == false;
-	__set_PRIMASK(state);
-	if (first)
+	if (s_bLfStarting || s_LfUsers == UINT32_MAX)
 	{
-		ready = Stm32waLfStart(&us);
+		__set_PRIMASK(state);
+		return false;
 	}
-	state = __get_PRIMASK();
-	__disable_irq();
-	if (ready && s_LfUsers != UINT32_MAX)
+	if (s_LfUsers == 0U && Stm32waLfRunning() == false)
 	{
-		if (first)
-		{
-			s_bLfStarted = true;
-		}
-		// The wait belongs to this Enable. A request for a running clock takes zero.
+		// Only the cold start waits with the caller's interrupt mask restored.
+		s_bLfStarting = true;
+		__set_PRIMASK(state);
+		ready = Stm32waLfStart(&us);
+		__disable_irq();
+		s_bLfStarting = false;
+		s_bLfStarted = ready;
+	}
+	if (ready)
+	{
 		s_LfStartUs = us;
 		s_LfUsers++;
-	}
-	else
-	{
-		ready = false;
 	}
 	__set_PRIMASK(state);
 

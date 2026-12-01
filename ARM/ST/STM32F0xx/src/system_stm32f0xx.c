@@ -90,6 +90,7 @@ static uint32_t s_Sw = RCC_CFGR_SW_HSI;			// SW field of the clock in use
 static uint32_t s_HfUsers;
 static uint32_t s_LfUsers;
 static uint32_t s_LfStartUs;
+static bool s_bLfStarting;
 static bool s_bLfStarted;						// The low frequency oscillator was started by Enable
 static SYSTEM_POWER_MODE s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
 
@@ -468,34 +469,30 @@ static bool Stm32f0LfInUse(void)
 
 bool SystemLowFreqClockEnable(void)
 {
-	uint32_t state;
+	uint32_t state = __get_PRIMASK();
 	uint32_t us = 0;
-	bool first = false;
 	bool ready = true;
 
-	state = __get_PRIMASK();
 	__disable_irq();
-	first = s_LfUsers == 0U && Stm32f0LfRunning() == false;
-	__set_PRIMASK(state);
-	if (first)
+	if (s_bLfStarting || s_LfUsers == UINT32_MAX)
 	{
-		ready = Stm32f0LfStart(&us);
+		__set_PRIMASK(state);
+		return false;
 	}
-	state = __get_PRIMASK();
-	__disable_irq();
-	if (ready && s_LfUsers != UINT32_MAX)
+	if (s_LfUsers == 0U && Stm32f0LfRunning() == false)
 	{
-		if (first)
-		{
-			s_bLfStarted = true;
-		}
-		// Only the request that starts the oscillator waits for it.
+		// Only the cold start waits with the caller's interrupt mask restored.
+		s_bLfStarting = true;
+		__set_PRIMASK(state);
+		ready = Stm32f0LfStart(&us);
+		__disable_irq();
+		s_bLfStarting = false;
+		s_bLfStarted = ready;
+	}
+	if (ready)
+	{
 		s_LfStartUs = us;
 		s_LfUsers++;
-	}
-	else
-	{
-		ready = false;
 	}
 	__set_PRIMASK(state);
 

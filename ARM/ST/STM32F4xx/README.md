@@ -31,8 +31,8 @@ that fails too.
 The regulator stays in scale 1, the setting of the reset. APB1 and APB2 each
 run at the highest frequency within the limit of their bus, for example 42 and
 84 MHz at 84 MHz, 42 and 84 MHz at 168 MHz, 45 and 90 MHz at 180 MHz.
-`SystemPeriphClockSet` index 0 is APB1 and index 1 is APB2, it chooses the
-closest divider within the limit and returns the frequency in effect. The APB
+`SystemPeriphClockSet` returns the configured rate of APB1 (index 0) or APB2
+(index 1) and leaves the shared bus divider in effect. The APB
 prescalers are at 16 while the clock switches, no bus runs above its limit.
 
 Flash wait states are one per 30 MHz of HCLK, for a supply of 2.7 V to 3.6 V.

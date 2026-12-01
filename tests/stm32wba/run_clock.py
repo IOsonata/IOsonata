@@ -669,12 +669,12 @@ def main():
     # 8 bus prescalers at 100 MHz
     r = take(14)
     expect(r[:6] == [f100] * 4 + [XTAL, HSE], f'before the prescalers {r[:6]}')
-    expect(r[6:10] == [50_000_000, 25_000_000, f100 >> 4, 0], f'prescaler results {r[6:10]}')
-    expect(r[10:] == [f100, 50_000_000, 25_000_000, f100 >> 4], f'clocks after the prescalers {r[10:]}')
+    expect(r[6:10] == [f100, f100, f100, 0], f'prescaler results {r[6:10]}')
+    expect(r[10:] == [f100] * 4, f'clocks after the prescalers {r[10:]}')
 
-    # 9 low power mode: HCLK divided by 2 and the APB dividers one step down
+    # 9 Low power halves HCLK and each undivided APB follows it.
     r = take(13)
-    expect(r == [1, 1, 50_000_000, 50_000_000, 25_000_000, f100 >> 4, 1, 0, f100, 50_000_000, 25_000_000, f100 >> 4, 0],
+    expect(r == [1, 1] + [f100 // 2] * 4 + [1, 0] + [f100] * 4 + [0],
            f'power modes {r}')
     expect(kinds(9) == ['CFG', 'CFG', 'WS', 'WS', 'CFG', 'CFG'] and [x[1] for x in P(9) if x[0] == 'WS'] == [1, 3],
            f'wait states follow the AHB divider {P(9)}')

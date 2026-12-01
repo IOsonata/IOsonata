@@ -54,7 +54,6 @@ SOFTWARE.
 
 #define SYSTEM_CORE_CLOCK				400000000UL		// Voltage scale 1
 #define SYSTEM_HCLK_MAX					200000000UL		// AXI and AHB clock in voltage scale 1
-#define SYSTEM_APB_MAX					100000000UL
 #define SYSTEM_NSDELAY_CORE_FACTOR		(3UL)			// Cycles of an nsDelay loop
 
 #define SYSTEM_HSI_FREQ					64000000UL
@@ -130,6 +129,7 @@ static uint32_t s_Ppre[4];						// APB prescaler fields of the performance mode
 static uint32_t s_HfUsers;
 static uint32_t s_LfUsers;
 static uint32_t s_LfStartUs;
+static bool s_bLfStarting;
 static bool s_bLfStarted;						// The low frequency oscillator was started by Enable
 static SYSTEM_POWER_MODE s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
 
@@ -567,35 +567,6 @@ uint32_t SystemPeriphClockGet(int Idx)
 	return (pre & 4U) != 0U ? SystemD2Clock >> ((pre & 3U) + 1U) : SystemD2Clock;
 }
 
-// The APB prescaler field of the performance mode, of the divider nearest to
-// Freq, 1 to 16, with an APB clock of at most 100 MHz
-static uint32_t Stm32h7PpreField(uint32_t Freq)
-{
-	uint32_t hclk = s_MainHz >> D1CorePrescTable[(RCC->D1CFGR & RCC_D1CFGR_D1CPRE) >> RCC_D1CFGR_D1CPRE_Pos];
-	uint32_t best = 4U;
-	uint32_t error = UINT32_MAX;
-
-	// The clock of the divider is HCLK of the performance mode
-	hclk >>= D1CorePrescTable[(RCC->D1CFGR & RCC_D1CFGR_HPRE) >> RCC_D1CFGR_HPRE_Pos];
-	if (s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER)
-	{
-		hclk <<= 1;
-	}
-	for (uint32_t shift = 0; shift <= 4U; shift++)
-	{
-		uint32_t rate = hclk >> shift;
-		uint32_t diff = rate > Freq ? rate - Freq : Freq - rate;
-
-		if (rate <= SYSTEM_APB_MAX && diff < error)
-		{
-			best = shift;
-			error = diff;
-		}
-	}
-
-	return best == 0U ? 0U : best + 3U;
-}
-
 // The prescaler of the low power mode keeps the APB frequency when the CPU
 // clock and HCLK divide by two
 static uint32_t Stm32h7PpreLow(uint32_t Field)
@@ -603,28 +574,10 @@ static uint32_t Stm32h7PpreLow(uint32_t Field)
 	return Field > 4U ? Field - 1U : 0U;
 }
 
-// Frequency in effect of the APB clock, the divider nearest to Freq
+// Each APB clock is shared by the peripherals on that bus.
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-	uint32_t pos;
-	volatile uint32_t *reg = Stm32h7PrescReg(Idx, &pos);
-	uint32_t field;
-	uint32_t state;
-
-	if (reg == 0)
-	{
-		return 0;
-	}
-	state = __get_PRIMASK();
-	__disable_irq();
-	field = Stm32h7PpreField(Freq);
-	s_Ppre[Idx] = field;
-	if (s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER)
-	{
-		field = Stm32h7PpreLow(field);
-	}
-	*reg = (*reg & ~(7UL << pos)) | (field << pos);
-	__set_PRIMASK(state);
+	(void)Freq;
 
 	return SystemPeriphClockGet(Idx);
 }
@@ -745,34 +698,30 @@ static bool Stm32h7LfInUse(void)
 
 bool SystemLowFreqClockEnable(void)
 {
-	uint32_t state;
+	uint32_t state = __get_PRIMASK();
 	uint32_t us = 0;
-	bool first = false;
 	bool ready = true;
 
-	state = __get_PRIMASK();
 	__disable_irq();
-	first = s_LfUsers == 0U && Stm32h7LfRunning() == false;
-	__set_PRIMASK(state);
-	if (first)
+	if (s_bLfStarting || s_LfUsers == UINT32_MAX)
 	{
-		ready = Stm32h7LfStart(&us);
+		__set_PRIMASK(state);
+		return false;
 	}
-	state = __get_PRIMASK();
-	__disable_irq();
-	if (ready && s_LfUsers != UINT32_MAX)
+	if (s_LfUsers == 0U && Stm32h7LfRunning() == false)
 	{
-		if (first)
-		{
-			s_bLfStarted = true;
-		}
-		// The wait belongs to this Enable. A request for a running clock takes zero.
+		// Only the cold start waits with the caller's interrupt mask restored.
+		s_bLfStarting = true;
+		__set_PRIMASK(state);
+		ready = Stm32h7LfStart(&us);
+		__disable_irq();
+		s_bLfStarting = false;
+		s_bLfStarted = ready;
+	}
+	if (ready)
+	{
 		s_LfStartUs = us;
 		s_LfUsers++;
-	}
-	else
-	{
-		ready = false;
 	}
 	__set_PRIMASK(state);
 

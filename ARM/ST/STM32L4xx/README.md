@@ -35,8 +35,8 @@ any other value the fastest at or below it, the slowest when the value is
 below all. At the same frequency the crystal is used before the internal
 clocks, then the clock without the PLL, then the MSI before the HSI16. A
 crystal that does not start leaves the internal clocks. The flash wait states
-are set before a clock goes up and after one goes down. APB1 and APB2 run at
-HCLK / 2.
+are set before a clock goes up and after one goes down. APB1 and APB2 start at
+HCLK / 2. For either bus, `SystemPeriphClockSet` returns the configured rate.
 
 `SystemPowerModeSet` divides HCLK by two for `SYSTEM_POWER_MODE_LOW_POWER`; the
 APB prescalers drop one step so the APB clocks keep their frequency, and the

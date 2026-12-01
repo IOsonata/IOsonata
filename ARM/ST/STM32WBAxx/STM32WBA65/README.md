@@ -295,7 +295,8 @@ either voltage-ready acknowledgement times out. It leaves the current clock
 running and updates SystemCoreClock instead of proceeding to an unsafe step.
 `SystemCoreClockUpdate` applies the AHB divider to the stored clock.
 `SystemCoreClockSelect` and `SystemLowFreqClockSelect` are not present.
-`SystemPeriphClockSet` sets the APB prescalers, index 0 PCLK1, 1 PCLK2, 2 PCLK7.
+`SystemPeriphClockSet` returns the configured shared bus rate for index 0
+(PCLK1), 1 (PCLK2) or 2 (PCLK7).
 `SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` divides HCLK by two and lowers
 the APB prescalers one step, the flash wait states follow. `SystemSleep` is
 Stop 1: the HSE32 and PLL1 start again on exit and the clock of before is

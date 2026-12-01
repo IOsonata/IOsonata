@@ -701,9 +701,11 @@ def test_power_mode(e):
 	check('log of the same mode', e.m.log, [])
 	check('refuse a mode', e.call(pm, 7), 0)
 	check('refuse a mode 2', e.call(pm, 2), 0)
-	# APB1 at 1/4 of HCLK, APB2 as fast as it can run
-	check('APB1 set', e.call('SystemPeriphClockSet', 0, hclk // 4), hclk // 4)
-	check('APB2 set', e.call('SystemPeriphClockSet', 1, hclk), hclk // 2)
+	apb = [hclk // 2] * 4
+	for index, rate in enumerate(apb):
+		for request in (0, rate // 2, 0xFFFFFFFF):
+			check('shared APB rate', e.call('SystemPeriphClockSet', index, request), rate)
+			check('shared APB register writes', e.m.log, [])
 	check('low power', e.call(pm, LOWP), 1)
 	check('mode get', e.call('SystemPowerModeGet'), LOWP)
 	check('core divider', e.reg('D1CFGR') & D1CPRE, 8 << 8)
@@ -712,12 +714,11 @@ def test_power_mode(e):
 	check('HCLK', e.call('SystemHFClockGet'), hclk // 2)
 	check('wait state', e.reg('ACR') & LATENCY, prod_ws(hclk // 2))
 	check('WRHIGHFREQ', (e.reg('ACR') & WRHIGHFREQ) >> 4, min_wr(hclk // 2))
-	check('APB1 keeps its frequency', e.call('SystemPeriphClockGet', 0), hclk // 4)
-	check('APB2 keeps its frequency', e.call('SystemPeriphClockGet', 1), hclk // 2)
-	check('APB3 keeps its frequency', e.call('SystemPeriphClockGet', 2), hclk // 2)
-	check('APB4 keeps its frequency', e.call('SystemPeriphClockGet', 3), hclk // 2)
-	check('APB1 set in low power', e.call('SystemPeriphClockSet', 0, hclk // 8), hclk // 8)
-	check('APB1 in low power', e.call('SystemPeriphClockGet', 0), hclk // 8)
+	for index, rate in enumerate(apb):
+		low_rate = min(rate, hclk // 2)
+		check('APB in low power', e.call('SystemPeriphClockGet', index), low_rate)
+		check('shared APB request in low power', e.call('SystemPeriphClockSet', index, low_rate // 2), low_rate)
+		check('shared APB register writes in low power', e.m.log, [])
 	f_low = e.var('SystemMicroSecLoopCnt')
 	check('same mode again', e.call(pm, LOWP), 1)
 	check('performance', e.call(pm, PERF), 1)
@@ -725,8 +726,8 @@ def test_power_mode(e):
 	check('core divider back', e.reg('D1CFGR') & D1CPRE, 0)
 	check('core clock back', e.call('SystemCoreClockGet'), hz)
 	check('HCLK back', e.call('SystemHFClockGet'), hclk)
-	check('APB1 back', e.call('SystemPeriphClockGet', 0), hclk // 8)
-	check('APB2 back', e.call('SystemPeriphClockGet', 1), hclk // 2)
+	for index, rate in enumerate(apb):
+		check('APB after restore', e.call('SystemPeriphClockGet', index), rate)
 	check('delay factor follows the clock', e.var('SystemMicroSecLoopCnt') > f_low, True)
 	# A divider set by other code is refused
 	e.m.mem[OFF['D1CFGR']] = (e.m.mem[OFF['D1CFGR']] & ~HPRE) | 9
@@ -736,7 +737,6 @@ def test_power_mode(e):
 	# Out of range
 	check('peripheral index', e.call('SystemPeriphClockSet', 4, 1000), 0)
 	check('peripheral get index', e.call('SystemPeriphClockGet', 7), 0)
-	check('peripheral zero', e.call('SystemPeriphClockSet', 1, 0), hclk // 16)
 	e.start(OSC_RC, 64000000, OSC_RC, 64000000)
 	check('64 MHz', e.call('SystemCoreClockGet'), 64000000)
 	check('low power at 64 MHz', e.call(pm, LOWP), 1)

@@ -179,6 +179,7 @@ static uint32_t s_Ppre[2];						// APB1 and APB2 prescaler fields of the perform
 static uint32_t s_HfUsers;
 static uint32_t s_LfUsers;
 static uint32_t s_LfStartUs;
+static bool s_bLfStarting;
 static bool s_bLfStarted;						// The low frequency oscillator was started by Enable
 static bool s_bOd;								// Over-drive is on
 static SYSTEM_POWER_MODE s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
@@ -680,34 +681,10 @@ uint32_t SystemPeriphClockGet(int Idx)
 	return (f & 4U) != 0U ? SystemCoreClock >> ((f & 3U) + 1U) : SystemCoreClock;
 }
 
-// Frequency in effect of the APB clock, the divider nearest to Freq and within
-// the limit of the bus
+// Each APB clock is shared by the peripherals on that bus.
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-	uint32_t field;
-	uint32_t state;
-
-	if (Idx < 0 || Idx > 1 || Freq > SYSTEM_CORE_CLOCK)
-	{
-		return 0;
-	}
-	state = __get_PRIMASK();
-	__disable_irq();
-	field = Stm32f4PpreField(Idx, Freq);
-	s_Ppre[Idx] = field;
-	if (s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER)
-	{
-		field = Stm32f4PpreLow(field);
-	}
-	if (Idx == 0)
-	{
-		RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_PPRE1_Msk) | (field << RCC_CFGR_PPRE1_Pos);
-	}
-	else
-	{
-		RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_PPRE2_Msk) | (field << RCC_CFGR_PPRE2_Pos);
-	}
-	__set_PRIMASK(state);
+	(void)Freq;
 
 	return SystemPeriphClockGet(Idx);
 }
@@ -830,34 +807,30 @@ static bool Stm32f4LfInUse(void)
 
 bool SystemLowFreqClockEnable(void)
 {
-	uint32_t state;
+	uint32_t state = __get_PRIMASK();
 	uint32_t us = 0;
-	bool first = false;
 	bool ready = true;
 
-	state = __get_PRIMASK();
 	__disable_irq();
-	first = s_LfUsers == 0U && Stm32f4LfRunning() == false;
-	__set_PRIMASK(state);
-	if (first)
+	if (s_bLfStarting || s_LfUsers == UINT32_MAX)
 	{
-		ready = Stm32f4LfStart(&us);
+		__set_PRIMASK(state);
+		return false;
 	}
-	state = __get_PRIMASK();
-	__disable_irq();
-	if (ready && s_LfUsers != UINT32_MAX)
+	if (s_LfUsers == 0U && Stm32f4LfRunning() == false)
 	{
-		if (first)
-		{
-			s_bLfStarted = true;
-		}
-		// The wait belongs to this Enable. A request for a running clock takes zero.
+		// Only the cold start waits with the caller's interrupt mask restored.
+		s_bLfStarting = true;
+		__set_PRIMASK(state);
+		ready = Stm32f4LfStart(&us);
+		__disable_irq();
+		s_bLfStarting = false;
+		s_bLfStarted = ready;
+	}
+	if (ready)
+	{
 		s_LfStartUs = us;
 		s_LfUsers++;
-	}
-	else
-	{
-		ready = false;
 	}
 	__set_PRIMASK(state);
 

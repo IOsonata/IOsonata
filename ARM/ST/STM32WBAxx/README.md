@@ -70,8 +70,9 @@ over PLL1R. The default declaration is the internal RC for both clocks:
 flash wait states are one per 32 MHz of HCLK and cover the HSI16 that runs
 during the switch, and HCLK5 for the radio is divided to stay within 32 MHz
 (12 MHz in range 2). PLL1R is selected through its two step divider as the ST
-HAL does. HCLK, PCLK1, PCLK2 and PCLK7 start undivided, `SystemPeriphClockSet`
-(index 0, 1 and 2) changes the three APB dividers.
+HAL does. HCLK, PCLK1, PCLK2 and PCLK7 start undivided. `SystemPeriphClockSet`
+returns the configured rate of PCLK1, PCLK2 or PCLK7 (indices 0, 1 and 2)
+and leaves the shared APB dividers in effect.
 
 `SystemHighFreqClockEnable` and `Disable` are counted, the CPU clock is already
 running. `SystemLowFreqClockEnable` starts the LSI1, or the LSE with LSESYSEN
