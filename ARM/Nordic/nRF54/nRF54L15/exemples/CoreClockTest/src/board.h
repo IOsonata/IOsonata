@@ -93,14 +93,14 @@ SOFTWARE.
 #endif
 
 // Same crystals on both boards: HFXO 32 MHz, 8 pF; LFXO 32.768 kHz, 9 pF.
-// The last value is CoreFreq: 64000000 runs the test at 64 MHz, 0 at the
-// fastest, 128 MHz.
+// The last value is CoreFreq: 0 runs the test at the fastest, 128 MHz.
+// 64000000 runs it at 64 MHz.
 #define MCUOSC	{ \
 	{ OSC_TYPE_XTAL, 32000000, 20, 80 }, \
 	{ OSC_TYPE_XTAL, 32768, 20, 90 }, \
 	false, \
 	0, \
-	64000000 \
+	0 \
 }
 
 
