@@ -13,7 +13,8 @@ November 25, 2026.
 | SAM4E | No | No | Not reviewed | No |
 | nRF52, nRF5340 App/Net, nRF54L15/LM20A/LM20B, nRF9160/91x1 | Yes | Yes | Yes | Yes |
 | ST STM32F0 | Yes, F030x8 clock tested | Yes | Yes, F030x8 Stop tested | Yes, F030x8 PA0 tested in Stop and System OFF |
-| ST F4, G4, H7, L1, L4, L4+, WBA | No | Not reviewed | Not reviewed | No |
+| ST STM32L4, L4+ | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| ST F4, G4, H7, L1, WBA | No | Not reviewed | Not reviewed | No |
 | NXP LPC11Uxx, LPC17xx, LPC546xx | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | Renesas | No | Not reviewed | Not reviewed | No |
 | Espressif | No | Not reviewed | No | No |
@@ -91,6 +92,7 @@ false on these ports.
 | SAM4E | CPU sleep keeps TC and MCK running for interrupt wake. A nonzero seconds delay is unavailable because the Timer driver exposes TC channels only. | Backup with wake pins and backup registers | Changes the MCK prescaler when peripheral clock users permit it. |
 
 | STM32F0 | Stop with RTC or pin interrupt wake, the HSE and PLL start again on exit. On F030x8, `sDelay` uses an HF timer in light sleep. | Standby, wake pins PA0 and PC13 | Divides HCLK by two, flash wait states follow. |
+| STM32L4, L4+ | Stop 1 with RTC or pin interrupt wake, the HSE, HSI16 and PLL start again on exit. The seconds delay is unavailable. | Standby, or Shutdown when no RAM is kept, wake pins PA0, PC13, PE6, PA2 and PC5 | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
 
 The STM32F0 port sets the clock once in `SystemInit` from `g_McuOsc`:
 HSI, HSI/2 PLL, or the HSE crystal or external clock with PREDIV and PLL, the
@@ -110,6 +112,16 @@ timers at 48 MHz with interrupt priority 3. With setup compensation the
 one-second errors were within 11 us. CorePowerTest passed all 17 checks
 on each completed run. B1 on PA0 resumed execution from Stop and restarted
 the MCU from System OFF with wake-pin reset reason `0x100`.
+
+The STM32L4 and L4+ system file (`ARM/ST/STM32L4xx/src/system_stm32l4xx.c`)
+follows the same rules with the MSI, the HSI16 and the HSE as sources, direct
+or through the PLL, 80 MHz on the L4 and 120 MHz on the L4+ with range 1 boost
+mode above 80 MHz. `SystemInit` no longer starts the LSE or selects the RTC
+clock: the LF request does, and the MSI is locked to the LSE while both run.
+The USB and RNG drivers start the MSI at 48 MHz when the core does not run on
+it. `tests/stm32l4/run_clock.py` runs the system file for the L476 and the
+L4R5 in an instruction set emulator. Hardware runs are open and the delay loop
+factors are the previous estimates until CoreClockTest measures them.
 
 Arm GCC linked CoreClockTest and CorePowerTest in Debug and Release for
 SAMD21, SAM4LCxC, SAM4LSxC and SAM4E16E using the project sources and
@@ -272,7 +284,7 @@ of every clock mode. Existing clock code still needs a family-by-family review.
 | --- | --- | --- |
 | nRF52 | Existing dedicated implementation | Preserve SoftDevice/MPSL ownership and tested HFXO requests |
 | nRF53, nRF54L, nRF91 | Existing shared implementation, with per-core restrictions | Verify per-core and SDK configurations |
-| STM32 F0/F4/L1/L4/G4/H7 | Existing shared implementation | Audit selectors, ready waits and active clock users |
+| STM32 F4/L1/G4/H7 | Existing shared implementation | Audit selectors, ready waits and active clock users |
 | STM32 WBA | WBA65I Standby, GPIO wake, reset reason, backup registers and bank-wide SRAM retention on working branch | Validate radio ownership, SRAM bank retention and target build |
 | SAM4E | Reset, Backup mode, wake pins, GPBR; no SRAM retention in Backup | Slow-clock and main-clock/PLLA selection implemented; hardware validation pending |
 | SAM4L | Reset, Backup mode, EIC wake pins, four backup registers; SLEEP0/WAIT/RETENTION resume implemented | SAM4LC clock/delay checks and eight consecutive Backup wakes passed; three Release SLEEP0 cycles passed with clocks, delays, timer IRQs and UART RX; six EIC RETENTION cycles and PBA dividers passed; AST RETENTION and four Backup timer wakes passed; TWIS WAIT hardware validation deferred |

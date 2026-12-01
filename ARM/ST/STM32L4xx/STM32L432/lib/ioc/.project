@@ -263,7 +263,7 @@
 		<link>
 			<name>src/Vector_STM32L432xx.c</name>
 			<type>1</type>
-			<locationURI>copy_PARENT/src/Vector_STM32L432xx.c</locationURI>
+			<locationURI>PARENT-1-PROJECT_LOC/src/Vector_STM32L432xx.c</locationURI>
 		</link>
 		<link>
 			<name>src/audio</name>
