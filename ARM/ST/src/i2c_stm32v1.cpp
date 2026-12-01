@@ -348,10 +348,11 @@ extern "C" bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *cfg)
 	intrf->bIntEn = false;
 	intrf->bNoStop = false;
 	intrf->EnCnt = 1;
+	// Connect SDA and SCL before resetting the I2C bus state machine.
+	IOPinCfg(cfg->pIOPinMap, cfg->NbIOPins);
 	RCC->APB1ENR |= s_En[cfg->DevNo];
 	RCC->APB1RSTR |= s_Rst[cfg->DevNo];
 	RCC->APB1RSTR &= ~s_Rst[cfg->DevNo];
-	IOPinCfg(cfg->pIOPinMap, cfg->NbIOPins);
 	return Stm32V1Rate(intrf, cfg->Rate) != 0U;
 }
 
