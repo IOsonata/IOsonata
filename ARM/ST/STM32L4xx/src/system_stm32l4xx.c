@@ -797,10 +797,8 @@ bool SystemLowFreqClockEnable(void)
 			s_bLfStarted = true;
 		}
 		Stm32l4MsiLock(true);
-		if (s_LfUsers == 0U)
-		{
-			s_LfStartUs = us;
-		}
+		// Only the request that starts the oscillator waits for it.
+		s_LfStartUs = us;
 		s_LfUsers++;
 	}
 	else

@@ -1,6 +1,32 @@
 # MCU core power and clock ports
 
-## Port rules status
+## December 1, 2026 merge review
+
+The Arm and RISC-V trees contain 45 managed MCU/core library projects.
+Of those, 38 have both CoreClockTest and CorePowerTest, and 36 also have
+TimerTest. The counts include partial ports and count the RP2350 Arm and
+RISC-V builds separately. A project supplies a build target. The
+[hardware validation record](core-clock-power-validation.md) identifies the
+boards, cores, speeds and wake modes actually exercised.
+
+| Target | Remaining migration or validation work |
+| --- | --- |
+| SAM4E16E | `Sam4eSetRunningMode` can refuse a speed change when an HF user or a peripheral clock is enabled. The public source selector also checks the PMC peripheral status. Move these decisions to the startup and running-mode paths described by the port rules. The board run is pending. |
+| SAM4LC / SAM4LS | The power code still owns the EIC wake-pin configuration. `SystemSleep` acknowledges the EIC flags before WFI. Move wake-pin ownership to the pin driver. SAM4L clock and timer measurements are recorded separately. |
+| ESP32-C3 / C6 | Clock and power hardware runs are recorded. The source-selection path still calls `Esp32ClockBusy` to inspect peripheral clock enables. Review that path against the startup and ownership rules. |
+| Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup, and the RP2040 and RP2350 use fixed PLL and startup divider settings. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
+| nRF7120x | The library project links the shared Nordic clock code. Its linked sources lack a power backend for sleep, System OFF, capabilities, reset reason and retention. There are no managed core validation projects for this target. |
+| nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
+| STM32L496 / STM32L4S9 | Both have managed core tests. Each still needs a target TimerTest project for the three-test sequence. |
+| nRF54H20 | The two Arm projects and the RISC-V skeleton are deferred in the supported-target inventory. |
+
+The STM32F0 and L4/L4+ register tests now check the startup time of a
+second LF clock request. A request for an already running LSI or LSE reports
+zero microseconds. The original oscillator owner keeps its request until it
+calls Disable. This also prevents `sDelay` from subtracting another user's
+startup wait.
+
+## November 25 port rules status
 
 State of each port against "Rules for an MCU port" in
 [MCU core power, clock and timer lifecycle](system-clock-timer-lifecycle.md),
