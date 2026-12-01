@@ -292,8 +292,9 @@ static void CorePowerTestRetention(bool Marker)
 		s_RetRam[i] = CorePowerTestRamPattern(i);
 	}
 #else
+	// The board does not define a test region: nothing to check
 	(void)Marker;
-	CorePowerTestResult("RAM retention test region configured", false);
+	CorePowerTestUnsupported("RAM retention test region");
 #endif
 }
 
