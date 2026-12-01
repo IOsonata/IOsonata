@@ -654,16 +654,20 @@ frequency, 125 MHz on the RP2040 and 150 MHz on the RP2350 (Arm and RISC-V),
 otherwise the fastest exact output at or below it, or the slowest (18 MHz)
 when it is below all of them. The PLL runs from the 12 MHz crystal, the VCO at
 750 to 1600 MHz with two post dividers of 1 to 7. Of two settings of one output
-the higher VCO is used, as the Pico SDK does. The PLL output and the divider of
-the running mode are stored when set and `SystemCoreClockUpdate` does not read
-them back. `clk_peri` keeps the PLL as its source, so a UART sees the PLL output
+the higher VCO is used, as the Pico SDK does. The part has the flash for it, so
+`SystemCoreClockUpdate` reads the PLL and the system clock divider registers and
+reports what the hardware runs, not a stored value. `clk_peri` keeps the PLL as its source, so a UART sees the PLL output
 at CoreFreq, not the divided CPU clock of the low power mode.
 
 `SystemPowerModeSet` writes the system clock divider only (1 for performance, 2
 for low power). It no longer asks the SysTick timer whether it runs: the caller
-sets the timing of a SysTick driven by the CPU clock again. The empty
-`SystemCoreClockSelect`, `SystemLowFreqClockSelect` and `SystemWakePin`
-are removed. A GPIO interrupt wakes `SystemSleep` through the pin driver.
+sets the timing of a SysTick driven by the CPU clock again. `SystemCoreClockSelect`
+accepts the 12 MHz crystal, the one source, and sets the clock tree up again
+only when the system clock does not already run from the PLL; it refuses while
+`clk_peri` is held. `SystemLowFreqClockSelect` accepts the same crystal, the
+part has no separate low frequency oscillator. `SystemWakePin` arms the pin
+interrupt of the pin driver with a handler that only clears the event, so the
+pin wakes `SystemSleep`; `IOPINSENSE_DISABLE` releases it.
 
 `python3 tests/rp2/run_plan.py` checks the PLL setting on the host. The RP2040,
 RP2350 Arm and RP2350 RISC-V CoreClockTest, CorePowerTest and TimerTest build in

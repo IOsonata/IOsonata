@@ -8,6 +8,7 @@
 #include "idelay.h"
 #include "coredev/interrupt.h"
 #include "rp2_clock_plan.h"
+#include "coredev/iopincfg.h"
 #ifdef RP2350
 #include "hardware/regs/ticks.h"
 #include "hardware/regs/powman.h"
@@ -34,14 +35,31 @@ __attribute__((weak)) McuOsc_t g_McuOsc = {
 };
 static uint32_t s_Users[2];
 static uint32_t s_PeriUsers;
-// The PLL output, stored when the PLL is set up, and the divider of the
-// running mode: the CPU runs at s_PllHz / s_SysDiv
-static uint32_t s_PllHz = RP_SYS_HZ;
-static uint32_t s_SysDiv = 1U;
+
+// The PLL output, from the PLL registers
+static uint32_t RpPllHz(void)
+{
+	uint32_t fb = RP_REG(PLL_SYS_BASE, PLL_FBDIV_INT_OFFSET) & 0xfffU;
+	uint32_t prim = RP_REG(PLL_SYS_BASE, PLL_PRIM_OFFSET);
+	uint32_t d1 = (prim >> PLL_PRIM_POSTDIV1_LSB) & 7U;
+	uint32_t d2 = (prim >> PLL_PRIM_POSTDIV2_LSB) & 7U;
+
+	return (d1 != 0U && d2 != 0U) ? (uint32_t)((uint64_t)RP_XOSC_HZ * fb / (d1 * d2)) : 0U;
+}
+
+// The divider of the system clock, from its register
+static uint32_t RpSysDiv(void)
+{
+	return RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_DIV_OFFSET) >> CLOCKS_CLK_SYS_DIV_INT_LSB;
+}
 
 void SystemCoreClockUpdate(void)
 {
-	SystemCoreClock = s_PllHz / s_SysDiv;
+	uint32_t div = RpSysDiv();
+	uint32_t hz = (RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_CTRL_OFFSET) & CLOCKS_CLK_SYS_CTRL_SRC_BITS) ?
+			RpPllHz() : RP_XOSC_HZ;
+
+	SystemCoreClock = div ? hz / div : 0U;
 #if defined(__riscv)
 	SystemCoreClockPeriodus = SystemCoreClock / 1000000U;
 	IOsonataRiscvDelaySet(SystemCoreClock);
@@ -77,8 +95,6 @@ void SystemOscInit(void)
 		plan.Div2 = 2U;
 		plan.Hz = RP_SYS_HZ;
 	}
-	s_PllHz = plan.Hz;
-	s_SysDiv = 1U;
 	RP_REG(XOSC_BASE, XOSC_STARTUP_OFFSET) = 47U;
 	RP_REG(XOSC_BASE, XOSC_CTRL_OFFSET) = XOSC_CTRL_FREQ_RANGE_VALUE_1_15MHZ |
 		(XOSC_CTRL_ENABLE_VALUE_ENABLE << XOSC_CTRL_ENABLE_LSB);
@@ -147,7 +163,7 @@ uint32_t SystemCoreClockGet(void) { return SystemCoreClock; }
 uint32_t SystemPeriphClockGet(int idx)
 {
 	uint32_t ctrl = RP_REG(CLOCKS_BASE, CLOCKS_CLK_PERI_CTRL_OFFSET);
-	uint32_t hz = s_PllHz;
+	uint32_t hz = RpPllHz();
 
 	if (idx != 0 || !(ctrl & CLOCKS_CLK_PERI_CTRL_ENABLE_BITS)) return 0;
 	if ((ctrl & CLOCKS_CLK_PERI_CTRL_AUXSRC_BITS) ==
@@ -164,7 +180,7 @@ uint32_t SystemPeriphClockGet(int idx)
 
 uint32_t SystemPeriphClockSet(int idx, uint32_t hz)
 {
-	uint32_t source[] = {s_PllHz, 12000000U};
+	uint32_t source[] = {RpPllHz(), 12000000U};
 	uint32_t state = DisableInterrupt();
 	uint32_t current = SystemPeriphClockGet(idx);
 	uint32_t error = current > hz ? current - hz : hz - current;
@@ -219,6 +235,70 @@ uint32_t SystemPeriphClockSet(int idx, uint32_t hz)
 	return current;
 }
 
+// The system clock runs from the PLL, the PLL from the crystal and the PLL is
+// locked: the clock tree SystemOscInit sets up
+static bool RpCoreClockRunning(void)
+{
+	return RP_REG(CLOCKS_BASE, CLOCKS_CLK_REF_SELECTED_OFFSET) == 4U &&
+		RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_SELECTED_OFFSET) == 2U &&
+		(RP_REG(PLL_SYS_BASE, PLL_CS_OFFSET) & PLL_CS_LOCK_BITS) != 0U;
+}
+
+/**
+ * Select the core clock source. The crystal of 12 MHz is the one source of the
+ * part: if the system clock already runs from the PLL it feeds, nothing changes,
+ * otherwise the clock tree is set up as SystemInit does. A UART or a timer
+ * holding clk_peri refuses it, the PLL stops while the tree is set up again.
+ */
+bool SystemCoreClockSelect(OSC_TYPE src, uint32_t hz)
+{
+	uint32_t state;
+	bool ok = true;
+
+	if (src != OSC_TYPE_XTAL || hz != RP_XOSC_HZ)
+	{
+		return false;
+	}
+	state = DisableInterrupt();
+	if (!RpCoreClockRunning())
+	{
+		if (s_PeriUsers)
+		{
+			ok = false;
+		}
+		else
+		{
+			SystemOscInit();
+			SystemCoreClockUpdate();
+		}
+	}
+	if (ok)
+	{
+		g_McuOsc.CoreOsc.Type = src;
+		g_McuOsc.CoreOsc.Freq = hz;
+	}
+	EnableInterrupt(state);
+	return ok;
+}
+
+/**
+ * Select the low frequency clock source. The part has no separate low frequency
+ * oscillator: the timers and the watchdog tick count from the crystal of
+ * 12 MHz, which is the one source accepted. It keeps its running state, the
+ * counted requests are not changed.
+ */
+bool SystemLowFreqClockSelect(OSC_TYPE src, uint32_t hz)
+{
+	if (src != OSC_TYPE_XTAL || hz != RP_XOSC_HZ ||
+		(RP_REG(XOSC_BASE, XOSC_STATUS_OFFSET) & XOSC_STATUS_STABLE_BITS) == 0U)
+	{
+		return false;
+	}
+	g_McuOsc.LowPwrOsc.Type = src;
+	g_McuOsc.LowPwrOsc.Freq = hz;
+	return true;
+}
+
 // The divider of the running mode. The CPU clock changes, clk_peri keeps its
 // source. The caller sets the timing of its devices again, a SysTick driven by
 // the CPU clock included.
@@ -228,14 +308,14 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE mode)
 	{
 		return false;
 	}
-	s_SysDiv = mode == SYSTEM_POWER_MODE_LOW_POWER ? 2U : 1U;
-	RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_DIV_OFFSET) = s_SysDiv << CLOCKS_CLK_SYS_DIV_INT_LSB;
+	RP_REG(CLOCKS_BASE, CLOCKS_CLK_SYS_DIV_OFFSET) =
+		(mode == SYSTEM_POWER_MODE_LOW_POWER ? 2U : 1U) << CLOCKS_CLK_SYS_DIV_INT_LSB;
 	SystemCoreClockUpdate();
 	return true;
 }
 SYSTEM_POWER_MODE SystemPowerModeGet(void)
 {
-	return s_SysDiv > 1U ? SYSTEM_POWER_MODE_LOW_POWER : SYSTEM_POWER_MODE_PERFORMANCE;
+	return RpSysDiv() > 1U ? SYSTEM_POWER_MODE_LOW_POWER : SYSTEM_POWER_MODE_PERFORMANCE;
 }
 // Both roots also supply the running system. The last user leaves them running.
 static bool RpClockRequest(unsigned idx, bool enable)
@@ -294,6 +374,49 @@ void SystemSleep(void)
 	__WFI();
 }
 void SystemPowerOff(void) {}
+// Pin wake of the light sleep: the pin interrupt of the pin driver with a handler
+// that only clears the event. SystemSleep returns after it. The sense is an
+// IOPINSENSE value, IOPINSENSE_DISABLE releases the pin. The part has no
+// reset-on-wake power off.
+static int s_WakePin[4] = { -1, -1, -1, -1 };
+
+static void RpWakeEvent(int IntNo, void *pCtx)
+{
+	(void)IntNo;
+	(void)pCtx;
+}
+
+bool SystemWakePin(int port, int pin, int sense)
+{
+	int i;
+
+	if (pin < 0 || sense < IOPINSENSE_DISABLE || sense > IOPINSENSE_TOGGLE)
+	{
+		return false;
+	}
+	for (i = 0; i < 4; i++)
+	{
+		if (s_WakePin[i] == pin)
+		{
+			// Released, or armed again with the new sense
+			IOPinDisableInterrupt(i);
+			s_WakePin[i] = -1;
+			break;
+		}
+	}
+	if (sense == IOPINSENSE_DISABLE)
+	{
+		return i < 4;
+	}
+	i = IOPinAllocateInterrupt((1 << RP_PRIO_BITS) - 1, port, pin, (IOPINSENSE)sense, RpWakeEvent, NULL);
+	if (i < 0)
+	{
+		return false;
+	}
+	s_WakePin[i] = pin;
+	return true;
+}
+
 uint32_t SystemResetReason(void)
 {
 	uint32_t reason = RP_REG(WATCHDOG_BASE, WATCHDOG_REASON_OFFSET);
