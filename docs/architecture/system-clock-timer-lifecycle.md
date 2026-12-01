@@ -55,9 +55,15 @@ rate the application asked for. It reports the actual rate. The application
 never names a peripheral clock: it asks the driver for a baud rate or a
 timer interval.
 
-`SystemPeriphClockSet(n, Freq)` returns the frequency in effect. A
-peripheral clock is shared by the devices assigned to it, so the port does
-not change it under them and does not look for them.
+The port reads the clock configuration registers to report the frequency
+in effect. On a resource-limited MCU, the port may report a stored rate
+and must update it whenever the clock changes.
+
+`SystemPeriphClockSet(n, Freq)` returns the frequency in effect. For a
+shared bus such as an STM32 APB, every request returns the configured bus
+rate and leaves the divider alone. When the clock feeds a single device,
+the port may select the closest supported divider and return the resulting
+frequency.
 
 The HF and LF oscillators use the existing `Enable/Disable` calls with
 internal reference counts. A driver calls them for an oscillator that can

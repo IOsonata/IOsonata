@@ -415,6 +415,8 @@ static inline uint32_t CalcDelayFactor(uint32_t CpuHz, uint32_t LowHz,
  *
  * The MCU port assigns a zero-based index to each peripheral clock.
  * A driver reads its device's input clock and programs its own divider.
+ * Read the clock configuration registers for the frequency in effect.
+ * A resource-limited port may return a stored rate updated at each change.
  *
  * @param	Idx : Zero based peripheral clock number. Many processors can
  * 				  have more than 1 peripheral clock settings.
