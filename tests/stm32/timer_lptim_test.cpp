@@ -83,6 +83,30 @@ extern "C" void SystemHighFreqClockDisable(void)
 {
 }
 
+// Requests of the low frequency oscillator. Used by the parts with
+// ST_LPTIM_LF_REQUEST: the L4 and L4+.
+static int s_LfUsers;
+static bool s_LfOk = true;
+
+extern "C" bool SystemLowFreqClockEnable(void)
+{
+	if (s_LfOk == false)
+	{
+		return false;
+	}
+	s_LfUsers++;
+
+	return true;
+}
+
+extern "C" void SystemLowFreqClockDisable(void)
+{
+	if (s_LfUsers > 0)
+	{
+		s_LfUsers--;
+	}
+}
+
 // Vector replaced by an application handler in the test built with
 // TEST_VECTOR_OVERRIDE: the last LPTIM
 #ifdef TEST_VECTOR_OVERRIDE
@@ -208,6 +232,18 @@ static void LptReset(void)
 	memset(s_NvicEn, 0, sizeof(s_NvicEn));
 	memset(s_NvicPrio, 0, sizeof(s_NvicPrio));
 	g_McuOsc.LowPwrOsc.Type = OSC_TYPE_RC;
+	s_LfUsers = 0;
+	s_LfOk = true;
+}
+
+// A timer stays with its TimerDev_t until its PowerOff: the tests give them
+// all back between groups
+static void ReleaseAll(void)
+{
+	for (int i = 0; i < TEST_NB_LPT; i++)
+	{
+		Stm32LptimRelease(i);
+	}
 }
 
 // LPTIM status at an interrupt, the write done flags kept
@@ -255,11 +291,56 @@ static void TestInit(int k)
 	CHECK(l.pReg->CR == CR_RUN);
 	CHECK(l.pReg->ARR == 0xFFFF && l.pReg->CMP == 0);
 	CHECK(s_NvicEn[l.IrqNo] && s_NvicPrio[l.IrqNo] == 5);
+	CHECK(t.nsSetup == 0 && t.PowerOff != nullptr);
 
+#if ST_LPTIM_LF_REQUEST
+	// The LSI is the request of the system, held while the timer counts
+	CHECK(s_LfUsers == 1);
+	t.Disable(&t);
+	CHECK(s_LfUsers == 0);
+	CHECK(t.Enable(&t) && s_LfUsers == 1);
+	CHECK(t.Enable(&t) && s_LfUsers == 1);
+	s_LfOk = false;
+	t.Disable(&t);
+	CHECK(t.Enable(&t) == false && s_LfUsers == 0 && l.pReg->CR == 0);
+	s_LfOk = true;
+	CHECK(t.Enable(&t) && s_LfUsers == 1 && l.pReg->CR == CR_RUN);
+
+	// The system oscillator is not the one asked for
+	LptReset();
+	g_McuOsc.LowPwrOsc.Type = OSC_TYPE_XTAL;
+	cfg.ClkSrc = TIMER_CLKSRC_LFRC;
+	CHECK(TimerInit(&t, &cfg) == false && s_LfUsers == 0);
+	LptReset();
+	cfg.ClkSrc = TIMER_CLKSRC_LFXTAL;
+	CHECK(TimerInit(&t, &cfg) == false && s_LfUsers == 0);
+	// The LSE of a crystal or an external clock
+	for (int ty = OSC_TYPE_XTAL; ty <= OSC_TYPE_TCXO; ty++)
+	{
+		LptReset();
+		g_McuOsc.LowPwrOsc.Type = (OSC_TYPE)ty;
+		CHECK(TimerInit(&t, &cfg) && Sel(l) == 3 && t.Freq == 32768 && s_LfUsers == 1);
+		cfg.ClkSrc = TIMER_CLKSRC_DEFAULT;
+		cfg.Freq = 0;
+		CHECK(TimerInit(&t, &cfg) && Sel(l) == 3 && t.Freq == 32768 && s_LfUsers == 1);
+		cfg.ClkSrc = TIMER_CLKSRC_LFXTAL;
+		cfg.Freq = 32000;
+	}
+	// The oscillator does not start: refused, no request left
+	LptReset();
+	g_McuOsc.LowPwrOsc.Type = OSC_TYPE_XTAL;
+	s_LfOk = false;
+	CHECK(TimerInit(&t, &cfg) == false && s_LfUsers == 0 && (*l.pEnReg & l.EnMask) == 0);
+	s_LfOk = true;
+	cfg.ClkSrc = TIMER_CLKSRC_LFRC;
+	cfg.Freq = 32000;
+	LptReset();
+#else
 	// LSI started, never ready
 	LptReset();
 	CHECK(TimerInit(&t, &cfg) == false);
 	CHECK((RCC->CSR & RCC_CSR_LSION) != 0);
+#endif
 
 	// HSI16 and the closest prescaler
 	static const struct { uint32_t Req, Got, Presc; } hf[] = {
@@ -275,6 +356,10 @@ static void TestInit(int k)
 		CHECK(Sel(l) == 2);
 		CHECK(t.Freq == h.Got);
 		CHECK(Presc(l) == h.Presc);
+#if ST_LPTIM_LF_REQUEST
+		// No low frequency request, the HSI16 started by the timer
+		CHECK(s_LfUsers == 0 && (RCC->CR & RCC_CR_HSION) != 0);
+#endif
 	}
 	cfg.ClkSrc = TIMER_CLKSRC_HFXTAL;
 	CHECK(TimerInit(&t, &cfg) && Sel(l) == 2);
@@ -282,6 +367,23 @@ static void TestInit(int k)
 	// HSI not ready
 	LptReset();
 	CHECK(TimerInit(&t, &cfg) == false);
+#if ST_LPTIM_LF_REQUEST
+	CHECK((RCC->CR & RCC_CR_HSION) == 0 && (*l.pEnReg & l.EnMask) == 0);
+
+	// The HSI16 running before the timer: stays on at PowerOff
+	LptReset();
+	RCC->CR = RCC_CR_HSION | RCC_CR_HSIRDY;
+	CHECK(TimerInit(&t, &cfg) && t.PowerOff(&t));
+	CHECK((RCC->CR & RCC_CR_HSION) != 0);
+	// Started by the timer: stopped at PowerOff
+	LptReset();
+	RCC->CR = RCC_CR_HSIRDY;
+	CHECK(TimerInit(&t, &cfg) && (RCC->CR & RCC_CR_HSION) != 0);
+	t.Disable(&t);
+	CHECK((RCC->CR & RCC_CR_HSION) == 0);
+	CHECK(t.Enable(&t) && (RCC->CR & RCC_CR_HSION) != 0);
+	CHECK(t.PowerOff(&t) && (RCC->CR & RCC_CR_HSION) == 0 && t.PowerOff == nullptr);
+#endif
 
 	// Default clock from g_McuOsc: LSE crystal, then LSI
 	LptReset();
@@ -297,6 +399,8 @@ static void TestInit(int k)
 	RCC->CSR = RCC_CSR_LSIRDY;
 	CHECK(TimerInit(&t, &cfg));
 	CHECK(Sel(l) == 1 && t.Freq == 32000);
+
+#if !ST_LPTIM_LF_REQUEST
 
 	// LSE crystal started with backup domain access, refused when it does
 	// not start
@@ -319,6 +423,7 @@ static void TestInit(int k)
 	g_McuOsc.LowPwrOsc.Type = OSC_TYPE_TCXO;
 	CHECK(TimerInit(&t, &cfg) == false);
 	CHECK(RCC->BDCR == RCC_BDCR_LSEON);
+#endif
 
 	// ARR write not confirmed: refused, clock disabled
 	LptReset();
@@ -331,6 +436,9 @@ static void TestInit(int k)
 	l.pReg->ISR = LPTIM_ISR_ARROK;
 	CHECK(TimerInit(&t, &cfg) == false);
 	CHECK(l.pReg->CR == 0);
+#if ST_LPTIM_LF_REQUEST
+	CHECK(s_LfUsers == 0 && Stm32LptimFind(&t) == -1);
+#endif
 
 	// Out of range DevNo and settings
 	LptReset();
@@ -532,7 +640,16 @@ static void TestBinding(int k)
 	CHECK(TimerInit(&t1, &cfg));
 	CHECK(Stm32LptimFind(&t1) == k);
 
-	// Taken by another TimerDev_t: the first one does nothing
+	// Held by t1: refused until its PowerOff
+	CHECK(TimerInit(&t2, &cfg) == false);
+	CHECK(Stm32LptimFind(&t1) == k && Stm32LptimFind(&t2) == -1);
+	CHECK(l.pReg->CR == CR_RUN && s_NvicEn[l.IrqNo]);
+	CHECK(t1.PowerOff != nullptr && t1.PowerOff(&t1) && t1.PowerOff == nullptr);
+	CHECK(l.pReg->CR == 0 && (*l.pEnReg & l.EnMask) == 0 && !s_NvicEn[l.IrqNo]);
+#if ST_LPTIM_LF_REQUEST
+	CHECK(s_LfUsers == 0);
+#endif
+	// Taken by the other one: the first one does nothing
 	CHECK(TimerInit(&t2, &cfg));
 	CHECK(Stm32LptimFind(&t1) == -1 && Stm32LptimFind(&t2) == k);
 	l.pReg->CNT = 77;
@@ -555,6 +672,9 @@ static void TestBinding(int k)
 	CHECK(TimerInit(&t2, &cfg));
 	CHECK(Stm32LptimFind(&t2) == -1 && Stm32TimFind(&t2) == TEST_NB_LPT);
 	CHECK(l.pReg->CR == 0 && (*l.pEnReg & l.EnMask) == 0 && !s_NvicEn[l.IrqNo]);
+#if ST_LPTIM_LF_REQUEST
+	CHECK(s_LfUsers == 0);
+#endif
 	s_EvtCnt = 0;
 	LptIrq(l, LPTIM_ISR_ARRM, 1);
 	CHECK(s_EvtCnt == 0);
@@ -582,6 +702,7 @@ static void TestTwo(void)
 	static TimerDev_t t[2];
 	TimerCfg_t cfg = { 0, TIMER_CLKSRC_LFRC, 32000, 5, EvtHandler, false };
 
+	ReleaseAll();
 	LptReset();
 	RCC->CSR = RCC_CSR_LSIRDY;
 	RCC->CR = RCC_CR_HSIRDY;
@@ -609,10 +730,17 @@ static void TestTwo(void)
 	LptIrq(s_Lpt[0], LPTIM_ISR_CMPM, 330);
 	CHECK(s_LastTimer == &t[0] && s_TrigCnt == 2 && s_Lpt[0].pReg->CMP == 650);
 
-	// Moved from LPTIM1 to LPTIM2: LPTIM1 released
+	// Moved from LPTIM1 to LPTIM2 held by t[1]: LPTIM1 is released, LPTIM2
+	// refuses until the PowerOff of t[1]
 	cfg.DevNo = 1;
+	CHECK(TimerInit(&t[0], &cfg) == false);
+	CHECK(s_Lpt[0].pReg->CR == 0 && Stm32LptimFind(&t[0]) == -1 && Stm32LptimFind(&t[1]) == 1);
+	CHECK(t[1].PowerOff(&t[1]) && s_Lpt[1].pReg->CR == 0);
 	CHECK(TimerInit(&t[0], &cfg));
 	CHECK(s_Lpt[0].pReg->CR == 0 && Stm32LptimFind(&t[0]) == 1 && Stm32LptimFind(&t[1]) == -1);
+#if ST_LPTIM_LF_REQUEST
+	CHECK(s_LfUsers == 0);
+#endif
 }
 #endif
 
@@ -624,6 +752,7 @@ static void TestOverride(void)
 	static TimerDev_t t[TEST_NB_LPT];
 	TimerCfg_t cfg = { 0, TIMER_CLKSRC_LFRC, 32000, 5, EvtHandler, false };
 
+	ReleaseAll();
 	LptReset();
 	RCC->CSR = RCC_CSR_LSIRDY;
 	memset(t, 0, sizeof(t));
@@ -659,8 +788,11 @@ int main()
 
 	for (int k = 0; k < TEST_NB_LPT; k++)
 	{
+		ReleaseAll();
 		TestInit(k);
+		ReleaseAll();
 		TestRun(k);
+		ReleaseAll();
 		TestBinding(k);
 	}
 #if ST_LPTIM_CNT > 1
