@@ -15,6 +15,8 @@
 #define STM32_I2CV1_COUNT 3
 #endif
 
+#define STM32_I2CV1_ERRORS	(I2C_SR1_BERR | I2C_SR1_ARLO | I2C_SR1_AF | I2C_SR1_OVR)
+
 typedef struct {
 	I2CDev_t *pDev;
 	I2C_TypeDef *pReg;
@@ -55,7 +57,7 @@ static bool Stm32V1Wait(I2C_TypeDef *r, uint32_t mask)
 	for (uint32_t i = 0; i < 200000U; i++)
 	{
 		uint32_t sr = r->SR1;
-		if (sr & (I2C_SR1_BERR | I2C_SR1_ARLO | I2C_SR1_AF | I2C_SR1_OVR))
+		if (sr & STM32_I2CV1_ERRORS)
 		{
 			return false;
 		}
@@ -69,9 +71,11 @@ static bool Stm32V1Wait(I2C_TypeDef *r, uint32_t mask)
 
 static void Stm32V1Stop(Stm32I2cv1_t *d)
 {
-	d->pReg->CR1 |= I2C_CR1_STOP;
+	if (d->pReg->SR2 & I2C_SR2_MSL)
+	{
+		d->pReg->CR1 |= I2C_CR1_STOP;
+	}
 	d->bActive = false;
-	d->pReg->CR1 |= I2C_CR1_ACK;
 }
 
 // CCR for SCL = Clk / (Mul * CCR) closest to Rate, Min to 0xFFF
@@ -162,12 +166,16 @@ static bool Stm32V1Start(DevIntrf_t *p, uint32_t addr, bool read)
 	I2C_TypeDef *r = d->pReg;
 	if (!d->bActive)
 	{
-		for (uint32_t i = 0; (r->SR2 & I2C_SR2_BUSY) != 0U; i++)
+		for (uint32_t i = 0; (r->CR1 & I2C_CR1_STOP) || (r->SR2 & I2C_SR2_BUSY); i++)
 		{
 			if (i >= 200000U) return false;
 		}
+		// A NACK can latch as the previous transfer ends. Clear its status
+		// before requesting a fresh START. A repeated START is still part
+		// of the current transfer.
+		r->SR1 = (uint16_t)~STM32_I2CV1_ERRORS;
 	}
-	r->CR1 |= I2C_CR1_START | I2C_CR1_ACK;
+	r->CR1 = (r->CR1 & ~I2C_CR1_POS) | I2C_CR1_START | I2C_CR1_ACK;
 	if (!Stm32V1Wait(r, I2C_SR1_SB))
 	{
 		Stm32V1Stop(d);
@@ -177,7 +185,7 @@ static bool Stm32V1Start(DevIntrf_t *p, uint32_t addr, bool read)
 	if (!Stm32V1Wait(r, I2C_SR1_ADDR))
 	{
 		Stm32V1Stop(d);
-		r->SR1 &= ~I2C_SR1_AF;
+		r->SR1 = (uint16_t)~STM32_I2CV1_ERRORS;
 		return false;
 	}
 	d->Addr = addr;
@@ -249,7 +257,6 @@ static int Stm32V1RxData(DevIntrf_t *p, uint8_t *data, int len)
 			__set_PRIMASK(primask);
 			data[i++] = (uint8_t)r->DR;
 		}
-		r->CR1 &= ~I2C_CR1_POS;
 	}
 	else
 	{
@@ -274,8 +281,11 @@ static int Stm32V1RxData(DevIntrf_t *p, uint8_t *data, int len)
 			if (i == len - 1) data[i++] = (uint8_t)r->DR;
 		}
 	}
+	if (i < len && !(r->CR1 & I2C_CR1_STOP))
+	{
+		Stm32V1Stop(d);
+	}
 	d->bActive = false;
-	r->CR1 |= I2C_CR1_ACK;
 	return i;
 }
 
