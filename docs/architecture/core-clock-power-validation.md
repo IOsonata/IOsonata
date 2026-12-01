@@ -55,7 +55,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
-| [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated timing awaits verification. | Pending for B1 Stop wake and external PA0 System OFF wake |
+| [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | Pending for B1 Stop wake and external PA0 System OFF wake |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -430,19 +430,22 @@ The first `sDelay(1)` took 1000182 us (+182 us). With the LF clock running,
 the call took 1000138 us (+138 us). Both calls used an HF timer. The port
 exposes no low-power timer devices.
 
-| DevNo | Timer | One-second error before compensation (us) | Compiled setup (ns) |
-| ---: | --- | ---: | ---: |
-| 0 | TIM6 | +157 | 157750 |
-| 1 | TIM7 | +172 | 172125 |
-| 2 | TIM10 | +121 | 121562 |
-| 3 | TIM11 | +132 | 132188 |
-| 4 | TIM9 | +149 | 149031 |
-| 5 | TIM2 | +168 | 168157 |
-| 6 | TIM3 | +182 | 182719 |
-| 7 | TIM4 | +197 | 197312 |
-| 8 | TIM5 | +211 | 211875 |
+| DevNo | Timer | One-second error before compensation (us) | Compiled setup (ns) | One-second error after compensation (us) |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | TIM6 | +157 | 157750 | +5 |
+| 1 | TIM7 | +172 | 172125 | -11 |
+| 2 | TIM10 | +121 | 121562 | -1 |
+| 3 | TIM11 | +132 | 132188 | +10 |
+| 4 | TIM9 | +149 | 149031 | -4 |
+| 5 | TIM2 | +168 | 168157 | -16 |
+| 6 | TIM3 | +182 | 182719 | -1 |
+| 7 | TIM4 | +197 | 197312 | +14 |
+| 8 | TIM5 | +211 | 211875 | -2 |
 
-The compensated TimerTest run and the CorePowerTest hardware run are pending.
+With the setup times from `101d0699`, TimerTest again completed with zero
+failures. The first `sDelay(1)` took 999999 us (-1 us). With the LF clock
+running it took 999955 us (-45 us). The largest absolute per-timer error
+fell from 211 us (TIM5) to 16 us (TIM2). CorePowerTest is pending.
 
 ## RP2 hardware results
 
