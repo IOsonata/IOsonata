@@ -3,7 +3,7 @@
 ## December 1, 2026 merge review
 
 The Arm and RISC-V trees contain 45 managed MCU/core library projects.
-Of those, 39 have both CoreClockTest and CorePowerTest, and 37 also have
+Of those, 39 have both CoreClockTest and CorePowerTest, and all 39 also have
 TimerTest. The counts include partial ports and count the RP2350 Arm and
 RISC-V builds separately. A project supplies a build target. The
 [hardware validation record](core-clock-power-validation.md) identifies the
@@ -17,7 +17,6 @@ boards, cores, speeds and wake modes actually exercised.
 | Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
 | nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
 | STM32 System OFF wake | The pin driver arms the PWR wake input with `IOPinSetSense` or the pin interrupt (`stm32_wakepin.h`) on every STM32 family. The power code keeps no wake table, mask or GPIO read and no `SystemWakePin`. On F0, F401 and L1, arming EWUP enables the input pull-down immediately. Stop wake uses EXTI. The [STM32F0308-DISCO retest](core-clock-power-validation.md#december-1-wake-pin-retest) verified B1 on PA0 through 18 Stop wakes and five System OFF wakes. The [NUCLEO-L152RE B1 retest](core-clock-power-validation.md#december-1-nucleo-l152re-b1-retest) verified three Stop wakes on PC13. The L152 PA0 System OFF retest remains pending. |
-| STM32L496 / STM32L4S9 | Both have managed core tests. Each still needs a target TimerTest project for the three-test sequence. |
 | nRF54H20 | The two Arm projects and the RISC-V skeleton are deferred in the supported-target inventory. |
 
 The STM32F0 and L4/L4+ register tests now check the startup time of a
