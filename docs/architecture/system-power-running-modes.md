@@ -1,8 +1,10 @@
 # CPU running power modes
 
-IOsonata initializes a supported MCU core at the fastest operating CPU
-frequency supported by its configured silicon and core port. Low-power running
-mode is an explicit request, separate from sleep and power off.
+At startup the MCU port selects the CPU frequency from `g_McuOsc.CoreFreq`.
+Zero requests the fastest supported frequency. A low-power running mode
+changes the MCU power and clock settings while execution continues.
+See the [MCU port rules](system-clock-timer-lifecycle.md#rules-for-an-mcu-port)
+for startup frequency selection and clock reporting.
 
 ## Generic System Core interface
 
@@ -31,7 +33,7 @@ unchanged peripheral clock keeps its baud rate.
 a device is enabled is a decision for its owner. The mode setter must not
 read SysTick or call a timer driver to decide whether it can change mode.
 
-Each MCU port retains its own maximum-frequency default calibration.
+Each MCU port supplies its own delay factors for the selected startup frequency.
 When CPU frequency changes, `SystemCoreClockUpdate()` updates delay factors.
 DWT-based measurement is allowed without a Timer or RTC dependency.
 

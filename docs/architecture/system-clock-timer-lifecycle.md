@@ -1,6 +1,29 @@
 # MCU core power, clock and timer lifecycle
 
-## Design constraints
+## Purpose and ownership
+
+Core Power & Clock configures the MCU's operating mode and clock tree. It is
+part of System Core. Startup selects the board's RC, crystal or external
+oscillator and sets the CPU and peripheral clocks. At run time the application
+can request a different CPU running mode, resumable sleep, or System OFF.
+Peripheral drivers use the clock services internally. Each driver owns its
+device registers, pins, interrupts and DMA. System Core respects clocks
+held by another core or radio stack.
+
+When adding an MCU, assign each operation to the code that owns it.
+
+| Operation | System Core | Board, application or driver |
+| --- | --- | --- |
+| Startup | `SystemInit()` selects the sources and sets the clock tree once. | The board describes its high-frequency (HF) and low-frequency (LF) sources and requested CPU frequency in `g_McuOsc`. |
+| Run a peripheral | Report the frequency of its numbered peripheral clock. Count HF and LF oscillator requests and keep each oscillator running while needed. | The driver enables its device clock gate, requests the oscillator it needs, and programs its own divider for the requested baud rate or timer frequency. |
+| Change CPU running mode | `SystemPowerModeSet()` changes the MCU power and clock settings. When the CPU frequency changes, the port updates the delay factors. The CPU continues executing. | The application chooses when to change mode and uses the driver to adjust device timing if its input clock changes. |
+| Enter sleep | `SystemSleep()` enters resumable sleep and restores the required MCU clocks before returning. | The application prepares active devices and arms a wake event through the GPIO, timer or other wake-capable driver. |
+| Enter System OFF | `SystemPowerOff()` enters the supported reset-on-wake state. A wake starts a new boot. | The application arms a wake source supported in System OFF and requests RAM retention if needed and supported. |
+
+For the implementation details, follow the [rules for an MCU port](#rules-for-an-mcu-port).
+Verify the port with the [managed projects and hardware run order](core-clock-power-validation.md#run-order-on-each-mcucore).
+
+### Design constraints
 
 1. **Low power.** A driver holds a clock for as long as its device needs it,
    including during a transfer or while a wake event is armed. After the last
@@ -10,29 +33,6 @@
    small enough to leave room for the application. Using startup or sleep
    alone must not pull unused peripheral drivers into the image. Drivers
    already own their device state; Power & Clock does not keep a second copy.
-
-## Purpose and ownership
-
-IOsonata Power & Clock manages MCU low-power operation and provides the
-clocks the peripherals run from. It is an internal service used by startup
-and drivers. Its declarations are shared across MCU ports so that an
-application can use the same device code on different hardware.
-
-This document is the design and the rules for writing an MCU port. It is not
-specific to one MCU. Results and notes of each port are in
-[MCU power/clock port evidence](core-power-clock-ports.md).
-
-Terms used below: HF and LF are the high and low frequency oscillators the
-board describes in `g_McuOsc`. A peripheral clock is one clock the MCU clock
-tree derives from them for the devices. A user is a driver that needs a
-clock to stay on.
-
-| Owner | Responsibility |
-| --- | --- |
-| Board | Describe the fitted oscillators and their frequencies in `g_McuOsc`. |
-| Application | Request a device operation such as a UART baud rate or timer interval. Decide when the application can sleep, prepare its devices through their drivers, and configure the intended wake event before calling `SystemSleep()`. |
-| Device driver | Request the peripheral clock its device runs from and program its own divider for the requested operation. Own the device registers, pins, interrupts, DMA, the clock enable bit of the device and the device lifecycle. Hold the required shared clock while the hardware depends on it, including pending transfers and armed wake events. |
-| MCU Power & Clock | Set up the board clocks and the peripheral clocks once at startup and share them. Enter the MCU sleep state and restore MCU clocks on wake where required. Respect clocks already owned by another core or radio stack. |
 
 ### Peripheral clocks
 
@@ -247,10 +247,12 @@ device and does not call a device driver. Where a pin needs more than its
 interrupt to wake the MCU from a sleep or power off state, the pin driver
 of the port does it when the interrupt is enabled.
 
-For example, if the last UART transmission must reach the wire, the
-application waits for transmit completion before sleeping. If it needs
-to receive during sleep, it configures supported UART wake through the
-driver or defers sleep. For a periodic sensor sample, it arms the wake
+For example, if the last UART byte must reach the wire, the application
+waits for transmit completion through the UART driver. If UART RX is the
+wake source, the driver configures the receiver and its wake event. The
+same `SystemSleep()` call works in either case. Scanning UART registers or
+draining a transmit FIFO inside `SystemSleep()` would override the
+application's choice. For a periodic sensor sample, it arms the wake
 timer before calling `SystemSleep()`. An enabled UART alone does not tell
 the system which of these behaviors the application intends.
 
@@ -316,8 +318,9 @@ For the author of an MCU port and of its drivers.
 for applications or drivers. Some ports still call them from their own
 startup. Those ports make them private startup functions when they are
 brought to these rules; the declarations then leave `system_core_clock.h`.
-A new port does not define them. The state of each port is in
-[MCU power/clock port evidence](core-power-clock-ports.md#port-rules-status).
+Keep both helpers private in a new port if startup needs them.
+[MCU power/clock port evidence](core-power-clock-ports.md) records which ports
+have completed the migration.
 
 ## Oscillator configuration and clock execution
 
