@@ -688,12 +688,20 @@ def test_sleep(e):
 
 def test_factors(e):
 	e.start(OSC_RC, 16000000, OSC_RC, 0)
-	a = (e.call('SystemCoreClockGet'), e.var('SystemMicroSecLoopCnt'), e.var('SystemnsDelayFactor'))
+	# CoreClockTest rates in loops per second, converted to 16 fraction bits.
+	for mode, hz, us_rate, ns_rate in ((PERF, 170000000, 21238968, 56610108),
+									   (LOWP, 85000000, 10621430, 28320313)):
+		e.call('SystemPowerModeSet', mode)
+		check('calibration clock', e.call('SystemCoreClockGet'), hz)
+		check('us factor', e.var('SystemMicroSecLoopCnt'), (us_rate << 16) // 1000000)
+		check('ns factor', e.var('SystemnsDelayFactor'), (ns_rate << 16) // 1000000000)
+
+	# Below 85 MHz the low calibration point scales with the clock.
 	e.start(OSC_RC, 16000000, OSC_RC, 16000000)
-	b = (e.call('SystemCoreClockGet'), e.var('SystemMicroSecLoopCnt'), e.var('SystemnsDelayFactor'))
-	check('us factor ratio', abs(a[1] * b[0] - b[1] * a[0]) <= a[0] + b[0], True)
-	check('ns factor ratio', abs(a[2] * b[0] - b[2] * a[0]) <= a[0] + b[0], True)
-	check('factors set', a[1] > 0 and a[2] > 0 and b[1] > 0, True)
+	for name, rate, unit in (('SystemMicroSecLoopCnt', 10621430, 1000000),
+							 ('SystemnsDelayFactor', 28320313, 1000000000)):
+		scaled = (rate * HSI + 85000000 // 2) // 85000000
+		check(name + ' at HSI16', e.var(name), (scaled << 16) // unit)
 
 
 TESTS = [test_init, test_hse_fail, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_sleep, test_factors]

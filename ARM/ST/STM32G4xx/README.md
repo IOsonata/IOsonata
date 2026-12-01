@@ -59,8 +59,8 @@ prescalers drop a step to keep the APB frequency, and the wait states follow.
 clock of before is selected, or the HSI16 when the source does not come back.
 A pin of the pin driver or an RTC interrupt wakes the MCU. `SystemPowerOff`
 enters Standby, or Shutdown when no RAM is kept, with the wake pins PA0, PC13,
-PE6, PA2 and PC5. The delay loop factors are estimates until CoreClockTest
-measures them on the board.
+PE6, PA2 and PC5. The STM32G474 uses the delay loop rates measured on the
+NUCLEO-G474RE at 85 and 170 MHz. See the [hardware validation record](../../../docs/architecture/core-clock-power-validation.md#nucleo-g474re-hardware-results).
 
 ## Virtual device numbers
 

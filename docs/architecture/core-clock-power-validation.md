@@ -56,7 +56,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
-| [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Four delay timing checks failed with TIM6 at full rate. A 250 kHz reference awaits hardware verification at 170 and 85 MHz. | Pending | Pending |
+| [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Runtime factors passed at 170 and 85 MHz with TIM6 at 250 kHz. The two old startup-factor checks failed. Compiled-in calibration awaits a rerun. | Pending | Pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -491,9 +491,25 @@ interrupts were masked, so these readings lost elapsed time.
 | 85 MHz | Compiled-in | 1028 | 1029 | 604 |
 | 85 MHz | Runtime measured | 1282 | 511 | 603 |
 
-The G474 CoreClockTest now requests 250 kHz for TIM6. Its 16-bit counter
-then spans 262.144 ms, with 25,000 ticks in a 100 ms sample. Verification
-of the compiled-in and runtime factors at both speeds is pending.
+With TIM6 at 250 kHz, its 16-bit counter spans 262.144 ms. The next run
+reported two failures, both in the first timing block. The runtime
+calibration passed at both speeds. Elapsed times below are in microseconds
+for a 100 ms request.
+
+| CPU | Delay factors | usDelay | msDelay | 1000 x nsDelay(100000) |
+| --- | --- | ---: | ---: | ---: |
+| 170 MHz | Old defaults | 72728 | 72728 | 100024 |
+| 170 MHz | Runtime measured | 99952 | 99948 | 99956 |
+| 85 MHz | Old defaults | 72732 | 72732 | 100064 |
+| 85 MHz | Runtime measured | 99972 | 99972 | 100064 |
+
+The STM32G474 now uses the measured loop rates below. Verification of the
+first timing block with these rates compiled into the library is pending.
+
+| CPU | usDelay loops/s | nsDelay loops/s |
+| --- | ---: | ---: |
+| 85 MHz | 10621430 | 28320313 |
+| 170 MHz | 21238968 | 56610108 |
 
 ## RP2 hardware results
 
