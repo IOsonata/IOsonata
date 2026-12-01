@@ -84,7 +84,7 @@ extern "C" void SystemHighFreqClockDisable(void)
 }
 
 // Requests of the low frequency oscillator. Used by the parts with
-// ST_LPTIM_LF_REQUEST: the L4 and L4+.
+// ST_LPTIM_LF_REQUEST: the L4, L4+ and G4.
 static int s_LfUsers;
 static bool s_LfOk = true;
 

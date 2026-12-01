@@ -360,7 +360,7 @@ uint32_t SystemPowerCapabilitiesGet(void)
 {
 	uint32_t caps = SYSTEM_POWER_CAP_SYSTEM_OFF;
 
-#if defined(IOSONATA_STM32_F0) || defined(STM32L152xE) || defined(IOSONATA_STM32_L4)
+#if defined(IOSONATA_STM32_F0) || defined(STM32L152xE) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4)
 	// Stop mode woken by a pin interrupt, and the AHB divider
 	caps |= SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_WAKE_PIN | SYSTEM_POWER_CAP_LOW_POWER;
 #endif

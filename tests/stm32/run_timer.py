@@ -12,10 +12,9 @@ The driver is ARM/ST/src/timer_stm32.cpp (TimerInit), timer_lptim_stm32.cpp
   application handler on one timer vector, TimerInit refuses its timers.
 - timer_lptim_test.cpp runs the three sources for the L4 and G4 parts of
   LPTIM_PARTS, peripheral registers plain memory mapped at their addresses,
-  and with TEST_VECTOR_OVERRIDE. The L4 takes its low frequency clock as a
-  SystemLowFreqClockEnable request, the G4 starts the oscillator itself until
-  its system file is ported. The refusal of a timer held by another
-  TimerDev_t and PowerOff are checked for both. Linux only. The WBA LPTIM is
+  and with TEST_VECTOR_OVERRIDE. The L4 and G4 take their low frequency clock
+  as a SystemLowFreqClockEnable request. The refusal of a timer held by
+  another TimerDev_t and PowerOff are checked for both. Linux only. The WBA LPTIM is
   tested by tests/stm32wba/run.py.
 - the vector file of each STM32 library aliases to Stm32TimerVector the
   timer vectors timer_tim_test.cpp lists for the part, and no other.
