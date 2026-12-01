@@ -55,7 +55,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
-| [NUCLEO-L152RE](../../ARM/ST/STM32L1xx/README.md#clock-timer-and-power-validation) | Pending on STM32L152RET6 Cortex-M3 at 32 and 16 MHz | Pending at 32 MHz, nine HF timers | Pending for B1 Stop wake and external PA0 System OFF wake |
+| [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Runtime calibration passed at 32 and 16 MHz. Compiled-in factors await verification. | Pending at 32 MHz, nine HF timers | Pending for B1 Stop wake and external PA0 System OFF wake |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -399,6 +399,28 @@ boots reported `0x00000100` (`SYSTEM_RESET_WAKE_PIN`) after System OFF.
 The capture ends at the eighth System OFF prompt. Capabilities were
 `0x47` throughout. The port reported resumable timer wake, retention
 registers and System OFF RAM retention unsupported.
+
+## NUCLEO-L152RE hardware results
+
+The STM32L152RET6 Cortex-M3 started at 32 MHz, switched to 16 MHz and
+restored 32 MHz. Shared LF and HF clocks, the timer clock request and count
+after release, and all three cycles on APB1 and APB2 passed. CoreClockTest
+reported two failures, one for the original delay factors at each CPU speed.
+Both timing blocks passed after runtime calibration.
+
+Elapsed times below are in microseconds for a requested 100 ms.
+
+| CPU | Factors in use | usDelay | msDelay | 1000 x nsDelay(100000) |
+| --- | --- | ---: | ---: | ---: |
+| 32 MHz | Original defaults | 90920 | 90924 | 166856 |
+| 32 MHz | Runtime calibration | 99988 | 99992 | 100136 |
+| 16 MHz | Original defaults | 90932 | 90936 | 166836 |
+| 16 MHz | Runtime calibration | 100000 | 100004 | 99964 |
+
+The library uses the measured `usDelay` and `nsDelay` rates of 3199296 and
+6393433 loops/s at 32 MHz, and 1599640 and 3189087 loops/s at 16 MHz.
+Verification of the first timing block at both speeds with the rebuilt
+library is pending. TimerTest and CorePowerTest hardware runs are pending.
 
 ## RP2 hardware results
 

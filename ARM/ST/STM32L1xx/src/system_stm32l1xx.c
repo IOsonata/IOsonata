@@ -126,8 +126,16 @@ void SystemCoreClockUpdate(void)
 	SystemCoreClock = s_MainHz >> AHBPrescTable[(cfgr & RCC_CFGR_HPRE) >> RCC_CFGR_HPRE_Pos];
 	s_Pclk[0] = SystemCoreClock >> APBPrescTable[(cfgr & RCC_CFGR_PPRE1) >> RCC_CFGR_PPRE1_Pos];
 	s_Pclk[1] = SystemCoreClock >> APBPrescTable[(cfgr & RCC_CFGR_PPRE2) >> RCC_CFGR_PPRE2_Pos];
+#if defined(STM32L152xE)
+	// NUCLEO-L152RE CoreClockTest measurements, in loops per second.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		16000000UL, 1599640UL, 32000000UL, 3199296UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		16000000UL, 3189087UL, 32000000UL, 6393433UL));
+#else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11000000UL, 3000000UL);
+#endif
 }
 
 static bool ClockSwitch(uint32_t Sw)
