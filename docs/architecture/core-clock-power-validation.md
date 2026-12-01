@@ -56,7 +56,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
-| [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz before setup compensation. Compensated timing awaits verification. | Pending |
+| [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. The compensated rerun finished with zero failures. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -550,8 +550,46 @@ With those fixes (`4a881e26`), TimerTest completed with zero failures
 and measured all 13 timers before compensation. The first `sDelay(1)`
 took 1,006,084 us (+6,084 us). In the separate end-of-run checks, the delay
 was 913 us long with the LF clock running and 17 us long with LPTIM1 held.
-The G474 library uses the measured setup times in the table. A hardware
-rerun is pending to measure the compensated one-second errors.
+The G474 library uses the measured setup times in the table. With those
+times compiled in, the rerun finished with zero failures and all 13 timers
+passed. The one-second delays stayed inside the 2 percent limit, and the
+first `sDelay(1)` was 4887 us from one second. Per-timer errors of that run
+were not captured in this file.
+
+### CorePowerTest on B1
+
+The board configuration keeps System OFF as Standby with SRAM2 retained:
+`WAKE_BUT_SYSTEM_OFF` is set, B1 (PC13, WKUP2) wakes on a rising level with
+the pull-down kept by PWR PDCRC and APC, and 4096 bytes at `0x20014000`
+(the start of SRAM2) carry the retention marker. The test reported
+capabilities `0x77`.
+
+The first run reported one failure. The board file did not define a RAM
+retention region and the test counted that as a failure instead of
+unsupported. The next run reported another failure, an empty retain range
+that `SystemRamRetain` accepted. Both are fixed (`62d597dc1`, `991b2d25f`).
+
+The following run passed every check, but B1 did not wake the MCU from
+System OFF. The pin interrupt worked, since Standby wake from Stop passed in
+every cycle, but only the F030x8 and L152xE pin drivers armed the power off
+wake. On the G4 `SystemWakePin` was never called, so `SystemPowerOff` set no
+EWUP bit. The pin driver now arms the wake of a WKUP pin on the L4, L4+, G4
+and H7 as well (`dfb9179d1`).
+
+With that fix, two captures ran the test across System OFF:
+
+| Capture | Boots | System OFF wakes | Result |
+| --- | ---: | ---: | --- |
+| First | 6 | 5 | Zero failures in each completed boot |
+| Second | 21 | 20 | Zero failures in each completed boot |
+
+The first boot (reset reason `0x08`, power-on) completed 21 checks. Every
+later boot reported reset reason `0x100` (wake pin) and completed 23 checks,
+including "System OFF reset-on-wake" and "RAM retention after System OFF".
+Each boot also passed three Standby cycles on B1, with CPU and peripheral
+clocks, UART rate and static and stack RAM checked after every resume. Both
+captures end at a Standby prompt, where the capture was stopped. Resumable
+timer wake is reported as unsupported.
 
 ## RP2 hardware results
 
