@@ -235,7 +235,10 @@ and highest outputs, the registers read back with the NXP decoders (a copy
 in the test), the bandwidth bits, the clock input, power down and the other
 SYSCON registers unchanged, and the failures (VD3 not ready, no lock, no
 setting). It also checks the startup core clock: the PLL closest to the device
-limit, the peripheral clock enables left alone, the 12 MHz FRO when the PLL
+limit, `g_McuOsc.CoreFreq` against a search of every PLL setting (the fastest
+not above it, the lowest output when it is below all, 0 and values above the
+limit giving the device limit) with the registers decoded, the core voltage and
+the flash access time, the peripheral clock enables left alone, the 12 MHz FRO when the PLL
 does not lock, invalid oscillators refused without a register change, and
 SystemCoreClockUpdate dividing the stored main clock by AHBCLKDIV without
 reading the PLL registers. The lock and VD3 ready bits are written by the test.

@@ -103,6 +103,94 @@ static void CheckIrcPll(void)
 	assert(SystemMainClkFreq / LPC_SYSCON->SYSAHBCLKDIV == 48000000);
 }
 
+// CPU frequency g_McuOsc.CoreFreq asks for, by search of every input divider
+// and PLL setting: the fastest at or below Target, the slowest if all are above
+static uint32_t RefFreq(uint32_t Fin, uint32_t Target)
+{
+	uint32_t below = 0;
+	uint32_t slowest = UINT32_MAX;
+
+	if (Target == 0 || Target > 50000000U)
+	{
+		Target = 50000000U;
+	}
+	for (unsigned src = 0; src <= 4U * 32U; src++)
+	{
+		uint32_t main = Fin;
+
+		if (src != 0)
+		{
+			unsigned p = (src - 1U) / 32U;
+			unsigned m = ((src - 1U) % 32U) + 1U;
+			uint64_t cco = (uint64_t)m * Fin * (2U << p);
+
+			if (cco < 156000000ULL || cco > 320000000ULL)
+			{
+				continue;
+			}
+			main = m * Fin;
+		}
+		for (uint32_t d = 1; d <= 255; d++)
+		{
+			uint32_t f = main / d;
+
+			if (main % d != 0 || f > 50000000U)
+			{
+				continue;
+			}
+			if (f <= Target && f > below)
+			{
+				below = f;
+			}
+			if (f < slowest)
+			{
+				slowest = f;
+			}
+		}
+	}
+
+	return below != 0 ? below : slowest;
+}
+
+static void CheckClockPlan(OSC_TYPE Type, uint32_t Fin, bool Usb, uint32_t CoreFreq)
+{
+	uint32_t f;
+	uint32_t flash;
+
+	ResetModel(true, true);
+	SetCore(Type, Fin, Usb);
+	g_McuOsc.CoreFreq = CoreFreq;
+	SystemInit();
+	f = RefFreq(Fin, CoreFreq);
+	assert(SystemCoreClock == f);
+	assert(SystemMainClkFreq / LPC_SYSCON->SYSAHBCLKDIV == f);
+	assert(SystemMainClkFreq % LPC_SYSCON->SYSAHBCLKDIV == 0);
+	flash = f > 40000000U ? 2U : (f > 20000000U ? 1U : 0U);
+	assert(LPC_FLASHCTRL->FLASHCFG == (0xa5a50000U | flash));
+	if (LPC_SYSCON->MAINCLKSEL == MAINCLKSEL_PLLOUT)
+	{
+		uint32_t ctrl = LPC_SYSCON->SYSPLLCTRL;
+		uint32_t output = Fin * ((ctrl & 31U) + 1U);
+
+		assert(SystemMainClkFreq == output);
+		assert((LPC_SYSCON->PDRUNCFG & PDRUNCFG_SYSPLL_PD) == 0);
+	}
+	else
+	{
+		assert(SystemMainClkFreq == Fin);
+		assert(LPC_SYSCON->PDRUNCFG & PDRUNCFG_SYSPLL_PD);
+		assert(LPC_SYSCON->MAINCLKSEL == (Type == OSC_TYPE_RC ? MAINCLKSEL_IRC : MAINCLKSEL_PLLIN));
+	}
+	if (Type != OSC_TYPE_RC && Usb)
+	{
+		// The USB clock is 48 MHz whatever the CPU frequency
+		uint32_t usb = Fin * ((LPC_SYSCON->USBPLLCTRL & 31U) + 1U);
+
+		assert(LPC_SYSCON->USBCLKDIV != 0 && usb / LPC_SYSCON->USBCLKDIV == 48000000U);
+		assert(usb % LPC_SYSCON->USBCLKDIV == 0);
+	}
+}
+
 int main(void)
 {
 	s_Regs = mmap((void *)0x40048000, 0x1000, PROT_READ | PROT_WRITE,
@@ -249,6 +337,54 @@ int main(void)
 		assert(LPC_SYSCON->PDRUNCFG & PDRUNCFG_WDTOSC_PD);
 		assert(LPC_SYSCON->WDTOSCCTRL == 0);
 		assert(GetLowFreqOscFreq() == 32768);
+	}
+
+	// g_McuOsc.CoreFreq: the fastest at or below it, 0 the fastest, the slowest
+	// when below all, from the IRC and from crystals, with and without USB
+	{
+		static const uint32_t freqs[] = {
+			0, 1, 50000, 100000, 750000, 1000000, 6000000, 12000000, 12000001, 16000000, 20000000,
+			24000000, 25000000, 30000000, 32000000, 36000000, 40000000, 47999999, 48000000,
+			50000000, 60000000, UINT32_MAX,
+		};
+
+		for (unsigned i = 0; i < sizeof(freqs) / sizeof(freqs[0]); i++)
+		{
+			CheckClockPlan(OSC_TYPE_RC, 12000000, false, freqs[i]);
+			for (unsigned j = 0; j < sizeof(s_CrystalInputs) / sizeof(s_CrystalInputs[0]); j++)
+			{
+				CheckClockPlan(OSC_TYPE_XTAL, s_CrystalInputs[j], false, freqs[i]);
+				CheckClockPlan(OSC_TYPE_XTAL, s_CrystalInputs[j], true, freqs[i]);
+			}
+			CheckClockPlan(OSC_TYPE_TCXO, 10000000, false, freqs[i]);
+		}
+		// Named results
+		ResetModel(true, true);
+		SetCore(OSC_TYPE_RC, 12000000, false);
+		g_McuOsc.CoreFreq = 12000000;
+		SystemInit();
+		assert(SystemCoreClock == 12000000 && LPC_SYSCON->MAINCLKSEL == MAINCLKSEL_IRC);
+		assert(LPC_SYSCON->SYSAHBCLKDIV == 1 && (LPC_SYSCON->PDRUNCFG & PDRUNCFG_SYSPLL_PD));
+		g_McuOsc.CoreFreq = 30000000;
+		ResetModel(true, true);
+		SystemInit();
+		assert(SystemCoreClock == 30000000 && LPC_SYSCON->MAINCLKSEL == MAINCLKSEL_PLLOUT);
+		// A crystal at the CPU frequency runs direct, USB from its own PLL
+		ResetModel(true, true);
+		SetCore(OSC_TYPE_XTAL, 24000000, true);
+		g_McuOsc.CoreFreq = 24000000;
+		SystemInit();
+		assert(SystemCoreClock == 24000000 && LPC_SYSCON->MAINCLKSEL == MAINCLKSEL_PLLIN);
+		assert(LPC_SYSCON->SYSPLLCLKSEL == SYSPLLCLKSEL_SYSOSC && LPC_SYSCON->SYSAHBCLKDIV == 1);
+		assert(LPC_SYSCON->USBCLKDIV != 0);
+		// A PLL that does not lock with a CPU frequency below 48 MHz: the IRC
+		// direct, at the frequency that fits
+		ResetModel(false, true);
+		SetCore(OSC_TYPE_XTAL, 12000000, false);
+		g_McuOsc.CoreFreq = 24000000;
+		SystemInit();
+		assert(SystemCoreClock == 12000000 && LPC_SYSCON->MAINCLKSEL == MAINCLKSEL_IRC);
+		g_McuOsc.CoreFreq = 0;
 	}
 
 	// The stored main clock, not the registers, after the setup

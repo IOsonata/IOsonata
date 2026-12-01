@@ -45,7 +45,10 @@ Modified by          Date              Description
 #define IRC_FREQ				(12000000UL)	// Internal RC freq
 #define IRC_ACCURACY			10000U			// ppm, UM10462 +/-1 percent
 
-#define SYSTEM_CORE_CLOCK				48000000UL		// Fixed CPU and USB target
+#define SYSTEM_CORE_CLOCK				48000000UL		// nsDelay loop factor reference
+#define LPC11_CPU_MAX				50000000UL		// Highest CPU frequency
+#define LPC11_DIV_MAX				255U			// SYSAHBCLKDIV maximum
+#define LPC11_USB_CLOCK				48000000UL		// USB clock
 #define SYSTEM_NSDELAY_CORE_FACTOR		(93UL)			// TODO: Adjustment value
 
 #define LPC11_CLOCK_WAIT_MAX		100000U
@@ -141,9 +144,163 @@ static bool Lpc11MainClockIRC(void)
 	return true;
 }
 
-// The caller has selected IRC and holds the interrupt lock.
-static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, uint32_t pll,
-		uint32_t div, bool UsbClock)
+// CPU clock plan: the main clock and the AHB divider, with the system PLL
+// setting when the main clock comes from it.
+typedef struct {
+	uint32_t Freq;		// CPU frequency
+	uint32_t Main;		// Main clock, before the AHB divider
+	uint32_t Pll;		// SYSPLLCTRL value, when bPll
+	uint32_t Div;		// SYSAHBCLKDIV
+	bool bPll;			// Main clock from the system PLL
+} Lpc11Plan_t;
+
+static void Lpc11FlashTime(uint32_t Freq);
+
+// Keep the candidate when it is closer to what g_McuOsc.CoreFreq asks for: the
+// fastest at or below the target, or the slowest when all are above it. At the
+// same frequency the first one offered stays.
+static void Lpc11Offer(Lpc11Plan_t *pBest, const Lpc11Plan_t *pCand, uint32_t Target)
+{
+	bool better;
+
+	if (pBest->Freq == 0U)
+	{
+		better = true;
+	}
+	else if (pBest->Freq <= Target)
+	{
+		better = pCand->Freq <= Target && pCand->Freq > pBest->Freq;
+	}
+	else
+	{
+		better = pCand->Freq <= Target || pCand->Freq < pBest->Freq;
+	}
+	if (better)
+	{
+		*pBest = *pCand;
+	}
+}
+
+// Offer the divided main clock. The smallest divider that keeps the CPU at or
+// below the target and divides the main clock exactly, or the largest one when
+// Slowest.
+static void Lpc11OfferDiv(Lpc11Plan_t *pBest, uint32_t Main, uint32_t Target, bool Slowest,
+		bool bPll, uint32_t Pll)
+{
+	Lpc11Plan_t cand;
+	uint32_t div;
+
+	if (Slowest)
+	{
+		for (div = LPC11_DIV_MAX; div > 1U && (Main % div) != 0U; div--)
+		{
+		}
+	}
+	else
+	{
+		for (div = (Main + Target - 1U) / Target; div <= LPC11_DIV_MAX && (Main % div) != 0U; div++)
+		{
+		}
+		if (div > LPC11_DIV_MAX)
+		{
+			return;
+		}
+	}
+	cand.Freq = Main / div;
+	cand.Main = Main;
+	cand.Pll = Pll;
+	cand.Div = div;
+	cand.bPll = bPll;
+	Lpc11Offer(pBest, &cand, Target);
+}
+
+// PLL settings with the CCO in range, ordered by P then M, from the input
+// clock Fin. A PLL output must be a multiple of Multiple when it is not zero.
+static bool Lpc11PllNext(uint32_t Fin, uint32_t Multiple, uint32_t *pIdx, uint32_t *pOut, uint32_t *pPll)
+{
+	for (uint32_t i = *pIdx; i < 4U * 32U; i++)
+	{
+		uint32_t p = i / 32U;
+		uint32_t m = (i % 32U) + 1U;
+		uint32_t output = m * Fin;
+		uint64_t cco = (uint64_t)output * (2U << p);
+
+		if (cco < 156000000ULL || cco > 320000000ULL ||
+			(Multiple != 0U && (output % Multiple) != 0U))
+		{
+			continue;
+		}
+		*pIdx = i + 1U;
+		*pOut = output;
+		*pPll = (m - 1U) | (p << 5);
+
+		return true;
+	}
+
+	return false;
+}
+
+// The CPU clock for g_McuOsc.CoreFreq, from the IRC or from the crystal or
+// external clock input Fin, direct or through the system PLL.
+static bool Lpc11ClockPlan(uint32_t Fin, uint32_t Target, Lpc11Plan_t *pPlan)
+{
+	uint32_t idx;
+	uint32_t output;
+	uint32_t pll;
+
+	if (Target == 0U || Target > LPC11_CPU_MAX)
+	{
+		Target = LPC11_CPU_MAX;
+	}
+	pPlan->Freq = 0;
+	for (int pass = 0; pass < 2 && pPlan->Freq == 0U; pass++)
+	{
+		// Second pass, nothing at or below the target: the slowest
+		bool slowest = pass == 1;
+
+		Lpc11OfferDiv(pPlan, Fin, Target, slowest, false, 0);
+		idx = 0;
+		while (Lpc11PllNext(Fin, 0, &idx, &output, &pll))
+		{
+			Lpc11OfferDiv(pPlan, output, Target, slowest, true, pll);
+		}
+	}
+
+	return pPlan->Freq != 0U;
+}
+
+// The USB clock, 48 MHz, from its own PLL on the crystal or external clock.
+static bool Lpc11UsbPlan(uint32_t Fin, uint32_t *pPll, uint32_t *pDiv)
+{
+	uint32_t idx = 0;
+	uint32_t output;
+
+	if (Lpc11PllNext(Fin, LPC11_USB_CLOCK, &idx, &output, pPll) == false)
+	{
+		return false;
+	}
+	*pDiv = output / LPC11_USB_CLOCK;
+
+	return true;
+}
+
+// The oscillator input of the PLL: the crystal or the external clock, powered
+// up. The caller has selected IRC and holds the interrupt lock.
+static void Lpc11StartOsc(OSC_TYPE Type, uint32_t sysclk)
+{
+	LPC_SYSCON->PDRUNCFG |= PDRUNCFG_SYSOSC_PD;
+	LPC_SYSCON->SYSOSCCTRL = (LPC_SYSCON->SYSOSCCTRL & ~3U) |
+		(sysclk > 20000000U ? SYSOSCCTRL_FREQRANGE15 : SYSOSCCTRL_FREQRANGE0) |
+		(Type == OSC_TYPE_TCXO ? SYSOSCCTRL_BYPASS : 0U);
+	LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_SYSOSC_PD;
+	// At least 1 ms at the 12 MHz IRC; PLL lock is checked separately.
+	Lpc11ClockDelay(12000U);
+}
+
+// The caller has selected IRC and holds the interrupt lock. The plan comes
+// from Lpc11ClockPlan.
+static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, const Lpc11Plan_t *pPlan,
+		bool UsbClock, uint32_t UsbPll, uint32_t UsbDiv)
 {
 	bool external = Type != OSC_TYPE_RC;
 
@@ -151,24 +308,21 @@ static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, uint32_t pll,
 	LPC_SYSCON->PDRUNCFG |= PDRUNCFG_USBPAD_PD | PDRUNCFG_SYSPLL_PD | PDRUNCFG_USBPLL_PD;
 	if (external)
 	{
-		LPC_SYSCON->PDRUNCFG |= PDRUNCFG_SYSOSC_PD;
-		LPC_SYSCON->SYSOSCCTRL = (LPC_SYSCON->SYSOSCCTRL & ~3U) |
-			(sysclk > 20000000U ? SYSOSCCTRL_FREQRANGE15 : SYSOSCCTRL_FREQRANGE0) |
-			(Type == OSC_TYPE_TCXO ? SYSOSCCTRL_BYPASS : 0U);
-		LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_SYSOSC_PD;
-		// At least 1 ms at the 12 MHz IRC; PLL lock is checked separately.
-		Lpc11ClockDelay(12000U);
+		Lpc11StartOsc(Type, sysclk);
 	}
 	LPC_SYSCON->SYSPLLCLKSEL = external ? SYSPLLCLKSEL_SYSOSC : SYSPLLCLKSEL_IRC;
 	if (!Lpc11ClockLatch(&LPC_SYSCON->SYSPLLCLKUEN))
 	{
 		return false;
 	}
-	LPC_SYSCON->SYSPLLCTRL = pll;
-	LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_SYSPLL_PD;
-	if (!Lpc11ClockReady(&LPC_SYSCON->SYSPLLSTAT))
+	if (pPlan->bPll)
 	{
-		return false;
+		LPC_SYSCON->SYSPLLCTRL = pPlan->Pll;
+		LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_SYSPLL_PD;
+		if (!Lpc11ClockReady(&LPC_SYSCON->SYSPLLSTAT))
+		{
+			return false;
+		}
 	}
 
 	if (external && UsbClock)
@@ -178,7 +332,7 @@ static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, uint32_t pll,
 		{
 			return false;
 		}
-		LPC_SYSCON->USBPLLCTRL = pll;
+		LPC_SYSCON->USBPLLCTRL = UsbPll;
 		LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_USBPLL_PD;
 		if (!Lpc11ClockReady(&LPC_SYSCON->USBPLLSTAT))
 		{
@@ -186,9 +340,9 @@ static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, uint32_t pll,
 		}
 	}
 
-	// Install the divider before connecting the faster PLL output.
-	LPC_SYSCON->SYSAHBCLKDIV = div;
-	LPC_SYSCON->MAINCLKSEL = MAINCLKSEL_PLLOUT;
+	// Install the divider before connecting the faster main clock.
+	LPC_SYSCON->SYSAHBCLKDIV = pPlan->Div;
+	LPC_SYSCON->MAINCLKSEL = pPlan->bPll ? MAINCLKSEL_PLLOUT : MAINCLKSEL_PLLIN;
 	if (!Lpc11ClockLatch(&LPC_SYSCON->MAINCLKUEN))
 	{
 		return false;
@@ -200,30 +354,28 @@ static bool Lpc11ConnectPll(OSC_TYPE Type, uint32_t sysclk, uint32_t pll,
 		{
 			return false;
 		}
-		LPC_SYSCON->USBCLKDIV = div;
+		LPC_SYSCON->USBCLKDIV = UsbDiv;
 		LPC_SYSCON->PDRUNCFG &= ~PDRUNCFG_USBPAD_PD;
 	}
 	LPC_SYSCON->SYSAHBCLKCTRL |= 1U << 16;
 	return true;
 }
 
-// The 48 MHz CPU clock from the PLL. ClkFreq is the crystal or external clock
-// input, the IRC is 12 MHz. Returns the CPU frequency, 0 when the input cannot
-// give 48 MHz or the PLL does not lock, the CPU is then on the 12 MHz IRC.
-static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock)
+// The CPU clock for Target (g_McuOsc.CoreFreq). ClkFreq is the crystal or
+// external clock input, the IRC is 12 MHz. Returns the CPU frequency, 0 when
+// the input cannot give a clock, a 48 MHz USB clock when it is asked for, or
+// the PLL does not lock, the CPU is then on the 12 MHz IRC.
+static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock, uint32_t Target)
 {
 	bool external;
 	uint32_t sysclk;
-	uint32_t pll;
-	uint32_t div;
-	uint32_t fclko;
+	uint32_t usbPll = 0;
+	uint32_t usbDiv = 0;
 	uint32_t state;
+	Lpc11Plan_t plan;
 
 	external = Type != OSC_TYPE_RC;
 	sysclk = IRC_FREQ;
-	pll = 0;
-	div = 0;
-	fclko = 0;
 	if (external)
 	{
 		// ClkFreq describes the physical input, not a requested CPU rate.
@@ -238,33 +390,16 @@ static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock
 		sysclk = (uint32_t)ClkFreq;
 	}
 
-	// Plan both PLLs before touching the running clock. USB requires 48 MHz.
-	for (uint32_t p = 0; p < 4 && div == 0; p++)
-	{
-		for (uint32_t m = 1; m <= 32; m++)
-		{
-			uint32_t output = m * sysclk;
-			uint64_t cco = (uint64_t)output * (2U << p);
-
-			if (cco < 156000000ULL || cco > 320000000ULL ||
-				output % SYSTEM_CORE_CLOCK != 0)
-			{
-				continue;
-			}
-			fclko = output;
-			div = output / SYSTEM_CORE_CLOCK;
-			pll = (m - 1U) | (p << 5);
-			break;
-		}
-	}
-	if (div == 0)
+	// Plan before touching the running clock. USB requires 48 MHz from its PLL.
+	if (Lpc11ClockPlan(sysclk, Target, &plan) == false ||
+		(external && UsbClock && Lpc11UsbPlan(sysclk, &usbPll, &usbDiv) == false))
 	{
 		return 0;
 	}
 
 	state = DisableInterrupt();
 
-	// Three flash clocks are required at 48 MHz. Preserve reserved bits.
+	// Three flash clocks until the CPU clock is known. Preserve reserved bits.
 	LPC_SYSCON->SYSAHBCLKCTRL |= 1U << 3;
 	LPC_FLASHCTRL->FLASHCFG = (LPC_FLASHCTRL->FLASHCFG & ~3U) | 2U;
 	LPC_SYSCON->PDRUNCFG &= ~(PDRUNCFG_IRC_PD | PDRUNCFG_IRCOUT_PD);
@@ -276,10 +411,21 @@ static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock
 		return 0;
 	}
 
-	if (Lpc11ConnectPll(Type, sysclk, pll, div, UsbClock))
+	if (!external && plan.bPll == false)
 	{
-		SystemMainClkFreq = fclko;
+		// The IRC direct, only the divider
+		LPC_SYSCON->SYSAHBCLKDIV = plan.Div;
+		SystemMainClkFreq = IRC_FREQ;
 		SystemCoreClockUpdate();
+		Lpc11FlashTime(SystemCoreClock);
+		EnableInterrupt(state);
+		return SystemCoreClock;
+	}
+	if (Lpc11ConnectPll(Type, sysclk, &plan, UsbClock, usbPll, usbDiv))
+	{
+		SystemMainClkFreq = plan.Main;
+		SystemCoreClockUpdate();
+		Lpc11FlashTime(SystemCoreClock);
 		EnableInterrupt(state);
 		return SystemCoreClock;
 	}
@@ -301,11 +447,12 @@ static uint32_t Lpc11SetCoreClock(OSC_TYPE Type, uint32_t ClkFreq, bool UsbClock
 static void Lpc11CoreClockInit(void)
 {
 	if (g_McuOsc.CoreOsc.Type != OSC_TYPE_RC &&
-		Lpc11SetCoreClock(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq, g_McuOsc.bUSBClk) != 0)
+		Lpc11SetCoreClock(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq, g_McuOsc.bUSBClk,
+			g_McuOsc.CoreFreq) != 0)
 	{
 		return;
 	}
-	if (Lpc11SetCoreClock(OSC_TYPE_RC, IRC_FREQ, false) == 0)
+	if (Lpc11SetCoreClock(OSC_TYPE_RC, IRC_FREQ, false, g_McuOsc.CoreFreq) == 0)
 	{
 		return;
 	}

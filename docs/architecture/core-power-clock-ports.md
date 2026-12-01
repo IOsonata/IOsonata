@@ -853,12 +853,17 @@ no driver and wakes from an enabled NVIC interrupt, a pin interrupt set up with
 `IOPinAllocateInterrupt` or `IOPinEnableInterrupt` included. Deep-sleep and
 Power-down with clock restoration are not implemented.
 
-`SystemInit` sets the clocks once from `g_McuOsc`. The CPU runs at 48 MHz from
-the system PLL on the IRC, a crystal or an external clock on XTALIN; USB uses
-the USB PLL with a crystal and `bUSBClk`. A crystal input with no 48 MHz PLL
-setting, or a PLL that does not lock, gives 48 MHz from the IRC without USB and
-the descriptor then describes the IRC. A system PLL that does not lock leaves
-the CPU on the 12 MHz IRC. The watchdog oscillator starts at the closest
+`SystemInit` sets the clocks once from `g_McuOsc`. The CPU runs from the IRC,
+a crystal or an external clock on XTALIN, direct or through the system PLL and
+SYSAHBCLKDIV, at the fastest frequency not above `g_McuOsc.CoreFreq`, 50 MHz
+at most. CoreFreq 0 gives the fastest, 48 MHz with a 12 MHz source. A
+CoreFreq below every setting gives the slowest one. The flash access time
+follows the CPU clock. USB uses the USB PLL with a crystal and `bUSBClk` and
+stays at 48 MHz whatever the CPU frequency. A crystal input outside 10 to
+25 MHz, one with no 48 MHz USB setting when `bUSBClk` is set, or a PLL that
+does not lock, gives the CPU clock from the IRC at the same CoreFreq without
+USB and the descriptor then describes the IRC. A system PLL that does not
+lock leaves the CPU on the 12 MHz IRC. The watchdog oscillator starts at the closest
 nominal rate when `g_McuOsc.LowPwrOsc` is an RC with a nonzero frequency; the
 default has frequency zero and leaves it off. There is no run time source
 selection and the clock code reads no peripheral register.
@@ -981,12 +986,15 @@ prior state without resetting the RTC. Reset reporting uses only the hardware
 POR, BOD, EXTRST, WDT and SYSRST flags. It does not infer a Deep power-down
 wake cause from a possibly stale RTC flag.
 
-`SystemInit` sets the core clock once from `g_McuOsc`: the system PLL at
-SYSTEM_CORE_CLOCK_MAX (220 MHz on LPC54628, 180 MHz on LPC54605), or the
-closest frequency below, from the 12 MHz FRO or the system oscillator, with
-the core voltage and the flash access time for that frequency. When the
-oscillator or the PLL does not start, the PLL is tried from the FRO; if it
-does not lock either, the core stays on the 12 MHz FRO. There is no run time
+`SystemInit` sets the core clock once from `g_McuOsc`: the system PLL at the
+fastest frequency not above `g_McuOsc.CoreFreq`, from the 12 MHz FRO or the
+system oscillator, with the core voltage and the flash access time for that
+frequency. CoreFreq 0, or above SYSTEM_CORE_CLOCK_MAX (220 MHz on LPC54628,
+180 MHz on LPC54605), gives SYSTEM_CORE_CLOCK_MAX or the closest frequency
+below it. A CoreFreq below every PLL setting gives the lowest PLL output,
+about 4.3 MHz. When the oscillator or the PLL does not start, the PLL is tried
+from the FRO at the same CoreFreq; if it does not lock either, the core stays
+on the 12 MHz FRO. There is no run time
 source selection and the clock code reads no peripheral register.
 
 `SystemCoreClockUpdate` divides the main clock stored by the setup by

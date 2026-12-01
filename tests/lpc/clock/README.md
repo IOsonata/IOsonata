@@ -19,9 +19,13 @@ of SystemCoreClockSelect, SystemLowFreqClockSelect, SystemCoreClockSet or
 SystemSetCoreClock. The test covers the IRC, crystal and external clock
 descriptors with USB requested and not, the 12, 16, 19.2 and 24 MHz crystal
 PLL settings (CCO 156 to 320 MHz, USB PLL equal to the system PLL), flash
-timing, inputs with no 48 MHz setting and an unknown oscillator type. These
-give 48 MHz from the IRC without USB, and the descriptor then describes the
-IRC (accuracy 10000 ppm, no load capacitance). An RC descriptor keeps the
+timing, inputs with no 48 MHz USB setting and an unknown oscillator type.
+These give the CPU clock from the IRC without USB, and the descriptor then
+describes the IRC (accuracy 10000 ppm, no load capacitance). The CoreFreq cases
+compare the CPU frequency with a search of every input divider and PLL setting
+(the fastest not above it, the slowest when it is below all, 0 and values above
+50 MHz giving the fastest) for the IRC and each crystal, with and without USB,
+with the flash access time and the 48 MHz USB clock checked. An RC descriptor keeps the
 application accuracy. A USB PLL that does not lock fails the crystal setup;
 the IRC setup without USB follows. A system PLL that does not lock leaves the
 CPU on the 12 MHz IRC with both PLLs and USB off.

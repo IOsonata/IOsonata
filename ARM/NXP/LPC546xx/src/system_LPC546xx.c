@@ -140,7 +140,7 @@ static uint32_t s_Lpc546xxMainFreq = CLK_FRO_12MHZ;
 static uint32_t s_HfUsers;
 static SYSTEM_POWER_MODE s_PowerMode;
 
-static bool Lpc546xxCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq);
+static bool Lpc546xxCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq, uint32_t CoreFreq);
 
 // NDEC, PDEC and MDEC encodings of the PLL dividers (UM10912)
 static uint32_t pllEncodeN(uint32_t N)
@@ -305,6 +305,51 @@ static bool Lpc546xxPllFind(uint32_t Fin, uint32_t Fout, Lpc546xxPll_t *pPll)
 	return pPll->Freq != 0U;
 }
 
+// Find the PLL setting with the lowest output. It is used when the wanted
+// frequency is below every setting.
+static bool Lpc546xxPllFindSlowest(uint32_t Fin, Lpc546xxPll_t *pPll)
+{
+	pPll->N = 1;
+	pPll->M = 1;
+	pPll->P = 0;
+	pPll->Freq = 0;
+
+	for (uint32_t p = 0; p <= PVALMAX; p++)
+	{
+		uint32_t div = p == 0U ? 1U : p << 1;
+
+		for (uint32_t n = 1; n <= NVALMAX && Fin / n >= LPC546XX_PLL_REF_MIN; n++)
+		{
+			// Smallest M with the CCO at or above its lower limit
+			uint64_t m = ((uint64_t)LPC546XX_PLL_CCO_MIN * n + ((uint64_t)Fin << 1) - 1U) / ((uint64_t)Fin << 1);
+
+			if (m == 0U || m > MVALMAX)
+			{
+				continue;
+			}
+
+			uint64_t cco = ((uint64_t)Fin * (m << 1)) / n;
+
+			if (cco < LPC546XX_PLL_CCO_MIN || cco > LPC546XX_PLL_CCO_MAX)
+			{
+				continue;
+			}
+
+			uint32_t f = (uint32_t)(cco / div);
+
+			if (pPll->Freq == 0U || f < pPll->Freq)
+			{
+				pPll->N = n;
+				pPll->M = (uint32_t)m;
+				pPll->P = p;
+				pPll->Freq = f;
+			}
+		}
+	}
+
+	return pPll->Freq != 0U;
+}
+
 // Core voltage for a system clock frequency
 static void Lpc546xxSetVoltage(uint32_t Freq)
 {
@@ -425,9 +470,9 @@ void SystemInit(void)
 
 	// On failure the PLL is tried from the FRO. If it does not lock either,
 	// the core stays on the 12 MHz FRO.
-	if (Lpc546xxCoreClockSelect(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq) == false)
+	if (Lpc546xxCoreClockSelect(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq, g_McuOsc.CoreFreq) == false)
 	{
-		Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ);
+		Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, g_McuOsc.CoreFreq);
 	}
 	s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
 }
@@ -435,19 +480,21 @@ void SystemInit(void)
 /**
  * @brief	Select the core clock oscillator. Startup only.
  *
- * The core runs from the system PLL at SYSTEM_CORE_CLOCK_MAX, or the closest
- * frequency below it. The PLL input is the 12 MHz FRO for OSC_TYPE_RC, the
+ * The core runs from the system PLL at the fastest frequency not above
+ * CoreFreq. CoreFreq 0 or above SYSTEM_CORE_CLOCK_MAX gives the fastest the
+ * device allows. A CoreFreq below every PLL setting gives the lowest output. The PLL input is the 12 MHz FRO for OSC_TYPE_RC, the
  * system oscillator for OSC_TYPE_XTAL and OSC_TYPE_TCXO (clock on XTALIN).
  * The core voltage and the flash access time are set for that frequency.
  *
  * @param	ClkSrc	: Oscillator type
  * @param	OscFreq	: Oscillator frequency in Hz, 12 MHz for OSC_TYPE_RC
+ * @param	CoreFreq: Wanted core frequency in Hz, 0 for the fastest
  *
  * @return	true - core on the PLL
  * 			false - invalid oscillator, or PLL failure. The core is then on the
  * 			12 MHz FRO when the PLL was tried.
  */
-static bool Lpc546xxCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
+static bool Lpc546xxCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq, uint32_t CoreFreq)
 {
 	uint32_t clksel = LPC546XX_PLLCLKSEL_FRO12M;
 	Lpc546xxPll_t pll;
@@ -473,7 +520,12 @@ static bool Lpc546xxCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 		return false;
 	}
 
-	if (Lpc546xxPllFind(OscFreq, SYSTEM_CORE_CLOCK_MAX, &pll) == false)
+	if (CoreFreq == 0U || CoreFreq > SYSTEM_CORE_CLOCK_MAX)
+	{
+		CoreFreq = SYSTEM_CORE_CLOCK_MAX;
+	}
+	if (Lpc546xxPllFind(OscFreq, CoreFreq, &pll) == false &&
+		Lpc546xxPllFindSlowest(OscFreq, &pll) == false)
 	{
 		return false;
 	}
