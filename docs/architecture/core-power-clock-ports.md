@@ -661,13 +661,12 @@ at CoreFreq, not the divided CPU clock of the low power mode.
 
 `SystemPowerModeSet` writes the system clock divider only (1 for performance, 2
 for low power). It no longer asks the SysTick timer whether it runs: the caller
-sets the timing of a SysTick driven by the CPU clock again. `SystemCoreClockSelect`
-accepts the 12 MHz crystal, the one source, and sets the clock tree up again
-only when the system clock does not already run from the PLL; it refuses while
-`clk_peri` is held. `SystemLowFreqClockSelect` accepts the same crystal, the
-part has no separate low frequency oscillator. `SystemWakePin` arms the pin
-interrupt of the pin driver with a handler that only clears the event, so the
-pin wakes `SystemSleep`; `IOPINSENSE_DISABLE` releases it.
+sets the timing of a SysTick driven by the CPU clock again. `SystemOscInit` selects the
+sources and sets the clock tree up once, from `g_McuOsc`, with private startup
+functions for the core and the low frequency source. The 12 MHz crystal is the
+one source of the part, a request for another one falls back to it. The public
+`SystemCoreClockSelect`, `SystemLowFreqClockSelect` and `SystemWakePin` are not
+defined: a GPIO interrupt of the pin driver wakes `SystemSleep`.
 
 `python3 tests/rp2/run_plan.py` checks the PLL setting on the host. The RP2040,
 RP2350 Arm and RP2350 RISC-V CoreClockTest, CorePowerTest and TimerTest build in
