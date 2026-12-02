@@ -62,8 +62,6 @@ __WEAK McuOsc_t g_McuOsc = {
 	false
 };
 
-static uint32_t s_MainHz = 2097152UL;
-static uint32_t s_Pclk[2];
 static uint32_t s_HfUsers;
 static uint32_t s_LfUsers;
 static uint32_t s_LfStartUs;
@@ -84,13 +82,11 @@ static bool WaitFlag(volatile uint32_t *pReg, uint32_t Mask, uint32_t Value)
 	return false;
 }
 
-// Read the system clock once at startup or after a failed wake restoration.
-static void ReadMainClock(void)
+static uint32_t Stm32l1Hclk(uint32_t Cfgr)
 {
-	uint32_t cfgr = RCC->CFGR;
 	uint32_t freq;
 
-	switch (cfgr & RCC_CFGR_SWS)
+	switch (Cfgr & RCC_CFGR_SWS)
 	{
 		case RCC_CFGR_SWS_HSI:
 			freq = HSI_FREQ;
@@ -100,11 +96,11 @@ static void ReadMainClock(void)
 			break;
 		case RCC_CFGR_SWS_PLL:
 		{
-			uint32_t mul = (cfgr & RCC_CFGR_PLLMUL) >> RCC_CFGR_PLLMUL_Pos;
-			uint32_t div = ((cfgr & RCC_CFGR_PLLDIV) >> RCC_CFGR_PLLDIV_Pos) + 1U;
+			uint32_t mul = (Cfgr & RCC_CFGR_PLLMUL) >> RCC_CFGR_PLLMUL_Pos;
+			uint32_t div = ((Cfgr & RCC_CFGR_PLLDIV) >> RCC_CFGR_PLLDIV_Pos) + 1U;
 			uint32_t input = HSI_FREQ;
 
-			if (cfgr & RCC_CFGR_PLLSRC)
+			if (Cfgr & RCC_CFGR_PLLSRC)
 			{
 				input = g_McuOsc.CoreOsc.Type == OSC_TYPE_RC ? HSE_VALUE : g_McuOsc.CoreOsc.Freq;
 			}
@@ -116,16 +112,12 @@ static void ReadMainClock(void)
 			freq = 32768UL << (((RCC->ICSCR & RCC_ICSCR_MSIRANGE) >> RCC_ICSCR_MSIRANGE_Pos) + 1U);
 			break;
 	}
-	s_MainHz = freq;
+	return freq >> AHBPrescTable[(Cfgr & RCC_CFGR_HPRE) >> RCC_CFGR_HPRE_Pos];
 }
 
 void SystemCoreClockUpdate(void)
 {
-	uint32_t cfgr = RCC->CFGR;
-
-	SystemCoreClock = s_MainHz >> AHBPrescTable[(cfgr & RCC_CFGR_HPRE) >> RCC_CFGR_HPRE_Pos];
-	s_Pclk[0] = SystemCoreClock >> APBPrescTable[(cfgr & RCC_CFGR_PPRE1) >> RCC_CFGR_PPRE1_Pos];
-	s_Pclk[1] = SystemCoreClock >> APBPrescTable[(cfgr & RCC_CFGR_PPRE2) >> RCC_CFGR_PPRE2_Pos];
+	SystemCoreClock = SystemCoreClockGet();
 #if defined(STM32L152xE)
 	// NUCLEO-L152RE CoreClockTest measurements, in loops per second.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
@@ -302,7 +294,6 @@ void SystemInit(void)
 {
 	SCB->VTOR = (uint32_t)__Vectors;
 	InitClock();
-	ReadMainClock();
 	s_PerformanceHpre = RCC->CFGR & RCC_CFGR_HPRE;
 	s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
 	SystemCoreClockUpdate();
@@ -310,12 +301,22 @@ void SystemInit(void)
 
 uint32_t SystemCoreClockGet(void)
 {
-	return SystemCoreClock;
+	return Stm32l1Hclk(RCC->CFGR);
 }
 
 uint32_t SystemPeriphClockGet(int Idx)
 {
-	return Idx >= 0 && Idx < 2 ? s_Pclk[Idx] : 0U;
+	uint32_t cfgr;
+	uint32_t field;
+
+	if (Idx < 0 || Idx > 1)
+	{
+		return 0;
+	}
+	cfgr = RCC->CFGR;
+	field = Idx == 0 ? (cfgr & RCC_CFGR_PPRE1) >> RCC_CFGR_PPRE1_Pos :
+					   (cfgr & RCC_CFGR_PPRE2) >> RCC_CFGR_PPRE2_Pos;
+	return Stm32l1Hclk(cfgr) >> APBPrescTable[field];
 }
 
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
@@ -547,7 +548,6 @@ void SystemSleep(void)
 		// Cancel a pending switch to a source that failed to return.
 		RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) |
 			((RCC->CFGR & RCC_CFGR_SWS) >> RCC_CFGR_SWS_Pos);
-		ReadMainClock();
 	}
 	SystemCoreClockUpdate();
 	__set_PRIMASK(state);

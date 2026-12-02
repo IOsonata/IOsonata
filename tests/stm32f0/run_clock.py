@@ -552,7 +552,19 @@ def test_factors(e):
 		check(f'{hz} Hz ns factor', e.var('SystemnsDelayFactor'), ns_rate * 65536 // 1000000000)
 
 
-TESTS = [test_init, test_hse_fail, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_sleep, test_factors]
+def test_register_readback(e):
+	e.m.reset()
+	e.uc.mem_write(e.sym['SystemCoreClock'][0], (123).to_bytes(4, 'little'))
+	# PLL from HSI/2, x6, AHB /2, APB /4. SW still requests HSI.
+	e.m.mem[OFF['CFGR']] = (2 << 2) | (4 << 18) | (8 << 4) | (5 << 8)
+	check('live CPU clock', e.call('SystemCoreClockGet'), 12_000_000)
+	check('live APB clock', e.call('SystemPeriphClockGet', 0), 3_000_000)
+	check('getter preserves CMSIS clock', e.var('SystemCoreClock'), 123)
+	e.call('SystemCoreClockUpdate')
+	check('CMSIS clock after update', e.var('SystemCoreClock'), 12_000_000)
+
+
+TESTS = [test_register_readback, test_init, test_hse_fail, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_sleep, test_factors]
 
 
 def main():

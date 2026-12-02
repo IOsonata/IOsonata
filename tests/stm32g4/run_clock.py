@@ -761,7 +761,21 @@ def test_factors(e):
 		check(name + ' at HSI16', e.var(name), (scaled << 16) // unit)
 
 
-TESTS = [test_init, test_hse_fail, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_interrupt, test_lf_lse, test_sleep, test_factors]
+def test_register_readback(e):
+	e.m.reset()
+	e.uc.mem_write(e.sym['SystemCoreClock'][0], (123).to_bytes(4, 'little'))
+	# PLL from HSI /2 x24 /4, AHB /4, APB1 /4. SW requests HSI.
+	e.m.mem[OFF['PLLCFGR']] = 2 | (1 << 4) | (24 << 8) | (1 << 25) | PLLREN
+	e.m.mem[OFF['CFGR']] = 1 | (3 << 2) | (9 << 4) | (5 << 8)
+	check('live CPU clock', e.call('SystemCoreClockGet'), 12_000_000)
+	check('live HCLK', e.call('SystemHFClockGet'), 12_000_000)
+	check('live APB clock', e.call('SystemPeriphClockGet', 0), 3_000_000)
+	check('getter preserves CMSIS clock', e.var('SystemCoreClock'), 123)
+	e.call('SystemCoreClockUpdate')
+	check('CMSIS clock after update', e.var('SystemCoreClock'), 12_000_000)
+
+
+TESTS = [test_register_readback, test_init, test_hse_fail, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_interrupt, test_lf_lse, test_sleep, test_factors]
 
 
 def main():

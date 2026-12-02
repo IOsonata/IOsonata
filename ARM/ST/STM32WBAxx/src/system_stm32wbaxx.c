@@ -131,7 +131,6 @@ __WEAK McuOsc_t g_McuOsc = {
 	0
 };
 
-static uint32_t s_MainHz = SYSTEM_HSI_FREQ;		// SYSCLK, before the AHB divider
 static uint32_t s_Sw = SYSTEM_SW_HSI;			// SW field of the clock in use
 static Stm32waClock_t s_Clk = { SYSTEM_HSI_FREQ, SYSTEM_HSI_FREQ, SYSTEM_SRC_HSI, 1, 1, 1, false };	// Clock in use, also what Stop restores
 static bool s_bRange1;							// Voltage scaling range 1
@@ -143,21 +142,71 @@ static bool s_bLfStarting;
 static bool s_bLfStarted;						// The low frequency oscillator was started by Enable
 static SYSTEM_POWER_MODE s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
 
+static uint32_t Stm32waSysClk(uint32_t Cfgr)
+{
+	uint32_t hse = SYSTEM_HSE_FREQ >> ((RCC->CR & RCC_CR_HSEPRE) >> RCC_CR_HSEPRE_Pos);
+	uint32_t pll;
+	uint32_t divr;
+	uint32_t src;
+	uint32_t m;
+	uint32_t n;
+	uint32_t r;
+	uint32_t frac = 0;
+
+	switch ((Cfgr & RCC_CFGR1_SWS) >> RCC_CFGR1_SWS_Pos)
+	{
+		case SYSTEM_SW_HSI:
+			return SYSTEM_HSI_FREQ;
+		case SYSTEM_SW_HSE:
+			return hse;
+		case SYSTEM_SW_PLL:
+			break;
+		default:
+			return 0;
+	}
+	pll = RCC->PLL1CFGR;
+	// RCC gives no frequency for individual steps during the PLL1R switch.
+	if (pll & RCC_PLL1CFGR_PLL1RCLKPRE)
+	{
+		return 0;
+	}
+	switch (pll & RCC_PLL1CFGR_PLL1SRC)
+	{
+		case RCC_PLL1CFGR_PLL1SRC_1:
+			src = SYSTEM_HSI_FREQ;
+			break;
+		case RCC_PLL1CFGR_PLL1SRC_1 | RCC_PLL1CFGR_PLL1SRC_0:
+			src = hse;
+			break;
+		default:
+			return 0;
+	}
+	divr = RCC->PLL1DIVR;
+	m = ((pll & RCC_PLL1CFGR_PLL1M) >> RCC_PLL1CFGR_PLL1M_Pos) + 1U;
+	n = ((divr & RCC_PLL1DIVR_PLL1N) >> RCC_PLL1DIVR_PLL1N_Pos) + 1U;
+	r = ((divr & RCC_PLL1DIVR_PLL1R) >> RCC_PLL1DIVR_PLL1R_Pos) + 1U;
+	if (pll & RCC_PLL1CFGR_PLL1FRACEN)
+	{
+		frac = (RCC->PLL1FRACR & RCC_PLL1FRACR_PLL1FRACN) >> RCC_PLL1FRACR_PLL1FRACN_Pos;
+	}
+
+	return (uint64_t)src * (8192U * n + frac) / (8192U * m * r);
+}
+
 uint32_t SystemCoreClockGet(void)
 {
-	return SystemCoreClock;
+	return Stm32waSysClk(RCC->CFGR1) >> AHBPrescTable[(RCC->CFGR2 & RCC_CFGR2_HPRE) >> RCC_CFGR2_HPRE_Pos];
 }
 
 // HCLK
 uint32_t SystemHFClockGet(void)
 {
-	return SystemCoreClock;
+	return SystemCoreClockGet();
 }
 
-// SYSCLK is stored by the clock setup, only the AHB divider is read
 void SystemCoreClockUpdate(void)
 {
-	SystemCoreClock = s_MainHz >> AHBPrescTable[(RCC->CFGR2 & RCC_CFGR2_HPRE_Msk) >> RCC_CFGR2_HPRE_Pos];
+	SystemCoreClock = SystemCoreClockGet();
 #if defined(STM32WBA65xx)
 	// STM32WBA65 CoreClockTest measurements, in loops per second.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
@@ -631,7 +680,6 @@ void SystemInit(void)
 		}
 		clk = s_Clk;
 	}
-	s_MainHz = clk.Hz;
 	s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
 	s_Ppre[0] = 0;
 	s_Ppre[1] = 0;
@@ -661,7 +709,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 			return 0;
 	}
 
-	return SystemCoreClock >> APBPrescTable[ppre];
+	return SystemCoreClockGet() >> APBPrescTable[ppre];
 }
 
 // The prescaler of the low power mode keeps the APB frequency when the AHB
@@ -900,6 +948,7 @@ uint32_t SystemLowFreqClockStartTime(void)
 // frequency stays when the prescaler can.
 static bool Stm32waRunningMode(SYSTEM_POWER_MODE Mode)
 {
+	uint32_t sysclk = Stm32waSysClk(RCC->CFGR1);
 	uint32_t cfgr2 = RCC->CFGR2;
 	uint32_t cfgr3 = RCC->CFGR3;
 	bool bLow = s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER;
@@ -924,11 +973,11 @@ static bool Stm32waRunningMode(SYSTEM_POWER_MODE Mode)
 					 RCC_CFGR2_HPRE_2 | (Stm32waPpreLow(s_Ppre[0]) << RCC_CFGR2_PPRE1_Pos) |
 					 (Stm32waPpreLow(s_Ppre[1]) << RCC_CFGR2_PPRE2_Pos);
 		Stm32waPpreWrite(2, Stm32waPpreLow(s_Ppre[2]));
-		(void)Stm32waFlashLatency(Stm32waLatency(s_MainHz >> 1));
+		(void)Stm32waFlashLatency(Stm32waLatency(sysclk >> 1));
 	}
 	else
 	{
-		(void)Stm32waFlashLatency(Stm32waLatency(s_MainHz));
+		(void)Stm32waFlashLatency(Stm32waLatency(sysclk));
 		RCC->CFGR2 = (cfgr2 & ~(RCC_CFGR2_HPRE_Msk | RCC_CFGR2_PPRE1_Msk | RCC_CFGR2_PPRE2_Msk)) |
 					 (s_Ppre[0] << RCC_CFGR2_PPRE1_Pos) | (s_Ppre[1] << RCC_CFGR2_PPRE2_Pos);
 		Stm32waPpreWrite(2, s_Ppre[2]);
@@ -992,7 +1041,6 @@ static void Stm32waClockRestore(uint32_t Cr)
 	{
 		// The source did not come back: the core runs on the HSI16
 		s_Sw = SYSTEM_SW_HSI;
-		s_MainHz = SYSTEM_HSI_FREQ;
 	}
 }
 
@@ -1001,6 +1049,7 @@ static void Stm32waClockRestore(uint32_t Cr)
 void SystemSleep(void)
 {
 	uint32_t state;
+	uint32_t currentHz;
 	uint32_t scr;
 	uint32_t cr;
 	uint32_t cr1;
@@ -1013,6 +1062,7 @@ void SystemSleep(void)
 	// Maskable wake interrupts stay pending until WFI has completed
 	state = __get_PRIMASK();
 	__disable_irq();
+	currentHz = SystemHFClockGet();
 	RCC->AHB4ENR |= RCC_AHB4ENR_PWREN;
 	(void)RCC->AHB4ENR;
 	cr1 = PWR->CR1;
@@ -1022,7 +1072,7 @@ void SystemSleep(void)
 
 	// The core wakes up on the HSI16 at the wait states of the clock before:
 	// they cover the HSI16 too
-	(void)Stm32waFlashLatency(Stm32waLatency(SYSTEM_HSI_FREQ > SystemCoreClock ? SYSTEM_HSI_FREQ : SystemCoreClock));
+	(void)Stm32waFlashLatency(Stm32waLatency(SYSTEM_HSI_FREQ > currentHz ? SYSTEM_HSI_FREQ : currentHz));
 	scr = SCB->SCR;
 	// Stop returns to this caller: never inherit SLEEPONEXIT
 	SCB->SCR = (scr | SCB_SCR_SLEEPDEEP_Msk) & ~SCB_SCR_SLEEPONEXIT_Msk;

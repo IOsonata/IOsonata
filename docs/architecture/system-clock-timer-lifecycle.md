@@ -59,6 +59,15 @@ The port reads the clock configuration registers to report the frequency
 in effect. On a resource-limited MCU, the port may report a stored rate
 and must update it whenever the clock changes.
 
+On STM32, use the RCC switch status (SWS), PLL configuration and bus
+prescalers. On H7 the CPU divider precedes the AHB divider. The APBs take
+their input from HCLK. A frequency getter works before
+`SystemCoreClockUpdate()` and has no side effects. The update function
+refreshes the CMSIS clock variables and the delay factors after a clock
+change. On WBA65 the PLL1R switching sequence has intermediate steps
+whose frequencies RCC does not report. Its getter returns zero while the
+step divider is selected. The port releases it before returning from the switch.
+
 `SystemPeriphClockSet(n, Freq)` returns the frequency in effect. For a
 shared bus such as an STM32 APB, every request returns the configured bus
 rate and leaves the divider alone. When the clock feeds a single device,

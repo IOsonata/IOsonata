@@ -930,7 +930,27 @@ def test_factors(e):
 	check('factors set', a[1] > 0 and a[2] > 0 and b[1] > 0, True)
 
 
-TESTS = [test_init, test_default, test_hse_fail, test_supply, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_sleep,
+def test_register_readback(e):
+	e.m.reset()
+	e.uc.mem_write(e.sym['SystemCoreClock'][0], (123).to_bytes(4, 'little'))
+	# HSI /4, PLL1 M=4, N=100.5, P=2, CPU /2, AHB /2, APB1 /4.
+	e.m.mem[OFF['CR']] |= 2 << 3
+	e.m.mem[OFF['PLLCKSELR']] = 4 << 4
+	e.m.mem[OFF['PLLCFGR']] |= 1
+	e.m.mem[OFF['PLL1DIVR']] = 99 | (1 << 9)
+	e.m.mem[OFF['PLL1FRACR']] = 4096 << 3
+	e.m.mem[OFF['CFGR']] = 3 << 3
+	e.m.mem[OFF['D1CFGR']] = (8 << 8) | 8
+	e.m.mem[OFF['D2CFGR']] = 5 << 4
+	check('live CPU clock', e.call('SystemCoreClockGet'), 100_500_000)
+	check('live HCLK', e.call('SystemHFClockGet'), 50_250_000)
+	check('live APB clock', e.call('SystemPeriphClockGet', 0), 12_562_500)
+	check('getter preserves CMSIS clock', e.var('SystemCoreClock'), 123)
+	e.call('SystemCoreClockUpdate')
+	check('CMSIS clock after update', e.var('SystemCoreClock'), 100_500_000)
+
+
+TESTS = [test_register_readback, test_init, test_default, test_hse_fail, test_supply, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_sleep,
 		 test_factors]
 
 

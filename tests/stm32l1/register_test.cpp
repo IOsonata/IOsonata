@@ -51,7 +51,19 @@ static void PinEvent(int IntNo, void *pContext)
 
 extern "C" int main(void)
 {
+	uint32_t cfgr = RCC->CFGR;
+
 	CHECK(SystemCoreClock == 32000000UL);
+	// Change to MSI at the reset range, AHB /2 and APB1 /4.
+	RCC->CFGR = RCC_CFGR_SW_MSI | RCC_CFGR_HPRE_DIV2 | RCC_CFGR_PPRE1_DIV4;
+	CHECK(SystemCoreClockGet() == 1048576U);
+	CHECK(SystemPeriphClockGet(0) == 262144U);
+	CHECK(SystemPeriphClockGet(1) == 1048576U);
+	CHECK(SystemCoreClock == 32000000UL);
+	SystemCoreClockUpdate();
+	CHECK(SystemCoreClock == 1048576U);
+	RCC->CFGR = cfgr;
+	SystemCoreClockUpdate();
 	CHECK((PWR->CR & PWR_CR_VOS) == PWR_CR_VOS_0);
 	CHECK(FLASH->ACR & FLASH_ACR_LATENCY);
 	CHECK(FLASH->ACR & FLASH_ACR_ACC64);
