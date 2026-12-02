@@ -58,11 +58,12 @@ A LPTIM takes its low frequency kernel clock as a request to
 `SystemLowFreqClockEnable`, from the oscillator of `LowPwrOsc` (the LSI or the
 LSE, a clock source of the other kind is refused), and gives it back at
 `Disable` or `TimerPowerOff`. `TimerInit` refuses a timer held by another
-`TimerDev_t` until its `TimerPowerOff`. The delay loop factors keep their
-estimates until CoreClockTest measures them on the board; TimerTest prints the
-setup time of each timer. `tests/stm32l4/run_clock.py` runs the system file for
-the STM32L476 and the STM32L4R5 in an instruction set emulator. Hardware not
-tested.
+`TimerDev_t` until its `TimerPowerOff`. The STM32L475/476 library uses the 40 and 80 MHz
+delay factors measured on the STM32L475VG. Other L4 targets use estimates.
+TimerTest reports the setup time of each timer. The
+[B-L475E-IOT01A2 validation record](../../../docs/architecture/core-clock-power-validation.md#b-l475e-iot01a2-hardware-results)
+tracks the hardware runs. `tests/stm32l4/run_clock.py` exercises the STM32L476
+and STM32L4R5 clock code in an instruction set emulator.
 
 ## Virtual device numbers
 

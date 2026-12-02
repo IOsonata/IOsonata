@@ -756,6 +756,13 @@ def test_sleep(e):
 
 
 def test_factors(e):
+	if e.part.define == 'STM32L476xx':
+		for hz, us, ns in ((80000000, 9994965, 26641846), (40000000, 4998230, 13320923)):
+			e.start(OSC_RC, 48000000, OSC_RC, hz)
+			check('calibration frequency', e.call('SystemCoreClockGet'), hz)
+			check('us factor', e.var('SystemMicroSecLoopCnt'), us * 65536 // 1000000)
+			check('ns factor', e.var('SystemnsDelayFactor'), ns * 65536 // 1000000000)
+		return
 	e.start(OSC_RC, 48000000, OSC_RC, 0)
 	a = (e.call('SystemCoreClockGet'), e.var('SystemMicroSecLoopCnt'), e.var('SystemnsDelayFactor'))
 	e.start(OSC_RC, 48000000, OSC_RC, 16000000)

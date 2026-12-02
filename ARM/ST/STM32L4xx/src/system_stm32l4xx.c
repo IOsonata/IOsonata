@@ -225,8 +225,16 @@ uint32_t SystemHFClockGet(void)
 void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = SystemCoreClockGet();
+#if defined(STM32L475xx) || defined(STM32L476xx)
+	// STM32L475VG on B-L475E-IOT01A2, built with the STM32L476 library.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		40000000UL, 4998230UL, 80000000UL, 9994965UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		40000000UL, 13320923UL, 80000000UL, 26641846UL));
+#else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK / 1000UL));
+#endif
 }
 
 // The largest MSI range at or below Hz, the lowest one when Hz is below all

@@ -170,8 +170,9 @@ mode above 80 MHz. `SystemInit` no longer starts the LSE or selects the RTC
 clock: the LF request does, and the MSI is locked to the LSE while both run.
 The USB and RNG drivers start the MSI at 48 MHz when the core does not run on
 it. `tests/stm32l4/run_clock.py` runs the system file for the L476 and the
-L4R5 in an instruction set emulator. Hardware runs are open and the delay loop
-factors are the previous estimates until CoreClockTest measures them.
+L4R5 in an instruction set emulator. The STM32L475/476 build uses the
+[STM32L475VG measurements](core-clock-power-validation.md#b-l475e-iot01a2-hardware-results)
+at 40 and 80 MHz. The other L4 builds use estimated delay factors.
 
 The STM32G4 system file (`ARM/ST/STM32G4xx/src/system_stm32g4xx.c`) follows the
 same rules with the HSI16 and the HSE as sources, direct or through the PLL, up
