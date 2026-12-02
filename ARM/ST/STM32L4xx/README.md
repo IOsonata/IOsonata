@@ -449,7 +449,10 @@ the 32 backup registers as retention registers. See
 CorePowerTest uses LPTIM1 for automatic wake from Stop 1. The blue USER
 button on PC13 also wakes Stop 1 and restarts the MCU from System OFF.
 The test requests retention for a 4 KiB pattern in SRAM2 at `0x10000000`.
-The linker places data and the stack in SRAM1. Hardware validation is pending.
+The linker places data and the stack in SRAM1. On the B-L475E-IOT01A2,
+the SRAM2 pattern survived all three System OFF button wakes. See the
+[hardware results](../../../docs/architecture/core-clock-power-validation.md#b-l475e-iot01a2-hardware-results)
+for the Stop 1 wake counts and completed test totals.
 
 ## Validation
 
