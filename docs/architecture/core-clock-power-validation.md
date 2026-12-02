@@ -48,7 +48,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | RP2350 RISC-V | Passed at 150 and 75 MHz | All 8 passed | 32 checks passed. System OFF reported unsupported. |
 | nRF52832 | Passed at 64 MHz | All 8 passed | 32 checks before System OFF, then 34. Two System OFF wakes passed reset and RAM retention checks. |
 | nRF52840 | Passed at 64 MHz | All 8 passed | 32 checks before System OFF. Reset-on-wake and retained RAM passed on restart. |
-| nRF5340 application | Passed at 128 and 64 MHz | All 5 passed | Standby wakes and two System OFF wakes verified, including retained and non-retained RAM. UART capture lost the final failure counts. |
+| nRF5340 application | [64 MHz startup](#application-core-startup-at-64-mhz) and 128/64 MHz running modes passed | All 5 passed | Standby wakes and two System OFF wakes verified, including retained and non-retained RAM. UART capture lost the final failure counts. |
 | nRF5340 network | Passed at 64 MHz. Updated defaults verified separately. | All 5 passed | System power tested on the application core. |
 | [IBK-nRF54L15](#ibk-nrf54l15-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | Three completed runs passed 33, 36 and 36 checks. Three System OFF wakes verified. |
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
@@ -146,6 +146,26 @@ reason was `0x00000100`, and both the reset-on-wake and RAM retention
 checks passed.
 
 ## nRF5340 Audio DK hardware results
+
+### Application-core startup at 64 MHz
+
+On December 2, 2026, the Audio DK (PCA10121) ran the Release CoreClockTest
+from `81130585` with `g_McuOsc.CoreFreq = 64000000`. The first UART line
+reporting clock rates showed a 64 MHz CPU and 16 MHz PCLK0. Both shared
+clock checks passed, including timer counting after release. The test
+selected 128 MHz performance mode, switched to 64 MHz low-power mode and
+restored 128 MHz. It finished with zero failures.
+
+The following 100 ms measurements used the compiled delay factors.
+
+| CPU (MHz) | usDelay (us) | msDelay (us) | 1,000 nsDelay calls of 100 us (us) |
+| ---: | ---: | ---: | ---: |
+| 128 | 100,000 | 100,000 | 99,872 |
+| 64 | 99,999 | 99,999 | 99,698 |
+
+The UART capture truncated parts of the repeated usDelay measurements,
+calibration output and PCLK cycles. The startup rates and final failure
+count were readable.
 
 ### Clock and delay calibration
 
