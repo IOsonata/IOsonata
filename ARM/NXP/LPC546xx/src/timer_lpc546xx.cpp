@@ -31,6 +31,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
+#include "coredev/system_core_clock.h"
+#include "clock_lpc546xx.h"
 #include "timer_lpcxx.h"
 
 LpcTimer_t g_LpcTimer[] = {
@@ -59,7 +61,7 @@ const int32_t g_LpcTimerSetup[sizeof(g_LpcTimer) / sizeof(g_LpcTimer[0])] = {
 
 uint32_t LpcTimerBaseFreq(const LpcTimer_t *pDev)
 {
-	return pDev->bAsync ? CLK_FRO_12MHZ : SystemCoreClock;
+	return SystemPeriphClockGet(pDev->bAsync ? LPC546XX_PCLK_FRO12M : LPC546XX_PCLK_AHB);
 }
 
 void LpcTimerClockEnable(const LpcTimer_t *pDev)
@@ -69,7 +71,6 @@ void LpcTimerClockEnable(const LpcTimer_t *pDev)
 	if (pDev->bAsync)
 	{
 		SYSCON->ASYNCAPBCTRL = SYSCON_ASYNCAPBCTRL_ENABLE_MASK;
-		ASYNC_SYSCON->ASYNCAPBCLKSELA = ASYNC_SYSCON_ASYNCAPBCLKSELA_SEL(1U);
 		ASYNC_SYSCON->ASYNCAPBCLKCTRLSET = pDev->ClkMask;
 		ASYNC_SYSCON->ASYNCPRESETCTRLSET = pDev->RstMask;
 		ASYNC_SYSCON->ASYNCPRESETCTRLCLR = pDev->RstMask;

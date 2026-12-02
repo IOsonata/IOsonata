@@ -60,7 +60,7 @@ uint32_t SystemMicroSecLoopCnt;
 #include "../../../ARM/NXP/LPC546xx/src/system_LPC546xx.c"
 
 #define MAP_BASE	0x40000000UL
-#define MAP_SIZE	0x21000UL
+#define MAP_SIZE	0x41000UL
 
 #define CCO_MIN		275000000ULL
 #define CCO_MAX		550000000ULL
@@ -399,6 +399,72 @@ static void TestFailures(void)
 	printf("failures: PASS\n");
 }
 
+static bool s_Crystal;
+static unsigned s_MeasurePolls;
+
+void ModelDelayUs(uint32_t Us)
+{
+	assert(g_IrqMasked == 0);
+	assert(INPUTMUX->FREQMEAS_REF == 1U);
+	if (INPUTMUX->FREQMEAS_TARGET == 1U)
+	{
+		SYSCON->FREQMECTRL = 2U;
+		return;
+	}
+	assert(INPUTMUX->FREQMEAS_TARGET == 4U && Us == 100U);
+	assert((RTC->CTRL & (RTC_CTRL_RTC_OSC_PD_MASK | RTC_CTRL_SWRESET_MASK)) == 0U);
+	assert(SYSCON->RTCOSCCTRL == 1U);
+	s_MeasurePolls++;
+	if (s_Crystal && s_MeasurePolls == 14U)
+	{
+		SYSCON->FREQMECTRL = 8U;
+	}
+	else if (s_Crystal && s_MeasurePolls >= 15U)
+	{
+		SYSCON->FREQMECTRL = 47U;
+	}
+}
+
+static void TestLowClock(void)
+{
+	unsigned polls;
+
+	Fresh();
+	INPUTMUX->FREQMEAS_REF = 7U;
+	INPUTMUX->FREQMEAS_TARGET = 6U;
+	RTC->CTRL = RTC_CTRL_SWRESET_MASK | RTC_CTRL_RTC_OSC_PD_MASK;
+	RTC->COUNT = 1234U;
+	RTC->MATCH = 1300U;
+	RTC->WAKE = 512U;
+	RTC->GPREG[0] = 123U;
+	s_Crystal = false;
+	assert(!SystemLowFreqClockEnable() && !s_LfUsers);
+	assert(s_MeasurePolls == 20000U && (RTC->CTRL & RTC_CTRL_RTC_OSC_PD_MASK));
+	assert(SYSCON->RTCOSCCTRL == 0U && INPUTMUX->FREQMEAS_REF == 7U && INPUTMUX->FREQMEAS_TARGET == 6U);
+	s_Crystal = true;
+	s_MeasurePolls = 0;
+	assert(SystemLowFreqClockEnable() && SystemLowFreqClockStartTime() == 1500U);
+	polls = s_MeasurePolls;
+	assert(SystemLowFreqClockEnable() && SystemLowFreqClockStartTime() == 0U);
+	assert(s_MeasurePolls == polls);
+	SystemLowFreqClockDisable();
+	assert(SYSCON->RTCOSCCTRL == 1U && !(RTC->CTRL & RTC_CTRL_RTC_OSC_PD_MASK));
+	SystemLowFreqClockDisable();
+	SystemLowFreqClockDisable();
+	assert(SYSCON->RTCOSCCTRL == 0U && (RTC->CTRL & RTC_CTRL_RTC_OSC_PD_MASK));
+	RTC->CTRL = RTC_CTRL_RTC_EN_MASK | RTC_CTRL_ALARM1HZ_MASK | RTC_CTRL_WAKE1KHZ_MASK;
+	SYSCON->RTCOSCCTRL = 1U;
+	assert(SystemLowFreqClockEnable());
+	SystemLowFreqClockDisable();
+	assert(RTC->CTRL == (RTC_CTRL_RTC_EN_MASK | RTC_CTRL_ALARM1HZ_MASK | RTC_CTRL_WAKE1KHZ_MASK));
+	assert(SYSCON->RTCOSCCTRL == 1U && RTC->COUNT == 1234U && RTC->MATCH == 1300U && RTC->WAKE == 512U);
+	assert(RTC->GPREG[0] == 123U);
+	SYSCON->FREQMECTRL = SYSCON_FREQMECTRL_PROG_MASK;
+	assert(!SystemLowFreqClockEnable());
+	assert(INPUTMUX->FREQMEAS_REF == 7U && INPUTMUX->FREQMEAS_TARGET == 6U);
+	printf("shared LF clock, missing crystal, retry and retained RTC: PASS\n");
+}
+
 // Startup core clock: the PLL at the closest frequency to the device limit,
 // the 12 MHz FRO when the PLL does not lock. The CPU clock is the stored main
 // clock divided by AHBCLKDIV, the PLL registers are not read.
@@ -410,30 +476,34 @@ static void TestCoreClock(void)
 	SYSCON->SYSPLLSTAT = SYSCON_SYSPLLSTAT_LOCK_MASK;
 	assert(Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, 0));
 	assert(SystemCoreClock > 210000000U && SystemCoreClock <= SYSTEM_CORE_CLOCK_MAX);
-	assert(s_Lpc546xxMainFreq == SystemCoreClock);
+	assert(Lpc546xxMainClock() == SystemCoreClock);
 	assert(SystemMicroSecLoopCnt == UsDelayFactor(27480698U));
 	assert(SystemnsDelayFactor == NsDelayFactor(73272706U));
 	// Peripheral clocks of the application are not checked or changed
 	assert(SYSCON->AHBCLKCTRL[0] == (SYSCON_AHBCLKCTRL_RTC_MASK | SYSCON_AHBCLKCTRL_GPIO0_MASK));
 	assert(SYSCON->AHBCLKCTRL[1] == SYSCON_AHBCLKCTRL_CTIMER0_MASK);
-	assert(SystemPeriphClockGet(0) == SystemCoreClock && SystemPeriphClockGet(1) == 0);
+	assert(SystemPeriphClockGet(0) == SystemCoreClock && SystemPeriphClockGet(1) == CLK_FRO_12MHZ);
 	assert(SystemPeriphClockSet(0, 1000000) == SystemCoreClock);
-	assert(SystemPeriphClockSet(1, 1000000) == 0);
+	assert(SystemPeriphClockSet(1, 1000000) == CLK_FRO_12MHZ);
+	assert(SystemPeriphClockSet(2, 1000000) == 220000000U);
+	assert(SystemPeriphClockSet(3, 1000000) == 0U);
 	SYSCON->SYSPLLSTAT = 0;
-	SYSCON->SYSPLLNDEC = 0x3ff;
+	SYSCON->MAINCLKSELB = 0;
+	assert(SystemCoreClockGet() == CLK_FRO_12MHZ);
+	SYSCON->MAINCLKSELB = LPC546XX_MAINCLKSELB_PLL;
+	assert(SystemCoreClockGet() == 220000000U);
 	SystemCoreClockUpdate();
-	assert(SystemCoreClock == s_Lpc546xxMainFreq);
+	assert(SystemCoreClock == Lpc546xxMainClock());
 	for (uint32_t div = 0; div < 256; div++)
 	{
 		SYSCON->AHBCLKDIV = div;
 		SystemCoreClockUpdate();
-		assert(SystemCoreClock == s_Lpc546xxMainFreq / (div + 1U));
+		assert(SystemCoreClock == Lpc546xxMainClock() / (div + 1U));
 	}
 	SYSCON->AHBCLKDIV = 0;
 	SystemCoreClockUpdate();
 
-	// Clock requests count the users of the core clock. The RTC crystal is
-	// not a clock the drivers request.
+	// Shared HF requests keep the CPU oscillator running.
 	SystemHighFreqClockDisable();
 	assert(SystemHighFreqClockEnable());
 	assert(SystemHighFreqClockEnable());
@@ -442,9 +512,7 @@ static void TestCoreClock(void)
 	assert(SystemHighFreqClockEnable());
 	SystemHighFreqClockDisable();
 	assert(SystemHighFreqClockStartTime() == 0);
-	assert(!SystemLowFreqClockEnable());
-	SystemLowFreqClockDisable();
-	assert(SystemLowFreqClockStartTime() == 0);
+
 
 	// LOW_POWER halves the AHB clock with the flash access time for it, the
 	// core voltage stays. PERFORMANCE restores both.
@@ -477,7 +545,7 @@ static void TestCoreClock(void)
 
 	SYSCON->SYSPLLSTAT = 0;
 	assert(!Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, 0));
-	assert(SystemCoreClock == CLK_FRO_12MHZ && s_Lpc546xxMainFreq == CLK_FRO_12MHZ);
+	assert(SystemCoreClock == CLK_FRO_12MHZ && Lpc546xxMainClock() == CLK_FRO_12MHZ);
 	assert(SYSCON->AHBCLKDIV == 0);
 	Snapshot();
 	assert(!Lpc546xxCoreClockSelect(OSC_TYPE_RC, 11999999, 0));
@@ -562,7 +630,7 @@ static void CheckCoreFreq(OSC_TYPE Type, uint32_t Fin, uint32_t Want)
 	Fresh();
 	SYSCON->SYSPLLSTAT = SYSCON_SYSPLLSTAT_LOCK_MASK;
 	assert(Lpc546xxCoreClockSelect(Type, Fin, Want));
-	assert(f != 0 && SystemCoreClock == f && s_Lpc546xxMainFreq == f);
+	assert(f != 0 && SystemCoreClock == f && Lpc546xxMainClock() == f);
 	assert(SYSCON->AHBCLKDIV == 0);
 	assert(SYSCON->SYSPLLCLKSEL == (Type == OSC_TYPE_RC ? 0U : 1U));
 	assert(SYSCON->MAINCLKSELB == LPC546XX_MAINCLKSELB_PLL);
@@ -637,6 +705,7 @@ int main(void)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	assert(mmap((void *)MAP_BASE, MAP_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) ==
 		   (void *)MAP_BASE);
+	TestLowClock();
 	TestCoreClock();
 	TestCoreFreq();
 	TestAudioRates();

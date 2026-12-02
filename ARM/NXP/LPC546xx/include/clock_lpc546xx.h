@@ -45,10 +45,32 @@ SOFTWARE.
 #define __CLOCK_LPC546XX_H__
 
 #include <stdint.h>
+#include "LPC546xx.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// Numbered peripheral clock sources. CTIMER0-2 use AHB. CTIMER3-4
+// and the default Flexcomm clock use FRO12M. SDIO and SPIFI use MAIN.
+enum {
+	LPC546XX_PCLK_AHB,
+	LPC546XX_PCLK_FRO12M,
+	LPC546XX_PCLK_MAIN
+};
+
+// WDTOSCCTRL FREQSEL in units of 50 kHz, divided by 2 * (DIVSEL + 1).
+static inline uint32_t Lpc546xxWdtOscFreq(uint32_t Ctrl)
+{
+	static const uint8_t s_Lpc546xxWdtOscSel[32] = {
+		0, 8, 12, 15, 18, 20, 24, 26, 28, 30, 32, 34, 36, 38, 40, 41,
+		42, 44, 45, 46, 48, 49, 50, 52, 53, 54, 56, 57, 58, 59, 60, 61,
+	};
+	uint32_t f = s_Lpc546xxWdtOscSel[(Ctrl & SYSCON_WDTOSCCTRL_FREQSEL_MASK) >> SYSCON_WDTOSCCTRL_FREQSEL_SHIFT] * 50000U;
+	uint32_t div = (((Ctrl & SYSCON_WDTOSCCTRL_DIVSEL_MASK) >> SYSCON_WDTOSCCTRL_DIVSEL_SHIFT) + 1U) * 2U;
+
+	return f / div;
+}
 
 /**
  * @brief	Start the audio PLL at the output closest to Freq.

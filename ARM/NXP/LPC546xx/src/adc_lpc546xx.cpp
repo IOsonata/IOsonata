@@ -40,6 +40,8 @@ SOFTWARE.
 #include <string.h>
 #include <math.h>
 
+#include "coredev/system_core_clock.h"
+#include "clock_lpc546xx.h"
 #include "LPC546xx.h"
 
 #include "idelay.h"
@@ -193,17 +195,19 @@ bool AdcLpc546xx::Owned()
 
 bool AdcLpc546xx::Init(const AdcCfg_t &Cfg, Timer *pTimer, DeviceIntrf *pIntrf)
 {
+	uint32_t clock = SystemPeriphClockGet(LPC546XX_PCLK_AHB);
+
 	if ((s_pLpc546xxAdc && !Owned()) || pIntrf || Cfg.Mode != ADC_CONV_MODE_SINGLE || Cfg.bInterrupt ||
 		Cfg.OvrSample < 0 || Cfg.OvrSample > 1 || Cfg.NbRefVolt != 1 || !Cfg.pRefVolt ||
 		(Cfg.pRefVolt[0].Type != ADC_REFVOLT_TYPE_SUPPLY && Cfg.pRefVolt[0].Type != ADC_REFVOLT_TYPE_EXTERNAL) ||
-		!isfinite(Cfg.pRefVolt[0].Voltage) || Cfg.pRefVolt[0].Voltage <= 0 || SystemCoreClock == 0)
+		!isfinite(Cfg.pRefVolt[0].Voltage) || Cfg.pRefVolt[0].Voltage <= 0 || clock == 0)
 	{
 		return false;
 	}
 
 	PowerOff();
 	s_pLpc546xxAdc = this;
-	vSysClk = SystemCoreClock;
+	vSysClk = clock;
 
 	// Erratum ADC.1: digital buffer of the ADC0 pins on until the ADC is set up
 	SYSCON->AHBCLKCTRLSET[0] = SYSCON_AHBCLKCTRL_IOCON_MASK | SYSCON_AHBCLKCTRL_ADC0_MASK;

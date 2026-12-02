@@ -223,6 +223,14 @@ void IOPinDisable(int PortNo, int PinNo) { (void)PortNo; (void)PinNo; }
 
 #include "../../../src/cfifo.c"
 #include "../../../src/coredev/shared_intrf.cpp"
+#include "clock_lpc546xx.h"
+#include "coredev/system_core_clock.h"
+uint32_t SystemPeriphClockGet(int Idx)
+{
+	assert(Idx == LPC546XX_PCLK_FRO12M);
+	return 12000000U;
+}
+
 #include "../../../ARM/NXP/LPC546xx/src/flexcomm_lpc546xx.cpp"
 #include "../../../ARM/NXP/LPC546xx/src/dma_lpc546xx.cpp"
 #include "../../../ARM/NXP/LPC546xx/src/uart_lpc546xx.cpp"

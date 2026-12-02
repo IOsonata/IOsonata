@@ -153,6 +153,39 @@ void ModelDelayUs(uint32_t Us) { Advance(Us); }
 #include "../../../src/miscdev/rtc.cpp"
 #include "../../../ARM/NXP/LPC546xx/src/rtc_lpc546xx.cpp"
 
+// Core power accesses the same battery-backed registers as the RTC driver.
+static struct { uint32_t ICSR, SCR; } s_Scb;
+static struct { uint32_t CTRL; } s_Systick;
+static struct { uint32_t ICER[2], ICPR[2]; } s_Nvic;
+#define SCB (&s_Scb)
+#define SysTick (&s_Systick)
+#define NVIC (&s_Nvic)
+#define SCB_SCR_SLEEPDEEP_Msk (1U << 2)
+#define SCB_SCR_SLEEPONEXIT_Msk (1U << 1)
+#define SCB_ICSR_PENDSTCLR_Msk (1U << 25)
+#define SCB_ICSR_PENDSVCLR_Msk (1U << 27)
+
+static unsigned s_SleepCount;
+void __WFI(void)
+{
+	assert(g_IrqMasked && !(SCB->SCR & (SCB_SCR_SLEEPDEEP_Msk | SCB_SCR_SLEEPONEXIT_Msk)));
+	s_SleepCount++;
+}
+void __DSB(void) {}
+void __ISB(void) {}
+#include "../../../ARM/NXP/LPC546xx/src/system_power_lpc546xx.c"
+
+bool SystemLowFreqClockEnable(void)
+{
+	if (!s_R.Crystal)
+	{
+		Advance(2000000U);
+		return false;
+	}
+	s_R.Ctrl &= ~(RTC_CTRL_SWRESET_MASK | RTC_CTRL_RTC_OSC_PD_MASK);
+	return true;
+}
+
 // Crystal cycles of the elapsed time, the counters and the interrupt
 static void Advance(uint64_t Us)
 {
@@ -199,6 +232,7 @@ static void Advance(uint64_t Us)
 static void PowerOn(bool bCrystal = true)
 {
 	memset(s_SysconMem, 0, sizeof(s_SysconMem));
+	s_RtcClockHeld = false;
 	s_R = RtcM();
 	s_R.Crystal = bCrystal;
 	s_NvicEn = 0;
@@ -207,6 +241,7 @@ static void PowerOn(bool bCrystal = true)
 // Reset of the MCU: the RTC keeps running, the bus clock is off
 static void SystemReset(void)
 {
+	s_RtcClockHeld = false;
 	memset(s_SysconMem, 0, sizeof(s_SysconMem));
 	s_NvicEn = 0;
 }
@@ -271,6 +306,18 @@ static void SetGet(RtcLpc546xx &R, int Y, int Mo, int D, int H, int Mi, int S, i
 
 int main()
 {
+	PowerOn();
+	assert(SystemRetRegCount() == 7);
+	assert(SystemRetRegWrite(0, 0x12345678U));
+	SysconSync();
+	assert(SystemRetRegRead(0) == 0x12345678U && !SystemRetRegWrite(7, 1U));
+	SysconSync();
+	assert(!(s_Sys->AHBCLKCTRL[0] & SYSCON_AHBCLKCTRL_RTC_MASK));
+	assert(s_R.Ctrl == RTC_CTRL_RTC_OSC_PD_MASK);
+	SCB->SCR = 0x16U;
+	SystemSleep();
+	assert(s_SleepCount == 1U && SCB->SCR == 0x16U && g_IrqMasked == 0U);
+
 	setenv("TZ", "UTC0", 1);
 	tzset();
 

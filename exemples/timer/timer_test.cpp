@@ -659,7 +659,6 @@ static void TimerTestSleepDelays(void)
 	int i;
 
 	TimerTestResult("sDelay(0)", sDelay(0));
-	count = TimerGetLowFreqDevCount();
 
 	// The low frequency clock held by the test, already running for sDelay
 	if (SystemLowFreqClockEnable())
@@ -667,16 +666,13 @@ static void TimerTestSleepDelays(void)
 		TimerTestSleepDelay("low frequency clock running");
 		SystemLowFreqClockDisable();
 	}
-	else if (count > 0)
+	else
 	{
 		TimerTestResult("Low frequency clock", false);
 	}
-	else
-	{
-		TimerTestPrint("sDelay with LF clock running: SKIPPED (no low power timer)\r\n");
-	}
 
 	// Every low power timer held, sDelay takes a high frequency one
+	count = TimerGetLowFreqDevCount();
 	if (count <= 0 || count > TIMER_TEST_MAX_HELD)
 	{
 		return;

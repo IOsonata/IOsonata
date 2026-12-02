@@ -271,6 +271,14 @@ static void Period(uint32_t Top, uint32_t *pHigh)
 #define SCT0 (&s_SctRegs)
 
 #include "../../../ARM/NXP/LPC546xx/src/iopincfg_lpc546xx.cpp"
+#include "clock_lpc546xx.h"
+#include "coredev/system_core_clock.h"
+uint32_t SystemPeriphClockGet(int Idx)
+{
+	assert(Idx == LPC546XX_PCLK_AHB);
+	return SystemCoreClock;
+}
+
 #include "../../../ARM/NXP/LPC546xx/src/pwm_lpc546xx.cpp"
 
 static PwmCfg_t Cfg(uint32_t Freq = 1000)

@@ -72,6 +72,8 @@ SOFTWARE.
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "coredev/system_core_clock.h"
+#include "clock_lpc546xx.h"
 #include "LPC546xx.h"
 
 #include "coredev/pwm.h"
@@ -137,7 +139,7 @@ static int Lpc546xxPwmOut(const PwmChanCfg_t &Cfg)
 // Period count of the closest frequency, at least 2
 static bool Lpc546xxPwmTop(uint32_t Freq, uint32_t *pTop, uint32_t *pFreq)
 {
-	uint32_t clk = SystemCoreClock;
+	uint32_t clk = SystemPeriphClockGet(LPC546XX_PCLK_AHB);
 
 	if (Freq == 0 || clk == 0)
 	{

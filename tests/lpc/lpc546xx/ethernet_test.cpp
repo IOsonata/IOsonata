@@ -548,6 +548,14 @@ alignas(8) static uint8_t s_SysconMem[sizeof(SYSCON_Type)];
 #define SYSCON (&s_SysRegs)
 #define ENET (&s_Enet)
 #define LPC546XX_ETH_POLL_US 50
+#include "clock_lpc546xx.h"
+#include "coredev/system_core_clock.h"
+uint32_t SystemPeriphClockGet(int Idx)
+{
+	assert(Idx == LPC546XX_PCLK_AHB);
+	return s_CoreClk;
+}
+
 #include "../../../ARM/NXP/LPC546xx/src/ethernet_lpc546xx.cpp"
 
 // ---- Tests ----

@@ -240,8 +240,9 @@ not above it, the lowest output when it is below all, 0 and values above the
 limit giving the device limit) with the registers decoded, the core voltage and
 the flash access time, the peripheral clock enables left alone, the 12 MHz FRO when the PLL
 does not lock, invalid oscillators refused without a register change, and
-SystemCoreClockUpdate dividing the stored main clock by AHBCLKDIV without
-reading the PLL registers. The lock and VD3 ready bits are written by the test.
+live clock queries through the main clock mux, PLL dividers and AHBCLKDIV.
+The LF model exercises two users, the last release, crystal startup timeout,
+retry, a busy frequency meter and a retained calendar with pending alarms. The lock and VD3 ready bits are written by the test.
 
 `lcd_test.cpp` compiles the LCD controller driver
 (`ARM/NXP/LPC546xx/src/lcd_lpc546xx.cpp`), set up from `DisplayCfg_t` with

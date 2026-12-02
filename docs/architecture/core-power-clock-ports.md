@@ -405,7 +405,7 @@ of every clock mode. Existing clock code still needs a family-by-family review.
 | SAM D11/D21 | PM reset reasons and interrupt-resumable Standby; D11 SW0 and D21 SW0/OLED1 BUTTON1 repeated resume passed | D21 clocks, delays, timer IRQs, UART RX and SRAM samples passed; full SRAM continuity, LF switching and sleep current remain unverified |
 | LPC11Uxx | Deep power-down, fixed wake pin, four retention words, reset causes and ordinary Sleep implemented | Clocks set once in SystemInit, shared clock requests, divider running mode and timer PowerOff checked in host models and firmware builds; hardware pending |
 | LPC17xx | Deep Power-down, reset reasons, five backup words and ordinary Sleep implemented | Clocks set once in SystemInit, shared clock requests, divider running mode and timer PowerOff checked in host models and firmware builds; hardware pending |
-| LPC546xx | Deep power-down, ordinary Sleep, reset causes and seven RTC backup words implemented | Clocks set once in SystemInit, shared clock requests, AHB divider running mode and timer PowerOff checked in host models and firmware builds; LPCXpresso54628 runs pending |
+| LPC546xx | Deep power-down, ordinary Sleep, reset causes and seven RTC backup words implemented | Clocks set once in SystemInit, shared clock requests, AHB divider running mode and timer PowerOff checked in host models and firmware builds; LPCXpresso54628 LF clock correction awaiting hardware verification |
 | RA4M1 | Reset reporting, external IRQ and AGT1 Software Standby wake, ordinary Sleep | CPU divider and wake routing covered by register models. Board tests pending |
 | R9A02G021 | Reset reporting, wake pins and resumable Sleep/Software Standby; no reset-on-wake power off | Clock supply type A supports reduced CPU speed. Timer and GPIO wake require board validation |
 | RE01 | Reset reporting, external IRQ and AGT Software Standby wake, ordinary Sleep and reset-on-wake Deep Software Standby | Startup oscillator setup, CPU divider modes and shared timer clocks implemented. Hardware validation pending |
@@ -962,13 +962,23 @@ nominal rate when `g_McuOsc.LowPwrOsc` is an RC with a nonzero frequency; the
 default has frequency zero and leaves it off. There is no run time source
 selection and the clock code reads no peripheral register.
 
-`SystemCoreClockUpdate` divides the main clock stored by the setup by
-SYSAHBCLKDIV. `SystemPeriphClockGet(0)` and `SystemPeriphClockSet(0)` give the
-bus clock, the CPU clock; the bus has no divider of its own. The high
-frequency request counts the users of the CPU clock, the low frequency request
-the users of the watchdog oscillator and fails when it was not started. Both
-oscillators start in `SystemInit`, the start times are 0. There is no
-calibration.
+The port reads MAINCLKSELA/B, the selected system PLL input and dividers,
+and AHBCLKDIV to report the clock in effect. After a CPU divider change,
+`SystemCoreClockUpdate` updates the CMSIS clock and the delay factors.
+
+| Peripheral clock | Source | Consumers |
+| ---: | --- | --- |
+| 0 | AHB (CPU rate) | CTIMER0 through CTIMER2, ADC, SCT, EMC and Ethernet |
+| 1 | 12 MHz FRO | CTIMER3 and CTIMER4 through the async APB bridge, default Flexcomm clock |
+| 2 | Main clock before AHBCLKDIV | LCD, SDIO and SPIFI |
+
+`SystemPeriphClockSet` returns the configured rate for each shared source.
+The HF source stays running for the CPU. A first LF request enables the
+32.768 kHz RTC crystal output and measures it against the 12 MHz FRO without
+using the calendar, alarm or wake countdown. The last release restores
+oscillator power and routing that the request enabled. A running RTC keeps
+its own LF request for as long as the calendar counts. RC calibration is
+unavailable on this port.
 
 `SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` doubles SYSAHBCLKDIV, from
 48 MHz to 24 MHz, with the flash access time for the system clock.
@@ -1089,7 +1099,7 @@ below it. A CoreFreq below every PLL setting gives the lowest PLL output,
 about 4.3 MHz. When the oscillator or the PLL does not start, the PLL is tried
 from the FRO at the same CoreFreq; if it does not lock either, the core stays
 on the 12 MHz FRO. There is no run time
-source selection and the clock code reads no peripheral register.
+source selection. Drivers own their peripheral gates and device timing.
 
 `SystemCoreClockUpdate` divides the main clock stored by the setup by
 AHBCLKDIV. `SystemPeriphClockGet(0)` and `SystemPeriphClockSet(0)` give the AHB
@@ -1113,14 +1123,12 @@ CTIMER3 and 4 (DevNo 0 and 1, async bridge on the FRO) and CTIMER0 to 2 (DevNo
 timer and clears its clock enable; the async bridge is turned off after the
 last of CTIMER3 and 4.
 
-The LPC54628 CorePowerTest uses the generic example and VCOM UART. It wakes
-through hardware RESET; P0.4 cannot wake Deep power-down. Host register models
-cover the core clock setup and failure, the stored clock, the clock requests,
-both running modes, the audio PLL and the timer rules. The LPC54628 library and
-its examples, CoreClockTest, CorePowerTest and TimerTest included, link in
-Debug and Release; the LPC54605 library builds. The LPCXpresso54628 runs of
-CoreClockTest, with the delay calibration, TimerTest and CorePowerTest are
-pending; the delay factors are nominal values until then.
+CorePowerTest uses CTIMER3 and the P0.4 pin interrupt to exercise ordinary
+Sleep on LPCXpresso54628. P0.4 cannot wake Deep power-down. The generic
+test reports that System OFF button wake is unavailable on this board.
+Cold backup-register access releases the RTC software reset before writing
+GPREG. Hardware results for the Cortex-M4F at 220 MHz and 110 MHz are in the
+[LPCXpresso54628 validation record](core-clock-power-validation.md#lpcxpresso54628-hardware-results).
 
 ## RA4M1 power and clock port
 

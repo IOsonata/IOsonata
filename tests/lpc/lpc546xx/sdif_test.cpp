@@ -981,6 +981,14 @@ static SysRegs s_SysRegs;
 #define LPC546XX_SDIF_BUSY_MAX 2000U
 
 #include "../../../ARM/NXP/LPC546xx/src/iopincfg_lpc546xx.cpp"
+#include "clock_lpc546xx.h"
+#include "coredev/system_core_clock.h"
+uint32_t SystemPeriphClockGet(int Idx)
+{
+	assert(Idx == LPC546XX_PCLK_MAIN);
+	return SystemCoreClock * ((SYSCON->AHBCLKDIV & 255U) + 1U);
+}
+
 #include "../../../ARM/NXP/LPC546xx/src/sdmmc_lpc546xx.cpp"
 #include "storage/sdcard.h"
 

@@ -64,6 +64,8 @@ SOFTWARE.
 #include <stddef.h>
 #include <stdint.h>
 
+#include "coredev/system_core_clock.h"
+#include "clock_lpc546xx.h"
 #include "LPC546xx.h"
 
 #include "idelay.h"
@@ -180,7 +182,7 @@ bool SdramInit(SdramDev_t * const pDev, const SdramCfg_t * const pCfg)
 	}
 
 	// The CPU clock divided, the closest to Rate, the lower of two as close
-	uint32_t cpu = SystemCoreClock;
+	uint32_t cpu = SystemPeriphClockGet(LPC546XX_PCLK_AHB);
 	uint32_t req = pCfg->Rate;
 	uint32_t div = req > 0U ? cpu / req : LPC546XX_EMC_DIV_MAX;
 

@@ -39,6 +39,8 @@ SOFTWARE.
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "coredev/system_core_clock.h"
+#include "clock_lpc546xx.h"
 #include "LPC546xx.h"
 #include "device_intrf.h"
 #include "coredev/shared_intrf.h"
@@ -119,7 +121,7 @@ uint32_t Lpc546xxFlexcommSelect(int FcNo, LPC546XX_FLEXCOMM_FUNC Func)
 	fc->pReg->PSELID = FLEXCOMM_PSELID_PERSEL(Func);
 	SYSCON->FCLKSEL[FcNo] = LPC546XX_FCLKSEL_FRO12M;
 
-	return CLK_FRO_12MHZ;
+	return SystemPeriphClockGet(LPC546XX_PCLK_FRO12M);
 }
 
 void Lpc546xxFlexcommClock(int FcNo, bool bOn)

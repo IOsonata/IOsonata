@@ -92,6 +92,14 @@ alignas(8) static uint8_t s_InputMuxMem[sizeof(INPUTMUX_Type)];
 #define LCD (&s_Lcd)
 
 #include "../../../ARM/NXP/LPC546xx/src/iopincfg_lpc546xx.cpp"
+#include "clock_lpc546xx.h"
+#include "coredev/system_core_clock.h"
+uint32_t SystemPeriphClockGet(int Idx)
+{
+	assert(Idx == LPC546XX_PCLK_MAIN);
+	return s_CoreClk * ((SYSCON->AHBCLKDIV & 255U) + 1U);
+}
+
 #include "../../../ARM/NXP/LPC546xx/src/lcd_lpc546xx.cpp"
 
 static SYSCON_Type *Sys() { return (SYSCON_Type *)s_SysconMem; }

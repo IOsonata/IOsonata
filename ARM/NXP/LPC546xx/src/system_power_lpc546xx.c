@@ -129,20 +129,37 @@ int SystemRetRegCount(void)
 	return LPC546XX_RET_COUNT;
 }
 
-uint32_t SystemRetRegRead(int Idx)
+// On cold power-up SWRESET holds GPREG in reset. Clear it alone,
+// preserving the crystal power setting and pending W1C alarm flags.
+static uint32_t Lpc546xxRetRegOpen(void)
 {
-	if ((unsigned)Idx >= LPC546XX_RET_COUNT)
-	{
-		return 0;
-	}
-	uint32_t state = DisableInterrupt();
 	uint32_t clock = SYSCON->AHBCLKCTRL[0] & SYSCON_AHBCLKCTRL_RTC_MASK;
+	uint32_t ctrl;
 
 	SYSCON->AHBCLKCTRLSET[0] = SYSCON_AHBCLKCTRL_RTC_MASK;
 	(void)SYSCON->AHBCLKCTRL[0];
-	uint32_t value = RTC->GPREG[Idx];
+	ctrl = RTC->CTRL;
+	if (ctrl & RTC_CTRL_SWRESET_MASK)
+	{
+		RTC->CTRL = ctrl & ~(RTC_CTRL_SWRESET_MASK | RTC_CTRL_ALARM1HZ_MASK | RTC_CTRL_WAKE1KHZ_MASK);
+	}
+	return clock;
+}
 
-	if (clock == 0)
+uint32_t SystemRetRegRead(int Idx)
+{
+	uint32_t state;
+	uint32_t clock;
+	uint32_t value;
+
+	if ((unsigned)Idx >= LPC546XX_RET_COUNT)
+	{
+		return 0U;
+	}
+	state = DisableInterrupt();
+	clock = Lpc546xxRetRegOpen();
+	value = RTC->GPREG[Idx];
+	if (clock == 0U)
 	{
 		SYSCON->AHBCLKCTRLCLR[0] = SYSCON_AHBCLKCTRL_RTC_MASK;
 	}
@@ -152,19 +169,19 @@ uint32_t SystemRetRegRead(int Idx)
 
 bool SystemRetRegWrite(int Idx, uint32_t Val)
 {
+	uint32_t state;
+	uint32_t clock;
+	bool written;
+
 	if ((unsigned)Idx >= LPC546XX_RET_COUNT)
 	{
 		return false;
 	}
-	uint32_t state = DisableInterrupt();
-	uint32_t clock = SYSCON->AHBCLKCTRL[0] & SYSCON_AHBCLKCTRL_RTC_MASK;
-
-	SYSCON->AHBCLKCTRLSET[0] = SYSCON_AHBCLKCTRL_RTC_MASK;
-	(void)SYSCON->AHBCLKCTRL[0];
+	state = DisableInterrupt();
+	clock = Lpc546xxRetRegOpen();
 	RTC->GPREG[Idx] = Val;
-	bool written = RTC->GPREG[Idx] == Val;
-
-	if (clock == 0)
+	written = RTC->GPREG[Idx] == Val;
+	if (clock == 0U)
 	{
 		SYSCON->AHBCLKCTRLCLR[0] = SYSCON_AHBCLKCTRL_RTC_MASK;
 	}

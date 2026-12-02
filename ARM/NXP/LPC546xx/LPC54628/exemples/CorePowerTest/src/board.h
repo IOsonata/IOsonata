@@ -48,13 +48,10 @@ SOFTWARE.
 #define UART_TX_PIN 30
 #define UART_TX_PINOP IOPINOP_FUNC1
 
-// P0.4 is sampled before entry only; it cannot wake Deep Power-down.
-// Use the hardware RESET pin to restart the demo.
+// P0.4 wakes ordinary Sleep through PINT. Deep power-down wakes by RTC or RESET.
 #define WAKE_BUT_PORT 0
 #define WAKE_BUT_PIN 4
 #define WAKE_BUT_PINOP IOPINOP_GPIO
 #define WAKE_BUT_SENSE IOPINSENSE_LOW_TRANSITION
-#define POWER_DEMO_UART_DMA false
-#define POWER_DEMO_UART_OFF 1
 
 #endif

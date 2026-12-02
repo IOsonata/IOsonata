@@ -75,6 +75,15 @@ void NVIC_DisableIRQ(IRQn_Type n) { s_NvicEn &= ~(1UL << (n & 31)); }
 #define SYSCON ((SYSCON_Type *)s_SysconMem)
 #define ASYNC_SYSCON ((ASYNC_SYSCON_Type *)s_AsyncSysconMem)
 
+#include "clock_lpc546xx.h"
+#include "coredev/system_core_clock.h"
+uint32_t SystemPeriphClockGet(int Idx)
+{
+	if (Idx == LPC546XX_PCLK_FRO12M) return 12000000U;
+	assert(Idx == LPC546XX_PCLK_AHB);
+	return SystemCoreClock;
+}
+
 #include "../../../ARM/NXP/LPC546xx/src/timer_lpc546xx.cpp"
 #include "../../../ARM/NXP/src/timer_lpcxx.cpp"
 
@@ -227,7 +236,7 @@ int main()
 	assert(TimerInit(&t0, &cfg));
 	s_Dev = &t0;
 	assert(t0.Freq == 12000000 && s_Ct[3].PR == 0);
-	assert(SYSCON->ASYNCAPBCTRL == SYSCON_ASYNCAPBCTRL_ENABLE_MASK && ASYNC_SYSCON->ASYNCAPBCLKSELA == 1U);
+	assert(SYSCON->ASYNCAPBCTRL == SYSCON_ASYNCAPBCTRL_ENABLE_MASK);
 	assert(s_Ct[3].TCR == CTIMER_TCR_CEN_MASK && s_Ct[3].MR[3] == 0x80000000UL);
 	assert(s_NvicEn & (1UL << CTIMER3_IRQn));
 	assert(s_NvicPrio[CTIMER3_IRQn] == 2);
