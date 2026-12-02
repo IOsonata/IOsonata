@@ -326,6 +326,35 @@ static void BuildInst(void)
 	AddInst("USART6", USART6, USART3_4_IRQHandler, USART3_4_IRQn, &RCC->APB2ENR, &RCC->APB2RSTR, RCC_APB2ENR_USART6EN, 0);
 #endif
 
+#elif defined(STM32F3)
+	// USART1 on APB2, USART2 and USART3 on APB1. No DMA table in the driver
+	// for this family, UARTInit refuses bDMAMode.
+	{
+		TestInst_t &t = AddInst("USART1", USART1, USART1_IRQHandler, USART1_IRQn, &RCC->APB2ENR, &RCC->APB2RSTR, RCC_APB2ENR_USART1EN, 1);
+#ifdef RCC_CFGR3_USART1SW
+		t.pSelReg = &RCC->CFGR3;
+		t.SelMsk = RCC_CFGR3_USART1SW;
+#endif
+	}
+#ifdef USART2
+	{
+		TestInst_t &t = AddInst("USART2", USART2, USART2_IRQHandler, USART2_IRQn, &RCC->APB1ENR, &RCC->APB1RSTR, RCC_APB1ENR_USART2EN, 0);
+#ifdef RCC_CFGR3_USART2SW
+		t.pSelReg = &RCC->CFGR3;
+		t.SelMsk = RCC_CFGR3_USART2SW;
+#endif
+	}
+#endif
+#ifdef USART3
+	{
+		TestInst_t &t = AddInst("USART3", USART3, USART3_IRQHandler, USART3_IRQn, &RCC->APB1ENR, &RCC->APB1RSTR, RCC_APB1ENR_USART3EN, 0);
+#ifdef RCC_CFGR3_USART3SW
+		t.pSelReg = &RCC->CFGR3;
+		t.SelMsk = RCC_CFGR3_USART3SW;
+#endif
+	}
+#endif
+
 #elif defined(STM32H753xx)
 	{
 		TestInst_t &t = AddInst("LPUART1", LPUART1, LPUART1_IRQHandler, LPUART1_IRQn, &RCC->APB4ENR, &RCC->APB4RSTR, RCC_APB4ENR_LPUART1EN, 3);

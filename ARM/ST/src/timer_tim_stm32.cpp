@@ -111,6 +111,14 @@ SOFTWARE.
 #define ST_TIM15_IRQn			TIM15_IRQn
 #define ST_TIM16_IRQn			TIM16_IRQn
 #define ST_TIM17_IRQn			TIM17_IRQn
+#elif defined(STM32F3)
+// F301x8 and F302x8: TIM1 update shares its vector with TIM16, the other
+// TIM1 vectors with TIM15 and TIM17
+#define ST_TIM1_IRQn			TIM1_UP_TIM16_IRQn
+#define ST_TIM6_IRQn			TIM6_DAC_IRQn
+#define ST_TIM15_IRQn			TIM1_BRK_TIM15_IRQn
+#define ST_TIM16_IRQn			TIM1_UP_TIM16_IRQn
+#define ST_TIM17_IRQn			TIM1_TRG_COM_TIM17_IRQn
 #elif defined(IOSONATA_STM32_L1)
 #define ST_TIM6_IRQn			TIM6_IRQn
 #define ST_TIM7_IRQn			TIM7_IRQn

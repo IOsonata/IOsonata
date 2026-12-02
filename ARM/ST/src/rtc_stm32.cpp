@@ -178,7 +178,7 @@ static_assert(RTC_SCR_CALRAF == RTC_SR_ALRAF && RTC_SCR_CALRBF == RTC_SR_ALRBF &
 #define ST_RTC_SEL_LSI			2U
 
 // Typical LSI frequency of the datasheets
-#if defined(STM32F0)
+#if defined(STM32F0) || defined(STM32F3)
 #define ST_RTC_LSI_FREQ			40000U
 #elif defined(STM32L1)
 #define ST_RTC_LSI_FREQ			37000U
@@ -191,7 +191,7 @@ static_assert(RTC_SCR_CALRAF == RTC_SR_ALRAF && RTC_SCR_CALRBF == RTC_SR_ALRBF &
 #define ST_RTC_LSE_FREQ			32768U
 
 // EXTI lines of the alarm and wakeup interrupts, none on the WBA
-#if defined(STM32F0)
+#if defined(STM32F0) || defined(STM32F3)
 #define ST_RTC_EXTI_ALARM		17
 #define ST_RTC_EXTI_WAKEUP		20
 #elif defined(STM32F4)

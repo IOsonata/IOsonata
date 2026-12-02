@@ -1,5 +1,13 @@
 # MCU core power and clock ports
 
+## December 2, 2026: STM32F3
+
+The STM32F301x8 and STM32F302x8 are ported to the 0.14 design: two library
+projects, each with CoreClockTest, CorePowerTest and TimerTest, written from
+the NUCLEO-F302R8 documents. They bring the managed projects to 47, of which
+41 have all three validation projects. Builds and host models only, no board
+is available. See the [F3 port notes](../../ARM/ST/STM32F3xx/README.md).
+
 ## December 1, 2026 merge review
 
 The Arm and RISC-V trees contain 45 managed MCU/core library projects.
@@ -44,6 +52,7 @@ November 25, 2026.
 | ST STM32G4 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST STM32H7 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST STM32F4 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| ST STM32F3 (F301x8, F302x8) | Yes, host model only | Yes, host model only | Yes, host model only | Yes, host model only |
 | ST WBA65 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | NXP LPC11Uxx, LPC17xx, LPC546xx | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | RP2040, RP2350 (Arm and RISC-V) | Yes, builds checked | Yes, builds checked | Yes, builds checked | Yes, builds checked |

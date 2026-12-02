@@ -68,7 +68,7 @@ TIMER = [SRC / 'timer_stm32.cpp', SRC / 'timer_lptim_stm32.cpp', SRC / 'timer_ti
 
 TIM_PARTS = [
     ('STM32F030x8', 'STM32F0xx'), ('STM32F072xB', 'STM32F0xx'), ('STM32F401xC', 'STM32F4xx'),
-    ('STM32F446xx', 'STM32F4xx'), ('STM32L432xx', 'STM32L4xx'), ('STM32L476xx', 'STM32L4xx'),
+    ('STM32F446xx', 'STM32F4xx'), ('STM32F302x8', 'STM32F3xx'), ('STM32L432xx', 'STM32L4xx'), ('STM32L476xx', 'STM32L4xx'),
     ('STM32L496xx', 'STM32L4xx'), ('STM32L4S9xx', 'STM32L4xx'), ('STM32G474xx', 'STM32G4xx'),
     ('STM32WBA65xx', 'STM32WBAxx'),
 ]
@@ -80,6 +80,7 @@ LPTIM_PARTS = [
 # Family directory, family header, Cortex-M core and floating point flags
 FAMILIES = [
     ('STM32F0xx', 'stm32f0xx.h', 'cortex-m0', []),
+    ('STM32F3xx', 'stm32f3xx.h', 'cortex-m4', ['-mfloat-abi=hard', '-mfpu=fpv4-sp-d16']),
     ('STM32F4xx', 'stm32f4xx.h', 'cortex-m4', ['-mfloat-abi=hard', '-mfpu=fpv4-sp-d16']),
     ('STM32L4xx', 'stm32l4xx.h', 'cortex-m4', ['-mfloat-abi=hard', '-mfpu=fpv4-sp-d16']),
     ('STM32G4xx', 'stm32g4xx.h', 'cortex-m4', ['-mfloat-abi=hard', '-mfpu=fpv4-sp-d16']),
@@ -96,6 +97,7 @@ LIBRARIES = [
     ('STM32L4S9xx', 'STM32L4xx', 'ARM/ST/STM32L4xx/STM32L4S9/lib/src/Vector_STM32L4S9xx.c'),
     ('STM32G474xx', 'STM32G4xx', 'ARM/ST/STM32G4xx/STM32G474/lib/src/Vector_STM32G474xx.c'),
     ('STM32WBA65xx', 'STM32WBAxx', 'ARM/ST/STM32WBAxx/STM32WBA65/src/vectors_stm32wba65.c'),
+    ('STM32F302x8', 'STM32F3xx', 'ARM/ST/STM32F3xx/STM32F302x8/lib/src/Vectors_STM32F302x8.c'),
 ]
 
 

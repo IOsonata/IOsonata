@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "mcu": "STM32F301X8",
+  "cpu": "cortex-m4",
+  "fpu": true,
+  "fpu_unit": "fpv4spd16",
+  "defines": [
+    "STM32F301x8"
+  ],
+  "includes": [
+    "${iosonata}/ARM/ST/include",
+    "${iosonata}/ARM/ST/STM32F3xx/include"
+  ],
+  "linker_script": "${iosonata}/ARM/ST/STM32F3xx/ldscript/gcc_stm32f301x8.ld",
+  "lib_path": "${iosonata}/ARM/ST/STM32F3xx/STM32F301x8/lib/ioc/${config}",
+  "lib": "IOsonata_STM32F301x8"
+}

@@ -41,6 +41,12 @@ SOFTWARE.
 #include "iopinctrl.h"
 #include "stm32_wakepin.h"
 
+#if defined(IOSONATA_STM32_F3)
+// The F3 vector of EXTI line 2 is shared with the touch sense controller
+#define EXTI2_IRQn				EXTI2_TSC_IRQn
+#define EXTI2_IRQHandler		EXTI2_TSC_IRQHandler
+#endif
+
 #define IOPIN_MAX_INT			16
 
 typedef struct {
@@ -58,7 +64,7 @@ static bool Stm32GpioEnableClock(int PortNo)
 		return false;
 	}
 
-#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_L1)
+#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_F3) || defined(IOSONATA_STM32_L1)
 	uint32_t mask = 0U;
 
 	switch (PortNo)
@@ -554,7 +560,7 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio, uint32_t PortNo,
 #elif defined(IOSONATA_STM32_L1)
 	RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
 	(void)RCC->APB2ENR;
-#elif defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4)
+#elif defined(IOSONATA_STM32_F3) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4)
 	RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
 	(void)RCC->APB2ENR;
 #endif

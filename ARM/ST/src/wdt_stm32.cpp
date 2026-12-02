@@ -88,7 +88,7 @@ SOFTWARE.
 #endif
 
 // Typical LSI frequency of the datasheets
-#if defined(STM32F0)
+#if defined(STM32F0) || defined(STM32F3)
 #define ST_IWDG_LSI_FREQ		40000U
 #elif defined(STM32L1)
 #define ST_IWDG_LSI_FREQ		37000U

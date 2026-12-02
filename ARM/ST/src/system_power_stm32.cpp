@@ -3,7 +3,7 @@
 
 @brief	Power functions of system_core_clock.h on the STM32
 
-One source for the F0, F4, L1, L4, L4+, G4 and H7 families, the differences
+One source for the F0, F3, F4, L1, L4, L4+, G4 and H7 families, the differences
 keyed on the CMSIS device header.
 
 Reset reason: the reset flags of RCC_CSR (RCC_RSR on the H7) and the
@@ -21,12 +21,14 @@ the WKUP pins wake the MCU. The pin driver arms them, with IOPinSetSense or
 the interrupt of the pin (stm32_wakepin.h); this file only enters the mode.
 The WKUP pins:
 - F030x8: WKUP1 PA0, WKUP2 PC13, rising level only;
+- F301x8, F302x8: WKUP1 PA0, WKUP2 PC13, rising level only (WKUP3 PE6 is not
+  on the 64 pin packages);
 - F401: WKUP PA0, rising level only;
 - L152xE: WKUP1 PA0, WKUP2 PC13, WKUP3 PE6, rising level only;
 - L4, L4+, G4: WKUP1 PA0, WKUP2 PC13, WKUP3 PE6, WKUP4 PA2, WKUP5 PC5;
 - H7: WKUP1 PA0, WKUP2 PA2, WKUP3 PI8, WKUP4 PC13, WKUP5 PI11, WKUP6 PC1.
 A pin missing on the package is accepted by the table but cannot wake the
-MCU. On the F0, F4 and L1 the hardware forces the pin to input pull down.
+MCU. On the F0, F3, F4 and L1 the hardware forces the pin to input pull down.
 On the L4 and G4 the pull resistor of the GPIO configuration is kept in
 power off through PWR PUCRx/PDCRx and APC, on the H7 through WKUPEPR
 WKUPPUPDx. A pin already at its wake up level wakes the MCU at once.
@@ -43,7 +45,7 @@ RAM kept in power off:
   after SRAM1 on the L43x, L49x, L4A6, L4R and L4S (none on the L47x);
 - G4: SRAM2 at 0x20014000, CCM SRAM is not kept;
 - H7: backup SRAM, 4 KB at 0x38800000 (PWR CR2 BREN);
-- F0, F4, L1: none, SystemRamRetain refuses.
+- F0, F3, F4, L1: none, SystemRamRetain refuses.
 SRAM2 is kept whole, a range must be inside it.
 
 @author	Hoang Nguyen Hoan
@@ -83,7 +85,7 @@ SOFTWARE.
 #include "coredev/iopincfg.h"
 #include "iopinctrl.h"
 
-#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L1)
+#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_F3) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L1)
 #define ST_PWR_V1						// PWR CR and CSR
 #elif defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4)
 #define ST_PWR_V2						// PWR CR1 to CR4, SR1, SCR, PUCRx, PDCRx
@@ -335,7 +337,7 @@ uint32_t SystemPowerCapabilitiesGet(void)
 {
 	uint32_t caps = SYSTEM_POWER_CAP_SYSTEM_OFF;
 
-#if defined(IOSONATA_STM32_F0) || defined(STM32L152xE) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || \
+#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_F3) || defined(STM32L152xE) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || \
 	defined(IOSONATA_STM32_H7)
 	// Stop mode woken by a pin interrupt, and the AHB divider
 	caps |= SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_WAKE_PIN | SYSTEM_POWER_CAP_LOW_POWER;

@@ -6,7 +6,7 @@ Run: python3 tests/stm32/run_power.py
 POWER_PARTS=STM32L476xx,STM32H753xx runs only these parts.
 
 The power functions of system_core_clock.h, ARM/ST/src/system_power_stm32.cpp,
-are built at -O0 and -Os for the parts of PARTS: F0, F4, L1, L4, L4+, G4 and
+are built at -O0 and -Os for the parts of PARTS: F0, F3, F4, L1, L4, L4+, G4 and
 H7. The emulator calls each function directly against a model of the RCC
 reset flags, PWR, RTC backup registers and alarm flag, GPIO pull resistors
 and SCB SCR. The register addresses and bits come from the CMSIS header
@@ -79,6 +79,7 @@ A, B, C, D, E, F, G, H, I = range(9)
 # wake up on low level
 PARTS = [
 	('STM32F030x8', 'STM32F0xx', 'M0', [(A, 0), (C, 13)], False),
+	('STM32F302x8', 'STM32F3xx', 'M4', [(A, 0), (C, 13)], False),
 	('STM32F401xC', 'STM32F4xx', 'M4', [(A, 0)], False),
 	('STM32L152xE', 'STM32L1xx', 'M3', [(A, 0), (C, 13), (E, 6)], False),
 	('STM32L432xx', 'STM32L4xx', 'M4', [(A, 0), (C, 13), (E, 6), (A, 2), (C, 5)], True),

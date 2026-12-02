@@ -55,7 +55,7 @@ SOFTWARE.
 #include "coredev/iopincfg.h"
 #include "iopinctrl.h"
 
-#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L1)
+#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_F3) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L1)
 #define STM32_WAKE_V1				// PWR CSR EWUPx, rising level only
 #elif defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4)
 #define STM32_WAKE_V2				// PWR CR3 EWUPx, CR4 WPx, PUCRx, PDCRx
@@ -85,7 +85,7 @@ typedef struct {
 
 static const Stm32WakePin_t s_Stm32WakePins[] = {
 #if defined(STM32_WAKE_V1)
-#if defined(IOSONATA_STM32_F0)
+#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_F3)
 	{ IOPORTA, 0, 0, 0 }, { IOPORTC, 13, 1, 0 },
 #elif defined(IOSONATA_STM32_F4)
 	{ IOPORTA, 0, 0, 0 },
