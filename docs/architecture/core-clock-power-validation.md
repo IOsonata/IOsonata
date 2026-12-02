@@ -57,7 +57,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake-pin retest on December 1 passed 17 checks on each of six boots. B1 on PA0 woke the MCU 18 times from Stop and five times from System OFF. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 (PC13) retest passed three Stop wakes and all 19 checks. The earlier PA0 run verified 12 Stop wakes and four System OFF wakes. PA0 retest pending. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
-| [B-L475E-IOT01A2](#b-l475e-iot01a2-hardware-results) (STM32L475VG, Cortex-M4, STM32L476 project) | Measured factors passed at 80 and 40 MHz. Compiled-in timing verification pending. | Two LP and eleven HF timers. Setup measurements pending. | Stop 1 timer and button wakes, System OFF button wake and SRAM2 retention pending. |
+| [B-L475E-IOT01A2](#b-l475e-iot01a2-hardware-results) (STM32L475VG, Cortex-M4, STM32L476 project) | Zero failures at 80 and 40 MHz. The first timing block passed with the compiled-in factors at each speed. | Two LP and eleven HF timers. Setup measurements pending. | Stop 1 timer and button wakes, System OFF button wake and SRAM2 retention pending. |
 | [STM32WBA65I-DK1](#stm32wba65i-dk1-hardware-results) | Passed at 100 and 50 MHz. Both compiled-in delay factors passed at each speed. | All eight passed at 100 MHz. Compensated errors were -1 and +3 us on the low-power timers and -12 to +13 us on the HF timers. | The Release retest passed reset-on-wake and both RAM checks on seven System OFF wakes. All 21 Standby button wakes passed. Resumable timer wake is unsupported. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
@@ -633,8 +633,18 @@ shared LF and HF requests, and all three APB test cycles passed.
 | 80 | 72732 | 99956 | 9994965 | 26641846 |
 | 40 | 72736 | 99976 | 4998230 | 13320923 |
 
-These measurements supply the two calibration points in the STM32L475/476
-build. Verification of the first timing block at each speed is pending.
+The Release verification run with the compiled-in factors from `f2115ba6`
+finished with zero failures. The first timing block at each speed passed
+before runtime calibration. All values below are elapsed microseconds.
+
+| CPU (MHz) | usDelay(100000) | msDelay(100) | 1000 x nsDelay(100000) | 1000 x usDelay(100) |
+| ---: | ---: | ---: | ---: | ---: |
+| 80 | 99956 | 99956 | 100016 | 100116 |
+| 40 | 99972 | 99976 | 100132 | 100236 |
+
+Runtime calibration reproduced both pairs of loop rates. CPU restoration
+passed. Both APB domains reported 40 MHz for requests of 40, 20 and 10 MHz
+in all three test cycles.
 
 ## STM32WBA65I-DK1 hardware results
 
