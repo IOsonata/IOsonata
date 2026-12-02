@@ -57,7 +57,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake-pin retest on December 1 passed 17 checks on each of six boots. B1 on PA0 woke the MCU 18 times from Stop and five times from System OFF. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 (PC13) retest passed three Stop wakes and all 19 checks. The earlier PA0 run verified 12 Stop wakes and four System OFF wakes. PA0 retest pending. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
-| [NUCLEO-L432KC](#nucleo-l432kc-hardware-results) | Passed at 80 and 40 MHz with zero failures. Both first timing blocks verified the compiled-in delay factors. | All eight passed at 80 MHz. Compensated errors were -10 and +14 us on the LP timers and +1 to +15 us on the six HF timers. | Pending. |
+| [NUCLEO-L432KC](#nucleo-l432kc-hardware-results) | Passed at 80 and 40 MHz with zero failures. Both first timing blocks verified the compiled-in delay factors. | All eight passed at 80 MHz. Compensated errors were -10 and +14 us on the LP timers and +1 to +15 us on the six HF timers. | 15 LPTIM1 wakes and 12 PA0 wakes from Stop 1 passed. Four System OFF wakes verified reset-on-wake and SRAM2 retention. |
 | [B-L475E-IOT01A2](#b-l475e-iot01a2-hardware-results) (STM32L475VG, Cortex-M4, STM32L476 project) | Zero failures at 80 and 40 MHz. The first timing block passed with the compiled-in factors at each speed. | All 13 passed at 80 MHz. Compensated one-second errors were -9 and -5 us on LPTIM1 and LPTIM2, and -13 to +11 us on the eleven HF timers. | 12 LPTIM1 and nine USER button wakes from Stop 1 passed. Three System OFF button wakes verified reset-on-wake and SRAM2 retention. |
 | [STM32WBA65I-DK1](#stm32wba65i-dk1-hardware-results) | Passed at 100 and 50 MHz. Both compiled-in delay factors passed at each speed. | All eight passed at 100 MHz. Compensated errors were -1 and +3 us on the low-power timers and -12 to +13 us on the HF timers. | The Release retest passed reset-on-wake and both RAM checks on seven System OFF wakes. All 21 Standby button wakes passed. Resumable timer wake is unsupported. |
 
@@ -668,13 +668,26 @@ and 1,000,006 us afterwards (+6 us). With the LF clock already running,
 the error went from +582 to +11 us. With both low-power timers held, the
 HF fallback went from +91 to +30 us. Both runs passed `sDelay(0)`.
 
-### CorePowerTest wiring
+### CorePowerTest on NUCLEO-L432KC
 
 The STM32L432 project uses LPTIM1 for automatic wake from Stop 1.
 For button wake, briefly connect A0 (PA0, WKUP1, CN4 pin 12) to GND at
 each button prompt. The input uses the internal pull-up. The same contact
 wakes the MCU from System OFF. The test checks a 4 KiB pattern in SRAM2
-at `0x10000000` on the next boot. Hardware results are pending.
+at `0x10000000` on the next boot.
+
+The board reported capabilities `0x7f`. The initial boot (reset reason
+`0x08`) completed 34 checks with zero failures. All four System OFF wakes
+reported reset reason `0x100` and passed both reset-on-wake and the SRAM2
+pattern check. The first three wake boots each completed 36 checks with zero
+failures. The fourth wake boot reached its first button prompt after three
+automatic timer wakes, where the capture ends.
+
+Across the five boots, 15 LPTIM1 wakes and 12 PA0 wakes from Stop 1 passed.
+CPU and peripheral clocks, UART rate, and static and stack RAM passed after
+each of those 27 resumes. Some button prompts repeated before the next
+confirmed wake. Some UART text around the reduced CPU power mode check was
+garbled, but all four completed boot summaries were readable.
 
 ## B-L475E-IOT01A2 hardware results
 
