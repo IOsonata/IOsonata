@@ -163,9 +163,9 @@ The following 100 ms measurements used the compiled delay factors.
 | 128 | 100,000 | 100,000 | 99,872 |
 | 64 | 99,999 | 99,999 | 99,698 |
 
-The UART capture truncated parts of the repeated usDelay measurements,
-calibration output and PCLK cycles. The startup rates and final failure
-count were readable.
+At 1,000,000 baud, the J-Link VCOM connection dropped part of the output
+during the repeated usDelay measurements, calibration and PCLK cycles.
+The startup rates and final failure count came through.
 
 ### Clock and delay calibration
 
