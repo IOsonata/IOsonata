@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	clock17_test.c
 
-@brief	LPC17xx CPU and peripheral clocks from the stored clock, vendor CMSIS registers.
+@brief	LPC17xx CPU and peripheral clocks from the source, PLL and divider registers, vendor CMSIS registers.
 
 @author	Hoang Nguyen Hoan
 @date	Oct. 12, 2026
@@ -39,7 +39,7 @@ SOFTWARE.
 #include "LPC17xx.h"
 #include "coredev/system_core_clock.h"
 #include <limits.h>
-// The clock the setup left at the CPU divider is private to the source
+// Exercise the production clock code against the mapped system-control registers.
 #include "../../../ARM/NXP/LPC17xx/src/system_LPC17xx.c"
 
 uint32_t SystemMicroSecLoopCnt;
@@ -97,18 +97,22 @@ void TestSetPrimask(uint32_t Mask)
 	s_Primask = Mask;
 }
 
-// The CPU clock is the stored clock divided by CCLKCFG. The source and PLL0
-// registers are not read, no register is written.
+// Verify a live query before refreshing the CMSIS clock and delay factors.
 static void Check(unsigned Source, uint32_t Input, uint32_t Status,
 				  unsigned Div, uint32_t Expected)
 {
 	LPC_SC_TypeDef before;
 
-	s_Lpc17CclkIn = Input;
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_XTAL;
+	g_McuOsc.CoreOsc.Freq = Input;
 	LPC_SC->CLKSRCSEL = Source;
 	LPC_SC->CCLKCFG = Div - 1;
 	memcpy((uint8_t *)LPC_SC + offsetof(LPC_SC_TypeDef, PLL0STAT), &Status, sizeof(Status));
 	memcpy(&before, (const void *)LPC_SC, sizeof(before));
+	SystemCoreClock = 17;
+	SystemMicroSecLoopCnt = 23;
+	assert(SystemCoreClockGet() == Expected);
+	assert(SystemCoreClock == 17 && SystemMicroSecLoopCnt == 23);
 	SystemCoreClockUpdate();
 	if (SystemCoreClock != Expected)
 	{
@@ -132,19 +136,26 @@ int main(void)
 		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == (void *)LPC_SC_BASE);
 
 	// Reset value: the IRC at 4 MHz
-	assert(s_Lpc17CclkIn == 4000000U && SystemCoreClock == 4000000U);
+	assert(SystemCoreClockGet() == 4000000U && SystemCoreClock == 4000000U);
 	Check(3, 0, 0, 1, 0);
+	g_McuOsc.LowPwrOsc.Freq = 0;
+	Check(CLKSRCSEL_RTC, 0, 0, 1, 0);
+	g_McuOsc.LowPwrOsc.Freq = 32768U;
 	for (unsigned div = 1; div <= 256; div++)
 	{
-		// PLL0 status and source registers do not change the stored clock
-		for (unsigned state = 0; state < 4; state++)
-		{
-			Check(CLKSRCSEL_IRC, 4000000U, (state << 24) | 59U, div, 4000000U / div);
-			Check(CLKSRCSEL_MAIN, 16000000, state << 24, div, 16000000U / div);
-			Check(CLKSRCSEL_RTC, 480000000U, (state << 24) | 59U, div, 480000000U / div);
-		}
+		// PLL0CFG contains a pending setting. Only PLL0STAT controls readback.
+		LPC_SC->PLL0CFG = 7;
+		Check(CLKSRCSEL_IRC, 16000000U, 59U, div, 4000000U / div);
+		Check(CLKSRCSEL_MAIN, 16000000U, (1U << 24) | 59U, div, 16000000U / div);
+		Check(CLKSRCSEL_RTC, 16000000U, 0, div, 32768U / div);
+		Check(CLKSRCSEL_IRC, 16000000U, (3U << 24) | 59U, div, 480000000U / div);
+		Check(CLKSRCSEL_MAIN, 12000000U, (3U << 24) | (1U << 16) | 39U, div, 480000000U / div);
 	}
-	SystemCoreClock = 96000001;
+	Check(CLKSRCSEL_MAIN, 12000000U, (3U << 24) | 15U, 4, 96000000U);
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
+	assert(SystemCoreClockGet() == 0U);
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_XTAL;
+	SystemCoreClock = 1;
 	for (unsigned i = 0; i < sizeof(s_PclkFields) / sizeof(s_PclkFields[0]); i++)
 	{
 		unsigned field = s_PclkFields[i][1];
@@ -160,16 +171,16 @@ int main(void)
 			LPC_SC->PCLKSEL1 = 0x55555555;
 			*reg = (*reg & ~(3U << shift)) | (sel << shift);
 			memcpy(&before, (const void *)LPC_SC, sizeof(before));
-			assert(SystemPeriphClockGet(s_PclkFields[i][0]) == SystemCoreClock / div);
+			assert(SystemPeriphClockGet(s_PclkFields[i][0]) == 96000000U / div);
 			assert(memcmp(&before, (const void *)LPC_SC, sizeof(before)) == 0);
 		}
 	}
-	assert(SystemPeriphClockGet(LPC17_PCLK_RTC) == SystemCoreClock / 8U);
+	assert(SystemPeriphClockGet(LPC17_PCLK_RTC) == 96000000U / 8U);
 	for (unsigned i = 0; i < sizeof(s_InvalidPclks) / sizeof(s_InvalidPclks[0]); i++)
 	{
 		assert(SystemPeriphClockGet(s_InvalidPclks[i]) == 0);
 	}
-	SystemCoreClock = 96000000;
+	SystemCoreClockUpdate();
 	for (unsigned i = 0; i < sizeof(s_PclkFields) / sizeof(s_PclkFields[0]); i++)
 	{
 		unsigned field = s_PclkFields[i][1];
@@ -180,7 +191,7 @@ int main(void)
 			for (unsigned irq = 0; irq <= 1; irq++)
 			{
 				LPC_SC_TypeDef before;
-				uint32_t mask = can ? 0xFC000000U : 3U << (2U * (field % 16U));
+				uint32_t mask = 3U << (2U * (field % 16U));
 				uint32_t rate;
 				uint32_t expected = 0;
 				uint64_t error = UINT64_MAX;
@@ -203,15 +214,17 @@ int main(void)
 				LPC_SC->PCLKSEL1 = 0x55555555;
 				memcpy(&before, (const void *)LPC_SC, sizeof(before));
 				s_Primask = irq;
+				if (can)
+				{
+					expected = SystemPeriphClockGet(s_PclkFields[i][0]);
+				}
 				rate = SystemPeriphClockSet(s_PclkFields[i][0], s_PclkRequests[j]);
 				assert(rate == expected);
 				assert(SystemPeriphClockGet(s_PclkFields[i][0]) == rate);
 				assert(s_Primask == irq);
 				if (can)
 				{
-					assert(SystemPeriphClockGet(LPC17_PCLK_CAN1) == rate);
-					assert(SystemPeriphClockGet(LPC17_PCLK_CAN2) == rate);
-					assert(SystemPeriphClockGet(LPC17_PCLK_ACF) == rate);
+					assert(memcmp(&before, (const void *)LPC_SC, sizeof(before)) == 0);
 				}
 				if (field < 16)
 				{
@@ -237,14 +250,15 @@ int main(void)
 		}
 		assert(SystemPeriphClockSet(LPC17_PCLK_RTC, 1) == 12000000);
 		assert(SystemPeriphClockSet(LPC17_PCLK_RTC, UINT32_MAX) == 12000000);
-		SystemCoreClock = 0;
+		s_ClockUnknown = true;
 		assert(SystemPeriphClockSet(LPC17_PCLK_UART0, 1000000) == 0);
 		assert(memcmp(&before, (const void *)LPC_SC, sizeof(before)) == 0);
 	}
 	// Fractional midpoint: comparing truncated Hz would choose the wrong divider.
-	SystemCoreClock = 96000006;
+	s_ClockUnknown = false;
+	Check(CLKSRCSEL_MAIN, 16000001U, (3U << 24) | 11U, 4, 96000006U);
 	assert(SystemPeriphClockSet(LPC17_PCLK_UART0, 18000001) == 12000000);
 	assert(((LPC_SC->PCLKSEL0 >> 6) & 3U) == 3U);
-	printf("LPC17xx clock from the stored clock: %u errors\n", s_Errors);
+	printf("LPC17xx clock register readback: %u errors\n", s_Errors);
 	return s_Errors != 0;
 }

@@ -97,15 +97,20 @@ static const uint32_t s_SettleCases[][3] = {
 #ifdef TEST_CLOCK_LIMIT
 static const uint32_t s_LimitRequests[] = {99000000, 100000000, 101000000, 120000000, UINT32_MAX};
 #endif
-static const uint32_t s_ClosestCases[][2] = {
+static const uint32_t s_StartupRates[][2] = {
 	{4000000, 0}, {4000000, UINT32_MAX}, {4000000, 12345678},
-	{4000000, 1000000}, {12000000, 12345678}, {25000000, UINT32_MAX}
+	{4000000, 1}, {4000000, 1000000}, {12000000, 71999999}, {12000000, 12345678}, {25000000, UINT32_MAX}
 };
 
 // Startup clock setup at a CPU rate: a 4 MHz input is the IRC, any other
 // input the main oscillator
 static uint32_t TestClockSet(uint32_t CoreFreq, int ClkFreq)
 {
+	if (ClkFreq >= 1000000 && ClkFreq <= 25000000 && ClkFreq != (int)IRC_FREQ)
+	{
+		g_McuOsc.CoreOsc.Type = OSC_TYPE_XTAL;
+		g_McuOsc.CoreOsc.Freq = (uint32_t)ClkFreq;
+	}
 	return Lpc17CoreClockSet(CoreFreq, (uint32_t)ClkFreq,
 		ClkFreq == (int)IRC_FREQ ? CLKSRCSEL_IRC : CLKSRCSEL_MAIN, true);
 }
@@ -233,21 +238,13 @@ LPC_SC_TypeDef *TestSystemRegs(void)
 	return &s_Regs;
 }
 
-static uint64_t ClockError(uint64_t Numerator, uint32_t Denominator, uint32_t Request)
-{
-	uint64_t target = (uint64_t)Request * Denominator;
-
-	return Numerator > target ? Numerator - target : target - Numerator;
-}
-
-static void CheckClosest(uint32_t Input, uint32_t Request)
+static void CheckStartupRate(uint32_t Input, uint32_t Request)
 {
 	uint32_t div = (s_Regs.CCLKCFG & 255U) + 1U;
 	uint32_t m = (s_Regs.PLL0CFG & 32767U) + 1U;
 	uint32_t n = ((s_Regs.PLL0CFG >> 16) & 255U) + 1U;
 	uint64_t numerator = Input;
 	uint32_t denominator = div;
-	uint64_t error;
 
 	if (s_Regs.PLL0CON == 3)
 	{
@@ -263,11 +260,23 @@ static void CheckClosest(uint32_t Input, uint32_t Request)
 	}
 	assert(numerator <= (uint64_t)LPC17_MAX_CORE_FREQ * denominator);
 	assert(SystemCoreClock == numerator / denominator);
-	error = ClockError(numerator, denominator, Request);
-	// Enumerate every divider, unlike the production bracketing search.
+	if (Request == 0U || Request > LPC17_MAX_CORE_FREQ)
+	{
+		Request = LPC17_MAX_CORE_FREQ;
+	}
+	if ((uint64_t)Request * 256U < Input)
+	{
+		assert(s_Regs.PLL0CON == 0 && div == 256U);
+		return;
+	}
+	assert(numerator <= (uint64_t)Request * denominator);
+	// Compare with every legal divider at or below the board's requested rate.
 	for (uint32_t d = 1; d <= 256; d++)
 	{
-		assert(ClockError(Input, d, Request) * denominator >= error * d);
+		if (Input <= (uint64_t)Request * d)
+		{
+			assert((uint64_t)Input * denominator <= numerator * d);
+		}
 	}
 	for (uint32_t pre = 1; pre <= 32; pre++)
 	{
@@ -284,9 +293,9 @@ static void CheckClosest(uint32_t Input, uint32_t Request)
 			{
 				uint32_t den = pre * d;
 
-				if (num <= (uint64_t)LPC17_MAX_CORE_FREQ * den)
+				if (num <= (uint64_t)Request * den)
 				{
-					assert(ClockError(num, den, Request) * denominator >= error * den);
+					assert(num * denominator <= numerator * den);
 				}
 			}
 		}
@@ -319,7 +328,7 @@ int main(void)
 		assert(s_Regs.CCLKCFG + 1U == s_BypassCases[i][0] / s_BypassCases[i][1]);
 		assert(s_Regs.USBCLKCFG == 7);
 		assert(s_PllWait == 0);
-		CheckClosest(s_BypassCases[i][0], s_BypassCases[i][1]);
+		CheckStartupRate(s_BypassCases[i][0], s_BypassCases[i][1]);
 	}
 	s_FailPllLock = 0;
 
@@ -343,7 +352,7 @@ int main(void)
 		assert(s_Regs.PLL0CON == 0);
 		assert(s_Regs.CCLKCFG == 0);
 		assert(SystemCoreClock == 4000000);
-		assert(s_Lpc17CclkIn == 4000000);
+		assert(Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) == 4000000);
 		assert(g_McuOsc.CoreOsc.Type == OSC_TYPE_RC);
 		assert(g_McuOsc.CoreOsc.Freq == 4000000);
 		assert(GetHighFreqOscAcc() == 10000);
@@ -364,10 +373,10 @@ int main(void)
 	s_OscReadyAfter = 4;
 	SystemInit();
 	assert(s_Regs.CLKSRCSEL == CLKSRCSEL_MAIN);
-	assert(s_Lpc17CclkIn == SystemCoreClock * (s_Regs.CCLKCFG + 1U));
+	assert(Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) == SystemCoreClock * (s_Regs.CCLKCFG + 1U));
 	assert(GetHighFreqOscAcc() == 20);
 	assert(GetHighFreqLoadCap() == 120);
-	CheckClosest(12000000, CORE_FREQ);
+	CheckStartupRate(12000000, g_McuOsc.CoreFreq);
 
 	// Externally driven XTAL1 uses MAIN, including at the IRC's nominal rate.
 	for (unsigned i = 0; i < sizeof(s_ExternalInputs) / sizeof(s_ExternalInputs[0]); i++)
@@ -380,7 +389,7 @@ int main(void)
 		assert((s_Regs.SCS & 0x70U) == (s_ExternalInputs[i] > 15000000U ? 0x70U : 0x60U));
 		assert(g_McuOsc.CoreOsc.Type == OSC_TYPE_TCXO);
 		assert(g_McuOsc.CoreOsc.Freq == s_ExternalInputs[i]);
-		CheckClosest(s_ExternalInputs[i], CORE_FREQ);
+		CheckStartupRate(s_ExternalInputs[i], g_McuOsc.CoreFreq);
 	}
 	memset(&s_Regs, 0, sizeof(s_Regs));
 	s_OscWait = 0;
@@ -388,9 +397,9 @@ int main(void)
 	g_McuOsc.CoreOsc.Freq = 12000000;
 	SystemInit();
 	assert(s_Regs.CLKSRCSEL == CLKSRCSEL_MAIN);
-	assert(s_Lpc17CclkIn == SystemCoreClock * (s_Regs.CCLKCFG + 1U));
+	assert(Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) == SystemCoreClock * (s_Regs.CCLKCFG + 1U));
 	assert(g_McuOsc.CoreOsc.Type == OSC_TYPE_TCXO);
-	CheckClosest(12000000, CORE_FREQ);
+	CheckStartupRate(12000000, g_McuOsc.CoreFreq);
 
 	// IRC selection must not retain an external oscillator's metadata.
 	// A descriptor already describing IRC may contain application calibration.
@@ -428,7 +437,7 @@ int main(void)
 		assert(s_Regs.CLKSRCSEL == (crystal ? CLKSRCSEL_MAIN : CLKSRCSEL_IRC));
 		assert(g_McuOsc.CoreOsc.Type == (crystal ? OSC_TYPE_XTAL : OSC_TYPE_RC));
 		assert(g_McuOsc.CoreOsc.Freq == 4000000);
-		CheckClosest(4000000, CORE_FREQ);
+		CheckStartupRate(4000000, g_McuOsc.CoreFreq);
 	}
 	{
 		LPC_SC_TypeDef before;
@@ -459,20 +468,34 @@ int main(void)
 	}
 
 
-	for (unsigned i = 0; i < sizeof(s_ClosestCases) / sizeof(s_ClosestCases[0]); i++)
+	for (unsigned i = 0; i < sizeof(s_StartupRates) / sizeof(s_StartupRates[0]); i++)
 	{
-		uint32_t input = s_ClosestCases[i][0];
-		uint32_t request = s_ClosestCases[i][1];
+		uint32_t input = s_StartupRates[i][0];
+		uint32_t request = s_StartupRates[i][1];
 
 		memset(&s_Regs, 0, sizeof(s_Regs));
 		s_OscWait = 0;
 		s_OscReadyAfter = 4;
-		assert(TestClockSet(request, input) != 0);
-		CheckClosest(input, request);
+		g_McuOsc.CoreOsc.Type = input == IRC_FREQ ? OSC_TYPE_RC : OSC_TYPE_XTAL;
+		g_McuOsc.CoreOsc.Freq = input;
+		g_McuOsc.CoreFreq = request;
+		SystemInit();
+		assert(g_McuOsc.CoreFreq == request);
+		CheckStartupRate(input, request);
+		assert(SystemPowerModeSet(SYSTEM_POWER_MODE_PERFORMANCE));
 	}
 
 
+	// Recovery applies the same ceiling when the external source is unavailable.
+	s_OscReadyAfter = 0;
+	s_OscWait = 0;
+	memset(&s_Regs, 0, sizeof(s_Regs));
+	g_McuOsc.CoreFreq = 500000U;
+	SystemInit();
+	assert(g_McuOsc.CoreOsc.Type == OSC_TYPE_RC && SystemCoreClock == 500000U);
+
 	// Clock requests and running modes after SystemInit
+	g_McuOsc.CoreFreq = 72000000U;
 	memset(&s_Regs, 0, sizeof(s_Regs));
 	s_OscWait = 0;
 	s_OscReadyAfter = 4;
@@ -487,7 +510,8 @@ int main(void)
 		uint32_t flash = s_Regs.FLASHCFG;
 		uint32_t mask = s_Primask;
 
-		assert(s_Regs.PLL0CON == 3 && perf == s_Lpc17CclkIn / div);
+		assert(perf == 72000000U);
+		assert(s_Regs.PLL0CON == 3 && perf == Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) / div);
 		SystemHighFreqClockDisable();
 		assert(SystemHighFreqClockEnable());
 		assert(SystemHighFreqClockEnable());
@@ -496,9 +520,27 @@ int main(void)
 		assert(SystemHighFreqClockEnable());
 		SystemHighFreqClockDisable();
 		assert(SystemHighFreqClockStartTime() == 0);
-		// The RTC crystal is not a clock the drivers request
+		for (uint32_t masked = 0; masked <= 1; masked++)
+		{
+			s_Primask = masked;
+			assert(SystemLowFreqClockEnable());
+			assert(SystemLowFreqClockEnable());
+			SystemLowFreqClockDisable();
+			assert(s_LfUsers == 1U);
+			SystemLowFreqClockDisable();
+			SystemLowFreqClockDisable();
+			assert(s_LfUsers == 0U && s_Primask == masked);
+		}
+		s_Primask = mask;
+		s_LfUsers = UINT32_MAX;
+		assert(!SystemLowFreqClockEnable() && s_LfUsers == UINT32_MAX);
+		s_LfUsers = 0;
+		g_McuOsc.LowPwrOsc.Type = OSC_TYPE_RC;
 		assert(!SystemLowFreqClockEnable());
-		SystemLowFreqClockDisable();
+		g_McuOsc.LowPwrOsc.Type = OSC_TYPE_XTAL;
+		g_McuOsc.LowPwrOsc.Freq = 0;
+		assert(!SystemLowFreqClockEnable() && s_LfUsers == 0U);
+		g_McuOsc.LowPwrOsc.Freq = RTC_FREQ;
 		assert(SystemLowFreqClockStartTime() == 0);
 
 		assert(SystemPowerModeGet() == SYSTEM_POWER_MODE_PERFORMANCE);
@@ -534,7 +576,7 @@ int main(void)
 		memset(&s_Regs, 0, sizeof(s_Regs));
 		assert(TestClockSet(s_LimitRequests[i], 4000000) == expected);
 	}
-	puts("LPC17xx device speed limit and closest selection: PASS");
+	puts("LPC17xx startup frequency ceiling and device speed limit: PASS");
 	return 0;
 #endif
 
@@ -583,14 +625,14 @@ int main(void)
 	{
 		LPC_SC_TypeDef before;
 		uint32_t core = SystemCoreClock;
-		uint32_t source = s_Lpc17CclkIn;
+		uint32_t source = Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq);
 		uint32_t delay = SystemMicroSecLoopCnt;
 
 		memcpy(&before, &s_Regs, sizeof(before));
 		assert(TestClockSet(120000000, s_InvalidInputs[i]) == 0);
 		assert(memcmp(&before, &s_Regs, sizeof(before)) == 0);
 		assert(SystemCoreClock == core);
-		assert(s_Lpc17CclkIn == source);
+		assert(Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) == source);
 		assert(SystemMicroSecLoopCnt == delay);
 	}
 
@@ -678,7 +720,7 @@ int main(void)
 		memset(&s_Regs, 0, sizeof(s_Regs));
 		s_Regs.FLASHCFG = 0x303AU;
 		SystemCoreClock = 4000000;
-		s_Lpc17CclkIn = 4000000;
+		s_ClockUnknown = false;
 		SystemMicroSecLoopCnt = 7;
 		s_OscWait = 0;
 		s_OscReadyAfter = 0;
@@ -692,7 +734,7 @@ int main(void)
 		assert(s_Regs.PLL0CON == 0);
 		assert(s_Regs.FLASHCFG == 0x503AU);
 		assert(SystemCoreClock == 4000000);
-		assert(s_Lpc17CclkIn == 4000000);
+		assert(Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) == 4000000);
 		assert(SystemMicroSecLoopCnt == 7);
 
 		// A later ready indication permits a successful retry.
@@ -702,7 +744,7 @@ int main(void)
 		assert(TestClockSet(120000000, input) == 120000000);
 		assert(s_EarlyClockChange == 0);
 		assert(s_Unsafe == 0);
-		assert(s_Lpc17CclkIn == SystemCoreClock * (s_Regs.CCLKCFG + 1U));
+		assert(Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) == SystemCoreClock * (s_Regs.CCLKCFG + 1U));
 	}
 	// Lock failure leaves the CPU on the selected input through its divider.
 	for (unsigned input = 4000000; input <= 12000000; input += 8000000)
@@ -725,7 +767,7 @@ int main(void)
 		assert(s_Regs.USBCLKCFG == 9);
 		assert(s_Regs.FLASHCFG == 0x503AU);
 		assert(SystemCoreClock == input / 4);
-		assert(s_Lpc17CclkIn == input);
+		assert(Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) == input);
 		assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 11000000U)));
 		assert(s_Unsafe == 0);
 		s_FailPllLock = 0;
@@ -749,7 +791,7 @@ int main(void)
 		assert(s_Regs.FLASHCFG == 0x503AU);
 		// A connection not cancelled leaves the CPU clock unknown
 		assert(SystemCoreClock == (stuck ? 0U : 1000000U));
-		assert(s_Lpc17CclkIn == (stuck ? 0U : 4000000U));
+		assert(Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) == (stuck ? 0U : 4000000U));
 		if (!stuck)
 		{
 			assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 11000000U)));
@@ -779,7 +821,7 @@ int main(void)
 			s_Regs.PLL0CFG = 19;
 			s_Regs.PLL0CON = 3;
 			s_Regs.USBCLKCFG = 9;
-			s_Lpc17CclkIn = 16000000;
+			s_ClockUnknown = false;
 			SystemCoreClock = 80000000;
 			s_Primask = mask;
 			s_CpuStopMode = mode;
@@ -792,7 +834,7 @@ int main(void)
 			if (mode == 1)
 			{
 				assert(s_CpuStopDone);
-				assert(s_Lpc17CclkIn == SystemCoreClock * (s_Regs.CCLKCFG + 1U));
+				assert(Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) == SystemCoreClock * (s_Regs.CCLKCFG + 1U));
 				assert(s_Regs.PLL0CON == 3);
 			}
 			else
@@ -801,7 +843,7 @@ int main(void)
 				assert(s_Regs.PLL0CON == (mode == 2 ? 1U : 0U));
 				assert(s_Regs.USBCLKCFG == 9);
 				// PLL0 did not acknowledge: the CPU clock is not known
-				assert(s_Lpc17CclkIn == 0);
+				assert(Lpc17CpuInputClock(g_McuOsc.CoreOsc.Freq) == 0);
 				assert(SystemCoreClock == 0);
 				assert(s_Regs.FLASHCFG == 0x503A);
 			}

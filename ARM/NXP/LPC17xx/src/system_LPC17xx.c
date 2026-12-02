@@ -47,7 +47,7 @@ Modified by          Date              Description
 #define LPC17_PLL_WAIT_MAX		1000000U		/* Bounded status reads */
 
 typedef struct {
-	uint64_t Error;
+	uint64_t Numerator;
 	uint32_t Denominator;
 	uint32_t PllCfg;
 	uint32_t CpuDiv;
@@ -63,7 +63,7 @@ __WEAK McuOsc_t g_McuOsc = {
 	{OSC_TYPE_XTAL, RTC_FREQ, 0, 0},
 	false,
 	0,
-	0	// CoreFreq, 0 - the fastest
+	CORE_FREQ	// Default startup rate when the board supplies no descriptor
 };
 
 /*
@@ -83,10 +83,10 @@ extern unsigned char __data_ahb_loc__[] __attribute__((weak));
 extern unsigned char __data_ahb_start__[] __attribute__((weak));
 extern unsigned char __data_ahb_size__ __attribute__((weak));
 
-// Clock into the CPU divider, the PLL0 output or the input with PLL0 off, as
-// the clock setup left it. 0 when PLL0 did not acknowledge a change.
-static uint32_t s_Lpc17CclkIn = IRC_FREQ;
+// A timed-out PLL disconnect or stop leaves the active clock uncertain.
+static bool s_ClockUnknown;
 static uint32_t s_HfUsers;
+static uint32_t s_LfUsers;
 static uint32_t s_PerformanceDiv;		// CPU divider set by SystemInit
 static SYSTEM_POWER_MODE s_PowerMode;
 
@@ -101,10 +101,63 @@ static void Lpc17PllFeed(volatile uint32_t *pFeed)
 	__set_PRIMASK(primask);
 }
 
-// Match the other LPC ports: setters and SystemCoreClockUpdate maintain this value.
+static bool Lpc17HasRtcCrystal(void)
+{
+	return g_McuOsc.LowPwrOsc.Type == OSC_TYPE_XTAL && g_McuOsc.LowPwrOsc.Freq == RTC_FREQ;
+}
+
+// PLL0STAT contains the multiplier and predivider accepted by the feed sequence.
+static uint32_t Lpc17CpuInputClock(uint32_t MainFreq)
+{
+	uint32_t input;
+	uint32_t status;
+	uint32_t m;
+	uint32_t n;
+
+	if (s_ClockUnknown)
+	{
+		return 0;
+	}
+	switch (LPC_SC->CLKSRCSEL & 3U)
+	{
+		case CLKSRCSEL_IRC:
+			input = IRC_FREQ;
+			break;
+		case CLKSRCSEL_MAIN:
+			input = MainFreq;
+			break;
+		case CLKSRCSEL_RTC:
+			input = Lpc17HasRtcCrystal() ? RTC_FREQ : 0U;
+			break;
+		default:
+			return 0;
+	}
+	status = LPC_SC->PLL0STAT;
+	if (status & (1U << 25))
+	{
+		m = (status & 0x7FFFU) + 1U;
+		n = ((status >> 16) & 0xFFU) + 1U;
+
+		input = (uint32_t)((uint64_t)input * 2U * m / n);
+	}
+
+	return input;
+}
+
+static uint32_t Lpc17CoreClockAtDivider(uint32_t Div)
+{
+	uint32_t mainFreq = 0;
+
+	if (g_McuOsc.CoreOsc.Type == OSC_TYPE_XTAL || g_McuOsc.CoreOsc.Type == OSC_TYPE_TCXO)
+	{
+		mainFreq = g_McuOsc.CoreOsc.Freq;
+	}
+	return Lpc17CpuInputClock(mainFreq) / Div;
+}
+
 uint32_t SystemCoreClockGet(void)
 {
-	return SystemCoreClock;
+	return Lpc17CoreClockAtDivider((LPC_SC->CCLKCFG & 0xFFU) + 1U);
 }
 
 uint32_t SystemPeriphClockGet(int Idx)
@@ -114,7 +167,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 
 	if (Idx == LPC17_PCLK_RTC)
 	{
-		return SystemCoreClock / 8U;
+		return SystemCoreClockGet() / 8U;
 	}
 	// Reserved PCLKSEL fields have no peripheral clock to report.
 	if (Idx < 0 || Idx >= 32 || Idx == 5 || Idx == 9 || Idx == 20 || Idx == 28)
@@ -129,12 +182,12 @@ uint32_t SystemPeriphClockGet(int Idx)
 		div = 6;
 	}
 
-	return SystemCoreClock / div;
+	return SystemCoreClockGet() / div;
 }
 
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-	uint32_t core = SystemCoreClock;
+	uint32_t core;
 	uint32_t bestdiv = 0;
 	uint32_t bestsel = 0;
 	uint64_t besterror = 0;
@@ -142,19 +195,23 @@ uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 	uint32_t value;
 	uint32_t primask;
 	volatile uint32_t *reg;
-	bool can = Idx >= LPC17_PCLK_CAN1 && Idx <= LPC17_PCLK_ACF;
 
-	if (Idx == LPC17_PCLK_RTC)
+	if (Idx == LPC17_PCLK_RTC || (Idx >= LPC17_PCLK_CAN1 && Idx <= LPC17_PCLK_ACF))
 	{
-		return core / 8U;
+		return SystemPeriphClockGet(Idx);
 	}
-	if (Idx < 0 || Idx >= 32 || Idx == 5 || Idx == 9 || Idx == 20 || Idx == 28 || core == 0)
+	if (Idx < 0 || Idx >= 32 || Idx == 5 || Idx == 9 || Idx == 20 || Idx == 28)
+	{
+		return 0;
+	}
+	core = SystemCoreClockGet();
+	if (core == 0U)
 	{
 		return 0;
 	}
 	for (uint32_t sel = 0; sel < 4; sel++)
 	{
-		uint32_t div = can && sel == 3U ? 6U : s_Lpc17PclkDividers[sel];
+		uint32_t div = s_Lpc17PclkDividers[sel];
 		uint64_t target = (uint64_t)Freq * div;
 		uint64_t error = target > core ? target - core : core - target;
 
@@ -170,12 +227,6 @@ uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 	reg = Idx < 16 ? &LPC_SC->PCLKSEL0 : &LPC_SC->PCLKSEL1;
 	mask = 3U << (2U * ((uint32_t)Idx & 15U));
 	value = bestsel << (2U * ((uint32_t)Idx & 15U));
-	if (can)
-	{
-		// CAN1, CAN2 and acceptance filtering must use the same divider.
-		mask = 0xFC000000U;
-		value = (bestsel << 26) | (bestsel << 28) | (bestsel << 30);
-	}
 	primask = __get_PRIMASK();
 	__disable_irq();
 	*reg = (*reg & ~mask) | value;
@@ -184,22 +235,21 @@ uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 	return core / bestdiv;
 }
 
-/*
- * Update SystemCoreClock from the clock the setup left at the CPU divider
- */
-void SystemCoreClockUpdate (void)
+static void Lpc17UpdateDelayClock(uint32_t Freq)
 {
-	SystemCoreClock = s_Lpc17CclkIn / ((LPC_SC->CCLKCFG & 0xFFU) + 1U);
-
-	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		11000000UL, 3000000UL);
+	SystemCoreClock = Freq;
+	(void)ArmDelayClockSetDivisors(Freq, 11000000UL, 3000000UL);
 }
 
-// The CPU clock is not known: PLL0 did not acknowledge a disconnect or stop.
+void SystemCoreClockUpdate(void)
+{
+	Lpc17UpdateDelayClock(SystemCoreClockGet());
+}
+
 static void Lpc17ClockUnknown(void)
 {
-	s_Lpc17CclkIn = 0;
-	SystemCoreClockUpdate();
+	s_ClockUnknown = true;
+	Lpc17UpdateDelayClock(0);
 }
 
 // Flash access time for a CPU clock: FLASHTIM is the number of access clocks
@@ -220,14 +270,16 @@ static void Lpc17FlashTime(uint32_t Freq)
 	LPC_SC->FLASHCFG = (LPC_SC->FLASHCFG & ~0xF000U) | (tim << 12);
 }
 
-// For one PLL ratio, only the two dividers bracketing the request can win.
-// M=0 considers the unmodified input with PLL0 bypassed.
+// For each source, the smallest divider meeting the ceiling gives its fastest rate.
 static void Lpc17ClockCandidate(Lpc17ClockConfig_t *pBest, uint32_t Request,
 	uint32_t Input, uint32_t M, uint32_t N)
 {
 	uint64_t numerator = M ? (uint64_t)Input * 2U * M : Input;
-	uint32_t mindiv = 1;
+	uint64_t limit = (uint64_t)Request * N;
+	uint64_t candidate;
+	uint64_t best;
 	uint32_t div;
+	uint32_t denominator;
 	uint32_t usb = 0;
 
 	if (M != 0)
@@ -236,40 +288,31 @@ static void Lpc17ClockCandidate(Lpc17ClockConfig_t *pBest, uint32_t Request,
 		{
 			return;
 		}
-		mindiv = (uint32_t)((numerator + (uint64_t)LPC17_MAX_CORE_FREQ * N - 1U) /
-			((uint64_t)LPC17_MAX_CORE_FREQ * N));
 		usb = numerator % (96000000ULL * N) == 0;
 	}
-	div = Request ? (uint32_t)(numerator / ((uint64_t)N * Request)) : 256U;
-	if (div < mindiv)
-	{
-		div = mindiv;
-	}
+	div = (uint32_t)((numerator + limit - 1U) / limit);
 	if (div > 256U)
 	{
+		if (M != 0)
+		{
+			return;
+		}
+		// Input / 256 is the minimum available rate.
 		div = 256U;
 	}
-	for (uint32_t end = div < 256U ? div + 1U : div; div <= end; div++)
+	denominator = N * div;
+	candidate = numerator * pBest->Denominator;
+	best = pBest->Numerator * denominator;
+	// At equal rates prefer bypass, then a PLL compatible with USB.
+	if (pBest->Denominator == 0U || candidate > best ||
+		(candidate == best && pBest->PllFreq != 0U && usb > pBest->UsbExact))
 	{
-		uint32_t denominator = N * div;
-		uint64_t requested = (uint64_t)Request * denominator;
-		uint64_t error = numerator > requested ? numerator - requested : requested - numerator;
-		uint64_t left = error * pBest->Denominator;
-		uint64_t right = pBest->Error * denominator;
-
-		// Keep an equally accurate bypass choice; it does not need PLL lock.
-		// USB-compatible CCO preference applies only between PLL choices.
-		if (pBest->Denominator == 0 || left < right ||
-			(left == right && pBest->PllFreq != 0 &&
-			(M == 0 || usb > pBest->UsbExact)))
-		{
-			pBest->Error = error;
-			pBest->Denominator = denominator;
-			pBest->PllCfg = M ? ((N - 1U) << 16) | (M - 1U) : 0;
-			pBest->CpuDiv = div;
-			pBest->PllFreq = M ? (uint32_t)(numerator / N) : 0;
-			pBest->UsbExact = usb;
-		}
+		pBest->Numerator = numerator;
+		pBest->Denominator = denominator;
+		pBest->PllCfg = M ? ((N - 1U) << 16) | (M - 1U) : 0;
+		pBest->CpuDiv = div;
+		pBest->PllFreq = M ? (uint32_t)(numerator / N) : 0;
+		pBest->UsbExact = usb;
 	}
 }
 
@@ -371,7 +414,7 @@ static uint32_t Lpc17SetCoreClock(uint32_t ClkFreq, uint32_t clksrcsel, const Lp
 
 	LPC_SC->CCLKCFG = clock.CpuDiv - 1U;
 	LPC_SC->CLKSRCSEL = clksrcsel;
-	s_Lpc17CclkIn = ClkFreq;
+	s_ClockUnknown = false;
 	if (clock.PllFreq != 0)
 	{
 		LPC_SC->PLL0CFG = clock.PllCfg;
@@ -413,7 +456,7 @@ static uint32_t Lpc17SetCoreClock(uint32_t ClkFreq, uint32_t clksrcsel, const Lp
 				if (--temp == 0U)
 				{
 					// The CPU runs from the input through its divider
-					SystemCoreClockUpdate();
+					Lpc17UpdateDelayClock(ClkFreq / clock.CpuDiv);
 
 					return 0;
 				}
@@ -446,13 +489,12 @@ static uint32_t Lpc17SetCoreClock(uint32_t ClkFreq, uint32_t clksrcsel, const Lp
 				}
 				else
 				{
-					SystemCoreClockUpdate();
+					Lpc17UpdateDelayClock(ClkFreq / clock.CpuDiv);
 				}
 
 				return 0;
 			}
 		}
-		s_Lpc17CclkIn = clock.PllFreq;
 
 		// USB needs MAIN input and an even division to exactly 48 MHz.
 		// A rounded CPU rate alone does not establish a usable USB clock.
@@ -462,7 +504,7 @@ static uint32_t Lpc17SetCoreClock(uint32_t ClkFreq, uint32_t clksrcsel, const Lp
 		}
 	}
 
-	SystemCoreClockUpdate();
+	Lpc17UpdateDelayClock(Lpc17CpuInputClock(ClkFreq) / clock.CpuDiv);
 
 	// Reduce access time only after the resulting CPU clock is known.
 	Lpc17FlashTime(SystemCoreClock);
@@ -486,6 +528,10 @@ static uint32_t Lpc17CoreClockSet(uint32_t CoreFreq, uint32_t ClkFreq, uint32_t 
 		return 0;
 	}
 
+	if (CoreFreq == 0U || CoreFreq > LPC17_MAX_CORE_FREQ)
+	{
+		CoreFreq = LPC17_MAX_CORE_FREQ;
+	}
 	if (UsePll)
 	{
 		clock = Lpc17ClockSelect(CoreFreq, ClkFreq);
@@ -494,7 +540,7 @@ static uint32_t Lpc17CoreClockSet(uint32_t CoreFreq, uint32_t ClkFreq, uint32_t 
 	{
 		// Startup recovery must not depend on a working PLL.
 		memset(&clock, 0, sizeof(clock));
-		clock.CpuDiv = 1;
+		Lpc17ClockCandidate(&clock, CoreFreq, ClkFreq, 0, 1);
 	}
 
 	state = __get_PRIMASK();
@@ -513,7 +559,7 @@ static uint32_t Lpc17CoreClockSet(uint32_t CoreFreq, uint32_t ClkFreq, uint32_t 
 	return result;
 }
 
-// CPU clock at CORE_FREQ, or the closest rate below, from an oscillator of
+// CPU clock at the board startup rate, or the closest rate below, from an oscillator of
 // g_McuOsc.CoreOsc: the 4 MHz IRC, a crystal or an external clock on XTAL1.
 static bool Lpc17CoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 {
@@ -535,7 +581,7 @@ static bool Lpc17CoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 		return false;
 	}
 
-	if (Lpc17CoreClockSet(CORE_FREQ, OscFreq, source, true) == 0)
+	if (Lpc17CoreClockSet(g_McuOsc.CoreFreq, OscFreq, source, true) == 0)
 	{
 		return false;
 	}
@@ -581,7 +627,7 @@ void SystemInit (void)
 	{
 		// Recover from a missing external source or PLL failure on bare IRC.
 		// The shared transition still requires PLL disconnect/stop acknowledgement.
-		if (Lpc17CoreClockSet(IRC_FREQ, IRC_FREQ, CLKSRCSEL_IRC, false) != 0)
+		if (Lpc17CoreClockSet(g_McuOsc.CoreFreq, IRC_FREQ, CLKSRCSEL_IRC, false) != 0)
 		{
 			g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
 			g_McuOsc.CoreOsc.Freq = IRC_FREQ;
@@ -601,7 +647,7 @@ bool SystemHighFreqClockEnable(void)
 
 	state = __get_PRIMASK();
 	__disable_irq();
-	ready = s_HfUsers != UINT32_MAX && s_Lpc17CclkIn != 0U;
+	ready = s_HfUsers != UINT32_MAX && SystemCoreClockGet() != 0U;
 	if (ready)
 	{
 		s_HfUsers++;
@@ -629,15 +675,34 @@ uint32_t SystemHighFreqClockStartTime(void)
 	return 0U;
 }
 
-// The only low frequency oscillator is the RTC crystal, which the RTC
-// drives itself. No driver of this port takes a clock from this request.
+// The RTC crystal runs independently of the calendar and its bus clock.
 bool SystemLowFreqClockEnable(void)
 {
-	return false;
+	uint32_t state;
+	bool ready;
+
+	state = __get_PRIMASK();
+	__disable_irq();
+	ready = Lpc17HasRtcCrystal() && s_LfUsers != UINT32_MAX;
+	if (ready)
+	{
+		s_LfUsers++;
+	}
+	__set_PRIMASK(state);
+	return ready;
 }
 
 void SystemLowFreqClockDisable(void)
 {
+	uint32_t state;
+
+	state = __get_PRIMASK();
+	__disable_irq();
+	if (s_LfUsers != 0U)
+	{
+		s_LfUsers--;
+	}
+	__set_PRIMASK(state);
 }
 
 uint32_t SystemLowFreqClockStartTime(void)
@@ -662,12 +727,17 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 
 	if (__get_IPSR() != 0U ||
 		(Mode != SYSTEM_POWER_MODE_PERFORMANCE && Mode != SYSTEM_POWER_MODE_LOW_POWER) ||
-		s_PerformanceDiv == 0U || s_PerformanceDiv > 128U || s_Lpc17CclkIn == 0U)
+		s_PerformanceDiv == 0U ||
+		(Mode == SYSTEM_POWER_MODE_LOW_POWER && s_PerformanceDiv > 128U))
 	{
 		return false;
 	}
 	div = Mode == SYSTEM_POWER_MODE_LOW_POWER ? s_PerformanceDiv << 1 : s_PerformanceDiv;
-	freq = s_Lpc17CclkIn / div;
+	freq = Lpc17CoreClockAtDivider(div);
+	if (freq == 0U)
+	{
+		return false;
+	}
 	state = __get_PRIMASK();
 	__disable_irq();
 	if (Mode != s_PowerMode)

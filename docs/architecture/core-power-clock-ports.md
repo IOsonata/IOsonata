@@ -1029,27 +1029,38 @@ Read the reset reason before application RTC initialization clears wake flags.
 With a separately supplied VBAT domain, retention and DPDFLAG can outlive a
 loss of core supply; the registers do not identify every such power sequence.
 
-`SystemInit` sets the CPU clock once from `g_McuOsc.CoreOsc`: the 4 MHz IRC, a
-crystal or an external clock on XTAL1 at 1 to 25 MHz, at CORE_FREQ or the
-closest rate below the device limit, 120 MHz on LPC1759/LPC1769 and 100 MHz on
-the others. The PLL0 search, the bounded oscillator, lock, connect,
-disconnect and stop waits, the safe flash timing during the change and the
-USB divider for a MAIN PLL0 at 288, 384 or 480 MHz are kept. A PLL0 left
-running by a bootloader is disconnected and stopped first; a range change of a
-main oscillator that drives the CPU is refused. A failure leaves the CPU on the
-undivided IRC and the descriptor then describes it. There is no run time
-source selection, the RTC is not a PLL0 input, and the clock code reads no
-peripheral register.
+`SystemInit` selects the 4 MHz IRC, a crystal, or an external clock on XTAL1
+(1 to 25 MHz) from `g_McuOsc.CoreOsc`. It selects the fastest supported CPU
+rate at or below `g_McuOsc.CoreFreq`. Zero requests the device maximum
+(120 MHz on LPC1759/LPC1769, 100 MHz on the other parts). A request below
+the minimum selects the input divided by 256. The weak descriptor uses
+`CORE_FREQ` as its startup request so existing build overrides still apply.
 
-`SystemCoreClockUpdate` divides the clock the setup left at the CPU divider,
-the PLL0 output or the input with PLL0 off, by CCLKCFG. When PLL0 does not
-acknowledge a disconnect or a stop, that clock is not known and
-`SystemCoreClock` is 0. `SystemPeriphClockGet` and `SystemPeriphClockSet` use
-the `LPC17_PCLK` indices; the setter selects the closest PCLKSEL divider and
-returns the rate in effect. The high frequency request counts the users of
-the CPU clock. The RTC crystal is the only low frequency oscillator and the
-RTC drives it: no driver takes a clock from the low frequency request, which
-returns false. The start times are 0. There is no calibration.
+Startup waits for the main oscillator and PLL0 with bounded timeouts. It
+disconnects a bootloader's PLL before reconfiguration and uses conservative
+flash timing during the transition. Where two settings give the same CPU
+rate, startup prefers PLL bypass, then a USB-compatible PLL setting. If an
+external oscillator or PLL fails, startup tries the IRC with the CPU divider
+chosen for the board's frequency ceiling. A successful recovery updates the
+oscillator descriptor to identify the IRC.
+
+`SystemCoreClockGet()` reads CLKSRCSEL, the active multiplier and predivider
+in PLL0STAT, and the CPU divider in CCLKCFG. The board descriptor supplies
+the external oscillator frequency. An unacknowledged PLL disconnect or stop
+leaves the reported rate at zero until the port establishes a known source.
+`SystemCoreClockUpdate()` refreshes the CMSIS clock and delay factors.
+
+`SystemPeriphClockGet()` reports each peripheral's live clock using the
+`LPC17_PCLK` indices. A request may change the divider for a single device.
+The CAN1, CAN2 and acceptance filter clocks must share a divider setting,
+so requests for any of the three return its configured rate. The RTC bus
+interface runs at CCLK/8.
+
+HF requests count users of the active CPU clock. LF requests count users of
+the board's fixed 32768 Hz RTC crystal. A board without this crystal should
+declare a zero LF frequency. The LF calls leave the calendar and backup
+registers alone. Both start-time queries return zero because these requests
+do not start an oscillator.
 
 `SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` doubles the CPU divider, from
 120 MHz to 60 MHz on the LPC1769, with the flash access time for the CPU clock.
@@ -1062,7 +1073,7 @@ TIMER0 to TIMER3 hold the high frequency request while running. PowerOff
 stops the timer and clears its PCONP bit; the PCLKSEL divider is kept.
 
 Host register models cover the clock setup, PLL0 sequencing and failures, the
-stored clock, the peripheral clocks, the clock requests, both running modes
+live CPU and peripheral clocks, the clock requests, both running modes
 and the timer rules. The library, CoreClockTest, CorePowerTest, TimerTest,
 TimerDemo, DfuBoot and the USB examples link in Debug and Release. Hardware
 sleep/wake, retention, delay factors and current measurements remain pending.

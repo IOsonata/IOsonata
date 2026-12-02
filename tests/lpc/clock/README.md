@@ -48,25 +48,19 @@ and the removed run time clock functions SystemCoreClockSelect,
 SystemLowFreqClockSelect, SystemCoreClockSet, SystemSetCoreClock,
 SystemConnectPLL1, GetSysClk and SystemClkFreq.
 
-clock17_test.c checks SystemCoreClockUpdate: the CPU clock is the clock the
-setup left at the CPU divider (PLL0 output, or the input with PLL0 off)
-divided by CCLKCFG, for every divider. CLKSRCSEL and PLL0STAT are not read
-and no register is written. SystemPeriphClockGet decodes every LPC17_PCLK
-field and selection, the CAN divider of 6 and the fixed CCLK/8 RTC interface
-clock. SystemPeriphClockSet selects the closest divider by rational error,
-ties to the lower rate, sets CAN1, CAN2 and ACF together, keeps the other
-fields and the interrupt mask, and returns 0 for an invalid index or an
-unknown CPU clock.
+clock17_test.c checks live CPU clock readback from CLKSRCSEL, PLL0STAT and
+CCLKCFG at every CPU divider before updating the CMSIS clock. It checks
+every peripheral selector, the CAN divide-by-six setting and the fixed
+CCLK/8 RTC interface. Requests for shared CAN clocks preserve all selector
+fields. Single-device clocks select the closest divider and prefer the lower
+rate on a tie.
 
-flash17_test.c intercepts the system control block. SystemInit takes the CPU
-oscillator from g_McuOsc.CoreOsc: the 4 MHz IRC, a crystal or an external
-clock on XTAL1 at 1 to 25 MHz, at CORE_FREQ or the closest rate below the
-device limit (120 MHz for LPC1759/LPC1769, 100 MHz otherwise). The PLL0
-search, M 6 to 512 and N 1 to 32 with the CCO at 275 to 550 MHz, is checked
-against an exhaustive oracle at several CPU rates. A missing oscillator, a
-PLL that does not lock or connect, or an invalid descriptor leaves the CPU on
-the undivided IRC, and the descriptor then describes the IRC (10000 ppm, no
-load capacitance); an RC descriptor keeps the application accuracy.
+flash17_test.c runs SystemInit with board-specified CPU rates, including
+zero, a rate between two PLL settings, and requests above and below the
+available range. It checks the result against every supported PLL and CPU
+divider combination. It also exercises recovery on the divided IRC after
+oscillator failure, restoration of the board's performance rate after low
+power mode, and nested LF requests with interrupts enabled and masked.
 
 The fixture also checks: six flash clocks during every change and the final
 FLASHTIM for the CPU rate; the OSCSTAT wait with delayed ready status in both
