@@ -523,6 +523,11 @@ static const int32_t s_StTimSetup[ST_TIM_CNT] = {
 static const int32_t s_StTimSetup[ST_TIM_CNT] = {
 	157750, 172125, 121562, 132188, 149031, 168157, 182719, 197312, 211875
 };
+#elif defined(STM32WBA65xx)
+// STM32WBA65I-DK1 at 100 MHz: TIM16, TIM17, TIM2, TIM3, TIM4, TIM1.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	24160, 28610, 34960, 39710, 44450, 49090
+};
 #else
 static const int32_t s_StTimSetup[ST_TIM_CNT] = { 0, };
 #endif
