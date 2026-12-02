@@ -174,7 +174,8 @@ bool LcdLpc546xx::Init(const DisplayCfg_t &Cfg, DeviceIntrf * const pIntrf)
 	Orientation(Cfg.Orient);
 	Reset();
 
-	return Enable();
+	Valid(Enable());
+	return Valid();
 }
 
 bool LcdLpc546xx::Enable()
@@ -214,6 +215,7 @@ void LcdLpc546xx::PowerOff()
 	SYSCON->AHBCLKCTRLCLR[LCD_LPC546XX_AHBCLK_IDX] = SYSCON_AHBCLKCTRL_LCD_MASK;
 	SYSCON->LCDCLKSEL = SYSCON_LCDCLKSEL_SEL(LCD_LPC546XX_CLKSEL_NONE);
 	vpFb = NULL;
+	Valid(false);
 }
 
 void LcdLpc546xx::Reset()

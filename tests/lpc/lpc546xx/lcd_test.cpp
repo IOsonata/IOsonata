@@ -261,6 +261,7 @@ static void TestInitChecks()
 	assert(!lcd.Init(c, NULL));
 	// Nothing touched
 	assert(s_Ctrl == 0 && Sys()->AHBCLKCTRLSET[2] == 0 && s_Fb[0] == 0xA5A5);
+	assert(!lcd.Valid());
 	assert(!lcd.Enable());
 	lcd.Disable();
 	lcd.PowerOff();
@@ -281,11 +282,13 @@ static void TestInitChecks()
 	c.NbPins = 0;
 	c.pPins = NULL;
 	assert(lcd.Init(c, NULL));
+	assert(lcd.Valid());
 	assert(s_Lcd.TIMH == (LCD_TIMH_PPL(63) | LCD_TIMH_HSW(255) | LCD_TIMH_HFP(255) | LCD_TIMH_HBP(255)));
 	assert(s_Lcd.TIMV == (LCD_TIMV_LPP(0) | LCD_TIMV_VSW(63) | LCD_TIMV_VFP(255) | LCD_TIMV_VBP(255)));
 	lcd.Backlight(true);
 	lcd.Reset();
 	lcd.PowerOff();
+	assert(!lcd.Valid());
 	// The control pins absent, or out of the pin count: the backlight and
 	// the reset do nothing
 	static const IOPinCfg_t none[3] = {

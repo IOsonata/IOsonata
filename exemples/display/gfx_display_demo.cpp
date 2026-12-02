@@ -43,6 +43,10 @@ SOFTWARE.
 #include "iopinctrl.h"
 #include "board.h"
 
+#ifdef DEMO_SDRAM_DISPLAY
+#include "sdram_display.h"
+#include DISPLAY_DRIVER_HEADER
+#else
 // The original colour-panel configuration remains the default. Boards use
 // the same display selections as console_display_demo.cpp.
 #ifndef DISPLAY_DRIVER
@@ -101,13 +105,21 @@ static DisplayCfg_t s_LcdCfg = {
 	.Orient = DISPLAY_ORIENTATION
 };
 static SPI g_Spi;
+#endif
 static DISPLAY_DRIVER g_Lcd;
 static iGfx g_Gfx;
 
 static bool HardwareInit()
 {
-	if (!g_Spi.Init(s_SpiCfg) || !g_Lcd.Init(s_LcdCfg, &g_Spi) ||
-		g_Lcd.Width() < 16 || g_Lcd.Height() < 16 || !g_Gfx.Init(&g_Lcd))
+#ifdef DEMO_SDRAM_DISPLAY
+	if (!DemoSdramDisplayInit(g_Lcd))
+#else
+	if (!g_Spi.Init(s_SpiCfg) || !g_Lcd.Init(s_LcdCfg, &g_Spi))
+#endif
+	{
+		return false;
+	}
+	if (g_Lcd.Width() < 16 || g_Lcd.Height() < 16 || !g_Gfx.Init(&g_Lcd))
 	{
 		return false;
 	}

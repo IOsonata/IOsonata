@@ -59,6 +59,10 @@ SOFTWARE.
 #endif
 
 #ifndef CONSOLE_SYSLOG_UART
+#ifdef DEMO_SDRAM_DISPLAY
+#include "sdram_display.h"
+#include DISPLAY_DRIVER_HEADER
+#else
 // Existing HX8357 boards keep their original settings. Other panels select
 // their driver, native geometry and SPI settings beside the pin map.
 #ifndef DISPLAY_DRIVER
@@ -123,6 +127,7 @@ static DisplayCfg_t s_LcdCfg = {
 	.Orient = DISPL_ORIENT_LANDSCAPE,
 };
 
+#endif
 DISPLAY_DRIVER g_Lcd;
 
 uint8_t g_LineBuff[480 * 4];
@@ -185,7 +190,11 @@ static void ShowFont(const FontDesc_t *pFont, const char *pName)
 
 bool HardwareInit()
 {
+#ifdef DEMO_SDRAM_DISPLAY
+	if (!DemoSdramDisplayInit(g_Lcd))
+#else
 	if (!g_Spi.Init(s_SpiCfg) || !g_Lcd.Init(s_LcdCfg, &g_Spi))
+#endif
 	{
 		return false;
 	}
@@ -257,18 +266,12 @@ int main()
 		SysLogGetInstance()->Printf("Count %lu\r\n", (unsigned long)++count);
 	}
 #else
-	uint32_t colorr = 0;
-	uint32_t colorg = 0;
-	uint32_t colorb = 0;
 
 	if (!HardwareInit())
 	{
 		return 1;
 	}
 
-	colorr = EndianCvt16(0xf800);
-	colorg = EndianCvt16(0x7e0);
-	colorb = EndianCvt16(0x1f);
 
 	int orient = g_Lcd.Orientation();
 
