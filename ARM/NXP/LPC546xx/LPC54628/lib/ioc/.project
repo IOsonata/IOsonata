@@ -1900,5 +1900,20 @@
 			<type>1</type>
 			<locationURI>PARENT-3-PROJECT_LOC/src/system_power_lpc546xx.c</locationURI>
 		</link>
+		<link>
+			<name>src/sensors/accel_mma8652fc.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/sensors/accel_mma8652fc.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/sensors/accel_mma8652fc.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/sensors/accel_mma8652fc.h</locationURI>
+		</link>
+		<link>
+			<name>src/pdm_lpc546xx.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/pdm_lpc546xx.cpp</locationURI>
+		</link>
 	</linkedResources>
 </projectDescription>

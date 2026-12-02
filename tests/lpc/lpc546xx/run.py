@@ -19,7 +19,7 @@ tests = [('timer_test.cpp', [], []), ('iopin_test.cpp', [], []), ('i2c_spi_test.
          ('sdif_test.cpp', ['src/storage/diskio_impl.cpp', 'src/storage/sdcard_impl.cpp', 'src/device_intrf.cpp',
                             'src/crc.c'], []),
          ('i2s_test.cpp', ['src/device_intrf.cpp', 'src/cfifo.c'], []),
-         ('audpll_test.c', [], []),
+         ('audpll_test.c', [], []), ('pdm_test.cpp', ['src/cfifo.c'], []),
          ('ethernet_test.cpp', ['src/device_intrf.cpp'], []),
          ('lcd_test.cpp', ['src/display/display.cpp', 'src/display/fonts/syst5x7.c', 'src/device.cpp',
                            'src/device_intrf.cpp'], []),
