@@ -4,7 +4,7 @@
 Run: python3 tests/stm32f3/run_clock.py
 
 The production system file, ARM/ST/STM32F3xx/src/system_stm32f3xx.c, is built
-at -O0 and -Os for the F302x8. The emulator calls its functions directly
+at -O0 and -Os for the F301x8 and F302x8. The emulator calls its functions directly
 against a model of the RCC, FLASH ACR, PWR CR and SCB SCR. The model applies:
 
 - HSI always ready. HSE ready when the test says the oscillator starts, the
@@ -83,6 +83,7 @@ HSION, HSIRDY, HSEON, HSERDY, HSEBYP, CSSON, PLLON, PLLRDY = 1 << 0, 1 << 1, 1 <
 SW, SWS, HPRE, PPRE1, PPRE2, PLLSRC, PLLXTPRE, PLLMUL = 3, 3 << 2, 15 << 4, 7 << 8, 7 << 11, 1 << 16, 1 << 17, 15 << 18
 LSION, LSIRDY = 1, 2
 LSEON, LSERDY, LSEBYP, RTCSEL, RTCEN = 1, 2, 4, 3 << 8, 1 << 15
+RTCSEL_LSE, RTCSEL_LSI, RTCSEL_HSE = 1 << 8, 2 << 8, 3 << 8
 PWREN = 1 << 28
 LATENCY, PRFTBE, PRFTBS = 7, 1 << 4, 1 << 5
 LPDS, PDDS, CWUF, DBP = 1, 2, 4, 1 << 8
@@ -524,20 +525,13 @@ def test_lf_lsi(e):
 	check('no wait', e.call('SystemLowFreqClockStartTime'), 0)
 	e.call('SystemLowFreqClockDisable')
 	check('running LSI kept', bool(e.reg('CSR') & LSION), True)
-	# Counted on by the RTC: not stopped
-	m.mem[OFF['CSR']] = 0
-	m.lsi_cnt = 0
-	check('Enable', e.call('SystemLowFreqClockEnable'), 1)
-	m.mem[OFF['BDCR']] = RTCEN | (3 << 8)
-	e.call('SystemLowFreqClockDisable')
-	check('LSI kept for the RTC', bool(e.reg('CSR') & LSION), True)
-	# RTC on the other oscillator does not hold the LSI
-	m.mem[OFF['BDCR']] = RTCEN | (1 << 8)
-	m.mem[OFF['CSR']] = 0
-	m.lsi_cnt = 0
-	e.call('SystemLowFreqClockEnable')
-	e.call('SystemLowFreqClockDisable')
-	check('LSI stopped, the RTC uses the LSE', e.reg('CSR') & LSION, 0)
+	for source, keep in ((RTCSEL_LSI, True), (RTCSEL_LSE, False), (RTCSEL_HSE, False)):
+		m.mem[OFF['CSR']] = 0
+		m.lsi_cnt = 0
+		m.mem[OFF['BDCR']] = RTCEN | source
+		check('Enable LSI', e.call('SystemLowFreqClockEnable'), 1)
+		e.call('SystemLowFreqClockDisable')
+		check(f'LSI after last release, RTCSEL={source >> 8}', bool(e.reg('CSR') & LSION), keep)
 
 
 def test_lf_lse(e):
@@ -568,7 +562,7 @@ def test_lf_lse(e):
 		check('one Disable stops it', e.reg('BDCR') & LSEON, 0)
 		# RTC counts on the LSE
 		check('Enable', e.call('SystemLowFreqClockEnable'), 1)
-		m.mem[OFF['BDCR']] |= RTCEN | (1 << 8)
+		m.mem[OFF['BDCR']] |= RTCEN | RTCSEL_LSE
 		e.call('SystemLowFreqClockDisable')
 		check('LSE kept for the RTC', bool(e.reg('BDCR') & LSEON), True)
 
@@ -668,11 +662,10 @@ def check_vectors():
 		print(f'{part} vector file: PASS')
 
 
-def main():
-	flags = ['-mcpu=cortex-m4', '-mthumb', '-mfloat-abi=soft', '-DSTM32F302x8', '-ffunction-sections', '-fdata-sections',
+def test_part(part):
+	flags = ['-mcpu=cortex-m4', '-mthumb', '-mfloat-abi=soft', '-D' + part, '-ffunction-sections', '-fdata-sections',
 			 '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'ARM/include'), '-I' + str(ROOT / 'ARM/ST/include'),
 			 '-I' + str(ROOT / 'ARM/ST/STM32F3xx/include'), '-I' + str(ROOT / 'ARM/CMSIS/Core/Include')]
-	check_vectors()
 	fail = 0
 	with tempfile.TemporaryDirectory() as tmp:
 		for opt in ('-O0', '-Os'):
@@ -690,11 +683,17 @@ def main():
 					t(e)
 				except Fail as x:
 					fail += 1
-					print(f'STM32F302x8 {opt} {t.__name__}: FAIL {x}')
+					print(f'{part} {opt} {t.__name__}: FAIL {x}')
 				except Exception as x:
 					fail += 1
-					print(f'STM32F302x8 {opt} {t.__name__}: ERROR {type(x).__name__} {x}')
-			print(f'STM32F302x8 {opt}: {len(TESTS)} tests run')
+					print(f'{part} {opt} {t.__name__}: ERROR {type(x).__name__} {x}')
+			print(f'{part} {opt}: {len(TESTS)} tests run')
+	return fail
+
+
+def main():
+	check_vectors()
+	fail = sum(test_part(part) for part in ('STM32F301x8', 'STM32F302x8'))
 	if fail:
 		raise SystemExit(1)
 	print('STM32F3 system file: PASS. Register model only. Hardware not tested by this script.')

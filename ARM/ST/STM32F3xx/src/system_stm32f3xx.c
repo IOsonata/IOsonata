@@ -525,14 +525,9 @@ static bool Stm32f3LfStart(uint32_t *pWaitUs)
 // The RTC counts on the oscillator
 static bool Stm32f3LfInUse(void)
 {
-	uint32_t sel = (RCC->BDCR & RCC_BDCR_RTCSEL_Msk) >> RCC_BDCR_RTCSEL_Pos;
+	uint32_t sel = g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC ? RCC_BDCR_RTCSEL_LSI : RCC_BDCR_RTCSEL_LSE;
 
-	if ((RCC->BDCR & RCC_BDCR_RTCEN) == 0U)
-	{
-		return false;
-	}
-
-	return g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC ? sel == 3U : sel == 1U;
+	return (RCC->BDCR & (RCC_BDCR_RTCEN | RCC_BDCR_RTCSEL_Msk)) == (RCC_BDCR_RTCEN | sel);
 }
 
 bool SystemLowFreqClockEnable(void)

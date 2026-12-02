@@ -56,10 +56,10 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake-pin retest on December 1 passed 17 checks on each of six boots. B1 on PA0 woke the MCU 18 times from Stop and five times from System OFF. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 (PC13) retest passed three Stop wakes and all 19 checks. The earlier PA0 run verified 12 Stop wakes and four System OFF wakes. PA0 retest pending. |
-| [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
 | [NUCLEO-L432KC](#nucleo-l432kc-hardware-results) | Passed at 80 and 40 MHz with zero failures. Both first timing blocks verified the compiled-in delay factors. | All eight passed at 80 MHz. Compensated errors were -10 and +14 us on the LP timers and +1 to +15 us on the six HF timers. | 15 LPTIM1 wakes and 12 PA0 wakes from Stop 1 passed. Four System OFF wakes verified reset-on-wake and SRAM2 retention. |
 | [B-L475E-IOT01A2](#b-l475e-iot01a2-hardware-results) (STM32L475VG, Cortex-M4, STM32L476 project) | Zero failures at 80 and 40 MHz. The first timing block passed with the compiled-in factors at each speed. | All 13 passed at 80 MHz. Compensated one-second errors were -9 and -5 us on LPTIM1 and LPTIM2, and -13 to +11 us on the eleven HF timers. | 12 LPTIM1 and nine USER button wakes from Stop 1 passed. Three System OFF button wakes verified reset-on-wake and SRAM2 retention. |
 | [STM32WBA65I-DK1](#stm32wba65i-dk1-hardware-results) | Passed at 100 and 50 MHz. Both compiled-in delay factors passed at each speed. | All eight passed at 100 MHz. Compensated errors were -1 and +3 us on the low-power timers and -12 to +13 us on the HF timers. | The Release retest passed reset-on-wake and both RAM checks on seven System OFF wakes. All 21 Standby button wakes passed. Resumable timer wake is unsupported. |
+| [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -503,125 +503,6 @@ The B1 build skipped System OFF. Resumable timer wake and System OFF RAM
 retention were reported as unsupported. The external PA0 (WKUP1) System OFF
 retest remains pending.
 
-## NUCLEO-G474RE hardware results
-
-The STM32G474RE Cortex-M4 started at 170 MHz with PCLK0 at 85 MHz.
-The shared LF and HF clock checks passed, including timer operation after
-release. Low-power mode selected 85 MHz and performance mode restored
-170 MHz. Both peripheral clocks returned the requested 85, 42.5 and
-21.25 MHz across three cycles and passed restoration.
-
-The initial CoreClockTest run reported four failures. The table shows the elapsed
-microseconds reported for a 100 ms request. TIM6 wrapped repeatedly while
-interrupts were masked, so these readings lost elapsed time.
-
-| CPU | Delay factors | usDelay | msDelay | 1000 x nsDelay(100000) |
-| --- | --- | ---: | ---: | ---: |
-| 170 MHz | Compiled-in | 640 | 255 | 565 |
-| 170 MHz | Runtime measured | 490 | 490 | 495 |
-| 85 MHz | Compiled-in | 1028 | 1029 | 604 |
-| 85 MHz | Runtime measured | 1282 | 511 | 603 |
-
-With TIM6 at 250 kHz, its 16-bit counter spans 262.144 ms. The next run
-reported two failures, both in the first timing block. The runtime
-calibration passed at both speeds. Elapsed times below are in microseconds
-for a 100 ms request.
-
-| CPU | Delay factors | usDelay | msDelay | 1000 x nsDelay(100000) |
-| --- | --- | ---: | ---: | ---: |
-| 170 MHz | Old defaults | 72728 | 72728 | 100024 |
-| 170 MHz | Runtime measured | 99952 | 99948 | 99956 |
-| 170 MHz | Compiled-in, verification run | 99952 | 99952 | 99956 |
-| 85 MHz | Old defaults | 72732 | 72732 | 100064 |
-| 85 MHz | Runtime measured | 99972 | 99972 | 100064 |
-| 85 MHz | Compiled-in, verification run | 99972 | 99972 | 100064 |
-
-The verification run used the rates below, compiled into the STM32G474
-library at `24f42767`. The first timing block passed at each speed before
-runtime calibration. The largest error in those six 100 ms measurements
-was +64 us. Both runtime checks also passed, and CoreClockTest finished
-with zero failures. HF RC calibration reported `UNSUPPORTED or failed`.
-
-| CPU | usDelay loops/s | nsDelay loops/s |
-| --- | ---: | ---: |
-| 85 MHz | 10621430 | 28320313 |
-| 170 MHz | 21238968 | 56610108 |
-
-### TimerTest at 170 MHz
-
-The first `sDelay(1)` took 1,005,883 us (+5,883 us) and passed. All 13
-timers passed the count, trigger and lifecycle checks. TimerTest reported
-15 failures: ten individual one-second delays, three attempts to hold the
-timers needed for a measurement, and two final one-second delays.
-
-| DevNo | Timer | Error from one second (us), initial run | Error after clock fix (us) | Measured setup (ns) | Compensated error (us) |
-| ---: | --- | ---: | ---: | ---: | ---: |
-| 0 | LPTIM1 | -121085 | +882 | 882647 | -181 |
-| 1 | TIM6 | -121817 | +9 | 9541 | +9 |
-| 2 | TIM7 | -121845 | +12 | 12682 | +12 |
-| 3 | TIM16 | -121820 | +7 | 7047 | +6 |
-| 4 | TIM17 | -121847 | +10 | 10236 | +10 |
-| 5 | TIM15 | -121844 | +13 | 13824 | +13 |
-| 6 | TIM2 | -121835 | +22 | 22400 | -8 |
-| 7 | TIM3 | -121800 | +24 | 24718 | -6 |
-| 8 | TIM4 | -121833 | +24 | 24035 | -7 |
-| 9 | TIM5 | -121800 | +27 | 27342 | -3 |
-| 10 | TIM1 | No measurement | +29 | 29047 | -2 |
-| 11 | TIM8 | No measurement | +33 | 33718 | +3 |
-| 12 | TIM20 | No measurement | +36 | 36906 | +6 |
-
-With the LF clock running, the delay was 121,066 us short. With LPTIM1 held,
-the HF fallback was 121,840 us short. On the G4, a second LF clock request
-returned the first user's startup wait, so `sDelay` subtracted time spent
-before the call. A request for the running oscillator now reports zero wait.
-The G474 test also reserves eleven held-timer slots so it can reach TIM20
-while the reference timer is in use.
-
-With those fixes (`4a881e26`), TimerTest completed with zero failures
-and measured all 13 timers before compensation. The first `sDelay(1)`
-took 1,006,084 us (+6,084 us). In the separate end-of-run checks, the delay
-was 913 us long with the LF clock running and 17 us long with LPTIM1 held.
-
-With the setup times from `27b1d3fd` compiled in, all 13 timers passed
-and TimerTest reported zero failures. The first `sDelay(1)` took 1,004,887 us
-(+4,887 us). The final LF-clock-running check took 999,723 us (-277 us), and
-the HF fallback with LPTIM1 held took 1,000,017 us (+17 us).
-
-### CorePowerTest on B1
-
-The board configuration keeps System OFF as Standby with SRAM2 retained:
-`WAKE_BUT_SYSTEM_OFF` is set, B1 (PC13, WKUP2) wakes on a rising level with
-the pull-down kept by PWR PDCRC and APC, and 4096 bytes at `0x20014000`
-(the start of SRAM2) carry the retention marker. The test reported
-capabilities `0x77`.
-
-The first run reported one failure. The board file did not define a RAM
-retention region and the test counted that as a failure instead of
-unsupported. The next run reported another failure, an empty retain range
-that `SystemRamRetain` accepted. Both are fixed (`62d597dc1`, `991b2d25f`).
-
-The following run passed every check, but B1 did not wake the MCU from
-System OFF. The pin interrupt worked, since Standby wake from Stop passed in
-every cycle, but only the F030x8 and L152xE pin drivers armed the power off
-wake. On the G4 `SystemWakePin` was never called, so `SystemPowerOff` set no
-EWUP bit. The pin driver now arms the wake of a WKUP pin on the L4, L4+, G4
-and H7 as well (`dfb9179d1`).
-
-With that fix, two captures ran the test across System OFF:
-
-| Capture | Boots | System OFF wakes | Result |
-| --- | ---: | ---: | --- |
-| First | 6 | 5 | Zero failures in each completed boot |
-| Second | 21 | 20 | Zero failures in each completed boot |
-
-The first boot (reset reason `0x08`, power-on) completed 21 checks. Every
-later boot reported reset reason `0x100` (wake pin) and completed 23 checks,
-including "System OFF reset-on-wake" and "RAM retention after System OFF".
-Each boot also passed three Standby cycles on B1, with CPU and peripheral
-clocks, UART rate and static and stack RAM checked after every resume. Both
-captures end at a Standby prompt, where the capture was stopped. Resumable
-timer wake is reported as unsupported.
-
 ## NUCLEO-L432KC hardware results
 
 CoreClockTest ran on the STM32L432KC Cortex-M4 at 80 MHz and at 40 MHz
@@ -846,6 +727,125 @@ on every wake. The first six wake boots each reported zero failures in 25
 checks. The seventh capture ended at the first Standby prompt after both
 RAM checks passed. Across the seven completed boots, all 21 Standby button
 wakes passed the CPU/peripheral clock, UART rate and static/stack RAM checks.
+
+## NUCLEO-G474RE hardware results
+
+The STM32G474RE Cortex-M4 started at 170 MHz with PCLK0 at 85 MHz.
+The shared LF and HF clock checks passed, including timer operation after
+release. Low-power mode selected 85 MHz and performance mode restored
+170 MHz. Both peripheral clocks returned the requested 85, 42.5 and
+21.25 MHz across three cycles and passed restoration.
+
+The initial CoreClockTest run reported four failures. The table shows the elapsed
+microseconds reported for a 100 ms request. TIM6 wrapped repeatedly while
+interrupts were masked, so these readings lost elapsed time.
+
+| CPU | Delay factors | usDelay | msDelay | 1000 x nsDelay(100000) |
+| --- | --- | ---: | ---: | ---: |
+| 170 MHz | Compiled-in | 640 | 255 | 565 |
+| 170 MHz | Runtime measured | 490 | 490 | 495 |
+| 85 MHz | Compiled-in | 1028 | 1029 | 604 |
+| 85 MHz | Runtime measured | 1282 | 511 | 603 |
+
+With TIM6 at 250 kHz, its 16-bit counter spans 262.144 ms. The next run
+reported two failures, both in the first timing block. The runtime
+calibration passed at both speeds. Elapsed times below are in microseconds
+for a 100 ms request.
+
+| CPU | Delay factors | usDelay | msDelay | 1000 x nsDelay(100000) |
+| --- | --- | ---: | ---: | ---: |
+| 170 MHz | Old defaults | 72728 | 72728 | 100024 |
+| 170 MHz | Runtime measured | 99952 | 99948 | 99956 |
+| 170 MHz | Compiled-in, verification run | 99952 | 99952 | 99956 |
+| 85 MHz | Old defaults | 72732 | 72732 | 100064 |
+| 85 MHz | Runtime measured | 99972 | 99972 | 100064 |
+| 85 MHz | Compiled-in, verification run | 99972 | 99972 | 100064 |
+
+The verification run used the rates below, compiled into the STM32G474
+library at `24f42767`. The first timing block passed at each speed before
+runtime calibration. The largest error in those six 100 ms measurements
+was +64 us. Both runtime checks also passed, and CoreClockTest finished
+with zero failures. HF RC calibration reported `UNSUPPORTED or failed`.
+
+| CPU | usDelay loops/s | nsDelay loops/s |
+| --- | ---: | ---: |
+| 85 MHz | 10621430 | 28320313 |
+| 170 MHz | 21238968 | 56610108 |
+
+### TimerTest at 170 MHz
+
+The first `sDelay(1)` took 1,005,883 us (+5,883 us) and passed. All 13
+timers passed the count, trigger and lifecycle checks. TimerTest reported
+15 failures: ten individual one-second delays, three attempts to hold the
+timers needed for a measurement, and two final one-second delays.
+
+| DevNo | Timer | Error from one second (us), initial run | Error after clock fix (us) | Measured setup (ns) | Compensated error (us) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | LPTIM1 | -121085 | +882 | 882647 | -181 |
+| 1 | TIM6 | -121817 | +9 | 9541 | +9 |
+| 2 | TIM7 | -121845 | +12 | 12682 | +12 |
+| 3 | TIM16 | -121820 | +7 | 7047 | +6 |
+| 4 | TIM17 | -121847 | +10 | 10236 | +10 |
+| 5 | TIM15 | -121844 | +13 | 13824 | +13 |
+| 6 | TIM2 | -121835 | +22 | 22400 | -8 |
+| 7 | TIM3 | -121800 | +24 | 24718 | -6 |
+| 8 | TIM4 | -121833 | +24 | 24035 | -7 |
+| 9 | TIM5 | -121800 | +27 | 27342 | -3 |
+| 10 | TIM1 | No measurement | +29 | 29047 | -2 |
+| 11 | TIM8 | No measurement | +33 | 33718 | +3 |
+| 12 | TIM20 | No measurement | +36 | 36906 | +6 |
+
+With the LF clock running, the delay was 121,066 us short. With LPTIM1 held,
+the HF fallback was 121,840 us short. On the G4, a second LF clock request
+returned the first user's startup wait, so `sDelay` subtracted time spent
+before the call. A request for the running oscillator now reports zero wait.
+The G474 test also reserves eleven held-timer slots so it can reach TIM20
+while the reference timer is in use.
+
+With those fixes (`4a881e26`), TimerTest completed with zero failures
+and measured all 13 timers before compensation. The first `sDelay(1)`
+took 1,006,084 us (+6,084 us). In the separate end-of-run checks, the delay
+was 913 us long with the LF clock running and 17 us long with LPTIM1 held.
+
+With the setup times from `27b1d3fd` compiled in, all 13 timers passed
+and TimerTest reported zero failures. The first `sDelay(1)` took 1,004,887 us
+(+4,887 us). The final LF-clock-running check took 999,723 us (-277 us), and
+the HF fallback with LPTIM1 held took 1,000,017 us (+17 us).
+
+### CorePowerTest on B1
+
+The board configuration keeps System OFF as Standby with SRAM2 retained:
+`WAKE_BUT_SYSTEM_OFF` is set, B1 (PC13, WKUP2) wakes on a rising level with
+the pull-down kept by PWR PDCRC and APC, and 4096 bytes at `0x20014000`
+(the start of SRAM2) carry the retention marker. The test reported
+capabilities `0x77`.
+
+The first run reported one failure. The board file did not define a RAM
+retention region and the test counted that as a failure instead of
+unsupported. The next run reported another failure, an empty retain range
+that `SystemRamRetain` accepted. Both are fixed (`62d597dc1`, `991b2d25f`).
+
+The following run passed every check, but B1 did not wake the MCU from
+System OFF. The pin interrupt worked, since Standby wake from Stop passed in
+every cycle, but only the F030x8 and L152xE pin drivers armed the power off
+wake. On the G4 `SystemWakePin` was never called, so `SystemPowerOff` set no
+EWUP bit. The pin driver now arms the wake of a WKUP pin on the L4, L4+, G4
+and H7 as well (`dfb9179d1`).
+
+With that fix, two captures ran the test across System OFF:
+
+| Capture | Boots | System OFF wakes | Result |
+| --- | ---: | ---: | --- |
+| First | 6 | 5 | Zero failures in each completed boot |
+| Second | 21 | 20 | Zero failures in each completed boot |
+
+The first boot (reset reason `0x08`, power-on) completed 21 checks. Every
+later boot reported reset reason `0x100` (wake pin) and completed 23 checks,
+including "System OFF reset-on-wake" and "RAM retention after System OFF".
+Each boot also passed three Standby cycles on B1, with CPU and peripheral
+clocks, UART rate and static and stack RAM checked after every resume. Both
+captures end at a Standby prompt, where the capture was stopped. Resumable
+timer wake is reported as unsupported.
 
 ## RP2 hardware results
 

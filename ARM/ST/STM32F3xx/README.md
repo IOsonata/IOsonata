@@ -52,8 +52,9 @@ TIM1 trigger and TIM17.
 
 ## Tests
 
-- `tests/stm32f3/run_clock.py`: the system file in an instruction set
-  emulator, clock plans, flash wait states, APB1 divider, power modes, Stop,
+- `tests/stm32f3/run_clock.py`: the system file for both parts at `-O0` and `-Os` in an
+  instruction set emulator, clock plans, flash wait states, APB1 divider,
+  RTC clock ownership, power modes, Stop,
   and a compile check of the two vector files.
 - `tests/stm32/run_power.py`, `run_timer.py`, `run_rtc.py`, `run_wdt.py` and
   `run_uart.py` include the STM32F302x8.
