@@ -378,7 +378,7 @@ class Emu:
 
 
 def plan(target, hse):
-	"""The fastest clock at or below target by a search of every setting:
+	"""The closest legal clock to target by a search of every setting:
 	the HSE when hse is its frequency, the HSI16 otherwise, direct or through
 	the PLL. Returns (Hz, source, pll) where source is HSE or HSI."""
 	if target == 0 or target > MAX_HZ:
@@ -397,12 +397,7 @@ def plan(target, hse):
 
 	def rank(c):
 		return (c[1] == 'HSE', not c[2])
-	below = [c for c in cands if c[0] <= target]
-	if below:
-		best = max(below, key=lambda c: (c[0], rank(c)))
-	else:
-		best = min(cands, key=lambda c: (c[0], tuple(not x for x in rank(c))))
-	return best
+	return max(cands, key=lambda c: (-abs(c[0] - target), -c[0], rank(c)))
 
 
 def expected(core, hz, freq, hse_ok=True):

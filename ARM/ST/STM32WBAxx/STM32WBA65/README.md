@@ -272,9 +272,8 @@ sets the core clock once from `g_McuOsc`, following `HAL_RCC_OscConfig` and
    default source is HSI16. The DK1 has a 32 MHz crystal and a 32768 Hz LSE; an
    application overrides `g_McuOsc` to use them (TimerTest does). The HSE trimming
    register is left at its reset value.
-3. The core runs at `g_McuOsc.CoreFreq`: the fastest, 100 MHz, when it is 0,
-   otherwise the fastest at or below it, or the slowest (1 MHz) when it is
-   below all of them. The dividers are searched with the PLL input at 4 to
+3. The core runs at `g_McuOsc.CoreFreq`: the fastest, 100 MHz, for 0 or `UINT32_MAX`,
+   otherwise the closest supported rate. The dividers are searched with the PLL input at 4 to
    16 MHz and the VCO at 128 to 544 MHz. At the same frequency the HSE32 wins,
    then no PLL, then the lowest VCO, then the lowest M. 100 MHz is M 4, N 25,
    R 2 from HSE32 (VCO 200 MHz), M 2, N 25, R 2 from HSI16. 32 MHz is HSE32 and

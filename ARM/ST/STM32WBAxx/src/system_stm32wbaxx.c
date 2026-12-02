@@ -5,8 +5,8 @@
 
 		SystemInit sets the clock once from g_McuOsc. The source is HSE32 when
 		g_McuOsc describes a 32 MHz crystal or oscillator and it starts, HSI16
-		otherwise, direct or through PLL1R, at the fastest frequency up to
-		100 MHz that is at or below g_McuOsc.CoreFreq (0 is the fastest). HCLK
+		otherwise, direct or through PLL1R, at the frequency closest to
+		g_McuOsc.CoreFreq. Zero and UINT32_MAX select maximum speed (100 MHz). HCLK
 		and the APB buses are not divided. Stop restores the clock on wake.
 
 @author	Hoang Nguyen Hoan
@@ -37,6 +37,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ----------------------------------------------------------------------------*/
 
+#include "coredev/clock_rate_select.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -331,20 +332,15 @@ static bool Stm32waClockPrefer(const Stm32waClock_t *pA, const Stm32waClock_t *p
 	return pA->M < pB->M;
 }
 
-static void Stm32waClockConsider(Stm32waClock_t *pBest, Stm32waClock_t *pLow,
+static void Stm32waClockConsider(Stm32waClock_t *pBest,
 								 const Stm32waClock_t *pCand, uint32_t Target)
 {
 	if (pCand->Hz > SYSTEM_CORE_CLOCK_MAX)
 	{
 		return;
 	}
-	if (pLow->Hz == 0U || pCand->Hz < pLow->Hz ||
-		(pCand->Hz == pLow->Hz && Stm32waClockPrefer(pCand, pLow)))
-	{
-		*pLow = *pCand;
-	}
-	if (pCand->Hz <= Target && (pCand->Hz > pBest->Hz ||
-		(pCand->Hz == pBest->Hz && Stm32waClockPrefer(pCand, pBest))))
+	if (ClockRateCloser(pCand->Hz, pBest->Hz, Target) ||
+		(pCand->Hz == pBest->Hz && Stm32waClockPrefer(pCand, pBest)))
 	{
 		*pBest = *pCand;
 	}
@@ -354,19 +350,17 @@ static void Stm32waClockConsider(Stm32waClock_t *pBest, Stm32waClock_t *pLow,
 // divider the largest multiplier that keeps the clock at or below Target and
 // the VCO in its range. The slowest PLL clock is also a candidate, for a
 // Target below all of them.
-static void Stm32waClockSource(Stm32waClock_t *pBest, Stm32waClock_t *pLow, uint32_t Src,
+static void Stm32waClockSource(Stm32waClock_t *pBest, uint32_t Src,
 							   uint32_t SrcHz, uint32_t Target)
 {
 	Stm32waClock_t cand = { SrcHz, SrcHz, Src, 1, 1, 1, false };
 
-	Stm32waClockConsider(pBest, pLow, &cand, Target);
+	Stm32waClockConsider(pBest, &cand, Target);
 	cand.bPll = true;
 	for (uint32_t m = 1; m <= SYSTEM_PLLM_MAX; m++)
 	{
 		uint64_t nmin;
 		uint64_t nmax;
-		uint32_t rmin;
-		uint32_t rmax;
 
 		if (SrcHz < m * SYSTEM_PLLIN_MIN || SrcHz > m * SYSTEM_PLLIN_MAX)
 		{
@@ -388,55 +382,37 @@ static void Stm32waClockSource(Stm32waClock_t *pBest, Stm32waClock_t *pLow, uint
 		}
 		cand.M = m;
 
-		// The slowest clock of this input divider
-		cand.N = (uint32_t)nmin;
-		cand.R = SYSTEM_PLLR_MAX;
-		cand.Hz = (uint32_t)((uint64_t)SrcHz * nmin / ((uint64_t)m * SYSTEM_PLLR_MAX));
-		Stm32waClockConsider(pBest, pLow, &cand, Target);
-
-		// Output dividers that put the VCO of Target in its range
-		rmin = (SYSTEM_VCO_MIN + Target - 1U) / Target;
-		rmax = SYSTEM_VCO_MAX / Target;
-		if (rmax > SYSTEM_PLLR_MAX)
+		for (uint32_t r = 1U; r <= SYSTEM_PLLR_MAX; r++)
 		{
-			rmax = SYSTEM_PLLR_MAX;
-		}
-		for (uint32_t r = rmin; r <= rmax; r++)
-		{
-			uint64_t n = (uint64_t)Target * m * r / SrcHz;
-
-			if (n < nmin)
+			uint32_t cpuMax = (uint64_t)SYSTEM_CORE_CLOCK_MAX * m * r / SrcHz;
+			uint32_t n;
+			n = ClockPllMultiplier(SrcHz, m * r, Target, nmin, cpuMax < nmax ? cpuMax : nmax);
+			if (n == 0U)
 			{
-				n = nmin;
-			}
-			if (n > nmax)
-			{
-				n = nmax;
+				continue;
 			}
 			cand.N = (uint32_t)n;
 			cand.R = r;
 			cand.Hz = (uint32_t)((uint64_t)SrcHz * n / ((uint64_t)m * r));
-			Stm32waClockConsider(pBest, pLow, &cand, Target);
+			Stm32waClockConsider(pBest, &cand, Target);
 		}
 	}
 }
 
-// The fastest clock at or below Target, the slowest one when Target is below
-// all of them. The HSE when bHse, the HSI16 otherwise.
+// The closest legal CPU rate. The HSE when bHse, the HSI16 otherwise.
 static bool Stm32waClockPlan(bool bHse, uint32_t Target, Stm32waClock_t *pPlan)
 {
 	Stm32waClock_t best = { 0, 0, 0, 1, 1, 1, false };
-	Stm32waClock_t low = best;
 
 	if (bHse)
 	{
-		Stm32waClockSource(&best, &low, SYSTEM_SRC_HSE, SYSTEM_HSE_FREQ, Target);
+		Stm32waClockSource(&best, SYSTEM_SRC_HSE, SYSTEM_HSE_FREQ, Target);
 	}
 	else
 	{
-		Stm32waClockSource(&best, &low, SYSTEM_SRC_HSI, SYSTEM_HSI_FREQ, Target);
+		Stm32waClockSource(&best, SYSTEM_SRC_HSI, SYSTEM_HSI_FREQ, Target);
 	}
-	*pPlan = best.Hz != 0U ? best : low;
+	*pPlan = best;
 
 	return pPlan->Hz != 0U;
 }
@@ -603,9 +579,8 @@ static bool Stm32waClockStart(const Stm32waClock_t *pClk)
 
 /* Core clock setup, run by ResetEntry before main.
  *
- * The clock is the fastest at or below g_McuOsc.CoreFreq (the fastest the MCU
- * gives, 100 MHz, when it is 0), or the slowest one when CoreFreq is below all
- * of them: PLL1R from HSE32 when g_McuOsc.CoreOsc is a 32 MHz crystal or
+ * Select the legal rate closest to g_McuOsc.CoreFreq. Zero and UINT32_MAX
+ * select maximum speed. Use PLL1R from HSE32 when g_McuOsc.CoreOsc is a 32 MHz crystal or
  * oscillator and it starts, otherwise from HSI16. The sequence is the ST HAL
  * one (HAL_RCC_OscConfig, HAL_RCC_ClockConfig): voltage scaling range and the
  * flash wait states first, then PLL1, the switch through the PLL1R two step

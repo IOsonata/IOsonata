@@ -447,7 +447,7 @@ def hook_pclk(u, addr, size, ud):
     u.reg_write(UC_RISCV_REG_PC, u.reg_read(UC_RISCV_REG_RA))
 PCLK = [32000000]
 HOCO = [32000000]
-uc.hook_add(UC_HOOK_CODE, hook_pclk, begin=S("SystemPeriphClockGet"), end=S("SystemPeriphClockGet"))
+pclk_hook = uc.hook_add(UC_HOOK_CODE, hook_pclk, begin=S("SystemPeriphClockGet"), end=S("SystemPeriphClockGet"))
 def hook_hoco(u, addr, size, ud):
     u.reg_write(UC_RISCV_REG_A0, HOCO[0])
     u.reg_write(UC_RISCV_REG_PC, u.reg_read(UC_RISCV_REG_RA))
@@ -1376,6 +1376,22 @@ for level in (0, 1):
     call("EmuIrqRelease")
 uc.hook_del(h)
 
+# Run the production oscillator startup at an 8 MHz MOCO on both supply types.
+uc.hook_del(pclk_hook)
+for type_a in (False, True):
+    uc.mem_write(0x404, struct.pack("<I", int(type_a) << 31))
+    for request, shift in ((0, 0), (0xFFFFFFFF, 0), (6_000_001, 0),
+                           (6_000_000, 1), (2_000_000, 2), (1, 6)):
+        hz = 8_000_000 >> shift
+        assert call("EmuClockStart", request) == hz
+        bus_shift = min(6, shift + int(type_a))
+        assert call("SystemPeriphClockGet", 0) == 8_000_000 >> bus_shift
+        low = type_a and shift < 6
+        assert call("SystemPowerModeSet", 1) == int(low)
+        assert call("SystemCoreClockGet") == hz >> int(low)
+        assert call("SystemPowerModeSet", 0) == 1
+        assert call("SystemCoreClockGet") == hz
+print("R9A02G021 startup CPU/PCLKB and mode restoration PASS")
 check("no anomalies", not anomalies, str(anomalies[:4]))
 print("Snooze characters", ua.snz, "lost", icu.lost, "TX bytes cut", ua.cut)
 print("PASS" if not fails else "FAIL %d" % len(fails))

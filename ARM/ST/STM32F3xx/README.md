@@ -16,8 +16,8 @@ its example projects use the pin map of the NUCLEO-F302R8 and are build only.
 `CoreOsc` is the HSI for an RC, or the HSE crystal (4 to 32 MHz) or external
 clock. The PLL input is the HSI/2 or the HSE through PREDIV, 1 to 24 MHz,
 multiplier 2 to 16, output 16 to 72 MHz. The HSI/2 input reaches 64 MHz at
-most, the HSE reaches 72 MHz. `CoreFreq` 0 selects the fastest, any other
-value the fastest at or below it. A crystal that does not start leaves the
+most, the HSE reaches 72 MHz. `CoreFreq` 0 and `UINT32_MAX` select the fastest, any other
+value the closest supported rate. A crystal that does not start leaves the
 HSI.
 
 Flash wait states are 0, 1 and 2 for HCLK up to 24, 48 and 72 MHz, with the

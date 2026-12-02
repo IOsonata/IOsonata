@@ -30,9 +30,8 @@ range at or below `CoreOsc.Freq` (the default declares 48 MHz), or the HSE
 crystal (4 to 48 MHz) or external clock (TCXO sets the bypass). The sources are
 the MSI, the HSI16 and the HSE, direct or through the PLL: input 4 to 16 MHz
 (2.66 to 16 MHz on the L4+), VCO 64 to 344 MHz, output 80 MHz at most (120 MHz
-on the L4+, range 1 boost mode above 80 MHz). `CoreFreq` 0 selects the fastest,
-any other value the fastest at or below it, the slowest when the value is
-below all. At the same frequency the crystal is used before the internal
+on the L4+, range 1 boost mode above 80 MHz). `CoreFreq` 0 and `UINT32_MAX` select the fastest,
+any other value the closest supported rate. At the same frequency the crystal is used before the internal
 clocks, then the clock without the PLL, then the MSI before the HSI16. A
 crystal that does not start leaves the internal clocks. The flash wait states
 are set before a clock goes up and after one goes down. APB1 and APB2 start at

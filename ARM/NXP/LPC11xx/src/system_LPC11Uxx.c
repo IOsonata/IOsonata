@@ -32,6 +32,7 @@ Modified by          Date              Description
 
 ----------------------------------------------------------------------------*/
 
+#include "coredev/clock_rate_select.h"
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -156,62 +157,33 @@ typedef struct {
 
 static void Lpc11FlashTime(uint32_t Freq);
 
-// Keep the candidate when it is closer to what g_McuOsc.CoreFreq asks for: the
-// fastest at or below the target, or the slowest when all are above it. At the
-// same frequency the first one offered stays.
-static void Lpc11Offer(Lpc11Plan_t *pBest, const Lpc11Plan_t *pCand, uint32_t Target)
-{
-	bool better;
-
-	if (pBest->Freq == 0U)
-	{
-		better = true;
-	}
-	else if (pBest->Freq <= Target)
-	{
-		better = pCand->Freq <= Target && pCand->Freq > pBest->Freq;
-	}
-	else
-	{
-		better = pCand->Freq <= Target || pCand->Freq < pBest->Freq;
-	}
-	if (better)
-	{
-		*pBest = *pCand;
-	}
-}
-
-// Offer the divided main clock. The smallest divider that keeps the CPU at or
-// below the target and divides the main clock exactly, or the largest one when
-// Slowest.
-static void Lpc11OfferDiv(Lpc11Plan_t *pBest, uint32_t Main, uint32_t Target, bool Slowest,
+// Offer integral AHB clock rates until the first one below the request.
+static void Lpc11OfferDiv(Lpc11Plan_t *pBest, uint32_t Main, uint32_t Target,
 		bool bPll, uint32_t Pll)
 {
-	Lpc11Plan_t cand;
 	uint32_t div;
+	uint32_t hz;
 
-	if (Slowest)
+	for (div = (Main + LPC11_CPU_MAX - 1U) / LPC11_CPU_MAX; div <= LPC11_DIV_MAX; div++)
 	{
-		for (div = LPC11_DIV_MAX; div > 1U && (Main % div) != 0U; div--)
+		if (Main % div != 0U)
 		{
+			continue;
+		}
+		hz = Main / div;
+		if (ClockRateCloser(hz, pBest->Freq, Target))
+		{
+			pBest->Freq = hz;
+			pBest->Main = Main;
+			pBest->Pll = Pll;
+			pBest->Div = div;
+			pBest->bPll = bPll;
+		}
+		if (hz <= Target)
+		{
+			break;
 		}
 	}
-	else
-	{
-		for (div = (Main + Target - 1U) / Target; div <= LPC11_DIV_MAX && (Main % div) != 0U; div++)
-		{
-		}
-		if (div > LPC11_DIV_MAX)
-		{
-			return;
-		}
-	}
-	cand.Freq = Main / div;
-	cand.Main = Main;
-	cand.Pll = Pll;
-	cand.Div = div;
-	cand.bPll = bPll;
-	Lpc11Offer(pBest, &cand, Target);
 }
 
 // PLL settings with the CCO in range, ordered by P then M, from the input
@@ -253,17 +225,11 @@ static bool Lpc11ClockPlan(uint32_t Fin, uint32_t Target, Lpc11Plan_t *pPlan)
 		Target = LPC11_CPU_MAX;
 	}
 	pPlan->Freq = 0;
-	for (int pass = 0; pass < 2 && pPlan->Freq == 0U; pass++)
+	Lpc11OfferDiv(pPlan, Fin, Target, false, 0);
+	idx = 0;
+	while (Lpc11PllNext(Fin, 0, &idx, &output, &pll))
 	{
-		// Second pass, nothing at or below the target: the slowest
-		bool slowest = pass == 1;
-
-		Lpc11OfferDiv(pPlan, Fin, Target, slowest, false, 0);
-		idx = 0;
-		while (Lpc11PllNext(Fin, 0, &idx, &output, &pll))
-		{
-			Lpc11OfferDiv(pPlan, output, Target, slowest, true, pll);
-		}
+		Lpc11OfferDiv(pPlan, output, Target, true, pll);
 	}
 
 	return pPlan->Freq != 0U;

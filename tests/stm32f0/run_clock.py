@@ -305,7 +305,7 @@ class Emu:
 
 
 def plan(target, hse, fixed):
-	"""The fastest clock at or below target of the rules of the port: HSI, HSI/2
+	"""The closest legal clock to target of the rules of the port: HSI, HSI/2
 	PLL x2..16, HSE, HSE/PREDIV PLL x2..16. Returns (Hz, source, pll, mul, div)"""
 	if target == 0 or target > MAX_HZ:
 		target = MAX_HZ
@@ -317,12 +317,7 @@ def plan(target, hse, fixed):
 			if 1000000 <= hse // d <= 24000000:
 				cands += [((hse * m + d // 2) // d, 'HSE', True, m, d) for m in range(2, 17)]
 	cands = [c for c in cands if c[0] <= MAX_HZ]
-	below = [c for c in cands if c[0] <= target]
-	pool = below if below else [min(cands, key=lambda c: (c[0], c[1] != 'HSE', c[2]))]
-	def rank(c):
-		return (c[0], c[1] == 'HSE', not c[2])
-	best = max(pool, key=rank) if below else pool[0]
-	return best
+	return max(cands, key=lambda c: (-abs(c[0] - target), -c[0], c[1] == 'HSE', not c[2]))
 
 
 def verify_clock(e, hz, src, pll, mul, div, hse_hz, label):

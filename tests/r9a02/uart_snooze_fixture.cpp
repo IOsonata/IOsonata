@@ -107,6 +107,15 @@ static void IrqEvt(int IntNo, void *pCtx)
 	}
 }
 
+extern "C" uint32_t EmuClockStart(uint32_t Request)
+{
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
+	g_McuOsc.CoreOsc.Freq = R9A02_MOCO_FREQ;
+	g_McuOsc.CoreFreq = Request;
+	SystemOscInit();
+	return SystemCoreClockGet();
+}
+
 extern "C" int EmuIrqInit(int bLevel)
 {
 	R9A02_ICU->IRQCR[2] = bLevel ? R9A02_IRQCR_IRQMD_LOW : R9A02_IRQCR_IRQMD_FALLING;

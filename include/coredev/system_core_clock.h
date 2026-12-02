@@ -115,11 +115,10 @@ typedef struct __Oscillator_Desc {
 /// enabled on a board without one stops the MCU from running properly. 0 keeps
 /// the linear regulators, the reset setting. SystemInit applies it.
 ///
-/// CoreFreq is the CPU frequency in Hz SystemInit selects. 0 selects the fastest
-/// the MCU supports. Otherwise SystemInit selects the fastest supported frequency
-/// at or below CoreFreq, or the slowest one when CoreFreq is below all of them.
-/// SystemCoreClockGet returns the frequency selected. A port that does not read
-/// it yet runs at its fastest.
+/// CoreFreq requests the CPU startup frequency in Hz. Zero and UINT32_MAX
+/// (unsigned -1) select the maximum supported rate. Other values select
+/// the closest supported rate, with the lower rate preferred at a tie.
+/// SystemCoreClockGet returns the selected rate.
 ///
 /// Modern compiler such as the GNU GCC allow declaration of weak type global variable
 /// that can be overloaded.  In the library system startup code contains a weak global
@@ -133,7 +132,7 @@ typedef struct __Mcu_Osc {
 	OscDesc_t LowPwrOsc;	//!< Low power, low frequency oscillator descriptor
 	bool bUSBClk;			//!< Enable USB clock support
 	uint8_t DcDc;			//!< DC/DC regulator stages, SYSTEM_DCDC_xxx ORed. 0 - linear regulators
-	uint32_t CoreFreq;		//!< CPU frequency in Hz. 0 - the fastest
+	uint32_t CoreFreq;		//!< CPU frequency in Hz. 0 or UINT32_MAX selects maximum speed
 } McuOsc_t;
 
 //typedef McuOsc_t	MCU_OSC;

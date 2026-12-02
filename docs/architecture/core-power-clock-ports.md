@@ -22,9 +22,9 @@ boards, cores, speeds and wake modes actually exercised.
 | SAM4LC / SAM4LS | The power code still owns the EIC wake-pin configuration. `SystemSleep` acknowledges the EIC flags before WFI. Move wake-pin ownership to the pin driver. SAM4L clock and timer measurements are recorded separately. |
 | ESP32-C3 / C6 | `Esp32ClockBusy` reads UART and timer registers on source selection and on the sleep path. `SystemSleep` falls back to WFI when `Esp32ClockSleepAllowed` refuses light sleep. The application owns device preparation for sleep. |
 | RP2040 / RP2350 | Startup source selection is private and GPIO owns wake. The RP2 port notes specify register-derived clock rates. `SystemPeriphClockSet(0, ...)` can still change the shared `clk_peri` mux when neither UART holds it. Port rule 5 permits a divider change only for a clock feeding a single device. |
-| Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
+| Startup CPU frequency | Variable-speed ports select the closest supported CPU rate for the configured oscillator. Zero and `UINT32_MAX` request maximum speed. Fixed-rate cores retain their single rate. See the [startup regression results](core-clock-power-validation.md#startup-frequency-selection). |
 | nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
-| STM32 System OFF wake | The pin driver arms the PWR wake input with `IOPinSetSense` or the pin interrupt (`stm32_wakepin.h`) on every STM32 family. The power code keeps no wake table, mask or GPIO read and no `SystemWakePin`. On F0, F401 and L1, arming EWUP enables the input pull-down immediately. Stop wake uses EXTI. The [STM32F0308-DISCO retest](core-clock-power-validation.md#december-1-wake-pin-retest) verified B1 on PA0 through 18 Stop wakes and five System OFF wakes. The [NUCLEO-L152RE B1 retest](core-clock-power-validation.md#december-1-nucleo-l152re-b1-retest) verified three Stop wakes on PC13. The L152 PA0 System OFF retest remains pending. |
+| STM32 System OFF wake | The pin driver arms the PWR wake input with `IOPinSetSense` or the pin interrupt (`stm32_wakepin.h`) on every STM32 family. The power code keeps no wake table, mask or GPIO read and no `SystemWakePin`. On F0, F401 and L1, arming EWUP enables the input pull-down immediately. Stop wake uses EXTI. The [STM32F0308-DISCO retest](core-clock-power-validation.md#december-1-wake-pin-retest) verified B1 on PA0 through 18 Stop wakes and five System OFF wakes. The [NUCLEO-L152RE B1 retest](core-clock-power-validation.md#december-1-nucleo-l152re-b1-retest) verified three Stop wakes on PC13. The [L152 PA0 retest](core-clock-power-validation.md#december-2-nucleo-l152re-pa0-retest) verified 13 Stop wakes and four System OFF wakes. |
 | nRF54H20 | The two Arm projects and the RISC-V skeleton are deferred in the supported-target inventory. |
 
 The STM32F0 and L4/L4+ register tests now check the startup time of a
@@ -155,7 +155,7 @@ false on these ports.
 
 The STM32F0 port sets the clock once in `SystemInit` from `g_McuOsc`:
 HSI, HSI/2 PLL, or the HSE crystal or external clock with PREDIV and PLL, the
-fastest at or below `CoreFreq`. A crystal wins over the HSI at the same
+rate closest to `CoreFreq`. A crystal wins over the HSI at the same
 frequency. HF requests are counted with nothing to start. LF requests start the LSI,
 or the LSE for a crystal or external clock, and stop it on the last
 Disable unless it ran before or the RTC counts on it. The TIM driver shared by
@@ -657,10 +657,9 @@ power limitations still require review.
 
 ## RP2040 and RP2350 power and clock port (0.14)
 
-`SystemInit` sets the system PLL once from `g_McuOsc.CoreFreq`: 0 is the stock
+`SystemInit` sets the system PLL once from `g_McuOsc.CoreFreq`: 0 and `UINT32_MAX` select the stock
 frequency, 125 MHz on the RP2040 and 150 MHz on the RP2350 (Arm and RISC-V),
-otherwise the fastest exact output at or below it, or the slowest (18 MHz)
-when it is below all of them. The PLL runs from the 12 MHz crystal, the VCO at
+otherwise the closest supported PLL output. The PLL runs from the 12 MHz crystal, the VCO at
 750 to 1600 MHz with two post dividers of 1 to 7. Of two settings of one output
 the higher VCO is used, as the Pico SDK does. The part has the flash for it, so
 `SystemCoreClockUpdate` reads the PLL and the system clock divider registers and
@@ -696,9 +695,8 @@ SRAM retention is not available in that mode. GPBR writes are checked by readbac
 tamper protection may prevent a write.
 
 `SystemInit` sets the main clock, the PLLA and the MCK prescaler once from
-`g_McuOsc`. `g_McuOsc.CoreFreq` is the CPU frequency: 0 is 120 MHz, otherwise
-the fastest frequency at or below it, or the slowest (1.25 MHz) when it is below
-all of them. The PLLA output is 80 to 240 MHz and the prescaler a power of two
+`g_McuOsc`. `g_McuOsc.CoreFreq` is the CPU frequency: 0 and `UINT32_MAX` select maximum speed, otherwise
+the closest supported frequency. The PLLA output is 80 to 240 MHz and the prescaler a power of two
 from 1 to 64. Of two settings of the same CPU frequency the lower PLLA output is
 used; with `bUSBClk` the PLLA output is a multiple of 48 MHz. The flash wait
 states follow the MCK, one more for each 16 MHz. The PLLA output and the
@@ -955,7 +953,7 @@ Power-down with clock restoration are not implemented.
 
 `SystemInit` sets the clocks once from `g_McuOsc`. The CPU runs from the IRC,
 a crystal or an external clock on XTALIN, direct or through the system PLL and
-SYSAHBCLKDIV, at the fastest frequency not above `g_McuOsc.CoreFreq`, 50 MHz
+SYSAHBCLKDIV, at the frequency closest to `g_McuOsc.CoreFreq`, 50 MHz
 at most. CoreFreq 0 gives the fastest, 48 MHz with a 12 MHz source. A
 CoreFreq below every setting gives the slowest one. The flash access time
 follows the CPU clock. USB uses the USB PLL with a crystal and `bUSBClk` and
@@ -1097,7 +1095,7 @@ POR, BOD, EXTRST, WDT and SYSRST flags. It does not infer a Deep power-down
 wake cause from a possibly stale RTC flag.
 
 `SystemInit` sets the core clock once from `g_McuOsc`: the system PLL at the
-fastest frequency not above `g_McuOsc.CoreFreq`, from the 12 MHz FRO or the
+frequency closest to `g_McuOsc.CoreFreq`, from the 12 MHz FRO or the
 system oscillator, with the core voltage and the flash access time for that
 frequency. CoreFreq 0, or above SYSTEM_CORE_CLOCK_MAX (220 MHz on LPC54628,
 180 MHz on LPC54605), gives SYSTEM_CORE_CLOCK_MAX or the closest frequency

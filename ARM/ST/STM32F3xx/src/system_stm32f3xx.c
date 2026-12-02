@@ -39,6 +39,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include "coredev/clock_rate_select.h"
 #include <stdbool.h>
 #include <stdlib.h>
 
@@ -205,7 +206,7 @@ static bool Stm32f3ClockPrefer(const Stm32f3Clock_t *pA, const Stm32f3Clock_t *p
 	return pA->bPll == false && pB->bPll;
 }
 
-static void Stm32f3ClockConsider(Stm32f3Clock_t *pBest, Stm32f3Clock_t *pLow,
+static void Stm32f3ClockConsider(Stm32f3Clock_t *pBest,
 								 const Stm32f3Clock_t *pCand, uint32_t Target)
 {
 	if (pCand->Hz > SYSTEM_CORE_CLOCK || (pCand->bPll && pCand->Hz < SYSTEM_PLLOUT_MIN) ||
@@ -213,34 +214,27 @@ static void Stm32f3ClockConsider(Stm32f3Clock_t *pBest, Stm32f3Clock_t *pLow,
 	{
 		return;
 	}
-	if (pLow->Hz == 0U || pCand->Hz < pLow->Hz ||
-		(pCand->Hz == pLow->Hz && Stm32f3ClockPrefer(pCand, pLow)))
-	{
-		*pLow = *pCand;
-	}
-	if (pCand->Hz <= Target && (pCand->Hz > pBest->Hz ||
-		(pCand->Hz == pBest->Hz && Stm32f3ClockPrefer(pCand, pBest))))
+	if (ClockRateCloser(pCand->Hz, pBest->Hz, Target) ||
+		(pCand->Hz == pBest->Hz && Stm32f3ClockPrefer(pCand, pBest)))
 	{
 		*pBest = *pCand;
 	}
 }
 
-// The fastest clock at or below Target, the slowest one when Target is below
-// all of them
+// Select the closest legal CPU frequency.
 static bool Stm32f3ClockPlan(bool bHse, uint32_t HseHz, uint32_t Target, Stm32f3Clock_t *pPlan)
 {
 	Stm32f3Clock_t best = { 0, 1, 1, false, false };
-	Stm32f3Clock_t low = best;
 	Stm32f3Clock_t cand = best;
 
 	cand.Hz = SYSTEM_HSI_FREQ;
-	Stm32f3ClockConsider(&best, &low, &cand, Target);
+	Stm32f3ClockConsider(&best, &cand, Target);
 	cand.bPll = true;
 	for (uint32_t mul = 2; mul <= 16; mul++)
 	{
 		cand.Mul = mul;
 		cand.Hz = SYSTEM_HSI_FREQ / 2U * mul;
-		Stm32f3ClockConsider(&best, &low, &cand, Target);
+		Stm32f3ClockConsider(&best, &cand, Target);
 	}
 	if (bHse)
 	{
@@ -248,7 +242,7 @@ static bool Stm32f3ClockPlan(bool bHse, uint32_t HseHz, uint32_t Target, Stm32f3
 		cand.bPll = false;
 		cand.Mul = 1;
 		cand.Hz = HseHz;
-		Stm32f3ClockConsider(&best, &low, &cand, Target);
+		Stm32f3ClockConsider(&best, &cand, Target);
 		cand.bPll = true;
 		for (uint32_t div = 1; div <= 16; div++)
 		{
@@ -263,11 +257,11 @@ static bool Stm32f3ClockPlan(bool bHse, uint32_t HseHz, uint32_t Target, Stm32f3
 			{
 				cand.Mul = mul;
 				cand.Hz = (uint32_t)(((uint64_t)HseHz * mul + div / 2U) / div);
-				Stm32f3ClockConsider(&best, &low, &cand, Target);
+				Stm32f3ClockConsider(&best, &cand, Target);
 			}
 		}
 	}
-	*pPlan = best.Hz != 0U ? best : low;
+	*pPlan = best;
 
 	return pPlan->Hz != 0U;
 }

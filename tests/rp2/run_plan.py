@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(prefix='rp2-plan-') as directory:
     for opt in ('-O0', '-O2'):
         binary = Path(directory) / ('plan' + opt)
-        subprocess.run(['gcc', '-std=c11', opt, '-Wall', '-Wextra', '-Werror',
+        subprocess.run(['gcc', '-I' + str(ROOT / 'include'), '-std=c11', opt, '-Wall', '-Wextra', '-Werror',
                         '-fsanitize=undefined', '-fno-sanitize-recover=all',
                         str(ROOT / 'tests/rp2/plan_test.c'), '-o', str(binary)], check=True)
         subprocess.run([str(binary)], check=True)

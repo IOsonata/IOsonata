@@ -386,8 +386,7 @@ once from `g_McuOsc`. The sources are the HSI (64 MHz, undivided), the CSI
 sets the bypass), direct or through PLL1 (input 1 to 16 MHz, VCO 150 to 836 MHz
 in the medium or wide range, N 4 to 512, P even 2 to 128, the Q and R outputs
 off). The CPU runs at `g_McuOsc.CoreFreq`: the fastest the part supports, 400
-MHz, when it is 0, otherwise the fastest at or below it, or the slowest when it
-is below all of them. At the same frequency the HSE wins over the HSI and the
+MHz, for 0 or `UINT32_MAX`, otherwise the closest supported rate. At the same frequency the HSE wins over the HSI and the
 HSI over the CSI, and a direct source over PLL1. Default declaration, the
 HSI: 400 MHz is HSI 64 / 4 x 50 / 2. No external oscillator or ST-LINK clock
 bridge is required, but the HSI accuracy limits absolute baud and timer

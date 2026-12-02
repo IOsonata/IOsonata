@@ -32,6 +32,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include "coredev/clock_rate_select.h"
 #include "stm32l1xx.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
@@ -173,25 +174,28 @@ typedef struct {
 	uint32_t Pll;
 } RunClock_t;
 
-// For each source try the first AHB divider at or below the request.
-// Below all achievable rates keep the slowest one.
+// Compare AHB dividers on both sides of the requested CPU rate.
 static void ConsiderClock(RunClock_t *pBest, uint32_t Source, uint32_t Target,
 						  uint32_t Pll, bool UsbClock)
 {
 	uint32_t pre = 0U;
 	uint32_t hz = Source;
 
-	while (hz > Target && pre < 15U)
+	for (;;)
 	{
+		if (hz <= MAX_CPU_FREQ && (ClockRateCloser(hz, pBest->Hz, Target) ||
+			(hz == pBest->Hz && UsbClock && hz == MAX_CPU_FREQ)))
+		{
+			pBest->Hz = hz;
+			pBest->Hpre = pre << RCC_CFGR_HPRE_Pos;
+			pBest->Pll = Pll;
+		}
+		if (hz <= Target || pre == 15U)
+		{
+			break;
+		}
 		pre = pre == 0U ? 8U : pre + 1U;
 		hz = Source >> AHBPrescTable[pre];
-	}
-	if (pBest->Hz == 0U || (pBest->Hz > Target && hz < pBest->Hz) ||
-		(hz <= Target && hz > pBest->Hz) || (UsbClock && hz == MAX_CPU_FREQ))
-	{
-		pBest->Hz = hz;
-		pBest->Hpre = pre << RCC_CFGR_HPRE_Pos;
-		pBest->Pll = Pll;
 	}
 }
 

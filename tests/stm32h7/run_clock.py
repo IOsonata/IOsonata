@@ -518,7 +518,7 @@ def candidates(name, f, idx):
 
 
 def plan(target, hse):
-	"""The fastest clock at or below target by a search of every setting: the
+	"""The closest legal clock to target by a search of every setting: the
 	HSE when hse is its frequency, the HSI and the CSI otherwise, direct or
 	through PLL1. Returns (Hz, source, pll). Below every clock: the slowest."""
 	if target == 0 or target > MAX_HZ:
@@ -530,8 +530,7 @@ def plan(target, hse):
 		for hz, v in candidates(name, f, idx).items():
 			if hz not in allc or v[0] > allc[hz][0]:
 				allc[hz] = v
-	below = [h for h in allc if h <= target]
-	hz = max(below) if below else min(allc)
+	hz = min(allc, key=lambda hz: (abs(hz - target), hz))
 	return hz, allc[hz][1], allc[hz][2]
 
 

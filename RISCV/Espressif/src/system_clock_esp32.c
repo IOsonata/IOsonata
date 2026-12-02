@@ -713,19 +713,24 @@ static bool Esp32PllCpuSet(uint32_t Hz)
 void Esp32CpuClockInit(void)
 {
 	uint32_t hz = g_McuOsc.CoreFreq;
+#if defined(ESP32C6)
+	const uint32_t highMidpoint = 140000000U;
+#else
+	const uint32_t highMidpoint = 120000000U;
+#endif
 
 	if (g_McuOsc.CoreOsc.Type == OSC_TYPE_RC)
 	{
 		(void)SystemCoreClockSelect(OSC_TYPE_RC, g_McuOsc.CoreOsc.Freq);
 	}
-	else if (hz != 0U && hz < 80000000U)
+	else if (hz != 0U && hz <= 60000000U)
 	{
 		(void)SystemCoreClockSelect(OSC_TYPE_XTAL, 40000000U);
 	}
-	else if (Esp32PllClockSelect() && hz != 0U && hz < 160000000U)
+	else if (Esp32PllClockSelect() && hz != 0U && hz <= highMidpoint)
 	{
 #if defined(ESP32C6)
-		(void)Esp32PllCpuSet(hz >= 120000000U ? 120000000U : 80000000U);
+		(void)Esp32PllCpuSet(hz <= 100000000U ? 80000000U : 120000000U);
 #else
 		(void)Esp32PllCpuSet(80000000U);
 #endif

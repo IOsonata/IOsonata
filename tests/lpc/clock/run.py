@@ -48,7 +48,7 @@ if args.target != '17':
                 subprocess.run([exe], check=True, timeout=5)
 
 if args.target != '11':
-    # LPC17xx clocks from the stored clock, the test includes the real system source.
+    # Read LPC17xx clock settings from the mapped system-control registers.
     # Unused startup sections are discarded; no PLL transitions are simulated.
     for opt in ['-O0', '-O2']:
         with tempfile.TemporaryDirectory() as tmp:

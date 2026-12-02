@@ -719,15 +719,20 @@ int main(void)
 	int clockIdx;
 	unsigned domainCount;
 
+	core = SystemCoreClockGet();
 	if (!UARTInit(&s_Uart, &s_UartCfg))
 	{
 		return 1;
 	}
 	msDelay(1000);
 	CoreClockTestPrint("CoreClockTest\r\nCPU %u Hz, PCLK0 %u Hz\r\n",
-		(unsigned)SystemCoreClockGet(), (unsigned)SystemPeriphClockGet(0));
+		core, (unsigned)SystemPeriphClockGet(0));
 	CoreClockTestFlush();
-	CoreClockTestResult("Startup clock", SystemCoreClockGet() != 0U);
+#ifdef CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ
+	CoreClockTestResult("Startup clock", core == CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ);
+#else
+	CoreClockTestResult("Clock readback", core != 0U);
+#endif
 	CoreClockTestSharedClock(false);
 	CoreClockTestSharedClock(true);
 	CoreClockTestPowerMode();

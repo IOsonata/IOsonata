@@ -104,11 +104,11 @@ static void CheckIrcPll(void)
 }
 
 // CPU frequency g_McuOsc.CoreFreq asks for, by search of every input divider
-// and PLL setting: the fastest at or below Target, the slowest if all are above
+// and PLL setting: closest to Target
 static uint32_t RefFreq(uint32_t Fin, uint32_t Target)
 {
-	uint32_t below = 0;
-	uint32_t slowest = UINT32_MAX;
+	uint32_t best = 0;
+	uint32_t error = UINT32_MAX;
 
 	if (Target == 0 || Target > 50000000U)
 	{
@@ -138,18 +138,16 @@ static uint32_t RefFreq(uint32_t Fin, uint32_t Target)
 			{
 				continue;
 			}
-			if (f <= Target && f > below)
+			uint32_t diff = f >= Target ? f - Target : Target - f;
+			if (diff < error || (diff == error && f < best))
 			{
-				below = f;
-			}
-			if (f < slowest)
-			{
-				slowest = f;
+				error = diff;
+				best = f;
 			}
 		}
 	}
 
-	return below != 0 ? below : slowest;
+	return best;
 }
 
 static void CheckClockPlan(OSC_TYPE Type, uint32_t Fin, bool Usb, uint32_t CoreFreq)

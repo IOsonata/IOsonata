@@ -194,7 +194,7 @@ class Nrf54lCorePort(unittest.TestCase):
         osc = header[header.index("typedef struct __Mcu_Osc"):
                      header.index("} McuOsc_t;")]
         self.assertTrue(osc.rstrip().endswith(
-            "uint32_t CoreFreq;\t\t//!< CPU frequency in Hz. 0 - the fastest"))
+            "uint32_t CoreFreq;\t\t//!< CPU frequency in Hz. 0 or UINT32_MAX selects maximum speed"))
         self.assertNotIn("NRF_CONFIG_CPU_FREQ_MHZ", source)
         self.assertNotIn("TEMPORARY: LM20A 64-MHz", init)
         nrf71 = (ROOT / "ARM/Nordic/nRF71/src/system_nrf71.c").read_text()

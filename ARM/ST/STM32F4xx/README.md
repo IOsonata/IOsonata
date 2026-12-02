@@ -16,9 +16,8 @@ sets the bypass), direct or through the PLL. The PLL input after the divider is
 output is set to the closest divider that keeps the 48 MHz clock of the USB and
 the SDIO at or below 48 MHz.
 
-The CPU runs at `g_McuOsc.CoreFreq`: the fastest the part supports when it is
-0, otherwise the fastest at or below it, or the slowest when it is below all
-of them. The limit is 84 MHz on the F401, 100 MHz on the F410, F411, F412, F413
+The CPU runs at `g_McuOsc.CoreFreq`: the fastest the part supports for 0 or `UINT32_MAX`,
+otherwise the closest supported rate. The limit is 84 MHz on the F401, 100 MHz on the F410, F411, F412, F413
 and F423, 168 MHz on the F405, F407, F415 and F417, 180 MHz on the F427, F429,
 F437, F439, F446, F469 and F479. Over-drive is turned on above 168 MHz and
 off below it. At the same frequency the HSE wins over the HSI, a direct source

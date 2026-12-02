@@ -160,6 +160,8 @@ int main(void)
 	uint32_t expected[] = {4000000, 4000000, 8000000, 8000000, 12000000, 12000000};
 	// CoreFreq, CPU frequency, PLLA output, prescaler shift on a 12 MHz crystal
 	static const uint32_t table[][4] = {
+		{ UINT32_MAX,120000000, 120000000, 0 },
+		{ 119999999, 120000000, 120000000, 0 },
 		{ 0,         120000000, 120000000, 0 },
 		{ 120000000, 120000000, 120000000, 0 },
 		{ 200000000, 120000000, 120000000, 0 },

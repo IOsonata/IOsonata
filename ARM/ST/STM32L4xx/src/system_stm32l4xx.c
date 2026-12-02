@@ -39,6 +39,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include "coredev/clock_rate_select.h"
 #include <stdbool.h>
 #include <stdlib.h>
 
@@ -298,34 +299,27 @@ static bool Stm32l4ClockPrefer(const Stm32l4Clock_t *pA, const Stm32l4Clock_t *p
 	return pA->Src > pB->Src;
 }
 
-static void Stm32l4ClockConsider(Stm32l4Clock_t *pBest, Stm32l4Clock_t *pLow,
+static void Stm32l4ClockConsider(Stm32l4Clock_t *pBest,
 								 const Stm32l4Clock_t *pCand, uint32_t Target)
 {
 	if (pCand->Hz > SYSTEM_CORE_CLOCK)
 	{
 		return;
 	}
-	if (pLow->Hz == 0U || pCand->Hz < pLow->Hz ||
-		(pCand->Hz == pLow->Hz && Stm32l4ClockPrefer(pCand, pLow)))
-	{
-		*pLow = *pCand;
-	}
-	if (pCand->Hz <= Target && (pCand->Hz > pBest->Hz ||
-		(pCand->Hz == pBest->Hz && Stm32l4ClockPrefer(pCand, pBest))))
+	if (ClockRateCloser(pCand->Hz, pBest->Hz, Target) ||
+		(pCand->Hz == pBest->Hz && Stm32l4ClockPrefer(pCand, pBest)))
 	{
 		*pBest = *pCand;
 	}
 }
 
-// The source direct, then through the PLL: for each input divider and output
-// divider the largest multiplier that keeps the clock at or below Target and
-// the VCO in its range
-static void Stm32l4ClockSource(Stm32l4Clock_t *pBest, Stm32l4Clock_t *pLow, uint32_t Src,
+// Compare the direct source and legal PLL settings.
+static void Stm32l4ClockSource(Stm32l4Clock_t *pBest, uint32_t Src,
 							   uint32_t SrcHz, uint32_t Range, uint32_t Target)
 {
 	Stm32l4Clock_t cand = { SrcHz, SrcHz, Src, Range, 1, 1, 2, false };
 
-	Stm32l4ClockConsider(pBest, pLow, &cand, Target);
+	Stm32l4ClockConsider(pBest, &cand, Target);
 	cand.bPll = true;
 	for (uint32_t m = 1; m <= SYSTEM_PLLM_MAX; m++)
 	{
@@ -336,55 +330,50 @@ static void Stm32l4ClockSource(Stm32l4Clock_t *pBest, Stm32l4Clock_t *pLow, uint
 		cand.M = m;
 		for (uint32_t r = 2; r <= 8U; r += 2U)
 		{
-			uint64_t n = (uint64_t)Target * m * r / SrcHz;
-			uint64_t nvco = (uint64_t)SYSTEM_VCO_MAX * m / SrcHz;
+			uint32_t nmin = ((uint64_t)SYSTEM_VCO_MIN * m + SrcHz - 1U) / SrcHz;
+			uint32_t nmax = (uint64_t)SYSTEM_VCO_MAX * m / SrcHz;
+			uint32_t cpuMax = (uint64_t)SYSTEM_CORE_CLOCK * m * r / SrcHz;
+			uint32_t n;
 
-			// Below the smallest multiplier the candidate is still a way to
-			// find the slowest clock
-			if (n < SYSTEM_PLLN_MIN)
+			if (nmin < SYSTEM_PLLN_MIN)
 			{
-				n = SYSTEM_PLLN_MIN;
+				nmin = SYSTEM_PLLN_MIN;
 			}
-			if (n > SYSTEM_PLLN_MAX)
+			if (nmax > SYSTEM_PLLN_MAX)
 			{
-				n = SYSTEM_PLLN_MAX;
+				nmax = SYSTEM_PLLN_MAX;
 			}
-			if (n > nvco)
-			{
-				n = nvco;
-			}
-			if (n < SYSTEM_PLLN_MIN || (uint64_t)SrcHz * n / m < SYSTEM_VCO_MIN)
+			n = ClockPllMultiplier(SrcHz, m * r, Target, nmin, cpuMax < nmax ? cpuMax : nmax);
+			if (n == 0U)
 			{
 				continue;
 			}
 			cand.N = (uint32_t)n;
 			cand.R = r;
 			cand.Hz = (uint32_t)((uint64_t)SrcHz * n / ((uint64_t)m * r));
-			Stm32l4ClockConsider(pBest, pLow, &cand, Target);
+			Stm32l4ClockConsider(pBest, &cand, Target);
 		}
 	}
 }
 
-// The fastest clock at or below Target, the slowest one when Target is below
-// all of them. An internal clock: the MSI and the HSI16. An external clock:
+// The closest legal CPU rate. An internal clock: the MSI and the HSI16. An external clock:
 // the HSE.
 static bool Stm32l4ClockPlan(bool bHse, uint32_t SrcHz, uint32_t Target, Stm32l4Clock_t *pPlan)
 {
 	Stm32l4Clock_t best = { 0, 0, 0, 0, 1, 1, 2, false };
-	Stm32l4Clock_t low = best;
 
 	if (bHse)
 	{
-		Stm32l4ClockSource(&best, &low, SYSTEM_SRC_HSE, SrcHz, 0, Target);
+		Stm32l4ClockSource(&best, SYSTEM_SRC_HSE, SrcHz, 0, Target);
 	}
 	else
 	{
 		uint32_t range = Stm32l4MsiRange(SrcHz);
 
-		Stm32l4ClockSource(&best, &low, SYSTEM_SRC_HSI, SYSTEM_HSI_FREQ, 0, Target);
-		Stm32l4ClockSource(&best, &low, SYSTEM_SRC_MSI, MSIRangeTable[range], range, Target);
+		Stm32l4ClockSource(&best, SYSTEM_SRC_HSI, SYSTEM_HSI_FREQ, 0, Target);
+		Stm32l4ClockSource(&best, SYSTEM_SRC_MSI, MSIRangeTable[range], range, Target);
 	}
-	*pPlan = best.Hz != 0U ? best : low;
+	*pPlan = best;
 
 	return pPlan->Hz != 0U;
 }
