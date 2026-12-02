@@ -19,8 +19,8 @@ Hardware validation is recorded separately from implementation coverage.
 
 STM32L432 (STM32L432KC on the NUCLEO-L432KC) has a library project and the
 example projects Blinky, TimerDemo, UartLoopback and UartPrbsTxTest built from
-the same L4 sources (2026-10-13, Blinky 2026-10-19). It is not tested on
-hardware yet; see the STM32L432 paragraph under Validation.
+the same L4 sources (2026-10-13, Blinky 2026-10-19). See the STM32L432 hardware
+results under Validation.
 
 ## Clock, power and timers
 
@@ -35,8 +35,9 @@ any other value the fastest at or below it, the slowest when the value is
 below all. At the same frequency the crystal is used before the internal
 clocks, then the clock without the PLL, then the MSI before the HSI16. A
 crystal that does not start leaves the internal clocks. The flash wait states
-are set before a clock goes up and after one goes down. APB1 and APB2 run at
-HCLK / 2.
+are set before a clock goes up and after one goes down. APB1 and APB2 start at
+HCLK / 2. The CPU and APB getters read the active source, PLL and prescalers
+from RCC. For either bus, `SystemPeriphClockSet` returns the configured rate.
 
 `SystemPowerModeSet` divides HCLK by two for `SYSTEM_POWER_MODE_LOW_POWER`; the
 APB prescalers drop one step so the APB clocks keep their frequency, and the
@@ -57,11 +58,13 @@ A LPTIM takes its low frequency kernel clock as a request to
 `SystemLowFreqClockEnable`, from the oscillator of `LowPwrOsc` (the LSI or the
 LSE, a clock source of the other kind is refused), and gives it back at
 `Disable` or `TimerPowerOff`. `TimerInit` refuses a timer held by another
-`TimerDev_t` until its `TimerPowerOff`. The delay loop factors keep their
-estimates until CoreClockTest measures them on the board; TimerTest prints the
-setup time of each timer. `tests/stm32l4/run_clock.py` runs the system file for
-the STM32L476 and the STM32L4R5 in an instruction set emulator. Hardware not
-tested.
+`TimerDev_t` until its `TimerPowerOff`. The STM32L432 and STM32L475/476 targets use
+the same delay factors, measured independently on the STM32L432KC and
+STM32L475VG at 40 and 80 MHz. Other L4 targets use estimates.
+TimerTest reports the setup time of each timer. See the hardware results for
+[NUCLEO-L432KC](../../../docs/architecture/core-clock-power-validation.md#nucleo-l432kc-hardware-results) and
+[B-L475E-IOT01A2](../../../docs/architecture/core-clock-power-validation.md#b-l475e-iot01a2-hardware-results). `tests/stm32l4/run_clock.py` exercises the STM32L432,
+STM32L476 and STM32L4R5 clock code in an instruction set emulator.
 
 ## Virtual device numbers
 
@@ -443,11 +446,14 @@ The four L4 libraries build the shared STM32 power functions of
 power off in Shutdown, or Standby with SRAM2 kept, wake up on WKUP1 to WKUP5
 (PA0, PC13, PE6, PA2, PC5) on either level with the pin pull resistor kept,
 the 32 backup registers as retention registers. See
-[STM32 power functions](../POWER.md). The STM32L476 example CorePowerTest
-(`exemples/misc/core_power_test.cpp`, B-L475E-IOT01A) logs the reset reason
-and a start count in retention register 0 on the ST-LINK virtual COM port
-(USART1, 1000000 baud 8N1), then powers off; the user button B1 (PC13) wakes
-it. Not run on hardware yet.
+[STM32 power functions](../POWER.md). On the B-L475E-IOT01A2, the STM32L476
+CorePowerTest uses LPTIM1 for automatic wake from Stop 1. The blue USER
+button on PC13 also wakes Stop 1 and restarts the MCU from System OFF.
+The test requests retention for a 4 KiB pattern in SRAM2 at `0x10000000`.
+The linker places data and the stack in SRAM1. On the B-L475E-IOT01A2,
+the SRAM2 pattern survived all three System OFF button wakes. See the
+[hardware results](../../../docs/architecture/core-clock-power-validation.md#b-l475e-iot01a2-hardware-results)
+for the Stop 1 wake counts and completed test totals.
 
 ## Validation
 

@@ -173,7 +173,7 @@ I2C/SPI traffic or PDCA transfer refusal on hardware.
 Following the first BUTTON1 wake, the EIC interrupt status can remain
 latched. An uncleared EIC wake event may cause the next WFI to return
 immediately, producing rapid `Resumed from Standby` messages without a
-reset. SystemWakePin uses level-triggered EIC detection. Acknowledging
+reset. IOPinSetSense uses level-triggered EIC detection. Acknowledging
 the flag while BUTTON1 remains pressed does not remove the wake condition,
 because the active level can set it again. SystemSleep now acknowledges
 only its selected EIC wake pins immediately before the next WFI, when

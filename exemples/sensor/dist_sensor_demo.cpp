@@ -53,6 +53,9 @@ SOFTWARE.
 #include "stddev.h"
 #include "sensors/dist_vl53l0x.h"
 #include "board.h"
+#ifdef DIST_DISPLAY_53L0A1_ADDR
+#include "display/display_x_nucleo_53l0a1.h"
+#endif
 
 // Console rate, board.h can give another one
 #ifndef UART_BAUDRATE
@@ -121,6 +124,13 @@ static const I2CCfg_t s_I2cCfg = {
 
 static I2C s_I2c;
 
+#ifdef DIST_DISPLAY_53L0A1_ADDR
+static DisplayXnucleo53l0a1 s_Display;
+static const DisplayCfg_t s_DisplayCfg = {
+	.DevAddr = DIST_DISPLAY_53L0A1_ADDR,
+};
+#endif
+
 // Device default timing budget
 static const DistSensorCfg_t s_DistCfg = {
 	.DevAddr = 0,
@@ -140,8 +150,100 @@ static const char s_DistName[] = "VL53L0X";
 #error "board.h selects no distance sensor"
 #endif
 
+#ifdef DIST_I2C_CLEAR_ON_BOOT
+static bool WaitForScl(const IOPinCfg_t &Scl)
+{
+	int i;
+
+	for (i = 0; i < 100; i++)
+	{
+		if (IOPinRead(Scl.PortNo, Scl.PinNo))
+		{
+			return true;
+		}
+		usDelay(5);
+	}
+	return false;
+}
+
+// A shield can be partway through a read when the board resets its only master.
+static bool ClearShieldBus()
+{
+	const IOPinCfg_t &scl = s_I2cPins[I2C_SCL_IOPIN_IDX];
+	const IOPinCfg_t &sda = s_I2cPins[I2C_SDA_IOPIN_IDX];
+	int i;
+
+	IOPinConfig(scl.PortNo, scl.PinNo, IOPINOP_GPIO, IOPINDIR_INPUT, scl.Res, IOPINTYPE_OPENDRAIN);
+	IOPinConfig(sda.PortNo, sda.PinNo, IOPINOP_GPIO, IOPINDIR_INPUT, sda.Res, IOPINTYPE_OPENDRAIN);
+	usDelay(10);
+	if (!WaitForScl(scl))
+	{
+		return false;
+	}
+	if (IOPinRead(sda.PortNo, sda.PinNo))
+	{
+		return true;
+	}
+
+	IOPinSet(scl.PortNo, scl.PinNo);
+	IOPinSet(sda.PortNo, sda.PinNo);
+	IOPinConfig(scl.PortNo, scl.PinNo, IOPINOP_GPIO, IOPINDIR_OUTPUT, scl.Res, IOPINTYPE_OPENDRAIN);
+	IOPinConfig(sda.PortNo, sda.PinNo, IOPINOP_GPIO, IOPINDIR_OUTPUT, sda.Res, IOPINTYPE_OPENDRAIN);
+	for (i = 0; i < 9 && !IOPinRead(sda.PortNo, sda.PinNo); i++)
+	{
+		IOPinClear(scl.PortNo, scl.PinNo);
+		usDelay(5);
+		IOPinSet(scl.PortNo, scl.PinNo);
+		if (!WaitForScl(scl))
+		{
+			return false;
+		}
+		usDelay(5);
+	}
+	if (!IOPinRead(sda.PortNo, sda.PinNo))
+	{
+		return false;
+	}
+
+	// Generate STOP: SDA rises while SCL is high.
+	IOPinClear(scl.PortNo, scl.PinNo);
+	usDelay(5);
+	IOPinClear(sda.PortNo, sda.PinNo);
+	usDelay(5);
+	IOPinSet(scl.PortNo, scl.PinNo);
+	if (!WaitForScl(scl))
+	{
+		IOPinSet(sda.PortNo, sda.PinNo);
+		return false;
+	}
+	usDelay(5);
+	IOPinSet(sda.PortNo, sda.PinNo);
+	usDelay(5);
+	return IOPinRead(scl.PortNo, scl.PinNo) && IOPinRead(sda.PortNo, sda.PinNo);
+}
+#endif
+
+// Keep interrupts running so the UART can finish the last message.
+static void WaitForReset()
+{
+	fflush(stdout);
+	while (1)
+	{
+		__WFI();
+	}
+}
+
 int main()
 {
+#ifdef DIST_DISPLAY_53L0A1_ADDR
+	bool displayOk;
+	bool previousDisplayOk = true;
+#endif
+#if defined(VL53L0X)
+	uint8_t reg = VL53L0X_IDENTIFICATION_MODEL_ID_REG;
+	uint8_t id = 0;
+#endif
+
 #ifdef UART_RETARGET
 	if (s_Uart.Init(s_UartCfg) == false)
 	{
@@ -159,27 +261,67 @@ int main()
 	// Out of shutdown
 	IOPinConfig(DIST_XSHUT_PORT, DIST_XSHUT_PIN, DIST_XSHUT_PINOP, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL);
 	IOPinSet(DIST_XSHUT_PORT, DIST_XSHUT_PIN);
-	msDelay(DIST_DEMO_BOOT_MS);
 #endif
+	msDelay(DIST_DEMO_BOOT_MS);
 
+#ifdef DIST_I2C_CLEAR_ON_BOOT
+	if (!ClearShieldBus())
+	{
+		printf("I2C bus held low\r\n");
+		WaitForReset();
+	}
+#endif
 	if (s_I2c.Init(s_I2cCfg) == false)
 	{
 		printf("I2C init failed\r\n");
 
-		return 1;
+		WaitForReset();
 	}
 
 	if (s_Dist.Init(s_DistCfg, &s_I2c) == false)
 	{
-		printf("%s: not found\r\n", s_DistName);
+		printf("%s initialization failed\r\n", s_DistName);
+#if defined(VL53L0X)
+		if (s_I2c.Read(VL53L0X_I2C_DEV_ADDR, &reg, 1, &id, 1) == 1)
+		{
+			printf("Model ID at 0x%02X = 0x%02X (expected 0x%02X)\r\n",
+				   VL53L0X_I2C_DEV_ADDR, (unsigned)id, VL53L0X_IDENTIFICATION_MODEL_ID);
+		}
+		else
+		{
+			printf("Cannot read model ID at 0x%02X\r\n", VL53L0X_I2C_DEV_ADDR);
+		}
+#endif
 
-		return 1;
+		WaitForReset();
 	}
 
 	printf("%s at 0x%02lX: found, %lu us per measurement\r\n", s_DistName, (unsigned long)s_Dist.DeviceAddress(),
 		   (unsigned long)s_Dist.TimingBudget());
 
-	s_Dist.Enable();
+#ifdef DIST_DISPLAY_53L0A1_ADDR
+	if (s_Display.Init(s_DisplayCfg, &s_I2c))
+	{
+		displayOk = s_Display.Fill('8');
+		msDelay(600);
+		displayOk = s_Display.ShowNumber(1234) && displayOk;
+		msDelay(600);
+		displayOk = s_Display.Fill('-') && displayOk;
+		if (!displayOk)
+		{
+			printf("Display write failed\r\n");
+		}
+	}
+	else
+	{
+		printf("Display initialization failed\r\n");
+	}
+#endif
+	if (s_Dist.Enable() == false)
+	{
+		printf("%s: could not start ranging\r\n", s_DistName);
+		WaitForReset();
+	}
 
 	while (1)
 	{
@@ -188,6 +330,24 @@ int main()
 			DistSensorData_t d;
 
 			s_Dist.Read(d);
+#ifdef DIST_DISPLAY_53L0A1_ADDR
+			if (s_Display.Valid())
+			{
+				if (d.Status == DISTSENSOR_STATUS_VALID && d.Distance <= 9999)
+				{
+					displayOk = s_Display.ShowNumber(d.Distance);
+				}
+				else
+				{
+					displayOk = s_Display.Fill('-');
+				}
+				if (!displayOk && previousDisplayOk)
+				{
+					printf("Display write failed\r\n");
+				}
+				previousDisplayOk = displayOk;
+			}
+#endif
 
 			if (d.Status == DISTSENSOR_STATUS_VALID)
 			{

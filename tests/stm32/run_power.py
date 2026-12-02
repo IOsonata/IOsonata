@@ -6,7 +6,7 @@ Run: python3 tests/stm32/run_power.py
 POWER_PARTS=STM32L476xx,STM32H753xx runs only these parts.
 
 The power functions of system_core_clock.h, ARM/ST/src/system_power_stm32.cpp,
-are built at -O0 and -Os for the parts of PARTS: F0, F4, L1, L4, L4+, G4 and
+are built at -O0 and -Os for the parts of PARTS: F0, F3, F4, L1, L4, L4+, G4 and
 H7. The emulator calls each function directly against a model of the RCC
 reset flags, PWR, RTC backup registers and alarm flag, GPIO pull resistors
 and SCB SCR. The register addresses and bits come from the CMSIS header
@@ -79,6 +79,7 @@ A, B, C, D, E, F, G, H, I = range(9)
 # wake up on low level
 PARTS = [
 	('STM32F030x8', 'STM32F0xx', 'M0', [(A, 0), (C, 13)], False),
+	('STM32F302x8', 'STM32F3xx', 'M4', [(A, 0), (C, 13)], False),
 	('STM32F401xC', 'STM32F4xx', 'M4', [(A, 0)], False),
 	('STM32L152xE', 'STM32L1xx', 'M3', [(A, 0), (C, 13), (E, 6)], False),
 	('STM32L432xx', 'STM32L4xx', 'M4', [(A, 0), (C, 13), (E, 6), (A, 2), (C, 5)], True),
@@ -327,14 +328,14 @@ def test_retreg(e):
 def test_wakepin(e, pins, low):
 	n = 0
 	for p, b in pins:
-		check(f'P{chr(65 + p)}{b} high', e.call('SystemWakePin', p, b, HIGH), 1)
-		check(f'P{chr(65 + p)}{b} low', e.call('SystemWakePin', p, b, LOW), 1 if low else 0)
-		check(f'P{chr(65 + p)}{b} toggle refused', e.call('SystemWakePin', p, b, TOGGLE), 0)
-		check(f'P{chr(65 + p)}{b} disable', e.call('SystemWakePin', p, b, DISABLE), 1)
+		check(f'P{chr(65 + p)}{b} high', e.call('PwrTestWakePin', p, b, HIGH), 1)
+		check(f'P{chr(65 + p)}{b} low', e.call('PwrTestWakePin', p, b, LOW), 1 if low else 0)
+		check(f'P{chr(65 + p)}{b} toggle refused', e.call('PwrTestWakePin', p, b, TOGGLE), 0)
+		check(f'P{chr(65 + p)}{b} disable', e.call('PwrTestWakePin', p, b, DISABLE), 1)
 		n += 4
 	for p, b in [(B, 0), (A, 1), (C, 12), (A, 16)]:
 		if (p, b) not in pins:
-			check(f'P{chr(65 + p)}{b} refused', e.call('SystemWakePin', p, b, HIGH), 0)
+			check(f'P{chr(65 + p)}{b} refused', e.call('PwrTestWakePin', p, b, HIGH), 0)
 			n += 1
 	return n
 
@@ -342,21 +343,62 @@ def test_wakepin(e, pins, low):
 def test_pinhook(e, pins):
 	"""The pin driver arms and disarms the wake up of the power off"""
 	for p, b in pins:
-		e.call('SystemWakePin', p, b, DISABLE)
+		e.call('PwrTestWakePin', p, b, DISABLE)
 	p, b = pins[1] if len(pins) > 1 else pins[0]
 	m = e.m
 	set_pull(e, p, b, 2)
 	e.call('PwrTestPinHook', p, b, HIGH)
 	m.set(e.t[12], 0)
 	e.call('SystemPowerOff')
-	reg = m.cr3 if m.fam == 2 else m.wkupepr
 	en = 1 << pins.index((p, b))
-	check(f'P{chr(65 + p)}{b} armed by the pin driver', m.get(reg) & en, en)
+
+	def armed():
+		if m.fam == 1:
+			return (m.get(m.csr) // m.ewup) & en
+		return m.get(m.cr3 if m.fam == 2 else m.wkupepr) & en
+
+	check(f'P{chr(65 + p)}{b} armed by the pin driver', armed(), en)
+	if m.fam == 1:
+		# Rising level only: a toggle arms, a falling sense clears
+		e.call('PwrTestPinHook', p, b, DISABLE)
+		e.call('PwrTestPinHook', p, b, TOGGLE)
+		check(f'P{chr(65 + p)}{b} armed by a toggle', armed(), en)
+		e.call('PwrTestPinHook', p, b, LOW)
+		check(f'P{chr(65 + p)}{b} cleared by a falling sense', armed(), 0)
+		return 4
 	e.call('PwrTestPinHook', p, b, TOGGLE)
+	check(f'P{chr(65 + p)}{b} left alone by a toggle', armed(), en)
 	e.call('PwrTestPinHook', p, b, DISABLE)
 	e.call('SystemPowerOff')
-	check(f'P{chr(65 + p)}{b} disarmed by the pin driver', m.get(reg) & en, 0)
-	return 2
+	check(f'P{chr(65 + p)}{b} disarmed by the pin driver', armed(), 0)
+	return 4
+
+
+def test_pin_sense(e, pins, low):
+	"""Configure the GPIO sense without allocating an EXTI interrupt."""
+	m = e.m
+	reg = m.csr if m.fam == 1 else m.cr3 if m.fam == 2 else m.wkupepr
+	scale = m.ewup if m.fam == 1 else 1
+	mask = ((1 << len(pins)) - 1) * scale
+	for i, (port, pin) in enumerate(pins):
+		bit = (1 << i) * scale if gpio(e, port) else 0
+		for sense, expected in ((HIGH, bit), (LOW, bit if low else 0), (DISABLE, 0)):
+			e.call('IOPinSetSense', port, pin, sense)
+			e.call('SystemPowerOff')
+			check(f'P{chr(65 + port)}{pin} wake sense {sense}', m.get(reg) & mask, expected)
+	for port, pin in ((B, 0), (A, 1), (C, 12), (A, 16)):
+		if (port, pin) not in pins:
+			e.call('IOPinSetSense', port, pin, HIGH)
+	e.call('SystemPowerOff')
+	check('unmapped pins leave WKUP disabled', m.get(reg) & mask, 0)
+	port, pin = pins[0]
+	check('wake interrupt allocated', e.call('PwrTestPinInterrupt', port, pin), pin)
+	e.call('SystemPowerOff')
+	check('interrupt also arms WKUP1', m.get(reg) & mask, scale)
+	e.call('IOPinDisableInterrupt', pin)
+	e.call('SystemPowerOff')
+	check('interrupt disable clears WKUP1', m.get(reg) & mask, 0)
+	return 3 * len(pins) + 4
 
 
 def gpio(e, port):
@@ -374,7 +416,7 @@ def test_poweroff(e, pins, low):
 	scr = t[12]
 	n = 0
 	for p, b in pins:
-		e.call('SystemWakePin', p, b, DISABLE)
+		e.call('PwrTestWakePin', p, b, DISABLE)
 
 	def off():
 		m.set(scr, 0)
@@ -383,28 +425,26 @@ def test_poweroff(e, pins, low):
 		check('SLEEPDEEP', m.get(scr) & 4, 4)
 
 	if m.fam == 1:
-		e.call('SystemWakePin', *pins[0], HIGH)
-		e.call('SystemWakePin', *pins[-1], HIGH)
 		m.set(m.csr, m.sbf | m.wuf)
+		e.call('PwrTestWakePin', *pins[0], HIGH)
+		e.call('PwrTestWakePin', *pins[-1], HIGH)
 		off()
 		en = 1 | (1 << (len(pins) - 1))
 		check('EWUP', (m.get(m.csr) // m.ewup) & 7, en)
 		check('PDDS, SBF and WUF cleared', (m.get(m.cr) & m.pdds, m.get(m.csr) & (m.sbf | m.wuf)), (m.pdds, 0))
-		ewup_at = next(i for i, (a, v) in enumerate(m.log) if a == m.csr)
-		cwuf_at = next(i for i, (a, v) in enumerate(m.log) if a == m.cr and v & m.cwuf)
-		check('WUF cleared after EWUP', ewup_at < cwuf_at, True)
+		check('EWUP not written at entry', any(a == m.csr for a, v in m.log), False)
 		n += 6
 	elif m.fam == 2:
 		set_pull(e, A, 0, 1)
 		set_pull(e, C, 13, 2)
 		set_pull(e, A, 2, 0)
-		e.call('SystemWakePin', A, 0, LOW)
-		e.call('SystemWakePin', C, 13, HIGH)
-		e.call('SystemWakePin', A, 2, HIGH)
-		e.call('SystemWakePin', A, 2, DISABLE)
-		m.set(m.sr1, m.sbf | 0x1F)
-		m.set(m.cr3, 0x10)
 		m.set(m.pucra + 16, 1 << 13)		# PUCRC, a pull up left from before
+		e.call('PwrTestWakePin', A, 0, LOW)
+		e.call('PwrTestWakePin', C, 13, HIGH)
+		armed = list(m.log)			# register writes that armed PC13
+		e.call('PwrTestWakePin', A, 2, HIGH)
+		e.call('PwrTestWakePin', A, 2, DISABLE)
+		m.set(m.sr1, m.sbf | 0x1F)
 		off()
 		check('EWUP1 and EWUP2', m.get(m.cr3) & 0x1F, 3)
 		check('WP1', m.get(m.cr4) & 0x1F, 1)
@@ -413,9 +453,9 @@ def test_poweroff(e, pins, low):
 		check('APC', m.get(m.cr3) & m.apc, m.apc)
 		check('SBF and WUF cleared', m.get(m.sr1) & (m.sbf | 0x1F), 0)
 		check('Shutdown, no SRAM2', (m.get(m.cr1) & m.lpms, m.get(m.cr3) & m.rrs), (m.shutdown, 0))
-		clr = next(i for i, (a, v) in enumerate(m.log) if a == m.cr3 and v & 0x1F == 0)
-		wp = next(i for i, (a, v) in enumerate(m.log) if a == m.cr4)
-		en = next(i for i, (a, v) in enumerate(m.log) if a == m.cr3 and v & 0x1F == 3)
+		clr = next(i for i, (a, v) in enumerate(armed) if a == m.cr3 and v & 2 == 0)
+		wp = next(i for i, (a, v) in enumerate(armed) if a == m.cr4)
+		en = next(i for i, (a, v) in enumerate(armed) if a == m.cr3 and v & 3 == 3)
 		check('EWUP cleared, CR4, EWUP set', clr < wp < en, True)
 		e.call('SystemRamRetain', t[22], 16, 1)
 		off()
@@ -427,8 +467,8 @@ def test_poweroff(e, pins, low):
 	else:
 		set_pull(e, A, 0, 1)
 		set_pull(e, C, 13, 2)
-		e.call('SystemWakePin', A, 0, LOW)
-		e.call('SystemWakePin', C, 13, HIGH)
+		e.call('PwrTestWakePin', A, 0, LOW)
+		e.call('PwrTestWakePin', C, 13, HIGH)
 		m.set(m.wkupfr, 0x3F)
 		m.set(m.cpucr, m.sbf)
 		m.set(t[25], 0)
@@ -484,9 +524,9 @@ def main():
 						 '-fno-rtti', '-fno-exceptions', '-fno-builtin', '-Wall', '-Wextra', '-Werror',
 						 '-Wno-missing-field-initializers']
 				flags += ['-I' + str(ROOT / d) for d in ('include', 'ARM/include', 'ARM/CMSIS/Core/Include',
-						  'ARM/ST/include', 'ARM/ST/' + family + '/include')]
+						  'ARM/ST/include', 'ARM/ST/src', 'ARM/ST/' + family + '/include')]
 				objects = []
-				for src in ('tests/stm32/power_fw.cpp', 'ARM/ST/src/system_power_stm32.cpp'):
+				for src in ('tests/stm32/power_fw.cpp', 'ARM/ST/src/system_power_stm32.cpp', 'ARM/ST/src/iopincfg_stm32.cpp'):
 					obj = td / (Path(src).stem + '.o')
 					run([cxx, *flags, '-c', str(ROOT / src), '-o', str(obj)])
 					objects.append(str(obj))
@@ -499,8 +539,8 @@ def main():
 						n += test(Emu(exe, cpu))
 					n += test_wakepin(Emu(exe, cpu), pins, low)
 					n += test_poweroff(Emu(exe, cpu), pins, low)
-					if family in ("STM32L4xx", "STM32G4xx", "STM32H7xx"):
-						n += test_pinhook(Emu(exe, cpu), pins)
+					n += test_pinhook(Emu(exe, cpu), pins)
+					n += test_pin_sense(Emu(exe, cpu), pins, low)
 				except (Fail, UcError) as ex:
 					raise SystemExit(f'FAIL {part} {opt}: {ex}')
 				print(f'{part} {opt}: {n} checks PASS', flush=True)

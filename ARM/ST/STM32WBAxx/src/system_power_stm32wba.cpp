@@ -21,59 +21,17 @@ Copyright (c) 2026 I-SYST inc.
 #error "system_power_stm32wba.cpp is currently supported on STM32WBA65 only"
 #endif
 
-// WBA wakeup line routing. Each line has up to four selectable inputs.
-// The index is the WUCR bit position. Selectors are two bits per line.
-typedef struct {
-	uint8_t Port;
-	uint8_t Pin;
-	uint8_t Line;
-	uint8_t Select;
-} StWbaWakePin_t;
+// STM32WBA65I has seven 64 KB SRAM1 pages followed by one 64 KB SRAM2.
+#define ST_WBA_RAM_PAGE_SIZE	0x10000UL
 
-static const StWbaWakePin_t s_WakePins[] = {
-	{ IOPORTA, 0, 0, 0 },	// WKUP1
-	{ IOPORTB, 2, 0, 1 },
-	{ IOPORTA, 4, 1, 0 },	// WKUP2
-	{ IOPORTC, 13, 1, 1 },
-	{ IOPORTA, 1, 2, 1 },	// WKUP3
-	{ IOPORTB, 6, 2, 2 },
-	{ IOPORTA, 2, 3, 0 },	// WKUP4
-	{ IOPORTB, 1, 3, 1 },
-	{ IOPORTA, 3, 4, 1 },	// WKUP5
-	{ IOPORTB, 7, 4, 2 },
-	{ IOPORTA, 12, 5, 0 },	// WKUP6
-	{ IOPORTA, 5, 5, 1 },
-	{ IOPORTB, 14, 6, 0 },	// WKUP7
-	{ IOPORTA, 6, 6, 1 },
-	{ IOPORTA, 7, 7, 1 },	// WKUP8
-	{ IOPORTB, 9, 7, 2 }
+// WKUP1 to WKUP8, set by the pin driver
+#define ST_WBA_WAKELINE_MSK	0xFFUL
+
+// PWR_CR1 retention bit for each page in address order.
+static const uint16_t s_RamRetBits[] = {
+	PWR_CR1_R1RSB1, PWR_CR1_R1RSB2, PWR_CR1_R1RSB3, PWR_CR1_R1RSB4,
+	PWR_CR1_R1RSB567, PWR_CR1_R1RSB567, PWR_CR1_R1RSB567, PWR_CR1_R2RSB1
 };
-
-static uint32_t s_WakeConfigured;
-static uint32_t s_WakeEnable;
-static uint32_t s_WakeLow;
-static uint32_t s_WakeSelect;
-// STM32WBA65 I variant: SRAM1 448 KB, SRAM2 64 KB.
-// Each bank's Standby retention is selected as a whole by this generic API.
-// Applications must reserve test ranges in the linker script.
-#define ST_WBA_SRAM1_BASE	0x20000000UL
-#define ST_WBA_SRAM1_SIZE	0x70000UL
-#define ST_WBA_SRAM2_BASE	0x20070000UL
-#define ST_WBA_SRAM2_SIZE	0x10000UL
-
-// On STM32WBA65 (WBA6), Standby retention uses one enable bit per SRAM
-// bank. The page-granular R1RSB2..R1RSB567/R2RSB2 fields are not present.
-#if !defined(PWR_CR1_R1RSB1) || !defined(PWR_CR1_R2RSB1)
-#error "STM32WBA65 SRAM1/SRAM2 Standby retention bits missing"
-#endif
-
-#define ST_WBA_SRAM1_RET	PWR_CR1_R1RSB1
-#define ST_WBA_SRAM2_RET	PWR_CR1_R2RSB1
-
-static bool s_bRam1Configured;
-static bool s_bRam2Configured;
-static bool s_bRam1Retain;
-static bool s_bRam2Retain;
 
 static bool s_bReasonRead;
 static uint32_t s_ResetReason;
@@ -186,156 +144,18 @@ uint32_t SystemPowerCapabilitiesGet(void)
 		   SYSTEM_POWER_CAP_RAM_RETENTION | SYSTEM_POWER_CAP_RET_REG | SYSTEM_POWER_CAP_LOW_POWER;
 }
 
-bool SystemWakePin(int PortNo, int PinNo, int Sense)
-{
-	uint32_t i;
-	uint32_t bit;
-	uint32_t shift;
-	uint32_t selector;
-
-	for (i = 0; i < sizeof(s_WakePins) / sizeof(s_WakePins[0]); i++)
-	{
-		if (s_WakePins[i].Port == PortNo && s_WakePins[i].Pin == PinNo)
-		{
-			break;
-		}
-	}
-
-	if (i == sizeof(s_WakePins) / sizeof(s_WakePins[0]))
-	{
-		return false;
-	}
-
-	shift = (uint32_t)s_WakePins[i].Line * 2U;
-	bit = 1UL << s_WakePins[i].Line;
-	selector = (uint32_t)s_WakePins[i].Select << shift;
-
-	switch (Sense)
-	{
-		case IOPINSENSE_DISABLE:
-			s_WakeEnable &= ~bit;
-			break;
-		case IOPINSENSE_HIGH_TRANSITION:
-			s_WakeEnable |= bit;
-			s_WakeLow &= ~bit;
-			s_WakeSelect = (s_WakeSelect & ~(3UL << shift)) | selector;
-			break;
-		case IOPINSENSE_LOW_TRANSITION:
-			s_WakeEnable |= bit;
-			s_WakeLow |= bit;
-			s_WakeSelect = (s_WakeSelect & ~(3UL << shift)) | selector;
-			break;
-		default:
-			return false;
-	}
-
-	s_WakeConfigured |= bit;
-	return true;
-}
-
-// GPIO interrupt configuration of the pin driver, as the wake up of the power
-// off. A pin interrupt on a WKUP pin wakes the MCU from power off with the
-// same level. Sense is an IOPINSENSE value.
-void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense)
-{
-	// A level wakes the MCU, both edges at once cannot be armed
-	if (Sense != IOPINSENSE_TOGGLE)
-	{
-		(void)SystemWakePin(PortNo, PinNo, Sense);
-	}
-}
-
-// Preserve the GPIO pull setting of wakeup inputs through Standby.
-// The GPIO PUPDR register itself is lost when the core supply is removed.
-// WBA6 uses per-pin PWR IORETENR registers, not STM32L4 PUCR/PDCR.
-static void StWbaWakePullRetain(void)
-{
-	uint32_t i;
-	uint32_t bit;
-	GPIO_TypeDef *gpio;
-	volatile uint32_t *pRet;
-
-	for (i = 0; i < sizeof(s_WakePins) / sizeof(s_WakePins[0]); i++)
-	{
-		bit = 1UL << s_WakePins[i].Line;
-		if ((s_WakeEnable & bit) == 0U ||
-			(s_WakeSelect & (3UL << (s_WakePins[i].Line * 2U))) !=
-			((uint32_t)s_WakePins[i].Select << (s_WakePins[i].Line * 2U)))
-		{
-			continue;
-		}
-
-		switch (s_WakePins[i].Port)
-		{
-			case IOPORTA:
-				gpio = GPIOA;
-				pRet = &PWR->IORETENRA;
-				break;
-			case IOPORTB:
-				gpio = GPIOB;
-				pRet = &PWR->IORETENRB;
-				break;
-			case IOPORTC:
-				gpio = GPIOC;
-				pRet = &PWR->IORETENRC;
-				break;
-			default:
-				continue;
-		}
-
-		// Retain only pull-up/down pins. Never modify other pin retention.
-		if (((gpio->PUPDR >> (s_WakePins[i].Pin * 2U)) & 3U) != 0U)
-		{
-			*pRet |= 1UL << s_WakePins[i].Pin;
-			(void)*pRet;
-		}
-	}
-}
-
 void SystemPowerOff(void)
 {
 	uint32_t en;
-	uint32_t selectMask;
-	uint32_t i;
-	uint32_t ram;
-	uint32_t ramMask;
 
-	en = s_WakeEnable & s_WakeConfigured;
-	selectMask = 0;
-	for (i = 0; i < 8U; i++)
-	{
-		if (s_WakeConfigured & (1UL << i))
-		{
-			selectMask |= 3UL << (2U * i);
-		}
-	}
-
-	// Preserve wake lines owned by other drivers.
-	PWR->WUCR1 &= ~s_WakeConfigured;
-	PWR->WUCR2 = (PWR->WUCR2 & ~s_WakeConfigured) |
-		(s_WakeLow & s_WakeConfigured);
-	PWR->WUCR3 = (PWR->WUCR3 & ~selectMask) |
-		(s_WakeSelect & selectMask);
-	StWbaWakePullRetain();
-
-	// Clear old wake flags while the corresponding lines are disabled.
-	PWR->WUSCR = s_WakeConfigured;
+	// The pin driver armed the wake lines. Old wake flags are cleared while
+	// the lines are disabled, then the lines are enabled again.
+	en = PWR->WUCR1 & ST_WBA_WAKELINE_MSK;
+	PWR->WUCR1 &= ~en;
+	PWR->WUSCR = en;
 	PWR->WUCR1 |= en;
 
-	if ((PWR->WUCR1 & s_WakeConfigured) != en ||
-		(PWR->WUCR2 & s_WakeConfigured) !=
-		(s_WakeLow & s_WakeConfigured) ||
-		(PWR->WUCR3 & selectMask) != (s_WakeSelect & selectMask))
-	{
-		return;
-	}
-
-	ram = (s_bRam1Retain ? ST_WBA_SRAM1_RET : 0U) |
-		(s_bRam2Retain ? ST_WBA_SRAM2_RET : 0U);
-	ramMask = (s_bRam1Configured ? ST_WBA_SRAM1_RET : 0U) |
-		(s_bRam2Configured ? ST_WBA_SRAM2_RET : 0U);
-	PWR->CR1 = (PWR->CR1 & ~(PWR_CR1_LPMS | ramMask)) |
-		PWR_CR1_LPMS_2 | (ram & ramMask);
+	PWR->CR1 = (PWR->CR1 & ~PWR_CR1_LPMS) | PWR_CR1_LPMS_2;
 	SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
 
 	if ((PWR->CR1 & PWR_CR1_LPMS) != PWR_CR1_LPMS_2 ||
@@ -404,36 +224,34 @@ bool SystemRetRegWrite(int Idx, uint32_t Val)
 
 bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 {
-	uintptr_t off;
+	uint32_t page;
+	uint32_t last;
+	uint32_t mask = 0U;
+	uint32_t state;
+	uint32_t expected;
+	bool ok;
 
-	if (Size == 0U)
+	if (Size == 0U || Addr < SRAM1_BASE_NS || Addr >= SRAM2_BASE_NS + SRAM2_SIZE ||
+		Size > SRAM2_BASE_NS + SRAM2_SIZE - Addr)
 	{
 		return false;
 	}
 
-	if (Addr >= ST_WBA_SRAM1_BASE)
+	page = (Addr - SRAM1_BASE_NS) / ST_WBA_RAM_PAGE_SIZE;
+	last = (Addr - SRAM1_BASE_NS + Size - 1U) / ST_WBA_RAM_PAGE_SIZE;
+	for (; page <= last; page++)
 	{
-		off = Addr - ST_WBA_SRAM1_BASE;
-		if (off < ST_WBA_SRAM1_SIZE &&
-			Size <= ST_WBA_SRAM1_SIZE - off)
-		{
-			s_bRam1Configured = true;
-			s_bRam1Retain = bRetain;
-			return true;
-		}
+		mask |= s_RamRetBits[page];
 	}
 
-	if (Addr >= ST_WBA_SRAM2_BASE)
-	{
-		off = Addr - ST_WBA_SRAM2_BASE;
-		if (off < ST_WBA_SRAM2_SIZE &&
-			Size <= ST_WBA_SRAM2_SIZE - off)
-		{
-			s_bRam2Configured = true;
-			s_bRam2Retain = bRetain;
-			return true;
-		}
-	}
+	expected = bRetain ? mask : 0U;
+	state = __get_PRIMASK();
+	__disable_irq();
+	RCC->AHB4ENR |= RCC_AHB4ENR_PWREN;
+	(void)RCC->AHB4ENR;
+	PWR->CR1 = (PWR->CR1 & ~mask) | expected;
+	ok = (PWR->CR1 & mask) == expected;
+	__set_PRIMASK(state);
 
-	return false;
+	return ok;
 }

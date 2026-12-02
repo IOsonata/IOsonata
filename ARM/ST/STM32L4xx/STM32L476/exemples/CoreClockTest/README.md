@@ -1,35 +1,13 @@
-# CoreClockTest — generic MCU test
+# CoreClockTest on B-L475E-IOT01A2
 
-> **Release 0.14 migration:** This Eclipse managed project now compiles the shared
-> `exemples/misc/core_clock_test.cpp` test. The legacy demo instructions below
-> are historical reference only; they do **not** describe the current test flow.
-> Check `src/board.h` for this board's UART, oscillator, timer and wake-pin setup.
-> Use the generic test output and capability reporting to determine supported
-> functionality; build and hardware validation remain target-specific.
+The board uses an STM32L475VG Cortex-M4. Build the STM32L476 managed
+library and CoreClockTest in the same configuration. For hardware
+calibration use Release. The ST-LINK virtual COM port is USART1, PB6 TX
+and PB7 RX, at 1000000 baud, 8N1.
 
-## Historical demo notes (pre-migration)
-
-# STM32L476 CoreClockTest
-
-Import `ioc` as an existing Eclipse managed project and build the matching
-IOsonata library in the same Debug or Release configuration. Console pins and
-oscillator selections are in `src/board.h`, copied from this target's
-CorePowerTest project. Default console speed is 1,000,000 baud unless board.h
-specifies another rate. No debugger is required for UART logging.
-
-Internal sources only; external crystal frequency is not assumed.
-
-This project runs three clock-selection cycles. UART is drained and powered
-off before each change, then initialized again to update its baud divider.
-Clock selection completes before the timer is initialized because some ports
-retain timer module ownership after TimerDisable. It then checks the first
-high-frequency timer at 1 MHz requested rate, with a 10 ms trigger over 250 ms.
-The returned timer rate may differ from 1 MHz. Delay and interrupt checks use
-the actual rate/period. They do not independently measure oscillator accuracy.
-No watchdog is enabled. No sleep is requested by this configuration; use
-CorePowerTest for target wake validation. Reset restores startup clocks.
-
-An omitted selector prints SKIP. A configured selector that fails prints FAIL;
-unsupported selections are not silently counted as successful tests. Runtime
-clock ownership, board wiring and hardware operation still require board
-validation. See the cross-target power/clock demo matrix for build results.
+The default performance clock is 80 MHz. Low-power running mode selects
+40 MHz and keeps both APB clocks at 40 MHz. CoreClockTest requests TIM6
+at 250 kHz so a 100 ms delay fits in the counter with interrupts masked.
+Capture the first timing block and the measured factors at both CPU speeds.
+After applying the measurements, rebuild the library and test and verify
+the first timing block again.

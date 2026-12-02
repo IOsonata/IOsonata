@@ -295,7 +295,8 @@ either voltage-ready acknowledgement times out. It leaves the current clock
 running and updates SystemCoreClock instead of proceeding to an unsafe step.
 `SystemCoreClockUpdate` applies the AHB divider to the stored clock.
 `SystemCoreClockSelect` and `SystemLowFreqClockSelect` are not present.
-`SystemPeriphClockSet` sets the APB prescalers, index 0 PCLK1, 1 PCLK2, 2 PCLK7.
+`SystemPeriphClockSet` returns the configured shared bus rate for index 0
+(PCLK1), 1 (PCLK2) or 2 (PCLK7).
 `SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` divides HCLK by two and lowers
 the APB prescalers one step, the flash wait states follow. `SystemSleep` is
 Stop 1: the HSE32 and PLL1 start again on exit and the clock of before is
@@ -550,41 +551,44 @@ STM32CubeWBA checkout.
 The IOsonata clone scripts in `Installer` clone both repositories at matching
 versions, next to the other `external` repositories:
 
-- `external/stm32-mw-wpan` at tag `v2.10.0`;
-- `external/STM32CubeWBA` at tag `v1.10.0`, with only `Projects/Common/WPAN`, the
-  NUCLEO-WBA65RI BLE_p2pServer project and `Utilities`. The `Drivers` folder
-  and its HAL and CMSIS device submodules are not needed.
+- `external/stm32-mw-wpan` at tag `v2.11.0` supplies the BLE host and controller libraries and headers.
+- `external/STM32CubeWBA` at tag `v1.11.0` supplies the BLE platform sources and utilities.
+  The standalone ST comparison client also uses Cube's HAL, CMSIS device and WPAN submodules.
 
-To clone them by hand:
+To clone both SDKs for the library and the comparison client by hand:
 
 ```sh
 cd ~/swdev/external
-git clone --depth=1 --branch v2.10.0 https://github.com/STMicroelectronics/stm32-mw-wpan.git
-git clone --depth=1 --branch v1.10.0 --filter=blob:none --sparse https://github.com/STMicroelectronics/STM32CubeWBA.git
+git clone --depth=1 --branch v2.11.0 https://github.com/STMicroelectronics/stm32-mw-wpan.git
+git clone --depth=1 --branch v1.11.0 --filter=blob:none --sparse https://github.com/STMicroelectronics/STM32CubeWBA.git
 cd STM32CubeWBA
-git sparse-checkout set Projects/Common/WPAN Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_p2pServer Utilities
+git sparse-checkout set --skip-checks Projects/Common/WPAN Utilities Drivers/CMSIS \
+  Drivers/STM32WBAxx_HAL_Driver Middlewares/ST/STM32_WPAN \
+  Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_p2pServer \
+  Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_DataThroughput_Client
+git submodule update --init --depth=1 -- Drivers/CMSIS/Device/ST/STM32WBAxx \
+  Drivers/STM32WBAxx_HAL_Driver Middlewares/ST/STM32_WPAN
 ```
 
-Use the tags above, not the default branch of either repository. The two
-releases belong together: STM32CubeWBA 1.10.0 uses STM32_WPAN 2.10.0. The IOC project uses `external/stm32-mw-wpan/ble/`
-and `external/stm32-mw-wpan/link_layer/` for the BLE middleware headers, and
-STM32CubeWBA for the platform files and `Utilities/tim_serv`.
 The library defines `PHY_40nm_3_40_a` and `BLE_STACK_BASIC_PLUS=1` and takes the
 link layer configuration from `ll_cmd_lib/config/ble_basic_plus`, so the headers
 match the Basic Plus link layer library (extended advertising included).
 
 ## Bluetooth adapter status
 
-The adapter sources `bt_{app,adv,scan,gap,gatt,smp_bond,pds}_stm32wba.cpp`
-were compile-checked against STM32CubeWBA 1.10.0 and the WPAN middleware
-commit 7e764835 (the revision that release uses). The BleAdvertiser section
-below records the earlier firmware link results. The maintainer has since
-validated advertising and BleSecurityDemo on hardware (October 18, 2026).
+The WBA65 library and all 15 managed BLE example projects build in Debug and
+Release against CubeWBA v1.11.0 and WPAN v2.11.0. Hardware validation of this
+pair is pending. The advertising and security results from October 18 used the
+earlier SDK.
+
+The Basic Plus controller now uses an application-supplied, word-aligned buffer.
+The port uses ST's `BLE_LL_BUFFER_SIZE` with the options passed to `BleStack_Init`.
+The default reserves one state machine per connection and one for the advertising set.
 
 The stack headers have no `extern "C"` guard, so the adapter includes them
 through `include/bt_wba_stack.h`.
 
-How the adapter works with the 1.10.0 stack:
+How the adapter works with the 1.11.0 stack:
 
 - The host stack hands events to `BLECB_Indication`. The adapter copies each
   event into a ring of 8 slots and handles it from the Bluetooth event queue
@@ -689,7 +693,7 @@ server, RTC, memory manager or flash manager:
   against the same mocks and compares the calls for each sleep timer clock,
   with and without `DEBUG`. The CTE and profile statistics functions of the
   Cube file have no caller and are not provided.
-- `SCM_HSE_WaitUntilReady`, `scm_*` and the link layer debug signals.
+- `SCM_HSE_WaitUntilReady`, `scm_*` for the radio clock. Cube's `RTDebug.c` supplies the debug signals with GPIO tracing disabled.
 
 `app_conf.h` enables temperature-based calibration when the initial sensor
 reading succeeds. `TempSTM32WBA` reads VREFINT and the internal temperature
@@ -704,8 +708,8 @@ and PKA hooks are exercised by the BLE examples. Host tests cover timer
 admission/queue failures, AES fallback and PKA input cleanup. Peripheral fault
 injection and concurrent application crypto with pairing remain hardware work.
 
-Cube sources that remain in a Bluetooth build (all from the STM32CubeWBA 1.10.0
-package and the WPAN middleware commit 7e764835):
+Cube sources that remain in a Bluetooth build (all from the STM32CubeWBA 1.11.0
+package and the WPAN middleware commit fbcadc76):
 
 - Project Target files `bleplat.c` (it includes `ble_wrap.c`, so do not compile
   that one), `linklayer_plat.c`, `power_table.c`. Take them from the BLE only
@@ -773,7 +777,7 @@ ST prebuilt archives and holds only its own sources:
 - `nvm_stm32.cpp` for the bond storage;
 - `src/bleplat_wrap.c`, which renames the Cube `BLEPLAT_NvmStore` and includes
   `bleplat.c`, so no per file compiler option is needed;
-- the Cube and WPAN platform files `linklayer_plat.c`, `power_table.c` and
+- the Cube and WPAN platform files `linklayer_plat.c`, `power_table.c`, `RTDebug.c` and
   the WPAN `ll_sys_startup.c`, `ll_sys_intf.c`, `ll_sys_cs.c`, `ll_sys_dp_slp.c`, found
   through the `external` folder (see External middleware checkout);
 - `src/bluetooth/bt_wba_pka.cpp`, which answers the P-256 key requests of the
@@ -781,7 +785,7 @@ ST prebuilt archives and holds only its own sources:
   (PKA peripheral, polled). The Cube PKA controller (`pka_ctrl.c`, `hw_pka.c`,
   `hw_pka_p256.c`) is not built. The operation runs in the event queue
   context;
-- the headers `include/app_conf.h`, `app_common.h`, `utilities_conf.h`,
+- the headers `include/app_conf.h`, `app_common.h`, `app_entry.h`, `scm.h`, `utilities_conf.h`,
   `common_wpan_conf.h` and `main.h`. The ST platform files include them by
   name. They are written for IOsonata (MIT) and define only what the built
   files use: the radio and PKA interrupt numbers and priorities, the link

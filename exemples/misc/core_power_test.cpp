@@ -640,27 +640,35 @@ int main(void)
 	{
 		CorePowerTestUnsupported("System OFF");
 	}
-	else if (pinWake && WAKE_BUT_SYSTEM_OFF)
+#if defined(WAKE_BUT_PIN) && WAKE_BUT_SYSTEM_OFF
+	else if ((caps & SYSTEM_POWER_CAP_WAKE_PIN) != 0U)
 	{
 		if (retCount > 1)
 		{
 			(void)SystemRetRegWrite(1, CORE_POWER_TEST_MARKER);
 		}
 		PowerTestText("Entering System OFF; press wake button\r\n");
-#if defined(WAKE_BUT_PIN)
 		// Do not immediately wake if the button is still held.
 		while (IOPinRead(WAKE_BUT_PORT, WAKE_BUT_PIN) ==
 			(WAKE_BUT_SENSE == IOPINSENSE_HIGH_TRANSITION ? 1 : 0))
 		{
 			msDelay(1);
 		}
-#endif
+		IOPinSetSense(WAKE_BUT_PORT, WAKE_BUT_PIN, WAKE_BUT_SENSE);
 		// Keep interrupts enabled while UART sends the final message.
 		PowerTestFlush();
+#if defined(CORE_POWER_TEST_UART_OFF) && CORE_POWER_TEST_UART_OFF
+		UARTDisable(&s_Uart);
+#endif
 		SystemPowerOff();
+#if defined(CORE_POWER_TEST_UART_OFF) && CORE_POWER_TEST_UART_OFF
+		UARTEnable(&s_Uart);
+#endif
+		IOPinSetSense(WAKE_BUT_PORT, WAKE_BUT_PIN, IOPINSENSE_DISABLE);
 		CorePowerTestResult("System OFF returned unexpectedly", false);
 		CorePowerTestSummary();
 	}
+#endif
 	else
 	{
 		CorePowerTestUnsupported("System OFF: no board button configured for wake");

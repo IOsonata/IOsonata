@@ -401,8 +401,8 @@ HCLK. Flash wait states are set to the maximum before a switch and to one per
 45 MHz of HCLK after, at most 4, with WRHIGHFREQ following the HCLK range. The
 count is conservative against the reference manual until it is measured on the
 board. `SystemPeriphClockGet/Set` indices 0, 1, 2 and 3 select APB1, APB2, APB3
-and APB4. The setter chooses the closest divider without exceeding 100 MHz and
-returns the frequency in effect. The timer driver accounts for the APB divider
+and APB4. The setter returns the configured bus rate and leaves the shared APB
+divider in effect. The timer driver accounts for the APB divider
 and TIMPRE independently of the CPU clock.
 
 `SystemHighFreqClockEnable` and `Disable` are counted, the clock of the CPU

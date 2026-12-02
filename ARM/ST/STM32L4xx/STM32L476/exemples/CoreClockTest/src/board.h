@@ -1,12 +1,11 @@
 /**-------------------------------------------------------------------------
 @example	board.h
 
-@brief	Board specific definitions, power off demo on the B-L475E-IOT01A
+@brief	CoreClockTest on the B-L475E-IOT01A
 
 This STM32L476 project builds for the B-L475E-IOT01A and B-L475E-IOT01A2
 (STM32L475VG). The console is USART1, the ST-LINK virtual COM port, RX PB7,
-TX PB6, the SysLog output. The wake up button is the blue user button B1 on
-PC13, WKUP2, to ground with a pull up: the MCU wakes up when it is pressed.
+TX PB6.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 9, 2026
@@ -53,14 +52,9 @@ SOFTWARE.
 #define UART_TX_PIN			6
 #define UART_TX_PINOP		IOPINOP_FUNC7
 
-// Wake up button, user button B1. Button to ground, wakes up on a low level.
-#define WAKE_BUT_PORT		IOPORTC
-#define WAKE_BUT_PIN		13
-#define WAKE_BUT_PINOP		IOPINOP_GPIO
-#define WAKE_BUT_SENSE		IOPINSENSE_LOW_TRANSITION
-
-
-// Internal sources only; external crystal frequency is not assumed.
 #define CLOCK_DEMO_IRQ_PRIORITY 1
+
+// The 100 ms sample must fit within one TIM6 period with interrupts masked.
+#define CORE_CLOCK_TEST_HF_TIMER_FREQ 250000U
 
 #endif // __BOARD_H__

@@ -294,6 +294,10 @@ static void TestInit(int k)
 	CHECK(t.PowerOff != nullptr);
 #if defined(STM32G474xx)
 	CHECK(t.nsSetup == 882647);
+#elif defined(STM32L432xx)
+	CHECK(t.nsSetup == (k == 0 ? 570450 : 564075));
+#elif defined(STM32L475xx) || defined(STM32L476xx)
+	CHECK(t.nsSetup == (k == 0 ? 571900 : 576750));
 #else
 	CHECK(t.nsSetup == 0);
 #endif
@@ -301,6 +305,13 @@ static void TestInit(int k)
 #if ST_LPTIM_LF_REQUEST
 	// The LSI is the request of the system, held while the timer counts
 	CHECK(s_LfUsers == 1);
+#if defined(IOSONATA_STM32_L4)
+	CHECK((EXTI->IMR2 & (EXTI_IMR2_IM32 << t.DevNo)) != 0);
+	t.Disable(&t);
+	CHECK((EXTI->IMR2 & (EXTI_IMR2_IM32 << t.DevNo)) == 0);
+	CHECK(t.Enable(&t));
+	CHECK((EXTI->IMR2 & (EXTI_IMR2_IM32 << t.DevNo)) != 0);
+#endif
 	t.Disable(&t);
 	CHECK(s_LfUsers == 0);
 	CHECK(t.Enable(&t) && s_LfUsers == 1);

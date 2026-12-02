@@ -211,6 +211,15 @@ static StLptDev_t s_StLptDev[ST_LPTIM_CNT];
 #if defined(STM32G474xx)
 // NUCLEO-G474RE at 170 MHz, LPTIM1 on the 32768 Hz LSE.
 static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 882647 };
+#elif defined(STM32L432xx)
+// NUCLEO-L432KC at 80 MHz, LPTIM1 and LPTIM2 at 32768 Hz.
+static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 570450, 564075 };
+#elif defined(STM32L475xx) || defined(STM32L476xx)
+// B-L475E-IOT01A2 at 80 MHz, LPTIM1 and LPTIM2 at 32768 Hz.
+static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 571900, 576750 };
+#elif defined(STM32WBA65xx)
+// STM32WBA65I-DK1 at 100 MHz, LPTIM1 and LPTIM2 on the 32768 Hz LSE.
+static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 701540, 674490 };
 #else
 static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 0, };
 #endif
@@ -331,6 +340,25 @@ static uint64_t StLptTick(TimerDev_t * const pTimer, uint32_t Cnt)
 	return pTimer->Rollover + Cnt;
 }
 
+#if defined(IOSONATA_STM32_L4)
+// The two LPTIM interrupts wake Stop 1 through EXTI direct lines 32 and 33.
+static void StLptWake(int DevNo, bool Enable)
+{
+	uint32_t mask = EXTI_IMR2_IM32 << DevNo;
+	uint32_t state = DisableInterrupt();
+
+	if (Enable)
+	{
+		EXTI->IMR2 |= mask;
+	}
+	else
+	{
+		EXTI->IMR2 &= ~mask;
+	}
+	EnableInterrupt(state);
+}
+#endif
+
 // Disabled, prescaler and interrupt enables written, enabled with ARR 0xFFFF
 // and the compare values, then counting continuously from 0. Returns false
 // if a write is not taken.
@@ -370,6 +398,9 @@ static bool StLptRestart(int DevNo)
 		dev->bDue[i] = false;
 		res = StLptWrite(reg, StLptCmpReg(reg, i), dev->Next[i], s_StLptCmpOk[i]);
 	}
+#if defined(IOSONATA_STM32_L4)
+	StLptWake(DevNo, res && dev->bSysLf);
+#endif
 	if (res == false)
 	{
 		reg->CR = 0;
@@ -497,6 +528,9 @@ static void StLptStop(int DevNo)
 
 	StLptFinish(DevNo);
 	NVIC_DisableIRQ(info->IrqNo);
+#if defined(IOSONATA_STM32_L4)
+	StLptWake(DevNo, false);
+#endif
 	info->pReg->CR = 0;
 	*info->pEnReg &= ~info->Mask;
 	NVIC_ClearPendingIRQ(info->IrqNo);

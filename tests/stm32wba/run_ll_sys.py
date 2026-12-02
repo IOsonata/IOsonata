@@ -54,6 +54,7 @@ conf = r'''
 #define APP_CONF_H
 #include <stdint.h>
 #define STM32WBA65xx
+#define STM32WBA6xxx
 #define USE_TEMPERATURE_BASED_RADIO_CALIBRATION 1
 #define CFG_RF_TX_POWER_TABLE_ID 0
 #define CFG_LPM_STANDBY_SUPPORTED 1
@@ -75,7 +76,7 @@ void ll_intf_cmn_set_temperature_sensor_state(void);
 uint8_t ll_intf_cmn_select_tx_power_table(uint8_t Id);
 uint8_t ll_intf_cmn_set_temperature_value(uint32_t Temp);
 uint8_t ll_intf_le_set_sleep_clock_accuracy(uint8_t Sca);
-uint8_t ll_intf_le_set_rco_clbr_evnt_params(uint8_t Duration, uint32_t Interval);
+uint8_t ll_intf_cmn_le_set_rco_clbr_evnt_params(uint8_t Duration, uint32_t Interval);
 uint32_t ll_sys_config_BLE_schldr_timings(uint8_t Drift, uint8_t Exec);
 void ll_intf_apply_cte_degrad_change(void);
 void ll_sys_bg_process(void);
@@ -121,7 +122,7 @@ uint8_t ll_intf_cmn_set_temperature_value(uint32_t Temp)
 { Log("set_temperature_value %u", (unsigned)Temp); return 0; }
 uint8_t ll_intf_le_set_sleep_clock_accuracy(uint8_t Sca)
 { Log("set_sleep_clock_accuracy %u", Sca); return 0; }
-uint8_t ll_intf_le_set_rco_clbr_evnt_params(uint8_t Duration, uint32_t Interval)
+uint8_t ll_intf_cmn_le_set_rco_clbr_evnt_params(uint8_t Duration, uint32_t Interval)
 { Log("set_rco_clbr_evnt_params %u %u", Duration, (unsigned)Interval); return 0; }
 uint32_t ll_sys_config_BLE_schldr_timings(uint8_t Drift, uint8_t Exec)
 { Log("config_BLE_schldr_timings %u %u", Drift, Exec); return 0; }

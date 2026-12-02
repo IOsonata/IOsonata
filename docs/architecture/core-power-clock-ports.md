@@ -1,9 +1,17 @@
 # MCU core power and clock ports
 
+## December 2, 2026: STM32F3
+
+The STM32F301x8 and STM32F302x8 are ported to the 0.14 design: two library
+projects, each with CoreClockTest, CorePowerTest and TimerTest, written from
+the NUCLEO-F302R8 documents. They bring the managed projects to 47, of which
+41 have all three validation projects. Builds and host models only, no board
+is available. See the [F3 port notes](../../ARM/ST/STM32F3xx/README.md).
+
 ## December 1, 2026 merge review
 
 The Arm and RISC-V trees contain 45 managed MCU/core library projects.
-Of those, 39 have both CoreClockTest and CorePowerTest, and 37 also have
+Of those, 39 have both CoreClockTest and CorePowerTest, and all 39 also have
 TimerTest. The counts include partial ports and count the RP2350 Arm and
 RISC-V builds separately. A project supplies a build target. The
 [hardware validation record](core-clock-power-validation.md) identifies the
@@ -16,8 +24,7 @@ boards, cores, speeds and wake modes actually exercised.
 | RP2040 / RP2350 | Startup source selection is private and GPIO owns wake. The RP2 port notes specify register-derived clock rates. `SystemPeriphClockSet(0, ...)` can still change the shared `clk_peri` mux when neither UART holds it. Port rule 5 permits a divider change only for a clock feeding a single device. |
 | Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
 | nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
-| STM32 System OFF wake | The shared STM32 power source and the WBA power source still define `SystemWakePin` and keep wake-pin masks. On F401 the GPIO interrupt path omits `Stm32PowerOffPinInterrupt`, so arming PA0 through GPIO alone does not set EWUP for System OFF. Stop wake uses EXTI. |
-| STM32L496 / STM32L4S9 | Both have managed core tests. Each still needs a target TimerTest project for the three-test sequence. |
+| STM32 System OFF wake | The pin driver arms the PWR wake input with `IOPinSetSense` or the pin interrupt (`stm32_wakepin.h`) on every STM32 family. The power code keeps no wake table, mask or GPIO read and no `SystemWakePin`. On F0, F401 and L1, arming EWUP enables the input pull-down immediately. Stop wake uses EXTI. The [STM32F0308-DISCO retest](core-clock-power-validation.md#december-1-wake-pin-retest) verified B1 on PA0 through 18 Stop wakes and five System OFF wakes. The [NUCLEO-L152RE B1 retest](core-clock-power-validation.md#december-1-nucleo-l152re-b1-retest) verified three Stop wakes on PC13. The L152 PA0 System OFF retest remains pending. |
 | nRF54H20 | The two Arm projects and the RISC-V skeleton are deferred in the supported-target inventory. |
 
 The STM32F0 and L4/L4+ register tests now check the startup time of a
@@ -45,20 +52,17 @@ November 25, 2026.
 | ST STM32G4 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST STM32H7 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | ST STM32F4 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
+| ST STM32F3 (F301x8, F302x8) | Yes, host model only | Yes, host model only | Yes, host model only | Yes, host model only |
 | ST WBA65 | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | NXP LPC11Uxx, LPC17xx, LPC546xx | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware | Yes, not run on hardware |
 | RP2040, RP2350 (Arm and RISC-V) | Yes, builds checked | Yes, builds checked | Yes, builds checked | Yes, builds checked |
 | Renesas | No | Not reviewed | Not reviewed | No |
 | Espressif | No | Not reviewed | No | No |
 
-The last column: the remaining older ports still define `SystemWakePin`, which is no
-longer an application function. `CorePowerTest` enables the wake button
-with `IOPinAllocateInterrupt`. Until the pin driver of a port makes its pin
-interrupt wake the MCU, the button wake of `CorePowerTest` is not expected
-to work on that port, and the `SystemWakePin` text in this document and in
-the port documents describes code to be removed. On SAM D the
-pin driver requests the low frequency clock for the EIC, so an enabled pin
-interrupt wakes the MCU from Standby and `SystemSleep` calls no driver.
+For a System OFF wake input, configure the board pin and call
+`IOPinSetSense` with its supported polarity. `CorePowerTest` also allocates
+a pin interrupt to verify callback delivery after resumable sleep. On SAM D
+the pin driver requests the low frequency clock for the EIC.
 
 The Nordic clock code takes the sources from the board oscillator descriptor
 when it starts an oscillator. The peripheral clock is the fixed 16 MHz
@@ -147,7 +151,7 @@ false on these ports.
 | STM32WBA65 | Stop 1 with RTC or pin interrupt wake, the HSE32 and PLL1 start again on exit. The seconds delay is unavailable. | Standby with SRAM2 kept, wake pins on WKUP1 to WKUP8 (PC13 is WKUP2) | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
 | STM32G4 | Stop 1 with RTC or pin interrupt wake, the HSE and PLL start again on exit. The seconds delay is unavailable. | Standby, or Shutdown when no RAM is kept, wake pins PA0, PC13, PE6, PA2 and PC5 | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
 | STM32H7 | Stop with RTC or pin interrupt wake, the HSE, CSI and PLL1 start again on exit. The seconds delay is unavailable. | Standby, wake pins WKUP1 to WKUP6 (PA0, PA2, PI8, PC13, PI11, PC1) | Divides the CPU clock and HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
-| STM32L4, L4+ | Stop 1 with RTC or pin interrupt wake, the HSE, HSI16 and PLL start again on exit. The seconds delay is unavailable. | Standby, or Shutdown when no RAM is kept, wake pins PA0, PC13, PE6, PA2 and PC5 | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
+| STM32L4, L4+ | Stop 1 with LF-clocked LPTIM or pin interrupt wake. The core restores the clock in use before Stop. The seconds delay uses a free LPTIM or TIM in light sleep. | Standby, or Shutdown when no RAM is kept, wake pins PA0, PC13, PE6, PA2 and PC5 | Divides HCLK by two, the APB prescalers drop a step to keep the APB frequency, flash wait states follow. |
 
 The STM32F0 port sets the clock once in `SystemInit` from `g_McuOsc`:
 HSI, HSI/2 PLL, or the HSE crystal or external clock with PREDIV and PLL, the
@@ -175,8 +179,9 @@ mode above 80 MHz. `SystemInit` no longer starts the LSE or selects the RTC
 clock: the LF request does, and the MSI is locked to the LSE while both run.
 The USB and RNG drivers start the MSI at 48 MHz when the core does not run on
 it. `tests/stm32l4/run_clock.py` runs the system file for the L476 and the
-L4R5 in an instruction set emulator. Hardware runs are open and the delay loop
-factors are the previous estimates until CoreClockTest measures them.
+L4R5 in an instruction set emulator. The STM32L475/476 build uses the
+[STM32L475VG measurements](core-clock-power-validation.md#b-l475e-iot01a2-hardware-results)
+at 40 and 80 MHz. The other L4 builds use estimated delay factors.
 
 The STM32G4 system file (`ARM/ST/STM32G4xx/src/system_stm32g4xx.c`) follows the
 same rules with the HSI16 and the HSE as sources, direct or through the PLL, up
@@ -540,9 +545,10 @@ STM32WBA requires a family-specific power implementation. The WBA65 I
 variant uses the `system_power_stm32wba.cpp` source linked into its Eclipse
 managed MCU library. It implements reset and Standby wake reasons, GPIO
 wakeup routing and polarity through PWR WUCR1/2/3, the TAMP backup registers,
-and whole-bank SRAM1/SRAM2 Standby retention via PWR CR1 R1RSB1/R2RSB1.
-The DK1 hardware reported 32 backup registers; a requested SRAM subrange
-selects retention for its entire bank.
+and Standby retention for the sections touched by a requested RAM range.
+SRAM1 pages 1 through 4 each have their own PWR CR1 bit. Pages 5 through 7
+share R1RSB567. SRAM2 uses R2RSB1. Each page is 64 KB.
+The DK1 hardware reported 32 backup registers.
 
 The dedicated CorePowerTest reserves the SRAM test regions in its linker
 script. Hardware validation on STM32WBA65I-DK1 (MB2143),
@@ -554,8 +560,8 @@ in the deliberately non-retained SRAM1 test region.
 
 The example disables USART1 and its DMA before Standby. Earlier tests
 with an active UART did not wake; the exact peripheral/DMA/clock contribution
-was not isolated. The simplified post-cleanup build still requires a
-regression run. Bluetooth/radio and USB activity must be stopped by their
+was not isolated. The [DK1 hardware record](core-clock-power-validation.md#corepowertest-on-pc13)
+tracks wake and retention results for the shared test. Bluetooth/radio and USB activity must be stopped by their
 owners; active-stack power transitions are not validated. WBA G memory
 variants and WBA2/WBA5 need separate port review.
 
@@ -1627,7 +1633,7 @@ These results apply to the cleaned implementation at `f834cf5e0`.
 ### Supported behavior and remaining work
 
 `SystemSleep()` attempts resumable Light-sleep using pins configured with
-`SystemWakePin()`. If preparation cannot establish the required pin or
+`IOPinSetSense()` or an enabled GPIO interrupt. If preparation cannot establish the required pin or
 controller state, it falls back to CPU WFI. A wake input already active
 prevents hardware sleep preparation. Wake-owned GPIO interrupt configuration
 is restored on return.

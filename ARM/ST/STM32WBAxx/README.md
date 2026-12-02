@@ -24,7 +24,7 @@ The detailed build dependencies, examples and validation status are in
   the ST device register map and IRQ definitions.
 - `src/bt_{app,adv,scan,gap,gatt,smp_bond,pds}_stm32wba.cpp` and
   `include/bt_wba_event_router.h`, `include/bt_wba_stack.h`: ST BLE middleware
-  integration, compile checked against STM32CubeWBA 1.10.0, see
+  integration, compile checked against STM32CubeWBA 1.11.0, see
   `STM32WBA65/README.md`.
 - `ldscript/gcc_stm32wba5xxx.ld`: *1 MB / 128 KB* WBA5x-specific memory
   layout with reserved NVM regions; not a universal WBA linker script.
@@ -70,8 +70,9 @@ over PLL1R. The default declaration is the internal RC for both clocks:
 flash wait states are one per 32 MHz of HCLK and cover the HSI16 that runs
 during the switch, and HCLK5 for the radio is divided to stay within 32 MHz
 (12 MHz in range 2). PLL1R is selected through its two step divider as the ST
-HAL does. HCLK, PCLK1, PCLK2 and PCLK7 start undivided, `SystemPeriphClockSet`
-(index 0, 1 and 2) changes the three APB dividers.
+HAL does. HCLK, PCLK1, PCLK2 and PCLK7 start undivided. `SystemPeriphClockSet`
+returns the configured rate of PCLK1, PCLK2 or PCLK7 (indices 0, 1 and 2)
+and leaves the shared APB dividers in effect.
 
 `SystemHighFreqClockEnable` and `Disable` are counted, the CPU clock is already
 running. `SystemLowFreqClockEnable` starts the LSI1, or the LSE with LSESYSEN

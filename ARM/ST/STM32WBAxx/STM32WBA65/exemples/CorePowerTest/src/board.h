@@ -25,8 +25,8 @@ Copyright (c) 2026 I-SYST inc.
 #define WAKE_BUT_PIN		13
 #define WAKE_BUT_PINOP		IOPINOP_GPIO
 
-// WBA65 Standby requires stopping the diagnostic UART and its DMA.
-#define POWER_DEMO_UART_OFF	1
+// Stop the diagnostic UART and its DMA before entering System OFF.
+#define CORE_POWER_TEST_UART_OFF	1
 
 // System OFF is Standby with SRAM2 kept. PC13 is WKUP2, the pin driver arms it
 // to wake on the falling edge.

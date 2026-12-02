@@ -3,10 +3,8 @@
 
 @brief	SAM4E Backup mode wake pins of the SUPC, set by the pin driver
 
-The wake setting of a pin belongs to the pin driver and to the application: the
-pin driver sets the SUPC wake input of a pin when the interrupt of the pin is
-enabled and clears it when the interrupt is disabled. The core power code has
-no wake function.
+IOPinSetSense sets the SUPC wake input for the pin. Enabling a pin interrupt
+also sets its wake sense. Disabling the interrupt clears the wake input.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 1, 2026

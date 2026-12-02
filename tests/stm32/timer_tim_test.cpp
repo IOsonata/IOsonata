@@ -332,6 +332,13 @@ static const TestVector_t s_Vector[] = {
 	{ "TIM8_BRK_TIM12", TIM8_BRK_TIM12_IRQn }, { "TIM8_UP_TIM13", TIM8_UP_TIM13_IRQn },
 	{ "TIM8_TRG_COM_TIM14", TIM8_TRG_COM_TIM14_IRQn }, { "TIM8_CC", TIM8_CC_IRQn },
 };
+#elif defined(STM32F302x8)
+static const int s_Order[] = { 6, 16, 17, 15, 2, 1 };
+static const TestVector_t s_Vector[] = {
+	{ "TIM1_BRK_TIM15", TIM1_BRK_TIM15_IRQn }, { "TIM1_UP_TIM16", TIM1_UP_TIM16_IRQn },
+	{ "TIM1_TRG_COM_TIM17", TIM1_TRG_COM_TIM17_IRQn }, { "TIM1_CC", TIM1_CC_IRQn },
+	{ "TIM2", TIM2_IRQn }, { "TIM6_DAC", TIM6_DAC_IRQn },
+};
 #elif defined(STM32L432xx)
 static const int s_Order[] = { 6, 7, 16, 15, 2, 1 };
 static const TestVector_t s_Vector[] = {
@@ -382,7 +389,7 @@ static const TestVector_t s_Vector[] = {
 #define TEST_OVERRIDE_IRQ	TIM1_UP_TIM10_IRQn
 #elif defined(STM32F446xx)
 #define TEST_OVERRIDE_IRQ	TIM8_UP_TIM13_IRQn
-#elif defined(STM32L432xx) || defined(STM32G474xx)
+#elif defined(STM32F302x8) || defined(STM32L432xx) || defined(STM32G474xx)
 #define TEST_OVERRIDE_IRQ	TIM1_UP_TIM16_IRQn
 #else
 #define TEST_OVERRIDE_IRQ	TIM1_CC_IRQn

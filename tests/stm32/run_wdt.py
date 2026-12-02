@@ -7,7 +7,7 @@ WDT_PARTS=STM32L476xx,STM32G474xx runs only these parts, WDT_SRC builds
 another copy of the driver.
 
 The driver, ARM/ST/src/wdt_stm32.cpp, is built at -O0 and -Os for the parts
-of PARTS: F0, F4, L1, L4, L4+, G4, H7 and WBA. Each scenario of wdt_fw.cpp
+of PARTS: F0, F3, F4, L1, L4, L4+, G4, H7 and WBA. Each scenario of wdt_fw.cpp
 runs in its own emulator, against a model of the IWDG in time: usDelay of the
 firmware (delay_shim/idelay.h) moves the time. The model applies the rules
 of the reference manuals:
@@ -78,7 +78,7 @@ NVIC = 0xE000E000
 
 # Part define, family folder, CPU, typical LSI frequency of its datasheet
 PARTS = [
-	('STM32F030x8', 'STM32F0xx', 'M0', 40000), ('STM32F401xC', 'STM32F4xx', 'M4', 32000),
+	('STM32F030x8', 'STM32F0xx', 'M0', 40000), ('STM32F302x8', 'STM32F3xx', 'M4', 40000), ('STM32F401xC', 'STM32F4xx', 'M4', 32000),
 	('STM32L152xE', 'STM32L1xx', 'M3', 37000), ('STM32L412xx', 'STM32L4xx', 'M4', 32000),
 	('STM32L476xx', 'STM32L4xx', 'M4', 32000), ('STM32L4S9xx', 'STM32L4xx', 'M4', 32000),
 	('STM32G474xx', 'STM32G4xx', 'M4', 32000), ('STM32H753xx', 'STM32H7xx', 'M7', 32000),

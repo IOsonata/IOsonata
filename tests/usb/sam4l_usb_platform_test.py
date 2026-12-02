@@ -13,7 +13,7 @@ clock = (PORT / 'src/system_sam4l.c').read_text()
 # through Sam4lClockFailed
 clock = clock[clock.rindex('\tif (g_McuOsc.bUSBClk) {'):]
 clock = clock[:clock.index('\treturn true;\n}')]
-gpio = (PORT / 'src/iopincfg_sam4l.c').read_text()
+gpio = (PORT / 'src/iopincfg_sam4l.c').read_text() + (PORT / 'src/iopin_sense_sam4l.c').read_text()
 
 def function(name):
     start = re.search(r'(?:static )?(?:void|bool) ' + name + r'\(', gpio).start()
@@ -79,7 +79,7 @@ static IOPINSENS_EVTHOOK s_GpIOSenseEvt[IOPIN_MAX_INT] = {};
 static bool configureUsbClock() {
 ''' + clock.replace('(uint32_t)&', '(uintptr_t)&').replace('(uint32_t)SAM4L_', '(uintptr_t)SAM4L_') + '\treturn true;\n}\n'
 body += '\n'.join(function(n).replace('(uint32_t)&', '(uintptr_t)&') for n in
-                  ['IOPinSetSense', 'IOPinEnableInterrupt', 'IOPinDisableInterrupt',
+                  ['Sam4lGpioSense', 'IOPinEnableInterrupt', 'IOPinDisableInterrupt',
                    'Sam4lGpioInterrupt'] + ['GPIO_%d_Handler' % i for i in range(12)])
 body += r'''
 static unsigned reportedPins;

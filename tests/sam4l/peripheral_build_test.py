@@ -24,6 +24,7 @@ common = [
     'ARM/Microchip/SAM4L/src/system_sam4l.c',
     'ARM/Microchip/SAM4L/src/system_power_sam4l.cpp',
     'ARM/Microchip/SAM4L/src/iopincfg_sam4l.c',
+    'ARM/Microchip/SAM4L/src/iopin_sense_sam4l.c',
     'src/cfifo.c', 'src/device_intrf.cpp', 'src/device.cpp',
     'src/coredev/uart.cpp', 'ARM/Microchip/SAM4L/src/uart_sam4l.cpp',
     'src/uart_retarget.c', 'src/stddev.c', 'src/prbs.c', 'src/syslog.cpp',

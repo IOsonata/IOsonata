@@ -1,6 +1,6 @@
 /**-------------------------------------------------------------------------
 @file	board.h
-@brief	STM32WBA65I-DK1 CorePowerTest with external PC13 wake button
+@brief	STM32WBA65I-DK1 CoreClockTest
 
 Connect Arduino D4 (PC13) momentarily to GND to wake from Standby.
 The VCOM is USART1 on PA8 RX and PB12 TX.
@@ -38,5 +38,8 @@ Copyright (c) 2026 I-SYST inc.
 
 // Internal sources only; external crystal frequency is not assumed.
 #define CLOCK_DEMO_IRQ_PRIORITY 1
+
+// Keep the 100 ms sample within one TIM16 period while interrupts are masked.
+#define CORE_CLOCK_TEST_HF_TIMER_FREQ 250000U
 
 #endif

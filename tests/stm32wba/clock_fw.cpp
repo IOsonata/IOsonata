@@ -232,6 +232,12 @@ extern "C" int main(void)
 	RecClocks();
 
 	ClkTestMark(28);
+	Rec((int32_t)SystemCoreClockGet());
+	RecClocks();
+	SystemCoreClockUpdate();
+	Rec((int32_t)SystemCoreClock);
+	ClkTestMark(29);
+	Rec((int32_t)SystemCoreClockGet());
 	g_ClkTestResult[CLK_TEST_MAX_RESULT - 1] = s_R;
 	g_ClkTestDone = 1;
 	ClkTestDoneHook();

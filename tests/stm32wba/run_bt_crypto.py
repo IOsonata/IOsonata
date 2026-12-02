@@ -161,15 +161,30 @@ def build(tmp, wpan):
     stub = tmp / 'stub'
     stub.mkdir()
     (stub / 'pka_ctrl.h').write_text('')
+    # The crypto firmware never starts the BLE radio or measures temperature.
+    # Leave the ADC driver out of its MMIO model and freestanding startup.
+    (stub / 'temp_stm32wba.h').write_text('''
+#include <stdint.h>
+#define SENSOR_OPMODE_SINGLE 0
+struct TempSensorCfg_t { int addr, mode, freq, prio, irq, polarity, oversample, filter; void *cb; };
+struct TempSensorData_t { int32_t Temperature; };
+class TempSTM32WBA {
+public:
+    bool Init(const TempSensorCfg_t &);
+    bool UpdateData();
+    void Read(TempSensorData_t &);
+};
+''')
 
     cpu = ['-mcpu=cortex-m33', '-mthumb', '-mfloat-abi=soft', '-Os', '-DSTM32WBA65xx', '-DIOSONATA_STM32_WBA',
+           '-DBLE_LL', '-DBLE_STACK_BASIC_PLUS=1', '-DPHY_40nm_3_40_a',
            '-DuECC_ENABLE_VLI_API=1', '-ffunction-sections', '-fdata-sections', '-g']
-    inc = [ROOT / 'include', ROOT / 'ARM/include', ROOT / 'ARM/CMSIS/Core/Include', ROOT / 'ARM/ST/include',
+    inc = [stub, ROOT / 'include', ROOT / 'ARM/include', ROOT / 'ARM/CMSIS/Core/Include', ROOT / 'ARM/ST/include',
            ROOT / 'ARM/ST/STM32WBAxx/include', ROOT / 'ARM/ST/STM32WBAxx/STM32WBA65/include', ROOT / 'micro-ecc',
-           gen, stub, wpan / 'ble/stack/include', wpan / 'ble/stack/include/auto', wpan / 'ble', wpan / 'ble/core',
+           gen, wpan / 'ble/stack/include', wpan / 'ble/stack/include/auto', wpan / 'ble', wpan / 'ble/core',
            wpan / 'ble/core/auto',
            wpan / 'link_layer/ll_cmd_lib/inc', wpan / 'link_layer/ll_sys/inc',
-           wpan / 'link_layer/ll_cmd_lib/config/ble_basic_plus_20_links']
+           wpan / 'link_layer/ll_cmd_lib/config/ble_basic_plus']
     inc = ['-I' + str(p) for p in inc]
     cxx = ['arm-none-eabi-g++', *cpu, '-std=gnu++23', '-Wall', '-Werror', '-fno-exceptions', '-fno-rtti', *inc]
     srcs = [

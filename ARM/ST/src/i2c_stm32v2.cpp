@@ -4,7 +4,7 @@
 @brief	Generic STM32 I2C implementation, master and slave
 
 		For the STM32 families with the I2C version 2 peripheral (TIMINGR,
-		ISR with TXIS and RXNE, NBYTES in CR2): WBA, L4, G4 and H753. The engine is
+		ISR with TXIS and RXNE, NBYTES in CR2): F030x8, WBA, L4, G4 and H753. The engine is
 		the same for all, the instance table holds what differs: the RCC
 		enable, reset and kernel clock selection, the interrupts and the DMA
 		requests. A family is added with its table.
@@ -141,7 +141,12 @@ SOFTWARE.
 #include "coredev/iopincfg.h"
 #include "coredev/system_core_clock.h"
 
+#if defined(STM32F030x8)
+#define STM32_I2C_MAXDEV			2
+#define STM32F030_I2C1_HSI_HZ		8000000U
+#else
 #define STM32_I2C_MAXDEV			4
+#endif
 
 #define STM32_I2C_NBYTES_MAX		255
 
@@ -263,7 +268,16 @@ typedef struct {
 #pragma pack(pop)
 
 // Instance tables
-#if defined(IOSONATA_STM32_WBA)
+#if defined(STM32F030x8)
+// I2C1 uses HSI with I2C1SW cleared. I2C2 uses PCLK1.
+// Each controller shares one interrupt for events and errors.
+static const Stm32I2cInfo_t s_Stm32I2cInfo[STM32_I2C_MAXDEV] = {
+	{ I2C1, &RCC->APB1ENR, RCC_APB1ENR_I2C1EN, &RCC->APB1RSTR, RCC_APB1RSTR_I2C1RST,
+	  &RCC->CFGR3, RCC_CFGR3_I2C1SW, 0, I2C1_IRQn, I2C1_IRQn, 0, 0 },
+	{ I2C2, &RCC->APB1ENR, RCC_APB1ENR_I2C2EN, &RCC->APB1RSTR, RCC_APB1RSTR_I2C2RST,
+	  NULL, 0, 0, I2C2_IRQn, I2C2_IRQn, 0, 0 },
+};
+#elif defined(IOSONATA_STM32_WBA)
 // I2C1, I2C2 and I2C4 are on APB1 and clocked from PCLK1, I2C3 is on APB7
 // and clocked from PCLK7.
 static const Stm32I2cInfo_t s_Stm32I2cInfo[STM32_I2C_MAXDEV] = {
@@ -373,6 +387,12 @@ static void Stm32I2cRccReset(Stm32I2cDev_t * const pDev)
 // Kernel clock in Hz
 static uint32_t Stm32I2cClock(Stm32I2cDev_t * const pDev)
 {
+#if defined(STM32F030x8)
+	if (pDev->pReg == I2C1)
+	{
+		return STM32F030_I2C1_HSI_HZ;
+	}
+#endif
 	return SystemPeriphClockGet(pDev->pInfo->ClkIdx);
 }
 
@@ -1484,7 +1504,7 @@ static void Stm32I2cEnable(DevIntrf_t * const pIntrf)
 	if (dev)
 	{
 		Stm32I2cClkEnable(dev, true);
-#ifdef STM32H753xx
+#if defined(STM32H753xx) || defined(STM32F030x8)
 		IOPinCfg(dev->pI2cDev->Cfg.pIOPinMap, dev->pI2cDev->Cfg.NbIOPins);
 #endif
 		dev->pReg->CR1 |= I2C_CR1_PE;
@@ -1916,6 +1936,17 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfgData)
 }
 
 // Interrupt vectors of the instances
+#if defined(STM32F030x8)
+extern "C" void I2C1_IRQHandler(void)
+{
+	Stm32I2cService(&s_Stm32I2cDev[0]);
+}
+
+extern "C" void I2C2_IRQHandler(void)
+{
+	Stm32I2cService(&s_Stm32I2cDev[1]);
+}
+#else
 extern "C" void I2C1_EV_IRQHandler(void)
 {
 	Stm32I2cService(&s_Stm32I2cDev[0]);
@@ -1960,4 +1991,5 @@ extern "C" void I2C4_ER_IRQHandler(void)
 {
 	Stm32I2cService(&s_Stm32I2cDev[3]);
 }
+#endif
 #endif

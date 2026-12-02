@@ -39,6 +39,7 @@ SOFTWARE.
 
 #include "sam4lxxx.h"
 #include "coredev/iopincfg.h"
+#include "sam4l_power.h"
 
 #define IOPIN_MAX_PINOP			(7)
 
@@ -251,7 +252,7 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio, uint32_t PortNo, uint32_t PinN
 
 	reg->GPIO_GFERS = pinmask;	// Enable glitch filter
 
-	IOPinSetSense(PortNo, PinNo, Sense);
+	Sam4lGpioSense(PortNo, PinNo, Sense);
 	
     s_GpIOSenseEvt[IntNo].Sense = Sense;
 	s_GpIOSenseEvt[IntNo].PortPinNo = (PortNo << 8) | PinNo; // For use when disable interrupt
@@ -311,44 +312,6 @@ int IOPinAllocateInterrupt(int IntPrio, int PortNo, int PinNo, IOPINSENSE Sense,
 	}
 
 	return -1;
-}
-
-/**
- * @brief Set I/O pin sensing option
- *
- * Some hardware allow pin sensing to wake up or active other subsystem without
- * requiring enabling interrupts. This requires the I/O already configured
- *
- * @param	PortNo : Port number (up to 32 ports)
- * 			PinNo   : Pin number (up to 32 pins)
- * 			Sense   : Sense type of event on the I/O pin
- */
-void IOPinSetSense(int PortNo, int PinNo, IOPINSENSE Sense)
-{
-	if (PortNo < 0 || PinNo < 0 || PortNo > IOPIN_MAX_PORT || PinNo > 31)
-	{
-		return;
-	}
-	
-	GpioPort *reg = (GpioPort *)((uint32_t)&SAM4L_GPIO->GPIO_PORT[PortNo]);
-	uint32_t pinmask = 1 << PinNo;
-	reg->GPIO_GFERS = pinmask;	// Enable glitch filter
-
-	switch (Sense)
-	{
-		case IOPINSENSE_LOW_TRANSITION:
-			reg->GPIO_IMR0C = pinmask;
-			reg->GPIO_IMR1S = pinmask;
-			break;
-		case IOPINSENSE_HIGH_TRANSITION:
-			reg->GPIO_IMR0S = pinmask;
-			reg->GPIO_IMR1C = pinmask;
-			break;
-		case IOPINSENSE_TOGGLE:
-			reg->GPIO_IMR0C = pinmask;
-			reg->GPIO_IMR1C = pinmask;
-			break;
-	}
 }
 
 /**

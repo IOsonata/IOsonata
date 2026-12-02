@@ -85,25 +85,76 @@ uint32_t SystemnsDelayFactor = 65UL;
 
 uint32_t SystemCoreClock = SYSTEM_CORE_CLOCK;
 
-static uint32_t s_MainHz = SYSTEM_HSI_FREQ;		// SYSCLK, before the AHB divider
 static uint32_t s_Sw = RCC_CFGR_SW_HSI;			// SW field of the clock in use
 static uint32_t s_HfUsers;
 static uint32_t s_LfUsers;
 static uint32_t s_LfStartUs;
+static bool s_bLfStarting;
 static bool s_bLfStarted;						// The low frequency oscillator was started by Enable
 static SYSTEM_POWER_MODE s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
 
-uint32_t SystemCoreClockGet(void)
+static uint32_t Stm32f0SysClk(uint32_t Cfgr)
 {
-	return SystemCoreClock;
+	uint32_t src = SYSTEM_HSI_FREQ;
+	uint32_t div;
+	uint32_t mul;
+
+	switch (Cfgr & RCC_CFGR_SWS)
+	{
+		case RCC_CFGR_SWS_HSI:
+			return SYSTEM_HSI_FREQ;
+		case RCC_CFGR_SWS_HSE:
+			return g_McuOsc.CoreOsc.Freq;
+#ifdef RCC_CFGR_SWS_HSI48
+		case RCC_CFGR_SWS_HSI48:
+			return 48000000UL;
+#endif
+		case RCC_CFGR_SWS_PLL:
+			break;
+		default:
+			return 0;
+	}
+	div = ((RCC->CFGR2 & RCC_CFGR2_PREDIV) >> RCC_CFGR2_PREDIV_Pos) + 1U;
+	switch (Cfgr & RCC_CFGR_PLLSRC)
+	{
+		case RCC_CFGR_PLLSRC_HSI_DIV2:
+			div = 2U;
+			break;
+		case RCC_CFGR_PLLSRC_HSE_PREDIV:
+			src = g_McuOsc.CoreOsc.Freq;
+			break;
+#ifdef RCC_CFGR_PLLSRC_HSI_PREDIV
+		case RCC_CFGR_PLLSRC_HSI_PREDIV:
+			break;
+#endif
+#ifdef RCC_CFGR_PLLSRC_HSI48_PREDIV
+		case RCC_CFGR_PLLSRC_HSI48_PREDIV:
+			src = 48000000UL;
+			break;
+#endif
+		default:
+			return 0;
+	}
+	mul = ((Cfgr & RCC_CFGR_PLLMUL) >> RCC_CFGR_PLLMUL_Pos) + 2U;
+
+	return src * (mul > 16U ? 16U : mul) / div;
 }
 
-// SYSCLK is stored by the clock setup, only the AHB divider is read
-void SystemCoreClockUpdate(void)
+static uint32_t Stm32f0Hclk(uint32_t Cfgr)
 {
 	static const uint8_t ahbshift[16] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 6, 7, 8, 9};
 
-	SystemCoreClock = s_MainHz >> ahbshift[(RCC->CFGR & RCC_CFGR_HPRE_Msk) >> RCC_CFGR_HPRE_Pos];
+	return Stm32f0SysClk(Cfgr) >> ahbshift[(Cfgr & RCC_CFGR_HPRE) >> RCC_CFGR_HPRE_Pos];
+}
+
+uint32_t SystemCoreClockGet(void)
+{
+	return Stm32f0Hclk(RCC->CFGR);
+}
+
+void SystemCoreClockUpdate(void)
+{
+	SystemCoreClock = SystemCoreClockGet();
 #if defined(STM32F030x8)
 	// TIM6 measurements on the STM32F0308-DISCO, in loops per second.
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
@@ -332,14 +383,23 @@ void SystemInit(void)
 		clk.Hz = SYSTEM_HSI_FREQ;
 		s_Sw = RCC_CFGR_SW_HSI;
 	}
-	s_MainHz = clk.Hz;
 	SystemCoreClockUpdate();
 }
 
 // PCLK is HCLK: the APB prescaler stays 1 after the clock setup
 uint32_t SystemPeriphClockGet(int Idx)
 {
-	return Idx == 0 ? SystemCoreClock : 0U;
+	uint32_t cfgr;
+	uint32_t ppre;
+
+	if (Idx != 0)
+	{
+		return 0;
+	}
+	cfgr = RCC->CFGR;
+	ppre = (cfgr & RCC_CFGR_PPRE) >> RCC_CFGR_PPRE_Pos;
+
+	return Stm32f0Hclk(cfgr) >> ((ppre & 4U) ? (ppre & 3U) + 1U : 0U);
 }
 
 // The one peripheral clock feeds every device: its frequency in effect
@@ -456,46 +516,37 @@ static bool Stm32f0LfStart(uint32_t *pWaitUs)
 // The RTC counts on the oscillator
 static bool Stm32f0LfInUse(void)
 {
-	uint32_t sel = (RCC->BDCR & RCC_BDCR_RTCSEL_Msk) >> RCC_BDCR_RTCSEL_Pos;
+	uint32_t sel = g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC ? RCC_BDCR_RTCSEL_LSI : RCC_BDCR_RTCSEL_LSE;
 
-	if ((RCC->BDCR & RCC_BDCR_RTCEN) == 0U)
-	{
-		return false;
-	}
-
-	return g_McuOsc.LowPwrOsc.Type == OSC_TYPE_RC ? sel == 3U : sel == 1U;
+	return (RCC->BDCR & (RCC_BDCR_RTCEN | RCC_BDCR_RTCSEL_Msk)) == (RCC_BDCR_RTCEN | sel);
 }
 
 bool SystemLowFreqClockEnable(void)
 {
-	uint32_t state;
+	uint32_t state = __get_PRIMASK();
 	uint32_t us = 0;
-	bool first = false;
 	bool ready = true;
 
-	state = __get_PRIMASK();
 	__disable_irq();
-	first = s_LfUsers == 0U && Stm32f0LfRunning() == false;
-	__set_PRIMASK(state);
-	if (first)
+	if (s_bLfStarting || s_LfUsers == UINT32_MAX)
 	{
-		ready = Stm32f0LfStart(&us);
+		__set_PRIMASK(state);
+		return false;
 	}
-	state = __get_PRIMASK();
-	__disable_irq();
-	if (ready && s_LfUsers != UINT32_MAX)
+	if (s_LfUsers == 0U && Stm32f0LfRunning() == false)
 	{
-		if (first)
-		{
-			s_bLfStarted = true;
-		}
-		// Only the request that starts the oscillator waits for it.
+		// Only the cold start waits with the caller's interrupt mask restored.
+		s_bLfStarting = true;
+		__set_PRIMASK(state);
+		ready = Stm32f0LfStart(&us);
+		__disable_irq();
+		s_bLfStarting = false;
+		s_bLfStarted = ready;
+	}
+	if (ready)
+	{
 		s_LfStartUs = us;
 		s_LfUsers++;
-	}
-	else
-	{
-		ready = false;
 	}
 	__set_PRIMASK(state);
 
@@ -544,6 +595,7 @@ uint32_t SystemLowFreqClockStartTime(void)
 // The AHB divider of the running mode, PCLK follows it
 static bool Stm32f0RunningMode(SYSTEM_POWER_MODE Mode)
 {
+	uint32_t sysclk = Stm32f0SysClk(RCC->CFGR);
 	uint32_t hpre = RCC->CFGR & RCC_CFGR_HPRE_Msk;
 	uint32_t expected = s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER ?
 						RCC_CFGR_HPRE_DIV2 : RCC_CFGR_HPRE_DIV1;
@@ -556,11 +608,11 @@ static bool Stm32f0RunningMode(SYSTEM_POWER_MODE Mode)
 	if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
 	{
 		RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_HPRE_Msk) | RCC_CFGR_HPRE_DIV2;
-		Stm32f0FlashLatency(s_MainHz >> 1);
+		Stm32f0FlashLatency(sysclk >> 1);
 	}
 	else
 	{
-		Stm32f0FlashLatency(s_MainHz);
+		Stm32f0FlashLatency(sysclk);
 		RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_HPRE_Msk) | RCC_CFGR_HPRE_DIV1;
 	}
 	__DSB();
@@ -621,7 +673,6 @@ static void Stm32f0ClockRestore(uint32_t Cr)
 		// The source did not come back: the core runs on the HSI
 		RCC->CFGR &= ~RCC_CFGR_SW_Msk;
 		s_Sw = RCC_CFGR_SW_HSI;
-		s_MainHz = SYSTEM_HSI_FREQ;
 	}
 }
 

@@ -45,21 +45,6 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "stm32_boards.h"
 
-// LD3 green PB3 toggles on trigger 0
-#define LED_PINS_MAP		BOARD_LED_PINS
-
-// Timer DevNo 0 LPTIM1, 1 LPTIM2, 2 TIM6, 3 TIM7, 4 TIM16, 5 TIM15, 6 TIM2,
-// 7 TIM1. An LPTIM runs from the LSE (g_McuOsc default) at the highest
-// frequency, 32768 Hz, one compare trigger: 100 ms. A TIM runs from the APB
-// timer clock at 100 kHz, with up to 4 triggers: 100 ms, 1 s, 250 ms, 500 ms.
-#ifndef TIMER_DEMO_DEVNO
-#define TIMER_DEMO_DEVNO	0
-#endif
-// 100 kHz on a TIM: the trigger of the basic timers TIM6 and TIM7 is one
-// counter period, 65536 ticks at most. An LPTIM takes the closest frequency
-// it makes, 32768 Hz.
-#define TIMER_DEMO_FREQ		100000
-
 // Output on the ST-LINK virtual COM port, 1 Mbaud 8N1 in Release (Debug prints
 // with semihosting): USART2 (DevNo 2) RX PA15 AF3, TX PA2 AF7, the
 // BOARD_VCP_PINS of stm32_boards.h
@@ -71,9 +56,17 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define UART_TX_PIN			2
 #define UART_TX_PINOP		IOPINOP_FUNC7
 
+// Momentary contact from A0 (PA0, WKUP1) to GND. The input has a pull-up.
+#define WAKE_BUT_PORT			IOPORTA
+#define WAKE_BUT_PIN			0
+#define WAKE_BUT_PINOP		IOPINOP_GPIO
+#define WAKE_BUT_SENSE		IOPINSENSE_LOW_TRANSITION
+#define WAKE_BUT_SYSTEM_OFF		1
+#define CORE_POWER_TEST_UART_OFF	1
 
-// No wake pin is assumed. Reset or power-cycle to leave power off.
-#define POWER_DEMO_UART_DMA false
-#define POWER_DEMO_UART_OFF 1
+// The linker places data and stack in SRAM1. Test a 4 KiB region of SRAM2.
+#define POWER_DEMO_RAM_RET_TEST	1
+#define POWER_DEMO_RAM_RET_ADDR	0x10000000UL
+#define POWER_DEMO_RAM_RET_SIZE	4096UL
 
 #endif

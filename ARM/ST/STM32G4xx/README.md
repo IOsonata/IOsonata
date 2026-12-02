@@ -42,8 +42,8 @@ Above 150 MHz the regulator runs in range 1 boost mode. Flash wait states are
 34 MHz per state in boost mode and 30 MHz in normal mode, set to the maximum
 before a switch and to the exact count after. A switch to or from a clock above
 80 MHz goes through HCLK divided by 2, as RM0440 requires. APB1 and APB2 run
-at half of HCLK. SystemPeriphClockSet selects the closest APB divider and
-returns the frequency in effect. The FPU is enabled when the code is built for
+at half of HCLK at startup. SystemPeriphClockSet returns the configured bus
+rate and leaves the shared APB divider in effect. The FPU is enabled when the code is built for
 it. The vector table base is set to `__Vectors`.
 
 `SystemHighFreqClockEnable` and `Disable` are counted, the clock of the CPU

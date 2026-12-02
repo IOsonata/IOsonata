@@ -13,7 +13,7 @@ keeps the firmware images in that folder.
 The driver, RtcStm32 of ARM/ST/src/rtc_stm32.cpp, with RtcDevice
 (src/miscdev/rtc.cpp), Device (src/device.cpp) and DeviceIntrf
 (src/device_intrf.cpp, with ARM/src/iatomic.c for the Cortex-M0) is built at
--O0 and -Os for the parts of PARTS: F0, F4, L1, L4, L4+, G4, H7 and WBA.
+-O0 and -Os for the parts of PARTS: F0, F3, F4, L1, L4, L4+, G4, H7 and WBA.
 Each scenario of rtc_fw.cpp runs in its own emulator, against a model of the
 RTC, of its clocks and of the backup domain in time: usDelay of the firmware
 (delay_shim/idelay.h) moves the time, a scenario can restart the firmware
@@ -141,6 +141,8 @@ HSE_RTC_HZ = 250000		# HSE / 32 of the clock change scenario
 FAMILY = {
 	'F0': dict(gen='isr', lsi=40000, lse=(0x20, 'bdcr'), csr=0x24, pwren=(0x1C, 28), dbp=(0x00, 8), apben=None,
 			   exti='v1', lines=(17, 20), irq=(2, 2), extra4=0x10, extra5=0x10),
+	'F3': dict(gen='isr', lsi=40000, lse=(0x20, 'bdcr'), csr=0x24, pwren=(0x1C, 28), dbp=(0x00, 8), apben=None,
+			   exti='v1', lines=(17, 20), irq=(41, 3), extra4=0x10, extra5=0x10),
 	'F4': dict(gen='isr', lsi=32000, lse=(0x70, 'bdcr'), csr=0x74, pwren=(0x40, 28), dbp=(0x00, 8), apben=None,
 			   exti='v1', lines=(17, 22), irq=(41, 3), extra4=0, extra5=0),
 	'L1': dict(gen='isr', lsi=37000, lse=(0x34, 'l1'), csr=0x34, pwren=(0x24, 28), dbp=(0x00, 8), apben=None,
@@ -163,6 +165,7 @@ FAMILY = {
 PARTS = [
 	('STM32F030x8', 'STM32F0xx', 'M0', 'F0', dict(nbkp=0, alarm_b=False, wakeup=False)),
 	('STM32F072xB', 'STM32F0xx', 'M0', 'F0', dict(nbkp=5, alarm_b=False)),
+	('STM32F302x8', 'STM32F3xx', 'M4', 'F3', dict(nbkp=16)),
 	('STM32F401xC', 'STM32F4xx', 'M4', 'F4', dict(nbkp=20)),
 	('STM32L152xE', 'STM32L1xx', 'M3', 'L1', dict(nbkp=32)),
 	('STM32L412xx', 'STM32L4xx', 'M4', 'L4', dict(nbkp=32, gen='rtc3', alrwf=False, apben=(0x58, 10), prediv='csr')),

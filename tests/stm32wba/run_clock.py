@@ -483,6 +483,18 @@ def main():
             log.mark = uc.reg_read(UC_ARM_REG_R0)
             clk.hse_works = log.mark != 7
             clk.lse_works = log.mark != 14
+            if log.mark == 29:
+                clk.reg[clk.o['PLL1CFGR']] |= clk.bit('RCC_PLL1CFGR_PLL1RCLKPRE_Pos')
+            if log.mark == 28:
+                # HSE32 /2, PLL1 M=2, N=25.5, R=4, HCLK /2, APB1 /4.
+                clk.sw = 3
+                clk.cr |= clk.bit('RCC_CR_HSEPRE_Pos')
+                clk.reg[clk.o['PLL1CFGR']] = 3 | (1 << 8) | (1 << 4) | (1 << 18)
+                clk.reg[clk.o['PLL1DIVR']] = 24 | (3 << 24)
+                clk.reg[reg_off('RCC_TypeDef', 'PLL1FRACR')] = 4096 << 3
+                clk.reg[clk.o['CFGR2']] = 4 | (5 << 4)
+                clk.reg[clk.o['CFGR3']] = 0
+                uc.mem_write(syms['SystemCoreClock'], (123).to_bytes(4, 'little'))
             if log.mark == 14:
                 # The wait of a crystal that does not start polls with usDelay: no loops
                 uc.mem_write(syms['SystemMicroSecLoopCnt'], bytes(4))
@@ -669,12 +681,12 @@ def main():
     # 8 bus prescalers at 100 MHz
     r = take(14)
     expect(r[:6] == [f100] * 4 + [XTAL, HSE], f'before the prescalers {r[:6]}')
-    expect(r[6:10] == [50_000_000, 25_000_000, f100 >> 4, 0], f'prescaler results {r[6:10]}')
-    expect(r[10:] == [f100, 50_000_000, 25_000_000, f100 >> 4], f'clocks after the prescalers {r[10:]}')
+    expect(r[6:10] == [f100, f100, f100, 0], f'prescaler results {r[6:10]}')
+    expect(r[10:] == [f100] * 4, f'clocks after the prescalers {r[10:]}')
 
-    # 9 low power mode: HCLK divided by 2 and the APB dividers one step down
+    # 9 Low power halves HCLK and each undivided APB follows it.
     r = take(13)
-    expect(r == [1, 1, 50_000_000, 50_000_000, 25_000_000, f100 >> 4, 1, 0, f100, 50_000_000, 25_000_000, f100 >> 4, 0],
+    expect(r == [1, 1] + [f100 // 2] * 4 + [1, 0] + [f100] * 4 + [0],
            f'power modes {r}')
     expect(kinds(9) == ['CFG', 'CFG', 'WS', 'WS', 'CFG', 'CFG'] and [x[1] for x in P(9) if x[0] == 'WS'] == [1, 3],
            f'wait states follow the AHB divider {P(9)}')
@@ -755,6 +767,12 @@ def main():
     r = take(4)
     expect(r == [50_000_000] * 4, f'after Stop in low power {r}')
     expect(len(plls(27)) == 1 and plls(27)[0][1] == 'HSI', f'Stop restore of HSI16 PLL1 {plls(27)}')
+
+    r = take(6)
+    expect(r == [25_500_000, 123, 6_375_000, 25_500_000, 25_500_000, 25_500_000],
+           f'live fractional PLL1 clocks and CMSIS update {r}')
+
+    expect(take(1) == [0], 'PLL1R switch in progress')
 
     # WFI: Stop 1, SLEEPDEEP, no SLEEPONEXIT, the clock before Stop, wait states, flags cleared
     expect(len(wfi) == 3, f'WFI count {len(wfi)}')

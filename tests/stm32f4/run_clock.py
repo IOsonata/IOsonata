@@ -152,15 +152,6 @@ def apb_field(hz, lim):
 	return {1: 0, 2: 4, 4: 5, 8: 6, 16: 7}[apb_div(hz, lim)]
 
 
-def apb_eff(hz, req, lim):
-	"""Frequency in effect of SystemPeriphClockSet: the divider nearest to req, raised to the limit."""
-	div = 16 if req == 0 else (hz + req // 2) // req
-	d = 1 if div < 2 else 2 if div < 4 else 4 if div < 8 else 8 if div < 16 else 16
-	while hz // d > lim and d < 16:
-		d *= 2
-	return hz // d
-
-
 class Model:
 	def __init__(self):
 		self.hse_hz = 8000000
@@ -569,26 +560,29 @@ def test_power_mode(e):
 	check('log of the same mode', e.m.log, [])
 	check('refuse a mode', e.call(pm, 7), 0)
 	check('refuse a mode 2', e.call(pm, 2), 0)
-	# APB1 at 1/4 of the clock, APB2 at the AHB clock, raised to the limit of the bus
-	a1 = apb_eff(hz, hz // 4, P.apb1)
-	a2 = apb_eff(hz, hz, P.apb2)
-	check('APB1 set', e.call('SystemPeriphClockSet', 0, hz // 4), a1)
-	check('APB2 set', e.call('SystemPeriphClockSet', 1, hz), a2)
+	apb = [hz // apb_div(hz, P.apb1), hz // apb_div(hz, P.apb2)]
+	for index, rate in enumerate(apb):
+		for request in (0, rate // 2, 0xFFFFFFFF):
+			check('shared APB rate', e.call('SystemPeriphClockSet', index, request), rate)
+			check('shared APB register writes', e.m.log, [])
 	check('low power', e.call(pm, LOWP), 1)
 	check('mode get', e.call('SystemPowerModeGet'), LOWP)
 	check('AHB divider', e.reg('CFGR') & HPRE, 8 << 4)
 	check('core clock', e.call('SystemCoreClockGet'), hz // 2)
 	check('wait state', e.reg('ACR') & LATENCY, need_ws(hz // 2))
-	check('APB1 keeps its frequency', e.call('SystemPeriphClockGet', 0), a1)
-	check('APB2 in low power', e.call('SystemPeriphClockGet', 1), a2 // 2 if a2 == hz else a2)
-	check('APB1 set in low power', e.call('SystemPeriphClockSet', 0, hz // 8), apb_eff(hz, hz // 8, P.apb1))
+	for index, rate in enumerate(apb):
+		low_rate = min(rate, hz // 2)
+		check('APB in low power', e.call('SystemPeriphClockGet', index), low_rate)
+		check('shared APB request in low power', e.call('SystemPeriphClockSet', index, low_rate // 2), low_rate)
+		check('shared APB register writes in low power', e.m.log, [])
 	f_low = e.var('SystemMicroSecLoopCnt')
 	check('same mode again', e.call(pm, LOWP), 1)
 	check('performance', e.call(pm, PERF), 1)
 	check('wait state back', e.reg('ACR') & LATENCY, need_ws(hz))
 	check('AHB divider back', e.reg('CFGR') & HPRE, 0)
 	check('core clock back', e.call('SystemCoreClockGet'), hz)
-	check('APB1 back', e.call('SystemPeriphClockGet', 0), apb_eff(hz, hz // 8, P.apb1))
+	for index, rate in enumerate(apb):
+		check('APB after restore', e.call('SystemPeriphClockGet', index), rate)
 	check('delay factor follows the clock', e.var('SystemMicroSecLoopCnt') > f_low, True)
 	# A divider set by other code is refused
 	e.m.mem[OFF['CFGR']] |= 4 << 4
@@ -596,9 +590,7 @@ def test_power_mode(e):
 	check('mode kept', e.call('SystemPowerModeGet'), PERF)
 	e.m.mem[OFF['CFGR']] &= ~HPRE
 	# Out of range
-	check('peripheral out of range', e.call('SystemPeriphClockSet', 0, P.max + 1), 0)
 	check('peripheral index', e.call('SystemPeriphClockSet', 2, 1000), 0)
-	check('peripheral zero', e.call('SystemPeriphClockSet', 1, 0), hz // 16)
 	e.start(OSC_RC, 16000000, OSC_RC, 16000000)
 	check('low power at 16 MHz', e.call(pm, LOWP), 1)
 	check('8 MHz', e.call('SystemCoreClockGet'), 8000000)
@@ -773,7 +765,21 @@ def test_factors(e):
 	check('factors set', a[1] > 0 and a[2] > 0 and b[1] > 0, True)
 
 
-TESTS = [test_init, test_hse_fail, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_sleep, test_factors]
+def test_register_readback(e):
+	e.m.reset()
+	e.uc.mem_write(e.sym['SystemCoreClock'][0], (123).to_bytes(4, 'little'))
+	# PLL from HSI /8 x96 /4, AHB /4, APB1 /4. SW still requests HSI.
+	e.m.mem[OFF['PLLCFGR']] = 8 | (96 << 6) | (1 << 16)
+	e.m.mem[OFF['CFGR']] = (2 << 2) | (9 << 4) | (5 << 10)
+	check('live CPU clock', e.call('SystemCoreClockGet'), 12_000_000)
+	check('live HCLK', e.call('SystemHFClockGet'), 12_000_000)
+	check('live APB clock', e.call('SystemPeriphClockGet', 0), 3_000_000)
+	check('getter preserves CMSIS clock', e.var('SystemCoreClock'), 123)
+	e.call('SystemCoreClockUpdate')
+	check('CMSIS clock after update', e.var('SystemCoreClock'), 12_000_000)
+
+
+TESTS = [test_register_readback, test_init, test_hse_fail, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_sleep, test_factors]
 
 
 def main():

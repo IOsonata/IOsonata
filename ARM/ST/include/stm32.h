@@ -46,6 +46,9 @@ SOFTWARE.
 #define IOSONATA_STM32_F0		1
 #include "stm32f0xx.h"
 
+#elif defined(STM32F301x8) || defined(STM32F302x8) || defined(STM32F3)
+#define IOSONATA_STM32_F3		1
+#include "stm32f3xx.h"
 #elif defined(STM32F405xx) || defined(STM32F415xx) || defined(STM32F407xx) || defined(STM32F417xx) || \
 	defined(STM32F427xx) || defined(STM32F437xx) || defined(STM32F429xx) || defined(STM32F439xx) || \
 	defined(STM32F401xx) || defined(STM32F401xC) || defined(STM32F401xE) || defined(STM32F410Tx) || defined(STM32F410Cx) || \
@@ -107,7 +110,11 @@ SOFTWARE.
 
 // Backup registers of the RTC or TAMP, kept over a system reset, Standby and
 // Shutdown, cleared by a backup domain reset
-#if defined(TAMP_BKP31R) || defined(RTC_BKP31R)
+// The F3 RTC has 16 backup registers, the ST header of the F301x8 and F302x8
+// declares 20
+#if defined(IOSONATA_STM32_F3)
+#define IOSONATA_STM32_NB_BKP		16
+#elif defined(TAMP_BKP31R) || defined(RTC_BKP31R)
 #define IOSONATA_STM32_NB_BKP		32
 #elif defined(RTC_BKP19R)
 #define IOSONATA_STM32_NB_BKP		20

@@ -39,6 +39,13 @@ SOFTWARE.
 #include <stdbool.h>
 
 #include "iopinctrl.h"
+#include "stm32_wakepin.h"
+
+#if defined(IOSONATA_STM32_F3)
+// The F3 vector of EXTI line 2 is shared with the touch sense controller
+#define EXTI2_IRQn				EXTI2_TSC_IRQn
+#define EXTI2_IRQHandler		EXTI2_TSC_IRQHandler
+#endif
 
 #define IOPIN_MAX_INT			16
 
@@ -50,12 +57,6 @@ typedef struct {
 
 static Stm32ExtiHook_t s_ExtiHook[IOPIN_MAX_INT];
 
-#if defined(STM32F030x8) || defined(STM32L152xE) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || \
-	defined(IOSONATA_STM32_H7) || defined(IOSONATA_STM32_WBA)
-// GPIO-only applications need not link SystemPowerOff.
-extern void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense) __attribute__((weak));
-#endif
-
 static bool Stm32GpioEnableClock(int PortNo)
 {
 	if (Stm32Gpio(PortNo) == NULL)
@@ -63,7 +64,7 @@ static bool Stm32GpioEnableClock(int PortNo)
 		return false;
 	}
 
-#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_L1)
+#if defined(IOSONATA_STM32_F0) || defined(IOSONATA_STM32_F3) || defined(IOSONATA_STM32_L1)
 	uint32_t mask = 0U;
 
 	switch (PortNo)
@@ -366,13 +367,6 @@ static void Stm32ExtiEdges(int PinNo, IOPINSENSE Sense)
 	EXTI->RTSR = (EXTI->RTSR & ~mask) | rising;
 	EXTI->FTSR = (EXTI->FTSR & ~mask) | falling;
 #endif
-#if defined(STM32F030x8) || defined(STM32L152xE) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || \
-	defined(IOSONATA_STM32_H7) || defined(IOSONATA_STM32_WBA)
-	if (Stm32PowerOffPinInterrupt != NULL)
-	{
-		Stm32PowerOffPinInterrupt(s_ExtiHook[PinNo].PortNo, PinNo, (int)Sense);
-	}
-#endif
 }
 
 static void Stm32ExtiSelect(int PortNo, int PinNo)
@@ -526,6 +520,9 @@ void IOPinDisableInterrupt(int IntNo)
 
 	Stm32ExtiMask(mask, false);
 	Stm32ExtiEdges(IntNo, IOPINSENSE_DISABLE);
+#if defined(STM32_WAKE_AVAILABLE)
+	Stm32WakePinSense(s_ExtiHook[IntNo].PortNo, IntNo, IOPINSENSE_DISABLE);
+#endif
 	Stm32ExtiClear(mask);
 
 	s_ExtiHook[IntNo].Handler = NULL;
@@ -563,7 +560,7 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio, uint32_t PortNo,
 #elif defined(IOSONATA_STM32_L1)
 	RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
 	(void)RCC->APB2ENR;
-#elif defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4)
+#elif defined(IOSONATA_STM32_F3) || defined(IOSONATA_STM32_F4) || defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4)
 	RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
 	(void)RCC->APB2ENR;
 #endif
@@ -575,6 +572,9 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio, uint32_t PortNo,
 	Stm32ExtiSelect((int)PortNo, (int)PinNo);
 	s_ExtiHook[PinNo].PortNo = (uint8_t)PortNo;
 	Stm32ExtiEdges((int)PinNo, Sense);
+#if defined(STM32_WAKE_AVAILABLE)
+	Stm32WakePinSense((int)PortNo, (int)PinNo, (int)Sense);
+#endif
 	Stm32ExtiClear(mask);
 
 	s_ExtiHook[PinNo].pContext = pContext;
@@ -604,8 +604,15 @@ int IOPinAllocateInterrupt(int IntPrio, int PortNo, int PinNo,
 
 void IOPinSetSense(int PortNo, int PinNo, IOPINSENSE Sense)
 {
-	if ((unsigned)PinNo >= IOPIN_MAX_INT ||
-		s_ExtiHook[PinNo].Handler == NULL ||
+	if ((unsigned)PinNo >= IOPIN_MAX_INT || Stm32Gpio(PortNo) == NULL)
+	{
+		return;
+	}
+#if defined(STM32_WAKE_AVAILABLE)
+	// Wakes the MCU from power off with no interrupt of the pin enabled
+	Stm32WakePinSense(PortNo, PinNo, (int)Sense);
+#endif
+	if (s_ExtiHook[PinNo].Handler == NULL ||
 		s_ExtiHook[PinNo].PortNo != (uint8_t)PortNo)
 	{
 		return;

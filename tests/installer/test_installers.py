@@ -54,7 +54,7 @@ case "$1" in
  -C)
    if [[ "$3" == "rev-parse" ]]; then
      if [[ "${!#}" == HEAD ]]; then echo head
-     elif [[ "$TAG" == v1.10.0 ]]; then echo head
+     elif [[ "$TAG" == v1.11.0 ]]; then echo head
      else exit 1; fi
    elif [[ "$3" == config ]]; then echo true
    elif [[ "$3" == "status" ]]; then
@@ -69,7 +69,7 @@ esac
 			source = (INSTALLER / f'clone_iosonata_sdk_{platform}.sh').read_text()
 			functions = '\n'.join(re.findall(r'^clone_\w+\(\) \{.*?^\}', source, re.M | re.S))
 			args = {'clone_or_update_repo': 'url "$EXT/STM32CubeWBA"',
-				'clone_pinned_repo': 'url "$EXT/STM32CubeWBA" v1.10.0',
+				'clone_pinned_repo': 'url "$EXT/STM32CubeWBA" v1.11.0',
 				'clone_cube_wba': ''}[helper]
 			env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
 				EXT=str(root), MODE=mode, TAG=tag, FAIL=fail, DIRTY='true' if dirty else 'false', CALLS=str(root / 'calls'))
@@ -101,8 +101,8 @@ esac
 	def test_pinned_mismatch_and_incomplete_cube_preserve_checkout(self):
 		for platform, shell in self.shells():
 			for helper in ['clone_pinned_repo', 'clone_cube_wba']:
-				for tag in ['', 'other', 'v1.10.0']:
-					if helper == 'clone_pinned_repo' and tag == 'v1.10.0':
+				for tag in ['', 'other', 'v1.11.0']:
+					if helper == 'clone_pinned_repo' and tag == 'v1.11.0':
 						continue
 					with self.subTest(platform=platform, helper=helper, tag=tag):
 						result, preserved, calls = self.run_helper(platform, shell, helper, tag=tag)
@@ -114,7 +114,7 @@ esac
 		for platform, shell in self.shells():
 			for state in ['hal-only', 'complete']:
 				with self.subTest(platform=platform, state=state):
-					result, preserved, calls = self.run_helper(platform, shell, 'clone_cube_wba', tag='v1.10.0', cube_state=state)
+					result, preserved, calls = self.run_helper(platform, shell, 'clone_cube_wba', tag='v1.11.0', cube_state=state)
 					self.assertEqual(result.returncode == 0, state == 'complete')
 					self.assertTrue(preserved)
 					self.assertNotIn('clone ', calls)
@@ -141,7 +141,7 @@ esac
 
 	def test_matching_pin_is_kept(self):
 		for platform, shell in self.shells():
-			result, preserved, calls = self.run_helper(platform, shell, 'clone_pinned_repo', tag='v1.10.0')
+			result, preserved, calls = self.run_helper(platform, shell, 'clone_pinned_repo', tag='v1.11.0')
 			self.assertEqual(result.returncode, 0, result.stderr)
 			self.assertTrue(preserved)
 			self.assertNotIn('clone ', calls)

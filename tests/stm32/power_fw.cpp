@@ -60,6 +60,7 @@ SOFTWARE.
 
 #include "stm32.h"
 #include "coredev/system_core_clock.h"
+#include "stm32_wakepin.h"
 
 #define TEST_ADDR(r)			((uint32_t)(uintptr_t)&(r))
 
@@ -194,24 +195,35 @@ extern "C" __attribute__((used)) const uint32_t g_PwrTestAddr[] = {
 	TEST_PWR,
 };
 
-#if defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || defined(IOSONATA_STM32_H7)
-// The hook of the pin driver, called when a pin interrupt is set up or removed
-extern void Stm32PowerOffPinInterrupt(int PortNo, int PinNo, int Sense);
+// Wake up of the power off, armed by the pin driver
+extern "C" __attribute__((used, noinline)) int PwrTestWakePin(int PortNo, int PinNo, int Sense)
+{
+	return Stm32WakePinSet(PortNo, PinNo, Sense) ? 1 : 0;
+}
 
+// The pin driver, when a pin interrupt is set up or removed
 extern "C" __attribute__((used, noinline)) void PwrTestPinHook(int PortNo, int PinNo, int Sense)
 {
-	Stm32PowerOffPinInterrupt(PortNo, PinNo, Sense);
+	Stm32WakePinSense(PortNo, PinNo, Sense);
 }
-#endif
+
+static void PinHandler(int, void *)
+{
+}
+
+extern "C" int PwrTestPinInterrupt(int PortNo, int PinNo)
+{
+	return IOPinAllocateInterrupt(1, PortNo, PinNo, IOPINSENSE_HIGH_TRANSITION, PinHandler, nullptr);
+}
 
 // Keeps the power functions the emulator calls, never run
 extern "C" void ResetHandler(void)
 {
 	SystemRetRegWrite(SystemRetRegCount(), SystemRetRegRead((int)SystemResetReason()));
-	(void)SystemWakePin(0, 0, 0);
-#if defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || defined(IOSONATA_STM32_H7)
+	(void)PwrTestWakePin(0, 0, 0);
 	PwrTestPinHook(0, 0, 0);
-#endif
+	IOPinDisableInterrupt(PwrTestPinInterrupt(0, 0));
+	IOPinSetSense(0, 0, IOPINSENSE_DISABLE);
 	(void)SystemRamRetain(0, 0, true);
 	SystemPowerOff();
 }

@@ -76,6 +76,7 @@ HSION, HSIRDY, HSEON, HSERDY, HSEBYP, CSSON, PLLON, PLLRDY = 1 << 0, 1 << 1, 1 <
 SW, SWS, HPRE, PLLSRC, PLLXTPRE, PLLMUL = 3, 3 << 2, 15 << 4, 1 << 16, 1 << 17, 15 << 18
 LSION, LSIRDY = 1, 2
 LSEON, LSERDY, LSEBYP, RTCSEL, RTCEN = 1, 2, 4, 3 << 8, 1 << 15
+RTCSEL_LSE, RTCSEL_LSI, RTCSEL_HSE = 1 << 8, 2 << 8, 3 << 8
 PWREN = 1 << 28
 LATENCY, PRFTBE, PRFTBS = 7, 1 << 4, 1 << 5
 LPDS, PDDS, CWUF, DBP = 1, 2, 4, 1 << 8
@@ -451,20 +452,13 @@ def test_lf_lsi(e):
 	check('no wait', e.call('SystemLowFreqClockStartTime'), 0)
 	e.call('SystemLowFreqClockDisable')
 	check('running LSI kept', bool(e.reg('CSR') & LSION), True)
-	# Counted on by the RTC: not stopped
-	m.mem[OFF['CSR']] = 0
-	m.lsi_cnt = 0
-	check('Enable', e.call('SystemLowFreqClockEnable'), 1)
-	m.mem[OFF['BDCR']] = RTCEN | (3 << 8)
-	e.call('SystemLowFreqClockDisable')
-	check('LSI kept for the RTC', bool(e.reg('CSR') & LSION), True)
-	# RTC on the other oscillator does not hold the LSI
-	m.mem[OFF['BDCR']] = RTCEN | (1 << 8)
-	m.mem[OFF['CSR']] = 0
-	m.lsi_cnt = 0
-	e.call('SystemLowFreqClockEnable')
-	e.call('SystemLowFreqClockDisable')
-	check('LSI stopped, the RTC uses the LSE', e.reg('CSR') & LSION, 0)
+	for source, keep in ((RTCSEL_LSI, True), (RTCSEL_LSE, False), (RTCSEL_HSE, False)):
+		m.mem[OFF['CSR']] = 0
+		m.lsi_cnt = 0
+		m.mem[OFF['BDCR']] = RTCEN | source
+		check('Enable LSI', e.call('SystemLowFreqClockEnable'), 1)
+		e.call('SystemLowFreqClockDisable')
+		check(f'LSI after last release, RTCSEL={source >> 8}', bool(e.reg('CSR') & LSION), keep)
 
 
 def test_lf_lse(e):
@@ -495,7 +489,7 @@ def test_lf_lse(e):
 		check('one Disable stops it', e.reg('BDCR') & LSEON, 0)
 		# RTC counts on the LSE
 		check('Enable', e.call('SystemLowFreqClockEnable'), 1)
-		m.mem[OFF['BDCR']] |= RTCEN | (1 << 8)
+		m.mem[OFF['BDCR']] |= RTCEN | RTCSEL_LSE
 		e.call('SystemLowFreqClockDisable')
 		check('LSE kept for the RTC', bool(e.reg('BDCR') & LSEON), True)
 
@@ -552,7 +546,19 @@ def test_factors(e):
 		check(f'{hz} Hz ns factor', e.var('SystemnsDelayFactor'), ns_rate * 65536 // 1000000000)
 
 
-TESTS = [test_init, test_hse_fail, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_sleep, test_factors]
+def test_register_readback(e):
+	e.m.reset()
+	e.uc.mem_write(e.sym['SystemCoreClock'][0], (123).to_bytes(4, 'little'))
+	# PLL from HSI/2, x6, AHB /2, APB /4. SW still requests HSI.
+	e.m.mem[OFF['CFGR']] = (2 << 2) | (4 << 18) | (8 << 4) | (5 << 8)
+	check('live CPU clock', e.call('SystemCoreClockGet'), 12_000_000)
+	check('live APB clock', e.call('SystemPeriphClockGet', 0), 3_000_000)
+	check('getter preserves CMSIS clock', e.var('SystemCoreClock'), 123)
+	e.call('SystemCoreClockUpdate')
+	check('CMSIS clock after update', e.var('SystemCoreClock'), 12_000_000)
+
+
+TESTS = [test_register_readback, test_init, test_hse_fail, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_sleep, test_factors]
 
 
 def main():

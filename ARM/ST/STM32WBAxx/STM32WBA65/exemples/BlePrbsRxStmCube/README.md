@@ -1,16 +1,16 @@
 # BlePrbsRxStmCube: STM32Cube PRBS receiver comparison
 
 This is an Eclipse managed ARM GCC application for STM32WBA65I-DK1.
-It builds ST's STM32CubeWBA v1.10.0 BLE_DataThroughput_Client sources,
+It builds ST's STM32CubeWBA v1.11.0 BLE_DataThroughput_Client sources,
 HAL, sequencer, host timers, host library and Basic Plus controller library.
 It does not link the IOsonata Bluetooth or MCU libraries. This is a separate firmware for comparing the
 ST reference integration with the IOsonata integration.
 
 ## Setup
 
-1. Install the complete STM32CubeWBA v1.10.0 package, including its drivers,
+1. Install the complete STM32CubeWBA v1.11.0 package, including its drivers,
    CMSIS, utilities and STM32_WPAN middleware. A Git checkout needs the
-   submodules for those dependencies at the revisions pinned by v1.10.0.
+   submodules for those dependencies at the revisions pinned by v1.11.0.
 2. Put it at `~/IOcomposer/external/STM32CubeWBA`, alongside
    `~/IOcomposer/IOsonata`. Alternatively, after importing, edit the project's
    `CUBE_WBA` linked-resource path variable under Properties > Resource >
@@ -23,7 +23,7 @@ ST reference integration with the IOsonata integration.
    The ST linker script reserves the last 16 KB of flash for ST NVM;
    this firmware does not preserve IOsonata bond-storage compatibility.
 
-The local `src/main.c` is the CubeWBA v1.10.0 sample with only the USART1
+The local `src/main.c` is the CubeWBA v1.11.0 sample with only the USART1
 baud rate changed to 1000000, matching IOsonata BlePrbsRx.
 
 The project uses the same GNU ARM managed toolchain as the other `ioc`
@@ -88,11 +88,10 @@ The native stack event delivery and UART drivers remain different. Earlier
 measurements with separate checkers or UART rates do not isolate stack cost.
 
 
-The application sources are unchanged from the working comparison at commit
-`6bfba38a`. Only configuration and managed-project settings differ: Basic Plus
-controller/library headers and compiler feature selection, two-link capacity,
-maximum MTU 251, the default prepare-write list, no CoC channels, and RF power
-table 0. The host FIFO remains 4096 bytes and the memory-block margin remains 80.
+The comparison uses the Basic Plus controller and its matching headers. It keeps
+the two-link capacity, maximum MTU of 251, default prepare-write list, zero CoC
+channels and RF power table 0. The host FIFO is 4096 bytes and the memory-block
+margin is 80. The v2.11.0 controller buffer is allocated separately from the host FIFO.
 
 Extended advertising stays disabled because the original application handles
 legacy advertising reports only. The benchmark still requests one connection
@@ -100,8 +99,8 @@ at 15 ms, negotiates MTU 247 and runs both PHY trials. ST's original NVM sizing
 and explicit TX-power command remain unchanged. This is a configuration-only
 comparison, not an exact match of every IOsonata initialization parameter.
 
-`src/app_ble.c` is copied from STM32CubeWBA v1.10.0, commit
-`4ccfd1526870263657ec8e0854c64cda6ed2b5da`, directory
+`src/app_ble.c` is copied from STM32CubeWBA v1.11.0, commit
+`48288f7dc7a95216622fa778ee1523f850311568`, directory
 `Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_DataThroughput_Client/STM32_WPAN/App`.
 It retains ST's license notice. Its changes select `PrbsClientInit` and copy
 both spans of host event payloads into ST's event storage with length checks.
@@ -122,6 +121,9 @@ ST's command/event headers, with mocked commands, timer and sequencer hooks.
 It checks automatic two-trial sequencing, discovery, command parameters,
 notification ownership, PRBS, measurement boundaries, aborts and retries at
 O0/O2 with UBSan. It does not emulate the closed ST host/controller libraries.
+
+The v1.11.0 Debug and Release builds and host regression checks pass. Hardware
+throughput measurements below are from the earlier SDK.
 
 Earlier Eclipse Embedded CDT 2025-12 managed Debug/Release builds were checked on Linux
 with Arm GNU GCC 13.2.1 and the v1.10.0 pinned dependencies. Both images include

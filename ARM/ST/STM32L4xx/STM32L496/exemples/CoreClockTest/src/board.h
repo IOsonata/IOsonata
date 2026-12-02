@@ -50,7 +50,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define LED2_PIN		2
 #define LED2_PINOP		IOPINOP_GPIO
 
-#define UART_DEVNO			5
+#define UART_DEVNO			0
 #define UART_RX_PORT		IOPORTG//6//3
 #define UART_RX_PIN			8//6
 #define UART_RX_PINOP		IOPINOP_FUNC8//(0x82)	// AF8
@@ -74,5 +74,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 // Internal sources only; external crystal frequency is not assumed.
 #define CLOCK_DEMO_IRQ_PRIORITY 1
+
+// The 100 ms sample must fit within one TIM6 period with interrupts masked.
+#define CORE_CLOCK_TEST_HF_TIMER_FREQ 250000U
 
 #endif // __BOARD_H__

@@ -54,7 +54,8 @@ int main() {
 	check_power_off(PWR_CSR_EWUP1 | PWR_CSR_EWUP2);
 	IOPinSetSense(IOPORTC, 13, IOPINSENSE_LOW_TRANSITION);
 	check_power_off(PWR_CSR_EWUP1);
-	assert(SystemWakePin(IOPORTC, 13, IOPINSENSE_HIGH_TRANSITION));
+	IOPinDisableInterrupt(13);
+	IOPinSetSense(IOPORTC, 13, IOPINSENSE_HIGH_TRANSITION);
 	IOPinDisableInterrupt(0);
 	check_power_off(PWR_CSR_EWUP2);
 #endif

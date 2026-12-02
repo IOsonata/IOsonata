@@ -4,7 +4,7 @@
 Run: python3 tests/stm32l4/run_clock.py
 
 The production system file, ARM/ST/STM32L4xx/src/system_stm32l4xx.c, is built
-at -O0 and -Os for the STM32L476 (80 MHz) and the STM32L4R5 (120 MHz, boost
+at -O0 and -Os for the STM32L432 and STM32L476 (80 MHz) and STM32L4R5 (120 MHz, boost
 mode). The emulator calls its functions directly against a model of the RCC,
 FLASH ACR, PWR CR1, SR2, SCR and CR5 and SCB SCR. The model applies:
 
@@ -110,6 +110,7 @@ class Part:
 
 
 PARTS = [
+	Part('STM32L432', 'STM32L432xx', 'cortex-m4', 80000000, 4000000, 86, 8, 16000000, False),
 	Part('STM32L476', 'STM32L476xx', 'cortex-m4', 80000000, 4000000, 86, 8, 16000000, False),
 	Part('STM32L4R5', 'STM32L4R5xx', 'cortex-m4', 120000000, 2660000, 127, 16, 20000000, True),
 ]
@@ -501,6 +502,19 @@ def test_init(e):
 		check(label + ' peripheral 2', e.call('SystemPeriphClockGet', 2), 0)
 
 
+def test_clock_readback(e):
+	e.start(OSC_RC, 48000000, OSC_RC, 0)
+	# Change the active source and dividers without a CMSIS clock update.
+	e.m.mem[OFF['CR']] = MSION | MSIRDY | MSIRGSEL | (6 << 4)
+	e.m.mem[OFF['CFGR']] = (8 << 4) | (4 << 8) | (5 << 11)
+	check('live MSI and AHB', e.call('SystemCoreClockGet'), 2000000)
+	check('live HF clock', e.call('SystemHFClockGet'), 2000000)
+	check('live APB1', e.call('SystemPeriphClockGet', 0), 1000000)
+	check('live APB2', e.call('SystemPeriphClockGet', 1), 500000)
+	e.call('SystemCoreClockUpdate')
+	check('CMSIS clock update', e.var('SystemCoreClock'), 2000000)
+
+
 def test_hse_fail(e):
 	for core in (OSC_XTAL, OSC_TCXO):
 		for freq in (0, 24000000, 10000000):
@@ -535,25 +549,29 @@ def test_power_mode(e):
 	check('log of the same mode', e.m.log, [])
 	check('refuse a mode', e.call(pm, 7), 0)
 	check('refuse a mode 2', e.call(pm, 2), 0)
-	# APB1 at 1/4 of the clock, APB2 at the AHB clock
-	check('APB1 set', e.call('SystemPeriphClockSet', 0, hz // 4), hz // 4)
-	check('APB2 set', e.call('SystemPeriphClockSet', 1, hz), hz)
+	apb = [hz // 2] * 2
+	for index, rate in enumerate(apb):
+		for request in (0, rate // 2, 0xFFFFFFFF):
+			check('shared APB rate', e.call('SystemPeriphClockSet', index, request), rate)
+			check('shared APB register writes', e.m.log, [])
 	check('low power', e.call(pm, LOWP), 1)
 	check('mode get', e.call('SystemPowerModeGet'), LOWP)
 	check('AHB divider', e.reg('CFGR') & HPRE, 8 << 4)
 	check('core clock', e.call('SystemCoreClockGet'), hz // 2)
 	check('wait state', e.reg('ACR') & LATENCY, max(0, -(-(hz // 2) // part.ws_step) - 1))
-	check('APB1 keeps its frequency', e.call('SystemPeriphClockGet', 0), hz // 4)
-	check('APB2 follows the AHB', e.call('SystemPeriphClockGet', 1), hz // 2)
-	check('APB1 set in low power', e.call('SystemPeriphClockSet', 0, hz // 8), hz // 8)
-	check('APB1 in low power', e.call('SystemPeriphClockGet', 0), hz // 8)
+	for index, rate in enumerate(apb):
+		low_rate = min(rate, hz // 2)
+		check('APB in low power', e.call('SystemPeriphClockGet', index), low_rate)
+		check('shared APB request in low power', e.call('SystemPeriphClockSet', index, low_rate // 2), low_rate)
+		check('shared APB register writes in low power', e.m.log, [])
 	f_low = e.var('SystemMicroSecLoopCnt')
 	check('same mode again', e.call(pm, LOWP), 1)
 	check('performance', e.call(pm, PERF), 1)
 	check('wait state back', e.reg('ACR') & LATENCY, max(0, -(-hz // part.ws_step) - 1))
 	check('AHB divider back', e.reg('CFGR') & HPRE, 0)
 	check('core clock back', e.call('SystemCoreClockGet'), hz)
-	check('APB1 back', e.call('SystemPeriphClockGet', 0), hz // 8)
+	for index, rate in enumerate(apb):
+		check('APB after restore', e.call('SystemPeriphClockGet', index), rate)
 	check('delay factor follows the clock', e.var('SystemMicroSecLoopCnt') > f_low, True)
 	# A divider set by other code is refused
 	e.m.mem[OFF['CFGR']] |= 4 << 4
@@ -561,9 +579,7 @@ def test_power_mode(e):
 	check('mode kept', e.call('SystemPowerModeGet'), PERF)
 	e.m.mem[OFF['CFGR']] &= ~HPRE
 	# Out of range
-	check('peripheral out of range', e.call('SystemPeriphClockSet', 0, part.max_hz + 1), 0)
 	check('peripheral index', e.call('SystemPeriphClockSet', 2, 1000), 0)
-	check('peripheral zero', e.call('SystemPeriphClockSet', 1, 0), hz // 16)
 	e.start(OSC_RC, 48000000, OSC_RC, 16000000)
 	check('low power at 16 MHz', e.call(pm, LOWP), 1)
 	check('8 MHz', e.call('SystemCoreClockGet'), 8000000)
@@ -741,6 +757,13 @@ def test_sleep(e):
 
 
 def test_factors(e):
+	if e.part.define in ('STM32L432xx', 'STM32L476xx'):
+		for hz, us, ns in ((80000000, 9994965, 26641846), (40000000, 4998230, 13320923)):
+			e.start(OSC_RC, 48000000, OSC_RC, hz)
+			check('calibration frequency', e.call('SystemCoreClockGet'), hz)
+			check('us factor', e.var('SystemMicroSecLoopCnt'), us * 65536 // 1000000)
+			check('ns factor', e.var('SystemnsDelayFactor'), ns * 65536 // 1000000000)
+		return
 	e.start(OSC_RC, 48000000, OSC_RC, 0)
 	a = (e.call('SystemCoreClockGet'), e.var('SystemMicroSecLoopCnt'), e.var('SystemnsDelayFactor'))
 	e.start(OSC_RC, 48000000, OSC_RC, 16000000)
@@ -750,7 +773,7 @@ def test_factors(e):
 	check('factors set', a[1] > 0 and a[2] > 0 and b[1] > 0, True)
 
 
-TESTS = [test_init, test_hse_fail, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_msi_lock, test_sleep, test_factors]
+TESTS = [test_init, test_clock_readback, test_hse_fail, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_msi_lock, test_sleep, test_factors]
 
 
 def main():

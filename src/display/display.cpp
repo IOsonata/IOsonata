@@ -38,6 +38,7 @@ SOFTWARE.
 #include "istddef.h"
 #include "idelay.h"
 #include "display/display.h"
+#include "display/display_7seg.h"
 #include "iopinctrl.h"
 #include "display/ifont.h"
 
@@ -311,3 +312,94 @@ void DisplayDotMatrix::printf(const char *pFormat, ...)
     Print(buff, -1);
 }
 #endif
+
+// Seven-segment characters. Bits 0..6 correspond to a, b, c, d, e, f, g.
+static uint8_t SegmentGlyph(char Ch)
+{
+	static const uint8_t digit[] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
+
+	if (Ch >= '0' && Ch <= '9')
+	{
+		return digit[Ch - '0'];
+	}
+	return Ch == '-' ? 0x40 : 0;
+}
+
+Display7Seg::Display7Seg(uint8_t *pDigits, uint16_t Count)
+	: vpDigits(pDigits), vbEnabled(false)
+{
+	vCfg = {};
+	Type(DISPL_TYPE_ALPHA);
+	SetDevRes(Count, 1);
+	SetCursor(0, 0);
+}
+
+bool Display7Seg::Enable()
+{
+	vbEnabled = Valid() && WriteDigits(vpDigits);
+	return vbEnabled;
+}
+
+void Display7Seg::Disable()
+{
+	if (Valid())
+	{
+		WriteDigits(nullptr);
+	}
+	vbEnabled = false;
+}
+
+bool Display7Seg::Refresh()
+{
+	return Valid() && (!vbEnabled || WriteDigits(vpDigits));
+}
+
+bool Display7Seg::Fill(char Ch)
+{
+	memset(vpDigits, SegmentGlyph(Ch), Width());
+	SetCursor(0, 0);
+	return Refresh();
+}
+
+void Display7Seg::Clear()
+{
+	Fill(' ');
+}
+
+void Display7Seg::Print(const char *pStr, uint32_t Color)
+{
+	(void)Color;
+	if (pStr == nullptr || vCurLine != 0)
+	{
+		return;
+	}
+	while (*pStr && vCurCol < Width())
+	{
+		vpDigits[vCurCol++] = SegmentGlyph(*pStr++);
+	}
+	Refresh();
+}
+
+bool Display7Seg::ShowNumber(uint32_t Value)
+{
+	uint32_t remaining = Value;
+	uint16_t size = Width();
+	uint16_t pos;
+
+	for (pos = 0; pos < size && remaining; pos++)
+	{
+		remaining /= 10;
+	}
+	if (remaining || size == 0)
+	{
+		return false;
+	}
+	memset(vpDigits, 0, size);
+	pos = size;
+	do
+	{
+		vpDigits[--pos] = SegmentGlyph('0' + Value % 10);
+		Value /= 10;
+	} while (Value);
+	return Refresh();
+}

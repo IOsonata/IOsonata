@@ -111,6 +111,14 @@ SOFTWARE.
 #define ST_TIM15_IRQn			TIM15_IRQn
 #define ST_TIM16_IRQn			TIM16_IRQn
 #define ST_TIM17_IRQn			TIM17_IRQn
+#elif defined(STM32F3)
+// F301x8 and F302x8: TIM1 update shares its vector with TIM16, the other
+// TIM1 vectors with TIM15 and TIM17
+#define ST_TIM1_IRQn			TIM1_UP_TIM16_IRQn
+#define ST_TIM6_IRQn			TIM6_DAC_IRQn
+#define ST_TIM15_IRQn			TIM1_BRK_TIM15_IRQn
+#define ST_TIM16_IRQn			TIM1_UP_TIM16_IRQn
+#define ST_TIM17_IRQn			TIM1_TRG_COM_TIM17_IRQn
 #elif defined(IOSONATA_STM32_L1)
 #define ST_TIM6_IRQn			TIM6_IRQn
 #define ST_TIM7_IRQn			TIM7_IRQn
@@ -522,6 +530,23 @@ static const int32_t s_StTimSetup[ST_TIM_CNT] = {
 // NUCLEO-L152RE at 32 MHz: TIM6, TIM7, TIM10, TIM11, TIM9, TIM2, TIM3, TIM4, TIM5.
 static const int32_t s_StTimSetup[ST_TIM_CNT] = {
 	157750, 172125, 121562, 132188, 149031, 168157, 182719, 197312, 211875
+};
+#elif defined(STM32L432xx)
+// NUCLEO-L432KC at 80 MHz, TIM6, TIM7, TIM16, TIM15, TIM2, TIM1.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	62750, 72900, 65425, 76050, 95200, 103600
+};
+#elif defined(STM32L475xx) || defined(STM32L476xx)
+// B-L475E-IOT01A2 at 80 MHz, in device order.
+// TIM6, TIM7, TIM16, TIM17, TIM15, TIM2, TIM3, TIM4, TIM5, TIM1, TIM8.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	67975, 78600, 72375, 82975, 102975, 115825,
+	118750, 129150, 140375, 148575, 162100
+};
+#elif defined(STM32WBA65xx)
+// STM32WBA65I-DK1 at 100 MHz: TIM16, TIM17, TIM2, TIM3, TIM4, TIM1.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	24160, 28610, 34960, 39710, 44450, 49090
 };
 #else
 static const int32_t s_StTimSetup[ST_TIM_CNT] = { 0, };
