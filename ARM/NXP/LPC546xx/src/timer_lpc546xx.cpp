@@ -48,8 +48,14 @@ LpcTimer_t g_LpcTimer[] = {
 
 const int g_LpcTimerCount = sizeof(g_LpcTimer) / sizeof(g_LpcTimer[0]);
 
-// 0 until TimerTest measures them
-const int32_t g_LpcTimerSetup[sizeof(g_LpcTimer) / sizeof(g_LpcTimer[0])] = { 0 };
+const int32_t g_LpcTimerSetup[sizeof(g_LpcTimer) / sizeof(g_LpcTimer[0])] = {
+#if defined(LPC54628_SERIES)
+	// TimerTest at 220 MHz, in DevNo order: CTIMER3, CTIMER4, CTIMER0, CTIMER1, CTIMER2.
+	8500, 9417, 11583, 12583, 17250
+#else
+	0
+#endif
+};
 
 uint32_t LpcTimerBaseFreq(const LpcTimer_t *pDev)
 {
