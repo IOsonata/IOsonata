@@ -17,7 +17,12 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
    project (both Debug and Release where supported). Use the normal UART
    at 1,000,000 baud. Run without a debugger attached for sleep tests.
 2. Run CoreClockTest after a power cycle. Check its final
-   `CoreClockTest complete: 0 failures` line.
+   `CoreClockTest complete: 0 failures` line. To verify the startup rate,
+   set `CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ` in the application build to
+   the expected CPU frequency for the chosen oscillator and dividers.
+   Exercise the default and a supported non-default startup rate on
+   variable-speed ports. Check `Startup clock: PASS` on each boot.
+   An ordinary build checks only that the initial clock readback is nonzero.
 3. Run TimerTest and check that every reported timer is exercised and the
    final line reads `TimerTest complete: 0 failures`.
 4. Build CorePowerTest using the same managed-project workflow. Run it

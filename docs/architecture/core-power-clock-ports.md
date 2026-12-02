@@ -22,7 +22,7 @@ boards, cores, speeds and wake modes actually exercised.
 | SAM4LC / SAM4LS | The power code still owns the EIC wake-pin configuration. `SystemSleep` acknowledges the EIC flags before WFI. Move wake-pin ownership to the pin driver. SAM4L clock and timer measurements are recorded separately. |
 | ESP32-C3 / C6 | `Esp32ClockBusy` reads UART and timer registers on source selection and on the sleep path. `SystemSleep` falls back to WFI when `Esp32ClockSleepAllowed` refuses light sleep. The application owns device preparation for sleep. |
 | RP2040 / RP2350 | Startup source selection is private and GPIO owns wake. The RP2 port notes specify register-derived clock rates. `SystemPeriphClockSet(0, ...)` can still change the shared `clk_peri` mux when neither UART holds it. Port rule 5 permits a divider change only for a clock feeding a single device. |
-| Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
+| Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The SAM D11/D21, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
 | nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
 | STM32 System OFF wake | The pin driver arms the PWR wake input with `IOPinSetSense` or the pin interrupt (`stm32_wakepin.h`) on every STM32 family. The power code keeps no wake table, mask or GPIO read and no `SystemWakePin`. On F0, F401 and L1, arming EWUP enables the input pull-down immediately. Stop wake uses EXTI. The [STM32F0308-DISCO retest](core-clock-power-validation.md#december-1-wake-pin-retest) verified B1 on PA0 through 18 Stop wakes and five System OFF wakes. The [NUCLEO-L152RE B1 retest](core-clock-power-validation.md#december-1-nucleo-l152re-b1-retest) verified three Stop wakes on PC13. The L152 PA0 System OFF retest remains pending. |
 | nRF54H20 | The two Arm projects and the RISC-V skeleton are deferred in the supported-target inventory. |
@@ -1172,16 +1172,22 @@ have no exact generic reason bit and are not mislabeled as CPU lockup. RSTSR2
 cold/warm history is left untouched. Startup option words keep WDT and IWDT
 auto-start disabled; sleep and clock selection do not feed or start them.
 
-SystemInit configures the oscillators from g_McuOsc. LOW_POWER halves ICLK
-and divides any bus or flash clock that would exceed the reduced CPU rate.
+SystemInit takes the oscillator selection and CPU frequency from `g_McuOsc`.
+A zero `CoreFreq` selects the full source rate. A nonzero request selects
+the fastest CPU clock at or below the request, down to the source divided
+by 64. With a 48 MHz source and a 24 MHz request, all four peripheral
+clocks and the flash clock start at 24 MHz. LOW_POWER selects the next
+slower divider when available. The USB source keeps its configured rate.
 With the default 48 MHz setup, PCLKB stays at 24 MHz. PERFORMANCE restores
 the startup dividers. The clock update applies the dividers to the configured
 source frequency and updates the delay factors. Both modes preserve the
 oscillator-stop fallback.
 
 The clock register model covers startup, CPU divider changes, oscillator
-faults and USB clock selection. Hardware wake, delay timing and current
-measurements remain pending.
+faults and USB clock selection. Earlier board runs at 48 and 24 MHz are in
+the [hardware validation summary](core-clock-power-validation.md#november-30-hardware-validation-summary).
+The 24 MHz startup request and subsequent 12 MHz low-power mode await board
+verification.
 
 Reference: RA4M1 hardware manual R01UH0887EJ0110, chapters 5, 8, 10 and 13,
 and the RA4M1 feature definitions in Renesas FSP.

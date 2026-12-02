@@ -124,8 +124,58 @@ static void reset_model(void)
 	for(unsigned i=0;i<32;i++)links[i]=0x0101002B;
 }
 static void pass(const char *name){++checks;printf("PASS %u: %s\n",checks,name);}
+static void test_startup_cpu(uint32_t request, uint32_t expected, bool usb)
+{
+	uint32_t startup;
+	unsigned idx;
+
+	reset_model();
+	g_McuOsc.CoreFreq = request;
+	g_McuOsc.bUSBClk = usb;
+	SystemInit();
+	startup = dividers;
+	assert(SystemCoreClockGet() == expected);
+	assert(SystemPowerModeGet() == SYSTEM_POWER_MODE_PERFORMANCE);
+	assert(g_McuOsc.CoreOsc.Freq == 48000000U);
+	assert(SystemPeriphClockGet(1) == (expected > 24000000U ? 24000000U : expected));
+	assert(sys[0x31] == (expected > 32000000U));
+	if (expected > 750000U)
+	{
+		assert(SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));
+		assert(SystemPowerModeGet() == SYSTEM_POWER_MODE_LOW_POWER);
+		assert(SystemCoreClockGet() == expected / 2U);
+		for (idx = 0; idx < 4; idx++)
+		{
+			assert(SystemPeriphClockGet(idx) == expected / 2U);
+		}
+	}
+	else
+	{
+		assert(!SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));
+		assert(dividers == startup);
+	}
+	assert(SystemUsbClockGet() == (usb ? 48000000U : 0U));
+	assert(SystemPowerModeSet(SYSTEM_POWER_MODE_PERFORMANCE));
+	assert(SystemCoreClockGet() == expected);
+	assert(dividers == startup);
+}
+
 int main(void)
 {
+	const uint32_t rates[] = {48000000U, 24000000U, 12000000U, 6000000U,
+		3000000U, 1500000U, 750000U};
+	unsigned idx;
+
+	for (idx = 0; idx < sizeof(rates) / sizeof(rates[0]); idx++)
+	{
+		test_startup_cpu(rates[idx], rates[idx], false);
+	}
+	test_startup_cpu(0U, 48000000U, false);
+	test_startup_cpu(UINT32_MAX, 48000000U, false);
+	test_startup_cpu(23999999U, 12000000U, false);
+	test_startup_cpu(1U, 750000U, false);
+	test_startup_cpu(24000000U, 24000000U, true);
+	pass("startup CPU request, divider limits, low power, restoration and USB clock");
 	reset_model();SystemInit();assert(SystemCoreClock==48000000);assert(dividers==0x10010100);assert(sys[0x31]==1&&cache==1&&protect==0);assert(sys[0xA5]==5&&hocowtcr_writes==0);
 	assert(SystemMicroSecLoopCnt == UsDelayFactor(5999192U) && SystemnsDelayFactor == NsDelayFactor(15969173U));
 	assert(SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));

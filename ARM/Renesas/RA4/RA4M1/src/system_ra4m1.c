@@ -53,6 +53,9 @@ SOFTWARE.
 #define RA4M1_RESET_DIV     0x44044444UL
 #define RA4M1_FAST_DIV      0x10010100UL
 #define RA4M1_SLOW_DIV      0x00000000UL
+// One bit at the bottom of each SCKDIVCR field, including the PCKB copy.
+#define RA4M1_DIV_FIELDS    0x11011111UL
+#define RA4M1_MAX_DIV_SHIFT 6U
 
 #if RA4M1_MOSC_WAIT > 9U || RA4M1_SOSC_DRIVE > 3U
 #error "Invalid RA4M1 oscillator control setting"
@@ -191,6 +194,7 @@ static bool Ra4m1MakePlan(OSC_TYPE Type, uint32_t Freq, bool Usb,
 						 Ra4m1ClockPlan_t *pPlan)
 {
 	Ra4m1ClockPlan_t plan = {0};
+	unsigned shift = 0;
 	plan.SourceHz = Freq;
 	if (Type == OSC_TYPE_RC)
 	{
@@ -223,7 +227,18 @@ static bool Ra4m1MakePlan(OSC_TYPE Type, uint32_t Freq, bool Usb,
 	// Bits [18:16], although reserved, must mirror PCKB[2:0].
 	// At <=32 MHz all clock domains can use the undivided source.
 	plan.Dividers = plan.SourceHz > 32000000UL ? RA4M1_FAST_DIV : RA4M1_SLOW_DIV;
-	plan.FlashWait = plan.SourceHz > 32000000UL ? 1U : 0U;
+	if (g_McuOsc.CoreFreq != 0U)
+	{
+		while (shift < RA4M1_MAX_DIV_SHIFT && (plan.SourceHz >> shift) > g_McuOsc.CoreFreq)
+		{
+			shift++;
+		}
+		if (shift > 0U)
+		{
+			plan.Dividers = shift * RA4M1_DIV_FIELDS;
+		}
+	}
+	plan.FlashWait = (plan.SourceHz >> shift) > 32000000UL ? 1U : 0U;
 	*pPlan = plan;
 	return true;
 }
@@ -665,21 +680,18 @@ SYSTEM_POWER_MODE SystemPowerModeGet(void)
 bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 {
 	uint32_t dividers = s_PerformanceDividers;
+	unsigned shift = (dividers >> 24) & 7U;
 	uint32_t state;
 	uint16_t protect;
 	bool ready;
 
 	if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
 	{
-		// Divide ICLK by two. PCLK and FCLK must stay at or below ICLK.
-		// Keep domains already divided, including SCI's 24 MHz PCLKB.
-		for (unsigned shift = 0; shift <= 28; shift += 4)
+		if (shift >= RA4M1_MAX_DIV_SHIFT)
 		{
-			if (shift != 20 && ((dividers >> shift) & 7U) == 0)
-			{
-				dividers |= 1UL << shift;
-			}
+			return false;
 		}
+		dividers = (shift + 1U) * RA4M1_DIV_FIELDS;
 	}
 	else if (Mode != SYSTEM_POWER_MODE_PERFORMANCE)
 	{
