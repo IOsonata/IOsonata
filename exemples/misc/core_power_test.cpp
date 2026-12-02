@@ -657,7 +657,13 @@ int main(void)
 		IOPinSetSense(WAKE_BUT_PORT, WAKE_BUT_PIN, WAKE_BUT_SENSE);
 		// Keep interrupts enabled while UART sends the final message.
 		PowerTestFlush();
+#if defined(CORE_POWER_TEST_UART_OFF) && CORE_POWER_TEST_UART_OFF
+		UARTDisable(&s_Uart);
+#endif
 		SystemPowerOff();
+#if defined(CORE_POWER_TEST_UART_OFF) && CORE_POWER_TEST_UART_OFF
+		UARTEnable(&s_Uart);
+#endif
 		IOPinSetSense(WAKE_BUT_PORT, WAKE_BUT_PIN, IOPINSENSE_DISABLE);
 		CorePowerTestResult("System OFF returned unexpectedly", false);
 		CorePowerTestSummary();
