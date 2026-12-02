@@ -58,6 +58,7 @@ SOFTWARE.
 #include <stdint.h>
 #include <string.h>
 
+#include "clock_lpc546xx.h"
 #include "LPC546xx.h"
 
 #include "net/ethernet.h"
@@ -415,7 +416,7 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 	uint16_t id2;
 	uint16_t control = 0x8000;
 	uint8_t mac = 0;
-	uint32_t clock = SystemCoreClockGet();
+	uint32_t clock = SystemPeriphClockGet(LPC546XX_PCLK_AHB);
 
 	if (pDev == nullptr || pCfg == nullptr || pCfg->DevNo != 0 || pCfg->pIOPinMap == nullptr ||
 		pCfg->NbIOPins != ETH_NB_PINS || pCfg->PhyAddr < 0 || pCfg->PhyAddr > 31 || pCfg->IntPrio < 0 ||

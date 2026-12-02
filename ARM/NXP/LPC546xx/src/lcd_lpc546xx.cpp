@@ -37,6 +37,7 @@ SOFTWARE.
 #include <stdint.h>
 #include <string.h>
 
+#include "clock_lpc546xx.h"
 #include "LPC546xx.h"
 
 #include "idelay.h"
@@ -116,8 +117,7 @@ bool LcdLpc546xx::Init(const DisplayCfg_t &Cfg, DeviceIntrf * const pIntrf)
 	SYSCON->PRESETCTRLSET[LCD_LPC546XX_AHBCLK_IDX] = SYSCON_PRESETCTRL_LCD_RST_MASK;
 	SYSCON->PRESETCTRLCLR[LCD_LPC546XX_AHBCLK_IDX] = SYSCON_PRESETCTRL_LCD_RST_MASK;
 
-	// The main clock is the core clock, AHBCLKDIV is 0 in system_LPC546xx.c
-	uint32_t clk = SystemCoreClockGet() * ((SYSCON->AHBCLKDIV & 0xFFU) + 1U);
+	uint32_t clk = SystemPeriphClockGet(LPC546XX_PCLK_MAIN);
 	uint32_t div = (clk + t->PixelClock / 2U) / t->PixelClock;
 	uint32_t pol = LCD_POL_CPL(Cfg.Width - 1U);
 
@@ -174,7 +174,8 @@ bool LcdLpc546xx::Init(const DisplayCfg_t &Cfg, DeviceIntrf * const pIntrf)
 	Orientation(Cfg.Orient);
 	Reset();
 
-	return Enable();
+	Valid(Enable());
+	return Valid();
 }
 
 bool LcdLpc546xx::Enable()
@@ -214,6 +215,7 @@ void LcdLpc546xx::PowerOff()
 	SYSCON->AHBCLKCTRLCLR[LCD_LPC546XX_AHBCLK_IDX] = SYSCON_AHBCLKCTRL_LCD_MASK;
 	SYSCON->LCDCLKSEL = SYSCON_LCDCLKSEL_SEL(LCD_LPC546XX_CLKSEL_NONE);
 	vpFb = NULL;
+	Valid(false);
 }
 
 void LcdLpc546xx::Reset()

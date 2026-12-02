@@ -62,6 +62,8 @@ SOFTWARE.
 #include <stddef.h>
 #include <stdint.h>
 
+#include "coredev/system_core_clock.h"
+#include "clock_lpc546xx.h"
 #include "LPC546xx.h"
 
 #include "istddef.h"
@@ -157,7 +159,7 @@ static bool Lpc546xxSpifiIdle(void)
 // Main clock, the source of the SPIFI clock
 static uint32_t Lpc546xxSpifiMainClk(void)
 {
-	return SystemCoreClock * ((SYSCON->AHBCLKDIV & SYSCON_AHBCLKDIV_DIV_MASK) + 1U);
+	return SystemPeriphClockGet(LPC546XX_PCLK_MAIN);
 }
 
 // Lines of the address and of the data of a flash command: 1, 2 or 4

@@ -468,6 +468,14 @@ void ModelDelayUs(uint32_t Us)
 
 #include "../../../src/device.cpp"
 #include "../../../src/device_intrf.cpp"
+#include "clock_lpc546xx.h"
+#include "coredev/system_core_clock.h"
+uint32_t SystemPeriphClockGet(int Idx)
+{
+	assert(Idx == LPC546XX_PCLK_AHB);
+	return SystemCoreClock;
+}
+
 #include "../../../ARM/NXP/LPC546xx/src/adc_lpc546xx.cpp"
 
 static const AdcRefVolt_t s_Ref[] = { { ADC_REFVOLT_TYPE_SUPPLY, 3.3f, -1 } };

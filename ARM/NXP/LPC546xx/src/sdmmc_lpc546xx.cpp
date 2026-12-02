@@ -52,6 +52,8 @@ SOFTWARE.
 #include <stdint.h>
 #include <string.h>
 
+#include "coredev/system_core_clock.h"
+#include "clock_lpc546xx.h"
 #include "LPC546xx.h"
 
 #include "idelay.h"
@@ -151,7 +153,7 @@ static bool Lpc546xxSdifUpdateClock(void)
 // Returns the clock, 0 when the host does not take it.
 static uint32_t Lpc546xxSdifSetClock(uint32_t Rate)
 {
-	uint32_t clk = SystemCoreClock * ((SYSCON->AHBCLKDIV & SYSCON_AHBCLKDIV_DIV_MASK) + 1U);
+	uint32_t clk = SystemPeriphClockGet(LPC546XX_PCLK_MAIN);
 	uint32_t best = 0, bd = LPC546XX_SDIF_DIV_MAX, bn = LPC546XX_SDIF_CLKDIV_MAX;
 
 	for (uint32_t d = (clk + LPC546XX_SDIF_CLK_MAX - 1U) / LPC546XX_SDIF_CLK_MAX;

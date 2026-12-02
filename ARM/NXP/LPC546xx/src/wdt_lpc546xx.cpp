@@ -69,6 +69,7 @@ SOFTWARE.
 #include <stddef.h>
 
 #include "LPC546xx.h"
+#include "clock_lpc546xx.h"
 
 #include "coredev/interrupt.h"
 #include "coredev/wdt.h"
@@ -107,23 +108,12 @@ typedef struct {
 
 static Lpc546xxWdt_t s_Lpc546xxWdt;
 
-// Watchdog oscillator frequency of each FREQSEL value, in 50 kHz steps, as
-// the NXP SDK clock driver
-static const uint8_t s_Lpc546xxWdtOscSel[32] = {
-	0, 8, 12, 15, 18, 20, 24, 26, 28, 30, 32, 34, 36, 38, 40, 41,
-	42, 44, 45, 46, 48, 49, 50, 52, 53, 54, 56, 57, 58, 59, 60, 61,
-};
-
 extern "C" void WDT_BOD_IRQHandler(void);
 
 // Counter clock in Hz, 0 when WDTOSCCTRL selects no frequency
 static uint32_t Lpc546xxWdtClock(void)
 {
-	uint32_t r = SYSCON->WDTOSCCTRL;
-	uint32_t f = s_Lpc546xxWdtOscSel[(r & SYSCON_WDTOSCCTRL_FREQSEL_MASK) >> SYSCON_WDTOSCCTRL_FREQSEL_SHIFT] * 50000U;
-	uint32_t div = (((r & SYSCON_WDTOSCCTRL_DIVSEL_MASK) >> SYSCON_WDTOSCCTRL_DIVSEL_SHIFT) + 1U) * 2U;
-
-	return f / (div * LPC546XX_WDT_PRESCALE);
+	return Lpc546xxWdtOscFreq(SYSCON->WDTOSCCTRL) / LPC546XX_WDT_PRESCALE;
 }
 
 // Timeout of a TC value, msec rounded up

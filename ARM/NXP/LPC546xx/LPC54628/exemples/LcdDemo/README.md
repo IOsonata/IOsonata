@@ -43,3 +43,18 @@ from the finger in step 5 means a wrong axis setting: `TOUCH_GT911_FLAGS` or
 Status: Debug and Release build and link. The drivers pass the host tests
 `tests/lpc/lpc546xx/lcd_test.cpp` and `tests/display/touch_test.cpp`. No
 hardware result yet.
+
+## Other projects for the onboard TFT
+
+Import the project's `ioc` directory and the LPC54628 library project into
+IOcomposer. Build both in Debug or both in Release. Each project produces a
+separate image. The five projects below use the same panel and SDRAM pin map
+as LcdDemo and display their output directly on the TFT.
+
+| Project | What to look for on the board |
+| --- | --- |
+| [GfxDisplayDemo](../GfxDisplayDemo) | Lines, nested rectangles, checkerboard and a moving rectangle. |
+| [LCDConsoleDisplayDemo](../LCDConsoleDisplayDemo) | Scrolling samples from the FreeMono, FreeSans and FreeSerif families at several sizes, followed by the system font and a change of orientation. |
+| [DisplaySysLogDemo](../DisplaySysLogDemo) | A system font sample, then IOsonata SysLog prints an increasing count every two seconds. |
+| [ClockDisplayDemo](../ClockDisplayDemo) | A seven-segment clock starting at noon. Tap and release SW5 to add a minute. Hold SW5 to advance the hour once per second. |
+| [MicWaveformDemo](../MicWaveformDemo/README.md) | A live waveform from the onboard PDM microphone. Speak or clap near the microphone to see the peaks. |

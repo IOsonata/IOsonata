@@ -135,10 +135,13 @@ uint32_t SystemnsDelayFactor = 65UL;
 
 static uint32_t s_Lpc546xxAudioPllFreq = 0;
 
-// Main clock set by the clock setup, the 12 MHz FRO after reset
-static uint32_t s_Lpc546xxMainFreq = CLK_FRO_12MHZ;
+// Shared oscillator requests
+static uint32_t s_LfUsers;
+static uint32_t s_LfStartUs;
+static bool s_LfStarting;
+static bool s_LfStopOsc;
+static bool s_LfStopOutput;
 static uint32_t s_HfUsers;
-static SYSTEM_POWER_MODE s_PowerMode;
 
 static bool Lpc546xxCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq, uint32_t CoreFreq);
 
@@ -396,7 +399,6 @@ static void Lpc546xxMainClockFro12M(void)
 	SYSCON->MAINCLKSELA = SYSCON_MAINCLKSELA_SEL(0);
 	SYSCON->MAINCLKSELB = SYSCON_MAINCLKSELB_SEL(LPC546XX_MAINCLKSELB_MAINA);
 	SYSCON->AHBCLKDIV = 0;
-	s_Lpc546xxMainFreq = CLK_FRO_12MHZ;
 }
 
 // Program and start the system PLL. The main clock must not be on the PLL.
@@ -474,7 +476,9 @@ void SystemInit(void)
 	{
 		Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, g_McuOsc.CoreFreq);
 	}
-	s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
+	SYSCON->ASYNCAPBCTRL = SYSCON_ASYNCAPBCTRL_ENABLE_MASK;
+	ASYNC_SYSCON->ASYNCAPBCLKSELA = ASYNC_SYSCON_ASYNCAPBCLKSELA_SEL(1U);
+	SYSCON->ASYNCAPBCTRL = 0U;
 }
 
 /**
@@ -563,7 +567,6 @@ static bool Lpc546xxCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq, uint32_t 
 	}
 
 	SYSCON->MAINCLKSELB = SYSCON_MAINCLKSELB_SEL(LPC546XX_MAINCLKSELB_PLL);
-	s_Lpc546xxMainFreq = pll.Freq;
 
 	g_McuOsc.CoreOsc.Type = ClkSrc;
 	g_McuOsc.CoreOsc.Freq = OscFreq;
@@ -574,9 +577,100 @@ static bool Lpc546xxCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq, uint32_t 
 	return true;
 }
 
+// For divider values 3 and above, the code for 3 is 1. Each LFSR
+// step advances the code for a divider to the code for one less.
+static uint32_t Lpc546xxPllDivider(uint32_t Code, uint32_t Max, uint32_t Taps)
+{
+	uint32_t div;
+	uint32_t bits;
+	uint32_t suffix;
+
+	if (Code >= Max)
+	{
+		// UM10912 gives special codes for divisors 1 and 2.
+		suffix = Max == MVALMAX ? 3U : 2U;
+
+		if (Code == 3U * Max + suffix)
+		{
+			return 1U;
+		}
+		return Code == 2U * Max + suffix ? 2U : 0U;
+	}
+	for (div = 3U; Code != 0U && div <= Max; div++)
+	{
+		if (Code == 1U)
+		{
+			return div;
+		}
+		bits = Code & Taps;
+		bits ^= bits >> 4;
+		bits ^= bits >> 2;
+		bits ^= bits >> 1;
+		Code = (Code >> 1) | ((bits & 1U) * (Max >> 1));
+	}
+	return 0U;
+}
+
+// Decode the clock paths used by SystemInit, including its FRO fallback.
+static uint32_t Lpc546xxMainClock(void)
+{
+	uint32_t input;
+	uint32_t ctrl;
+	uint32_t n;
+	uint32_t m;
+	uint32_t p;
+
+	switch (SYSCON->MAINCLKSELB & SYSCON_MAINCLKSELB_SEL_MASK)
+	{
+		case LPC546XX_MAINCLKSELB_MAINA:
+			switch (SYSCON->MAINCLKSELA & SYSCON_MAINCLKSELA_SEL_MASK)
+			{
+				case 0:
+					return CLK_FRO_12MHZ;
+				case 1:
+					return Lpc546xxClkInFreq();
+				case 3:
+					return SYSCON->FROCTRL & SYSCON_FROCTRL_SEL_MASK ? 96000000U : 48000000U;
+				default:
+					return Lpc546xxWdtOscFreq(SYSCON->WDTOSCCTRL);
+			}
+		case 3:
+			return 32768U;
+		case LPC546XX_MAINCLKSELB_PLL:
+			break;
+		default:
+			return 0U;
+	}
+	switch (SYSCON->SYSPLLCLKSEL & SYSCON_SYSPLLCLKSEL_SEL_MASK)
+	{
+		case 0:
+			input = CLK_FRO_12MHZ;
+			break;
+		case 1:
+			input = Lpc546xxClkInFreq();
+			break;
+		case 3:
+			input = 32768U;
+			break;
+		default:
+			return 0U;
+	}
+	ctrl = SYSCON->SYSPLLCTRL;
+	if (ctrl & SYSCON_SYSPLLCTRL_BYPASS_MASK)
+	{
+		return input;
+	}
+	n = ctrl & SYSCON_SYSPLLCTRL_DIRECTI_MASK ? 1U :
+		Lpc546xxPllDivider(SYSCON->SYSPLLNDEC & SYSCON_SYSPLLNDEC_NDEC_MASK, NVALMAX, 0x1dU);
+	m = Lpc546xxPllDivider(SYSCON->SYSPLLMDEC & SYSCON_SYSPLLMDEC_MDEC_MASK, MVALMAX, 3U);
+	p = ctrl & SYSCON_SYSPLLCTRL_DIRECTO_MASK ? 1U :
+		2U * Lpc546xxPllDivider(SYSCON->SYSPLLPDEC & SYSCON_SYSPLLPDEC_PDEC_MASK, PVALMAX, 5U);
+	return n && p ? (uint32_t)(((uint64_t)input * 2U * m) / (n * p)) : 0U;
+}
+
 uint32_t SystemCoreClockGet(void)
 {
-	return SystemCoreClock;
+	return Lpc546xxMainClock() / ((SYSCON->AHBCLKDIV & SYSCON_AHBCLKDIV_DIV_MASK) + 1U);
 }
 
 /**
@@ -585,13 +679,23 @@ uint32_t SystemCoreClockGet(void)
  * The LPC546xx peripherals are on the AHB clock. Flexcomm and timer function
  * clocks have their own selection in their drivers.
  *
- * @param	Idx : 0, the AHB clock
+ * @param	Idx : LPC546XX_PCLK_AHB, LPC546XX_PCLK_FRO12M or LPC546XX_PCLK_MAIN
  *
  * @return	Frequency in Hz, 0 for an invalid index
  */
 uint32_t SystemPeriphClockGet(int Idx)
 {
-	return Idx == 0 ? SystemCoreClock : 0;
+	switch (Idx)
+	{
+		case LPC546XX_PCLK_AHB:
+			return SystemCoreClockGet();
+		case LPC546XX_PCLK_FRO12M:
+			return SYSCON->PDRUNCFG[0] & SYSCON_PDRUNCFG_PDEN_FRO_MASK ? 0U : CLK_FRO_12MHZ;
+		case LPC546XX_PCLK_MAIN:
+			return Lpc546xxMainClock();
+		default:
+			return 0U;
+	}
 }
 
 /**
@@ -609,12 +713,20 @@ uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 	return SystemPeriphClockGet(Idx);
 }
 
-// CPU clock from the main clock the clock setup set and the AHB divider
+// Update the CMSIS clock and busy-wait factors after a clock change.
 void SystemCoreClockUpdate(void)
 {
-	SystemCoreClock = s_Lpc546xxMainFreq / ((SYSCON->AHBCLKDIV & 0xFFUL) + 1UL);
+	SystemCoreClock = SystemCoreClockGet();
+#if defined(LPC54628_SERIES)
+	// LPCXpresso54628, measured at the low-power and performance CPU rates.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		110000000UL, 13742447UL, 220000000UL, 27480698UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		110000000UL, 36636353UL, 220000000UL, 73272706UL));
+#else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11000000UL, (LPC546XX_NSDELAY_LOOP_CLK * 1000000UL));
+#endif
 }
 
 bool SystemHighFreqClockEnable(void)
@@ -623,7 +735,7 @@ bool SystemHighFreqClockEnable(void)
 	bool ready;
 
 	state = DisableInterrupt();
-	ready = s_HfUsers != UINT32_MAX && s_Lpc546xxMainFreq != 0U;
+	ready = s_HfUsers != UINT32_MAX;
 	if (ready)
 	{
 		s_HfUsers++;
@@ -650,20 +762,157 @@ uint32_t SystemHighFreqClockStartTime(void)
 	return 0U;
 }
 
-// The low frequency oscillator is the RTC crystal, powered and checked by the
-// RTC driver. No driver of this port takes a clock from this request.
+// Open a register interface for a short access with interrupts masked.
+static uint32_t Lpc546xxClockGateOpen(uint32_t Mask)
+{
+	uint32_t opened = Mask & ~SYSCON->AHBCLKCTRL[0];
+
+	SYSCON->AHBCLKCTRLSET[0] = opened;
+	(void)SYSCON->AHBCLKCTRL[0];
+	return opened;
+}
+
+// UM10912 tables 187, 200 and 389. Preserve pending W1C flags. The
+// battery-backed crystal can already be supplying the RTC across an MCU reset.
+static void Lpc546xxLfPower(bool On)
+{
+	uint32_t opened = Lpc546xxClockGateOpen(SYSCON_AHBCLKCTRL_RTC_MASK);
+	uint32_t ctrl = RTC->CTRL & ~(RTC_CTRL_ALARM1HZ_MASK | RTC_CTRL_WAKE1KHZ_MASK);
+
+	if (On)
+	{
+		s_LfStopOutput = (SYSCON->RTCOSCCTRL & SYSCON_RTCOSCCTRL_EN_MASK) == 0U;
+		s_LfStopOsc = (ctrl & (RTC_CTRL_SWRESET_MASK | RTC_CTRL_RTC_OSC_PD_MASK)) != 0U;
+		if (ctrl & RTC_CTRL_SWRESET_MASK)
+		{
+			ctrl &= ~RTC_CTRL_SWRESET_MASK;
+			RTC->CTRL = ctrl;
+		}
+		if (ctrl & RTC_CTRL_RTC_OSC_PD_MASK)
+		{
+			RTC->CTRL = ctrl & ~RTC_CTRL_RTC_OSC_PD_MASK;
+		}
+		SYSCON->RTCOSCCTRL = SYSCON_RTCOSCCTRL_EN_MASK;
+	}
+	else
+	{
+		if (s_LfStopOutput)
+		{
+			SYSCON->RTCOSCCTRL = 0;
+		}
+		if (s_LfStopOsc)
+		{
+			RTC->CTRL = ctrl | RTC_CTRL_RTC_OSC_PD_MASK;
+		}
+	}
+	SYSCON->AHBCLKCTRLCLR[0] = opened;
+}
+
 bool SystemLowFreqClockEnable(void)
 {
-	return false;
+	uint32_t state = DisableInterrupt();
+	uint32_t opened;
+	uint32_t ref;
+	uint32_t target;
+	uint32_t elapsed = 0U;
+	uint32_t capture;
+	bool ready = false;
+
+	s_LfStartUs = 0U;
+	if (s_LfStarting || s_LfUsers == UINT32_MAX || g_McuOsc.LowPwrOsc.Type != OSC_TYPE_XTAL ||
+		g_McuOsc.LowPwrOsc.Freq != 32768U)
+	{
+		EnableInterrupt(state);
+		return false;
+	}
+	if (s_LfUsers)
+	{
+		s_LfUsers++;
+		EnableInterrupt(state);
+		return true;
+	}
+	if (SYSCON->FREQMECTRL & SYSCON_FREQMECTRL_PROG_MASK)
+	{
+		EnableInterrupt(state);
+		return false;
+	}
+
+	s_LfStarting = true;
+	Lpc546xxLfPower(true);
+	opened = Lpc546xxClockGateOpen(SYSCON_AHBCLKCTRL_INPUTMUX_MASK);
+	ref = INPUTMUX->FREQMEAS_REF;
+	target = INPUTMUX->FREQMEAS_TARGET;
+	INPUTMUX->FREQMEAS_REF = 1U;	// 12 MHz FRO
+	INPUTMUX->FREQMEAS_TARGET = 4U;	// RTC crystal output
+	SYSCON->AHBCLKCTRLCLR[0] = opened;
+	SYSCON->FREQMECTRL = SYSCON_FREQMECTRL_PROG_MASK;
+	EnableInterrupt(state);
+
+	// 16384 FRO cycles take 1365 us. CAPVAL includes two synchronizer
+	// counts. A 32.768 kHz target gives about 47. Retry partial startup
+	// samples before accepting the oscillator.
+	while (elapsed < 2000000U)
+	{
+		usDelay(100U);
+		elapsed += 100U;
+		capture = SYSCON->FREQMECTRL;
+		if ((capture & SYSCON_FREQMECTRL_PROG_MASK) == 0U)
+		{
+			capture &= SYSCON_FREQMECTRL_CAPVAL_MASK;
+			if (capture >= 42U && capture <= 52U)
+			{
+				ready = true;
+				break;
+			}
+			SYSCON->FREQMECTRL = SYSCON_FREQMECTRL_PROG_MASK;
+		}
+	}
+
+	state = DisableInterrupt();
+	opened = Lpc546xxClockGateOpen(SYSCON_AHBCLKCTRL_INPUTMUX_MASK);
+	if (!ready && (SYSCON->FREQMECTRL & SYSCON_FREQMECTRL_PROG_MASK))
+	{
+		// Supply target edges to finish a stalled measurement before
+		// restoring the caller's mux settings.
+		INPUTMUX->FREQMEAS_TARGET = 1U;
+		SYSCON->AHBCLKCTRLCLR[0] = opened;
+		EnableInterrupt(state);
+		usDelay(2000U);
+		elapsed += 2000U;
+		state = DisableInterrupt();
+		opened = Lpc546xxClockGateOpen(SYSCON_AHBCLKCTRL_INPUTMUX_MASK);
+	}
+	INPUTMUX->FREQMEAS_REF = ref;
+	INPUTMUX->FREQMEAS_TARGET = target;
+	SYSCON->AHBCLKCTRLCLR[0] = opened;
+	if (ready)
+	{
+		s_LfUsers = 1U;
+	}
+	else
+	{
+		Lpc546xxLfPower(false);
+	}
+	s_LfStartUs = elapsed;
+	s_LfStarting = false;
+	EnableInterrupt(state);
+	return ready;
 }
 
 void SystemLowFreqClockDisable(void)
 {
+	uint32_t state = DisableInterrupt();
+
+	if (s_LfUsers && --s_LfUsers == 0U)
+	{
+		Lpc546xxLfPower(false);
+	}
+	EnableInterrupt(state);
 }
 
 uint32_t SystemLowFreqClockStartTime(void)
 {
-	return 0U;
+	return s_LfStartUs;
 }
 
 /**
@@ -681,15 +930,19 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 	uint32_t div;
 	uint32_t freq;
 
-	if (__get_IPSR() != 0U || s_Lpc546xxMainFreq == 0U ||
+	if (__get_IPSR() != 0U ||
 		(Mode != SYSTEM_POWER_MODE_PERFORMANCE && Mode != SYSTEM_POWER_MODE_LOW_POWER))
 	{
 		return false;
 	}
 	div = Mode == SYSTEM_POWER_MODE_LOW_POWER ? 1U : 0U;
-	freq = s_Lpc546xxMainFreq / (div + 1U);
+	freq = Lpc546xxMainClock() / (div + 1U);
+	if (freq == 0U)
+	{
+		return false;
+	}
 	state = DisableInterrupt();
-	if (Mode != s_PowerMode)
+	if ((SYSCON->AHBCLKDIV & SYSCON_AHBCLKDIV_DIV_MASK) != div)
 	{
 		// The longer flash access before the faster clock, after the slower one
 		if (Mode == SYSTEM_POWER_MODE_PERFORMANCE)
@@ -702,7 +955,6 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 			Lpc546xxSetFlashTime(freq);
 		}
 		SystemCoreClockUpdate();
-		s_PowerMode = Mode;
 	}
 	EnableInterrupt(state);
 	return true;
@@ -710,7 +962,8 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 
 SYSTEM_POWER_MODE SystemPowerModeGet(void)
 {
-	return s_PowerMode;
+	return (SYSCON->AHBCLKDIV & SYSCON_AHBCLKDIV_DIV_MASK) == 0U ?
+		SYSTEM_POWER_MODE_PERFORMANCE : SYSTEM_POWER_MODE_LOW_POWER;
 }
 
 /* ----------------------------------------------------------------------------

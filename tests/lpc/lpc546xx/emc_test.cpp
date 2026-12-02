@@ -327,6 +327,14 @@ static uint32_t ModelRead32(uint32_t Addr)
 #define LPC546XX_EMC_READ32(Addr) ModelRead32(Addr)
 
 #include "../../../ARM/NXP/LPC546xx/src/iopincfg_lpc546xx.cpp"
+#include "clock_lpc546xx.h"
+#include "coredev/system_core_clock.h"
+uint32_t SystemPeriphClockGet(int Idx)
+{
+	assert(Idx == LPC546XX_PCLK_AHB);
+	return SystemCoreClock;
+}
+
 #include "../../../ARM/NXP/LPC546xx/src/emc_lpc546xx.cpp"
 
 

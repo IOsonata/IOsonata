@@ -57,6 +57,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
+| [LPCXpresso54628](#lpcxpresso54628-hardware-results) | Passed at 220 and 110 MHz with zero failures. Shared LF and HF requests and all three peripheral clocks passed. | Passed on all five HF timers at 220 MHz, including the one-second delay with the LF clock running. | 32 checks passed per CorePowerTest run. A separate RTC alarm test passed three System OFF wakes. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -590,6 +591,85 @@ Each boot also passed three Standby cycles on B1, with CPU and peripheral
 clocks, UART rate and static and stack RAM checked after every resume. Both
 captures end at a Standby prompt, where the capture was stopped. Resumable
 timer wake is reported as unsupported.
+
+## LPCXpresso54628 hardware results
+
+CoreClockTest Release on the LPC54628 Cortex-M4F started at 220 MHz with
+PCLK0 at 220 MHz. Low-power mode ran at 110 MHz. The table compares the
+first 100 ms timing block with the block after runtime calibration.
+
+| CPU | Startup usDelay / msDelay (us) | Calibrated usDelay / msDelay (us) | Measured us loop/s | Measured ns loop/s |
+| --- | --- | --- | ---: | ---: |
+| 220 MHz | 72731 / 72731 | 99934 / 99933 | 27480698 | 73272706 |
+| 110 MHz | 72733 / 72733 | 99951 / 99951 | 13742447 | 36636353 |
+
+The baseline reported three failures. The startup delays exceeded the
+2 percent tolerance at both speeds. The shared LF clock check also failed.
+The LPC546xx shared LF enable function returned false unconditionally. The shared HF clock, HF timer, CPU restoration and all three PCLK
+cycles passed.
+
+The Release verification run with the factors from `27c448d0` passed the
+2 percent delay check at both speeds before runtime calibration. The first
+100 ms timing block at each speed measured:
+
+| CPU | usDelay (us) | msDelay (us) | 1000 x 100 us nsDelay (us) |
+| --- | ---: | ---: | ---: |
+| 220 MHz | 99934 | 99934 | 99959 |
+| 110 MHz | 99951 | 99951 | 99987 |
+
+Runtime calibration reproduced both pairs of loop rates. The test reported
+one failure, the shared LF clock request.
+
+CoreClockTest Release at `1969cc63` completed with **0 failures**. The
+shared LF and HF requests passed, and the HF timer continued counting
+after release. Both the compiled-in and measured delay factors passed at
+220 and 110 MHz. Before runtime calibration, the 100 ms `usDelay` measured
+99,934 us at 220 MHz and 99,951 us at 110 MHz. The CPU returned to 220 MHz.
+Across all three request and restore cycles, the reported rates were
+220 MHz for clock 0 (AHB), 12 MHz for clock 1 (FRO) and 220 MHz for clock 2
+(main clock). HF RC calibration printed `UNSUPPORTED or failed`.
+
+TimerTest Release ran at 220 MHz with five high-frequency timers and zero
+low-power timers. The first `sDelay(1)` took 1,000,009 us (+9 us).
+All five devices passed their individual checks with zero setup compensation.
+
+| DevNo | Timer | Timer clock | Baseline error (us) | Measured setup (ns) |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | CTIMER3 | 12 MHz | +8 | 8500 |
+| 1 | CTIMER4 | 12 MHz | +9 | 9417 |
+| 2 | CTIMER0 | 220 MHz | +11 | 11583 |
+| 3 | CTIMER1 | 220 MHz | +12 | 12583 |
+| 4 | CTIMER2 | 220 MHz | +17 | 17250 |
+
+The baseline reported one failure when the separate LF clock request returned
+false. The shared TimerTest checks the LF request independently of the number
+of low-power timers.
+
+With the shared LF clock and the setup values above, TimerTest Release at
+`1969cc63` completed with **0 failures**. The one-second delay measured
+1,000,009 us on the first call and with the LF clock already running. With
+devices 0 through 4 tested individually, the errors were +8, +9, +24, +34
+and +7 us, respectively. All five passed frequency selection and restoration,
+count comparison against a reference timer, single and continuous triggers, and
+reinitialization after PowerOff.
+
+CorePowerTest reported **32 checks and 0 failures** in each of the two
+summaries. Each run completed three automatic Standby wakes using CTIMER3
+and three button wakes using SW4 (P0.4). After each resume, the CPU and
+peripheral clock rates, UART rate, and static and stack RAM checks passed.
+The LPC54628 uses ordinary Sleep for this test. SW4 cannot wake the MCU
+from Deep power-down.
+
+[RtcPowerOffTest](../../ARM/NXP/LPC546xx/LPC54628/exemples/RtcPowerOffTest) verified **three consecutive RTC alarm wakes from System OFF**.
+SW4 started each test. The application armed alarm 0 five seconds ahead,
+saved the expected match and a test marker in RTC backup registers 5 and 6,
+then called `SystemPowerOff()`. On each restart, the marker survived and
+RTC `COUNT` equaled both `MATCH` and the saved value (946684817, 946684826
+and 946684835, respectively). Before RTC initialization, `CTRL` was `0x94`
+on every wake, with the counter enabled, Deep power-down alarm wake enabled
+and the 1 Hz alarm flag set. `SystemResetReason()`
+reported `0x01` (`SYSTEM_RESET_POWERON`) each time. The retained alarm
+evidence identifies the wake source.
 
 ## RP2 hardware results
 

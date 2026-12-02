@@ -43,6 +43,11 @@ SOFTWARE.
 #include "iopinctrl.h"
 #include "board.h"
 
+#ifdef DEMO_SDRAM_DISPLAY
+#include "sdram_display.h"
+#include DISPLAY_DRIVER_HEADER
+#endif
+
 #define CLOCK_FACE_WIDTH 128
 #define CLOCK_FACE_HEIGHT 32
 #define CLOCK_FACE_BYTES (CLOCK_FACE_WIDTH * CLOCK_FACE_HEIGHT / 8)
@@ -66,7 +71,11 @@ typedef struct {
 	bool Held;
 } ClockTime_t;
 
+#ifdef DEMO_SDRAM_DISPLAY
+static_assert(DISPLAY_PIXEL_SIZE == 16, "Clock face uses RGB565 pixels");
+#else
 static_assert(DISPLAY_PIXEL_SIZE == 1, "Clock face requires a monochrome display");
+#endif
 static_assert(DISPLAY_WIDTH >= CLOCK_FACE_WIDTH && DISPLAY_HEIGHT >= CLOCK_FACE_HEIGHT,
 	"Clock face requires at least 128x32 pixels");
 static_assert(CLOCK_START_HOUR >= 0 && CLOCK_START_HOUR < 24 &&
@@ -74,11 +83,12 @@ static_assert(CLOCK_START_HOUR >= 0 && CLOCK_START_HOUR < 24 &&
 	CLOCK_START_SECOND >= 0 && CLOCK_START_SECOND < 60,
 	"Initial clock time is out of range");
 
-static const IOPinCfg_t s_SpiPins[] = SPI_PINS;
-static const IOPinCfg_t s_DisplayPins[] = TFT_PINS;
 static const IOPinCfg_t s_Button = {
 	CLOCK_BUTTON_PORT, CLOCK_BUTTON_PIN, IOPINOP_GPIO, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL
 };
+#ifndef DEMO_SDRAM_DISPLAY
+static const IOPinCfg_t s_SpiPins[] = SPI_PINS;
+static const IOPinCfg_t s_DisplayPins[] = TFT_PINS;
 static const SPICfg_t s_SpiCfg = {
 	.DevNo = SPI_DEVNO,
 	.Phy = SPI_PHY,
@@ -106,16 +116,52 @@ static const DisplayCfg_t s_DisplayCfg = {
 	.PixelSize = DISPLAY_PIXEL_SIZE,
 	.Orient = DISPL_ORIENT_LANDSCAPE,
 };
+static SPI s_Spi;
+#endif
 static const TimerCfg_t s_TimerCfg = {
 	.DevNo = CLOCK_TIMER_DEVNO,
 	.ClkSrc = TIMER_CLKSRC_DEFAULT,
 	.Freq = 0,
 	.IntPrio = CLOCK_TIMER_PRIORITY,
 };
-static SPI s_Spi;
 static DISPLAY_DRIVER s_Display;
 static TimerDev_t s_Timer;
 static uint8_t s_Frame[CLOCK_FACE_BYTES];
+
+// Enlarge the existing one-bit clock face to fit an RGB565 panel.
+#ifdef DEMO_SDRAM_DISPLAY
+static const int s_ScaleX = DISPLAY_WIDTH / CLOCK_FACE_WIDTH;
+static const int s_ScaleY = DISPLAY_HEIGHT / CLOCK_FACE_HEIGHT;
+static const int s_Scale = s_ScaleX < s_ScaleY ? s_ScaleX : s_ScaleY;
+static uint16_t s_Line[CLOCK_FACE_WIDTH * s_Scale];
+
+static void ShowClockFace()
+{
+	int left = (DISPLAY_WIDTH - CLOCK_FACE_WIDTH * s_Scale) / 2;
+	int top = (DISPLAY_HEIGHT - CLOCK_FACE_HEIGHT * s_Scale) / 2;
+	int x;
+	int y;
+	int i;
+	uint16_t color;
+
+	for (y = 0; y < CLOCK_FACE_HEIGHT; y++)
+	{
+		for (x = 0; x < CLOCK_FACE_WIDTH; x++)
+		{
+			color = s_Frame[(y * CLOCK_FACE_WIDTH + x) / 8] & (0x80U >> (x & 7)) ? 0xffff : 0;
+			for (i = 0; i < s_Scale; i++)
+			{
+				s_Line[x * s_Scale + i] = color;
+			}
+		}
+		for (i = 0; i < s_Scale; i++)
+		{
+			s_Display.BitBlt(left, top + y * s_Scale + i, CLOCK_FACE_WIDTH * s_Scale, 1,
+				(uint8_t *)s_Line);
+		}
+	}
+}
+#endif
 
 static void ClockRect(uint8_t *pFrame, unsigned X, unsigned Y, unsigned Width, unsigned Height)
 {
@@ -204,8 +250,18 @@ int main(void)
 	uint32_t shown = UINT32_MAX;
 
 	IOPinCfg(&s_Button, 1);
-	if (!s_Spi.Init(s_SpiCfg) || !s_Display.Init(s_DisplayCfg, &s_Spi) ||
-		!TimerInit(&s_Timer, &s_TimerCfg))
+#ifdef DEMO_SDRAM_DISPLAY
+	if (!DemoSdramDisplayInit(s_Display))
+#else
+	if (!s_Spi.Init(s_SpiCfg) || !s_Display.Init(s_DisplayCfg, &s_Spi))
+#endif
+	{
+		return 1;
+	}
+#ifdef DEMO_SDRAM_DISPLAY
+	s_Display.Backlight(true);
+#endif
+	if (!TimerInit(&s_Timer, &s_TimerCfg))
 	{
 		return 1;
 	}
@@ -223,8 +279,12 @@ int main(void)
 		if (seconds != shown)
 		{
 			ClockRender(s_Frame, seconds);
+#ifdef DEMO_SDRAM_DISPLAY
+			ShowClockFace();
+#else
 			s_Display.BitBlt((DISPLAY_WIDTH - CLOCK_FACE_WIDTH) / 2,
 				(DISPLAY_HEIGHT - CLOCK_FACE_HEIGHT) / 2, CLOCK_FACE_WIDTH, CLOCK_FACE_HEIGHT, s_Frame);
+#endif
 			shown = seconds;
 		}
 		__WFE();

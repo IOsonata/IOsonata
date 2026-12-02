@@ -9,12 +9,9 @@ the 32.768 kHz crystal, and 8 general purpose registers kept with the RTC.
 It is reset only by power on and SWRESET, it keeps counting over a reset of
 the MCU.
 
-Init. A running RTC (RTC_EN set, out of reset, crystal powered) keeps its
-time. Otherwise SWRESET is cleared alone, as the user manual asks, the
-counter loaded with 2000-01-01 00:00:00 while RTC_EN is 0, the crystal
-powered and the RTC enabled; Init then waits up to 2 s for the wakeup
-countdown to move, the sign that the crystal oscillates, and fails without
-it. GPREG7 holds a mark written by SetTime: TimeValid is true when it is
+Init requests the shared 32.768 kHz crystal. The calendar keeps that
+request while it counts, including after the RTC object releases its events.
+A running RTC keeps its time. A fresh RTC starts at 2000-01-01 00:00:00. GPREG7 holds a mark written by SetTime: TimeValid is true when it is
 there. GPREG0 to 6 are the backup registers.
 
 Calendar: COUNT is the seconds since 1970-01-01 00:00:00, converted with the
@@ -71,7 +68,7 @@ SOFTWARE.
 #include "LPC546xx.h"
 
 #include "coredev/interrupt.h"
-#include "idelay.h"
+#include "coredev/system_core_clock.h"
 #include "rtc_lpc546xx.h"
 
 #define LPC546XX_RTC_FREQ			32768U		// Crystal
@@ -84,14 +81,13 @@ SOFTWARE.
 #define LPC546XX_RTC_FRESH			946684800U	// 2000-01-01 00:00:00
 #define LPC546XX_RTC_YEAR_MIN		1970
 #define LPC546XX_RTC_YEAR_MAX		2105
-#define LPC546XX_RTC_OSC_US			2000000U	// Crystal start, longest wait
-#define LPC546XX_RTC_POLL_US		1000U
 #define LPC546XX_RTC_SEC_DAY		86400U
 
 // CTRL flags cleared by writing 1, left out of a read modify write
 #define LPC546XX_RTC_FLAGS			(RTC_CTRL_ALARM1HZ_MASK | RTC_CTRL_WAKE1KHZ_MASK)
 
 // Object of the last Init, which owns the RTC
+static bool s_RtcClockHeld;
 static RtcLpc546xx *s_pLpc546xxRtc = nullptr;
 
 extern "C" void RTC_IRQHandler(void);
@@ -241,6 +237,10 @@ static void Lpc546xxRtcEventsOff(void)
 
 bool RtcLpc546xx::Init(const RtcCfg_t &Cfg, DeviceIntrf * const pIntrf)
 {
+	uint32_t gate;
+	uint32_t ctrl;
+	bool running;
+
 	// The crystal is the only clock of this RTC
 	if (pIntrf != nullptr || Cfg.DevNo != 0 ||
 		(Cfg.ClkSrc != RTC_CLKSRC_DEFAULT && Cfg.ClkSrc != RTC_CLKSRC_LFXTAL))
@@ -248,48 +248,29 @@ bool RtcLpc546xx::Init(const RtcCfg_t &Cfg, DeviceIntrf * const pIntrf)
 		return false;
 	}
 
-	NVIC_DisableIRQ(RTC_IRQn);
-
-	// Bus clock on, the RTC keeps running over a reset of the MCU
+	gate = SYSCON->AHBCLKCTRL[0] & SYSCON_AHBCLKCTRL_RTC_MASK;
 	SYSCON->AHBCLKCTRLSET[0] = SYSCON_AHBCLKCTRL_RTC_MASK;
-
-	uint32_t ctrl = RTC->CTRL;
-	bool running = (ctrl & (RTC_CTRL_SWRESET_MASK | RTC_CTRL_RTC_OSC_PD_MASK | RTC_CTRL_RTC_EN_MASK)) ==
-				   RTC_CTRL_RTC_EN_MASK;
-
-	if (running == false)
+	(void)SYSCON->AHBCLKCTRL[0];
+	ctrl = RTC->CTRL;
+	running = (ctrl & (RTC_CTRL_SWRESET_MASK | RTC_CTRL_RTC_OSC_PD_MASK | RTC_CTRL_RTC_EN_MASK)) ==
+		RTC_CTRL_RTC_EN_MASK;
+	if (!s_RtcClockHeld && !SystemLowFreqClockEnable())
 	{
-		// Out of reset first, alone in its write
-		if (ctrl & RTC_CTRL_SWRESET_MASK)
+		if (!gate)
 		{
-			RTC->CTRL = ctrl & ~(RTC_CTRL_SWRESET_MASK | LPC546XX_RTC_FLAGS);
+			SYSCON->AHBCLKCTRLCLR[0] = SYSCON_AHBCLKCTRL_RTC_MASK;
 		}
-
-		// Stopped while the counter is loaded, the crystal started
-		Lpc546xxRtcCtrl(0, RTC_CTRL_RTC_EN_MASK | RTC_CTRL_RTC_OSC_PD_MASK, LPC546XX_RTC_FLAGS);
+		return false;
+	}
+	s_RtcClockHeld = true;
+	NVIC_DisableIRQ(RTC_IRQn);
+	if (!running)
+	{
+		Lpc546xxRtcCtrl(0, RTC_CTRL_RTC_EN_MASK, LPC546XX_RTC_FLAGS);
 		RTC->COUNT = LPC546XX_RTC_FRESH;
 		RTC->MATCH = LPC546XX_RTC_MATCH_OFF;
 		RTC->GPREG[LPC546XX_RTC_VALID_REG] = 0;
-		Lpc546xxRtcCtrl(RTC_CTRL_RTC_EN_MASK | RTC_CTRL_RTC1KHZ_EN_MASK, 0, 0);
-
-		// The wakeup countdown moves once the crystal oscillates
-		RTC->WAKE = LPC546XX_RTC_WAKE_MAX;
-
-		uint32_t t = 0;
-
-		for (; RTC->WAKE == LPC546XX_RTC_WAKE_MAX; t += LPC546XX_RTC_POLL_US)
-		{
-			if (t >= LPC546XX_RTC_OSC_US)
-			{
-				// No crystal: powered down and stopped again
-				Lpc546xxRtcCtrl(RTC_CTRL_RTC_OSC_PD_MASK, RTC_CTRL_RTC_EN_MASK | RTC_CTRL_RTC1KHZ_EN_MASK,
-								LPC546XX_RTC_FLAGS);
-				SYSCON->AHBCLKCTRLCLR[0] = SYSCON_AHBCLKCTRL_RTC_MASK;
-
-				return false;
-			}
-			usDelay(LPC546XX_RTC_POLL_US);
-		}
+		Lpc546xxRtcCtrl(RTC_CTRL_RTC_EN_MASK, 0, 0);
 	}
 
 	if (s_pLpc546xxRtc != nullptr && s_pLpc546xxRtc != this)
