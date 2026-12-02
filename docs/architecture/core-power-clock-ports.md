@@ -22,7 +22,7 @@ boards, cores, speeds and wake modes actually exercised.
 | SAM4LC / SAM4LS | The power code still owns the EIC wake-pin configuration. `SystemSleep` acknowledges the EIC flags before WFI. Move wake-pin ownership to the pin driver. SAM4L clock and timer measurements are recorded separately. |
 | ESP32-C3 / C6 | `Esp32ClockBusy` reads UART and timer registers on source selection and on the sleep path. `SystemSleep` falls back to WFI when `Esp32ClockSleepAllowed` refuses light sleep. The application owns device preparation for sleep. |
 | RP2040 / RP2350 | Startup source selection is private and GPIO owns wake. The RP2 port notes specify register-derived clock rates. `SystemPeriphClockSet(0, ...)` can still change the shared `clk_peri` mux when neither UART holds it. Port rule 5 permits a divider change only for a clock feeding a single device. |
-| Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
+| Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
 | nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
 | STM32 System OFF wake | The pin driver arms the PWR wake input with `IOPinSetSense` or the pin interrupt (`stm32_wakepin.h`) on every STM32 family. The power code keeps no wake table, mask or GPIO read and no `SystemWakePin`. On F0, F401 and L1, arming EWUP enables the input pull-down immediately. Stop wake uses EXTI. The [STM32F0308-DISCO retest](core-clock-power-validation.md#december-1-wake-pin-retest) verified B1 on PA0 through 18 Stop wakes and five System OFF wakes. The [NUCLEO-L152RE B1 retest](core-clock-power-validation.md#december-1-nucleo-l152re-b1-retest) verified three Stop wakes on PC13. The L152 PA0 System OFF retest remains pending. |
 | nRF54H20 | The two Arm projects and the RISC-V skeleton are deferred in the supported-target inventory. |
@@ -437,9 +437,16 @@ SAM D is the first port converted to the port rules of
 - `SystemPeriphClockGet(0)` is the main generator and `(1)` the 32 kHz
   generator. `SystemPeriphClockSet` returns the current frequency: the
   dividers are not changed at run time.
-- `SystemPowerModeSet` changes the CPU and bus dividers. The caller handles
-  the device timing that depends on them, a SysTick on the CPU clock
-  included.
+- At startup, `g_McuOsc.CoreFreq` selects the CPU and APB divider from
+  1, 2, 4, 8, 16, 32, 64 and 128. Zero selects the undivided main generator.
+  A nonzero request selects the fastest available CPU frequency at or below
+  the request, down to the main generator divided by 128. If startup falls
+  back to OSC8M, the same rule applies to the 8 MHz generator.
+- Performance mode restores the startup divider. Low-power mode doubles it
+  when a slower setting is available. For example, a 24 MHz request with a
+  48 MHz main generator gives 24 MHz at startup, 12 MHz in low-power mode
+  and 24 MHz on restoration. The peripheral generic clocks keep their rates.
+  The caller handles device timing that uses the CPU or APB clock.
 - `SystemSleep` enters Standby and returns after an interrupt. It calls no
   device driver. The drivers have no sleep, pause or resume functions.
 - A wake source is a device interrupt. A pin interrupt enabled with
