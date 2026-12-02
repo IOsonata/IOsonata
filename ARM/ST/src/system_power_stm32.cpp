@@ -340,6 +340,9 @@ uint32_t SystemPowerCapabilitiesGet(void)
 	// Stop mode woken by a pin interrupt, and the AHB divider
 	caps |= SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_WAKE_PIN | SYSTEM_POWER_CAP_LOW_POWER;
 #endif
+#if defined(IOSONATA_STM32_L4) && defined(LPTIM1)
+	caps |= SYSTEM_POWER_CAP_TIMER_WAKE;
+#endif
 	if (ST_PWR_NB_RETREG > 0)
 	{
 		caps |= SYSTEM_POWER_CAP_RET_REG;

@@ -75,4 +75,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // Internal sources only; external crystal frequency is not assumed.
 #define CLOCK_DEMO_IRQ_PRIORITY 1
 
+// The 100 ms sample must fit within one TIM6 period with interrupts masked.
+#define CORE_CLOCK_TEST_HF_TIMER_FREQ 250000U
+
 #endif

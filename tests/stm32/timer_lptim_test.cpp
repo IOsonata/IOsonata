@@ -301,6 +301,13 @@ static void TestInit(int k)
 #if ST_LPTIM_LF_REQUEST
 	// The LSI is the request of the system, held while the timer counts
 	CHECK(s_LfUsers == 1);
+#if defined(IOSONATA_STM32_L4)
+	CHECK((EXTI->IMR2 & (EXTI_IMR2_IM32 << t.DevNo)) != 0);
+	t.Disable(&t);
+	CHECK((EXTI->IMR2 & (EXTI_IMR2_IM32 << t.DevNo)) == 0);
+	CHECK(t.Enable(&t));
+	CHECK((EXTI->IMR2 & (EXTI_IMR2_IM32 << t.DevNo)) != 0);
+#endif
 	t.Disable(&t);
 	CHECK(s_LfUsers == 0);
 	CHECK(t.Enable(&t) && s_LfUsers == 1);

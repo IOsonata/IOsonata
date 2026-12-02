@@ -334,6 +334,25 @@ static uint64_t StLptTick(TimerDev_t * const pTimer, uint32_t Cnt)
 	return pTimer->Rollover + Cnt;
 }
 
+#if defined(IOSONATA_STM32_L4)
+// The two LPTIM interrupts wake Stop 1 through EXTI direct lines 32 and 33.
+static void StLptWake(int DevNo, bool Enable)
+{
+	uint32_t mask = EXTI_IMR2_IM32 << DevNo;
+	uint32_t state = DisableInterrupt();
+
+	if (Enable)
+	{
+		EXTI->IMR2 |= mask;
+	}
+	else
+	{
+		EXTI->IMR2 &= ~mask;
+	}
+	EnableInterrupt(state);
+}
+#endif
+
 // Disabled, prescaler and interrupt enables written, enabled with ARR 0xFFFF
 // and the compare values, then counting continuously from 0. Returns false
 // if a write is not taken.
@@ -373,6 +392,9 @@ static bool StLptRestart(int DevNo)
 		dev->bDue[i] = false;
 		res = StLptWrite(reg, StLptCmpReg(reg, i), dev->Next[i], s_StLptCmpOk[i]);
 	}
+#if defined(IOSONATA_STM32_L4)
+	StLptWake(DevNo, res && dev->bSysLf);
+#endif
 	if (res == false)
 	{
 		reg->CR = 0;
@@ -500,6 +522,9 @@ static void StLptStop(int DevNo)
 
 	StLptFinish(DevNo);
 	NVIC_DisableIRQ(info->IrqNo);
+#if defined(IOSONATA_STM32_L4)
+	StLptWake(DevNo, false);
+#endif
 	info->pReg->CR = 0;
 	*info->pEnReg &= ~info->Mask;
 	NVIC_ClearPendingIRQ(info->IrqNo);

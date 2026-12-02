@@ -501,6 +501,19 @@ def test_init(e):
 		check(label + ' peripheral 2', e.call('SystemPeriphClockGet', 2), 0)
 
 
+def test_clock_readback(e):
+	e.start(OSC_RC, 48000000, OSC_RC, 0)
+	# Change the active source and dividers without a CMSIS clock update.
+	e.m.mem[OFF['CR']] = MSION | MSIRDY | MSIRGSEL | (6 << 4)
+	e.m.mem[OFF['CFGR']] = (8 << 4) | (4 << 8) | (5 << 11)
+	check('live MSI and AHB', e.call('SystemCoreClockGet'), 2000000)
+	check('live HF clock', e.call('SystemHFClockGet'), 2000000)
+	check('live APB1', e.call('SystemPeriphClockGet', 0), 1000000)
+	check('live APB2', e.call('SystemPeriphClockGet', 1), 500000)
+	e.call('SystemCoreClockUpdate')
+	check('CMSIS clock update', e.var('SystemCoreClock'), 2000000)
+
+
 def test_hse_fail(e):
 	for core in (OSC_XTAL, OSC_TCXO):
 		for freq in (0, 24000000, 10000000):
@@ -752,7 +765,7 @@ def test_factors(e):
 	check('factors set', a[1] > 0 and a[2] > 0 and b[1] > 0, True)
 
 
-TESTS = [test_init, test_hse_fail, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_msi_lock, test_sleep, test_factors]
+TESTS = [test_init, test_clock_readback, test_hse_fail, test_boot_state, test_power_mode, test_hf, test_lf_lsi, test_lf_lse, test_msi_lock, test_sleep, test_factors]
 
 
 def main():

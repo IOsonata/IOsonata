@@ -36,7 +36,8 @@ below all. At the same frequency the crystal is used before the internal
 clocks, then the clock without the PLL, then the MSI before the HSI16. A
 crystal that does not start leaves the internal clocks. The flash wait states
 are set before a clock goes up and after one goes down. APB1 and APB2 start at
-HCLK / 2. For either bus, `SystemPeriphClockSet` returns the configured rate.
+HCLK / 2. The CPU and APB getters read the active source, PLL and prescalers
+from RCC. For either bus, `SystemPeriphClockSet` returns the configured rate.
 
 `SystemPowerModeSet` divides HCLK by two for `SYSTEM_POWER_MODE_LOW_POWER`; the
 APB prescalers drop one step so the APB clocks keep their frequency, and the
@@ -443,11 +444,11 @@ The four L4 libraries build the shared STM32 power functions of
 power off in Shutdown, or Standby with SRAM2 kept, wake up on WKUP1 to WKUP5
 (PA0, PC13, PE6, PA2, PC5) on either level with the pin pull resistor kept,
 the 32 backup registers as retention registers. See
-[STM32 power functions](../POWER.md). The STM32L476 example CorePowerTest
-(`exemples/misc/core_power_test.cpp`, B-L475E-IOT01A) logs the reset reason
-and a start count in retention register 0 on the ST-LINK virtual COM port
-(USART1, 1000000 baud 8N1), then powers off; the user button B1 (PC13) wakes
-it. Not run on hardware yet.
+[STM32 power functions](../POWER.md). On the B-L475E-IOT01A2, the STM32L476
+CorePowerTest uses LPTIM1 for automatic wake from Stop 1. The blue USER
+button on PC13 also wakes Stop 1 and restarts the MCU from System OFF.
+The test requests retention for a 4 KiB pattern in SRAM2 at `0x10000000`.
+The linker places data and the stack in SRAM1. Hardware validation is pending.
 
 ## Validation
 
