@@ -34,8 +34,8 @@ normal `gcc_stm32wba65_i.ld` linker script. The separate memory regions are:
 | RAMRET | 0x20070000 | 64 KB | SRAM2, retained |
 
 The shared demo writes 32 KB patterns into RAMDROP and the first 32 KB of
-RAMRET. Retention configuration is whole-bank; RAM1 retention is disabled
-and RAM2 retention is enabled before Standby. Test memory must never overlap
+RAMRET. The SRAM1 test region is in page 7. Pages 5 through 7 share the
+retention setting that the test disables. The test enables SRAM2 retention. Test memory must never overlap
 `.data`, `.bss` or stack.
 
 ## Hardware validation (November 14, 2026)

@@ -21,30 +21,17 @@ Copyright (c) 2026 I-SYST inc.
 #error "system_power_stm32wba.cpp is currently supported on STM32WBA65 only"
 #endif
 
-// STM32WBA65 I variant: SRAM1 448 KB, SRAM2 64 KB.
-// Each bank's Standby retention is selected as a whole by this generic API.
-// Applications must reserve test ranges in the linker script.
-#define ST_WBA_SRAM1_BASE	0x20000000UL
-#define ST_WBA_SRAM1_SIZE	0x70000UL
-#define ST_WBA_SRAM2_BASE	0x20070000UL
-#define ST_WBA_SRAM2_SIZE	0x10000UL
-
-// On STM32WBA65 (WBA6), Standby retention uses one enable bit per SRAM
-// bank. The page-granular R1RSB2..R1RSB567/R2RSB2 fields are not present.
-#if !defined(PWR_CR1_R1RSB1) || !defined(PWR_CR1_R2RSB1)
-#error "STM32WBA65 SRAM1/SRAM2 Standby retention bits missing"
-#endif
-
-#define ST_WBA_SRAM1_RET	PWR_CR1_R1RSB1
-#define ST_WBA_SRAM2_RET	PWR_CR1_R2RSB1
+// STM32WBA65I has seven 64 KB SRAM1 pages followed by one 64 KB SRAM2.
+#define ST_WBA_RAM_PAGE_SIZE	0x10000UL
 
 // WKUP1 to WKUP8, set by the pin driver
 #define ST_WBA_WAKELINE_MSK	0xFFUL
 
-static bool s_bRam1Configured;
-static bool s_bRam2Configured;
-static bool s_bRam1Retain;
-static bool s_bRam2Retain;
+// PWR_CR1 retention bit for each page in address order.
+static const uint16_t s_RamRetBits[] = {
+	PWR_CR1_R1RSB1, PWR_CR1_R1RSB2, PWR_CR1_R1RSB3, PWR_CR1_R1RSB4,
+	PWR_CR1_R1RSB567, PWR_CR1_R1RSB567, PWR_CR1_R1RSB567, PWR_CR1_R2RSB1
+};
 
 static bool s_bReasonRead;
 static uint32_t s_ResetReason;
@@ -160,8 +147,6 @@ uint32_t SystemPowerCapabilitiesGet(void)
 void SystemPowerOff(void)
 {
 	uint32_t en;
-	uint32_t ram;
-	uint32_t ramMask;
 
 	// The pin driver armed the wake lines. Old wake flags are cleared while
 	// the lines are disabled, then the lines are enabled again.
@@ -170,12 +155,7 @@ void SystemPowerOff(void)
 	PWR->WUSCR = en;
 	PWR->WUCR1 |= en;
 
-	ram = (s_bRam1Retain ? ST_WBA_SRAM1_RET : 0U) |
-		(s_bRam2Retain ? ST_WBA_SRAM2_RET : 0U);
-	ramMask = (s_bRam1Configured ? ST_WBA_SRAM1_RET : 0U) |
-		(s_bRam2Configured ? ST_WBA_SRAM2_RET : 0U);
-	PWR->CR1 = (PWR->CR1 & ~(PWR_CR1_LPMS | ramMask)) |
-		PWR_CR1_LPMS_2 | (ram & ramMask);
+	PWR->CR1 = (PWR->CR1 & ~PWR_CR1_LPMS) | PWR_CR1_LPMS_2;
 	SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
 
 	if ((PWR->CR1 & PWR_CR1_LPMS) != PWR_CR1_LPMS_2 ||
@@ -244,36 +224,34 @@ bool SystemRetRegWrite(int Idx, uint32_t Val)
 
 bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 {
-	uintptr_t off;
+	uint32_t page;
+	uint32_t last;
+	uint32_t mask = 0U;
+	uint32_t state;
+	uint32_t expected;
+	bool ok;
 
-	if (Size == 0U)
+	if (Size == 0U || Addr < SRAM1_BASE_NS || Addr >= SRAM2_BASE_NS + SRAM2_SIZE ||
+		Size > SRAM2_BASE_NS + SRAM2_SIZE - Addr)
 	{
 		return false;
 	}
 
-	if (Addr >= ST_WBA_SRAM1_BASE)
+	page = (Addr - SRAM1_BASE_NS) / ST_WBA_RAM_PAGE_SIZE;
+	last = (Addr - SRAM1_BASE_NS + Size - 1U) / ST_WBA_RAM_PAGE_SIZE;
+	for (; page <= last; page++)
 	{
-		off = Addr - ST_WBA_SRAM1_BASE;
-		if (off < ST_WBA_SRAM1_SIZE &&
-			Size <= ST_WBA_SRAM1_SIZE - off)
-		{
-			s_bRam1Configured = true;
-			s_bRam1Retain = bRetain;
-			return true;
-		}
+		mask |= s_RamRetBits[page];
 	}
 
-	if (Addr >= ST_WBA_SRAM2_BASE)
-	{
-		off = Addr - ST_WBA_SRAM2_BASE;
-		if (off < ST_WBA_SRAM2_SIZE &&
-			Size <= ST_WBA_SRAM2_SIZE - off)
-		{
-			s_bRam2Configured = true;
-			s_bRam2Retain = bRetain;
-			return true;
-		}
-	}
+	expected = bRetain ? mask : 0U;
+	state = __get_PRIMASK();
+	__disable_irq();
+	RCC->AHB4ENR |= RCC_AHB4ENR_PWREN;
+	(void)RCC->AHB4ENR;
+	PWR->CR1 = (PWR->CR1 & ~mask) | expected;
+	ok = (PWR->CR1 & mask) == expected;
+	__set_PRIMASK(state);
 
-	return false;
+	return ok;
 }

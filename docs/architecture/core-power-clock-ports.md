@@ -535,9 +535,10 @@ STM32WBA requires a family-specific power implementation. The WBA65 I
 variant uses the `system_power_stm32wba.cpp` source linked into its Eclipse
 managed MCU library. It implements reset and Standby wake reasons, GPIO
 wakeup routing and polarity through PWR WUCR1/2/3, the TAMP backup registers,
-and whole-bank SRAM1/SRAM2 Standby retention via PWR CR1 R1RSB1/R2RSB1.
-The DK1 hardware reported 32 backup registers; a requested SRAM subrange
-selects retention for its entire bank.
+and Standby retention for the sections touched by a requested RAM range.
+SRAM1 pages 1 through 4 each have their own PWR CR1 bit. Pages 5 through 7
+share R1RSB567. SRAM2 uses R2RSB1. Each page is 64 KB.
+The DK1 hardware reported 32 backup registers.
 
 The dedicated CorePowerTest reserves the SRAM test regions in its linker
 script. Hardware validation on STM32WBA65I-DK1 (MB2143),
@@ -549,8 +550,8 @@ in the deliberately non-retained SRAM1 test region.
 
 The example disables USART1 and its DMA before Standby. Earlier tests
 with an active UART did not wake; the exact peripheral/DMA/clock contribution
-was not isolated. The simplified post-cleanup build still requires a
-regression run. Bluetooth/radio and USB activity must be stopped by their
+was not isolated. The [DK1 hardware record](core-clock-power-validation.md#corepowertest-on-pc13)
+tracks wake and retention results for the shared test. Bluetooth/radio and USB activity must be stopped by their
 owners; active-stack power transitions are not validated. WBA G memory
 variants and WBA2/WBA5 need separate port review.
 
