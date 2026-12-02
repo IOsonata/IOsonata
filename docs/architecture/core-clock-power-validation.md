@@ -46,7 +46,7 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
 
 ### EK-RA4M1 startup at 24 MHz
 
-With `g_McuOsc.CoreFreq` set to 24 MHz, CoreClockTest read 24 MHz for the
+With `g_McuOsc.CoreFreq` set to 23,999,999 Hz, CoreClockTest read 24 MHz for the
 CPU and PCLK0 at startup. The CPU switched to 12 MHz in low-power mode
 and returned to 24 MHz in performance mode. HF and LF shared-clock,
 timer request and count-after-release checks passed.
