@@ -57,7 +57,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
-| [LPCXpresso54628](#lpcxpresso54628-hardware-results) | Baseline at 220 and 110 MHz had three failures. Runtime delay calibration passed at both speeds. Compiled-in factors await verification. | Pending | Pending |
+| [LPCXpresso54628](#lpcxpresso54628-hardware-results) | Compiled-in and runtime delay factors passed at 220 and 110 MHz. The shared LF clock check was the only failure on the verification run. | Pending | Pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -607,7 +607,19 @@ The baseline reported three failures. The startup delays exceeded the
 2 percent tolerance at both speeds. The shared LF clock check also failed.
 The port returns false for this request and the RTC driver owns the 32768 Hz
 crystal. The shared HF clock, HF timer, CPU restoration and all three PCLK
-cycles passed. Verification of the new startup factors on hardware is pending.
+cycles passed.
+
+The Release verification run with the factors from `27c448d0` passed the
+2 percent delay check at both speeds before runtime calibration. The first
+100 ms timing block at each speed measured:
+
+| CPU | usDelay (us) | msDelay (us) | 1000 x 100 us nsDelay (us) |
+| --- | ---: | ---: | ---: |
+| 220 MHz | 99934 | 99934 | 99959 |
+| 110 MHz | 99951 | 99951 | 99987 |
+
+Runtime calibration reproduced both pairs of loop rates. The test reported
+one failure, the shared LF clock request.
 
 ## RP2 hardware results
 
