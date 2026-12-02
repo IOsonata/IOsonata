@@ -523,6 +523,11 @@ static const int32_t s_StTimSetup[ST_TIM_CNT] = {
 static const int32_t s_StTimSetup[ST_TIM_CNT] = {
 	157750, 172125, 121562, 132188, 149031, 168157, 182719, 197312, 211875
 };
+#elif defined(STM32L432xx)
+// NUCLEO-L432KC at 80 MHz, TIM6, TIM7, TIM16, TIM15, TIM2, TIM1.
+static const int32_t s_StTimSetup[ST_TIM_CNT] = {
+	62750, 72900, 65425, 76050, 95200, 103600
+};
 #elif defined(STM32L475xx) || defined(STM32L476xx)
 // B-L475E-IOT01A2 at 80 MHz, in device order.
 // TIM6, TIM7, TIM16, TIM17, TIM15, TIM2, TIM3, TIM4, TIM5, TIM1, TIM8.

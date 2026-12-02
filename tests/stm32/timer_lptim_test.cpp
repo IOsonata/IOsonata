@@ -294,6 +294,8 @@ static void TestInit(int k)
 	CHECK(t.PowerOff != nullptr);
 #if defined(STM32G474xx)
 	CHECK(t.nsSetup == 882647);
+#elif defined(STM32L432xx)
+	CHECK(t.nsSetup == (k == 0 ? 570450 : 564075));
 #elif defined(STM32L475xx) || defined(STM32L476xx)
 	CHECK(t.nsSetup == (k == 0 ? 571900 : 576750));
 #else
