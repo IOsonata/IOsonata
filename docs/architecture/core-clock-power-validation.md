@@ -57,7 +57,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake-pin retest on December 1 passed 17 checks on each of six boots. B1 on PA0 woke the MCU 18 times from Stop and five times from System OFF. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 (PC13) retest passed three Stop wakes and all 19 checks. The earlier PA0 run verified 12 Stop wakes and four System OFF wakes. PA0 retest pending. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
-| [STM32WBA65I-DK1](#stm32wba65i-dk1-hardware-results) | Passed at 100 and 50 MHz. Both compiled-in delay factors passed at each speed. | All eight passed at 100 MHz. Compensated errors were -1 and +3 us on the low-power timers and -12 to +13 us on the HF timers. | Four System OFF wakes passed both RAM checks in the trace build. The normal Release image retained the SRAM1 test pattern on four wakes. Release retest pending. |
+| [STM32WBA65I-DK1](#stm32wba65i-dk1-hardware-results) | Passed at 100 and 50 MHz. Both compiled-in delay factors passed at each speed. | All eight passed at 100 MHz. Compensated errors were -1 and +3 us on the low-power timers and -12 to +13 us on the HF timers. | The Release retest passed reset-on-wake and both RAM checks on seven System OFF wakes. All 21 Standby button wakes passed. Resumable timer wake is unsupported. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -700,8 +700,16 @@ summary.
 
 The values were identical on all four wakes. The trace build writes the
 entry values to backup registers before WFI. The failing Release runs have
-no corresponding register capture. A repeat with the normal Release image
-under the same flashing and wake conditions is pending.
+no corresponding register capture.
+
+In the normal Release retest, the initial boot (reset reason `0x02`)
+reported zero failures in 22 checks. All seven PC13 System OFF wakes
+reported reset reason `0x100` and passed reset-on-wake. SRAM2 retained its
+pattern, and 0 of 8192 words in the SRAM1 test region matched the pattern
+on every wake. The first six wake boots each reported zero failures in 25
+checks. The seventh capture ended at the first Standby prompt after both
+RAM checks passed. Across the seven completed boots, all 21 Standby button
+wakes passed the CPU/peripheral clock, UART rate and static/stack RAM checks.
 
 ## RP2 hardware results
 
