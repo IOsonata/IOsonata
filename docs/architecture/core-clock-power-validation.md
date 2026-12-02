@@ -38,6 +38,7 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
 | Target | Firmware under test | Result |
 | --- | --- | --- |
 | [EK-RA4M1](#ek-ra4m1-startup-at-24-mhz) | CoreClockTest, `2ddd7fbf` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. Delay checks passed at both speeds. Zero failures. |
+| [FPB-R9A02G021](#fpb-r9a02g021-startup-at-24-mhz) | `FPB-R9A02G021-CoreClockTest-24MHz.hex` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. PCLKB read 12 MHz. LF RC calibration passed. Zero failures. |
 | [SAMD11 Xplained Pro](#samd11-startup-at-24-mhz) | StartupClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. PCLK0 stayed at 48 MHz. All six readings passed. |
 | [SAMD21 Xplained Pro](#samd21-startup-at-24-mhz) | CoreClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. Zero failures. |
 | [nRF5340 Audio DK application core](#application-core-startup-at-64-mhz) | CoreClockTest, `81130585` | 64 MHz startup, 128 MHz performance mode and 64 MHz low-power mode. Zero failures. |
@@ -67,6 +68,29 @@ limit checks passed. The RA4M1 port supplies no runtime RC calibration
 hook for either oscillator. The UART reported `HF RC calibration:
 UNSUPPORTED or failed`, `LF calibration: UNSUPPORTED` and
 `CoreClockTest complete: 0 failures`.
+
+### FPB-R9A02G021 startup at 24 MHz
+
+The image requested 23,999,999 Hz through `g_McuOsc.CoreFreq`. At startup
+the CPU read 24 MHz and PCLK0 (PCLKB) read 12 MHz. The CPU switched to
+12 MHz in low-power mode and returned to 24 MHz in performance mode.
+The HF and LF shared-clock checks, timer requests and counts after release
+all passed.
+
+Elapsed times are in microseconds. The 100 ms delay checks passed the
+2 percent limit at both CPU speeds. The test reported six extra cycles
+per delay call at each speed.
+
+| CPU | usDelay 100 ms | msDelay 100 ms | nsDelay 1,000 x 100 us | usDelay 1,000 x 100 us | nsDelay 1,000 x 1 us | usDelay 1,000 x 1 us |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 MHz | 100,032 | 100,032 | 100,280 | 100,240 | 1,488 | 1,155 |
+| 12 MHz | 100,064 | 100,064 | 100,562 | 100,478 | 1,813 | 1,811 |
+
+In all three cycles, PCLKB returned 12 MHz for requests of 12, 6 and
+3 MHz. The restore, invalid-index and clock scan limit checks passed.
+LF RC calibration passed. The port has no HF RC calibration hook, so the
+test printed `HF RC calibration: UNSUPPORTED or failed`. CoreClockTest
+completed with zero failures.
 
 ### SAMD11 startup at 24 MHz
 

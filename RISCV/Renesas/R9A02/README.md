@@ -142,13 +142,12 @@ prefetch buffer (PFBER) is turned on at startup. An unsupported setting
 stops startup: `g_R9a02StartupError` holds the reason (`R9a02StartupError_t`)
 and the CPU waits in a `wfi` loop, where a debugger can read it.
 
-PCLKB, the clock of SAU, TAU, IICA and ADC12, defaults to ICLK.
-`SystemPeriphClockSet(0, Freq)` picks the closest PCLKB not above ICLK. The
-drivers compute their rates from PCLKB at Init and SetRate: change PCLKB with
-the SAU (UART, SPI), IICA and ADC drivers powered off and initialize them
-again (SPSm note 1, 23.3.1). The IICA needs PCLKB at 32 MHz or lower, with
-clock supply type B (OFS1.ICSATS = 0) PCLKB is ICLK, so the core clock is
-lowered for it (HOCO 32 MHz).
+PCLKB supplies the SAU, TAU, IICA and ADC12. With clock supply type A,
+startup sets PCLKB to half of ICLK when a further divide by two is
+available. At the largest divider, the two rates are equal. With type B
+(OFS1.ICSATS = 0), PCLKB equals ICLK. `SystemPeriphClockSet(0, Freq)`
+returns the current PCLKB rate. Drivers use their own prescalers. IICA
+requires PCLKB at 32 MHz or lower.
 
 The RTC, UARTA and TML32 clock is the low frequency clock: `OSC_TYPE_XTAL`
 selects the SOSC, which the RTC calendar needs, `OSC_TYPE_RC` the LOCO. The
