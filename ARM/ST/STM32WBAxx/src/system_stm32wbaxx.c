@@ -158,8 +158,16 @@ uint32_t SystemHFClockGet(void)
 void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = s_MainHz >> AHBPrescTable[(RCC->CFGR2 & RCC_CFGR2_HPRE_Msk) >> RCC_CFGR2_HPRE_Pos];
+#if defined(STM32WBA65xx)
+	// STM32WBA65 CoreClockTest measurements, in loops per second.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		50000000UL, 8330445UL, 100000000UL, 16659882UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		50000000UL, 16662598UL, 100000000UL, 33325196UL));
+#else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * 1000000UL));
+#endif
 }
 
 // Wait until the bits of Mask are set, or clear. Bounded: a source that does
