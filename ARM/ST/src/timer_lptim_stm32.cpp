@@ -211,6 +211,9 @@ static StLptDev_t s_StLptDev[ST_LPTIM_CNT];
 #if defined(STM32G474xx)
 // NUCLEO-G474RE at 170 MHz, LPTIM1 on the 32768 Hz LSE.
 static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 882647 };
+#elif defined(STM32L475xx) || defined(STM32L476xx)
+// B-L475E-IOT01A2 at 80 MHz, LPTIM1 and LPTIM2 at 32768 Hz.
+static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 571900, 576750 };
 #elif defined(STM32WBA65xx)
 // STM32WBA65I-DK1 at 100 MHz, LPTIM1 and LPTIM2 on the 32768 Hz LSE.
 static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 701540, 674490 };

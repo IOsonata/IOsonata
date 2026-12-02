@@ -57,7 +57,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake-pin retest on December 1 passed 17 checks on each of six boots. B1 on PA0 woke the MCU 18 times from Stop and five times from System OFF. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 (PC13) retest passed three Stop wakes and all 19 checks. The earlier PA0 run verified 12 Stop wakes and four System OFF wakes. PA0 retest pending. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
-| [B-L475E-IOT01A2](#b-l475e-iot01a2-hardware-results) (STM32L475VG, Cortex-M4, STM32L476 project) | Zero failures at 80 and 40 MHz. The first timing block passed with the compiled-in factors at each speed. | Two LP and eleven HF timers. Setup measurements pending. | Stop 1 timer and button wakes, System OFF button wake and SRAM2 retention pending. |
+| [B-L475E-IOT01A2](#b-l475e-iot01a2-hardware-results) (STM32L475VG, Cortex-M4, STM32L476 project) | Zero failures at 80 and 40 MHz. The first timing block passed with the compiled-in factors at each speed. | All 13 timers passed at 80 MHz before compensation. Hardware verification of the measured setup times is pending. | Stop 1 timer and button wakes, System OFF button wake and SRAM2 retention pending. |
 | [STM32WBA65I-DK1](#stm32wba65i-dk1-hardware-results) | Passed at 100 and 50 MHz. Both compiled-in delay factors passed at each speed. | All eight passed at 100 MHz. Compensated errors were -1 and +3 us on the low-power timers and -12 to +13 us on the HF timers. | The Release retest passed reset-on-wake and both RAM checks on seven System OFF wakes. All 21 Standby button wakes passed. Resumable timer wake is unsupported. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
@@ -645,6 +645,33 @@ before runtime calibration. All values below are elapsed microseconds.
 Runtime calibration reproduced both pairs of loop rates. CPU restoration
 passed. Both APB domains reported 40 MHz for requests of 40, 20 and 10 MHz
 in all three test cycles.
+
+### TimerTest at 80 MHz
+
+The STM32L475VG ran TimerTest with the STM32L476 Release library. All 13
+timers passed before compensation, with zero failures. The first
+`sDelay(1)` took 1,000,559 us (+559 us). The table gives the setup time
+used for each device and the measured error relative to one second.
+
+| DevNo | Timer | Setup (ns) | Error before compensation (us) |
+| ---: | --- | ---: | ---: |
+| 0 | LPTIM1 | 571900 | +571 |
+| 1 | LPTIM2 | 576750 | +576 |
+| 2 | TIM6 | 67975 | +67 |
+| 3 | TIM7 | 78600 | +78 |
+| 4 | TIM16 | 72375 | +72 |
+| 5 | TIM17 | 82975 | +82 |
+| 6 | TIM15 | 102975 | +102 |
+| 7 | TIM2 | 115825 | +115 |
+| 8 | TIM3 | 118750 | +118 |
+| 9 | TIM4 | 129150 | +129 |
+| 10 | TIM5 | 140375 | +140 |
+| 11 | TIM1 | 148575 | +148 |
+| 12 | TIM8 | 162100 | +162 |
+
+With the LF clock running, `sDelay(1)` took 1,000,579 us (+579 us).
+With both low-power timers held, it took 1,000,097 us (+97 us).
+The compensated hardware run is pending.
 
 ## STM32WBA65I-DK1 hardware results
 
