@@ -32,10 +32,20 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
 
 | Target | Firmware under test | Result |
 | --- | --- | --- |
+| [SAMD11 Xplained Pro](#samd11-startup-at-24-mhz) | StartupClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. PCLK0 stayed at 48 MHz. All six readings passed. |
 | [SAMD21 Xplained Pro](#samd21-startup-at-24-mhz) | CoreClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. Zero failures. |
 | [nRF5340 Audio DK application core](#application-core-startup-at-64-mhz) | CoreClockTest, `81130585` | 64 MHz startup, 128 MHz performance mode and 64 MHz low-power mode. Zero failures. |
 | [Pico RP2040 Arm and Pico 2 RP2350 Arm and RISC-V](#rp2-hardware-results) | CoreClockTest, `19172495` | All three runs completed with zero failures. The shared peripheral clock kept its configured rate with the console UART disabled. |
 | [NUCLEO-L152RE](#december-2-nucleo-l152re-pa0-retest) | CorePowerTest, Release with `NUCLEO_L152RE_WAKE_PA0` | 13 Stop wakes and four System OFF wakes through PA0. |
+
+### SAMD11 startup at 24 MHz
+
+OpenOCD identified the SAMD11D14AM and verified the programmed image.
+After reset, `samd11-startup.cfg` read the CPU and PCLK0 frequencies saved
+by the compact StartupClockTest. The CPU readings were 24, 12 and 24 MHz
+at startup, in low-power mode and after performance-mode restoration.
+PCLK0 read 48 MHz each time. The script reported PASS over SWD. This
+image leaves the UART disabled.
 
 ### SAMD21 startup at 24 MHz
 
@@ -62,7 +72,7 @@ reported both as `UNSUPPORTED or failed`.
 
 | Target | Checks and results |
 | --- | --- |
-| SAMD11 and SAMD21 | The startup register model passed all CPU dividers, performance-mode restoration and OSC8M fallback on both targets. Both packaged images passed the emulator checks. The full D11 CoreClockTest link exceeded flash by 3,532 bytes with the tested Arm GNU 13.2.1 LTO configuration. The compact D11 StartupClockTest ran in emulation. Its 24 MHz startup still needs a board run. |
+| SAMD11 and SAMD21 | The startup register model passed all CPU dividers, performance-mode restoration and OSC8M fallback on both targets. Both packaged images passed the emulator checks. The full D11 CoreClockTest link exceeded flash by 3,532 bytes with the tested Arm GNU 13.2.1 LTO configuration. The [D11 board run](#samd11-startup-at-24-mhz) used the compact StartupClockTest. |
 | nRF5340 application | All 16 startup cases passed in each secure and nonsecure Debug and Release build. Four source assertions failed across `check_core_clock_delay_arch.py` (1), `check_nrf5340_application_delay.py` (2) and `check_nrf53_delay_calibration.py` (1). They check register-access spelling and delay-factor constants. |
 | RP2040 and RP2350 | CoreClockTest linked in Debug and Release for RP2040 Arm, RP2350 Arm and RP2350 RISC-V. The hardware results above are from Release. |
 | LPC1769 | Clock and startup register tests passed, including the CPU frequency ceiling and device speed limit. CoreClockTest, CorePowerTest, TimerTest and the USB examples linked in Debug and Release. Board verification of the startup-clock change remains pending. |
