@@ -44,6 +44,7 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
 | [SAMD21 Xplained Pro](#samd21-startup-at-24-mhz) | CoreClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. Zero failures. |
 | [nRF5340 Audio DK application core](#application-core-startup-at-64-mhz) | CoreClockTest, `81130585` | 64 MHz startup, 128 MHz performance mode and 64 MHz low-power mode. Zero failures. |
 | [Pico RP2040 Arm and Pico 2 RP2350 Arm and RISC-V](#rp2-hardware-results) | CoreClockTest, `19172495` | All three runs completed with zero failures. The shared peripheral clock kept its configured rate with the console UART disabled. |
+| [NUCLEO-G474RE](#nucleo-g474re-startup-at-80-mhz) | CoreClockTest, `65d9ddbf` | A 79,999,999 Hz request selected 80 MHz. Low power selected 40 MHz and performance mode restored 80 MHz. Zero failures. |
 | [NUCLEO-L152RE](#december-2-nucleo-l152re-pa0-retest) | CorePowerTest, Release with `NUCLEO_L152RE_WAKE_PA0` | 13 Stop wakes and four System OFF wakes through PA0. |
 
 ### EK-RA4M1 startup at 24 MHz
@@ -151,6 +152,33 @@ totals for 1,000 short calls.
 
 The SAM D port has no runtime HF or LF RC calibration. CoreClockTest
 reported both as `UNSUPPORTED or failed`.
+
+### NUCLEO-G474RE startup at 80 MHz
+
+With `g_McuOsc.CoreFreq` set to 79,999,999 Hz, CoreClockTest reported
+80 MHz for the CPU and 40 MHz for PCLK0 at startup. Low-power mode
+selected 40 MHz and performance mode restored 80 MHz. The HF and LF clocks
+each passed the shared-clock, timer request and count-after-release checks.
+
+Both sets of delay factors passed the 2 percent limit at both CPU speeds.
+Elapsed times below are in microseconds.
+
+| CPU | Factors | usDelay 100 ms | msDelay 100 ms | nsDelay 1,000 x 100 us | us loop/s measured | ns loop/s measured |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 80 MHz | Initial | 99,972 | 99,972 | 100,004 | | |
+| 80 MHz | Measured | 99,964 | 99,968 | 100,004 | 9,996,033 | 26,641,846 |
+| 40 MHz | Initial | 99,976 | 99,976 | 100,112 | | |
+| 40 MHz | Measured | 99,972 | 99,968 | 100,112 | 4,998,017 | 13,320,923 |
+
+Across three cycles, PCLK0 and PCLK1 both returned 40 MHz for requests
+of 40, 20 and 10 MHz. All restore checks, the invalid-index check and
+the clock scan limit check passed. The UART reported
+`HF RC calibration: UNSUPPORTED or failed` and
+`CoreClockTest complete: 0 failures`.
+
+The preceding CorePowerTest output showed capabilities `0x77`, reset
+reason `0x02` and passes through RAM retention enable. The capture ended
+before any sleep or wake result for that run.
 
 ### Startup frequency selection
 
