@@ -39,9 +39,10 @@ DWT-based measurement is allowed without a Timer or RTC dependency.
 
 ## Nordic nRF5340
 
-The application core starts at **128 MHz** (HCLK128M Div1) under IOsonata,
-despite the hardware's 64 MHz reset divider. The low-power running mode uses
-**64 MHz** (HCLK128M Div2). The network core remains at its fixed 64 MHz rate.
+The application core starts at 128 MHz (Div1) when `g_McuOsc.CoreFreq` is
+zero or at least 128000000 Hz. Any other request selects 64 MHz (Div2).
+After startup, LOW_POWER selects 64 MHz and PERFORMANCE selects 128 MHz.
+The network core runs at 64 MHz.
 
 The nRF5340 application-core HCLK divider is independent of peripheral
 PCLK16M/PCLK32M/PCLK64M sources, so this initial implementation does not
@@ -61,7 +62,7 @@ clock gating.
 
 ## Acceptance checks
 
-- Verify startup application-core CPU clock is 128 MHz in Debug and Release
+- Verify application-core startup at 128 MHz with the default descriptor and at 64 MHz with `CoreFreq = 64000000` in Debug and Release
 - Verify entering LOW_POWER returns 64 MHz and PERF returns 128 MHz
 - Verify the delay factors at each frequency and when returning to default
 - Verify UART communication and independent PCLK-based peripheral timing

@@ -27,18 +27,22 @@ class RunningPowerMode(unittest.TestCase):
 		):
 			self.assertIn(symbol, self.header)
 
-	def test_application_starts_at_maximum_frequency(self):
+	def test_application_selects_board_startup_frequency(self):
 		self.assertIn("#define __SYSTEM_CLOCK_MAX      (128000000UL)", self.app)
 		self.assertIn("#define __SYSTEM_CLOCK_DEFAULT  (128000000UL)", self.app)
 		init = self.app[self.app.index("void SystemInit(void)"): ]
-		self.assertIn("NRF_APP_CLOCK->HFCLKCTRL = NRF_APP_HCLK_PERFORMANCE;", init)
+		self.assertIn("divider = NRF_APP_HCLK_PERFORMANCE;", init)
+		self.assertIn("g_McuOsc.CoreFreq != 0U && g_McuOsc.CoreFreq < __SYSTEM_CLOCK_MAX", init)
+		self.assertIn("divider = NRF_APP_HCLK_LOW_POWER;", init)
+		self.assertIn("nRF5340SetHclk(divider);", init)
 		self.assertIn("SystemCoreClockUpdate();", self.app)
 
 	def test_runtime_switch_preserves_peripheral_clock_ownership(self):
 		start = self.app.index("bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)")
 		end = self.app.index("SYSTEM_POWER_MODE SystemPowerModeGet(void)", start)
 		body = self.app[start:end]
-		self.assertIn("(NRF_APP_CLOCK->HFCLKCTRL & ~CLOCK_HFCLKCTRL_HCLK_Msk) | requested;", body)
+		self.assertIn("(NRF_APP_CLOCK->HFCLKCTRL & ~CLOCK_HFCLKCTRL_HCLK_Msk) | Divider;", self.app)
+		self.assertIn("nRF5340SetHclk(requested);", body)
 		self.assertIn("SystemCoreClockUpdate();", body)
 		self.assertIn("NRF_APP_HCLK_LOW_POWER", body)
 		self.assertIn("NRF_APP_HCLK_PERFORMANCE", body)

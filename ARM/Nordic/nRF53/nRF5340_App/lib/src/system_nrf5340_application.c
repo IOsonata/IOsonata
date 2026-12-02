@@ -39,7 +39,7 @@ void SystemStoreFICRNS(void);
 void SystemLockFICRNS(void);
 
 
-/* IOsonata starts the nRF5340 application core at 128 MHz. */
+/* The weak board descriptor requests the maximum application CPU frequency. */
 #define __SYSTEM_CLOCK_MAX      (128000000UL)
 #define __SYSTEM_CLOCK_DEFAULT  (128000000UL)
 
@@ -85,17 +85,16 @@ __WEAK McuOsc_t g_McuOsc = {
 #define NRF_APP_HCLK_PERFORMANCE	(CLOCK_HFCLKCTRL_HCLK_Div1 << CLOCK_HFCLKCTRL_HCLK_Pos)
 #define NRF_APP_HCLK_LOW_POWER	(CLOCK_HFCLKCTRL_HCLK_Div2 << CLOCK_HFCLKCTRL_HCLK_Pos)
 
+uint32_t SystemCoreClockGet(void)
+{
+	return __SYSTEM_CLOCK_MAX >>
+		((NRF_APP_CLOCK->HFCLKCTRL & CLOCK_HFCLKCTRL_HCLK_Msk) >> CLOCK_HFCLKCTRL_HCLK_Pos);
+}
+
 void SystemCoreClockUpdate(void)
 {
-	uint32_t cpuHz;
+	uint32_t cpuHz = SystemCoreClockGet();
 
-#if defined(NRF_TRUSTZONE_NONSECURE)
-	cpuHz = __SYSTEM_CLOCK_MAX >>
-		(NRF_CLOCK_NS->HFCLKCTRL & CLOCK_HFCLKCTRL_HCLK_Msk);
-#else
-	cpuHz = __SYSTEM_CLOCK_MAX >>
-		(NRF_CLOCK_S->HFCLKCTRL & CLOCK_HFCLKCTRL_HCLK_Msk);
-#endif
 	SystemCoreClock = cpuHz;
 
 	// Audio DK, CoreClockTest at both application-core speeds. usDelay:
@@ -106,18 +105,22 @@ void SystemCoreClockUpdate(void)
 		64000000UL, 21224415UL, 128000000UL, 42568222UL));
 }
 
-uint32_t SystemCoreClockGet(void)
+static void nRF5340SetHclk(uint32_t Divider)
 {
-	uint32_t cpuHz = __SYSTEM_CLOCK_MAX >>
-		(NRF_APP_CLOCK->HFCLKCTRL & CLOCK_HFCLKCTRL_HCLK_Msk);
+	uint32_t settle;
 
-	// The delay factors in use stay while the clock is the same, as
-	// DelayCalibrationApply sets them. A changed clock sets them again.
-	if (cpuHz != SystemCoreClock)
+	// Preserve fields other than the CPU HCLK divider.
+	NRF_APP_CLOCK->HFCLKCTRL =
+		(NRF_APP_CLOCK->HFCLKCTRL & ~CLOCK_HFCLKCTRL_HCLK_Msk) | Divider;
+	__DSB();
+	__ISB();
+
+	// The clock divider takes up to several microseconds to settle.
+	// This CPU-local loop is independent of Timer, RTC and UART.
+	for (settle = 0U; settle < 4096U; settle++)
 	{
-		SystemCoreClockUpdate();
+		__NOP();
 	}
-	return SystemCoreClock;
 }
 
 /**
@@ -130,7 +133,6 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 {
 	uint32_t requested;
 	uint32_t current;
-	uint32_t settle;
 
 	if (__get_IPSR() != 0U || __get_PRIMASK() != 0U)
 	{
@@ -160,18 +162,7 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 		return false;
 	}
 
-	// Preserve fields other than the CPU HCLK divider.
-	NRF_APP_CLOCK->HFCLKCTRL =
-		(NRF_APP_CLOCK->HFCLKCTRL & ~CLOCK_HFCLKCTRL_HCLK_Msk) | requested;
-	__DSB();
-	__ISB();
-
-	// The clock divider takes up to several microseconds to settle.
-	// This CPU-local loop is independent of Timer, RTC and UART.
-	for (settle = 0U; settle < 4096U; settle++)
-	{
-		__NOP();
-	}
+	nRF5340SetHclk(requested);
 
 	if ((NRF_APP_CLOCK->HFCLKCTRL & CLOCK_HFCLKCTRL_HCLK_Msk) != requested)
 	{
@@ -192,6 +183,8 @@ SYSTEM_POWER_MODE SystemPowerModeGet(void)
 
 void SystemInit(void)
 {
+	uint32_t divider = NRF_APP_HCLK_PERFORMANCE;
+
     #if !defined(NRF_TRUSTZONE_NONSECURE)
         /* Perform Secure-mode initialization routines. */
 
@@ -419,11 +412,15 @@ void SystemInit(void)
         __ISB();
     #endif
 
-	// IOsonata boots the application core at its maximum 128 MHz speed.
-	// The 64 MHz reset divider is available later through SystemPowerModeSet.
-	NRF_APP_CLOCK->HFCLKCTRL = NRF_APP_HCLK_PERFORMANCE;
-	__DSB();
-	__ISB();
+	// Div2 is the lowest supported rate for a nonzero request below 128 MHz.
+	if (g_McuOsc.CoreFreq != 0U && g_McuOsc.CoreFreq < __SYSTEM_CLOCK_MAX)
+	{
+		divider = NRF_APP_HCLK_LOW_POWER;
+	}
+	if ((NRF_APP_CLOCK->HFCLKCTRL & CLOCK_HFCLKCTRL_HCLK_Msk) != divider)
+	{
+		nRF5340SetHclk(divider);
+	}
 
 	// Oscillator trim and capacitor registers use secure aliases.
 	// Nonsecure images must leave their configuration to secure startup.

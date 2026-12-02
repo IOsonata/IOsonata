@@ -31,14 +31,15 @@ class NordicDelayArchitecture(unittest.TestCase):
 
 	def test_nrf5340_frequency_switch_uses_measured_factors(self):
 		app = (ROOT / NRF[1]).read_text(encoding="utf-8")
-		self.assertIn("NRF_CLOCK_NS->HFCLKCTRL", app)
-		self.assertIn("NRF_CLOCK_S->HFCLKCTRL", app)
+		self.assertIn("NRF_APP_CLOCK\tNRF_CLOCK_NS", app)
+		self.assertIn("NRF_APP_CLOCK\tNRF_CLOCK_S", app)
+		self.assertIn("uint32_t cpuHz = SystemCoreClockGet();", app)
 		self.assertIn("SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(cpuHz,", app)
 		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", app)
-		self.assertIn("64000000UL, 3368067UL, 128000000UL, 7529084UL", app)
-		self.assertIn("64000000UL, 21330560UL, 128000000UL, 42664106UL", app)
+		self.assertIn("64000000UL, 3368024UL, 128000000UL, 7529008UL", app)
+		self.assertIn("64000000UL, 21224415UL, 128000000UL, 42568222UL", app)
 		net = (ROOT / NRF[2]).read_text(encoding="utf-8")
-		self.assertIn("17001715UL, 3000329UL", net)
+		self.assertIn("17001607UL, 3009210UL", net)
 		self.assertIn("ArmDelayClockSetDivisors(__SYSTEM_CLOCK_DEFAULT,", net)
 		self.assertNotIn("ArmDelayCalibrate(", net)
 
