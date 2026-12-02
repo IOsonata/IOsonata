@@ -411,6 +411,8 @@ static void TestCoreClock(void)
 	assert(Lpc546xxCoreClockSelect(OSC_TYPE_RC, CLK_FRO_12MHZ, 0));
 	assert(SystemCoreClock > 210000000U && SystemCoreClock <= SYSTEM_CORE_CLOCK_MAX);
 	assert(s_Lpc546xxMainFreq == SystemCoreClock);
+	assert(SystemMicroSecLoopCnt == UsDelayFactor(27480698U));
+	assert(SystemnsDelayFactor == NsDelayFactor(73272706U));
 	// Peripheral clocks of the application are not checked or changed
 	assert(SYSCON->AHBCLKCTRL[0] == (SYSCON_AHBCLKCTRL_RTC_MASK | SYSCON_AHBCLKCTRL_GPIO0_MASK));
 	assert(SYSCON->AHBCLKCTRL[1] == SYSCON_AHBCLKCTRL_CTIMER0_MASK);
@@ -459,7 +461,8 @@ static void TestCoreClock(void)
 		assert(SystemPowerModeGet() == SYSTEM_POWER_MODE_LOW_POWER);
 		assert(SYSCON->AHBCLKDIV == 1 && SystemCoreClock == perf / 2U);
 		assert(SystemPeriphClockGet(0) == perf / 2U);
-		assert(SystemMicroSecLoopCnt == UsDelayFactor((uint32_t)(((uint64_t)SystemCoreClock * 1000000ULL) / 11000000U)));
+		assert(SystemMicroSecLoopCnt == UsDelayFactor(13742447U));
+		assert(SystemnsDelayFactor == NsDelayFactor(36636353U));
 		assert((SYSCON->FLASHCFG & SYSCON_FLASHCFG_FLASHTIM_MASK) < (flash & SYSCON_FLASHCFG_FLASHTIM_MASK));
 		assert(memcmp(vd, (const void *)LPC546XX_VD_LEVEL, sizeof(vd)) == 0);
 		assert(SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER));

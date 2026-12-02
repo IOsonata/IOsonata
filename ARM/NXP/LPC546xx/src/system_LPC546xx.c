@@ -613,8 +613,16 @@ uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = s_Lpc546xxMainFreq / ((SYSCON->AHBCLKDIV & 0xFFUL) + 1UL);
+#if defined(LPC54628_SERIES)
+	// LPCXpresso54628, measured at the low-power and performance CPU rates.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		110000000UL, 13742447UL, 220000000UL, 27480698UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		110000000UL, 36636353UL, 220000000UL, 73272706UL));
+#else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11000000UL, (LPC546XX_NSDELAY_LOOP_CLK * 1000000UL));
+#endif
 }
 
 bool SystemHighFreqClockEnable(void)

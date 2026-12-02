@@ -57,6 +57,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
+| [LPCXpresso54628](#lpcxpresso54628-hardware-results) | Baseline at 220 and 110 MHz had three failures. Runtime delay calibration passed at both speeds. Compiled-in factors await verification. | Pending | Pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -590,6 +591,23 @@ Each boot also passed three Standby cycles on B1, with CPU and peripheral
 clocks, UART rate and static and stack RAM checked after every resume. Both
 captures end at a Standby prompt, where the capture was stopped. Resumable
 timer wake is reported as unsupported.
+
+## LPCXpresso54628 hardware results
+
+CoreClockTest Release on the LPC54628 Cortex-M4F started at 220 MHz with
+PCLK0 at 220 MHz. Low-power mode ran at 110 MHz. The table compares the
+first 100 ms timing block with the block after runtime calibration.
+
+| CPU | Startup usDelay / msDelay (us) | Calibrated usDelay / msDelay (us) | Measured us loop/s | Measured ns loop/s |
+| --- | --- | --- | ---: | ---: |
+| 220 MHz | 72731 / 72731 | 99934 / 99933 | 27480698 | 73272706 |
+| 110 MHz | 72733 / 72733 | 99951 / 99951 | 13742447 | 36636353 |
+
+The baseline reported three failures. The startup delays exceeded the
+2 percent tolerance at both speeds. The shared LF clock check also failed.
+The port returns false for this request and the RTC driver owns the 32768 Hz
+crystal. The shared HF clock, HF timer, CPU restoration and all three PCLK
+cycles passed. Verification of the new startup factors on hardware is pending.
 
 ## RP2 hardware results
 
