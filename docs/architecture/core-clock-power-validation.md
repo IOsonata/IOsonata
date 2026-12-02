@@ -39,6 +39,7 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
 | --- | --- | --- |
 | [EK-RA4M1](#ek-ra4m1-startup-at-24-mhz) | CoreClockTest, `2ddd7fbf` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. Delay checks passed at both speeds. Zero failures. |
 | [FPB-R9A02G021](#fpb-r9a02g021-startup-at-24-mhz) | `FPB-R9A02G021-CoreClockTest-24MHz.hex` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. PCLKB read 12 MHz. LF RC calibration passed. Zero failures. |
+| [SAM4L Xplained Pro](#sam4l-startup-at-24-mhz) | CoreClockTest, 24 MHz startup build | CPU 24/12/24 MHz. Delay checks passed at both speeds. Zero failures. |
 | [SAMD11 Xplained Pro](#samd11-startup-at-24-mhz) | StartupClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. PCLK0 stayed at 48 MHz. All six readings passed. |
 | [SAMD21 Xplained Pro](#samd21-startup-at-24-mhz) | CoreClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. Zero failures. |
 | [nRF5340 Audio DK application core](#application-core-startup-at-64-mhz) | CoreClockTest, `81130585` | 64 MHz startup, 128 MHz performance mode and 64 MHz low-power mode. Zero failures. |
@@ -91,6 +92,35 @@ In all three cycles, PCLKB returned 12 MHz for requests of 12, 6 and
 LF RC calibration passed. The port has no HF RC calibration hook, so the
 test printed `HF RC calibration: UNSUPPORTED or failed`. CoreClockTest
 completed with zero failures.
+
+### SAM4L startup at 24 MHz
+
+With `g_McuOsc.CoreFreq` set to 23,999,999 Hz, CoreClockTest reported
+24 MHz for the CPU and PCLK0 at startup. The CPU switched to 12 MHz in
+low-power mode and returned to 24 MHz in performance mode. The UART
+capture covers one Xplained Pro board. Its MCU variant was not reported.
+
+The HF and LF clocks each passed the shared-clock, timer request and
+count-after-release checks. In all three cycles, PCLK0 through PCLK3
+returned 24 MHz for each request of 24, 12 and 6 MHz. All restore checks,
+the invalid-index check and the clock scan limit check passed.
+
+Elapsed times are in microseconds. Both the initial and measured delay
+factors passed the 2 percent limit for the 100 ms checks at both speeds.
+
+| CPU | Factors | usDelay 100 ms | msDelay 100 ms | nsDelay 1,000 x 100 us | usDelay 1,000 x 100 us | nsDelay 1,000 x 1 us | usDelay 1,000 x 1 us |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 MHz | Initial | 99,995 | 99,995 | 100,272 | 100,394 | 1,269 | 1,392 |
+| 24 MHz | Measured | 99,978 | 99,973 | 100,272 | 100,395 | 1,269 | 1,392 |
+| 12 MHz | Initial | 100,011 | 100,021 | 100,544 | 100,800 | 1,536 | 2,123 |
+| 12 MHz | Measured | 99,990 | 100,000 | 100,533 | 100,789 | 1,536 | 2,123 |
+
+| CPU | us loop/s | ns loop/s | us delay divisor | ns delay divisor |
+| --- | ---: | ---: | ---: | ---: |
+| 24 MHz | 2,998,704 | 7,995,606 | 8,003,457 | 3,001,648 |
+| 12 MHz | 1,499,344 | 3,997,803 | 8,003,500 | 3,001,648 |
+
+CoreClockTest completed with zero failures.
 
 ### SAMD11 startup at 24 MHz
 
