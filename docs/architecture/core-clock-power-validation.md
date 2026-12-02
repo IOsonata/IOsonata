@@ -57,7 +57,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
-| [LPCXpresso54628](#lpcxpresso54628-hardware-results) | Passed at 220 and 110 MHz with zero failures. Shared LF and HF requests and all three peripheral clocks passed. | Passed on all five HF timers at 220 MHz, including the one-second delay with the LF clock running. | 32 checks passed in each reported run, including timer and button wake from Standby. |
+| [LPCXpresso54628](#lpcxpresso54628-hardware-results) | Passed at 220 and 110 MHz with zero failures. Shared LF and HF requests and all three peripheral clocks passed. | Passed on all five HF timers at 220 MHz, including the one-second delay with the LF clock running. | 32 checks passed per CorePowerTest run. A separate RTC alarm test passed three System OFF wakes. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -658,7 +658,18 @@ summaries. Each run completed three automatic Standby wakes using CTIMER3
 and three button wakes using SW4 (P0.4). After each resume, the CPU and
 peripheral clock rates, UART rate, and static and stack RAM checks passed.
 The LPC54628 uses ordinary Sleep for this test. SW4 cannot wake the MCU
-from Deep power-down, so System OFF wake remains unverified on hardware.
+from Deep power-down.
+
+RtcPowerOffTest verified **three consecutive RTC alarm wakes from System OFF**.
+SW4 started each test. The application armed alarm 0 five seconds ahead,
+saved the expected match and a test marker in RTC backup registers 5 and 6,
+then called `SystemPowerOff()`. On each restart, the marker survived and
+RTC `COUNT` equaled both `MATCH` and the saved value (946684817, 946684826
+and 946684835, respectively). Before RTC initialization, `CTRL` was `0x94`
+on every wake, with the counter enabled, Deep power-down alarm wake enabled
+and the 1 Hz alarm flag set. `SystemResetReason()`
+reported `0x01` (`SYSTEM_RESET_POWERON`) each time. The retained alarm
+evidence identifies the wake source.
 
 ## RP2 hardware results
 

@@ -405,7 +405,7 @@ of every clock mode. Existing clock code still needs a family-by-family review.
 | SAM D11/D21 | PM reset reasons and interrupt-resumable Standby; D11 SW0 and D21 SW0/OLED1 BUTTON1 repeated resume passed | D21 clocks, delays, timer IRQs, UART RX and SRAM samples passed; full SRAM continuity, LF switching and sleep current remain unverified |
 | LPC11Uxx | Deep power-down, fixed wake pin, four retention words, reset causes and ordinary Sleep implemented | Clocks set once in SystemInit, shared clock requests, divider running mode and timer PowerOff checked in host models and firmware builds; hardware pending |
 | LPC17xx | Deep Power-down, reset reasons, five backup words and ordinary Sleep implemented | Clocks set once in SystemInit, shared clock requests, divider running mode and timer PowerOff checked in host models and firmware builds; hardware pending |
-| LPC546xx | Deep power-down, ordinary Sleep, reset causes and seven RTC backup words implemented | LPCXpresso54628 CoreClockTest passed at 220 and 110 MHz with zero failures, including shared LF and HF requests. TimerTest passed on all five timers and with the LF clock running. CorePowerTest passed 32 checks per run, including CTIMER3 and SW4 wake from ordinary Sleep. Deep power-down wake remains unverified. |
+| LPC546xx | Deep power-down, ordinary Sleep, reset causes and seven RTC backup words implemented | LPCXpresso54628 CoreClockTest passed at 220 and 110 MHz with zero failures, including shared LF and HF requests. TimerTest passed on all five timers and with the LF clock running. CorePowerTest passed 32 checks per run, including CTIMER3 and SW4 wake from ordinary Sleep. A separate RTC alarm test passed three Deep power-down wakes. |
 | RA4M1 | Reset reporting, external IRQ and AGT1 Software Standby wake, ordinary Sleep | CPU divider and wake routing covered by register models. Board tests pending |
 | R9A02G021 | Reset reporting, wake pins and resumable Sleep/Software Standby; no reset-on-wake power off | Clock supply type A supports reduced CPU speed. Timer and GPIO wake require board validation |
 | RE01 | Reset reporting, external IRQ and AGT Software Standby wake, ordinary Sleep and reset-on-wake Deep Software Standby | Startup oscillator setup, CPU divider modes and shared timer clocks implemented. Hardware validation pending |
@@ -1101,14 +1101,17 @@ from the FRO at the same CoreFreq; if it does not lock either, the core stays
 on the 12 MHz FRO. There is no run time
 source selection. Drivers own their peripheral gates and device timing.
 
-`SystemCoreClockUpdate` divides the main clock stored by the setup by
-AHBCLKDIV. `SystemPeriphClockGet(0)` and `SystemPeriphClockSet(0)` give the AHB
-clock; Flexcomm and timer function clocks are selected by their drivers. The
-high frequency request counts the users of the core clock. The low frequency
-oscillator is the 32768 Hz RTC crystal; its power-down bit is in RTC CTRL and
-the RTC driver starts and checks it. No driver takes a clock from the low
-frequency request, which returns false. The start times are 0. There is no
-calibration.
+`SystemCoreClockGet()` reads the clock tree and AHB divider.
+`SystemCoreClockUpdate()` also updates the LPC54628 delay factors from the
+measurements at 110 and 220 MHz. Peripheral clock indices 0, 1 and 2 report
+the AHB, 12 MHz FRO and main clock rates. A peripheral clock request returns
+the active rate. Flexcomm and timer drivers select their function clocks.
+
+The RTC driver requests the shared 32.768 kHz crystal and holds it while
+the calendar runs. The first LF request checks the crystal with the frequency
+measurement unit. Subsequent users share the request. The last release
+restores the oscillator and output settings owned by the clock code.
+`SystemLowFreqClockStartTime()` reports the wait for the last LF request.
 
 `SystemPowerModeSet(SYSTEM_POWER_MODE_LOW_POWER)` sets AHBCLKDIV to divide the
 main clock by two, from 220 MHz to 110 MHz on the LPC54628, with the flash
@@ -1126,6 +1129,7 @@ last of CTIMER3 and 4.
 CorePowerTest uses CTIMER3 and the P0.4 pin interrupt to exercise ordinary
 Sleep on LPCXpresso54628. P0.4 cannot wake Deep power-down. The generic
 test reports that System OFF button wake is unavailable on this board.
+RtcPowerOffTest verified reset-on-wake using RTC alarm 0 in three cycles.
 Cold backup-register access releases the RTC software reset before writing
 GPREG. Hardware results for the Cortex-M4F at 220 MHz and 110 MHz are in the
 [LPCXpresso54628 validation record](core-clock-power-validation.md#lpcxpresso54628-hardware-results).
