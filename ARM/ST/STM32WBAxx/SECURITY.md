@@ -1,12 +1,12 @@
 # WBA BLE security integration
 
-Target: STM32WBA65I-DK1. Middleware: STM32CubeWBA 1.10.0 and
-stm32-mw-wpan 2.10.0. See the [port status](STM32WBA65/README.md#port-status)
+Target: STM32WBA65I-DK1. Middleware: STM32CubeWBA 1.11.0 and
+stm32-mw-wpan 2.11.0. See the [port status](STM32WBA65/README.md#port-status)
 for the supported configuration and peripheral validation.
 
 ## Hardware validation
 
-BleSecurityDemo passes fresh LE Secure Connections Numeric Comparison,
+The earlier v1.10.0 hardware run passed fresh LE Secure Connections Numeric Comparison,
 encrypted data transfer and bonded reconnect after reset. The recorded
 central logs report security mode 1, level 4 on fresh pairing and subsequent
 reconnects without another confirmation prompt. Recorded reconnect encryption
@@ -94,7 +94,7 @@ python3 tests/stm32wba/run_bond_flash.py --powercut
 
 Host adapter tests use g++, Python cryptography, ASan and UBSan. The Cortex-M33
 register-model tests need an Arm GNU toolchain, Unicorn and pyelftools; the
-crypto adapter runner also needs CUBE_WPAN pointing to stm32-mw-wpan 2.10.0.
+crypto adapter runner also needs CUBE_WPAN pointing to stm32-mw-wpan 2.11.0.
 Use the pinned emulator environment described in the target README.
 
 Previously recorded software results include 486 bond power-loss cuts per
@@ -127,10 +127,10 @@ key and bond-image dumps are absent.
 
 ## Vendor references
 
-- [ECB](https://github.com/STMicroelectronics/STM32CubeWBA/blob/v1.10.0/Projects/Common/WPAN/Modules/BasicAES/baes_ecb.c)
-- [CMAC](https://github.com/STMicroelectronics/STM32CubeWBA/blob/v1.10.0/Projects/Common/WPAN/Modules/BasicAES/baes_cmac.c)
-- [CCM](https://github.com/STMicroelectronics/STM32CubeWBA/blob/v1.10.0/Projects/Common/WPAN/Modules/BasicAES/baes_ccm.c)
-- [AES register adapter](https://github.com/STMicroelectronics/STM32CubeWBA/blob/v1.10.0/Projects/Common/WPAN/Interfaces/hw_aes.c)
-- [BLE platform interface](https://github.com/STMicroelectronics/stm32-mw-wpan/blob/v2.10.0/ble/stack/include/bleplat.h)
+- [ECB](https://github.com/STMicroelectronics/STM32CubeWBA/blob/v1.11.0/Projects/Common/WPAN/Modules/BasicAES/baes_ecb.c)
+- [CMAC](https://github.com/STMicroelectronics/STM32CubeWBA/blob/v1.11.0/Projects/Common/WPAN/Modules/BasicAES/baes_cmac.c)
+- [CCM](https://github.com/STMicroelectronics/STM32CubeWBA/blob/v1.11.0/Projects/Common/WPAN/Modules/BasicAES/baes_ccm.c)
+- [AES register adapter](https://github.com/STMicroelectronics/STM32CubeWBA/blob/v1.11.0/Projects/Common/WPAN/Interfaces/hw_aes.c)
+- [BLE platform interface](https://github.com/STMicroelectronics/stm32-mw-wpan/blob/v2.11.0/ble/stack/include/bleplat.h)
 
 

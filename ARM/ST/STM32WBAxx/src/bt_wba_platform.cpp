@@ -65,6 +65,7 @@ SOFTWARE.
 #include "stm32wbaxx.h"
 
 #include "app_conf.h"
+#include "scm.h"
 #include "bt_wba_stack.h"
 
 #include "istddef.h"
@@ -152,22 +153,6 @@ extern "C" __attribute__((weak)) void Error_Handler(void)
 	while (1)
 	{
 	}
-}
-
-// Link layer debug pins are not used.
-extern "C" void LINKLAYER_DEBUG_SIGNAL_SET(uint32_t Signal)
-{
-	(void)Signal;
-}
-
-extern "C" void LINKLAYER_DEBUG_SIGNAL_RESET(uint32_t Signal)
-{
-	(void)Signal;
-}
-
-extern "C" void LINKLAYER_DEBUG_SIGNAL_TOGGLE(uint32_t Signal)
-{
-	(void)Signal;
 }
 
 //----------------------------------------------------------------------------
@@ -467,7 +452,7 @@ extern "C" void ll_sys_reset(void)
 	if (sel == RCC_BDCR1_RADIOSTSEL_1)
 	{
 		// LSI1
-		ll_intf_le_set_rco_clbr_evnt_params(BT_WBA_LL_RCO_CLBR_CYCLES,
+		ll_intf_cmn_le_set_rco_clbr_evnt_params(BT_WBA_LL_RCO_CLBR_CYCLES,
 											BT_WBA_LL_RCO_CLBR_PERIOD_MS);
 		drift += BT_WBA_LL_DRIFT_TIME_LSI;
 		exec += BT_WBA_LL_EXEC_TIME_LSI;

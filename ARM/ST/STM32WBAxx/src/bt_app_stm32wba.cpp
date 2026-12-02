@@ -59,8 +59,8 @@ SOFTWARE.
 
 #include "stm32wbaxx.h"
 
-// STM32CubeWBA BLE middleware, release 1.10.0 (WPAN middleware commit
-// 7e764835). The library builds the Target files bleplat.c, linklayer_plat.c
+// STM32CubeWBA BLE middleware, release 1.11.0 (WPAN middleware commit
+// fbcadc76). The library builds the Target files bleplat.c, linklayer_plat.c
 // and power_table.c of the Cube reference application, with the IOsonata
 // app_conf.h set. ll_sys_if.c is replaced by bt_wba_platform.cpp.
 // host_stack_if.c is not used: BleStackCB_Process and HostStack_Process are
@@ -1486,6 +1486,16 @@ static BtWbaEvtFlow_t BtAppHciEvtHandler(void *pPayload)
 #define CFG_BLE_OPTIONS					0
 #endif
 
+// One state machine per connection and one for the advertising set.
+#ifndef CFG_BLE_NUM_STATE_MACHINES
+#define CFG_BLE_NUM_STATE_MACHINES	(CFG_BLE_NUM_LINK + 1)
+#endif
+#define BT_WBA_LL_OPTIONS	(CFG_BLE_OPTIONS | BLE_OPTIONS_EXTENDED_ADV)
+
+static_assert(CFG_BLE_NUM_STATE_MACHINES >= CFG_BLE_NUM_LINK &&
+			  CFG_BLE_NUM_STATE_MACHINES >= 1 && CFG_BLE_NUM_STATE_MACHINES <= 20,
+			  "The WBA controller supports 1 to 20 state machines and needs one per link.");
+
 // The stack's NVM cache: bonds and GATT server state, preloaded from the
 // PDS before init and persisted through BLEPLAT_NvmStore. In 64 bit words,
 // 1..1024 per blestack.h.
@@ -1498,6 +1508,8 @@ static BtWbaEvtFlow_t BtAppHciEvtHandler(void *pPayload)
 
 // The RAM the stack runs in, sized by the middleware's own arithmetic from
 // the numbers above. 32 bit aligned per blestack.h.
+static uint32_t s_BleLinkRam[DIVC(BLE_LL_BUFFER_SIZE(CFG_BLE_NUM_STATE_MACHINES,
+									BT_WBA_LL_OPTIONS, 0), 4)];
 static uint32_t s_BleStackRam[DIVC(BLE_TOTAL_BUFFER_SIZE(CFG_BLE_NUM_LINK,
 									CFG_BLE_MBLOCK_COUNT, 0), 4)];
 static uint32_t s_BleGattRam[DIVC(BLE_TOTAL_BUFFER_SIZE_GATT(
@@ -1672,10 +1684,8 @@ bool BtAppStackInit(const BtAppCfg_t *pCfg)
 		return true;
 	}
 
-	// The system clock is set by SystemInit (system_stm32wbaxx.c), so the Cube
-	// System Clock Manager is not used: build the project with CFG_SCM_SUPPORTED
-	// set to 0. The radio needs HSE32, select it with g_McuOsc. The link layer
-	// is started by BleStack_Init through the Target files of the project.
+	// SystemInit configures the core clock. The radio uses HSE32 and
+	// BleStack_Init starts the link layer through the Cube platform callbacks.
 
 	// Public-key accelerator for LESC pairing. Safe to init even if SMP
 	// isn't enabled; the stack just won't use it.
@@ -1723,7 +1733,10 @@ bool BtAppStackInit(const BtAppCfg_t *pCfg)
 	init.mblockCount = CFG_BLE_MBLOCK_COUNT;
 	init.attMtu = CFG_BLE_ATT_MTU_MAX;
 	// Advertising-set commands also carry legacy PDUs and their native duration.
-	init.options = CFG_BLE_OPTIONS | BLE_OPTIONS_EXTENDED_ADV;
+	init.options = BT_WBA_LL_OPTIONS;
+	init.ll_sm_num = CFG_BLE_NUM_STATE_MACHINES;
+	init.ll_buffer = (uint8_t *)s_BleLinkRam;
+	init.ll_buffer_size = sizeof(s_BleLinkRam);
 
 	BtWbaPlatformInit();
 

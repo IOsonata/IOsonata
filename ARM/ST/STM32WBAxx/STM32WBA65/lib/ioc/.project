@@ -2446,6 +2446,11 @@
 			<locationURI>PARENT-2-PROJECT_LOC/src/bleplat_wrap.c</locationURI>
 		</link>
 		<link>
+			<name>src/stm32wba_ble/RTDebug.c</name>
+			<type>1</type>
+			<locationURI>PARENT-7-PROJECT_LOC/external/STM32CubeWBA/Projects/Common/WPAN/Modules/RTDebug/RTDebug.c</locationURI>
+		</link>
+		<link>
 			<name>src/stm32wba_ble/linklayer_plat.c</name>
 			<type>1</type>
 			<locationURI>PARENT-7-PROJECT_LOC/external/STM32CubeWBA/Projects/NUCLEO-WBA65RI/Applications/BLE/BLE_p2pServer/STM32_WPAN/Target/linklayer_plat.c</locationURI>

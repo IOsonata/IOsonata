@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test the ST comparison application and real SVCCTL routing (CubeWBA v1.10.0)."""
+"""Test the ST comparison application and real SVCCTL routing (CubeWBA v1.11.0)."""
 from pathlib import Path
 import argparse
 import re
@@ -8,7 +8,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
-parser.add_argument("cube", type=Path, help="Complete STM32CubeWBA v1.10.0 checkout")
+parser.add_argument("cube", type=Path, help="Complete STM32CubeWBA v1.11.0 checkout")
 args = parser.parse_args()
 project = ROOT / "ARM/ST/STM32WBAxx/STM32WBA65/exemples/BlePrbsRxStmCube"
 wpan = args.cube / "Middlewares/ST/STM32_WPAN/ble"
@@ -34,8 +34,8 @@ with tempfile.TemporaryDirectory(prefix="st-comparison-") as tmp:
     code += 'static uint32_t clockMs; static unsigned commandDelay; static unsigned calls; static const char *lastCommand; static uint8_t reply; static int inEvent;\n'
     checks = {
         "aci_gap_create_connection": "assert(Conn_Interval_Min == 12 && Conn_Interval_Max == 12 && Conn_Latency == 0);",
-        "hci_le_set_phy": "assert(ALL_PHYS == 0 && TX_PHYS == s_Phy && RX_PHYS == s_Phy);",
-        "hci_le_set_data_length": "assert(TxOctets == 251 && TxTime == 2120);",
+        "hci_le_set_phy": "assert(All_PHYs == 0 && TX_PHYs == s_Phy && RX_PHYs == s_Phy);",
+        "hci_le_set_data_length": "assert(TX_Octets == 251 && TX_Time == 2120);",
         "aci_gatt_disc_all_char_desc": "assert(Char_Handle == 3 && End_Handle == 9);",
         "aci_gap_terminate": "clockMs += commandDelay;",
         "aci_gatt_write_char_value": "assert(Attr_Handle == 4 && Attribute_Val_Length == 2 && Attribute_Val[0] == 1 && Attribute_Val[1] == 0);",
