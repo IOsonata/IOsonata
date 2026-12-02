@@ -57,7 +57,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Eight runs passed 17 checks each. B1 woke the MCU from Stop 24 times. Seven System OFF wakes reported reset reason 0x100. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 passed three Stop wakes. PA0 passed 12 Stop wakes and four System OFF wakes with reset reason 0x100 and a retained backup-register marker. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
-| [LPCXpresso54628](#lpcxpresso54628-hardware-results) | Passed at 220 and 110 MHz with zero failures. Shared LF and HF requests and all three peripheral clocks passed. | All five HF timers passed their baseline checks at 220 MHz. One failure on the separate LF clock request. Compensated run pending. | Pending |
+| [LPCXpresso54628](#lpcxpresso54628-hardware-results) | Passed at 220 and 110 MHz with zero failures. Shared LF and HF requests and all three peripheral clocks passed. | Passed on all five HF timers at 220 MHz, including the one-second delay with the LF clock running. | Pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -643,7 +643,15 @@ All five devices passed their individual checks with zero setup compensation.
 
 The baseline reported one failure when the separate LF clock request returned
 false. The shared TimerTest checks the LF request independently of the number
-of low-power timers. The per-timer setup values await hardware verification.
+of low-power timers.
+
+With the shared LF clock and the setup values above, TimerTest Release at
+`1969cc63` completed with **0 failures**. The one-second delay measured
+1,000,009 us on the first call and with the LF clock already running. With
+devices 0 through 4 tested individually, the errors were +8, +9, +24, +34
+and +7 us, respectively. All five passed frequency selection and restoration,
+count comparison against a reference timer, single and continuous triggers, and
+reinitialization after PowerOff.
 
 ## RP2 hardware results
 
