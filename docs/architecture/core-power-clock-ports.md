@@ -21,7 +21,7 @@ boards, cores, speeds and wake modes actually exercised.
 | --- | --- |
 | SAM4LC / SAM4LS | The power code still owns the EIC wake-pin configuration. `SystemSleep` acknowledges the EIC flags before WFI. Move wake-pin ownership to the pin driver. SAM4L clock and timer measurements are recorded separately. |
 | ESP32-C3 / C6 | `Esp32ClockBusy` reads UART and timer registers on source selection and on the sleep path. `SystemSleep` falls back to WFI when `Esp32ClockSleepAllowed` refuses light sleep. The application owns device preparation for sleep. |
-| RP2040 / RP2350 | Startup source selection is private and GPIO owns wake. The RP2 port notes specify register-derived clock rates. `SystemPeriphClockSet(0, ...)` can still change the shared `clk_peri` mux when neither UART holds it. Port rule 5 permits a divider change only for a clock feeding a single device. |
+| RP2040 / RP2350 | Peripheral clock 0 is shared. Frequency requests return the configured rate with the console enabled or disabled. The Pico RP2040 passed the 12 MHz request with the console disabled and PCLK0 at 125 MHz. Both Pico 2 builds (Arm and RISC-V) passed the 3 MHz request with the console disabled and PCLK0 at 150 MHz. |
 | Startup CPU frequency | A nonzero `g_McuOsc.CoreFreq` is not honored on every variable-speed port. For example, the nRF5340 application core selects 128 MHz at startup. The SAM D11/D21, RA4M1, RE01 and R9A02G021 system files also do not read the board CPU-frequency request. Their running-mode tests exercise a different path. |
 | nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
 | STM32 System OFF wake | The pin driver arms the PWR wake input with `IOPinSetSense` or the pin interrupt (`stm32_wakepin.h`) on every STM32 family. The power code keeps no wake table, mask or GPIO read and no `SystemWakePin`. On F0, F401 and L1, arming EWUP enables the input pull-down immediately. Stop wake uses EXTI. The [STM32F0308-DISCO retest](core-clock-power-validation.md#december-1-wake-pin-retest) verified B1 on PA0 through 18 Stop wakes and five System OFF wakes. The [NUCLEO-L152RE B1 retest](core-clock-power-validation.md#december-1-nucleo-l152re-b1-retest) verified three Stop wakes on PC13. The L152 PA0 System OFF retest remains pending. |
@@ -665,7 +665,9 @@ when it is below all of them. The PLL runs from the 12 MHz crystal, the VCO at
 the higher VCO is used, as the Pico SDK does. The part has the flash for it, so
 `SystemCoreClockUpdate` reads the PLL and the system clock divider registers and
 reports what the hardware runs, not a stored value. `clk_peri` keeps the PLL as its source, so a UART sees the PLL output
-at CoreFreq, not the divided CPU clock of the low power mode.
+at CoreFreq in both CPU modes. Peripheral clock 0 supplies the UART and SPI
+controllers. A peripheral clock request reads its configured frequency and
+preserves its source and divider. Each enabled UART holds one HF clock request.
 
 `SystemPowerModeSet` writes the system clock divider only (1 for performance, 2
 for low power). It no longer asks the SysTick timer whether it runs: the caller

@@ -935,6 +935,27 @@ frequency shown below before restoring its startup frequency. The delay
 errors are the largest absolute differences reported for the individual
 one-second timer delays in the verification run.
 
+On December 2, 2026, the Pico RP2040 ran the Release CoreClockTest from
+`19172495` with zero failures. Across three cycles, requests for 62.5 and
+31.25 MHz returned the configured 125 MHz peripheral clock. With the console
+UART disabled, a 12 MHz request also returned 125 MHz, and readback and
+restoration passed. The compiled and measured delay factors passed at both
+125 and 62.5 MHz.
+
+On the Pico 2 RP2350 Arm core, the same Release CoreClockTest finished with
+zero failures. Requests for 75 and 37.5 MHz returned 150 MHz in all three
+cycles. With the console UART disabled, the 3 MHz request also returned
+150 MHz. Readback and restoration passed. The compiled and measured delay
+factors passed at 150 and 75 MHz.
+
+The Pico 2 RP2350 RISC-V Release CoreClockTest also completed with zero
+failures. PCLK0 stayed at 150 MHz through three cycles of 75 and 37.5 MHz
+requests and the 3 MHz request with the console UART disabled. Clock
+restoration passed. The 100 ms delay checks passed at both CPU speeds.
+The measured delay call overhead was 13 cycles at 150 MHz and 9 at 75 MHz.
+
+The PCLK0 selections in the table describe the earlier firmware.
+
 | Board and core | CPU speeds (MHz) | PCLK0 selection (MHz) | Timer devices tested | Largest per-timer delay error | First `sDelay(1)` error |
 | --- | --- | ---: | --- | ---: | ---: |
 | Pico RP2040 Arm | 125, 62.5 | 12 | 4 alarms and SysTick | 0 us at printed precision | +869 us |

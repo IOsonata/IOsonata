@@ -34,7 +34,6 @@ __attribute__((weak)) McuOsc_t g_McuOsc = {
 	{OSC_TYPE_XTAL, 12000000U}, {OSC_TYPE_XTAL, 12000000U}
 };
 static uint32_t s_Users[2];
-static uint32_t s_PeriUsers;
 
 // The PLL output, from the PLL registers
 static uint32_t RpPllHz(void)
@@ -223,65 +222,9 @@ uint32_t SystemPeriphClockGet(int idx)
 
 uint32_t SystemPeriphClockSet(int idx, uint32_t hz)
 {
-	uint32_t source[] = {RpPllHz(), 12000000U};
-	uint32_t state = DisableInterrupt();
-	uint32_t current = SystemPeriphClockGet(idx);
-	uint32_t error = current > hz ? current - hz : hz - current;
-	uint32_t selected = 0;
-	uint32_t divider = 0;
-	uint32_t actual;
-	uint32_t diff;
-	uint32_t mux;
-	uint32_t wait;
-	unsigned i;
-	unsigned d;
-#ifdef RP2350
-	const uint32_t maxDiv = 4;
-#else
-	const uint32_t maxDiv = 1;
-#endif
-
-	// A running UART holds this clock and its configured baud rate.
-	if (current && hz && !s_PeriUsers)
-	{
-		for (i = 0; i < 2; i++)
-		{
-			for (d = 1; d <= maxDiv; d++)
-			{
-				actual = source[i] / d;
-				diff = actual > hz ? actual - hz : hz - actual;
-				if (diff < error)
-				{
-					error = diff;
-					selected = i;
-					divider = d;
-				}
-			}
-		}
-		if (divider)
-		{
-			mux = selected ? CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_XOSC_CLKSRC :
-				CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS;
-			wait = SystemCoreClock / current + 1U;
-
-			RP_CLR(CLOCKS_BASE, CLOCKS_CLK_PERI_CTRL_OFFSET) = CLOCKS_CLK_PERI_CTRL_ENABLE_BITS;
-			// Allow at least three outgoing clk_peri cycles for the gate to close.
-			do
-			{
-				__NOP();
-				__NOP();
-				__NOP();
-			} while (--wait);
-#ifdef RP2350
-			RP_REG(CLOCKS_BASE, CLOCKS_CLK_PERI_DIV_OFFSET) = (divider % 4U) << CLOCKS_CLK_PERI_DIV_INT_LSB;
-#endif
-			RP_REG(CLOCKS_BASE, CLOCKS_CLK_PERI_CTRL_OFFSET) = mux << CLOCKS_CLK_PERI_CTRL_AUXSRC_LSB;
-			RP_SET(CLOCKS_BASE, CLOCKS_CLK_PERI_CTRL_OFFSET) = CLOCKS_CLK_PERI_CTRL_ENABLE_BITS;
-			current = SystemPeriphClockGet(idx);
-		}
-	}
-	EnableInterrupt(state);
-	return current;
+	// Both UARTs and both SPI controllers use clk_peri.
+	(void)hz;
+	return SystemPeriphClockGet(idx);
 }
 
 // The divider of the running mode. The CPU clock changes, clk_peri keeps its
@@ -313,31 +256,6 @@ static bool RpClockRequest(unsigned idx, bool enable)
 	}
 	EnableInterrupt(state);
 	return ok;
-}
-// clk_peri has its own mux below the HF root. Only its consumers hold that mux.
-bool RpPeriClockEnable(void)
-{
-	uint32_t state = DisableInterrupt();
-	bool ok = RpClockRequest(0, true);
-
-	if (ok)
-	{
-		s_PeriUsers++;
-	}
-	EnableInterrupt(state);
-	return ok;
-}
-
-void RpPeriClockDisable(void)
-{
-	uint32_t state = DisableInterrupt();
-
-	if (s_PeriUsers)
-	{
-		s_PeriUsers--;
-		RpClockRequest(0, false);
-	}
-	EnableInterrupt(state);
 }
 
 bool SystemHighFreqClockEnable(void)
