@@ -225,8 +225,8 @@ uint32_t SystemHFClockGet(void)
 void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = SystemCoreClockGet();
-#if defined(STM32L475xx) || defined(STM32L476xx)
-	// STM32L475VG on B-L475E-IOT01A2, built with the STM32L476 library.
+#if defined(STM32L432xx) || defined(STM32L475xx) || defined(STM32L476xx)
+	// Measured on NUCLEO-L432KC and B-L475E-IOT01A2 (STM32L476 project).
 	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
 		40000000UL, 4998230UL, 80000000UL, 9994965UL));
 	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,

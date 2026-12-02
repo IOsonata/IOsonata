@@ -4,7 +4,7 @@
 Run: python3 tests/stm32l4/run_clock.py
 
 The production system file, ARM/ST/STM32L4xx/src/system_stm32l4xx.c, is built
-at -O0 and -Os for the STM32L476 (80 MHz) and the STM32L4R5 (120 MHz, boost
+at -O0 and -Os for the STM32L432 and STM32L476 (80 MHz) and STM32L4R5 (120 MHz, boost
 mode). The emulator calls its functions directly against a model of the RCC,
 FLASH ACR, PWR CR1, SR2, SCR and CR5 and SCB SCR. The model applies:
 
@@ -110,6 +110,7 @@ class Part:
 
 
 PARTS = [
+	Part('STM32L432', 'STM32L432xx', 'cortex-m4', 80000000, 4000000, 86, 8, 16000000, False),
 	Part('STM32L476', 'STM32L476xx', 'cortex-m4', 80000000, 4000000, 86, 8, 16000000, False),
 	Part('STM32L4R5', 'STM32L4R5xx', 'cortex-m4', 120000000, 2660000, 127, 16, 20000000, True),
 ]
@@ -756,7 +757,7 @@ def test_sleep(e):
 
 
 def test_factors(e):
-	if e.part.define == 'STM32L476xx':
+	if e.part.define in ('STM32L432xx', 'STM32L476xx'):
 		for hz, us, ns in ((80000000, 9994965, 26641846), (40000000, 4998230, 13320923)):
 			e.start(OSC_RC, 48000000, OSC_RC, hz)
 			check('calibration frequency', e.call('SystemCoreClockGet'), hz)

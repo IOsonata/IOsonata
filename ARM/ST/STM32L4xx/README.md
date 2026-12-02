@@ -19,8 +19,8 @@ Hardware validation is recorded separately from implementation coverage.
 
 STM32L432 (STM32L432KC on the NUCLEO-L432KC) has a library project and the
 example projects Blinky, TimerDemo, UartLoopback and UartPrbsTxTest built from
-the same L4 sources (2026-10-13, Blinky 2026-10-19). It is not tested on
-hardware yet; see the STM32L432 paragraph under Validation.
+the same L4 sources (2026-10-13, Blinky 2026-10-19). See the STM32L432 hardware
+results under Validation.
 
 ## Clock, power and timers
 
@@ -58,12 +58,13 @@ A LPTIM takes its low frequency kernel clock as a request to
 `SystemLowFreqClockEnable`, from the oscillator of `LowPwrOsc` (the LSI or the
 LSE, a clock source of the other kind is refused), and gives it back at
 `Disable` or `TimerPowerOff`. `TimerInit` refuses a timer held by another
-`TimerDev_t` until its `TimerPowerOff`. The STM32L475/476 library uses the 40 and 80 MHz
-delay factors measured on the STM32L475VG. Other L4 targets use estimates.
-TimerTest reports the setup time of each timer. The
-[B-L475E-IOT01A2 validation record](../../../docs/architecture/core-clock-power-validation.md#b-l475e-iot01a2-hardware-results)
-tracks the hardware runs. `tests/stm32l4/run_clock.py` exercises the STM32L476
-and STM32L4R5 clock code in an instruction set emulator.
+`TimerDev_t` until its `TimerPowerOff`. The STM32L432 and STM32L475/476 targets use
+the same delay factors, measured independently on the STM32L432KC and
+STM32L475VG at 40 and 80 MHz. Other L4 targets use estimates.
+TimerTest reports the setup time of each timer. See the hardware results for
+[NUCLEO-L432KC](../../../docs/architecture/core-clock-power-validation.md#nucleo-l432kc-hardware-results) and
+[B-L475E-IOT01A2](../../../docs/architecture/core-clock-power-validation.md#b-l475e-iot01a2-hardware-results). `tests/stm32l4/run_clock.py` exercises the STM32L432,
+STM32L476 and STM32L4R5 clock code in an instruction set emulator.
 
 ## Virtual device numbers
 
