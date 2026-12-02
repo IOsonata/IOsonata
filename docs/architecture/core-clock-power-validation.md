@@ -57,6 +57,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake-pin retest on December 1 passed 17 checks on each of six boots. B1 on PA0 woke the MCU 18 times from Stop and five times from System OFF. |
 | [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 (PC13) retest passed three Stop wakes and all 19 checks. The earlier PA0 run verified 12 Stop wakes and four System OFF wakes. PA0 retest pending. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
+| [STM32WBA65I-DK1](#stm32wba65i-dk1-hardware-results) | Passed at 100 and 50 MHz. Both compiled-in delay factors passed at each speed. | Hardware run pending | Hardware run pending |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
 across the five timers. On SAMD21, the RTC ran 12,635 us long while the
@@ -618,6 +619,22 @@ Each boot also passed three Standby cycles on B1, with CPU and peripheral
 clocks, UART rate and static and stack RAM checked after every resume. Both
 captures end at a Standby prompt, where the capture was stopped. Resumable
 timer wake is reported as unsupported.
+
+## STM32WBA65I-DK1 hardware results
+
+CoreClockTest on the STM32WBA65 Cortex-M33 finished with zero failures.
+The first timing block at each CPU speed used the compiled-in factors.
+TIM16 ran at 250 kHz for the elapsed-time measurements.
+
+| CPU mode | usDelay(100000), us | msDelay(100), us | 1000 x nsDelay(100000), us | us loop/s | ns loop/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Performance, 100 MHz | 99964 | 99964 | 100040 | 16659882 | 33325196 |
+| Low power, 50 MHz | 99972 | 99976 | 100124 | 8330445 | 16662598 |
+
+Runtime calibration also passed at both speeds. The CPU returned to 100 MHz.
+The LF and HF shared-clock and timer-request checks passed. In all three
+PCLK cycles, domains 0, 1 and 2 reported 100 MHz for requests of 100, 50
+and 25 MHz. The test reported HF and LF RC calibration as unsupported or failed.
 
 ## RP2 hardware results
 
