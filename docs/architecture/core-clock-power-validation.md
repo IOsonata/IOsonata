@@ -37,11 +37,36 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
 
 | Target | Firmware under test | Result |
 | --- | --- | --- |
+| [EK-RA4M1](#ek-ra4m1-startup-at-24-mhz) | CoreClockTest, `2ddd7fbf` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. Delay checks passed at both speeds. Zero failures. |
 | [SAMD11 Xplained Pro](#samd11-startup-at-24-mhz) | StartupClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. PCLK0 stayed at 48 MHz. All six readings passed. |
 | [SAMD21 Xplained Pro](#samd21-startup-at-24-mhz) | CoreClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. Zero failures. |
 | [nRF5340 Audio DK application core](#application-core-startup-at-64-mhz) | CoreClockTest, `81130585` | 64 MHz startup, 128 MHz performance mode and 64 MHz low-power mode. Zero failures. |
 | [Pico RP2040 Arm and Pico 2 RP2350 Arm and RISC-V](#rp2-hardware-results) | CoreClockTest, `19172495` | All three runs completed with zero failures. The shared peripheral clock kept its configured rate with the console UART disabled. |
 | [NUCLEO-L152RE](#december-2-nucleo-l152re-pa0-retest) | CorePowerTest, Release with `NUCLEO_L152RE_WAKE_PA0` | 13 Stop wakes and four System OFF wakes through PA0. |
+
+### EK-RA4M1 startup at 24 MHz
+
+With `g_McuOsc.CoreFreq` set to 24 MHz, CoreClockTest read 24 MHz for the
+CPU and PCLK0 at startup. The CPU switched to 12 MHz in low-power mode
+and returned to 24 MHz in performance mode. HF and LF shared-clock,
+timer request and count-after-release checks passed.
+
+The 100 ms delay checks passed at both CPU speeds, including the repeat
+with the measured factors. Times below are in microseconds. The last two
+columns give the measured rates used by `CalcDelayFactor`.
+
+| CPU | usDelay 100 ms before / after measurement | msDelay 100 ms before / after | nsDelay 1,000 x 100 us before / after | us loop/s | ns loop/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 24 MHz | 99,996 / 99,992 | 99,996 / 99,993 | 99,856 / 100,231 | 2,999,070 | 7,995,606 |
+| 12 MHz | 100,018 / 100,014 | 100,019 / 100,015 | 100,212 / 100,462 | 1,499,527 | 3,997,803 |
+
+In all three cycles, PCLK0 through PCLK3 returned 24 MHz for requests
+of 24, 12 and 6 MHz. The RA4M1 setter reads the current rate and leaves
+the peripheral dividers unchanged. The invalid PCLK index and clock scan
+limit checks passed. The RA4M1 port supplies no runtime RC calibration
+hook for either oscillator. The UART reported `HF RC calibration:
+UNSUPPORTED or failed`, `LF calibration: UNSUPPORTED` and
+`CoreClockTest complete: 0 failures`.
 
 ### SAMD11 startup at 24 MHz
 
