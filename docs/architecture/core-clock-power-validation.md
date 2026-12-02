@@ -660,7 +660,7 @@ peripheral clock rates, UART rate, and static and stack RAM checks passed.
 The LPC54628 uses ordinary Sleep for this test. SW4 cannot wake the MCU
 from Deep power-down.
 
-RtcPowerOffTest verified **three consecutive RTC alarm wakes from System OFF**.
+[RtcPowerOffTest](../../ARM/NXP/LPC546xx/LPC54628/exemples/RtcPowerOffTest) verified **three consecutive RTC alarm wakes from System OFF**.
 SW4 started each test. The application armed alarm 0 five seconds ahead,
 saved the expected match and a test marker in RTC backup registers 5 and 6,
 then called `SystemPowerOff()`. On each restart, the marker survived and
