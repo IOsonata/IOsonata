@@ -497,6 +497,8 @@ on NUCLEO-H753ZI logs to the ST-LINK virtual COM port (USART3, 1000000 baud
 8N1). On hardware, B1 (PC13, WKUP4) woke the board from System OFF seven
 consecutive times. Each restart reported the wake-pin reset reason. All
 21 resumable Standby cycles across the completed boots also passed.
+With LPTIM1 enabled, CorePowerTest passed three automatic one-second Stop
+wakes and three B1 Stop wakes both before and after a System OFF restart.
 [Hardware results](../../../docs/architecture/core-clock-power-validation.md#nucleo-h753zi-corepowertest-hardware-results)
 
 ## Limits and validation

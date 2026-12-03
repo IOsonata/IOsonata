@@ -1720,8 +1720,15 @@ LPTIM1 as DevNo 0 and advertises resumable timer wake. The existing TIM devices
 move up one index. CorePowerTest requests a one-second LPTIM1 trigger for each
 of three automatic Stop wakes before the B1 checks. The H753 register tests
 passed three one-second triggers on LSE and three on LSI in Debug and Release.
-Hardware validation of these timer wakes is pending. The example reserves no backup RAM region for
-the System OFF retention test.
+
+On NUCLEO-H753ZI with LPTIM1 enabled, CorePowerTest reported capability mask
+`0x7f`. The initial boot (reset reason `0x08`) passed 32 checks. B1 woke the
+board from System OFF, and the next boot (reset reason `0x100`) passed 33
+checks including reset-on-wake. Each boot completed three automatic one-second
+LPTIM1 wakes and three B1 wakes from resumable Standby. CPU and peripheral
+clocks, UART rate, and static and stack RAM passed after all 12 resumes.
+Both boots finished with zero failures. Backup RAM retention across System OFF
+remains untested because the example reserves no backup RAM test region.
 
 ## Acceptance rules
 
