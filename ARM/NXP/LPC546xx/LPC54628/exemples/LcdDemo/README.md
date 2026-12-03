@@ -94,15 +94,16 @@ library. Import and build `LvglBenchmark` in its **Benchmark** configuration,
 then flash `LvglBenchmark.hex` and reset. The run starts automatically. The TFT
 cycles through 16 scenes, including moving images, text, arcs and the widgets
 slideshow. After about a minute it shows the average FPS, CPU usage, render
-time and flush time. Press SW5 during a scene or on the results screen to
+time and flush time. The LPC-Link2 virtual COM port prints the 16 scene rows
+and the average at 1000000 baud, 8N1, with flow control off. Press SW5 during a scene or on the results screen to
 rotate the display by 90 degrees. Each press advances one orientation.
 Holding the button keeps the current orientation while the benchmark runs.
 For a comparison, reset with SW5 released and let all 16 scenes finish in
 landscape. Record the results, then hold SW5 through reset until the first
 scene appears in portrait. Release SW5 and let that run finish. This gives
 each orientation a full run from startup. A subsequent press rotates as usual.
-See the [orientation comparison](../LvglBenchmark/README.md) for the host
-measurements and how to capture all 16 rows on the board.
+The [benchmark results](../LvglBenchmark/README.md) include the published
+STM32 figures for all 16 scenes and instructions for capturing the LPC results.
 
 The benchmark uses a 28-line RGB565 draw buffer in SRAM and a 512 KiB LVGL
 pool in SDRAM after the framebuffer. Its optimized configuration enables the
@@ -111,7 +112,7 @@ polling is disabled during this benchmark.
 
 Verified with LVGL v9.6.0 and development revision `de96805205`. Both
 firmware images fit in internal flash and passed the LPC boot vector checksum.
-The v9.6.0 image uses 517684 bytes and the development image uses 518868 bytes
+The v9.6.0 image uses 518560 bytes and the development image uses 519664 bytes
 of the 520192 bytes available to the application. Both host runs sampled all
 16 scenes and displayed the summary. The rotation test simulated button bounce
 and long presses during scenes and on the summary screen, and checked each

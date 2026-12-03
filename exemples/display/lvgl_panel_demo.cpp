@@ -13,6 +13,10 @@
 #include "demo_touch.h"
 #endif
 
+#ifndef LVGL_TIMER_PERIOD_MS
+#define LVGL_TIMER_PERIOD_MS 10
+#endif
+
 #ifndef LVGL_DRAW_BUF_ROWS
 #define LVGL_DRAW_BUF_ROWS 12
 #endif
@@ -115,7 +119,7 @@ int main()
 	{
 		return 1;
 	}
-	if (!msTimerEnableTrigger(&s_Timer, 0, 10, TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr))
+	if (!msTimerEnableTrigger(&s_Timer, 0, LVGL_TIMER_PERIOD_MS, TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr))
 	{
 		return 1;
 	}

@@ -3,7 +3,10 @@
 
 #include "../../LcdDemo/src/board.h"
 
+#define UART_BAUDRATE 1000000
+
 #define LVGL_TIMER_DEVNO 0
+#define LVGL_TIMER_PERIOD_MS 4
 #define LVGL_DRAW_BUF_ROWS 28
 
 // SW5 user button on P1_1, active low.

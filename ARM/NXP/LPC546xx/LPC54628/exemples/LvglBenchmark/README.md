@@ -1,12 +1,65 @@
-# LPC54628 LVGL orientation comparison
+# LPC54628 LVGL benchmark
+
+## Published hardware results
+
+For the comparison, run the **Benchmark** configuration with LVGL v9.6.0 on
+the LPCXpresso54628. Reset with SW5 released and leave it in landscape
+(480 x 272). Open the LPC-Link2 virtual COM port at 1000000 baud, 8N1,
+with flow control off. When the last scene finishes, the board prints all 16 rows and the
+all-scene average as CSV. The columns are scene, CPU percent, FPS, render
+time (ms) and flush time (ms). LPC54628 hardware results are pending.
+
+Table 1 of Stelmakh et al. gives these results for two ports on the
+STM32F746G-DISCO at 216 MHz and 480 x 272. The names below follow the
+IOsonata results screen. Compare each scene's FPS and render time in whole
+milliseconds. The paper reports render time separately from frame rate.
+[Published measurements, Table 1](https://doi.org/10.47839/ijc.24.4.4339)
+
+| Scene | STM32 reference FPS | Render (ms) | STM32 STMCMP FPS | Render (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Empty screen | 43 | 10 | 62 | 5 |
+| Moving wallpaper | 35 | 21 | 61 | 8 |
+| Single rectangle | 51 | 1 | 61 | 0 |
+| Multiple rectangles | 52 | 10 | 61 | 3 |
+| Multiple RGB images | 53 | 4 | 61 | 0 |
+| Multiple ARGB images | 49 | 10 | 61 | 3 |
+| Rotated ARGB images | 9 | 94 | 24 | 39 |
+| Multiple labels | 51 | 6 | 61 | 2 |
+| Screen sized text | 8 | 111 | 17 | 55 |
+| Multiple arcs | 52 | 3 | 61 | 1 |
+| Containers | 51 | 12 | 61 | 4 |
+| Containers with overlay | 21 | 38 | 59 | 16 |
+| Containers with opa | 45 | 19 | 61 | 5 |
+| Containers with opa_layer | 31 | 30 | 61 | 10 |
+| Containers with scrolling | 20 | 41 | 50 | 18 |
+| Widgets demo | 9 | 53 | 28 | 24 |
+| Published average | 36 | 28 | 53 | 12 |
+
+The LPC benchmark sets the LVGL refresh period to 16 ms and wakes the timer
+handler every 4 ms. That lets LVGL v9.6.0 report up to 62 FPS on light scenes.
+The paper states that both STM32 ports used the same LVGL version and
+configuration. It gives neither the version number nor the refresh period
+used for the measurements. Treat these figures as a cross-board comparison.
+
+LVGL separately measured 19 FPS on the LPCXpresso54628 with its music
+certification workload. Comparing against that figure requires running the
+music workload on IOsonata.
+[LVGL board certification](https://lvgl.io/blog/showcase-nxp-lpc54628)
 
 ## Board measurement
 
-Build and flash the matching Benchmark library and application. Reset with SW5
+After changing the external LVGL checkout or pulling project changes, refresh
+`IOsonata_LPC54628` and `LvglBenchmark` in IOcomposer (F5). Select **Project > Clean** and rebuild
+both Benchmark configurations. A make error naming
+`img_benchmark_cogwheel_alpha16.c` points to a legacy asset in the generated
+build rules. A clean build regenerates those rules.
+
+Flash the Benchmark application. Reset with SW5
 released for landscape. For portrait, hold SW5 through reset until the first
 scene appears, then release it. Leave the orientation fixed throughout each run.
 
-After each results screen appears, halt the board in IOcomposer. In the GDB
+Save the UART output for each orientation. As an alternative, after the results
+screen appears, halt the board in IOcomposer. In the GDB
 console, enter `source` followed by the full filename of [results.gdb](results.gdb)
 from this project. It prints the upstream per-scene CPU usage, FPS, render time
 and flush time. Render and flush times use whole milliseconds, as on the TFT.

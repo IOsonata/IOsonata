@@ -52,9 +52,24 @@
 			<locationURI>PARENT-7-PROJECT_LOC/exemples/display/lvgl_benchmark.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/benchmark</name>
-			<type>2</type>
-			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/benchmark</locationURI>
+			<name>src/lv_demo_benchmark.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/benchmark/lv_demo_benchmark.c</locationURI>
+		</link>
+		<link>
+			<name>src/img_benchmark_avatar.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/benchmark/assets/img_benchmark_avatar.c</locationURI>
+		</link>
+		<link>
+			<name>src/img_benchmark_lvgl_logo_rgb.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/benchmark/assets/img_benchmark_lvgl_logo_rgb.c</locationURI>
+		</link>
+		<link>
+			<name>src/img_benchmark_lvgl_logo_argb.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/benchmark/assets/img_benchmark_lvgl_logo_argb.c</locationURI>
 		</link>
 		<link>
 			<name>src/widgets</name>
