@@ -55,7 +55,7 @@ MIT License. Copyright (c) 2026, I-SYST inc.
 #define CORE_POWER_TEST_POLLING_CONSOLE 0
 #endif
 
-#define CORE_POWER_TEST_MARKER	0xC3U
+#define CORE_POWER_TEST_MARKER	0xC4U
 #define CORE_POWER_TEST_RAM_WORDS	32U
 
 static const IOPinCfg_t s_UartPins[] = {
@@ -236,13 +236,25 @@ static void CorePowerTestTimerWake(TimerDev_t *pTimer, int Trigger, void *pConte
 }
 #endif
 
-static void CorePowerTestRetention(bool Marker)
+static void CorePowerTestRetention(bool Marker, uint32_t BootCount)
 {
 #if defined(POWER_DEMO_RAM_RET_TEST) && POWER_DEMO_RAM_RET_TEST
 	uint32_t i;
 	uint32_t count;
+#if defined(POWER_DEMO_RAM_DROP_ADDR)
 	uint32_t unchanged;
+#endif
 	bool valid;
+
+	CorePowerTestResult("RAM retention invalid range",
+		!SystemRamRetain(0U, POWER_DEMO_RAM_RET_SIZE, true) &&
+		!SystemRamRetain(POWER_DEMO_RAM_RET_ADDR, 0U, true));
+	valid = SystemRamRetain(POWER_DEMO_RAM_RET_ADDR, POWER_DEMO_RAM_RET_SIZE, true);
+	CorePowerTestResult("RAM retention enable", valid);
+	if (!valid)
+	{
+		return;
+	}
 
 	count = POWER_DEMO_RAM_RET_SIZE / sizeof(uint32_t);
 	if (Marker)
@@ -250,7 +262,7 @@ static void CorePowerTestRetention(bool Marker)
 		valid = true;
 		for (i = 0U; i < count; i++)
 		{
-			if (s_RetRam[i] != CorePowerTestRamPattern(i))
+			if (s_RetRam[i] != (CorePowerTestRamPattern(i) ^ BootCount))
 			{
 				valid = false;
 				break;
@@ -272,11 +284,6 @@ static void CorePowerTestRetention(bool Marker)
 		CorePowerTestResult("RAM non-retention after System OFF", valid);
 #endif
 	}
-	CorePowerTestResult("RAM retention invalid range",
-		!SystemRamRetain(0U, POWER_DEMO_RAM_RET_SIZE, true) &&
-		!SystemRamRetain(POWER_DEMO_RAM_RET_ADDR, 0U, true));
-	CorePowerTestResult("RAM retention enable",
-		SystemRamRetain(POWER_DEMO_RAM_RET_ADDR, POWER_DEMO_RAM_RET_SIZE, true));
 #if defined(POWER_DEMO_RAM_DROP_ADDR)
 	CorePowerTestResult("RAM non-retention disable",
 		SystemRamRetain(POWER_DEMO_RAM_DROP_ADDR, POWER_DEMO_RAM_DROP_SIZE, false));
@@ -286,14 +293,16 @@ static void CorePowerTestRetention(bool Marker)
 		s_DropRam[i] = CorePowerTestRamPattern(i) ^ 0xFFFFFFFFUL;
 	}
 #endif
+	// Match the counter saved in retention register 0 for the next wake.
 	count = POWER_DEMO_RAM_RET_SIZE / sizeof(uint32_t);
 	for (i = 0U; i < count; i++)
 	{
-		s_RetRam[i] = CorePowerTestRamPattern(i);
+		s_RetRam[i] = CorePowerTestRamPattern(i) ^ ((BootCount + 1U) & 0xFFU);
 	}
 #else
 	// The board does not define a test region: nothing to check
 	(void)Marker;
+	(void)BootCount;
 	CorePowerTestUnsupported("RAM retention test region");
 #endif
 }
@@ -611,7 +620,7 @@ int main(void)
 	}
 	if ((caps & SYSTEM_POWER_CAP_RAM_RETENTION) != 0U)
 	{
-		CorePowerTestRetention(marker);
+		CorePowerTestRetention(marker, startCount);
 	}
 	else
 	{

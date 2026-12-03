@@ -389,15 +389,16 @@ void SystemPowerOff(void)
 	// The pin driver armed the wake up pins in WKUPEPR
 	PWR->WKUPCR = ST_PWR_WAKEPIN_MSK;
 
-	// Backup SRAM regulator, BREN behind DBP
-	StPwrBackupAccess();
 	if (s_bStPwrRamRet)
 	{
-		PWR->CR2 |= PWR_CR2_BREN;
-		for (uint32_t i = 0; i < ST_PWR_BRRDY_POLLS && (PWR->CR2 & PWR_CR2_BRRDY) == 0; i++);
+		if (SCB->CCR & SCB_CCR_DC_Msk)
+		{
+			SCB_CleanDCache_by_Addr((uint32_t *)ST_PWR_RETRAM_BASE, ST_PWR_RETRAM_SIZE);
+		}
 	}
 	else
 	{
+		StPwrBackupAccess();
 		PWR->CR2 &= ~PWR_CR2_BREN;
 	}
 
@@ -466,6 +467,33 @@ static bool StPwrInRange(uintptr_t Addr, uint32_t Size, uintptr_t Base, uint32_t
 }
 #endif
 
+#if defined(ST_PWR_H7)
+static bool StPwrBackupRamEnable(void)
+{
+	uint32_t polls;
+	bool regulatorEnabled;
+
+	StPwrBackupAccess();
+	regulatorEnabled = (PWR->CR2 & PWR_CR2_BREN) != 0U;
+	PWR->CR2 |= PWR_CR2_BREN;
+	for (polls = 0U; polls < ST_PWR_BRRDY_POLLS; polls++)
+	{
+		if (PWR->CR2 & PWR_CR2_BRRDY)
+		{
+			RCC->AHB4ENR |= RCC_AHB4ENR_BKPRAMEN;
+			(void)RCC->AHB4ENR;
+			return true;
+		}
+	}
+
+	if (!regulatorEnabled)
+	{
+		PWR->CR2 &= ~PWR_CR2_BREN;
+	}
+	return false;
+}
+#endif
+
 bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 {
 #if defined(ST_PWR_RETRAM_BASE)
@@ -477,6 +505,12 @@ bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 
 	// An empty range is refused
 	ok = ok && Size > 0;
+#if defined(ST_PWR_H7)
+	if (ok && bRetain)
+	{
+		ok = StPwrBackupRamEnable();
+	}
+#endif
 	if (ok)
 	{
 		s_bStPwrRamRet = bRetain;

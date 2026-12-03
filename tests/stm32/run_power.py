@@ -122,7 +122,8 @@ class Model:
 			self.cr4_read = True
 		else:
 			(self.cr2, self.cpucr, self.wkupcr, self.wkupfr, self.wkupepr, self.bren, self.brrdy,
-			 self.pdds, self.cssf, self.sbf) = t[30:40]
+			 self.pdds, self.cssf, self.sbf, self.ahb4enr, self.bkpramen) = t[30:42]
+			self.regulator_ready = True
 
 	def get(self, a):
 		return self.mem.get(a, 0)
@@ -146,7 +147,7 @@ class Model:
 			elif a == self.cpucr:
 				v &= ~self.cssf
 			elif a == self.cr2:
-				v = (v & ~self.brrdy) | (self.brrdy if v & self.bren else 0)
+				v = (v & ~self.brrdy) | (self.brrdy if self.regulator_ready and v & self.bren else 0)
 		return (v >> (8 * (a & 3))) & ((1 << (8 * size)) - 1)
 
 	def write(self, uc, offset, size, value, base):
@@ -502,10 +503,25 @@ def test_ram(e):
 	else:
 		# Where an alias would follow SRAM1 (L47x), CCM SRAM (G4), after the backup SRAM (H7)
 		cases += [('no alias', 0x20018000 if base == 0x10000000 else base + size, 16, 0)]
+	n = len(cases)
+	m = e.m
+	if m.fam == 3:
+		check('invalid backup range', e.call('SystemRamRetain', base + size, 4, 1), 0)
+		check('no hardware writes for invalid range', m.log, [])
+		m.regulator_ready = False
+		check('regulator timeout', e.call('SystemRamRetain', base, 128, 1), 0)
+		check('regulator disabled after timeout', m.get(m.cr2) & m.bren, 0)
+		check('clock disabled after timeout', m.get(m.ahb4enr) & m.bkpramen, 0)
+		m.regulator_ready = True
+		check('retry retention', e.call('SystemRamRetain', base, 128, 1), 1)
+		check('backup RAM clock enabled before return', m.get(m.ahb4enr) & m.bkpramen, m.bkpramen)
+		check('backup RAM writes enabled', m.get(m.dbp_reg) & m.dbp, m.dbp)
+		check('backup regulator enabled before return', m.get(m.cr2) & m.bren, m.bren)
+		n += 9
 	for what, a, s, exp in cases:
 		check(f'RAM {what}', e.call('SystemRamRetain', a, s, 1), exp)
 		e.call('SystemRamRetain', a, s, 0)
-	return len(cases)
+	return n
 
 
 def main():

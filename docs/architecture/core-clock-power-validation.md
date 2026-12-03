@@ -1727,8 +1727,16 @@ board from System OFF, and the next boot (reset reason `0x100`) passed 33
 checks including reset-on-wake. Each boot completed three automatic one-second
 LPTIM1 wakes and three B1 wakes from resumable Standby. CPU and peripheral
 clocks, UART rate, and static and stack RAM passed after all 12 resumes.
-Both boots finished with zero failures. Backup RAM retention across System OFF
-remains untested because the example reserves no backup RAM test region.
+Both boots finished with zero failures. That image skipped the backup SRAM test.
+
+The H753 CorePowerTest now reserves 128 bytes at `0x38800000` in a
+`NOLOAD` section. It writes 32 words using the next boot count. After a B1
+wake from System OFF, it compares the sample with the count saved in backup
+register 0 before writing the next pattern. Both linked managed builds passed
+this comparison in the emulator and detected a stale sample and a single
+corrupted bit in the last word. Hardware confirmation is pending. After
+`Entering System OFF; press wake button`, press B1 and check the next boot
+for `System OFF reset-on-wake: PASS` and `RAM retention after System OFF: PASS`.
 
 ## Acceptance rules
 
