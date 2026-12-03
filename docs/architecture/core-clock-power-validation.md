@@ -304,6 +304,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [B-L475E-IOT01A2](#b-l475e-iot01a2-hardware-results) (STM32L475VG, Cortex-M4, STM32L476 project) | Zero failures at 80 and 40 MHz. The first timing block passed with the compiled-in factors at each speed. | All 13 passed at 80 MHz. Compensated one-second errors were -9 and -5 us on LPTIM1 and LPTIM2, and -13 to +11 us on the eleven HF timers. | 12 LPTIM1 and nine USER button wakes from Stop 1 passed. Three System OFF button wakes verified reset-on-wake and SRAM2 retention. |
 | [STM32WBA65I-DK1](#stm32wba65i-dk1-hardware-results) | Passed at 100 and 50 MHz. Both compiled-in delay factors passed at each speed. | All eight passed at 100 MHz. Compensated errors were -1 and +3 us on the low-power timers and -12 to +13 us on the HF timers. | The Release retest passed reset-on-wake and both RAM checks on seven System OFF wakes. All 21 Standby button wakes passed. Resumable timer wake is unsupported. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
+| NUCLEO-H753ZI | Passed at 400 and 200 MHz with CPU restoration and all four APB checks. | [All 15 timers passed](#nucleo-h753zi-timertest-hardware-results). Compensated one-second errors were -67 us on LPTIM1 and -13 to +15 us on the 14 HF timers. | [Timer and B1 wakes passed](#nucleo-h753zi-corepowertest-hardware-results). Five consecutive B1 wakes from System OFF verified reset-on-wake and 128 bytes of backup SRAM. |
 | [LPCXpresso54628](#lpcxpresso54628-hardware-results) | Passed at 220 and 110 MHz with zero failures. Shared LF and HF requests and all three peripheral clocks passed. | Passed on all five HF timers at 220 MHz, including the one-second delay with the LF clock running. | 32 checks passed per CorePowerTest run. A separate RTC alarm test passed three System OFF wakes. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
@@ -1623,8 +1624,14 @@ Before LPTIM1 setup compensation, the one-second delay on device 0 took
 LF clock held running, the separate one-second check took 1,005,038 us.
 With LPTIM1 held, the high frequency fallback took 1,000,010 us. The 14 high
 frequency timers had one-second errors from -12 to +15 us. The capture starts
-during the device 0 tests and omits the first-call measurement. The driver now
-uses the measured LPTIM1 setup value. Its compensated timing awaits a board run.
+during the device 0 tests and omits the first-call measurement.
+
+With the 4,572,350 ns setup value from `7bb1e682`, the board passed all
+15 timers with zero failures. The LPTIM1 one-second delay took 999,933 us
+(-67 us). With the LF clock already running it took 1,000,051 us (+51 us).
+Holding LPTIM1 forced the HF fallback, which took 1,000,012 us (+12 us).
+The 14 HF timers had one-second errors from -13 to +15 us. The capture starts
+during the device 0 checks, so the exact first-call time is unavailable.
 
 ### Additional Nordic hardware runs
 
