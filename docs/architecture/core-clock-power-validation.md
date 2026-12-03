@@ -201,6 +201,7 @@ table above identifies the exact firmware used for each board measurement.
 | nRF5340 application, nRF54L15, LM20A, LM20B and nRF7120x | `python3 tests/nordic/run_startup_frequency.py` also passed 88 startup register selections. It exercises SystemInit on the nRF5340 and the boot PLL selector on nRF54L and nRF71. |
 | LPC11Uxx, LPC17xx and LPC546xx | Register tests compared selected rates with independent exhaustive searches. Device clock limits, flash timing and fallback tests passed. |
 | STM32 | F0, F3, F4, G4, H7, L4 and WBA clock register suites passed. The L152RE library, seven examples and register tests passed in Debug and Release. |
+| STM32H753 | The Release CoreClockTest image from `444a8f0` requested 199,999,999 Hz. From reset, the register model reported a 200 MHz CPU and 100 MHz PCLK0. Low-power mode selected 100 MHz and performance mode restored 200 MHz. The NUCLEO-H753ZI is currently unavailable, so hardware startup verification and delay measurements are deferred. |
 | SAM4E and RP2 | Host tests passed for the PLL and CPU clock selections. |
 | ESP32-C | C3 and C6 startup register suites passed. The C2, C5 and C61 libraries and UART examples linked in Debug and Release. |
 
