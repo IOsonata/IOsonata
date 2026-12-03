@@ -7,6 +7,7 @@
 #include <sys/mman.h>
 #include "re01xxx.h"
 #include "interrupt_re01.h"
+#include "idelay.h"
 #include "timer_re01.h"
 #include "coredev/iopincfg.h"
 #include "coredev/uart.h"
@@ -1073,9 +1074,21 @@ static void clockTestDelayReference()
 	SYSTEM->SCKDIVCR = 1UL << SYSTEM_SCKDIVCR_PCKB_Pos;
 	SystemCoreClockUpdate();
 	assert(SystemCoreClockGet() == CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ);
-	for (auto mode : {SYSTEM_POWER_MODE_PERFORMANCE, SYSTEM_POWER_MODE_LOW_POWER})
+	for (auto mode : {SYSTEM_POWER_MODE_PERFORMANCE, SYSTEM_POWER_MODE_LOW_POWER, SYSTEM_POWER_MODE_PERFORMANCE})
 	{
 		assert(SystemPowerModeSet(mode));
+		if (mode == SYSTEM_POWER_MODE_LOW_POWER)
+		{
+			assert(SystemCoreClockGet() == 16000000U);
+			assert(SystemMicroSecLoopCnt == UsDelayFactor(1998220U));
+			assert(SystemnsDelayFactor == NsDelayFactor(5267920U));
+		}
+		else
+		{
+			assert(SystemCoreClockGet() == 32000000U);
+			assert(SystemMicroSecLoopCnt == UsDelayFactor(3997978U));
+			assert(SystemnsDelayFactor == NsDelayFactor(10596992U));
+		}
 		assert(TimerInit(&timer, &cfg));
 		assert(timer.Freq == 250000U);
 		// 100 ms crossing the counter wrap before the ISR runs.

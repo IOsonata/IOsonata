@@ -48,10 +48,8 @@ SOFTWARE.
 #include "re01xxx.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
-#include "system_core_clock_calibration.h"
 
 #define SYSTEM_CORE_CLOCK_MAX			64000000UL
-#define SYSTEM_NSDELAY_CORE_FACTOR		(34UL)
 #define RE01_OSC_WAIT_COUNT				1000000UL
 
 #define SYSTEM_SCKSCR_CKSEL_HOCO	(0)		// High speed RC
@@ -60,9 +58,6 @@ SOFTWARE.
 #define SYSTEM_SCKSCR_CKSEL_MCO		(3)		// Main Clock osc
 #define SYSTEM_SCKSCR_CKSEL_SCO		(4)		// Sub-clock osc
 #define SYSTEM_SCKSCR_CKSEL_PLL		(5)		// PLL
-
-// Calibrated delay-loop iterations per second, defined in ResetEntry.c
-extern uint32_t SystemMicroSecLoopCnt;
 
 uint32_t SystemCoreClock = SYSTEM_CORE_CLOCK_MAX;
 // nsDelay loops per ns, 16 fraction bits: 1000000 loops per second
@@ -358,9 +353,14 @@ void SystemCoreClockUpdate(void)
 
 	SystemCoreClock = divider <= 6 ? SystemCoreClock >> divider : 0;
 
-	// Reporting clocks must not change divider or flash settings.
-	(void)ArmDelayClockSetDivisors(SystemCoreClock,
-		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * SYSTEM_CORE_CLOCK_MAX / 1000UL));
+	// EK-RE01 1500KB CoreClockTest loop rates at 16 MHz and 32 MHz.
+	if (SystemCoreClock != 0U)
+	{
+		SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+			16000000U, 1998220U, 32000000U, 3997978U));
+		SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+			16000000U, 5267920U, 32000000U, 10596992U));
+	}
 }
 
 
