@@ -491,9 +491,9 @@ PC1) on either level with the pin pull resistor kept, the 32 backup registers
 as retention registers, the 4 KB backup SRAM kept with the backup regulator.
 See [STM32 power functions](../POWER.md). The example CorePowerTest
 on NUCLEO-H753ZI logs to the ST-LINK virtual COM port (USART3, 1000000 baud
-8N1). It passed 19 hardware checks, including three B1 wakes from resumable
-Standby. The example also uses B1 (PC13, WKUP4) to test reset-on-wake from
-System OFF. That hardware check is pending.
+8N1). On hardware, B1 (PC13, WKUP4) woke the board from System OFF seven
+consecutive times. Each restart reported the wake-pin reset reason. All
+21 resumable Standby cycles across the completed boots also passed.
 [Hardware results](../../../docs/architecture/core-clock-power-validation.md#nucleo-h753zi-corepowertest-hardware-results)
 
 ## Limits and validation

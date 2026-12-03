@@ -1707,10 +1707,16 @@ invalid-index rejection, reduced CPU power mode and performance restoration
 passed. B1 on PC13 woke the board from resumable Standby three times. CPU and
 peripheral clocks, UART rate, and static and stack RAM passed after every wake.
 
+With B1 System OFF wake enabled on PC13 (WKUP4), the initial boot reported
+reset reason `0x08` and passed 19 checks. Seven consecutive B1 wakes from
+System OFF each produced reset reason `0x100` and passed the reset-on-wake
+check. The first six wake boots each completed all 20 checks with zero failures.
+The capture ends during the seventh wake boot at its first Standby prompt.
+Across the seven completed boots, all 21 Standby wakes preserved CPU and
+peripheral clocks, UART rate, and the static and stack RAM samples.
+
 The H753 port does not advertise resumable timer wake. The example reserves
-no RAM region for the System OFF retention test. The tested image skipped
-System OFF because the board had not enabled the B1 wake test. The example
-now enables B1 on WKUP4. Reset-on-wake still needs a hardware run.
+no backup RAM region for the System OFF retention test.
 
 ## Acceptance rules
 
