@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check CPU-frequency delay factor updates without requiring DWT hardware."""
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,8 +42,13 @@ class ArmClockDelayUpdates(unittest.TestCase):
 				measured = (
 					"UsDelayFactor(CalcDelayFactor(SystemCoreClock," in source and
 					"NsDelayFactor(CalcDelayFactor(SystemCoreClock," in source)
-				self.assertTrue(
-					measured or
+				# A port may also publish its selected CPU rate and pass that same
+				# value to the divisor helper, as LPC17xx does on a clock change.
+				assigned_rate = re.search(
+					r"\bSystemCoreClock\s*=\s*([A-Za-z_]\w*)\s*;\s*"
+					r"(?:\(void\)\s*)?ArmDelayClockSetDivisors\(\s*\1\s*,",
+					source)
+				self.assertTrue(measured or assigned_rate or
 					"ArmDelayClockSetDivisors(SystemCoreClock," in source)
 				self.assertNotIn(
 					"SystemMicroSecLoopCnt = ((uint64_t)SystemCoreClock << 16)",

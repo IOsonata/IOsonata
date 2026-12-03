@@ -252,6 +252,14 @@ table above identifies the exact firmware used for each board measurement.
 | SAM4E and RP2 | Host tests passed for the PLL and CPU clock selections. |
 | ESP32-C | C3 and C6 startup register suites passed. The C2, C5 and C61 libraries and UART examples linked in Debug and Release. |
 
+On the consolidated branch, all 14 tests in the three Nordic scripts listed
+below passed, including the four assertions that failed on the earlier
+branch. The shared ARM delay checks use the nRF5340 application-core rates
+[measured at 64 and 128 MHz](#clock-and-delay-calibration) and accept
+the LPC17xx helper that updates the CPU clock and delay factors from the
+same frequency. All 13 shared ARM checks and the LPC clock register tests
+passed.
+
 ### December 2 host and build checks on the earlier branches
 
 | Target | Checks and results |
