@@ -10,7 +10,8 @@
 
 #define LVGL_TIMER_DEVNO 0
 #define LVGL_TIMER_PERIOD_MS 4
-#define LVGL_DRAW_BUF_ROWS 28
+#define LVGL_DRAW_BUF_ROWS 96
+#define LVGL_DRAW_BUF_SECTION __attribute__((section(".ram2.lvgl_draw")))
 
 // SW5 user button on P1_1, active low.
 #define LVGL_ROTATE_BUTTON {1, 1, IOPINOP_GPIO, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL}

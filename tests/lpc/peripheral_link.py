@@ -101,6 +101,7 @@ def build(target, prefix, directory):
                     'ARM/NXP/LPC546xx/src/i2s_lpc546xx.cpp',
                     'src/audio/wm8904.cpp',
                     'ARM/NXP/LPC546xx/src/lcd_lpc546xx.cpp',
+                    'src/memcpy_fast.cpp',
                     'src/display/display.cpp',
                     'src/display/fonts/syst5x7.c',
                     'src/display/touch.cpp',

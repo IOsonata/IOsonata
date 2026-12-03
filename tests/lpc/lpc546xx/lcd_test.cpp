@@ -452,6 +452,51 @@ static void TestRegisters()
 	printf("registers: PASS\n");
 }
 
+static void TestLandscapeCopy()
+{
+	LcdLpc546xx lcd;
+	DisplayCfg_t cfg = Cfg();
+	alignas(4) uint8_t source[2 * PW * sizeof(uint16_t) + 1];
+	uint16_t expected;
+
+	Fresh();
+	assert(lcd.Init(cfg, NULL));
+	for (size_t i = 0; i < sizeof(source); i++)
+	{
+		source[i] = (uint8_t)(i * 31);
+	}
+
+	// Two full rows fit below Y. Clip the requested third row.
+	for (int offset = 0; offset <= 1; offset++)
+	{
+		lcd.BitBlt(0, PH - 2, PW, 3, source + offset);
+		assert(memcmp(s_Fb + PW * (PH - 2), source + offset, 2 * PW * sizeof(uint16_t)) == 0);
+		assert(s_Fb[PW * (PH - 2) - 1] == 0);
+		assert(s_Fb[PW * PH] == 0xA5A5);
+	}
+
+	// Odd input stride and an odd X, with the last two columns clipped.
+	lcd.BitBlt(PW - 3, 0, 5, 2, source + 1);
+	for (unsigned row = 0; row < 2; row++)
+	{
+		assert(s_Fb[row * PW + PW - 4] == 0);
+		for (unsigned col = 0; col < 3; col++)
+		{
+			memcpy(&expected, source + 1 + 2 * (5 * row + col), sizeof(expected));
+			assert(s_Fb[row * PW + PW - 3 + col] == expected);
+		}
+	}
+
+	// An overlapping source in the framebuffer keeps forward pixel order.
+	s_Fb[0] = 0x1234;
+	lcd.BitBlt(1, 0, 12, 1, (uint8_t *)s_Fb);
+	for (unsigned i = 1; i <= 12; i++)
+	{
+		assert(s_Fb[i] == 0x1234);
+	}
+	lcd.PowerOff();
+}
+
 static void TestPixels()
 {
 	static const DISPL_ORIENT orients[] = {
@@ -704,6 +749,7 @@ int main()
 	TestInitChecks();
 	TestRegisters();
 	TestPixels();
+	TestLandscapeCopy();
 	TestText();
 	printf("lcd: PASS\n");
 

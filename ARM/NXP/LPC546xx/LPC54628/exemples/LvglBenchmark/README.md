@@ -1,10 +1,11 @@
 # LPC54628 LVGL benchmark
 
-## Landscape hardware results
+## Landscape hardware baseline
 
 The LPCXpresso54628 ran all 16 scenes in landscape (480 x 272) using LVGL
 `main`. The UART reported 43 FPS, 64% CPU, 25 ms render and 3 ms flush across
-all scenes. The exact LVGL commit was not recorded.
+all scenes with the original 28-line draw buffer and pixel-by-pixel flush.
+The exact LVGL commit was not recorded.
 
 The last four columns reproduce the FPS and render times from Table 1 of
 Stelmakh et al. for the reference and STMCMP ports on the STM32F746G-DISCO
@@ -47,6 +48,31 @@ certification workload. Comparing against that figure requires running the
 music workload on IOsonata.
 [LVGL board certification](https://lvgl.io/blog/showcase-nxp-lpc54628)
 
+## Draw buffer and LCD copy
+
+The benchmark gives LVGL a 90 KiB draw buffer in SRAM1 through SRAM3.
+A full 480 x 272 redraw fits in three strips of up to 96 lines each. The
+former 28-line buffer required ten strips, each with another pass over the
+objects in that part of the screen. For landscape flushes the LCD driver
+copies a full-width strip in one bulk operation. For a narrower rectangle it
+copies one row at a time to preserve the framebuffer stride.
+
+The following measurements use the host LCD register model and LVGL
+`de96805205`. Each number is the median of five runs in microseconds of
+host CPU time per rendered refresh. Each pair used the same 16 upstream scenes,
+RGB565, a 16 ms refresh period and a simulated tick advancing by 4 ms.
+Render time excludes the synchronous framebuffer copy. The overall rows
+weight each rendered refresh equally. Board FPS after the change is pending.
+
+| Orientation and scene | Before render (us) | After render (us) | Before flush (us) | After flush (us) |
+| --- | ---: | ---: | ---: | ---: |
+| Landscape, screen-sized text | 986.4 | 434.4 | 71.4 | 21.0 |
+| Landscape, widgets | 454.0 | 273.1 | 47.8 | 14.0 |
+| Landscape, all refreshes | 308.4 | 187.3 | 41.8 | 18.2 |
+| Portrait, screen-sized text | 950.9 | 461.8 | 82.2 | 80.9 |
+| Portrait, widgets | 509.2 | 341.2 | 68.2 | 66.4 |
+| Portrait, all refreshes | 328.2 | 236.1 | 59.1 | 56.1 |
+
 ## Board measurement
 
 Build `IOsonata_LPC54628` once in **Release**. Rebuild the archive when its
@@ -66,7 +92,7 @@ console, enter `source` followed by the full filename of [results.gdb](results.g
 from this project. It prints the upstream per-scene CPU usage, FPS, render time
 and flush time. Render and flush times use whole milliseconds, as on the TFT.
 
-## Host measurement with LVGL v9.6.0
+## Original 28-line host measurement with LVGL v9.6.0
 
 The table shows microseconds of host CPU time per rendered refresh. It uses
 the LVGL software renderer and the LPC546xx LCD driver with the register model

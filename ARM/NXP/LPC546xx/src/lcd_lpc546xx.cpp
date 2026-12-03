@@ -41,6 +41,7 @@ SOFTWARE.
 #include "LPC546xx.h"
 
 #include "idelay.h"
+#include "memcpy_fast.h"
 #include "coredev/iopincfg.h"
 #include "coredev/system_core_clock.h"
 #include "iopinctrl.h"
@@ -363,26 +364,49 @@ void LcdLpc546xx::SetPixel(uint16_t X, uint16_t Y, uint32_t Color)
 // pMem: Width x Height pixels of 16 bits, line after line
 void LcdLpc546xx::BitBlt(uint16_t X, uint16_t Y, uint16_t Width, uint16_t Height, uint8_t *pMem)
 {
-	if (vpFb == NULL || pMem == NULL || X >= vWidth || Y >= vHeight)
+	uint32_t w;
+	uint32_t h;
+	uint16_t *dst;
+	int step;
+
+	if (vpFb == NULL || pMem == NULL || Width == 0 || Height == 0 || X >= vWidth || Y >= vHeight)
 	{
 		return;
 	}
 
-	uint32_t w = (uint32_t)X + Width > vWidth ? vWidth - X : Width;
-	uint32_t h = (uint32_t)Y + Height > vHeight ? vHeight - Y : Height;
-	int ps = PixelStep();
+	w = (uint32_t)X + Width > vWidth ? vWidth - X : Width;
+	h = (uint32_t)Y + Height > vHeight ? vHeight - Y : Height;
+	step = PixelStep();
+
+	// A separate landscape bitmap has contiguous pixels in panel order.
+	// Keep the original scan order for a bitmap in the frame buffer itself.
+	if (step == 1 && (uintptr_t)pMem - (uintptr_t)vpFb >= (size_t)vPanelW * vPanelH * sizeof(*vpFb))
+	{
+		dst = vpFb + (size_t)Y * vPanelW + X;
+		if (Width == vPanelW && w == Width)
+		{
+			memcpy_fast_bulk(dst, pMem, (size_t)w * h * sizeof(*dst));
+			return;
+		}
+
+		for (uint32_t j = 0; j < h; j++)
+		{
+			memcpy_fast_bulk(dst + j * vPanelW, pMem + (size_t)j * Width * sizeof(*dst), w * sizeof(*dst));
+		}
+		return;
+	}
 
 	for (uint32_t j = 0; j < h; j++)
 	{
-		uint16_t *p = Pixel(X, (uint16_t)(Y + j));
-		const uint8_t *s = pMem + (size_t)j * Width * 2U;
+		const uint8_t *src = pMem + (size_t)j * Width * sizeof(*dst);
 
-		for (uint32_t i = 0; i < w; i++, p += ps, s += 2)
+		dst = Pixel(X, (uint16_t)(Y + j));
+		for (int i = 0; i < (int)w; i++)
 		{
-			uint16_t v;
+			uint16_t pixel;
 
-			memcpy(&v, s, 2);
-			*p = v;
+			memcpy(&pixel, src + i * sizeof(pixel), sizeof(pixel));
+			dst[i * step] = pixel;
 		}
 	}
 }

@@ -21,6 +21,9 @@
 #ifndef LVGL_DRAW_BUF_ROWS
 #define LVGL_DRAW_BUF_ROWS 12
 #endif
+#ifndef LVGL_DRAW_BUF_SECTION
+#define LVGL_DRAW_BUF_SECTION
+#endif
 
 void LvglCreateScreen();
 
@@ -41,7 +44,7 @@ alignas(8) static uint8_t s_Pool[LVGL_POOL_BYTES] LVGL_POOL_SECTION;
 #endif
 static TimerDev_t s_Timer;
 static DISPLAY_DRIVER s_Panel;
-alignas(8) static uint16_t s_Lines[DISPLAY_WIDTH * LVGL_DRAW_BUF_ROWS];
+alignas(8) static uint16_t s_Lines[DISPLAY_WIDTH * LVGL_DRAW_BUF_ROWS] LVGL_DRAW_BUF_SECTION;
 static_assert(DISPLAY_PIXEL_SIZE == 16 && LV_DRAW_BUF_STRIDE_ALIGN == 1,
 	"BitBlt expects packed RGB565 rows");
 

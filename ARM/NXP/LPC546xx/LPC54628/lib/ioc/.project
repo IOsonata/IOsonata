@@ -521,6 +521,11 @@
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
+			<name>src/memcpy_fast.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/memcpy_fast.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/net</name>
 			<type>2</type>
 			<locationURI>virtual:/virtual</locationURI>
