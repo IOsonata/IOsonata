@@ -24,6 +24,29 @@ newlib-nano and nosys, with no semihosting requirement.
 The existing DFU and scheduler/SLIP projects remain separate. The direct build
 check below covers the seven applications in this table.
 
+## EK-RE01 1500KB display examples
+
+Connect the supplied 256 x 256 Kyocera LCD to PMOD1 with power off. The
+panel reflects ambient light and has no backlight. The checkerboard from
+MipLcdDemo was observed on this kit with SPI1 at 400 kHz and PSEL 6.
+
+Build **IOsonata_RE01_1500KB / ReleaseCFB** once, then import and build the
+desired example in **ReleaseCFB**. Flash its ELF through the USB1 J-Link
+and run. Each project links an existing shared display example and sends
+its output to the panel.
+
+| Project | What to look for |
+| --- | --- |
+| GfxDisplayDemo | Line fans, nested rectangles, checkerboard and a moving rectangle |
+| ClockDisplayDemo | A centered digital clock starting at 12:00:00. Tap SW3 to add a minute. Hold it to advance one hour per second. |
+| LCDConsoleDisplayDemo | FreeMono, FreeSans and FreeSerif font samples followed by the system font. The text orientation changes after a complete pass. |
+
+All three use an 8192-byte static framebuffer. AGT0 supplies the timebase
+for the LCD common-electrode drive (VCOM), including between screen updates.
+ClockDisplayDemo uses AGT1 for its clock and button sampling. These three
+builds still require a visual check on the kit.
+[Kyocera panel specification](https://media.digikey.com/pdf/Data%20Sheets/Kyocera%20International/TN0181ANVNANN-xNx03_Spec.pdf)
+
 ## Pin assignments and peer setup
 
 The following are sample MCU pin assignments, not a board connector map. Match
