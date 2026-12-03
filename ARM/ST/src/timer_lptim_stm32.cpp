@@ -228,6 +228,9 @@ static StLptDev_t s_StLptDev[ST_LPTIM_CNT];
 #if defined(STM32G474xx)
 // NUCLEO-G474RE at 170 MHz, LPTIM1 on the 32768 Hz LSE.
 static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 882647 };
+#elif defined(STM32H753xx)
+// NUCLEO-H753ZI at 400 MHz, LPTIM1 one-second delay with the LF clock running.
+static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 4572350 };
 #elif defined(STM32L432xx)
 // NUCLEO-L432KC at 80 MHz, LPTIM1 and LPTIM2 at 32768 Hz.
 static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 570450, 564075 };

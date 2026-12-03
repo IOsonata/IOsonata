@@ -1613,6 +1613,19 @@ Setup times for devices 0 through 5 are below half a tick, so their trigger
 period stayed the same. Devices 6 through 13 shortened their trigger by one
 tick. All compensated measurements were within half a tick of one second.
 
+With LPTIM1 added as device 0 and the 14 high frequency timers numbered 1
+through 14, TimerTest completed with zero failures. LPTIM1 counted 200,104 us
+against 200,940 us on the reference timer. Its single trigger passed, and its
+10,009 us periodic trigger fired 10 times in 106,451 us.
+
+Before LPTIM1 setup compensation, the one-second delay on device 0 took
+1,004,572 us. TimerTest reported 4,572,350 ns for the setup table. With the
+LF clock held running, the separate one-second check took 1,005,038 us.
+With LPTIM1 held, the high frequency fallback took 1,000,010 us. The 14 high
+frequency timers had one-second errors from -12 to +15 us. The capture starts
+during the device 0 tests and omits the first-call measurement. The driver now
+uses the measured LPTIM1 setup value. Its compensated timing awaits a board run.
+
 ### Additional Nordic hardware runs
 
 Each run below finished with zero TimerTest failures. The last three columns

@@ -71,6 +71,7 @@ static int TestWakeTimer(OSC_TYPE Source)
 	cfg.IntPrio = 6;
 	RCC->D2CCIP2R |= RCC_D2CCIP2R_LPTIM1SEL;
 	CHECK(TimerInit(&timer, &cfg));
+	CHECK(timer.nsSetup == 4572350);
 	CHECK(TimerGetFrequency(&timer) == rate);
 	CHECK((RCC->D2CCIP2R & RCC_D2CCIP2R_LPTIM1SEL) == (selector << RCC_D2CCIP2R_LPTIM1SEL_Pos));
 	for (unsigned i = 0; i < 3; i++)
