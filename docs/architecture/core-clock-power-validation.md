@@ -17,7 +17,12 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
    project (both Debug and Release where supported). Use the normal UART
    at 1,000,000 baud. Run without a debugger attached for sleep tests.
 2. Run CoreClockTest after a power cycle. Check its final
-   `CoreClockTest complete: 0 failures` line.
+   `CoreClockTest complete: 0 failures` line. To verify the startup rate,
+   set `CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ` in the application build to
+   the expected CPU frequency for the chosen oscillator and dividers.
+   Exercise the default and a supported non-default startup rate on
+   variable-speed ports. Check `Startup clock: PASS` on each boot.
+   An ordinary build checks only that the initial clock readback is nonzero.
 3. Run TimerTest and check that every reported timer is exercised and the
    final line reads `TimerTest complete: 0 failures`.
 4. Build CorePowerTest using the same managed-project workflow. Run it
@@ -27,6 +32,245 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
 6. If System OFF and a wake button are supported, press the wake button,
    verify the reset-on-wake reason and repeat. Do not treat reset-on-wake
    as an ordinary return from System OFF.
+
+## December 2 hardware retests
+
+| Target | Firmware under test | Result |
+| --- | --- | --- |
+| [EK-RA4M1](#ek-ra4m1-startup-at-24-mhz) | CoreClockTest, `2ddd7fbf` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. Delay checks passed at both speeds. Zero failures. |
+| [FPB-R9A02G021](#fpb-r9a02g021-startup-at-24-mhz) | `FPB-R9A02G021-CoreClockTest-24MHz.hex` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. PCLKB read 12 MHz. LF RC calibration passed. Zero failures. |
+| [SAM4L Xplained Pro](#sam4l-startup-at-24-mhz) | CoreClockTest, 24 MHz startup build | CPU 24/12/24 MHz. Delay checks passed at both speeds. Zero failures. |
+| [SAMD11 Xplained Pro](#samd11-startup-at-24-mhz) | StartupClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. PCLK0 stayed at 48 MHz. All six readings passed. |
+| [SAMD21 Xplained Pro](#samd21-startup-at-24-mhz) | CoreClockTest, `baca119d` | 24 MHz startup, 12 MHz low power and 24 MHz restoration. Zero failures. |
+| [nRF5340 Audio DK application core](#application-core-startup-at-64-mhz) | CoreClockTest, `81130585` | 64 MHz startup, 128 MHz performance mode and 64 MHz low-power mode. Zero failures. |
+| [Pico RP2040 Arm and Pico 2 RP2350 Arm and RISC-V](#rp2-hardware-results) | CoreClockTest, `19172495` | All three runs completed with zero failures. The shared peripheral clock kept its configured rate with the console UART disabled. |
+| [NUCLEO-G474RE](#nucleo-g474re-startup-at-80-mhz) | CoreClockTest, `65d9ddbf` | A 79,999,999 Hz request selected 80 MHz. Low power selected 40 MHz and performance mode restored 80 MHz. Zero failures. |
+| [ESP32-C3](#esp32-c3-startup-at-80-mhz) | `ESP32-C3-CoreClockTest-80MHz.bin` | A 119,999,999 Hz request selected 80 MHz. PCLK0 read 80 MHz. Zero failures. |
+| [ESP32-C6](#esp32-c6-startup-at-120-mhz) | `ESP32-C6-CoreClockTest-120MHz.bin` | A 119,999,999 Hz request selected 120 MHz. Low-power mode selected 80 MHz and performance mode restored 120 MHz. Zero failures. |
+| [NUCLEO-L152RE](#december-2-nucleo-l152re-pa0-retest) | CorePowerTest, Release with `NUCLEO_L152RE_WAKE_PA0` | 13 Stop wakes and four System OFF wakes through PA0. |
+
+### EK-RA4M1 startup at 24 MHz
+
+With `g_McuOsc.CoreFreq` set to 23,999,999 Hz, CoreClockTest read 24 MHz for the
+CPU and PCLK0 at startup. The CPU switched to 12 MHz in low-power mode
+and returned to 24 MHz in performance mode. HF and LF shared-clock,
+timer request and count-after-release checks passed.
+
+The 100 ms delay checks passed at both CPU speeds, including the repeat
+with the measured factors. Times below are in microseconds. The last two
+columns give the measured rates used by `CalcDelayFactor`.
+
+| CPU | usDelay 100 ms before / after measurement | msDelay 100 ms before / after | nsDelay 1,000 x 100 us before / after | us loop/s | ns loop/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 24 MHz | 99,996 / 99,992 | 99,996 / 99,993 | 99,856 / 100,231 | 2,999,070 | 7,995,606 |
+| 12 MHz | 100,018 / 100,014 | 100,019 / 100,015 | 100,212 / 100,462 | 1,499,527 | 3,997,803 |
+
+In all three cycles, PCLK0 through PCLK3 returned 24 MHz for requests
+of 24, 12 and 6 MHz. The RA4M1 setter reads the current rate and leaves
+the peripheral dividers unchanged. The invalid PCLK index and clock scan
+limit checks passed. The RA4M1 port supplies no runtime RC calibration
+hook for either oscillator. The UART reported `HF RC calibration:
+UNSUPPORTED or failed`, `LF calibration: UNSUPPORTED` and
+`CoreClockTest complete: 0 failures`.
+
+### FPB-R9A02G021 startup at 24 MHz
+
+The image requested 23,999,999 Hz through `g_McuOsc.CoreFreq`. At startup
+the CPU read 24 MHz and PCLK0 (PCLKB) read 12 MHz. The CPU switched to
+12 MHz in low-power mode and returned to 24 MHz in performance mode.
+The HF and LF shared-clock checks, timer requests and counts after release
+all passed.
+
+Elapsed times are in microseconds. The 100 ms delay checks passed the
+2 percent limit at both CPU speeds. The test reported six extra cycles
+per delay call at each speed.
+
+| CPU | usDelay 100 ms | msDelay 100 ms | nsDelay 1,000 x 100 us | usDelay 1,000 x 100 us | nsDelay 1,000 x 1 us | usDelay 1,000 x 1 us |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 MHz | 100,032 | 100,032 | 100,280 | 100,240 | 1,488 | 1,155 |
+| 12 MHz | 100,064 | 100,064 | 100,562 | 100,478 | 1,813 | 1,811 |
+
+In all three cycles, PCLKB returned 12 MHz for requests of 12, 6 and
+3 MHz. The restore, invalid-index and clock scan limit checks passed.
+LF RC calibration passed. The port has no HF RC calibration hook, so the
+test printed `HF RC calibration: UNSUPPORTED or failed`. CoreClockTest
+completed with zero failures.
+
+### SAM4L startup at 24 MHz
+
+With `g_McuOsc.CoreFreq` set to 23,999,999 Hz, CoreClockTest reported
+24 MHz for the CPU and PCLK0 at startup. The CPU switched to 12 MHz in
+low-power mode and returned to 24 MHz in performance mode. The UART
+capture covers one Xplained Pro board. Its MCU variant was not reported.
+
+The HF and LF clocks each passed the shared-clock, timer request and
+count-after-release checks. In all three cycles, PCLK0 through PCLK3
+returned 24 MHz for each request of 24, 12 and 6 MHz. All restore checks,
+the invalid-index check and the clock scan limit check passed.
+
+Elapsed times are in microseconds. Both the initial and measured delay
+factors passed the 2 percent limit for the 100 ms checks at both speeds.
+
+| CPU | Factors | usDelay 100 ms | msDelay 100 ms | nsDelay 1,000 x 100 us | usDelay 1,000 x 100 us | nsDelay 1,000 x 1 us | usDelay 1,000 x 1 us |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 MHz | Initial | 99,995 | 99,995 | 100,272 | 100,394 | 1,269 | 1,392 |
+| 24 MHz | Measured | 99,978 | 99,973 | 100,272 | 100,395 | 1,269 | 1,392 |
+| 12 MHz | Initial | 100,011 | 100,021 | 100,544 | 100,800 | 1,536 | 2,123 |
+| 12 MHz | Measured | 99,990 | 100,000 | 100,533 | 100,789 | 1,536 | 2,123 |
+
+| CPU | us loop/s | ns loop/s | us delay divisor | ns delay divisor |
+| --- | ---: | ---: | ---: | ---: |
+| 24 MHz | 2,998,704 | 7,995,606 | 8,003,457 | 3,001,648 |
+| 12 MHz | 1,499,344 | 3,997,803 | 8,003,500 | 3,001,648 |
+
+CoreClockTest completed with zero failures.
+
+### SAMD11 startup at 24 MHz
+
+OpenOCD identified the SAMD11D14AM and verified the programmed image.
+After reset, `samd11-startup.cfg` read the CPU and PCLK0 frequencies saved
+by the compact StartupClockTest. The CPU readings were 24, 12 and 24 MHz
+at startup, in low-power mode and after performance-mode restoration.
+PCLK0 read 48 MHz each time. The script reported PASS over SWD. This
+image leaves the UART disabled.
+
+### SAMD21 startup at 24 MHz
+
+With `g_McuOsc.CoreFreq` set to 24 MHz, CoreClockTest reported 24 MHz at
+startup, 12 MHz in low-power mode and a successful return to performance
+mode. The 100 ms delay checks passed at both speeds. In all three peripheral
+clock cycles, PCLK0 returned 48 MHz and PCLK1 returned 32,768 Hz for every
+request. Both shared-clock checks passed, including timer requests and
+counts after release. The invalid PCLK index and clock scan limit checks
+also passed. CoreClockTest completed with 0 failures.
+
+Elapsed times below are in microseconds. The two 1 us columns are the
+totals for 1,000 short calls.
+
+| CPU | usDelay 100 ms | msDelay 100 ms | nsDelay 1,000 x 100 us | usDelay 1,000 x 100 us | nsDelay 1,000 x 1 us | usDelay 1,000 x 1 us |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 MHz | 100,000 | 100,011 | 99,680 | 100,555 | 1,307 | 1,467 |
+| 12 MHz | 100,048 | 100,058 | 99,856 | 101,109 | 1,606 | 2,272 |
+
+The SAM D port has no runtime HF or LF RC calibration. CoreClockTest
+reported both as `UNSUPPORTED or failed`.
+
+### NUCLEO-G474RE startup at 80 MHz
+
+With `g_McuOsc.CoreFreq` set to 79,999,999 Hz, CoreClockTest reported
+80 MHz for the CPU and 40 MHz for PCLK0 at startup. Low-power mode
+selected 40 MHz and performance mode restored 80 MHz. The HF and LF clocks
+each passed the shared-clock, timer request and count-after-release checks.
+
+Both sets of delay factors passed the 2 percent limit at both CPU speeds.
+Elapsed times below are in microseconds.
+
+| CPU | Factors | usDelay 100 ms | msDelay 100 ms | nsDelay 1,000 x 100 us | us loop/s measured | ns loop/s measured |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 80 MHz | Initial | 99,972 | 99,972 | 100,004 | | |
+| 80 MHz | Measured | 99,964 | 99,968 | 100,004 | 9,996,033 | 26,641,846 |
+| 40 MHz | Initial | 99,976 | 99,976 | 100,112 | | |
+| 40 MHz | Measured | 99,972 | 99,968 | 100,112 | 4,998,017 | 13,320,923 |
+
+Across three cycles, PCLK0 and PCLK1 both returned 40 MHz for requests
+of 40, 20 and 10 MHz. All restore checks, the invalid-index check and
+the clock scan limit check passed. The UART reported
+`HF RC calibration: UNSUPPORTED or failed` and
+`CoreClockTest complete: 0 failures`.
+
+The preceding CorePowerTest output showed capabilities `0x77`, reset
+reason `0x02` and passes through RAM retention enable. The capture ended
+before any sleep or wake result for that run.
+
+### ESP32-C3 startup at 80 MHz
+
+CoreClockTest reported an 80 MHz CPU and 80 MHz PCLK0 for a
+`g_McuOsc.CoreFreq` request of 119,999,999 Hz. The LF and HF shared-clock
+checks passed, as did the HF timer request and count after release.
+Performance mode passed. CPU low-power mode was unsupported at this startup
+speed. LF calibration also reported unsupported.
+
+| Delay at 80 MHz | Elapsed (us) |
+| --- | ---: |
+| usDelay, 100 ms | 100,138 |
+| msDelay, 100 ms | 100,007 |
+| nsDelay, 1,000 x 100 us | 100,052 |
+| usDelay, 1,000 x 100 us | 100,095 |
+| nsDelay, 1,000 x 1 us | 1,049 |
+| usDelay, 1,000 x 1 us | 1,095 |
+
+The 100 ms delay checks passed the 2 percent limit. The test reported
+zero extra cycles per delay call. Across three cycles, requests of 80, 40
+and 20 MHz all returned 80 MHz for PCLK0. The core frequency, PCLK restore,
+invalid index and clock scan limit checks passed. CoreClockTest completed
+with zero failures.
+
+### ESP32-C6 startup at 120 MHz
+
+With `g_McuOsc.CoreFreq` set to 119,999,999 Hz, the CPU started at 120 MHz
+and PCLK0 at 40 MHz. Both shared-clock checks passed. The HF timer request
+and count after release passed. Low-power mode selected 80 MHz and performance
+mode restored 120 MHz.
+
+| Delay measurement | 120 MHz | 80 MHz |
+| --- | ---: | ---: |
+| usDelay, 100 ms (us) | 100,133 | 100,006 |
+| msDelay, 100 ms (us) | 100,003 | 100,005 |
+| nsDelay, 1,000 x 100 us (us) | 100,033 | 100,056 |
+| usDelay, 1,000 x 100 us (us) | 100,070 | 100,118 |
+| nsDelay, 1,000 x 1 us (us) | 1,038 | 1,030 |
+| usDelay, 1,000 x 1 us (us) | 1,076 | 1,106 |
+| Delay call, cycles beyond the count | 0 | 9 |
+
+Delay checks passed the 2 percent limit at both CPU speeds. PCLK0 returned
+the requested 40, 20 and 10 MHz and passed restoration in all three cycles.
+LF calibration reported unsupported. The invalid PCLK index and clock scan
+limit checks passed. CoreClockTest completed with zero failures.
+
+### Startup frequency selection
+
+The earlier generic startup check accepted any nonzero CPU frequency. A run
+could therefore pass when the port ignored the board request. A board test
+can now define `CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ` to check the expected
+CPU frequency before UART initialization. Without that definition the result
+is labeled `Clock readback`.
+
+The following checks ran on the combined startup-frequency fix. The hardware
+table above identifies the exact firmware used for each board measurement.
+
+| Port | Checks on the combined changes |
+| --- | --- |
+| SAMD11 and SAMD21 | Emulated SystemInit with all eight CPU dividers on the 48 MHz root and the 8 MHz fallback. Midpoints, adjacent requests, both maximum-speed values, peripheral clocks and low-power restoration passed. |
+| SAM4LC and SAM4LS | Production SystemInit ran in both register models with RC80M. The CPU read 20 MHz for both maximum-speed requests, 10 MHz for a 15 MHz request and 20 MHz for 15,000,001 Hz. |
+| RA4M1 and RE01 | RA4M1 passed 60 register-model scenarios. RE01 booted the 2 MHz MOCO above and at the 1.5 MHz midpoint, then entered low power and restored the requested startup divider. EK-RE01 1500KB hardware verification is pending because the board is unavailable. |
+| R9A02G021 | Emulated the production oscillator setup on the 8 MHz MOCO for both clock-supply types. CPU and PCLKB readback, both maximum-speed requests, midpoint selection and mode restoration passed. |
+| nRF5340 application | Secure and nonsecure Debug and Release startup passed 72 emulator cases in total. At 96 MHz the core selected 64 MHz. At 96,000,001 Hz it selected 128 MHz. |
+| nRF5340 application, nRF54L15, LM20A, LM20B and nRF7120x | `python3 tests/nordic/run_startup_frequency.py` also passed 88 startup register selections. It exercises SystemInit on the nRF5340 and the boot PLL selector on nRF54L and nRF71. |
+| LPC11Uxx, LPC17xx and LPC546xx | Register tests compared selected rates with independent exhaustive searches. Device clock limits, flash timing and fallback tests passed. |
+| STM32 | F0, F3, F4, G4, H7, L4 and WBA clock register suites passed. The L152RE library, seven examples and register tests passed in Debug and Release. |
+| STM32H753 | The Release CoreClockTest image from `444a8f0` requested 199,999,999 Hz. From reset, the register model reported a 200 MHz CPU and 100 MHz PCLK0. Low-power mode selected 100 MHz and performance mode restored 200 MHz. The NUCLEO-H753ZI is currently unavailable, so hardware startup verification and delay measurements are deferred. |
+| SAM4E and RP2 | Host tests passed for the PLL and CPU clock selections. |
+| ESP32-C | C3 and C6 startup register suites passed. The C2, C5 and C61 libraries and UART examples linked in Debug and Release. |
+
+On the consolidated branch, all 14 tests in the three Nordic scripts listed
+below passed, including the four assertions that failed on the earlier
+branch. The shared ARM delay checks use the nRF5340 application-core rates
+[measured at 64 and 128 MHz](#clock-and-delay-calibration) and accept
+the LPC17xx helper that updates the CPU clock and delay factors from the
+same frequency. All 13 shared ARM checks and the LPC clock register tests
+passed.
+
+### December 2 host and build checks on the earlier branches
+
+| Target | Checks and results |
+| --- | --- |
+| SAMD11 and SAMD21 | The startup register model passed all CPU dividers, performance-mode restoration and OSC8M fallback on both targets. Both packaged images passed the emulator checks. The full D11 CoreClockTest link exceeded flash by 3,532 bytes with the tested Arm GNU 13.2.1 LTO configuration. The [D11 board run](#samd11-startup-at-24-mhz) used the compact StartupClockTest. |
+| nRF5340 application | All 16 startup cases passed in each secure and nonsecure Debug and Release build. Four source assertions failed across `check_core_clock_delay_arch.py` (1), `check_nrf5340_application_delay.py` (2) and `check_nrf53_delay_calibration.py` (1). They check register-access spelling and delay-factor constants. |
+| RP2040 and RP2350 | CoreClockTest linked in Debug and Release for RP2040 Arm, RP2350 Arm and RP2350 RISC-V. The hardware results above are from Release. |
+| LPC1769 | Clock and startup register tests passed, including the CPU frequency ceiling and device speed limit. CoreClockTest, CorePowerTest, TimerTest and the USB examples linked in Debug and Release. Board verification of the startup-clock change remains pending. |
+| STM32 | The F0, F3, F4, G4, H7, L4 and WBA clock register tests and the STM32 timer checks passed. The L1 library, examples and register tests passed in Debug and Release. |
+| ESP32-C3 and ESP32-C6 | Clock and startup register tests passed on both targets. |
+| RA4M1 | The host validation attempt stopped at toolchain discovery before running any tests. The earlier board results are recorded below. |
 
 ## November 30 hardware validation summary
 
@@ -48,14 +292,14 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | RP2350 RISC-V | Passed at 150 and 75 MHz | All 8 passed | 32 checks passed. System OFF reported unsupported. |
 | nRF52832 | Passed at 64 MHz | All 8 passed | 32 checks before System OFF, then 34. Two System OFF wakes passed reset and RAM retention checks. |
 | nRF52840 | Passed at 64 MHz | All 8 passed | 32 checks before System OFF. Reset-on-wake and retained RAM passed on restart. |
-| nRF5340 application | Passed at 128 and 64 MHz | All 5 passed | Standby wakes and two System OFF wakes verified, including retained and non-retained RAM. UART capture lost the final failure counts. |
+| nRF5340 application | [64 MHz startup](#application-core-startup-at-64-mhz) and 128/64 MHz running modes passed | All 5 passed | Standby wakes and two System OFF wakes verified, including retained and non-retained RAM. UART capture lost the final failure counts. |
 | nRF5340 network | Passed at 64 MHz. Updated defaults verified separately. | All 5 passed | System power tested on the application core. |
 | [IBK-nRF54L15](#ibk-nrf54l15-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | Three completed runs passed 33, 36 and 36 checks. Three System OFF wakes verified. |
 | [nRF54LM20A DK](#nrf54lm20a-dk-hardware-results) | Passed at 64 and 128 MHz in separate boots | All 11 passed at 128 MHz | 33 checks passed before System OFF and 36 after wake. Reset and RAM retention verified. |
 | [nRF9160 DK](#nrf9160-dk-hardware-results) | Passed at 64 MHz | All 5 passed | 32 checks passed before System OFF and 34 after wake. Two System OFF wakes verified reset and RAM retention. |
 | [nRF9151](#nrf9151-hardware-results) | Passed at 64 MHz | All 5 passed | 34 checks passed after System OFF wake. The initial 32-check run's failure count was lost in the UART capture. |
 | [STM32F0308-DISCO](#stm32f0308-disco-hardware-results) | Passed at 48 and 24 MHz. Compiled-in factors verified at both speeds. | All 7 passed at 48 MHz. Compensated one-second errors ranged from -11 to +11 us. | Wake-pin retest on December 1 passed 17 checks on each of six boots. B1 on PA0 woke the MCU 18 times from Stop and five times from System OFF. |
-| [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 (PC13) retest passed three Stop wakes and all 19 checks. The earlier PA0 run verified 12 Stop wakes and four System OFF wakes. PA0 retest pending. |
+| [NUCLEO-L152RE](#nucleo-l152re-hardware-results) | Passed at 32 and 16 MHz with zero failures. Compiled-in factors verified at both speeds. | All nine HF timers passed at 32 MHz. Compensated per-timer errors ranged from -16 to +14 us. | B1 (PC13) retest passed three Stop wakes and all 19 checks. The PA0 retest verified 13 Stop wakes and four System OFF wakes. |
 | [NUCLEO-L432KC](#nucleo-l432kc-hardware-results) | Passed at 80 and 40 MHz with zero failures. Both first timing blocks verified the compiled-in delay factors. | All eight passed at 80 MHz. Compensated errors were -10 and +14 us on the LP timers and +1 to +15 us on the six HF timers. | 15 LPTIM1 wakes and 12 PA0 wakes from Stop 1 passed. Four System OFF wakes verified reset-on-wake and SRAM2 retention. |
 | [B-L475E-IOT01A2](#b-l475e-iot01a2-hardware-results) (STM32L475VG, Cortex-M4, STM32L476 project) | Zero failures at 80 and 40 MHz. The first timing block passed with the compiled-in factors at each speed. | All 13 passed at 80 MHz. Compensated one-second errors were -9 and -5 us on LPTIM1 and LPTIM2, and -13 to +11 us on the eleven HF timers. | 12 LPTIM1 and nine USER button wakes from Stop 1 passed. Three System OFF button wakes verified reset-on-wake and SRAM2 retention. |
 | [STM32WBA65I-DK1](#stm32wba65i-dk1-hardware-results) | Passed at 100 and 50 MHz. Both compiled-in delay factors passed at each speed. | All eight passed at 100 MHz. Compensated errors were -1 and +3 us on the low-power timers and -12 to +13 us on the HF timers. | The Release retest passed reset-on-wake and both RAM checks on seven System OFF wakes. All 21 Standby button wakes passed. Resumable timer wake is unsupported. |
@@ -146,6 +390,26 @@ reason was `0x00000100`, and both the reset-on-wake and RAM retention
 checks passed.
 
 ## nRF5340 Audio DK hardware results
+
+### Application-core startup at 64 MHz
+
+On December 2, 2026, the Audio DK (PCA10121) ran the Release CoreClockTest
+from `81130585` with `g_McuOsc.CoreFreq = 64000000`. The first UART line
+reporting clock rates showed a 64 MHz CPU and 16 MHz PCLK0. Both shared
+clock checks passed, including timer counting after release. The test
+selected 128 MHz performance mode, switched to 64 MHz low-power mode and
+restored 128 MHz. It finished with zero failures.
+
+The following 100 ms measurements used the compiled delay factors.
+
+| CPU (MHz) | usDelay (us) | msDelay (us) | 1,000 nsDelay calls of 100 us (us) |
+| ---: | ---: | ---: | ---: |
+| 128 | 100,000 | 100,000 | 99,872 |
+| 64 | 99,999 | 99,999 | 99,698 |
+
+At 1,000,000 baud, the J-Link VCOM connection dropped part of the output
+during the repeated usDelay measurements, calibration and PCLK cycles.
+The startup rates and final failure count came through.
 
 ### Clock and delay calibration
 
@@ -501,8 +765,18 @@ after each resume. Backup-register write/read and invalid-index checks also
 passed.
 
 The B1 build skipped System OFF. Resumable timer wake and System OFF RAM
-retention were reported as unsupported. The external PA0 (WKUP1) System OFF
-retest remains pending.
+retention were reported as unsupported.
+
+### December 2 NUCLEO-L152RE PA0 retest
+
+The Release build with `NUCLEO_L152RE_WAKE_PA0` passed 19 checks on the
+initial boot and 20 on each of the next three completed boots, with zero
+failures. All four System OFF wakes through PA0 (WKUP1) reported reset
+reason `0x00000100` and passed the reset-on-wake check.
+
+The capture shows 13 successful Stop wakes. The CPU and peripheral clocks,
+UART rate, and static and stack RAM checks passed after each. The capture
+ends at the second Stop prompt on the fifth boot.
 
 ## NUCLEO-L432KC hardware results
 
@@ -934,6 +1208,27 @@ CoreClockTest verified CPU speed restoration and switched PCLK0 to the
 frequency shown below before restoring its startup frequency. The delay
 errors are the largest absolute differences reported for the individual
 one-second timer delays in the verification run.
+
+On December 2, 2026, the Pico RP2040 ran the Release CoreClockTest from
+`19172495` with zero failures. Across three cycles, requests for 62.5 and
+31.25 MHz returned the configured 125 MHz peripheral clock. With the console
+UART disabled, a 12 MHz request also returned 125 MHz, and readback and
+restoration passed. The compiled and measured delay factors passed at both
+125 and 62.5 MHz.
+
+On the Pico 2 RP2350 Arm core, the same Release CoreClockTest finished with
+zero failures. Requests for 75 and 37.5 MHz returned 150 MHz in all three
+cycles. With the console UART disabled, the 3 MHz request also returned
+150 MHz. Readback and restoration passed. The compiled and measured delay
+factors passed at 150 and 75 MHz.
+
+The Pico 2 RP2350 RISC-V Release CoreClockTest also completed with zero
+failures. PCLK0 stayed at 150 MHz through three cycles of 75 and 37.5 MHz
+requests and the 3 MHz request with the console UART disabled. Clock
+restoration passed. The 100 ms delay checks passed at both CPU speeds.
+The measured delay call overhead was 13 cycles at 150 MHz and 9 at 75 MHz.
+
+The PCLK0 selections in the table describe the earlier firmware.
 
 | Board and core | CPU speeds (MHz) | PCLK0 selection (MHz) | Timer devices tested | Largest per-timer delay error | First `sDelay(1)` error |
 | --- | --- | ---: | --- | ---: | ---: |

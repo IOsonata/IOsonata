@@ -5,8 +5,7 @@
 
 SystemInit sets the clock once from g_McuOsc. The sources are the HSI16 and the
 HSE crystal or external clock, direct or through the PLL. The CPU runs at
-g_McuOsc.CoreFreq, the fastest the part supports (170 MHz) when it is 0, or the
-fastest frequency at or below it, or the slowest one when it is below all. Above
+the rate closest to g_McuOsc.CoreFreq. Zero and UINT32_MAX select maximum speed. Above
 150 MHz the regulator runs in range 1 boost mode. APB1 and APB2 run at half
 of HCLK.
 
@@ -43,6 +42,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include "coredev/clock_rate_select.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -267,34 +267,27 @@ static bool Stm32g4ClockPrefer(const Stm32g4Clock_t *pA, const Stm32g4Clock_t *p
 	return pA->bPll == false && pB->bPll;
 }
 
-static void Stm32g4ClockConsider(Stm32g4Clock_t *pBest, Stm32g4Clock_t *pLow,
+static void Stm32g4ClockConsider(Stm32g4Clock_t *pBest,
 								 const Stm32g4Clock_t *pCand, uint32_t Target)
 {
 	if (pCand->Hz > SYSTEM_CORE_CLOCK)
 	{
 		return;
 	}
-	if (pLow->Hz == 0U || pCand->Hz < pLow->Hz ||
-		(pCand->Hz == pLow->Hz && Stm32g4ClockPrefer(pCand, pLow)))
-	{
-		*pLow = *pCand;
-	}
-	if (pCand->Hz <= Target && (pCand->Hz > pBest->Hz ||
-		(pCand->Hz == pBest->Hz && Stm32g4ClockPrefer(pCand, pBest))))
+	if (ClockRateCloser(pCand->Hz, pBest->Hz, Target) ||
+		(pCand->Hz == pBest->Hz && Stm32g4ClockPrefer(pCand, pBest)))
 	{
 		*pBest = *pCand;
 	}
 }
 
-// The source direct, then through the PLL: for each input divider and output
-// divider the largest multiplier that keeps the clock at or below Target and
-// the VCO in its range
-static void Stm32g4ClockSource(Stm32g4Clock_t *pBest, Stm32g4Clock_t *pLow, uint32_t Src,
+// Compare the direct source and legal PLL settings.
+static void Stm32g4ClockSource(Stm32g4Clock_t *pBest, uint32_t Src,
 							   uint32_t SrcHz, uint32_t Target)
 {
 	Stm32g4Clock_t cand = { SrcHz, SrcHz, Src, 1, 1, 2, false };
 
-	Stm32g4ClockConsider(pBest, pLow, &cand, Target);
+	Stm32g4ClockConsider(pBest, &cand, Target);
 	cand.bPll = true;
 	for (uint32_t m = 1; m <= SYSTEM_PLLM_MAX; m++)
 	{
@@ -305,56 +298,46 @@ static void Stm32g4ClockSource(Stm32g4Clock_t *pBest, Stm32g4Clock_t *pLow, uint
 		cand.M = m;
 		for (uint32_t r = 2; r <= 8U; r += 2U)
 		{
-			uint64_t n = (uint64_t)Target * m * r / SrcHz;
-			uint64_t nvco = (uint64_t)SYSTEM_VCO_MAX * m / SrcHz;
-			uint64_t nmin = ((uint64_t)SYSTEM_VCO_MIN * m + SrcHz - 1U) / SrcHz;
+			uint32_t nmin = ((uint64_t)SYSTEM_VCO_MIN * m + SrcHz - 1U) / SrcHz;
+			uint32_t nmax = (uint64_t)SYSTEM_VCO_MAX * m / SrcHz;
+			uint32_t cpuMax = (uint64_t)SYSTEM_CORE_CLOCK * m * r / SrcHz;
+			uint32_t n;
 
-			// Below the smallest multiplier the candidate is still a way to
-			// find the slowest clock
 			if (nmin < SYSTEM_PLLN_MIN)
 			{
 				nmin = SYSTEM_PLLN_MIN;
 			}
-			if (n < nmin)
+			if (nmax > SYSTEM_PLLN_MAX)
 			{
-				n = nmin;
+				nmax = SYSTEM_PLLN_MAX;
 			}
-			if (n > SYSTEM_PLLN_MAX)
-			{
-				n = SYSTEM_PLLN_MAX;
-			}
-			if (n > nvco)
-			{
-				n = nvco;
-			}
-			if (n < nmin)
+			n = ClockPllMultiplier(SrcHz, m * r, Target, nmin, cpuMax < nmax ? cpuMax : nmax);
+			if (n == 0U)
 			{
 				continue;
 			}
 			cand.N = (uint32_t)n;
 			cand.R = r;
 			cand.Hz = (uint32_t)((uint64_t)SrcHz * n / ((uint64_t)m * r));
-			Stm32g4ClockConsider(pBest, pLow, &cand, Target);
+			Stm32g4ClockConsider(pBest, &cand, Target);
 		}
 	}
 }
 
-// The fastest clock at or below Target, the slowest one when Target is below
-// all of them. The HSE when bHse, the HSI16 otherwise.
+// The closest legal CPU rate. The HSE when bHse, the HSI16 otherwise.
 static bool Stm32g4ClockPlan(bool bHse, uint32_t SrcHz, uint32_t Target, Stm32g4Clock_t *pPlan)
 {
 	Stm32g4Clock_t best = { 0, 0, 0, 1, 1, 2, false };
-	Stm32g4Clock_t low = best;
 
 	if (bHse)
 	{
-		Stm32g4ClockSource(&best, &low, SYSTEM_SRC_HSE, SrcHz, Target);
+		Stm32g4ClockSource(&best, SYSTEM_SRC_HSE, SrcHz, Target);
 	}
 	else
 	{
-		Stm32g4ClockSource(&best, &low, SYSTEM_SRC_HSI, SYSTEM_HSI_FREQ, Target);
+		Stm32g4ClockSource(&best, SYSTEM_SRC_HSI, SYSTEM_HSI_FREQ, Target);
 	}
-	*pPlan = best.Hz != 0U ? best : low;
+	*pPlan = best;
 
 	return pPlan->Hz != 0U;
 }

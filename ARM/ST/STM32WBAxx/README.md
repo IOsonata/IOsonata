@@ -62,9 +62,8 @@ settings at their reset value, which suits a device with TrustZone disabled
 (input 4 to 16 MHz, VCO 128 to 544 MHz, M 1 to 8, N 4 to 512, R 1 to 128). The
 HSE32 is taken when `g_McuOsc.CoreOsc` is a 32 MHz crystal or oscillator and it
 starts, otherwise the HSI16 runs and `g_McuOsc.CoreOsc` is set to the internal
-RC. The core runs at `g_McuOsc.CoreFreq`: the fastest, 100 MHz, when it is 0,
-otherwise the fastest at or below it, or the slowest when it is below all of
-them. At the same frequency the HSE32 wins over the HSI16, and a direct source
+RC. The core runs at `g_McuOsc.CoreFreq`: the fastest, 100 MHz, for 0 or `UINT32_MAX`,
+otherwise the closest supported rate. At the same frequency the HSE32 wins over the HSI16, and a direct source
 over PLL1R. The default declaration is the internal RC for both clocks:
 100 MHz is HSI16 / 2 x 25 / 2. The voltage range 1 is set above 16 MHz, the
 flash wait states are one per 32 MHz of HCLK and cover the HSI16 that runs

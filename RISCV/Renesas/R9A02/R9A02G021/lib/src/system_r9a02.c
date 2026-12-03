@@ -8,8 +8,8 @@ functions for the Renesas R9A02G021 (RISC-V, CLIC), from the R9A02G021
 User's Manual: Hardware R01UH1036EJ0110 chapters 8, 10 and 11.
 
 After reset ICLK and PCLKB are MOCO / 16 (500 kHz) in middle-speed mode.
-SystemInit sets the core clock from g_McuOsc.CoreOsc with ICLK = PCLKB =
-the source, and the subsystem clock from g_McuOsc.LowPwrOsc. See
+SystemInit divides the selected CoreOsc source for the CPU rate requested by
+g_McuOsc.CoreFreq, and sets the subsystem clock from g_McuOsc.LowPwrOsc. See
 system_r9a02.h for the supported oscillators.
 
 Operating power mode: high-speed above 24 MHz, middle-speed otherwise. The
@@ -46,6 +46,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
+#include "coredev/clock_rate_select.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -106,6 +107,7 @@ __attribute__((weak)) McuOsc_t g_McuOsc = {
 };
 
 // Nominal EXTAL frequency, the registers do not give it
+static uint8_t s_PerformanceDivider;
 static uint32_t s_ExtalFreq;
 static uint32_t s_SourceHz = R9A02_MOCO_FREQ;
 
@@ -446,6 +448,9 @@ static R9a02StartupError_t R9a02ApplyPlan(const R9a02ClockPlan_t *pPlan)
 {
 	uint8_t cur = R9A02_SYSC_SCKSCR & R9A02_SCKSCR_CKSEL_Msk;
 	bool typea = R9a02ClockTypeA();
+	unsigned ick = ClockDividerShift(pPlan->SrcHz, g_McuOsc.CoreFreq, 0U, R9A02_SCKDIVCR_DIV_MAX);
+	unsigned pckb = ick;
+	uint32_t divcr;
 
 	if (!R9a02LeaveSubosc())
 	{
@@ -536,8 +541,11 @@ static R9a02StartupError_t R9a02ApplyPlan(const R9a02ClockPlan_t *pPlan)
 	}
 
 	// Type B needs ICK and PCKB equal
-	uint32_t pckb = typea ? 1U : 0U;
-	uint32_t divcr = (pckb << R9A02_SCKDIVCR_PCKB_Pos) | R9A02_SCKDIVCR_FIXED;
+	if (typea && pckb < R9A02_SCKDIVCR_DIV_MAX)
+	{
+		pckb++;
+	}
+	divcr = (ick << R9A02_SCKDIVCR_ICK_Pos) | (pckb << R9A02_SCKDIVCR_PCKB_Pos) | R9A02_SCKDIVCR_FIXED;
 
 	R9A02_SYSC_SCKDIVCR = divcr;
 	if (R9A02_SYSC_SCKDIVCR != divcr)
@@ -568,6 +576,7 @@ static R9a02StartupError_t R9a02ApplyPlan(const R9a02ClockPlan_t *pPlan)
 		return R9A02_STARTUP_POWER_MODE;
 	}
 
+	s_PerformanceDivider = ick;
 	return R9A02_STARTUP_OK;
 }
 
@@ -920,7 +929,7 @@ uint32_t SystemLowFreqClockStartTime(void)
 
 SYSTEM_POWER_MODE SystemPowerModeGet(void)
 {
-	return (R9A02_SYSC_SCKDIVCR & R9A02_SCKDIVCR_ICK_Msk) ?
+	return ((R9A02_SYSC_SCKDIVCR & R9A02_SCKDIVCR_ICK_Msk) >> R9A02_SCKDIVCR_ICK_Pos) != s_PerformanceDivider ?
 		SYSTEM_POWER_MODE_LOW_POWER : SYSTEM_POWER_MODE_PERFORMANCE;
 }
 
@@ -929,6 +938,7 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 	uintptr_t state;
 	uint16_t protection;
 	uint32_t divcr;
+	uint32_t ick = s_PerformanceDivider;
 	bool ready;
 
 	if (Mode != SYSTEM_POWER_MODE_PERFORMANCE &&
@@ -940,13 +950,14 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 	divcr = R9A02_SYSC_SCKDIVCR & ~R9A02_SCKDIVCR_ICK_Msk;
 	if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
 	{
-		if (!(divcr & R9A02_SCKDIVCR_PCKB_Msk))
+		ick++;
+		if (ick > ((divcr & R9A02_SCKDIVCR_PCKB_Msk) >> R9A02_SCKDIVCR_PCKB_Pos))
 		{
 			EnableInterrupt(state);
 			return false;
 		}
-		divcr |= 1UL << R9A02_SCKDIVCR_ICK_Pos;
 	}
+	divcr |= ick << R9A02_SCKDIVCR_ICK_Pos;
 	ready = R9A02_SYSC_SCKDIVCR == divcr;
 	if (!ready && R9A02_FLCN_FENTRYR == 0U)
 	{
@@ -963,7 +974,7 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 uint32_t SystemPowerCapabilitiesGet(void)
 {
 	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE | SYSTEM_POWER_CAP_WAKE_PIN |
-		(R9a02ClockTypeA() ? SYSTEM_POWER_CAP_LOW_POWER : 0U);
+		(R9a02ClockTypeA() && s_PerformanceDivider < R9A02_SCKDIVCR_DIV_MAX ? SYSTEM_POWER_CAP_LOW_POWER : 0U);
 }
 
 static bool R9a02CoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)

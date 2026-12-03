@@ -670,7 +670,7 @@ static void CoreClockTestFlush(void)
 }
 
 #ifdef CORE_CLOCK_TEST_PCLK0_HZ
-// Release the console's clock request before testing a board-supported rate.
+// Exercise the peripheral clock request after the console releases its clock.
 static void CoreClockTestPclk0(void)
 {
 	uint32_t initial = SystemPeriphClockGet(0);
@@ -682,8 +682,12 @@ static void CoreClockTestPclk0(void)
 	CoreClockTestFlush();
 	UARTDisable(&s_Uart);
 	selected = SystemPeriphClockSet(0, CORE_CLOCK_TEST_PCLK0_HZ);
-	selectedOk = initial != selected && selected == CORE_CLOCK_TEST_PCLK0_HZ &&
-		SystemPeriphClockGet(0) == selected;
+#ifdef CORE_CLOCK_TEST_PCLK0_SHARED
+	selectedOk = initial != 0U && initial != CORE_CLOCK_TEST_PCLK0_HZ && selected == initial;
+#else
+	selectedOk = initial != selected && selected == CORE_CLOCK_TEST_PCLK0_HZ;
+#endif
+	selectedOk = selectedOk && SystemPeriphClockGet(0) == selected;
 	restored = SystemPeriphClockSet(0, initial);
 	restoredOk = initial != 0U && restored == initial && SystemPeriphClockGet(0) == initial;
 	UARTEnable(&s_Uart);
@@ -719,15 +723,20 @@ int main(void)
 	int clockIdx;
 	unsigned domainCount;
 
+	core = SystemCoreClockGet();
 	if (!UARTInit(&s_Uart, &s_UartCfg))
 	{
 		return 1;
 	}
 	msDelay(1000);
 	CoreClockTestPrint("CoreClockTest\r\nCPU %u Hz, PCLK0 %u Hz\r\n",
-		(unsigned)SystemCoreClockGet(), (unsigned)SystemPeriphClockGet(0));
+		core, (unsigned)SystemPeriphClockGet(0));
 	CoreClockTestFlush();
-	CoreClockTestResult("Startup clock", SystemCoreClockGet() != 0U);
+#ifdef CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ
+	CoreClockTestResult("Startup clock", core == CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ);
+#else
+	CoreClockTestResult("Clock readback", core != 0U);
+#endif
 	CoreClockTestSharedClock(false);
 	CoreClockTestSharedClock(true);
 	CoreClockTestPowerMode();

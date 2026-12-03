@@ -31,8 +31,7 @@ SystemInit sets the clock once from `g_McuOsc`. The sources are the HSI16 and
 the HSE, a crystal or an external clock of 4 to 48 MHz, direct or through the
 PLL (input 2.66 to 16 MHz, VCO 96 to 344 MHz, N 8 to 127, R 2, 4, 6 or 8). The
 core runs at `g_McuOsc.CoreFreq`: the fastest the part supports, 170 MHz,
-when it is 0, otherwise the fastest at or below it, or the slowest when it is
-below all of them. At the same frequency the HSE wins over the HSI16, and a
+for 0 or `UINT32_MAX`, otherwise the closest supported rate. At the same frequency the HSE wins over the HSI16, and a
 direct source over the PLL. Default declaration, HSI16 and a 32768 Hz LSE
 crystal: 170 MHz is HSI16 / 4 x 85 / 2. The NUCLEO-G474RE has a 24 MHz crystal
 on the HSE input when the board declares it: 24 / 6 x 85 / 2. If the HSE is not

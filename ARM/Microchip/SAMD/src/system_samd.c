@@ -23,7 +23,8 @@ One flash wait state, the datasheet value at 48 MHz for VDD 2.7 to 3.63 V.
 The 32.768 kHz clock is set right after the main clock is on OSC8M, it
 does not depend on the steps after it. A main clock step that fails, an
 oscillator that does not start for example, leaves the main clock on OSC8M
-at 8 MHz. SystemCoreClock reports the main clock. With SAMD_CLOCK_DIAGNOSTICS
+at 8 MHz. The CPU and APB dividers follow g_McuOsc.CoreFreq.
+SystemCoreClock reports the resulting CPU clock. With SAMD_CLOCK_DIAGNOSTICS
 enabled, s_SamdStartupError and s_SamdStartupLine identify the first failure.
 
 @author	Hoang Nguyen Hoan
@@ -54,6 +55,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
+#include "coredev/clock_rate_select.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -141,6 +143,7 @@ extern uint32_t SystemMicroSecLoopCnt;
 // starts at the CPU clock after reset.
 static uint32_t s_GenFreq[2] = { SAMD_OSC8M_FREQ / 8UL, 0U };
 static uint32_t s_HfUsers;
+static uint8_t s_PerformanceDivider;
 static SYSTEM_POWER_MODE s_PowerMode;
 static uint32_t s_LfUsers;
 uint32_t SystemCoreClock = SAMD_OSC8M_FREQ / 8UL;
@@ -816,6 +819,21 @@ static bool SamdMainOsc8m(void)
 	return true;
 }
 
+// Keep each APB clock at or below the CPU clock throughout the change.
+static void SamdCpuDividerSet(uint8_t Divider)
+{
+	if (Divider < PM_REGS->PM_CPUSEL)
+	{
+		PM_REGS->PM_CPUSEL = Divider;
+	}
+	PM_REGS->PM_APBASEL = Divider;
+	PM_REGS->PM_APBBSEL = Divider;
+	PM_REGS->PM_APBCSEL = Divider;
+	PM_REGS->PM_CPUSEL = Divider;
+	__DSB();
+	__ISB();
+}
+
 // 48 MHz main clock from g_McuOsc, the main clock on OSC8M first. Stops at
 // the first failure. Interrupts disabled.
 static bool SamdClockInit(void)
@@ -828,10 +846,7 @@ static bool SamdClockInit(void)
 	// buses are not divided.
 	NVMCTRL_REGS->NVMCTRL_CTRLB = (NVMCTRL_REGS->NVMCTRL_CTRLB & ~NVMCTRL_CTRLB_RWS_Msk) |
 								  NVMCTRL_CTRLB_RWS(SAMD_FLASH_WAIT_STATE) | NVMCTRL_CTRLB_MANW_Msk;
-	PM_REGS->PM_CPUSEL = 0U;
-	PM_REGS->PM_APBASEL = 0U;
-	PM_REGS->PM_APBBSEL = 0U;
-	PM_REGS->PM_APBCSEL = 0U;
+	SamdCpuDividerSet(0U);
 
 	// Main clock on OSC8M before any other source changes. The oscillator
 	// starts take less time at 8 MHz.
@@ -921,9 +936,7 @@ static bool SamdClockInit(void)
 	}
 	s_GenFreq[SAMD_GCLK_MAIN] = freq;
 
-	SystemCoreClockUpdate();
-
-	if (SystemCoreClock == 0U || SystemCoreClock > SAMD_MAIN_FREQ_MAX)
+	if (freq == 0U || freq > SAMD_MAIN_FREQ_MAX)
 	{
 		return SamdStartupFailed(SAMD_STARTUP_CLOCK_SWITCH, __LINE__);
 	}
@@ -935,6 +948,9 @@ static bool SamdClockInit(void)
 static bool SamdSystemClockInit(void)
 {
 	uint32_t primask = __get_PRIMASK();
+	uint32_t target = g_McuOsc.CoreFreq;
+	uint32_t freq;
+	uint8_t divider = 0U;
 	bool result;
 
 	__disable_irq();
@@ -952,8 +968,14 @@ static bool SamdSystemClockInit(void)
 	if (!result)
 	{
 		(void)SamdMainOsc8m();
-		SystemCoreClockUpdate();
 	}
+
+	freq = SamdGclkGenFreq(SAMD_GCLK_MAIN);
+	divider = ClockDividerShift(freq, target, 0U, PM_CPUSEL_CPUDIV_DIV128_Val);
+	SamdCpuDividerSet(divider);
+	s_PerformanceDivider = divider;
+	s_PowerMode = SYSTEM_POWER_MODE_PERFORMANCE;
+	SystemCoreClockUpdate();
 
 #if SAMD_CLOCK_DIAGNOSTICS
 	SamdStartupRegs();
@@ -1098,30 +1120,18 @@ uint32_t SystemLowFreqClockStartTime(void)
 
 static bool SamdSetRunningMode(SYSTEM_POWER_MODE Mode)
 {
-	uint8_t previous = s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER ? 1U : 0U;
-	uint8_t divider = Mode == SYSTEM_POWER_MODE_LOW_POWER ? 1U : 0U;
+	uint8_t previous = s_PerformanceDivider + (s_PowerMode == SYSTEM_POWER_MODE_LOW_POWER);
+	uint8_t divider = s_PerformanceDivider + (Mode == SYSTEM_POWER_MODE_LOW_POWER);
 
 	// The caller handles the device timing that depends on these clocks,
 	// a SysTick on the CPU clock included.
-	if (PM_REGS->PM_CPUSEL != previous || PM_REGS->PM_APBASEL != previous ||
+	if (divider > PM_CPUSEL_CPUDIV_DIV128_Val ||
+		PM_REGS->PM_CPUSEL != previous || PM_REGS->PM_APBASEL != previous ||
 		PM_REGS->PM_APBBSEL != previous || PM_REGS->PM_APBCSEL != previous)
 	{
 		return false;
 	}
-	// Keep APB clocks at or below the CPU clock throughout the change.
-	if (Mode == SYSTEM_POWER_MODE_PERFORMANCE)
-	{
-		PM_REGS->PM_CPUSEL = divider;
-	}
-	PM_REGS->PM_APBASEL = divider;
-	PM_REGS->PM_APBBSEL = divider;
-	PM_REGS->PM_APBCSEL = divider;
-	if (Mode == SYSTEM_POWER_MODE_LOW_POWER)
-	{
-		PM_REGS->PM_CPUSEL = divider;
-	}
-	__DSB();
-	__ISB();
+	SamdCpuDividerSet(divider);
 	SystemCoreClockUpdate();
 	s_PowerMode = Mode;
 	return true;

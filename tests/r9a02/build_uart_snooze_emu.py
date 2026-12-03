@@ -37,7 +37,7 @@ for i, source in enumerate(sources):
                     '-c', str(source), '-o', str(obj)], check=True)
     objects.append(obj)
 elf = out / 'uart_snooze.elf'
-exports = ['EmuUartInit', 'EmuUartSnooze', 'EmuStandby', 'EmuUartRx', 'EmuUartRate', 'EmuUartTx',
+exports = ['EmuClockStart', 'SystemPowerModeSet', 'SystemCoreClockGet', 'EmuUartInit', 'EmuUartSnooze', 'EmuStandby', 'EmuUartRx', 'EmuUartRate', 'EmuUartTx',
            'EmuUartEnable', 'EmuUartDisable', 'EmuOtherSnooze', 'EmuUartPowerOff', 'R9a02IrqDispatch',
            'SystemPeriphClockGet', 'R9a02HocoClockGet', 'EmuIrqInit', 'EmuIrqRelease']
 linker = args.tool_prefix + ('clang++' if args.llvm else 'g++')

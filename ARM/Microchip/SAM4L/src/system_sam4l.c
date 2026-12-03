@@ -39,6 +39,7 @@
  SOFTWARE.
 
  ----------------------------------------------------------------------------*/
+#include "coredev/clock_rate_select.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -213,19 +214,20 @@ static inline uint32_t Sam4lApplyClkDiv(uint32_t Freq, uint32_t Sel)
 		Freq >> ((Sel & PM_CPUSEL_CPUSEL_Msk) + 1U) : Freq;
 }
 
-static uint32_t Sam4lDivider(uint32_t Freq, uint32_t Limit)
+static uint32_t Sam4lDivider(uint32_t Rate, uint32_t MaxRate, uint32_t Limit, uint32_t Request)
 {
-	uint32_t shift = 0;
-	if (Freq == 0U || Limit == 0U) {
+	unsigned shift = 0U;
+
+	while (MaxRate > Limit && shift < 8U)
+	{
+		MaxRate = (MaxRate >> 1U) + (MaxRate & 1U);
+		shift++;
+	}
+	if (Rate == 0U || MaxRate > Limit)
+	{
 		return UINT32_MAX;
 	}
-	while (Freq > Limit && shift < 8U) {
-		Freq = (Freq >> 1U) + (Freq & 1U); // Rounded up, without overflow.
-		++shift;
-	}
-	if (Freq > Limit) {
-		return UINT32_MAX;
-	}
+	shift = ClockDividerShift(Rate, Request, shift, 8U);
 	return shift == 0U ? 0U : PM_CPUSEL_CPUDIV | PM_CPUSEL_CPUSEL(shift - 1U);
 }
 
@@ -1199,7 +1201,7 @@ static bool Sam4lClockInit(const McuOsc_t *pOsc, bool Startup)
 	{
 		mainMax = mainRate;
 	}
-	uint32_t sel = Sam4lDivider(mainMax, coreLimit);
+	uint32_t sel = Sam4lDivider(mainRate, mainMax, coreLimit, pOsc->CoreFreq);
 	if (sel == UINT32_MAX)
 	{
 		return Sam4lClockFailed(SAM4L_STARTUP_CLOCK_SWITCH);

@@ -148,7 +148,7 @@ static void nRF54LCpuFreqSet(uint32_t CoreFreq)
 	uint32_t freq = OSCILLATORS_PLL_FREQ_FREQ_CK128M;
 	uint32_t current = NRF_OSCILLATORS->PLL.FREQ & OSCILLATORS_PLL_FREQ_FREQ_Msk;
 
-	if (CoreFreq != 0UL && CoreFreq < 128000000UL)
+	if (CoreFreq != 0UL && CoreFreq <= 96000000UL)
 	{
 		freq = OSCILLATORS_PLL_FREQ_FREQ_CK64M;
 	}

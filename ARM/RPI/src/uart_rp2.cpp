@@ -340,7 +340,10 @@ extern "C" void RpUartIrq(void)
 static void Enable(DevIntrf_t *i)
 {
 	RpUart *p = Port(i);
-	if (!Owns(i) || p->Enabled || !RpPeriClockEnable()) return;
+	if (!Owns(i) || p->Enabled || !SystemHighFreqClockEnable())
+	{
+		return;
+	}
 	if (i->bDma)
 	{
 		unsigned dev = p - s_Port;
@@ -371,7 +374,7 @@ static void Disable(DevIntrf_t *i)
 	RP_REG(p->Base, UART_UARTDMACR_OFFSET) = 0;
 	RP_REG(p->Base, UART_UARTCR_OFFSET) = 0;
 	p->Enabled = false;
-	RpPeriClockDisable();
+	SystemHighFreqClockDisable();
 }
 static void Off(DevIntrf_t *i)
 {

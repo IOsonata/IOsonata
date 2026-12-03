@@ -30,6 +30,12 @@ int main(void)
 	void *regs = mmap((void *)0x40000000, 0x100000, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	assert(regs == (void *)0x40000000);
+	// An 80 MHz measured source bounded by 90 MHz must stay below 48 MHz.
+	assert(Sam4lDivider(80000000U, 90000000U, 48000000U, 0U) == PM_CPUSEL_CPUDIV);
+	assert(Sam4lDivider(80000000U, 90000000U, 48000000U, UINT32_MAX) == PM_CPUSEL_CPUDIV);
+	assert(Sam4lDivider(80000000U, 90000000U, 48000000U, 30000001U) == PM_CPUSEL_CPUDIV);
+	assert(Sam4lDivider(80000000U, 90000000U, 48000000U, 30000000U) ==
+		(PM_CPUSEL_CPUDIV | PM_CPUSEL_CPUSEL(1U)));
 	*(volatile uint32_t *)&SAM4L_FREQM->FREQM_ISR = FREQM_ISR_DONE;
 	*(volatile uint32_t *)&SAM4L_FREQM->FREQM_VALUE = 312500U;
 	SAM4L_PM->PM_PBDMASK = PM_PBDMASK_RESETVALUE;
@@ -154,6 +160,29 @@ int main(void)
 	memcpy(s_ClockRegisters, (void *)0x40000000, sizeof(s_ClockRegisters));
 	SystemOscInit();
 	assert(memcmp(s_ClockRegisters, (void *)0x40000000, sizeof(s_ClockRegisters)) == 0);
+
+	// Boot from RC80M with the reset silicon revision and PS0 flash timing.
+	void *cal = mmap((void *)0x00800000, 0x1000, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	assert(cal == (void *)0x00800000);
+	*(volatile uint32_t *)&SAM4L_HCACHE->HCACHE_SR = HCACHE_SR_CSTS_EN;
+	*(volatile uint32_t *)&SAM4L_HFLASHC->FLASHCALW_FSR = FLASHCALW_FSR_FRDY;
+	*(volatile uint32_t *)&SAM4L_BPM->BPM_SR = BPM_SR_PSOK;
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
+	g_McuOsc.CoreOsc.Freq = 80000000U;
+	g_McuOsc.LowPwrOsc.Type = OSC_TYPE_RC;
+	g_McuOsc.LowPwrOsc.Freq = 32768U;
+	g_McuOsc.bUSBClk = false;
+	uint32_t boots[][2] = {{0U, 20000000U}, {UINT32_MAX, 20000000U},
+		{15000000U, 10000000U}, {15000001U, 20000000U}, {1U, 312500U}};
+	for (unsigned i = 0; i < sizeof(boots) / sizeof(boots[0]); i++)
+	{
+		g_McuOsc.CoreFreq = boots[i][0];
+		assert(setjmp(s_Halt) == 0);
+		SystemInit();
+		assert(SystemCoreClockGet() == boots[i][1]);
+	}
+	assert(munmap(cal, 0x1000) == 0);
 
 	// Startup still halts on clock failure and disables the default watchdog.
 	*(volatile uint32_t *)&SAM4L_PM->PM_SR = 0;

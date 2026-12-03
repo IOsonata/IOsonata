@@ -557,12 +557,11 @@ static void TestCoreClock(void)
 }
 
 // CPU frequency the core clock setup picks for a wanted frequency, by an
-// exhaustive search of the PLL dividers: the fastest not above the wanted
-// one, the lowest output when the wanted one is below all
+// exhaustive search of the PLL dividers: the closest rate on either side of the request
 static uint32_t RefCoreFreq(uint32_t Fin, uint32_t Want)
 {
 	uint32_t best = 0;
-	uint32_t slow = UINT32_MAX;
+	uint32_t error = UINT32_MAX;
 	uint32_t pmax = PVALMAX;
 
 	if (Want == 0 || Want > SYSTEM_CORE_CLOCK_MAX)
@@ -589,19 +588,18 @@ static uint32_t RefCoreFreq(uint32_t Fin, uint32_t Want)
 					continue;
 				}
 				f = (uint32_t)(cco / div);
-				if (f < slow)
-				{
-					slow = f;
-				}
-				if (cco <= (uint64_t)Want * div && f > best)
+				uint32_t diff = f > Want ? f - Want : Want - f;
+				if (cco <= (uint64_t)SYSTEM_CORE_CLOCK_MAX * div &&
+					(diff < error || (diff == error && f < best)))
 				{
 					best = f;
+					error = diff;
 				}
 			}
 		}
 	}
 
-	return best != 0 ? best : slow;
+	return best;
 }
 
 static uint32_t RefFlashTim(uint32_t Freq)
@@ -647,7 +645,7 @@ static void CheckCoreFreq(OSC_TYPE Type, uint32_t Fin, uint32_t Want)
 	assert((SYSCON->FLASHCFG & SYSCON_FLASHCFG_FLASHTIM_MASK) == SYSCON_FLASHCFG_FLASHTIM(RefFlashTim(f)));
 }
 
-// g_McuOsc.CoreFreq: the fastest PLL output not above it
+// g_McuOsc.CoreFreq: the closest legal PLL output
 static void TestCoreFreq(void)
 {
 	static const uint32_t want[] = {

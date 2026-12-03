@@ -24,7 +24,7 @@ class Nrf5340NetworkDelay(unittest.TestCase):
 		self.assertNotIn(".LowPwrOsc = { OSC_TYPE_RC, 32768", self.system)
 
 	def test_fixed_frequency_network_uses_port_defaults(self):
-		self.assertIn("17001715UL, 3000329UL", self.system)
+		self.assertIn("17001607UL, 3009210UL", self.system)
 		self.assertIn("ArmDelayClockSetDivisors(__SYSTEM_CLOCK_DEFAULT,", self.system)
 		self.assertNotIn("ArmDelayCalibrate(", self.system)
 		self.assertNotIn("ArmDelayClockUpdate(&s_DelayCalibration", self.system)

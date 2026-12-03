@@ -9,6 +9,7 @@ C5/C61 enable the standard cycle counter for delays.
 @license MIT License
 Copyright (c) 2026 I-SYST inc. All rights reserved.
 ----------------------------------------------------------------------------*/
+#include "coredev/clock_rate_select.h"
 #include <stdint.h>
 #include "esp32xx_irq.h"
 #include "coredev/interrupt.h"
@@ -65,7 +66,8 @@ void SystemInit(void)
 #if !defined(ESP32C2)
 	uint32_t ahbDiv;
 	uint32_t root;
-	uint32_t div = 1U;
+	uint32_t best = 1U;
+	uint32_t div;
 #endif
 
 	__asm volatile("csrci mstatus, 8" : : : "memory");
@@ -84,7 +86,7 @@ void SystemInit(void)
 	s_LowDiv = s_PerformanceDiv;
 	if (ESP32_PLL_SELECTED)
 	{
-		s_PerformanceDiv = g_McuOsc.CoreFreq && g_McuOsc.CoreFreq < 120000000U ? 0U : 1U;
+		s_PerformanceDiv = g_McuOsc.CoreFreq && g_McuOsc.CoreFreq <= 100000000U ? 0U : 1U;
 		s_LowDiv = 0U;
 		Esp32CpuDividerSet(s_PerformanceDiv);
 	}
@@ -92,12 +94,14 @@ void SystemInit(void)
 	ahbDiv = (ESP32_AHB_REG & 0xFFU) + 1U;
 	root = SystemCoreClockGet() * ((ESP32_CPU_REG & 0xFFU) + 1U);
 
-	while (div < ahbDiv && g_McuOsc.CoreFreq &&
-		   (root / div > g_McuOsc.CoreFreq || ahbDiv % div != 0U))
+	for (div = 2U; div <= ahbDiv; div++)
 	{
-		div++;
+		if (ahbDiv % div == 0U && ClockRateCloser(root / div, root / best, g_McuOsc.CoreFreq))
+		{
+			best = div;
+		}
 	}
-	s_PerformanceDiv = div - 1U;
+	s_PerformanceDiv = best - 1U;
 	s_LowDiv = ahbDiv - 1U;
 	Esp32CpuDividerSet(s_PerformanceDiv);
 #endif

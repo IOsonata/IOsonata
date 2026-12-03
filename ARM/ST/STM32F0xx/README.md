@@ -11,8 +11,7 @@ UART supports polling, FIFO interrupts and DMA.
 `CoreOsc` is the HSI for an RC, or the HSE crystal (4 to 32 MHz) or external
 clock (TCXO sets the bypass). The PLL input is the HSI/2 or the HSE through
 PREDIV, 1 to 24 MHz, multiplier 2 to 16, 48 MHz at most. `CoreFreq` 0 selects
-the fastest, any other value the fastest at or below it, the slowest when the
-value is below all. At the same frequency the crystal is used before the HSI,
+the fastest, any other value the closest supported rate. At the same frequency the crystal is used before the HSI,
 then the clock without the PLL. A crystal that does not start leaves the HSI.
 HCLK above 24 MHz sets one flash wait state before the clock switches.
 

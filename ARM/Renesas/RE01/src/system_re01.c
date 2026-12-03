@@ -40,6 +40,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include "coredev/clock_rate_select.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include "coredev/interrupt.h"
@@ -87,6 +88,7 @@ static uint32_t s_PeriphSrcFreq = 0;
 static uint32_t s_PeriphBusFreq;
 static uint32_t s_PllFreq;
 
+static uint8_t s_PerformanceDivider;
 static uint32_t s_HfUsers;
 static uint32_t s_LfUsers;
 
@@ -549,7 +551,7 @@ uint32_t SystemLowFreqClockStartTime(void)
 
 SYSTEM_POWER_MODE SystemPowerModeGet(void)
 {
-	return SYSTEM->SCKDIVCR_b.ICK == 0 ? SYSTEM_POWER_MODE_PERFORMANCE : SYSTEM_POWER_MODE_LOW_POWER;
+	return SYSTEM->SCKDIVCR_b.ICK == s_PerformanceDivider ? SYSTEM_POWER_MODE_PERFORMANCE : SYSTEM_POWER_MODE_LOW_POWER;
 }
 
 bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
@@ -563,7 +565,7 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 	{
 		return false;
 	}
-	divider = Mode == SYSTEM_POWER_MODE_LOW_POWER ? 1U : 0U;
+	divider = s_PerformanceDivider + (Mode == SYSTEM_POWER_MODE_LOW_POWER);
 	state = DisableInterrupt();
 	if (s_PeriphSrcFreq == 0 || SYSTEM->SCKDIVCR_b.PCKB < divider)
 	{
@@ -588,6 +590,9 @@ bool SystemPowerModeSet(SYSTEM_POWER_MODE Mode)
 void SystemInit(void)
 {
 	uint16_t protection = SYSTEM->PRCR & 0xfU;
+	uint32_t dividers;
+	uint32_t pckb;
+
 	SYSTEM->PRCR = 0xa503U | protection;
 	if (SYSTEM->RSTSR0 & SYSTEM_RSTSR0_DPSRSTF_Msk)
 	{
@@ -601,6 +606,14 @@ void SystemInit(void)
 		SYSTEM->DPSIER1 = 0;
 	}
 	(void)Re01SetCoreClock(g_McuOsc.CoreOsc.Type, g_McuOsc.CoreOsc.Freq);
+	// Read the selected source, including MOCO or main-clock fallback.
+	SystemCoreClockUpdate();
+	s_PerformanceDivider = ClockDividerShift(s_PeriphSrcFreq, g_McuOsc.CoreFreq, 0U, 6U);
+	pckb = s_PerformanceDivider < 6U ? s_PerformanceDivider + 1U : 6U;
+	dividers = SYSTEM->SCKDIVCR & ~(SYSTEM_SCKDIVCR_ICK_Msk | SYSTEM_SCKDIVCR_PCKB_Msk);
+	SYSTEM->SCKDIVCR = dividers | ((uint32_t)s_PerformanceDivider << SYSTEM_SCKDIVCR_ICK_Pos) |
+		(pckb << SYSTEM_SCKDIVCR_PCKB_Pos);
+	s_PerformanceDivider = SYSTEM->SCKDIVCR_b.ICK;
 	SYSTEM->PRCR = 0xa500U | protection;
 	(void)Re01LowFreqClockSelect(g_McuOsc.LowPwrOsc.Type, g_McuOsc.LowPwrOsc.Freq);
 	SystemCoreClockUpdate();

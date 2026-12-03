@@ -46,9 +46,9 @@ Modified by          Date              Description
  * Values 0..31 follow the two-bit PCLKSEL0/PCLKSEL1 fields; reserved holes
  * are invalid. RTC is its CCLK/8 register-interface clock, not its oscillator.
  * These are configured rates, independent of PCONP power gating.
- * Set selects the closest supported rate (ties choose the lower rate).
- * RTC is fixed; Set returns its current rate without changing the CPU clock.
- * Setting CAN1, CAN2 or ACF updates all three dividers together.
+ * Set selects the closest rate for a single-device clock (ties choose the lower rate).
+ * For the fixed RTC interface and shared CAN1/CAN2/ACF clocks, Set returns
+ * the configured rate and preserves the dividers.
  * Stop affected peripherals first; drivers may restore their own dividers
  * during initialization. Serialize peripheral and CPU clock changes.
  */
@@ -95,7 +95,7 @@ typedef enum __Lpc17_Periph_Clock {
 #define LPC17_MAX_CORE_FREQ	100000000UL
 #endif
 
-/* Startup target may be lower than the device limit. */
+/* Startup rate for the weak g_McuOsc descriptor. */
 #ifndef CORE_FREQ
 #define CORE_FREQ			LPC17_MAX_CORE_FREQ
 #endif
@@ -124,8 +124,8 @@ __attribute__((weak)) void SystemInit (void);
  * @param  none
  * @return none
  *
- * @brief  Updates SystemCoreClock from the clock set by SystemInit and
- *         the CPU divider, and the delay factors.
+ * @brief  Reads the active CPU clock from system control registers and
+ *         updates SystemCoreClock and the delay factors.
  */
 void SystemCoreClockUpdate (void);
 

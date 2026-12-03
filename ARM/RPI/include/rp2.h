@@ -19,8 +19,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-bool RpPeriClockEnable(void);
-void RpPeriClockDisable(void);
 // One-shot on a free 1 MHz alarm. Zero means all alarms are in use.
 // The caller masks interrupts while updating its alarm handle.
 void RpAlarmAfterUs(int *handle, int priority, uint32_t us, void (*handler)(void *), void *ctx);

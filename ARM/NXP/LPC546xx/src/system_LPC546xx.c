@@ -33,6 +33,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ----------------------------------------------------------------------------*/
+#include "coredev/clock_rate_select.h"
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -250,106 +251,51 @@ static uint32_t Lpc546xxPllCtrl(uint32_t M, bool bDirectOut)
 		   (bDirectOut ? SYSCON_SYSPLLCTRL_DIRECTO_MASK : 0U);
 }
 
-// Find the PLL setting with the highest output not above Fout. Direct output
-// and small dividers are tried first.
+// Try the nearest legal multiplier for each input and output divider.
 static bool Lpc546xxPllFind(uint32_t Fin, uint32_t Fout, Lpc546xxPll_t *pPll)
 {
-	pPll->N = 1;
-	pPll->M = 1;
-	pPll->P = 0;
-	pPll->Freq = 0;
+	uint32_t source = Fin * 2U;
+	uint32_t p;
+	uint32_t div;
+	uint32_t n;
+	uint32_t m;
+	uint32_t min;
+	uint32_t max;
+	uint32_t ccoMax;
+	uint32_t hz;
 
-	for (uint32_t p = 0; p <= PVALMAX; p++)
+	pPll->Freq = 0U;
+	for (p = 0; p <= PVALMAX; p++)
 	{
-		uint32_t div = p == 0U ? 1U : p << 1;
-		uint64_t fcco = (uint64_t)Fout * div;
-
-		if (fcco < LPC546XX_PLL_CCO_MIN)
+		div = p == 0U ? 1U : p << 1;
+		ccoMax = LPC546XX_PLL_CCO_MAX;
+		if ((uint64_t)SYSTEM_CORE_CLOCK_MAX * div < ccoMax)
 		{
-			continue;
+			ccoMax = SYSTEM_CORE_CLOCK_MAX * div;
 		}
-		if (fcco > LPC546XX_PLL_CCO_MAX)
+		for (n = 1; n <= NVALMAX && Fin / n >= LPC546XX_PLL_REF_MIN; n++)
 		{
-			break;
-		}
-
-		for (uint32_t n = 1; n <= NVALMAX && Fin / n >= LPC546XX_PLL_REF_MIN; n++)
-		{
-			uint64_t m = fcco * n / ((uint64_t)Fin << 1);
-
-			if (m == 0U || m > MVALMAX)
+			min = ((uint64_t)LPC546XX_PLL_CCO_MIN * n + source - 1U) / source;
+			max = (uint64_t)ccoMax * n / source;
+			m = ClockPllMultiplier(source, n * div, Fout, min, max < MVALMAX ? max : MVALMAX);
+			if (m == 0U)
 			{
 				continue;
 			}
-
-			uint64_t cco = ((uint64_t)Fin * (m << 1)) / n;
-
-			if (cco < LPC546XX_PLL_CCO_MIN)
-			{
-				continue;
-			}
-
-			uint32_t f = (uint32_t)(cco / div);
-
-			if (f > pPll->Freq)
+			hz = (uint64_t)source * m / (n * div);
+			if (ClockRateCloser(hz, pPll->Freq, Fout))
 			{
 				pPll->N = n;
-				pPll->M = (uint32_t)m;
+				pPll->M = m;
 				pPll->P = p;
-				pPll->Freq = f;
+				pPll->Freq = hz;
 			}
-			if (f == Fout)
+			if (hz == Fout)
 			{
 				return true;
 			}
 		}
 	}
-
-	return pPll->Freq != 0U;
-}
-
-// Find the PLL setting with the lowest output. It is used when the wanted
-// frequency is below every setting.
-static bool Lpc546xxPllFindSlowest(uint32_t Fin, Lpc546xxPll_t *pPll)
-{
-	pPll->N = 1;
-	pPll->M = 1;
-	pPll->P = 0;
-	pPll->Freq = 0;
-
-	for (uint32_t p = 0; p <= PVALMAX; p++)
-	{
-		uint32_t div = p == 0U ? 1U : p << 1;
-
-		for (uint32_t n = 1; n <= NVALMAX && Fin / n >= LPC546XX_PLL_REF_MIN; n++)
-		{
-			// Smallest M with the CCO at or above its lower limit
-			uint64_t m = ((uint64_t)LPC546XX_PLL_CCO_MIN * n + ((uint64_t)Fin << 1) - 1U) / ((uint64_t)Fin << 1);
-
-			if (m == 0U || m > MVALMAX)
-			{
-				continue;
-			}
-
-			uint64_t cco = ((uint64_t)Fin * (m << 1)) / n;
-
-			if (cco < LPC546XX_PLL_CCO_MIN || cco > LPC546XX_PLL_CCO_MAX)
-			{
-				continue;
-			}
-
-			uint32_t f = (uint32_t)(cco / div);
-
-			if (pPll->Freq == 0U || f < pPll->Freq)
-			{
-				pPll->N = n;
-				pPll->M = (uint32_t)m;
-				pPll->P = p;
-				pPll->Freq = f;
-			}
-		}
-	}
-
 	return pPll->Freq != 0U;
 }
 
@@ -484,9 +430,8 @@ void SystemInit(void)
 /**
  * @brief	Select the core clock oscillator. Startup only.
  *
- * The core runs from the system PLL at the fastest frequency not above
- * CoreFreq. CoreFreq 0 or above SYSTEM_CORE_CLOCK_MAX gives the fastest the
- * device allows. A CoreFreq below every PLL setting gives the lowest output. The PLL input is the 12 MHz FRO for OSC_TYPE_RC, the
+ * The system PLL selects the closest supported CPU rate. Zero and UINT32_MAX
+ * request maximum speed. The PLL input is the 12 MHz FRO for OSC_TYPE_RC, the
  * system oscillator for OSC_TYPE_XTAL and OSC_TYPE_TCXO (clock on XTALIN).
  * The core voltage and the flash access time are set for that frequency.
  *
@@ -528,8 +473,7 @@ static bool Lpc546xxCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq, uint32_t 
 	{
 		CoreFreq = SYSTEM_CORE_CLOCK_MAX;
 	}
-	if (Lpc546xxPllFind(OscFreq, CoreFreq, &pll) == false &&
-		Lpc546xxPllFindSlowest(OscFreq, &pll) == false)
+	if (Lpc546xxPllFind(OscFreq, CoreFreq, &pll) == false)
 	{
 		return false;
 	}

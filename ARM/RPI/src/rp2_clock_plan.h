@@ -37,6 +37,7 @@ SOFTWARE.
 #ifndef __RP2_CLOCK_PLAN_H__
 #define __RP2_CLOCK_PLAN_H__
 
+#include "coredev/clock_rate_select.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -54,9 +55,7 @@ typedef struct {
 /**
  * @brief	Find the PLL setting of a CPU frequency
  *
- * @param	Target : CPU frequency in Hz. 0 is the fastest, otherwise the
- * 					 fastest at or below it, or the slowest when it is below
- * 					 all of them
+ * @param	Target : CPU frequency in Hz. 0 or UINT32_MAX selects maximum speed, otherwise the closest rate.
  * @param	Max : Fastest CPU frequency of the MCU
  * @param	pPlan : Setting found
  *
@@ -69,8 +68,6 @@ typedef struct {
 static inline bool RpPllPlan(uint32_t Target, uint32_t Max, RpPllPlan_t *pPlan)
 {
 	RpPllPlan_t fit = { 0, 0, 0, 0 };
-	RpPllPlan_t slow = { 0, 0, 0, 0 };
-	uint32_t limit = (Target == 0U || Target > Max) ? Max : Target;
 	uint32_t fb;
 	uint32_t d1;
 	uint32_t d2;
@@ -95,14 +92,7 @@ static inline bool RpPllPlan(uint32_t Target, uint32_t Max, RpPllPlan_t *pPlan)
 				}
 				uint32_t hz = vco / div;
 
-				if (slow.Hz == 0U || hz < slow.Hz || (hz == slow.Hz && fb > slow.Fb))
-				{
-					slow.Fb = fb;
-					slow.Div1 = d1;
-					slow.Div2 = d2;
-					slow.Hz = hz;
-				}
-				if (hz <= limit && (fit.Hz == 0U || hz > fit.Hz || (hz == fit.Hz && fb > fit.Fb)))
+				if (ClockRateCloser(hz, fit.Hz, Target) || (hz == fit.Hz && fb > fit.Fb))
 				{
 					fit.Fb = fb;
 					fit.Div1 = d1;
@@ -115,10 +105,6 @@ static inline bool RpPllPlan(uint32_t Target, uint32_t Max, RpPllPlan_t *pPlan)
 	if (fit.Hz != 0U)
 	{
 		*pPlan = fit;
-	}
-	else if (slow.Hz != 0U)
-	{
-		*pPlan = slow;
 	}
 	else
 	{

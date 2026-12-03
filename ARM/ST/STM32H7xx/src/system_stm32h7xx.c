@@ -5,9 +5,8 @@
 
 SystemInit sets the clock once from g_McuOsc. The sources are the HSI (64 MHz),
 the CSI (4 MHz) and the HSE crystal or external clock, direct or through PLL1.
-The CPU runs at g_McuOsc.CoreFreq, the fastest the part supports (400 MHz in
-voltage scale 1) when it is 0, or the fastest frequency at or below it, or the
-slowest one when it is below all. HCLK (AXI and the AHBs) is at most 200 MHz and
+The CPU runs at the rate closest to g_McuOsc.CoreFreq. Zero and UINT32_MAX
+select maximum speed (400 MHz in voltage scale 1). HCLK (AXI and the AHBs) is at most 200 MHz and
 the APBs run at half of HCLK. SystemCoreClock is the CPU clock, SystemD2Clock
 is HCLK.
 
@@ -44,6 +43,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include "coredev/clock_rate_select.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -286,34 +286,27 @@ static bool Stm32h7ClockPrefer(const Stm32h7Clock_t *pA, const Stm32h7Clock_t *p
 	return pA->Src < pB->Src;
 }
 
-static void Stm32h7ClockConsider(Stm32h7Clock_t *pBest, Stm32h7Clock_t *pLow,
+static void Stm32h7ClockConsider(Stm32h7Clock_t *pBest,
 								 const Stm32h7Clock_t *pCand, uint32_t Target)
 {
 	if (pCand->Hz > SYSTEM_CORE_CLOCK)
 	{
 		return;
 	}
-	if (pLow->Hz == 0U || pCand->Hz < pLow->Hz ||
-		(pCand->Hz == pLow->Hz && Stm32h7ClockPrefer(pCand, pLow)))
-	{
-		*pLow = *pCand;
-	}
-	if (pCand->Hz <= Target && (pCand->Hz > pBest->Hz ||
-		(pCand->Hz == pBest->Hz && Stm32h7ClockPrefer(pCand, pBest))))
+	if (ClockRateCloser(pCand->Hz, pBest->Hz, Target) ||
+		(pCand->Hz == pBest->Hz && Stm32h7ClockPrefer(pCand, pBest)))
 	{
 		*pBest = *pCand;
 	}
 }
 
-// The source direct, then through PLL1: for each input divider and output
-// divider the largest multiplier that keeps the clock at or below Target and
-// the VCO in one of its two ranges
-static void Stm32h7ClockSource(Stm32h7Clock_t *pBest, Stm32h7Clock_t *pLow, uint32_t Src,
+// Compare the direct source and legal PLL settings.
+static void Stm32h7ClockSource(Stm32h7Clock_t *pBest, uint32_t Src,
 							   uint32_t SrcHz, uint32_t Target)
 {
 	Stm32h7Clock_t cand = { SrcHz, SrcHz, Src, 1, 1, 2, false, false };
 
-	Stm32h7ClockConsider(pBest, pLow, &cand, Target);
+	Stm32h7ClockConsider(pBest, &cand, Target);
 	cand.bPll = true;
 	for (uint32_t m = 1; m <= SYSTEM_PLLM_MAX; m++)
 	{
@@ -324,60 +317,50 @@ static void Stm32h7ClockSource(Stm32h7Clock_t *pBest, Stm32h7Clock_t *pLow, uint
 		cand.M = m;
 		for (uint32_t p = 2; p <= SYSTEM_PLLP_MAX; p += 2U)
 		{
-			uint64_t n = (uint64_t)Target * m * p / SrcHz;
-			uint64_t nmax = (uint64_t)SYSTEM_VCO_WIDE_MAX * m / SrcHz;
-			uint64_t nmin = ((uint64_t)SYSTEM_VCO_MED_MIN * m + SrcHz - 1U) / SrcHz;
+			uint32_t nmin = ((uint64_t)SYSTEM_VCO_MED_MIN * m + SrcHz - 1U) / SrcHz;
+			uint32_t nmax = (uint64_t)SYSTEM_VCO_WIDE_MAX * m / SrcHz;
+			uint32_t cpuMax = (uint64_t)SYSTEM_CORE_CLOCK * m * p / SrcHz;
+			uint32_t n;
+			uint64_t vco;
 
-			if (nmax > SYSTEM_PLLN_MAX)
-			{
-				nmax = SYSTEM_PLLN_MAX;
-			}
 			if (nmin < SYSTEM_PLLN_MIN)
 			{
 				nmin = SYSTEM_PLLN_MIN;
 			}
-			// Below the smallest multiplier the candidate is still a way to
-			// find the slowest clock
-			if (n < nmin)
+			if (nmax > SYSTEM_PLLN_MAX)
 			{
-				n = nmin;
+				nmax = SYSTEM_PLLN_MAX;
 			}
-			if (n > nmax)
-			{
-				n = nmax;
-			}
-			if (n < nmin)
+			n = ClockPllMultiplier(SrcHz, m * p, Target, nmin, cpuMax < nmax ? cpuMax : nmax);
+			if (n == 0U)
 			{
 				continue;
 			}
-			uint64_t vco = (uint64_t)SrcHz * n / m;
-
+			vco = (uint64_t)SrcHz * n / m;
 			cand.N = (uint32_t)n;
 			cand.P = p;
 			cand.bMedium = vco < SYSTEM_VCO_WIDE_MIN;
 			cand.Hz = (uint32_t)(vco / p);
-			Stm32h7ClockConsider(pBest, pLow, &cand, Target);
+			Stm32h7ClockConsider(pBest, &cand, Target);
 		}
 	}
 }
 
-// The fastest clock at or below Target, the slowest one when Target is below
-// all of them. The HSE when bHse, the HSI and the CSI otherwise.
+// The closest legal CPU rate. The HSE when bHse, the HSI and the CSI otherwise.
 static bool Stm32h7ClockPlan(bool bHse, uint32_t SrcHz, uint32_t Target, Stm32h7Clock_t *pPlan)
 {
 	Stm32h7Clock_t best = { 0, 0, 0, 1, 1, 2, false, false };
-	Stm32h7Clock_t low = best;
 
 	if (bHse)
 	{
-		Stm32h7ClockSource(&best, &low, SYSTEM_SRC_HSE, SrcHz, Target);
+		Stm32h7ClockSource(&best, SYSTEM_SRC_HSE, SrcHz, Target);
 	}
 	else
 	{
-		Stm32h7ClockSource(&best, &low, SYSTEM_SRC_HSI, SYSTEM_HSI_FREQ, Target);
-		Stm32h7ClockSource(&best, &low, SYSTEM_SRC_CSI, SYSTEM_CSI_FREQ, Target);
+		Stm32h7ClockSource(&best, SYSTEM_SRC_HSI, SYSTEM_HSI_FREQ, Target);
+		Stm32h7ClockSource(&best, SYSTEM_SRC_CSI, SYSTEM_CSI_FREQ, Target);
 	}
-	*pPlan = best.Hz != 0U ? best : low;
+	*pPlan = best;
 
 	return pPlan->Hz != 0U;
 }

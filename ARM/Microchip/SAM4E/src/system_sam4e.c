@@ -33,6 +33,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include "coredev/clock_rate_select.h"
 #include "sam4e.h"
 
 #include "system_sam4e.h"
@@ -117,16 +118,13 @@ static void Sam4eFlashWaitSet(uint32_t Ws)
 }
 
 // Find the PLLA setting and the MCK prescaler of the CPU frequency. Target is
-// the frequency of g_McuOsc.CoreFreq: 0 is the fastest, otherwise the fastest at
-// or below it, or the slowest one when it is below all of them. The lower PLLA
+// the requested CPU rate. Zero and UINT32_MAX select maximum speed. The lower PLLA
 // output wins between two settings of the same CPU frequency.
 // PLL input: 3..32 MHz, output: 80..240 MHz, multiplier: 2..81, MCK: 120 MHz
 // at most.
 static bool Sam4eClockPlan(uint32_t Freq, uint32_t Target, bool bUsb, Sam4eClkPlan_t *pPlan)
 {
-	Sam4eClkPlan_t fit = { 0, 0, 0, 0, 0 };		// Fastest at or below the target
-	Sam4eClkPlan_t slow = { 0, 0, 0, 0, 0 };	// Slowest of all
-	uint32_t limit = (Target == 0U || Target > CORE_FREQ_MAX) ? CORE_FREQ_MAX : Target;
+	Sam4eClkPlan_t fit = { 0, 0, 0, 0, 0 };		// Closest legal CPU rate
 	uint32_t div;
 	uint32_t mul;
 	uint32_t shift;
@@ -161,16 +159,7 @@ static bool Sam4eClockPlan(uint32_t Freq, uint32_t Target, bool bUsb, Sam4eClkPl
 				{
 					continue;
 				}
-				if (slow.Mck == 0U || mck < slow.Mck || (mck == slow.Mck && pll < slow.PllHz))
-				{
-					slow.Div = div;
-					slow.Mul = mul;
-					slow.Shift = shift;
-					slow.PllHz = pll;
-					slow.Mck = mck;
-				}
-				if (mck <= limit &&
-					(fit.Mck == 0U || mck > fit.Mck || (mck == fit.Mck && pll < fit.PllHz)))
+				if (ClockRateCloser(mck, fit.Mck, Target) || (mck == fit.Mck && pll < fit.PllHz))
 				{
 					fit.Div = div;
 					fit.Mul = mul;
@@ -184,10 +173,6 @@ static bool Sam4eClockPlan(uint32_t Freq, uint32_t Target, bool bUsb, Sam4eClkPl
 	if (fit.Mck != 0U)
 	{
 		*pPlan = fit;
-	}
-	else if (slow.Mck != 0U)
-	{
-		*pPlan = slow;
 	}
 	else
 	{

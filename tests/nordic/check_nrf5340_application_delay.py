@@ -21,14 +21,14 @@ class Nrf5340ApplicationDelay(unittest.TestCase):
 		cls.test = TEST.read_text(encoding="utf-8")
 
 	def test_default_factors_are_preserved_at_default_frequency(self):
-		self.assertIn("128000000UL, 7529084UL", self.system)
-		self.assertIn("64000000UL, 3368067UL", self.system)
+		self.assertIn("128000000UL, 7529008UL", self.system)
+		self.assertIn("64000000UL, 3368024UL", self.system)
 		self.assertIn("SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(cpuHz,", self.system)
 		self.assertIn("SystemCoreClock = cpuHz;", self.system)
 		self.assertNotIn("ArmDelayCalibrate(", self.system)
 		self.assertIn("NRF_APP_CLOCK->HFCLKCTRL & ~CLOCK_HFCLKCTRL_HCLK_Msk", self.system)
 		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", self.system)
-		self.assertIn("64000000UL, 3368067UL, 128000000UL, 7529084UL", self.system)
+		self.assertIn("64000000UL, 3368024UL, 128000000UL, 7529008UL", self.system)
 
 
 	def test_hf_timer_calibration_without_dwt(self):
@@ -45,8 +45,8 @@ class Nrf5340ApplicationDelay(unittest.TestCase):
 			self.assertNotIn("DWT->", core)
 			self.assertTrue("CalcDelayFactor(" in core or "ArmDelayClockSetDivisors(" in core)
 		self.assertIn("SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(cpuHz,", self.system)
-		self.assertIn("17001715UL, 3000329UL", self.network)
-		self.assertIn("64000000UL, 3368067UL", self.system)
+		self.assertIn("17001607UL, 3009210UL", self.network)
+		self.assertIn("64000000UL, 3368024UL", self.system)
 		delay = self.delay
 		start = delay.index("static inline __attribute__((always_inline)) void usDelay(")
 		end = delay.index('static inline void msDelay(', start)
