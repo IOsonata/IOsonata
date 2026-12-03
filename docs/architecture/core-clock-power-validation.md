@@ -253,6 +253,8 @@ table above identifies the exact firmware used for each board measurement.
 | SAM4E and RP2 | Host tests passed for the PLL and CPU clock selections. |
 | ESP32-C | C3 and C6 startup register suites passed. The C2, C5 and C61 libraries and UART examples linked in Debug and Release. |
 
+### RE01 board results
+
 The first EK-RE01 run exposed duplicated SCI4 characters and a 16-bit timer that wrapped repeatedly during the 100 ms measurement. With the SCI fix and the reference timer at 250 kHz, the next run produced the two loop-rate measurements below. Both measured-factor checks passed, while both default checks failed.
 
 The ReleaseCFB rerun at `2ebdaaf5` verified those rates as the compiled defaults. All three timed checks passed before and after runtime calibration at both CPU speeds. The USB2 console printed the complete zero-failure summary at 1,000,000 baud. HF RC calibration reported "UNSUPPORTED or failed" and LF calibration reported "UNSUPPORTED".
@@ -282,6 +284,8 @@ The operator confirmed that RES was pressed at the Standby button prompt. Each o
 The production port had the WS1 debug-status restriction on its System OFF entry path. With either debug bit set in normal power mode, it disabled interrupts and entered ordinary Sleep. The register model reproduces that path on the earlier revision. The corrected port requests Deep Standby with IRQ2-DS armed in all four combinations of debug-status bits in normal power mode. The earlier board run did not record the debug bits, so the cause of that missed wake remains undetermined.
 
 **EK-RE01 1500KB System OFF pin wake passed on hardware** (`ReleaseCFB`, `a2be169d`). The first boot reported pin reset (`0x00000002`). Twice in succession, a press of SW3 after the System OFF prompt started a new boot with the pin-wake reason (`0x00000100`). All three boots completed 30 checks with zero failures, including three timer wakes and three SW3 wakes from Standby per boot. After each summary the separate IRQ2-DS arming check passed, with `SYOCDCR = 0x00` and `PWSTF = 0x01`. The capture ended at the third System OFF prompt.
+
+### Consolidated branch checks
 
 On the consolidated branch, all 14 tests in the three Nordic scripts listed
 below passed, including the four assertions that failed on the earlier
