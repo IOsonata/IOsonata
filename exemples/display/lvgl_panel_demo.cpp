@@ -6,6 +6,9 @@
 #include DISPLAY_DRIVER_HEADER
 #include "sdram_display.h"
 #include "lvgl.h"
+#ifdef LVGL_ROTATE_BUTTON
+#include "iopinctrl.h"
+#endif
 #ifdef DEMO_TOUCH_INPUT
 #include "demo_touch.h"
 #endif
@@ -22,6 +25,9 @@ static const TimerCfg_t s_TimerCfg = {
 	.Freq = 1000000,
 	.IntPrio = IRQ_PRIO_NORMAL,
 };
+#ifdef LVGL_ROTATE_BUTTON
+static const IOPinCfg_t s_RotateButton = LVGL_ROTATE_BUTTON;
+#endif
 static TimerDev_t s_Timer;
 static DISPLAY_DRIVER s_Panel;
 alignas(8) static uint16_t s_Lines[DISPLAY_WIDTH * LVGL_DRAW_BUF_ROWS];
@@ -38,6 +44,32 @@ static void Flush(lv_display_t *pDisplay, const lv_area_t *pArea, uint8_t *pPixe
 	s_Panel.BitBlt(pArea->x1, pArea->y1, lv_area_get_width(pArea), lv_area_get_height(pArea), pPixels);
 	lv_display_flush_ready(pDisplay);
 }
+
+#ifdef LVGL_ROTATE_BUTTON
+static void CheckRotation(lv_display_t *pDisplay)
+{
+	static uint32_t changedAt;
+	static bool sampled;
+	static bool pressed;
+	bool down = IOPinRead(s_RotateButton.PortNo, s_RotateButton.PinNo) == 0;
+	uint32_t now = Milliseconds();
+
+	if (down != sampled)
+	{
+		sampled = down;
+		changedAt = now;
+	}
+	if (sampled != pressed && now - changedAt >= 20U)
+	{
+		pressed = sampled;
+		if (pressed)
+		{
+			s_Panel.Rotate90();
+			lv_display_set_resolution(pDisplay, s_Panel.Width(), s_Panel.Height());
+		}
+	}
+}
+#endif
 
 #ifdef DEMO_TOUCH_INPUT
 static void ReadTouch(lv_indev_t *pInput, lv_indev_data_t *pData)
@@ -75,6 +107,9 @@ int main()
 	{
 		return 1;
 	}
+#ifdef LVGL_ROTATE_BUTTON
+	IOPinCfg(&s_RotateButton, 1);
+#endif
 	lv_init();
 	lv_tick_set_cb(Milliseconds);
 	display = lv_display_create(s_Panel.Width(), s_Panel.Height());
@@ -114,6 +149,9 @@ int main()
 	while (true)
 	{
 		__WFE();
+#ifdef LVGL_ROTATE_BUTTON
+		CheckRotation(display);
+#endif
 		lv_timer_handler();
 	}
 }

@@ -94,7 +94,10 @@ library. Import and build `LvglBenchmark` in its **Benchmark** configuration,
 then flash `LvglBenchmark.hex` and reset. The run starts automatically. The TFT
 cycles through 16 scenes, including moving images, text, arcs and the widgets
 slideshow. After about a minute it shows the average FPS, CPU usage, render
-time and flush time. Reset to repeat the run.
+time and flush time. Press SW5 during a scene or on the results screen to
+rotate the display by 90 degrees. Each press advances one orientation.
+Holding the button keeps the current orientation while the benchmark runs.
+Reset to repeat the run.
 
 The benchmark uses a 28-line RGB565 draw buffer in SRAM and a 512 KiB LVGL
 pool in SDRAM after the framebuffer. Its optimized configuration enables the
@@ -103,6 +106,8 @@ polling is disabled during this benchmark.
 
 Verified with LVGL v9.6.0 and development revision `de96805205`. Both
 firmware images fit in internal flash and passed the LPC boot vector checksum.
-The v9.6.0 image uses 517136 bytes and the development image uses 518320 bytes
+The v9.6.0 image uses 517556 bytes and the development image uses 518740 bytes
 of the 520192 bytes available to the application. Both host runs sampled all
-16 scenes and displayed the summary. Board measurements are pending.
+16 scenes and displayed the summary. The rotation test simulated button bounce
+and long presses during scenes and on the summary screen, and checked each
+flush against the rotated dimensions. Board measurements are pending.
