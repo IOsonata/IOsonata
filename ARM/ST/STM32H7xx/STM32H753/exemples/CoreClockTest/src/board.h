@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @example	board.h
 
-@brief	Board specific definitions, power off demo on the NUCLEO-H753ZI
+@brief	Board configuration for CoreClockTest on the NUCLEO-H753ZI
 
 The console is USART3, the ST-LINK virtual COM port, RX PD9, TX PD8, the
 SysLog output. The wake up button is the blue user button B1 on PC13, WKUP4,
@@ -59,7 +59,13 @@ SOFTWARE.
 #define WAKE_BUT_SENSE		IOPINSENSE_HIGH_TRANSITION
 
 
-// Runtime selectors in this port are stubs; use startup readback and timer operation.
+#define CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ 400000000U
+// The STM32 TIM driver extends its 16-bit count in the update interrupt.
+// At 250 kHz a 100 ms delay uses 25000 ticks while interrupts are masked.
+#define CORE_CLOCK_TEST_HF_TIMER_FREQ 250000U
+// USART3 and other APB1 peripherals share PCLK0 at 100 MHz.
+#define CORE_CLOCK_TEST_PCLK0_HZ 50000000U
+#define CORE_CLOCK_TEST_PCLK0_SHARED 1
 #define CLOCK_DEMO_IRQ_PRIORITY 1
 
 #endif // __BOARD_H__
