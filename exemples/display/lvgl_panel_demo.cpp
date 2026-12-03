@@ -27,6 +27,9 @@ static const TimerCfg_t s_TimerCfg = {
 };
 #ifdef LVGL_ROTATE_BUTTON
 static const IOPinCfg_t s_RotateButton = LVGL_ROTATE_BUTTON;
+static bool s_ButtonSample;
+static bool s_ButtonPressed;
+static uint32_t s_ButtonChangedAt;
 #endif
 static TimerDev_t s_Timer;
 static DISPLAY_DRIVER s_Panel;
@@ -46,23 +49,32 @@ static void Flush(lv_display_t *pDisplay, const lv_area_t *pArea, uint8_t *pPixe
 }
 
 #ifdef LVGL_ROTATE_BUTTON
+static void InitRotation()
+{
+	IOPinCfg(&s_RotateButton, 1);
+	s_ButtonSample = IOPinRead(s_RotateButton.PortNo, s_RotateButton.PinNo) == 0;
+	s_ButtonPressed = s_ButtonSample;
+	s_ButtonChangedAt = Milliseconds();
+	if (s_ButtonPressed)
+	{
+		s_Panel.Orientation(DISPL_ORIENT_PORTRAIT);
+	}
+}
+
 static void CheckRotation(lv_display_t *pDisplay)
 {
-	static uint32_t changedAt;
-	static bool sampled;
-	static bool pressed;
 	bool down = IOPinRead(s_RotateButton.PortNo, s_RotateButton.PinNo) == 0;
 	uint32_t now = Milliseconds();
 
-	if (down != sampled)
+	if (down != s_ButtonSample)
 	{
-		sampled = down;
-		changedAt = now;
+		s_ButtonSample = down;
+		s_ButtonChangedAt = now;
 	}
-	if (sampled != pressed && now - changedAt >= 20U)
+	if (s_ButtonSample != s_ButtonPressed && now - s_ButtonChangedAt >= 20U)
 	{
-		pressed = sampled;
-		if (pressed)
+		s_ButtonPressed = s_ButtonSample;
+		if (s_ButtonPressed)
 		{
 			s_Panel.Rotate90();
 			lv_display_set_resolution(pDisplay, s_Panel.Width(), s_Panel.Height());
@@ -108,7 +120,7 @@ int main()
 		return 1;
 	}
 #ifdef LVGL_ROTATE_BUTTON
-	IOPinCfg(&s_RotateButton, 1);
+	InitRotation();
 #endif
 	lv_init();
 	lv_tick_set_cb(Milliseconds);
