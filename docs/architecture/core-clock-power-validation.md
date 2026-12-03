@@ -1569,6 +1569,35 @@ The RTC counts over 200 ms were 200,012 to 200,043 us against TIMER0 at
 timer, with a period of 10,009 us on the RTC (the closest 32,768 Hz tick)
 and 10,000 us on the TIMER.
 
+### NUCLEO-H753ZI TimerTest hardware results
+
+TimerTest completed with zero failures at 400 MHz on all 14 high frequency
+timers. The driver reported zero low power timers. Each timer switched from
+200 MHz to 100 MHz and back, and its count agreed with the reference timer
+to within 1 us over 202 ms. All ownership, trigger, Disable/Enable and
+PowerOff/reinitialization checks passed.
+
+Before applying the setup times below, the first `sDelay(1)` took
+1,000,008 us. With the LF clock already running it took 1,000,006 us.
+`sDelay(0)` also passed.
+
+| Timer device | Peripheral | Measured sDelay(1) error (us) | Setup time (ns) |
+| ---: | --- | ---: | ---: |
+| 0 | TIM6 | +4 | 4700 |
+| 1 | TIM7 | +7 | 7680 |
+| 2 | TIM13 | +5 | 5760 |
+| 3 | TIM14 | +8 | 8220 |
+| 4 | TIM16 | +11 | 11390 |
+| 5 | TIM17 | +13 | 13970 |
+| 6 | TIM12 | +16 | 16650 |
+| 7 | TIM15 | +19 | 19840 |
+| 8 | TIM2 | +22 | 22780 |
+| 9 | TIM3 | +26 | 26980 |
+| 10 | TIM4 | +27 | 27600 |
+| 11 | TIM5 | +30 | 30820 |
+| 12 | TIM1 | +33 | 33350 |
+| 13 | TIM8 | +34 | 34760 |
+
 ### Additional Nordic hardware runs
 
 Each run below finished with zero TimerTest failures. The last three columns
