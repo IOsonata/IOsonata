@@ -82,7 +82,7 @@ typedef struct {
 	bool LowClock;
 	bool WakeWasEnabled;
 	uint32_t CC[RE01_TIMER_CC_MAXCNT];
-	uint32_t Deadline[RE01_TIMER_TRIG_MAXCNT];	//!< Count of the next trigger call (TMR, GPT), tick count (AGT, low 16 bits)
+	uint64_t Deadline[RE01_TIMER_TRIG_MAXCNT];	//!< Next trigger in extended timer ticks
 	uint32_t Margin;		//!< Counts a compare must be ahead when a compare interrupt returns
 	uint32_t Lost;			//!< AGT: counts the counter misses in a stop and a start
 	TimerTrig_t Trigger[RE01_TIMER_TRIG_MAXCNT];
@@ -165,14 +165,6 @@ static inline void Re01TimerSetPeriods(RE01_TimerData_t *dev, const uint32_t *CC
 	}
 }
 
-// True if Count has reached Deadline, which is Period after a previous
-// deadline or after the count it was set from
-static inline bool Re01TimerReached(uint32_t Count, uint32_t Deadline,
-		uint32_t Period, uint32_t Mask)
-{
-	return ((Count - (Deadline - Period)) & Mask) >= Period;
-}
-
 // The interrupt dispatcher clears the interrupt flag after the handler
 // returns: a compare match before that is lost and waits a counter wrap. A
 // compare interrupt handler returns with its compare value this many counts
@@ -189,21 +181,16 @@ static inline uint32_t Re01TimerMargin(uint32_t Freq)
 	return (uint32_t)(((uint64_t)RE01_TIMER_ISR_TAIL * Freq + core - 1) / core) + 1;
 }
 
-// Preserve the previous compare phase and skip elapsed periods in bounded work.
-// At most one counter wrap may elapse before the interrupt is serviced.
-static inline uint32_t Re01TimerNextCompare(uint32_t Deadline, uint32_t Count,
-		uint32_t Period, uint32_t Mask)
+// Count is at or beyond Deadline. Preserve phase when an ISR runs late.
+static inline uint64_t Re01TimerNextCompare(uint64_t Deadline, uint64_t Count, uint32_t Period)
 {
-	uint32_t elapsed = (Count - Deadline) & Mask;
+	uint64_t elapsed = Count - Deadline;
 
-	// The division only when a period or more was missed
 	if (elapsed < Period)
 	{
-		return (Deadline + Period) & Mask;
+		return Deadline + Period;
 	}
-
-	uint64_t steps = (uint64_t)elapsed / Period + 1;
-	return (uint32_t)(Deadline + steps * Period) & Mask;
+	return Count + Period - elapsed % Period;
 }
 
 #ifdef __cplusplus

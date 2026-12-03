@@ -508,6 +508,25 @@ static void timers()
 	assert(t.EnableTrigger(&t, 0, 0, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 0);
 	assert(t.EnableTrigger(&t, 0, 10000, (TIMER_TRIG_TYPE)2, nullptr, nullptr) == 0);
 	t.DisableTrigger(&t, 0); t.DisableTrigger(&t, 1);
+	// A full-length compare is serviced 12 ticks late, past the wrap.
+	unsigned fullPeriod = 0;
+	for (auto type : {TIMER_TRIG_TYPE_SINGLE, TIMER_TRIG_TYPE_CONTINUOUS})
+	{
+		t.Reset(&t);
+		fullPeriod = 0;
+		assert(t.EnableTrigger(&t, 0, 10000000, type, triggerCount, &fullPeriod));
+		assert(TMR01->TCORA == 65535);
+		TMR01->TCNT = 11;
+		routes[g_Re01TimerData[2].IrqOvr] |= ICU_IELSR0_IR_Msk;
+		timerIrq(g_Re01TimerData[2].IrqMatch[0]);
+		assert(fullPeriod == 1);
+		if (type == TIMER_TRIG_TYPE_CONTINUOUS)
+		{
+			assert(TMR01->TCORA == 65534);
+			t.DisableTrigger(&t, 0);
+		}
+	}
+	t.Reset(&t);
 	unsigned rearmed = 0;
 	assert(t.EnableTrigger(&t, 0, 10000, TIMER_TRIG_TYPE_SINGLE, triggerRearm, &rearmed));
 	// A compare interrupt before the deadline is not a call
@@ -546,6 +565,7 @@ static void timers()
 	a.DisableTrigger(&a, 0);
 	assert((ICU->WUPEN & ICU_WUPEN_AGT0CAWUPEN_Msk) == 0);
 	assert(a.EnableTrigger(&a, 0, 100000000, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr));
+	AGT0->AGT = AGT0->AGTCMA;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk; timerIrq(g_Re01TimerData[0].IrqMatch[0]);
 	assert(a.FindAvailTrigger(&a) == 0 && (ICU->WUPEN & ICU_WUPEN_AGT0CAWUPEN_Msk) == 0);
 	// Above the range: the closest, the highest
@@ -568,6 +588,7 @@ static void timers()
 	assert(a.FindAvailTrigger(&a) == 1);
 	assert(a.EnableTrigger(&a, 1, 20000, TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr) == 20000);
 	assert(a.FindAvailTrigger(&a) == -1);
+	AGT0->AGT = AGT0->AGTCMA;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk;
 	irq(2, 4); assert(a.FindAvailTrigger(&a) == 0);
 	assert(countRoutes() == 3); // TMR overflow, AGT overflow and continuous B
@@ -586,26 +607,29 @@ static void timers()
 	assert(a.GetTickCount(&a) == 0x10004 + lost && a.Rollover == lost);
 	timerIrq(g_Re01TimerData[0].IrqOvr);
 	assert(overflowReads[0] == 0x10004 + lost && a.GetTickCount(&a) == 0x10004 + lost);
-	// Next deadline 720 (480 + 240), reached once the counts missed are added:
-	// the next count, the deadline kept
-	uint16_t at = 720 - 2 * lost + 1;
-	assert(lost < 120);
-	AGT0->AGT = 0xFFFF - at; AGT0->AGTCR |= AGT0_AGTCR_TCMBF_Msk;
+	// A full counter wrap passed with compare B pending. Preserve the
+	// 240-tick phase and skip the periods missed during that wrap.
+	AGT0->AGT = 0xFFFF - 500;
+	AGT0->AGTCR |= AGT0_AGTCR_TCMBF_Msk;
 	timerIrq(g_Re01TimerData[0].IrqMatch[1]);
-	assert(AGT0->AGTCMB == 0xFFFF - (at + 1) && a.Rollover == 0x10000 + 2 * lost);
-	assert(g_Re01TimerData[0].Deadline[1] == 720);
+	uint64_t next = ((0x10000 + 500 + lost) / 240 + 1) * 240;
+	assert(g_Re01TimerData[0].Deadline[1] == next && a.Rollover == 0x10000 + 2 * lost);
+	uint16_t ticks = next > a.Rollover + 500 ? next - a.Rollover - 500 : 1;
+	assert(AGT0->AGTCMB == (uint16_t)(AGT0->AGT - ticks));
 	a.Disable(&a); a.Reset(&a);
 	assert((AGT0->AGTCR & AGT0_AGTCR_TSTART_Msk) == 0 && a.GetTickCount(&a) == 0);
 	assert(a.Enable(&a));
 	unsigned simultaneous[2] = {};
 	assert(a.EnableTrigger(&a, 0, 10000, TIMER_TRIG_TYPE_SINGLE, triggerCount, &simultaneous[0]));
 	assert(a.EnableTrigger(&a, 1, 10000, TIMER_TRIG_TYPE_SINGLE, triggerCount, &simultaneous[1]));
+	AGT0->AGT = AGT0->AGTCMB;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk | AGT0_AGTCR_TCMBF_Msk;
 	timerIrq(g_Re01TimerData[0].IrqMatch[0]);
 	assert(simultaneous[0] == 1 && simultaneous[1] == 1 && countRoutes() == 2);
 	timerEvents[0] &= ~TIMER_EVT_TRIGGER(1);
 	assert(a.EnableTrigger(&a, 0, 10000, TIMER_TRIG_TYPE_SINGLE, triggerFailReinit, &cfg));
 	assert(a.EnableTrigger(&a, 1, 10000, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr));
+	AGT0->AGT = AGT0->AGTCMB;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk | AGT0_AGTCR_TCMBF_Msk;
 	timerIrq(g_Re01TimerData[0].IrqMatch[0]);
 	assert(a.Freq != 0 && (timerEvents[0] & TIMER_EVT_TRIGGER(1)));
@@ -613,8 +637,10 @@ static void timers()
 	a.Disable(&a);
 	assert(TimerInit(&a, &cfg)); // the second callback survived first-callback failure
 	assert(a.EnableTrigger(&a, 0, 10000, TIMER_TRIG_TYPE_SINGLE, triggerRearm, &rearmed));
+	AGT0->AGT = AGT0->AGTCMA;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk; timerIrq(g_Re01TimerData[0].IrqMatch[0]);
 	assert(rearmed == 3 && a.FindAvailTrigger(&a) == 1);
+	AGT0->AGT = AGT0->AGTCMA;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk; timerIrq(g_Re01TimerData[0].IrqMatch[0]);
 	assert(rearmed == 4 && a.FindAvailTrigger(&a) == 0);
 	assert(a.EnableTrigger(&a, 0, UINT64_MAX, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) ==
@@ -631,6 +657,23 @@ static void timers()
 
 	static TimerDev_t b = {};
 	cfg.DevNo = 1;
+	// The first sDelay uses AGT1 on LOCO. A stale compare flag at startup
+	// must leave the one-second trigger armed until its counter deadline.
+	cfg.ClkSrc = TIMER_CLKSRC_LFRC;
+	cfg.Freq = 32768;
+	assert(TimerInit(&b, &cfg));
+	unsigned cold = 0;
+	assert(b.EnableTrigger(&b, 0, 1000000000ULL, TIMER_TRIG_TYPE_SINGLE, triggerCount, &cold));
+	AGT1->AGTCR |= AGT0_AGTCR_TCMAF_Msk;
+	timerIrq(g_Re01TimerData[1].IrqMatch[0]);
+	assert(cold == 0 && b.FindAvailTrigger(&b) == -1);
+	AGT1->AGT = AGT1->AGTCMA;
+	AGT1->AGTCR |= AGT0_AGTCR_TCMAF_Msk;
+	timerIrq(g_Re01TimerData[1].IrqMatch[0]);
+	assert(cold == 1 && b.FindAvailTrigger(&b) == 0);
+	assert(TimerPowerOff(&b));
+	cfg.ClkSrc = TIMER_CLKSRC_HFRC;
+	cfg.Freq = 24000000;
 	// A wake bit set before TimerInit is not changed by the driver
 	ICU->WUPEN |= ICU_WUPEN_AGT1CAWUPEN_Msk;
 	assert(TimerInit(&b, &cfg));
@@ -749,19 +792,20 @@ static void gptTimers()
 		reg->GTCNT = mask - 10;
 		assert(timer.EnableTrigger(&timer, 0, 10000, TIMER_TRIG_TYPE_CONTINUOUS, triggerCount, &hits[0]));
 		assert(reg->GTCCRA == 19);
-		reg->GTCNT = 24; reg->GTST |= 1; timerIrq(dev.IrqMatch[0]);
+		reg->GTCNT = 24; reg->GTST |= GPT320_GTST_TCFPO_Msk | 1; timerIrq(dev.IrqMatch[0]);
 		assert(reg->GTCCRA == 49); // phase preserved through counter wrap
 		reg->GTCNT = 109; reg->GTST |= 1; timerIrq(dev.IrqMatch[0]);
-		assert(reg->GTCCRA == 139 && dev.Deadline[0] == 139); // skip missed periods
+		assert(reg->GTCCRA == 139 && dev.Deadline[0] == (uint64_t)mask + 1 + 139); // skip missed periods
 		// A deadline closer than the margin when the interrupt returns: the
 		// counter does not run here, the wait ends and the compare is after
 		// the deadline, the deadline kept
 		reg->GTCNT = 130; reg->GTST |= 1; timerIrq(dev.IrqMatch[0]);
-		assert(dev.Margin > 9 && reg->GTCCRA == 130 + dev.Margin + 1 && dev.Deadline[0] == 139);
-		reg->GTCNT = mask - 1; assert(timer.GetTickCount(&timer) == mask - 1);
+		assert(dev.Margin > 9 && reg->GTCCRA == 130 + dev.Margin + 1 && dev.Deadline[0] == (uint64_t)mask + 1 + 139);
+		timerIrq(dev.IrqOvr);
+		reg->GTCNT = mask - 1; assert(timer.GetTickCount(&timer) == 2ULL * mask);
 		reg->GTCNT = 5; reg->GTST |= GPT320_GTST_TCFPO_Msk;
-		uint64_t wrapped = (uint64_t)mask + 6;
-		assert(timer.GetTickCount(&timer) == wrapped && timer.Rollover == 0);
+		uint64_t wrapped = 2ULL * (mask + 1ULL) + 5;
+		assert(timer.GetTickCount(&timer) == wrapped && timer.Rollover == (uint64_t)mask + 1);
 		timerIrq(dev.IrqOvr);
 		assert(overflowReads[no] == wrapped && timer.GetTickCount(&timer) == wrapped);
 		routes[dev.IrqOvr] |= ICU_IELSR0_IR_Msk;
@@ -797,6 +841,23 @@ static void gptTimers()
 		assert(timer.SetFrequency(&timer, 48000000) == 48000000 && reg->GTCR != cr && dev.CC[0] == mask);
 		assert(timer.SetFrequency(&timer, 3000000) == 3000000);
 		timer.DisableTrigger(&timer, 0);
+		// One counter wrap is pending when the compare ISR runs late.
+		for (auto type : {TIMER_TRIG_TYPE_SINGLE, TIMER_TRIG_TYPE_CONTINUOUS})
+		{
+			timer.Reset(&timer);
+			unsigned calls = 0;
+			assert(timer.EnableTrigger(&timer, 0, tooLong, type, triggerCount, &calls));
+			assert(reg->GTCCRA == mask);
+			reg->GTCNT = 11;
+			reg->GTST |= GPT320_GTST_TCFPO_Msk | 1;
+			timerIrq(dev.IrqMatch[0]);
+			assert(calls == 1);
+			if (type == TIMER_TRIG_TYPE_CONTINUOUS)
+			{
+				assert(reg->GTCCRA == mask - 1);
+				timer.DisableTrigger(&timer, 0);
+			}
+		}
 		assert(!TimerEnableExtTrigger(&timer, 0, TIMER_EXTTRIG_SENSE_TOGGLE));
 		exhaust();
 		uint32_t deadline = reg->GTCCRA;

@@ -262,6 +262,17 @@ The ReleaseCFB rerun at `2ebdaaf5` verified those rates as the compiled defaults
 | 16 MHz | 1,998,220 | 5,267,920 | 99,980 us | 99,984 us | 100,512 us |
 | 32 MHz | 3,997,978 | 10,596,992 | 99,984 us | 99,984 us | 100,132 us |
 
+EK-RE01 1500KB TimerTest, ReleaseCFB at 32 MHz, reported two low-power and seven high-frequency timers. The first one-second delay read 317 us. All nine individual one-second delays passed, as did the calls with the LF clock already running and with both low-power timers held. All nine counter comparisons and ownership checks passed.
+
+| Timer devices | Hardware | Single and continuous triggers |
+| --- | --- | --- |
+| 0, 1 | AGT0, AGT1 | Both passed |
+| 2 | Cascaded TMR0/1 | Both failed. The continuous trigger returned a 4,095 us period and delivered zero callbacks. |
+| 3, 4 | GPT0, GPT1 (32-bit) | Both passed |
+| 5 through 8 | GPT2 through GPT5 (16-bit) | Both failed on each timer. The continuous triggers returned a 2,047 us period and delivered zero callbacks. |
+
+The capture contains eleven failed checks and ends before the printed failure total. The RE01 register tests now exercise an interrupt serviced after a full-length compare wraps, and a premature AGT1 compare flag during a one-second trigger. Hardware confirmation is pending. The next first-call measurement also uses 32-bit GPT0 to check the elapsed time independently.
+
 On the consolidated branch, all 14 tests in the three Nordic scripts listed
 below passed, including the four assertions that failed on the earlier
 branch. The shared ARM delay checks use the nRF5340 application-core rates

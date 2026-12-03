@@ -115,20 +115,18 @@ static uint32_t Re01AgtLost(uint32_t Freq)
 	return RE01_TIMER_AGT_RESTART + cpu;
 }
 
-// Counter stopped at Count (up counts), tick count Off + Count once it runs
-// again: writes the compare of trigger TrigNo for its deadline, the next count
-// if the deadline is reached.
-static void Re01AgtArm(RE01_TimerData_t *dev, int TrigNo, uint16_t Count, uint16_t Off)
+// Count is the extended tick count when counting resumes. The hardware
+// down-counter is still stopped at Raw.
+static void Re01AgtArm(RE01_TimerData_t *dev, int TrigNo, uint16_t Raw, uint64_t Count)
 {
 	volatile uint16_t *cmp = TrigNo ? &dev->pAgtReg->AGTCMB : &dev->pAgtReg->AGTCMA;
-	uint16_t up = (uint16_t)(dev->Deadline[TrigNo] - Off);
+	uint64_t deadline = dev->Deadline[TrigNo];
+	uint16_t ticks = deadline > Count ? (uint16_t)(deadline - Count) : 1U;
 
-	if (Re01TimerReached((uint16_t)(Off + Count), dev->Deadline[TrigNo], dev->CC[TrigNo], 0xFFFFUL))
-	{
-		up = Count + 1;
-	}
-	*cmp = 0xFFFFU - up;
+	*cmp = (uint16_t)(Raw - ticks);
 }
+
+static uint64_t Re01AgtGetTickCount(TimerDev_t *pTimer);
 
 // Service both flags together. The compare values are written with the
 // counter stopped. The counts it misses are added back to the tick count, the
@@ -162,12 +160,11 @@ static void Re01AgtTcmIRQHandler(int IntNo, void *pCtx)
 	uint32_t state = DisableInterrupt();
 
 	// Counter stopped, no match until it runs: the flags have all of them.
-	// Short, the counts missed depend on it. Tick count once the counter runs
-	// again: off + count.
+	// Add the estimated stop/start time when programming each compare.
 	uint8_t cr = dev->pAgtReg->AGTCR & (AGT0_AGTCR_TCMAF_Msk | AGT0_AGTCR_TCMBF_Msk);
-	uint16_t count = 0xFFFFU - dev->pAgtReg->AGT;
+	uint16_t raw = dev->pAgtReg->AGT;
+	uint64_t count = Re01AgtGetTickCount(dev->pTimer);
 	uint8_t cmsr = dev->pAgtReg->AGTCMSR;
-	uint16_t off = (uint16_t)timer->Rollover;
 	uint16_t lost = running ? (uint16_t)dev->Lost : 0;
 
 	dev->pAgtReg->AGTCR &= ~cr;
@@ -177,7 +174,8 @@ static void Re01AgtTcmIRQHandler(int IntNo, void *pCtx)
 		{
 			continue;
 		}
-		if ((cr & (AGT0_AGTCR_TCMAF_Msk << i)) && dev->IrqMatch[i] != (IRQn_Type)-1)
+		if ((cr & (AGT0_AGTCR_TCMAF_Msk << i)) && dev->IrqMatch[i] != (IRQn_Type)-1 &&
+			count >= dev->Deadline[i])
 		{
 			fired |= 1U << i;
 			if (dev->Trigger[i].Type != TIMER_TRIG_TYPE_CONTINUOUS)
@@ -186,10 +184,9 @@ static void Re01AgtTcmIRQHandler(int IntNo, void *pCtx)
 				*(i ? &dev->pAgtReg->AGTCMB : &dev->pAgtReg->AGTCMA) = 0xFFFF;
 				continue;
 			}
-			dev->Deadline[i] = Re01TimerNextCompare(dev->Deadline[i], (uint16_t)(off + count),
-				dev->CC[i], 0xFFFFUL);
+			dev->Deadline[i] = Re01TimerNextCompare(dev->Deadline[i], count, dev->CC[i]);
 		}
-		Re01AgtArm(dev, i, count, off + lost);
+		Re01AgtArm(dev, i, raw, count + lost);
 	}
 	if (running)
 	{
@@ -458,7 +455,7 @@ uint64_t Re01AgtEnableTrigger(TimerDev_t * const pTimer, int TrigNo, uint64_t ns
 	NVIC_ClearPendingIRQ(irq);
 
 	// The period starts now, the counter running
-	uint16_t start = (uint16_t)pTimer->Rollover + (uint16_t)(0xFFFFU - dev->pAgtReg->AGT);
+	uint64_t start = Re01AgtGetTickCount(pTimer);
 
 	if (!Re01AgtStop(dev))
 	{
@@ -474,22 +471,20 @@ uint64_t Re01AgtEnableTrigger(TimerDev_t * const pTimer, int TrigNo, uint64_t ns
 	dev->IrqMatch[TrigNo] = irq;
 	dev->Trigger[TrigNo].Type = Type;
 	dev->CC[TrigNo] = cc;
-	dev->Deadline[TrigNo] = (uint16_t)(start + cc);
+	dev->Deadline[TrigNo] = start + cc;
 	dev->Trigger[TrigNo].Handler = Handler;
 	dev->Trigger[TrigNo].pContext = pContext;
 
-	// Counter stopped. Short, the counts missed depend on it: those are added
-	// back to the tick count, the compare values written for it. Tick count
-	// once the counter runs again: off + count.
-	uint16_t count = 0xFFFFU - dev->pAgtReg->AGT;
+	// Program both compares against the extended count expected at restart.
+	uint16_t raw = dev->pAgtReg->AGT;
+	uint64_t count = Re01AgtGetTickCount(dev->pTimer);
 	uint16_t lost = running ? (uint16_t)dev->Lost : 0;
-	uint16_t off = (uint16_t)pTimer->Rollover + lost;
 	int other = TrigNo ^ 1;
 
-	Re01AgtArm(dev, TrigNo, count, off);
+	Re01AgtArm(dev, TrigNo, raw, count + lost);
 	if (dev->DevNo == 0 && (dev->pAgtReg->AGTCMSR & (1U << (other << 2))))
 	{
-		Re01AgtArm(dev, other, count, off);
+		Re01AgtArm(dev, other, raw, count + lost);
 	}
 	dev->pAgtReg->AGTCMSR |= (1 << (TrigNo << 2));
 	if (TrigNo == 0)

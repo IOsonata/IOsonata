@@ -58,4 +58,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define UART_BAUDRATE			1000000
 #define TIMER_TEST_IRQ_PRIO		2
 
+// GPT0 spans the first one-second delay without wrapping.
+#define TIMER_TEST_FIRST_CALL_REF_DEVNO 3
+
 #endif // __BOARD_H__
