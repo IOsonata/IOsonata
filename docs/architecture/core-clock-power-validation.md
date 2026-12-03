@@ -1598,6 +1598,13 @@ Before applying the setup times below, the first `sDelay(1)` took
 | 12 | TIM1 | +33 | 33350 |
 | 13 | TIM8 | +34 | 34760 |
 
+A second 400 MHz run passed all 14 timers with zero failures. The one-second
+delays again ran 4 to 34 us long. Timer 13 reported a setup time of 34,020 ns.
+That value includes the measured overrun of at least 34,000 ns, so the timer
+had at most 20 ns of setup compensation. The 34,760 ns entry added in
+`ba92bd26` was not active in this run. The compensated timing still needs a
+hardware measurement.
+
 ### Additional Nordic hardware runs
 
 Each run below finished with zero TimerTest failures. The last three columns
