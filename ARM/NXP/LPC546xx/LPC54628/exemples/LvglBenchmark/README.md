@@ -1,5 +1,42 @@
 # LPC54628 LVGL benchmark
 
+## Hardware results after the draw-buffer and flush changes
+
+The next LPC54628 UART run reported 49 FPS across all scenes, up from 43
+(+14%). CPU usage fell from 64% to 59%, render time from 25 to 15 ms, and
+flush time from 3 to 1 ms. The UART output does not identify the orientation,
+LVGL revision or firmware commit. The FPS changes below use the recorded
+landscape baseline.
+
+| Scene | CPU (%) | FPS | Render (ms) | Flush (ms) | FPS change from baseline |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty screen | 66 | 62 | 6 | 3 | +15 |
+| Moving wallpaper | 79 | 60 | 11 | 3 | +25 |
+| Single rectangle | 13 | 61 | 0 | 0 | 0 |
+| Multiple rectangles | 66 | 60 | 7 | 3 | 0 |
+| Multiple RGB images | 23 | 61 | 1 | 0 | 0 |
+| Multiple ARGB images | 26 | 61 | 3 | 0 | 0 |
+| Rotated ARGB images | 88 | 36 | 25 | 0 | +3 |
+| Multiple labels | 67 | 60 | 8 | 2 | +1 |
+| Screen sized text | 98 | 13 | 68 | 3 | +7 |
+| Multiple arcs | 24 | 61 | 1 | 0 | 0 |
+| Containers | 23 | 61 | 7 | 2 | +1 |
+| Containers with overlay | 91 | 33 | 25 | 3 | +11 |
+| Containers with opa | 38 | 61 | 10 | 2 | +3 |
+| Containers with opa_layer | 52 | 47 | 21 | 2 | +6 |
+| Containers with scrolling | 97 | 34 | 23 | 3 | +13 |
+| Widgets demo | 99 | 25 | 32 | 2 | +12 |
+| All scenes avg. | 59 | 49 | 15 | 1 | +6 |
+
+Ten of the 16 scenes reached at least 60 FPS. Moving wallpaper gained the
+most frames per second, from 35 to 60. Screen-sized text rose from 6 to
+13 FPS and remains the slowest scene, with 68 ms render and 3 ms flush.
+Widgets rose from 13 to 25 FPS, with 32 ms render and 2 ms flush.
+
+The 49 FPS average places this run 13 FPS above the published STM32F746
+reference and 4 FPS below STMCMP. The boards and software configurations
+differ. The original landscape results and published figures follow.
+
 ## Landscape hardware baseline
 
 The LPCXpresso54628 ran all 16 scenes in landscape (480 x 272) using LVGL
@@ -62,7 +99,7 @@ The following measurements use the host LCD register model and LVGL
 host CPU time per rendered refresh. Each pair used the same 16 upstream scenes,
 RGB565, a 16 ms refresh period and a simulated tick advancing by 4 ms.
 Render time excludes the synchronous framebuffer copy. The overall rows
-weight each rendered refresh equally. Board FPS after the change is pending.
+weight each rendered refresh equally.
 
 | Orientation and scene | Before render (us) | After render (us) | Before flush (us) | After flush (us) |
 | --- | ---: | ---: | ---: | ---: |
