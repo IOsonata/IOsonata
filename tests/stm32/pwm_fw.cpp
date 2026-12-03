@@ -59,6 +59,7 @@ SOFTWARE.
 
 #include "stm32.h"
 #include "coredev/pwm.h"
+#include "coredev/system_core_clock.h"
 #include "coredev/iopincfg.h"
 #include "coredev/timer.h"
 #include "timer_stm32.h"
@@ -86,6 +87,7 @@ SOFTWARE.
 
 static volatile uint32_t *const s_Io = (volatile uint32_t *)0x5FFF0000;
 static unsigned s_Checks = 0;
+static int s_HfUsers = 0;
 static uint32_t s_Pclk = TEST_CLK;
 static uint32_t s_Period = 0;		// Period of the last output measured
 static uint32_t s_High = 0;			// Its clocks at high level
@@ -110,6 +112,17 @@ extern "C" uint32_t SystemPeriphClockGet(int Idx)
 	(void)Idx;
 
 	return s_Pclk;
+}
+
+bool SystemHighFreqClockEnable(void)
+{
+	s_HfUsers++;
+	return true;
+}
+
+void SystemHighFreqClockDisable(void)
+{
+	s_HfUsers--;
 }
 
 // The timer vector function on every vector: the timer driver owns them all
@@ -506,9 +519,9 @@ extern "C" void ResetHandler()
 	TimerDev_t timer;
 	TimerCfg_t tcfg = { dev1, TIMER_CLKSRC_DEFAULT, 1000000, 1, nullptr, false };
 	cfg = Cfg(dev1, 50000, PWM_MODE_EDGE);
-	Check(Stm32TimInit(&timer, &tcfg) && !PWMInit(&other, &cfg));
+	Check(Stm32TimInit(&timer, &tcfg) && s_HfUsers == ST_TIM_HF_REQUEST && !PWMInit(&other, &cfg));
 	timer.Disable(&timer);
-	Check(!Started(t1) && !PWMInit(&other, &cfg));
+	Check(!Started(t1) && s_HfUsers == 0 && !PWMInit(&other, &cfg));
 	Stm32TimRelease(dev1);
 
 	// One channel TIM, 50 kHz: 1600 counts

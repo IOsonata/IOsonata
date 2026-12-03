@@ -1715,8 +1715,13 @@ The capture ends during the seventh wake boot at its first Standby prompt.
 Across the seven completed boots, all 21 Standby wakes preserved CPU and
 peripheral clocks, UART rate, and the static and stack RAM samples.
 
-The H753 port does not advertise resumable timer wake. The example reserves
-no backup RAM region for the System OFF retention test.
+The button-wake image reported zero low power timers. The port now exposes
+LPTIM1 as DevNo 0 and advertises resumable timer wake. The existing TIM devices
+move up one index. CorePowerTest requests a one-second LPTIM1 trigger for each
+of three automatic Stop wakes before the B1 checks. The H753 register tests
+passed three one-second triggers on LSE and three on LSI in Debug and Release.
+Hardware validation of these timer wakes is pending. The example reserves no backup RAM region for
+the System OFF retention test.
 
 ## Acceptance rules
 

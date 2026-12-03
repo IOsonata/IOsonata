@@ -38,6 +38,7 @@ SOFTWARE.
 #include "coredev/system_core_clock.h"
 #include "coredev/uart.h"
 #include "coredev/timer.h"
+#include "timer_stm32.h"
 #include "iopinctrl.h"
 #include "usb/usb.h"
 
@@ -52,8 +53,49 @@ extern "C" { volatile uint32_t UsbClockFailure; }
 
 #define CHECK(Expr) do { if (!(Expr)) { return __LINE__; } } while (0)
 
+static void WakeTrigger(TimerDev_t * const, int, void * const pContext)
+{
+	(*(unsigned *)pContext)++;
+}
+
+static int TestWakeTimer(OSC_TYPE Source)
+{
+	TimerDev_t timer = {};
+	TimerCfg_t cfg = {};
+	unsigned wakes = 0;
+	uint32_t selector = Source == OSC_TYPE_RC ? 4U : 3U;
+	uint32_t rate = Source == OSC_TYPE_RC ? 1000U : 1024U;
+
+	g_McuOsc.LowPwrOsc.Type = Source;
+	cfg.Freq = 1024;
+	cfg.IntPrio = 6;
+	RCC->D2CCIP2R |= RCC_D2CCIP2R_LPTIM1SEL;
+	CHECK(TimerInit(&timer, &cfg));
+	CHECK(TimerGetFrequency(&timer) == rate);
+	CHECK((RCC->D2CCIP2R & RCC_D2CCIP2R_LPTIM1SEL) == (selector << RCC_D2CCIP2R_LPTIM1SEL_Pos));
+	for (unsigned i = 0; i < 3; i++)
+	{
+		CHECK(TimerEnable(&timer));
+		CHECK(EXTI->IMR2 & EXTI_IMR2_IM47);
+		CHECK(NVIC_GetEnableIRQ(LPTIM1_IRQn));
+		CHECK(nsTimerEnableTrigger(&timer, 0, 1000000000ULL, TIMER_TRIG_TYPE_SINGLE,
+								   WakeTrigger, &wakes) == 1000000000ULL);
+		SystemSleep();
+		Stm32TimerIRQHandler(LPTIM1_IRQn);
+		CHECK(wakes == i + 1 && TimerGetTickCount(&timer) == rate);
+		CHECK(SystemCoreClockGet() == 400000000U);
+		TimerDisable(&timer);
+		CHECK((EXTI->IMR2 & EXTI_IMR2_IM47) == 0U);
+		CHECK((RCC->APB1LENR & RCC_APB1LENR_LPTIM1EN) == 0U);
+	}
+	CHECK(TimerPowerOff(&timer));
+	return 0;
+}
+
 extern "C" int main(void)
 {
+	int result;
+
 	CHECK((SCB->CCR & SCB_CCR_IC_Msk) != 0U);
 	CHECK((SCB->CCR & SCB_CCR_DC_Msk) == 0U);
 	CHECK(SystemCoreClock == 400000000UL);
@@ -103,12 +145,23 @@ extern "C" int main(void)
 	UARTDisable(&uart);
 
 	TimerCfg_t tc = {};
-	tc.DevNo = 8; // TIM2
+	tc.DevNo = 9; // TIM2
 	tc.Freq = 100000;
 	tc.IntPrio = 6;
 	tc.ClkSrc = TIMER_CLKSRC_DEFAULT;
 	static TimerDev_t timer;
-	CHECK(TimerGetLowFreqDevCount() == 0);
+	CHECK(TimerGetLowFreqDevCount() == 1 && TimerGetHighFreqDevNo() == 1);
+	CHECK(SystemPowerCapabilitiesGet() & SYSTEM_POWER_CAP_TIMER_WAKE);
+	result = TestWakeTimer(OSC_TYPE_RC);
+	if (result != 0)
+	{
+		return result;
+	}
+	result = TestWakeTimer(OSC_TYPE_XTAL);
+	if (result != 0)
+	{
+		return result;
+	}
 	CHECK(TimerGetHighFreqDevCount() == 14);
 	CHECK(TimerInit(&timer, &tc));
 	CHECK(TIM2->PSC == 1999);
@@ -124,7 +177,7 @@ extern "C" int main(void)
 	// Every advertised TIM maps to the correct owned vector.
 	for (int i = 0; i < TimerGetHighFreqDevCount(); i++)
 	{
-		tc.DevNo = i;
+		tc.DevNo = TimerGetHighFreqDevNo() + i;
 		CHECK(TimerInit(&timer, &tc));
 	}
 	// USB2 FS setup must preserve the system clock and unrelated selectors.
