@@ -40,15 +40,25 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define __BOARD_H__
 
 #define UART_DEVNO			4
+#if defined(RE01_1500KB_CFB)
+// EK-RE01 1500KB USB2 serial bridge, SCI4.
+#define UART_RX_PORT		8
+#define UART_RX_PIN			13
+#define UART_TX_PORT		8
+#define UART_TX_PIN			12
+#else
 #define UART_RX_PORT		2
 #define UART_RX_PIN			2
-#define UART_RX_PINOP		IOPINOP_FUNC3
-
 #define UART_TX_PORT		2
 #define UART_TX_PIN			3
+#endif
+#define UART_RX_PINOP		IOPINOP_FUNC3
 #define UART_TX_PINOP		IOPINOP_FUNC3
 
 #define UART_BAUDRATE			1000000
 #define TIMER_TEST_IRQ_PRIO		2
+
+// GPT0 spans the first one-second delay without wrapping.
+#define TIMER_TEST_FIRST_CALL_REF_DEVNO 3
 
 #endif // __BOARD_H__

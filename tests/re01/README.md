@@ -1,5 +1,10 @@
 # RE01 port regression checks
 
+On the EK-RE01 1500KB, the ReleaseCFB builds of CoreClockTest, TimerTest
+and CorePowerTest passed on hardware. TimerTest exercised all nine devices.
+SW3 woke the kit from System OFF twice, and both boots reported pin wake
+(`0x00000100`). [Board measurements and test coverage](../../docs/architecture/core-clock-power-validation.md#re01-board-results)
+
 ## Library project integration (2026-10-09)
 
 The RE01 library project includes `i2c_re01.cpp` and `spi_re01.cpp` alongside
@@ -10,7 +15,7 @@ The serial regression firmware was compiled and linked for all three packages
 with Arm GNU 14.3.1. The SPI and I2C register-model checks passed for each
 package, including C++ dispatch, transfer sequencing and error handling.
 These checks use the command-line test script, not an IOC IDE build.
-Hardware testing is still pending.
+SPI and I2C bus tests on physical devices are still pending.
 
 Run the Linux host checks from the repository root:
 
@@ -60,9 +65,9 @@ warnings and UART PRBS unused-variable warnings remain.
 
 The host test does not emulate FIFO side effects, oscillator stabilization, voltage
 transitions, asynchronous AGT stop acknowledgement, interrupt timing, or flash
-programming. Board validation is still required for normal/boost startup, PLL
-fallback, SCI loopback and burst traffic, GPIO wake, timer rate/reset/resume,
-and simultaneous AGT compare events. SPI/I2C checks are described below.
+programming. The board runs above covered 32 MHz startup, GPIO wake and
+the timer lifecycle. Boost startup, PLL fallback, SCI loopback and burst
+traffic, and simultaneous AGT compare events still need board coverage. SPI/I2C checks are described below.
 
 ## General-purpose timers
 
@@ -322,10 +327,25 @@ The power register model was also run at `-O0` and `-Os`, both with and without
 `CHIP_VERSION_WS1`, covering Boost exit, debug refusal, transition failure and
 the WS1 CCC requirement. This verifies register sequences, not physical wake.
 
-CorePowerTest uses P4.10 (IRQ2/IRQ2-DS, SW3 on EK-RE01). The six managed
-application configurations compile/link in their default resumable mode and
-with `POWER_DEMO_RESUME_WAKE=0` for reset-on-wake Deep Standby. Define that
-option in the application compiler settings; the board header supplies the
-default only when no option is given. Early WS1 hardware additionally needs
-`CHIP_VERSION_WS1` in the library settings and an application-configured CCC
-wake source. Debug attachment prevents Deep Standby entry.
+On the EK-RE01 1500KB, build the library and CorePowerTest with
+`ReleaseCFB`. Run standalone after flashing and monitor USB2 at 1,000,000
+baud, 8N1. With SW5 and SW6 at the top of the board, the four pushbuttons
+near the lower left are arranged as a square. SW3 is the upper-left button,
+above SW1. RES is the upper-right button, above SW2 (kit manual, Figure 8-3).
+Allow three automatic timer wakes. Press and release SW3
+(P4.10, IRQ2/IRQ2-DS) at each of the three Standby button prompts, then
+once more at the System OFF prompt. Keep recording through the next boot.
+The reset reason must include the pin-wake bit (`0x00000100`). The port
+has no retention registers for the shared test's cross-boot marker.
+
+Before System OFF, the EK prints SYOCDCR (debug status) and PWSTF (power
+mode), then checks that IRQ2-DS is enabled for a falling edge. Press SW3
+after the final prompt. On production silicon the two debug status bits
+alone do not prohibit Deep Standby entry from normal mode. See the
+[RE01 datasheet, section 2.7.2.2](https://my.avnet.com/wcm/connect/c900ec12-19eb-4228-87e2-bf4d8c2ed64a/Datasheet_RE01%2B1500KB.pdf)
+and the Renesas RE01 driver function `R_LPM_DSTBYModeEntry`.
+
+Early WS1 silicon requires
+`CHIP_VERSION_WS1` in both builds and an application-configured CCC wake
+source for Deep Standby. The example enables the SW3-only System OFF test
+on the production CFB kit.

@@ -621,12 +621,13 @@ static void TimerTestOne(int DevNo)
 
 #ifndef TIMER_TEST_DEVNO
 // sDelay(1) timed by a high frequency timer
-static void TimerTestSleepDelay(const char *pName, TimerDev_t *pRef = nullptr)
+static void TimerTestSleepDelay(const char *pName, TimerDev_t *pRef = nullptr, TimerDev_t *pCheck = nullptr)
 {
 	uint32_t start;
 	uint32_t us;
 	int32_t diff;
 	bool ok;
+	uint32_t checkUs = 0;
 
 	if (pRef == nullptr && !TimerTestRefInit(TimerGetHighFreqDevNo()))
 	{
@@ -637,9 +638,21 @@ static void TimerTestSleepDelay(const char *pName, TimerDev_t *pRef = nullptr)
 	{
 		pRef = &s_RefTimer;
 	}
+	if (pCheck)
+	{
+		checkUs = TimerGetMicrosecond(pCheck);
+	}
 	start = TimerGetMicrosecond(pRef);
 	ok = sDelay(1);
 	us = TimerGetMicrosecond(pRef) - start;
+	if (pCheck)
+	{
+		checkUs = TimerGetMicrosecond(pCheck) - checkUs;
+		TimerTestPrint("sDelay(1) reference timer %d: %lu us, returned %s\r\n",
+			pCheck->DevNo, (unsigned long)checkUs, ok ? "true" : "false");
+		TimerTestResult("sDelay independent reference within 2 percent",
+			checkUs >= 980000U && checkUs <= 1020000U);
+	}
 	if (pRef == &s_RefTimer)
 	{
 		(void)TimerPowerOff(pRef);
@@ -729,6 +742,10 @@ static void TimerTestLfCalibrate(void)
 
 int main(void)
 {
+#if defined(TIMER_TEST_FIRST_CALL_REF_DEVNO) && !defined(TIMER_TEST_DEVNO)
+	TimerCfg_t cfg = s_TimerCfg;
+	bool ready;
+#endif
 #ifndef TIMER_TEST_DEVNO
 	int count;
 	int i;
@@ -749,7 +766,21 @@ int main(void)
 	TimerTestOne(TIMER_TEST_DEVNO);
 #else
 	// The first call after reset, the low frequency clock as it starts
+#ifdef TIMER_TEST_FIRST_CALL_REF_DEVNO
+	cfg.DevNo = TIMER_TEST_FIRST_CALL_REF_DEVNO;
+	ready = TimerInit(&s_Other, &cfg);
+	TimerTestSleepDelay("first call", nullptr, ready ? &s_Other : nullptr);
+	if (ready)
+	{
+		(void)TimerPowerOff(&s_Other);
+	}
+	else
+	{
+		TimerTestResult("Independent reference timer", false);
+	}
+#else
 	TimerTestSleepDelay("first call");
+#endif
 #ifdef TIMER_TEST_LF_CALIBRATE
 	TimerTestLfCalibrate();
 #endif

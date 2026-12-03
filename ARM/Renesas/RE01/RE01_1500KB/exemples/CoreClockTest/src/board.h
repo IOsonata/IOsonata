@@ -54,12 +54,19 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define LED2_PINOP			IOPINOP_GPIO
 
 #define UART_DEVNO			4
+#if defined(RE01_1500KB_CFB)
+// EK-RE01 1500KB USB2 serial bridge, SCI4.
+#define UART_RX_PORT		8
+#define UART_RX_PIN			13
+#define UART_TX_PORT		8
+#define UART_TX_PIN			12
+#else
 #define UART_RX_PORT		2
 #define UART_RX_PIN			2
-#define UART_RX_PINOP		IOPINOP_FUNC3
-
 #define UART_TX_PORT		2
 #define UART_TX_PIN			3
+#endif
+#define UART_RX_PINOP		IOPINOP_FUNC3
 #define UART_TX_PINOP		IOPINOP_FUNC3
 
 #define LED_PINS_MAP	{ \
@@ -91,5 +98,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 // Internal sources only; external crystal frequency is not assumed.
 #define CLOCK_DEMO_IRQ_PRIORITY 1
+#define CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ 32000000U
+// The 16-bit TMR must span the 100 ms delay with interrupts masked.
+#define CORE_CLOCK_TEST_HF_TIMER_FREQ 250000U
 
 #endif // __BOARD_H__

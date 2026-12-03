@@ -69,6 +69,8 @@ static void Re01TmrCompare(int TrigNo, uint32_t Val)
 	}
 }
 
+static uint64_t Re01TmrGetTickCount(TimerDev_t *pTimer);
+
 // Writes the compare value of the trigger deadline. A value the counter
 // reaches before it is written matches only after a counter wrap: it is then
 // written again ahead of the counter, the interrupt checks the deadline.
@@ -77,22 +79,20 @@ __attribute__((noinline)) static void Re01TmrArm(RE01_TimerData_t *dev, int Trig
 {
 	volatile uint16_t *cmp = TrigNo ? &TMR01->TCORB : &TMR01->TCORA;
 	__IOM uint32_t *ielsr = &(&ICU->IELSR0)[dev->IrqMatch[TrigNo] - IEL0_IRQn];
-	uint32_t from = dev->Deadline[TrigNo] - dev->CC[TrigNo];
-	uint32_t val = dev->Deadline[TrigNo];
+	uint64_t val = dev->Deadline[TrigNo];
 
 	*cmp = (uint16_t)val;
 	for (uint32_t ahead = 2; ahead < 0x1000; ahead <<= 1)
 	{
-		uint32_t count = TMR01->TCNT;
+		uint64_t count = Re01TmrGetTickCount(dev->pTimer);
 
 		// Ahead of the counter, or reached with a match
-		if (((count - from) & 0xFFFFUL) < ((val - from) & 0xFFFFUL) ||
+		if (count < val ||
 			(*ielsr & ICU_IELSR0_IR_Msk))
 		{
 			return;
 		}
-		from = count;
-		val = (count + ahead) & 0xFFFFUL;
+		val = count + ahead;
 		*cmp = (uint16_t)val;
 	}
 }
@@ -110,11 +110,11 @@ static void Re01TmrCompareIRQHandler(RE01_TimerData_t *dev, int TrigNo)
 	// ahead of the counter to match after the interrupt flag is cleared.
 	while (dev->IrqMatch[TrigNo] == irq)
 	{
-		uint32_t count = TMR01->TCNT;
+		uint64_t count = Re01TmrGetTickCount(dev->pTimer);
 
-		if (!Re01TimerReached(count, dev->Deadline[TrigNo], dev->CC[TrigNo], 0xFFFFUL))
+		if (count < dev->Deadline[TrigNo])
 		{
-			if (((dev->Deadline[TrigNo] - count) & 0xFFFFUL) > dev->Margin || TMR1->TCCR == 0)
+			if ((dev->Deadline[TrigNo] - count) > dev->Margin || TMR1->TCCR == 0)
 			{
 				Re01TmrCompare(TrigNo, dev->Deadline[TrigNo]);
 				return;
@@ -125,9 +125,9 @@ static void Re01TmrCompareIRQHandler(RE01_TimerData_t *dev, int TrigNo)
 			int n = RE01_TIMER_ISR_TAIL;
 
 			while (calls < RE01_TIMER_ISR_CALLS && n-- > 0 &&
-				!Re01TimerReached(count, dev->Deadline[TrigNo], dev->CC[TrigNo], 0xFFFFUL))
+				count < dev->Deadline[TrigNo])
 			{
-				count = TMR01->TCNT;
+				count = Re01TmrGetTickCount(dev->pTimer);
 			}
 			if (n < 0 || calls >= RE01_TIMER_ISR_CALLS)
 			{
@@ -147,7 +147,7 @@ static void Re01TmrCompareIRQHandler(RE01_TimerData_t *dev, int TrigNo)
 		if (trig.Type == TIMER_TRIG_TYPE_CONTINUOUS)
 		{
 			dev->Deadline[TrigNo] = Re01TimerNextCompare(dev->Deadline[TrigNo], count,
-				dev->CC[TrigNo], 0xFFFFUL);
+				dev->CC[TrigNo]);
 		}
 		else
 		{
@@ -381,7 +381,7 @@ static uint64_t Re01TmrEnableTrigger(TimerDev_t * const pTimer, int TrigNo, uint
 
 	// TMR does not support periodic trigger.
 	// Do it manually within interrupt handler
-	dev->Deadline[TrigNo] = (TMR01->TCNT + cc) & 0xFFFFUL;
+	dev->Deadline[TrigNo] = Re01TmrGetTickCount(pTimer) + cc;
 	if (TrigNo > 0)
 	{
 		TMR01->TCORB = (uint16_t)dev->Deadline[TrigNo];

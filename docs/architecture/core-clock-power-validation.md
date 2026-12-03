@@ -242,7 +242,8 @@ table above identifies the exact firmware used for each board measurement.
 | --- | --- |
 | SAMD11 and SAMD21 | Emulated SystemInit with all eight CPU dividers on the 48 MHz root and the 8 MHz fallback. Midpoints, adjacent requests, both maximum-speed values, peripheral clocks and low-power restoration passed. |
 | SAM4LC and SAM4LS | Production SystemInit ran in both register models with RC80M. The CPU read 20 MHz for both maximum-speed requests, 10 MHz for a 15 MHz request and 20 MHz for 15,000,001 Hz. |
-| RA4M1 and RE01 | RA4M1 passed 60 register-model scenarios. RE01 booted the 2 MHz MOCO above and at the 1.5 MHz midpoint, then entered low power and restored the requested startup divider. EK-RE01 1500KB hardware verification is pending because the board is unavailable. |
+| RA4M1 | Passed 60 register-model scenarios. |
+| RE01 | The register model verified 2 MHz MOCO startup above and at the 1.5 MHz midpoint, low-power entry and restoration. On the EK-RE01 1500KB, CoreClockTest completed with 0 failures. Startup, shared LF/HF clock requests, timer counting after release, the 32/16/32 MHz CPU transition and three PCLK request/restore cycles passed. PCLK0 and PCLK1 returned 32 MHz and 16 MHz respectively during those cycles. |
 | R9A02G021 | Emulated the production oscillator setup on the 8 MHz MOCO for both clock-supply types. CPU and PCLKB readback, both maximum-speed requests, midpoint selection and mode restoration passed. |
 | nRF5340 application | Secure and nonsecure Debug and Release startup passed 72 emulator cases in total. At 96 MHz the core selected 64 MHz. At 96,000,001 Hz it selected 128 MHz. |
 | nRF5340 application, nRF54L15, LM20A, LM20B and nRF7120x | `python3 tests/nordic/run_startup_frequency.py` also passed 88 startup register selections. It exercises SystemInit on the nRF5340 and the boot PLL selector on nRF54L and nRF71. |
@@ -251,6 +252,40 @@ table above identifies the exact firmware used for each board measurement.
 | STM32H753 | NUCLEO-H753ZI CoreClockTest hardware pass with 0 failures. LF/HF sharing, HF timer counting after release and CPU switching (400/200/400 MHz) passed. All four APBs stayed at 100 MHz through three cycles with readable UART output. Before runtime calibration, the largest error across the 100 ms delay checks at both speeds was 0.384%. Measured factors also passed. The earlier near-200 MHz startup request was verified in the register model. [Board test and timings](../../ARM/ST/STM32H7xx/STM32H753/exemples/CoreClockTest/README.md) |
 | SAM4E and RP2 | Host tests passed for the PLL and CPU clock selections. |
 | ESP32-C | C3 and C6 startup register suites passed. The C2, C5 and C61 libraries and UART examples linked in Debug and Release. |
+
+### RE01 board results
+
+The first EK-RE01 run exposed duplicated SCI4 characters and a 16-bit timer that wrapped repeatedly during the 100 ms measurement. With the SCI fix and the reference timer at 250 kHz, the next run produced the two loop-rate measurements below. Both measured-factor checks passed, while both default checks failed.
+
+The ReleaseCFB rerun at `2ebdaaf5` verified those rates as the compiled defaults. All three timed checks passed before and after runtime calibration at both CPU speeds. The USB2 console printed the complete zero-failure summary at 1,000,000 baud. HF RC calibration reported "UNSUPPORTED or failed" and LF calibration reported "UNSUPPORTED".
+
+| CPU | Default us loop/s | Default ns loop/s | usDelay 100 ms | msDelay 100 ms | nsDelay 1000 x 100 us |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 16 MHz | 1,998,220 | 5,267,920 | 99,980 us | 99,984 us | 100,512 us |
+| 32 MHz | 3,997,978 | 10,596,992 | 99,984 us | 99,984 us | 100,132 us |
+
+EK-RE01 1500KB TimerTest (`ReleaseCFB`, 32 MHz) completed with **0 failures** on hardware at `4e62e9c7`. All nine devices passed frequency set/get and restore, counting against a second timer, single and continuous triggers, disabling triggers, ownership while disabled, re-enable and reinitialization after PowerOff.
+
+| Timer devices | Hardware | Continuous period | Callbacks per device | One-second delay per device (us, in device order) |
+| --- | --- | ---: | ---: | --- |
+| 0, 1 | AGT0, AGT1 | 10,009 us | 10 | 1,003,252 / 1,002,902 |
+| 2 | Cascaded TMR0/1 | 4,095 us | 25 | 1,000,287 |
+| 3, 4 | GPT0, GPT1 (32-bit) | 10,000 us | 10 | 1,000,312 / 1,000,320 |
+| 5 through 8 | GPT2 through GPT5 (16-bit) | 2,047 us | 51 | 1,000,335 / 1,000,320 / 1,000,349 / 1,000,334 |
+
+The first `sDelay(1)` returned true. TimerTest measured 1,003,085 us and the independent GPT0 reference measured 1,003,135 us on the same call. With the LF clock running, the delay measured 1,003,085 us. With both low-power timers held, it measured 1,000,338 us. The zero-second call passed. These are end-to-end measurements. The low-power counter comparisons also showed about 0.3% difference from the HF reference, so the one-second excess includes clock-rate error.
+
+The earlier run had eleven visible failures. Its first delay read 317 us, and timer 2 and timers 5 through 8 each missed both the single and continuous trigger checks. The register suite covers delayed interrupt service across a 16-bit wrap and a premature AGT compare flag. The board rerun passed all eleven checks.
+
+EK-RE01 1500KB CorePowerTest (`ReleaseCFB`, `e5ad3497`) reported capabilities `0x4f`. Across seven boots, all 21 automatic Standby timer wakes passed the CPU/peripheral clock, UART rate and static/stack RAM checks. Reduced CPU power mode, performance restoration and wake-pin configuration and rearm passed on each boot. The port reported retention registers and System OFF RAM retention as unsupported.
+
+The operator confirmed that RES was pressed at the Standby button prompt. Each of the six subsequent boot banners reported pin reset (`0x00000002`). The capture ended at the same prompt on the seventh boot. In the subsequent run, SW3 resumed Standby on all three presses. CPU/peripheral clock, UART rate and static/stack RAM checks passed on every resume. The test printed 30 checks and zero failures before System OFF. The operator pressed SW3 at the System OFF prompt and saw no reboot banner. That run ended at the prompt.
+
+The production port had the WS1 debug-status restriction on its System OFF entry path. With either debug bit set in normal power mode, it disabled interrupts and entered ordinary Sleep. The register model reproduces that path on the earlier revision. The corrected port requests Deep Standby with IRQ2-DS armed in all four combinations of debug-status bits in normal power mode. The earlier board run did not record the debug bits, so the cause of that missed wake remains undetermined.
+
+**EK-RE01 1500KB System OFF pin wake passed on hardware** (`ReleaseCFB`, `a2be169d`). The first boot reported pin reset (`0x00000002`). Twice in succession, a press of SW3 after the System OFF prompt started a new boot with the pin-wake reason (`0x00000100`). All three boots completed 30 checks with zero failures, including three timer wakes and three SW3 wakes from Standby per boot. After each summary the separate IRQ2-DS arming check passed, with `SYOCDCR = 0x00` and `PWSTF = 0x01`. The capture ended at the third System OFF prompt.
+
+### Consolidated branch checks
 
 On the consolidated branch, all 14 tests in the three Nordic scripts listed
 below passed, including the four assertions that failed on the earlier

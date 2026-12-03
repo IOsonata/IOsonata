@@ -54,12 +54,19 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define LED2_PINOP			IOPINOP_GPIO
 
 #define UART_DEVNO			4
+#if defined(RE01_1500KB_CFB)
+// EK-RE01 1500KB USB2 serial bridge, SCI4.
+#define UART_RX_PORT		8
+#define UART_RX_PIN			13
+#define UART_TX_PORT		8
+#define UART_TX_PIN			12
+#else
 #define UART_RX_PORT		2
 #define UART_RX_PIN			2
-#define UART_RX_PINOP		IOPINOP_FUNC3
-
 #define UART_TX_PORT		2
 #define UART_TX_PIN			3
+#endif
+#define UART_RX_PINOP		IOPINOP_FUNC3
 #define UART_TX_PINOP		IOPINOP_FUNC3
 
 #define LED_PINS_MAP	{ \
@@ -80,12 +87,17 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define WAKE_BUT_PINOP IOPINOP_GPIO
 #define WAKE_BUT_SENSE IOPINSENSE_LOW_TRANSITION
 #define UART_BAUDRATE 1000000
-#ifndef POWER_DEMO_RESUME_WAKE
-#define POWER_DEMO_RESUME_WAKE 1
+// The RE01 SCI driver supports polling or interrupts. It rejects DMA.
+#define CORE_POWER_TEST_POLLING_CONSOLE 1
+
+#if defined(RE01_1500KB_CFB) && !defined(CHIP_VERSION_WS1)
+#define WAKE_BUT_SYSTEM_OFF 1
+#define CORE_POWER_TEST_OFF_STATUS(PrintPair) \
+	PrintPair("System OFF SYOCDCR 0x", SYSTEM->SYOCDCR, ", PWSTF 0x", SYSTEM->PWSTF, "\r\n")
+// SW3 must reach the dedicated Deep Standby input on a falling edge.
+#define CORE_POWER_TEST_OFF_PIN_ARMED() \
+	((SYSTEM->DPSIER0 & SYSTEM_DPSIER0_DIRQ2E_Msk) != 0 && \
+	 (SYSTEM->DPSIEGR0 & SYSTEM_DPSIEGR0_DIRQ2EG_Msk) == 0)
 #endif
-#if POWER_DEMO_RESUME_WAKE
-#define POWER_DEMO_STANDBY_RAM_TEST 1
-#endif
-#define POWER_DEMO_UART_DMA false
 
 #endif // __BOARD_H__

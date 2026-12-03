@@ -82,6 +82,8 @@ static void Re01GptDisableTrigger(TimerDev_t *pTimer, int TrigNo)
 	EnableInterrupt(state);
 }
 
+static uint64_t Re01GptGetTickCount(TimerDev_t *pTimer);
+
 // Writes the compare value of the trigger deadline. A value the counter
 // reaches before it is written matches only after a counter wrap: it is then
 // written again ahead of the counter, the interrupt checks the deadline.
@@ -90,23 +92,21 @@ __attribute__((noinline)) static void Re01GptArm(RE01_TimerData_t *dev, int Trig
 {
 	volatile uint32_t *cmp = Re01GptCompare(dev, TrigNo);
 	uint32_t mask = Re01GptMask(dev);
-	uint32_t from = dev->Deadline[TrigNo] - dev->CC[TrigNo];
-	uint32_t val = dev->Deadline[TrigNo];
+	uint64_t val = dev->Deadline[TrigNo];
 
-	*cmp = val;
+	*cmp = (uint32_t)val & mask;
 	for (uint32_t ahead = 2; ahead < 0x1000; ahead <<= 1)
 	{
-		uint32_t count = dev->pGptReg->GTCNT & mask;
+		uint64_t count = Re01GptGetTickCount(dev->pTimer);
 
 		// Ahead of the counter, or reached with a match
-		if (((count - from) & mask) < ((val - from) & mask) ||
+		if (count < val ||
 			(dev->pGptReg->GTST & (1UL << TrigNo)))
 		{
 			return;
 		}
-		from = count;
-		val = (count + ahead) & mask;
-		*cmp = val;
+		val = count + ahead;
+		*cmp = (uint32_t)val & mask;
 	}
 }
 
@@ -132,14 +132,14 @@ static void Re01GptCompareIRQHandler(int IntNo, void *pCtx)
 	// ahead of the counter to match after the interrupt flag is cleared.
 	while (dev->IrqMatch[i] == (IRQn_Type)IntNo)
 	{
-		uint32_t count = dev->pGptReg->GTCNT & mask;
+		uint64_t count = Re01GptGetTickCount(dev->pTimer);
 
-		if (!Re01TimerReached(count, dev->Deadline[i], dev->CC[i], mask))
+		if (count < dev->Deadline[i])
 		{
-			if (((dev->Deadline[i] - count) & mask) > dev->Margin ||
+			if ((dev->Deadline[i] - count) > dev->Margin ||
 				(dev->pGptReg->GTCR & GPT320_GTCR_CST_Msk) == 0)
 			{
-				*Re01GptCompare(dev, i) = dev->Deadline[i];
+				*Re01GptCompare(dev, i) = (uint32_t)dev->Deadline[i] & mask;
 				return;
 			}
 			// Too close to return before it: wait for it, shorter than
@@ -148,9 +148,9 @@ static void Re01GptCompareIRQHandler(int IntNo, void *pCtx)
 			int n = RE01_TIMER_ISR_TAIL;
 
 			while (calls < RE01_TIMER_ISR_CALLS && n-- > 0 &&
-				!Re01TimerReached(count, dev->Deadline[i], dev->CC[i], mask))
+				count < dev->Deadline[i])
 			{
-				count = dev->pGptReg->GTCNT & mask;
+				count = Re01GptGetTickCount(dev->pTimer);
 			}
 			if (n < 0 || calls >= RE01_TIMER_ISR_CALLS)
 			{
@@ -170,7 +170,7 @@ static void Re01GptCompareIRQHandler(int IntNo, void *pCtx)
 		dev->pGptReg->GTST &= ~(1UL << i);
 		if (trig.Type == TIMER_TRIG_TYPE_CONTINUOUS)
 		{
-			dev->Deadline[i] = Re01TimerNextCompare(dev->Deadline[i], count, dev->CC[i], mask);
+			dev->Deadline[i] = Re01TimerNextCompare(dev->Deadline[i], count, dev->CC[i]);
 		}
 		else
 		{
@@ -365,7 +365,7 @@ static uint64_t Re01GptEnableTrigger(TimerDev_t *pTimer, int TrigNo, uint64_t ns
 	dev->Trigger[TrigNo] = {Type, 0, Handler, pContext};
 	dev->pGptReg->GTST &= ~(1UL << TrigNo);
 	Re01TimerClearPending(irq);
-	dev->Deadline[TrigNo] = (dev->pGptReg->GTCNT + (uint32_t)cc) & mask;
+	dev->Deadline[TrigNo] = Re01GptGetTickCount(pTimer) + cc;
 	Re01GptArm(dev, TrigNo);
 
 	// Period of the counts, computed once the period has started

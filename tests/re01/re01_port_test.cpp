@@ -1,5 +1,6 @@
 // Register-level regression checks; this is not a hardware peripheral emulator.
 #include <cassert>
+#include <csetjmp>
 #include <cmath>
 #include <initializer_list>
 #include <cstdio>
@@ -7,11 +8,13 @@
 #include <sys/mman.h>
 #include "re01xxx.h"
 #include "interrupt_re01.h"
+#include "idelay.h"
 #include "timer_re01.h"
 #include "coredev/iopincfg.h"
 #include "coredev/uart.h"
 #include "coredev/i2c.h"
 #include "coredev/spi.h"
+#include "../../ARM/Renesas/RE01/RE01_1500KB/exemples/CoreClockTest/src/board.h"
 
 uint32_t SystemMicroSecLoopCnt;
 
@@ -89,11 +92,17 @@ SysTick_Type g_TestSysTick;
 NVIC_Type g_TestNvic;
 static int s_WfiCount;
 static uint16_t s_WfiStandby;
+static bool s_TestPowerOff;
+static std::jmp_buf s_PowerOffWfi;
 
 void TestWfi(void)
 {
 	s_WfiCount++;
 	s_WfiStandby = SYSTEM->SBYCR;
+	if (s_TestPowerOff)
+	{
+		std::longjmp(s_PowerOffWfi, 1);
+	}
 }
 
 static void irq(int Group, int Value)
@@ -251,7 +260,7 @@ static void clocks()
 	assert(SYSTEM->DPSIER0 == 0 && SYSTEM->DPSIER1 == 0);
 	assert(SYSTEM->DPSIFR0 == 4 && SYSTEM->DPSIFR1 == 0x20);
 	assert(SYSTEM->RSTSR0 == SYSTEM_RSTSR0_DPSRSTF_Msk);
-	assert(SYSTEM->SBYCR == 0 && SYSTEM->DPSBYCR == 0x40 && SYSTEM->SNZCR == 0);
+	assert(SYSTEM->SBYCR == 0 && SYSTEM->DPSBYCR == 0 && SYSTEM->SNZCR == 0);
 	SYSTEM->RSTSR0 = 0;
 	SYSTEM->SCKSCR = 0;
 	SYSTEM->HOCOMCR = 2;
@@ -506,6 +515,25 @@ static void timers()
 	assert(t.EnableTrigger(&t, 0, 0, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 0);
 	assert(t.EnableTrigger(&t, 0, 10000, (TIMER_TRIG_TYPE)2, nullptr, nullptr) == 0);
 	t.DisableTrigger(&t, 0); t.DisableTrigger(&t, 1);
+	// A full-length compare is serviced 12 ticks late, past the wrap.
+	unsigned fullPeriod = 0;
+	for (auto type : {TIMER_TRIG_TYPE_SINGLE, TIMER_TRIG_TYPE_CONTINUOUS})
+	{
+		t.Reset(&t);
+		fullPeriod = 0;
+		assert(t.EnableTrigger(&t, 0, 10000000, type, triggerCount, &fullPeriod));
+		assert(TMR01->TCORA == 65535);
+		TMR01->TCNT = 11;
+		routes[g_Re01TimerData[2].IrqOvr] |= ICU_IELSR0_IR_Msk;
+		timerIrq(g_Re01TimerData[2].IrqMatch[0]);
+		assert(fullPeriod == 1);
+		if (type == TIMER_TRIG_TYPE_CONTINUOUS)
+		{
+			assert(TMR01->TCORA == 65534);
+			t.DisableTrigger(&t, 0);
+		}
+	}
+	t.Reset(&t);
 	unsigned rearmed = 0;
 	assert(t.EnableTrigger(&t, 0, 10000, TIMER_TRIG_TYPE_SINGLE, triggerRearm, &rearmed));
 	// A compare interrupt before the deadline is not a call
@@ -544,6 +572,7 @@ static void timers()
 	a.DisableTrigger(&a, 0);
 	assert((ICU->WUPEN & ICU_WUPEN_AGT0CAWUPEN_Msk) == 0);
 	assert(a.EnableTrigger(&a, 0, 100000000, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr));
+	AGT0->AGT = AGT0->AGTCMA;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk; timerIrq(g_Re01TimerData[0].IrqMatch[0]);
 	assert(a.FindAvailTrigger(&a) == 0 && (ICU->WUPEN & ICU_WUPEN_AGT0CAWUPEN_Msk) == 0);
 	// Above the range: the closest, the highest
@@ -566,6 +595,7 @@ static void timers()
 	assert(a.FindAvailTrigger(&a) == 1);
 	assert(a.EnableTrigger(&a, 1, 20000, TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr) == 20000);
 	assert(a.FindAvailTrigger(&a) == -1);
+	AGT0->AGT = AGT0->AGTCMA;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk;
 	irq(2, 4); assert(a.FindAvailTrigger(&a) == 0);
 	assert(countRoutes() == 3); // TMR overflow, AGT overflow and continuous B
@@ -584,26 +614,29 @@ static void timers()
 	assert(a.GetTickCount(&a) == 0x10004 + lost && a.Rollover == lost);
 	timerIrq(g_Re01TimerData[0].IrqOvr);
 	assert(overflowReads[0] == 0x10004 + lost && a.GetTickCount(&a) == 0x10004 + lost);
-	// Next deadline 720 (480 + 240), reached once the counts missed are added:
-	// the next count, the deadline kept
-	uint16_t at = 720 - 2 * lost + 1;
-	assert(lost < 120);
-	AGT0->AGT = 0xFFFF - at; AGT0->AGTCR |= AGT0_AGTCR_TCMBF_Msk;
+	// A full counter wrap passed with compare B pending. Preserve the
+	// 240-tick phase and skip the periods missed during that wrap.
+	AGT0->AGT = 0xFFFF - 500;
+	AGT0->AGTCR |= AGT0_AGTCR_TCMBF_Msk;
 	timerIrq(g_Re01TimerData[0].IrqMatch[1]);
-	assert(AGT0->AGTCMB == 0xFFFF - (at + 1) && a.Rollover == 0x10000 + 2 * lost);
-	assert(g_Re01TimerData[0].Deadline[1] == 720);
+	uint64_t next = ((0x10000 + 500 + lost) / 240 + 1) * 240;
+	assert(g_Re01TimerData[0].Deadline[1] == next && a.Rollover == 0x10000 + 2 * lost);
+	uint16_t ticks = next > a.Rollover + 500 ? next - a.Rollover - 500 : 1;
+	assert(AGT0->AGTCMB == (uint16_t)(AGT0->AGT - ticks));
 	a.Disable(&a); a.Reset(&a);
 	assert((AGT0->AGTCR & AGT0_AGTCR_TSTART_Msk) == 0 && a.GetTickCount(&a) == 0);
 	assert(a.Enable(&a));
 	unsigned simultaneous[2] = {};
 	assert(a.EnableTrigger(&a, 0, 10000, TIMER_TRIG_TYPE_SINGLE, triggerCount, &simultaneous[0]));
 	assert(a.EnableTrigger(&a, 1, 10000, TIMER_TRIG_TYPE_SINGLE, triggerCount, &simultaneous[1]));
+	AGT0->AGT = AGT0->AGTCMB;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk | AGT0_AGTCR_TCMBF_Msk;
 	timerIrq(g_Re01TimerData[0].IrqMatch[0]);
 	assert(simultaneous[0] == 1 && simultaneous[1] == 1 && countRoutes() == 2);
 	timerEvents[0] &= ~TIMER_EVT_TRIGGER(1);
 	assert(a.EnableTrigger(&a, 0, 10000, TIMER_TRIG_TYPE_SINGLE, triggerFailReinit, &cfg));
 	assert(a.EnableTrigger(&a, 1, 10000, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr));
+	AGT0->AGT = AGT0->AGTCMB;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk | AGT0_AGTCR_TCMBF_Msk;
 	timerIrq(g_Re01TimerData[0].IrqMatch[0]);
 	assert(a.Freq != 0 && (timerEvents[0] & TIMER_EVT_TRIGGER(1)));
@@ -611,8 +644,10 @@ static void timers()
 	a.Disable(&a);
 	assert(TimerInit(&a, &cfg)); // the second callback survived first-callback failure
 	assert(a.EnableTrigger(&a, 0, 10000, TIMER_TRIG_TYPE_SINGLE, triggerRearm, &rearmed));
+	AGT0->AGT = AGT0->AGTCMA;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk; timerIrq(g_Re01TimerData[0].IrqMatch[0]);
 	assert(rearmed == 3 && a.FindAvailTrigger(&a) == 1);
+	AGT0->AGT = AGT0->AGTCMA;
 	AGT0->AGTCR |= AGT0_AGTCR_TCMAF_Msk; timerIrq(g_Re01TimerData[0].IrqMatch[0]);
 	assert(rearmed == 4 && a.FindAvailTrigger(&a) == 0);
 	assert(a.EnableTrigger(&a, 0, UINT64_MAX, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) ==
@@ -629,6 +664,23 @@ static void timers()
 
 	static TimerDev_t b = {};
 	cfg.DevNo = 1;
+	// The first sDelay uses AGT1 on LOCO. A stale compare flag at startup
+	// must leave the one-second trigger armed until its counter deadline.
+	cfg.ClkSrc = TIMER_CLKSRC_LFRC;
+	cfg.Freq = 32768;
+	assert(TimerInit(&b, &cfg));
+	unsigned cold = 0;
+	assert(b.EnableTrigger(&b, 0, 1000000000ULL, TIMER_TRIG_TYPE_SINGLE, triggerCount, &cold));
+	AGT1->AGTCR |= AGT0_AGTCR_TCMAF_Msk;
+	timerIrq(g_Re01TimerData[1].IrqMatch[0]);
+	assert(cold == 0 && b.FindAvailTrigger(&b) == -1);
+	AGT1->AGT = AGT1->AGTCMA;
+	AGT1->AGTCR |= AGT0_AGTCR_TCMAF_Msk;
+	timerIrq(g_Re01TimerData[1].IrqMatch[0]);
+	assert(cold == 1 && b.FindAvailTrigger(&b) == 0);
+	assert(TimerPowerOff(&b));
+	cfg.ClkSrc = TIMER_CLKSRC_HFRC;
+	cfg.Freq = 24000000;
 	// A wake bit set before TimerInit is not changed by the driver
 	ICU->WUPEN |= ICU_WUPEN_AGT1CAWUPEN_Msk;
 	assert(TimerInit(&b, &cfg));
@@ -747,19 +799,20 @@ static void gptTimers()
 		reg->GTCNT = mask - 10;
 		assert(timer.EnableTrigger(&timer, 0, 10000, TIMER_TRIG_TYPE_CONTINUOUS, triggerCount, &hits[0]));
 		assert(reg->GTCCRA == 19);
-		reg->GTCNT = 24; reg->GTST |= 1; timerIrq(dev.IrqMatch[0]);
+		reg->GTCNT = 24; reg->GTST |= GPT320_GTST_TCFPO_Msk | 1; timerIrq(dev.IrqMatch[0]);
 		assert(reg->GTCCRA == 49); // phase preserved through counter wrap
 		reg->GTCNT = 109; reg->GTST |= 1; timerIrq(dev.IrqMatch[0]);
-		assert(reg->GTCCRA == 139 && dev.Deadline[0] == 139); // skip missed periods
+		assert(reg->GTCCRA == 139 && dev.Deadline[0] == (uint64_t)mask + 1 + 139); // skip missed periods
 		// A deadline closer than the margin when the interrupt returns: the
 		// counter does not run here, the wait ends and the compare is after
 		// the deadline, the deadline kept
 		reg->GTCNT = 130; reg->GTST |= 1; timerIrq(dev.IrqMatch[0]);
-		assert(dev.Margin > 9 && reg->GTCCRA == 130 + dev.Margin + 1 && dev.Deadline[0] == 139);
-		reg->GTCNT = mask - 1; assert(timer.GetTickCount(&timer) == mask - 1);
+		assert(dev.Margin > 9 && reg->GTCCRA == 130 + dev.Margin + 1 && dev.Deadline[0] == (uint64_t)mask + 1 + 139);
+		timerIrq(dev.IrqOvr);
+		reg->GTCNT = mask - 1; assert(timer.GetTickCount(&timer) == 2ULL * mask);
 		reg->GTCNT = 5; reg->GTST |= GPT320_GTST_TCFPO_Msk;
-		uint64_t wrapped = (uint64_t)mask + 6;
-		assert(timer.GetTickCount(&timer) == wrapped && timer.Rollover == 0);
+		uint64_t wrapped = 2ULL * (mask + 1ULL) + 5;
+		assert(timer.GetTickCount(&timer) == wrapped && timer.Rollover == (uint64_t)mask + 1);
 		timerIrq(dev.IrqOvr);
 		assert(overflowReads[no] == wrapped && timer.GetTickCount(&timer) == wrapped);
 		routes[dev.IrqOvr] |= ICU_IELSR0_IR_Msk;
@@ -795,6 +848,23 @@ static void gptTimers()
 		assert(timer.SetFrequency(&timer, 48000000) == 48000000 && reg->GTCR != cr && dev.CC[0] == mask);
 		assert(timer.SetFrequency(&timer, 3000000) == 3000000);
 		timer.DisableTrigger(&timer, 0);
+		// One counter wrap is pending when the compare ISR runs late.
+		for (auto type : {TIMER_TRIG_TYPE_SINGLE, TIMER_TRIG_TYPE_CONTINUOUS})
+		{
+			timer.Reset(&timer);
+			unsigned calls = 0;
+			assert(timer.EnableTrigger(&timer, 0, tooLong, type, triggerCount, &calls));
+			assert(reg->GTCCRA == mask);
+			reg->GTCNT = 11;
+			reg->GTST |= GPT320_GTST_TCFPO_Msk | 1;
+			timerIrq(dev.IrqMatch[0]);
+			assert(calls == 1);
+			if (type == TIMER_TRIG_TYPE_CONTINUOUS)
+			{
+				assert(reg->GTCCRA == mask - 1);
+				timer.DisableTrigger(&timer, 0);
+			}
+		}
 		assert(!TimerEnableExtTrigger(&timer, 0, TIMER_EXTTRIG_SENSE_TOGGLE));
 		exhaust();
 		uint32_t deadline = reg->GTCCRA;
@@ -899,12 +969,15 @@ static void uarts()
 	uint8_t data[] = {0x12, 0x34};
 	SCI9->SSR = SCI2_SSR_TDRE_Msk;
 	assert(u.DevIntrf.TxData(&u.DevIntrf, data, 1) == 1 && SCI9->TDR == data[0]);
+	// A transfer to an idle shift register can immediately reassert TDRE.
+	assert(SCI9->SSR == SCI2_SSR_TDRE_Msk);
 	SCI9->SSR = 0;
 	assert(u.DevIntrf.TxData(&u.DevIntrf, data, 1) == 0);
 	*(volatile uint8_t*)&SCI9->RDR = 0x56;
 	SCI9->SSR = SCI2_SSR_RDRF_Msk;
 	assert(u.DevIntrf.RxData(&u.DevIntrf, data, 2) == 1 && data[0] == 0x56);
-	assert((SCI9->SSR & SCI2_SSR_RDRF_Msk) == 0);
+	// The memory fixture has no SCI side effects. RDR access must leave SSR alone.
+	assert(SCI9->SSR == SCI2_SSR_RDRF_Msk);
 	cfg.bIntMode = true;
 	exhaust(5); // TXI has no free line; RXI and ERI partial allocations must be released.
 	int busy = countRoutes();
@@ -917,13 +990,15 @@ static void uarts()
 	data[0] = 0x12; data[1] = 0x34;
 	assert(u.DevIntrf.TxData(&u.DevIntrf, data, 2) == 2 && SCI9->TDR == 0x12);
 	assert(SCI9->SCR & SCI2_SCR_TIE_Msk);
+	assert(SCI9->SSR == SCI2_SSR_TDRE_Msk);
 	SCI9->SSR |= SCI2_SSR_TDRE_Msk;
 	irq(5, 0x1C);
 	assert(SCI9->TDR == 0x34 && (SCI9->SCR & SCI2_SCR_TIE_Msk) == 0);
+	assert(SCI9->SSR == SCI2_SSR_TDRE_Msk);
 	SCI9->SSR = SCI2_SSR_ORER_Msk | SCI2_SSR_FER_Msk | SCI2_SSR_PER_Msk;
 	irq(7, 0x1C);
 	assert(u.RxOvrErrCnt == 1 && u.FramErrCnt == 1 && u.ParErrCnt == 1);
-	assert((SCI9->SSR & (SCI2_SSR_ORER_Msk | SCI2_SSR_FER_Msk | SCI2_SSR_PER_Msk)) == 0);
+	assert(SCI9->SSR == (SCI2_SSR_TDRE_Msk | SCI2_SSR_RDRF_Msk));
 	uint8_t received[16];
 	for (unsigned i = 0; i < 17; i++)
 	{
@@ -931,7 +1006,7 @@ static void uarts()
 		SCI9->SSR = SCI2_SSR_RDRF_Msk;
 		irq(4, 0x1C);
 	}
-	assert(u.RxDropCnt == 1 && (SCI9->SSR & SCI2_SSR_RDRF_Msk) == 0);
+	assert(u.RxDropCnt == 1 && SCI9->SSR == SCI2_SSR_RDRF_Msk);
 	assert(u.DevIntrf.RxData(&u.DevIntrf, received, sizeof(received)) == 16);
 	for (unsigned i = 0; i < 16; i++) assert(received[i] == i);
 	// The handler clears the flag first: a byte received while it runs calls
@@ -1050,11 +1125,93 @@ static void standby()
 	ICU->WUPEN = wake;
 }
 
+// Observe SystemPowerOff at its first WFI, before a physical wake would reset.
+static void powerOffWithPin(uint8_t Debug, uint8_t OtherWake = 0)
+{
+	const uint8_t pin = SYSTEM_DPSIER0_DIRQ2E_Msk;
+
+	*(volatile uint8_t *)&SYSTEM->PWSTF = SYSTEM_PWSTF_ALLPWONM_Msk;
+	SYSTEM->SYOCDCR = Debug;
+	SYSTEM->DPSIER0 = pin;
+	SYSTEM->DPSIEGR0 = 0;
+	SYSTEM->DPSIER1 = OtherWake;
+	SYSTEM->DPSIFR0 = pin;
+	SYSTEM->DPSBYCR = 0;
+	s_TestPowerOff = true;
+	if (setjmp(s_PowerOffWfi) == 0)
+	{
+		SystemPowerOff();
+		assert(false);
+	}
+	s_TestPowerOff = false;
+#if defined(CHIP_VERSION_WS1)
+	if (Debug != 0U || (OtherWake & SYSTEM_DPSIER1_DCCCIE_Msk) == 0U)
+	{
+		assert(SYSTEM->SBYCR == 0 && SYSTEM->DPSBYCR == 0);
+		return;
+	}
+#endif
+	assert(SYSTEM->SBYCR == SYSTEM_SBYCR_SSBY_Msk);
+	assert(SYSTEM->DPSBYCR == (SYSTEM_DPSBYCR_DPSBY_Msk | SYSTEM_DPSBYCR_IOKEEP_Msk));
+	assert(SYSTEM->DPSIER0 == pin && SYSTEM->DPSIEGR0 == 0 && SYSTEM->DPSIFR0 == 0);
+}
+
+static void clockTestDelayReference()
+{
+	TimerDev_t timer = {};
+	TimerCfg_t cfg = {.DevNo = TimerGetHighFreqDevNo(), .ClkSrc = TIMER_CLKSRC_DEFAULT,
+		.Freq = CORE_CLOCK_TEST_HF_TIMER_FREQ, .IntPrio = CLOCK_DEMO_IRQ_PRIORITY};
+	uint32_t start;
+
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
+	g_McuOsc.CoreOsc.Freq = 32000000U;
+	// Model the running HOCO and the EK clock dividers after startup.
+	SYSTEM->SCKSCR = 0;
+	SYSTEM->HOCOCR = 0;
+	SYSTEM->HOCOMCR = 1;
+	*(volatile uint8_t *)&SYSTEM->OSCSF = SYSTEM_OSCSF_HOCOSF_Msk;
+	SYSTEM->SCKDIVCR = 1UL << SYSTEM_SCKDIVCR_PCKB_Pos;
+	SystemCoreClockUpdate();
+	assert(SystemCoreClockGet() == CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ);
+	for (auto mode : {SYSTEM_POWER_MODE_PERFORMANCE, SYSTEM_POWER_MODE_LOW_POWER, SYSTEM_POWER_MODE_PERFORMANCE})
+	{
+		assert(SystemPowerModeSet(mode));
+		if (mode == SYSTEM_POWER_MODE_LOW_POWER)
+		{
+			assert(SystemCoreClockGet() == 16000000U);
+			assert(SystemMicroSecLoopCnt == UsDelayFactor(1998220U));
+			assert(SystemnsDelayFactor == NsDelayFactor(5267920U));
+		}
+		else
+		{
+			assert(SystemCoreClockGet() == 32000000U);
+			assert(SystemMicroSecLoopCnt == UsDelayFactor(3997978U));
+			assert(SystemnsDelayFactor == NsDelayFactor(10596992U));
+		}
+		assert(TimerInit(&timer, &cfg));
+		assert(timer.Freq == 250000U);
+		// 100 ms crossing the counter wrap before the ISR runs.
+		TMR01->TCNT = 60000U;
+		start = TimerGetMicrosecond(&timer);
+		TMR01->TCNT = 60000U + 25000U - 65536U;
+		routes[g_Re01TimerData[cfg.DevNo].IrqOvr] |= ICU_IELSR0_IR_Msk;
+		assert(TimerGetMicrosecond(&timer) - start == 100000U);
+		assert(TimerPowerOff(&timer));
+	}
+}
+
 int main()
 {
 	assert(mmap((void*)0x40000000, 0xA0000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
 	assert(mmap((void*)0x407fe000, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
 	assert(mmap((void*)FLASH_BASE, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
 	clocks(); icuAndGpio(); timers(); gptTimers(); uarts(); busRates(); standby();
+	clockTestDelayReference();
+	powerOffWithPin(0);
+	powerOffWithPin(SYSTEM_SYOCDCR_DOCDF_Msk);
+	powerOffWithPin(SYSTEM_SYOCDCR_DBGEN_Msk);
+	powerOffWithPin(SYSTEM_SYOCDCR_DBGEN_Msk | SYSTEM_SYOCDCR_DOCDF_Msk);
+	powerOffWithPin(0, SYSTEM_DPSIER1_DCCCIE_Msk);
+	powerOffWithPin(SYSTEM_SYOCDCR_DBGEN_Msk, SYSTEM_DPSIER1_DCCCIE_Msk);
 	puts("RE01 clock, ICU, GPIO, timer, UART, I2C, SPI rate and sleep regression checks passed");
 }
