@@ -47,4 +47,20 @@ loop rates. The nsDelay column is the total for 1000 calls of 100 us.
 | 200 | 57067215 | 199432374 | 99868 | 99872 | 99812 |
 
 The STM32H753 port now uses these two measurements in SystemCoreClockUpdate.
-A board run with the new defaults is pending.
+
+## Hardware confirmation of the default factors
+
+The NUCLEO-H753ZI run with the updated defaults finished with **0 failures**.
+The table gives the timings before runtime calibration for a 100000 us target.
+
+| CPU (MHz) | usDelay (us) | msDelay (us) | 1000 x 100 us nsDelay (us) |
+| ---: | ---: | ---: | ---: |
+| 400 | 99868 | 99868 | 99616 |
+| 200 | 99868 | 99868 | 99812 |
+
+The largest error was 384 us (0.384%). Runtime calibration also passed at
+both speeds. LF and HF clock sharing, HF timer counting after release, and
+the 400 to 200 to 400 MHz CPU transition passed. All four APBs stayed at
+100 MHz through three cycles. The PCLK0 selection and restoration checks
+passed with readable UART output. HF RC calibration reported
+`UNSUPPORTED or failed` and did not contribute to the failure count.
