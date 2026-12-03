@@ -277,7 +277,9 @@ The earlier run had eleven visible failures. Its first delay read 317 us, and ti
 
 EK-RE01 1500KB CorePowerTest (`ReleaseCFB`, `e5ad3497`) reported capabilities `0x4f`. Across seven boots, all 21 automatic Standby timer wakes passed the CPU/peripheral clock, UART rate and static/stack RAM checks. Reduced CPU power mode, performance restoration and wake-pin configuration and rearm passed on each boot. The port reported retention registers and System OFF RAM retention as unsupported.
 
-The operator confirmed that RES was pressed at the Standby button prompt. Each of the six subsequent boot banners reported pin reset (`0x00000002`). The capture ended at the same prompt on the seventh boot. Button resume, the completion summary and System OFF pin wake are still unverified.
+The operator confirmed that RES was pressed at the Standby button prompt. Each of the six subsequent boot banners reported pin reset (`0x00000002`). The capture ended at the same prompt on the seventh boot. In the subsequent run, SW3 resumed Standby on all three presses. CPU/peripheral clock, UART rate and static/stack RAM checks passed on every resume. The test printed 30 checks and zero failures before System OFF. The operator pressed SW3 at the System OFF prompt and saw no reboot banner. The UART capture ends at that prompt. Deep Standby entry and reset-on-wake remain unverified.
+
+The production port had the WS1 debug-status restriction on its System OFF entry path. With either debug bit set in normal power mode, it disabled interrupts and entered ordinary Sleep. The register model reproduces that path on the earlier revision. The corrected port requests Deep Standby with IRQ2-DS armed in all four combinations of debug-status bits in normal power mode. The original UART run did not report those bits. The next image prints them and checks the IRQ2-DS enable and edge before prompting for SW3.
 
 On the consolidated branch, all 14 tests in the three Nordic scripts listed
 below passed, including the four assertions that failed on the earlier

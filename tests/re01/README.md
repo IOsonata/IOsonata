@@ -333,7 +333,14 @@ once more at the System OFF prompt. Keep recording through the next boot.
 The reset reason must include the pin-wake bit (`0x00000100`). The port
 has no retention registers for the shared test's cross-boot marker.
 
-Debug attachment prevents Deep Standby entry. Early WS1 silicon requires
+Before System OFF, the EK prints SYOCDCR (debug status) and PWSTF (power
+mode), then checks that IRQ2-DS is enabled for a falling edge. Press SW3
+after the final prompt. On production silicon the two debug status bits
+alone do not prohibit Deep Standby entry from normal mode. See the
+[RE01 datasheet, section 2.7.2.2](https://my.avnet.com/wcm/connect/c900ec12-19eb-4228-87e2-bf4d8c2ed64a/Datasheet_RE01%2B1500KB.pdf)
+and the Renesas RE01 driver function `R_LPM_DSTBYModeEntry`.
+
+Early WS1 silicon requires
 `CHIP_VERSION_WS1` in both builds and an application-configured CCC wake
 source for Deep Standby. The example enables the SW3-only System OFF test
 on the production CFB kit.

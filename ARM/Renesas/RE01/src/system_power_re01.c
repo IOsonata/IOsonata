@@ -158,6 +158,10 @@ void SystemSleep(void)
 
 void SystemPowerOff(void)
 {
+	bool ready = true;
+	uint16_t protection;
+	bool sleep;
+
 	(void)DisableInterrupt();
 	SysTick->CTRL = 0;
 	SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
@@ -165,17 +169,16 @@ void SystemPowerOff(void)
 	NVIC->ICPR[0] = UINT32_MAX;
 	SCB->SCR &= ~(SCB_SCR_SLEEPONEXIT_Msk | SCB_SCR_SLEEPDEEP_Msk);
 
-	// Debug prevents Boost transitions and can prevent Deep Standby entry.
-	bool ready = (SYSTEM->SYOCDCR & (SYSTEM_SYOCDCR_DOCDF_Msk | SYSTEM_SYOCDCR_DBGEN_Msk)) == 0;
 #if defined(CHIP_VERSION_WS1)
-	// WS1 restrictions 51/52 require an application-configured CCC wake.
-	ready = ready && (SYSTEM->DPSIER1 & SYSTEM_DPSIER1_DCCCIE_Msk) != 0;
+	// WS1 restrictions 1, 51 and 52 apply to Deep Standby.
+	ready = (SYSTEM->SYOCDCR & (SYSTEM_SYOCDCR_DOCDF_Msk | SYSTEM_SYOCDCR_DBGEN_Msk)) == 0 &&
+		(SYSTEM->DPSIER1 & SYSTEM_DPSIER1_DCCCIE_Msk) != 0;
 #endif
 	if (ready)
 	{
 		ready = Re01LeaveBoostMode();
 	}
-	uint16_t protection = SYSTEM->PRCR & 0xfU;
+	protection = SYSTEM->PRCR & 0xfU;
 	SYSTEM->PRCR = 0xa502U | protection;
 	if (ready)
 	{
@@ -196,7 +199,7 @@ void SystemPowerOff(void)
 		// to an application that has already shut its devices down.
 		SYSTEM->SBYCR = 0;
 	}
-	bool sleep = ready || SYSTEM->SBYCR == 0;
+	sleep = ready || SYSTEM->SBYCR == 0;
 	SYSTEM->PRCR = 0xa500U | protection;
 	__DSB();
 	while (1)

@@ -1,5 +1,6 @@
 // Register-level regression checks; this is not a hardware peripheral emulator.
 #include <cassert>
+#include <csetjmp>
 #include <cmath>
 #include <initializer_list>
 #include <cstdio>
@@ -91,11 +92,17 @@ SysTick_Type g_TestSysTick;
 NVIC_Type g_TestNvic;
 static int s_WfiCount;
 static uint16_t s_WfiStandby;
+static bool s_TestPowerOff;
+static std::jmp_buf s_PowerOffWfi;
 
 void TestWfi(void)
 {
 	s_WfiCount++;
 	s_WfiStandby = SYSTEM->SBYCR;
+	if (s_TestPowerOff)
+	{
+		std::longjmp(s_PowerOffWfi, 1);
+	}
 }
 
 static void irq(int Group, int Value)
@@ -1118,6 +1125,37 @@ static void standby()
 	ICU->WUPEN = wake;
 }
 
+// Observe SystemPowerOff at its first WFI, before a physical wake would reset.
+static void powerOffWithPin(uint8_t Debug, uint8_t OtherWake = 0)
+{
+	const uint8_t pin = SYSTEM_DPSIER0_DIRQ2E_Msk;
+
+	*(volatile uint8_t *)&SYSTEM->PWSTF = SYSTEM_PWSTF_ALLPWONM_Msk;
+	SYSTEM->SYOCDCR = Debug;
+	SYSTEM->DPSIER0 = pin;
+	SYSTEM->DPSIEGR0 = 0;
+	SYSTEM->DPSIER1 = OtherWake;
+	SYSTEM->DPSIFR0 = pin;
+	SYSTEM->DPSBYCR = 0;
+	s_TestPowerOff = true;
+	if (setjmp(s_PowerOffWfi) == 0)
+	{
+		SystemPowerOff();
+		assert(false);
+	}
+	s_TestPowerOff = false;
+#if defined(CHIP_VERSION_WS1)
+	if (Debug != 0U || (OtherWake & SYSTEM_DPSIER1_DCCCIE_Msk) == 0U)
+	{
+		assert(SYSTEM->SBYCR == 0 && SYSTEM->DPSBYCR == 0);
+		return;
+	}
+#endif
+	assert(SYSTEM->SBYCR == SYSTEM_SBYCR_SSBY_Msk);
+	assert(SYSTEM->DPSBYCR == (SYSTEM_DPSBYCR_DPSBY_Msk | SYSTEM_DPSBYCR_IOKEEP_Msk));
+	assert(SYSTEM->DPSIER0 == pin && SYSTEM->DPSIEGR0 == 0 && SYSTEM->DPSIFR0 == 0);
+}
+
 static void clockTestDelayReference()
 {
 	TimerDev_t timer = {};
@@ -1169,5 +1207,11 @@ int main()
 	assert(mmap((void*)FLASH_BASE, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
 	clocks(); icuAndGpio(); timers(); gptTimers(); uarts(); busRates(); standby();
 	clockTestDelayReference();
+	powerOffWithPin(0);
+	powerOffWithPin(SYSTEM_SYOCDCR_DOCDF_Msk);
+	powerOffWithPin(SYSTEM_SYOCDCR_DBGEN_Msk);
+	powerOffWithPin(SYSTEM_SYOCDCR_DBGEN_Msk | SYSTEM_SYOCDCR_DOCDF_Msk);
+	powerOffWithPin(0, SYSTEM_DPSIER1_DCCCIE_Msk);
+	powerOffWithPin(SYSTEM_SYOCDCR_DBGEN_Msk, SYSTEM_DPSIER1_DCCCIE_Msk);
 	puts("RE01 clock, ICU, GPIO, timer, UART, I2C, SPI rate and sleep regression checks passed");
 }

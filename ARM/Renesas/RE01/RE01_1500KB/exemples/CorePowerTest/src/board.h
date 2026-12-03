@@ -92,6 +92,12 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #if defined(RE01_1500KB_CFB) && !defined(CHIP_VERSION_WS1)
 #define WAKE_BUT_SYSTEM_OFF 1
+#define CORE_POWER_TEST_OFF_STATUS(PrintPair) \
+	PrintPair("System OFF SYOCDCR 0x", SYSTEM->SYOCDCR, ", PWSTF 0x", SYSTEM->PWSTF, "\r\n")
+// SW3 must reach the dedicated Deep Standby input on a falling edge.
+#define CORE_POWER_TEST_OFF_PIN_ARMED() \
+	((SYSTEM->DPSIER0 & SYSTEM_DPSIER0_DIRQ2E_Msk) != 0 && \
+	 (SYSTEM->DPSIEGR0 & SYSTEM_DPSIEGR0_DIRQ2EG_Msk) == 0)
 #endif
 
 #endif // __BOARD_H__

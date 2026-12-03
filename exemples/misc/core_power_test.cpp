@@ -556,6 +556,9 @@ int main(void)
 	int retCount;
 	bool marker;
 	bool pinWake;
+#if defined(CORE_POWER_TEST_OFF_PIN_ARMED)
+	bool armed;
+#endif
 
 	if (!UARTInit(&s_Uart, &s_UartCfg))
 	{
@@ -656,16 +659,31 @@ int main(void)
 		{
 			(void)SystemRetRegWrite(1, CORE_POWER_TEST_MARKER);
 		}
-		PowerTestText("Entering System OFF; press wake button\r\n");
-		// Do not immediately wake if the button is still held.
+		// Wait for release of the last Standby button press before prompting.
 		while (IOPinRead(WAKE_BUT_PORT, WAKE_BUT_PIN) ==
 			(WAKE_BUT_SENSE == IOPINSENSE_HIGH_TRANSITION ? 1 : 0))
 		{
 			msDelay(1);
 		}
 		IOPinSetSense(WAKE_BUT_PORT, WAKE_BUT_PIN, WAKE_BUT_SENSE);
-		// Keep interrupts enabled while UART sends the final message.
+#if defined(CORE_POWER_TEST_OFF_STATUS)
+		CORE_POWER_TEST_OFF_STATUS(PowerTestPair);
+#endif
+#if defined(CORE_POWER_TEST_OFF_PIN_ARMED)
+		armed = CORE_POWER_TEST_OFF_PIN_ARMED();
+		CorePowerTestResult("System OFF pin armed", armed);
+		if (!armed)
+		{
+			CorePowerTestSummary();
+			PowerTestFlush();
+			return 1;
+		}
+#endif
+		PowerTestText("Entering System OFF; press wake button\r\n");
+#if !CORE_POWER_TEST_POLLING_CONSOLE
+		// The polling console already waits for each transmitted character.
 		PowerTestFlush();
+#endif
 #if defined(CORE_POWER_TEST_UART_OFF) && CORE_POWER_TEST_UART_OFF
 		UARTDisable(&s_Uart);
 #endif
