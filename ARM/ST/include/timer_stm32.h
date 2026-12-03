@@ -26,9 +26,9 @@
 		         12 TIM8
 		G474   : 0 LPTIM1, 1 TIM6, 2 TIM7, 3 TIM16, 4 TIM17, 5 TIM15, 6 TIM2,
 		         7 TIM3, 8 TIM4, 9 TIM5, 10 TIM1, 11 TIM8, 12 TIM20
-		H753   : 0 TIM6, 1 TIM7, 2 TIM13, 3 TIM14, 4 TIM16, 5 TIM17,
-		         6 TIM12, 7 TIM15, 8 TIM2, 9 TIM3, 10 TIM4, 11 TIM5,
-		         12 TIM1, 13 TIM8 (LPTIM not exposed yet)
+		H753   : 0 LPTIM1, 1 TIM6, 2 TIM7, 3 TIM13, 4 TIM14, 5 TIM16, 6 TIM17,
+		         7 TIM12, 8 TIM15, 9 TIM2, 10 TIM3, 11 TIM4, 12 TIM5,
+		         13 TIM1, 14 TIM8
 		WBA65  : 0 LPTIM1, 1 LPTIM2, 2 TIM16, 3 TIM17, 4 TIM2, 5 TIM3,
 		         6 TIM4, 7 TIM1
 
@@ -82,8 +82,8 @@ SOFTWARE.
 
 // Low power timers handled by timer_lptim_stm32.cpp: LPTIM1 and LPTIM2 of
 // the parts selecting their clock in RCC_CCIPR (L4, G4) or in RCC_CCIPR1
-// and RCC_CCIPR3 (WBA).
-#if defined(LPTIM1) && (defined(RCC_CCIPR_LPTIM1SEL_Pos) || defined(RCC_CCIPR3_LPTIM1SEL_Pos))
+// and RCC_CCIPR3 (WBA). The H753 selects LPTIM1 in RCC_D2CCIP2R.
+#if defined(LPTIM1) && (defined(RCC_CCIPR_LPTIM1SEL_Pos) || defined(RCC_CCIPR3_LPTIM1SEL_Pos) || defined(STM32H753xx))
 #define ST_LPTIM1
 #endif
 #if defined(LPTIM2) && (defined(RCC_CCIPR_LPTIM2SEL_Pos) || defined(RCC_CCIPR1_LPTIM2SEL_Pos))
@@ -140,7 +140,7 @@ void Stm32LptimIRQHandler(int IrqNo);
 #else
 #define ST_TIM_HF_REQUEST		0
 #endif
-#if defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || defined(IOSONATA_STM32_WBA)
+#if defined(IOSONATA_STM32_L4) || defined(IOSONATA_STM32_G4) || defined(STM32H753xx) || defined(IOSONATA_STM32_WBA)
 #define ST_LPTIM_LF_REQUEST		1
 #else
 #define ST_LPTIM_LF_REQUEST		0

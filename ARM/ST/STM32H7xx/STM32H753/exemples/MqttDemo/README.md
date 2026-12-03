@@ -43,7 +43,7 @@ For a static address, set it to `false` and configure `NET_DEMO_IP_ADDR`,
 Internet endpoints also require working routing and DNS.
 
 The board selects the existing `CryptoRngStm32Instance()` provider. Timer
-DevNo 8 and the shared IP service retain the established H753 example setup;
+DevNo 9 (TIM2) and the shared IP service retain the established H753 example setup;
 the foreground protocol pump runs every 20 milliseconds.
 
 ## Peer and protocol configuration

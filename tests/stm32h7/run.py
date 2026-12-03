@@ -18,7 +18,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 from elftools.elf.elffile import ELFFile
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_MEM_READ
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_PC
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -68,6 +68,7 @@ def emulate(path):
             if segment['p_type'] == 'PT_LOAD':
                 u.mem_write(segment['p_vaddr'], segment.data())
         symbols = {s.name: s['st_value'] for s in elf.get_section_by_name('.symtab').iter_symbols()}
+        sleep = elf.get_section_by_name('.symtab').get_symbol_by_name('SystemSleep')[0]
 
     def read(address):
         return struct.unpack('<I', u.mem_read(address, 4))[0]
@@ -90,8 +91,39 @@ def emulate(path):
             write(address, (value & ~0x38) | ((value & 7) << 3))
         elif address in (0x58024818, 0x58024804):  # PWR VOS and ACTVOS ready
             write(address, read(address) | (1 << 13))
+        elif address in (0x58024470, 0x58024474):  # BDCR.LSERDY and CSR.LSIRDY
+            value = read(address)
+            write(address, (value & ~2) | ((value & 1) << 1))
 
     u.hook_add(UC_HOOK_MEM_READ, ready)
+    lptim = 0x40002400
+
+    def timer_write(uc, access, address, size, value, data):
+        if address == 0x58024490 and value & (1 << 9):  # APB1LRSTR.LPTIM1RST
+            uc.mem_write(lptim, bytes(0x24))
+        elif address == lptim + 4:  # ICR, write one to clear
+            write(lptim, read(lptim) & ~value)
+        elif address in (lptim + 0x14, lptim + 0x18) and read(lptim + 0x10) & 1:
+            write(lptim, read(lptim) | (8 if address == lptim + 0x14 else 16))
+
+    def timer_stop(uc, address, size, data):
+        if uc.mem_read(address, 2) != b'\x30\xbf':  # WFI
+            return
+        assert read(0xe000ed10) & 4 and read(0x58024810) & 7 == 0  # Stop
+        assert read(0x58000090) & (1 << 15)  # EXTI IMR2 direct line 47
+        assert read(0x580244e8) & (1 << 9) and read(0x58024510) & (1 << 9)
+        sel = (read(0x58024454) >> 28) & 7
+        assert sel in (3, 4) and read(0x58024470 if sel == 3 else 0x58024474) & 2
+        assert read(lptim + 0x10) & 5 == 5 and read(lptim + 8) & 1
+        assert read(lptim) & read(lptim + 8) == 0, 'timer IRQ pending before Stop'
+        write(lptim + 0x1c, read(lptim + 0x14))  # advance CNT to CMP
+        write(lptim, read(lptim) | 1)
+        uc.reg_write(UC_ARM_REG_PC, (address + 2) | 1)
+
+    u.hook_add(UC_HOOK_MEM_WRITE, timer_write, begin=lptim, end=lptim + 0x24)
+    u.hook_add(UC_HOOK_MEM_WRITE, timer_write, begin=0x58024490, end=0x58024490)
+    start = sleep['st_value'] & ~1
+    u.hook_add(UC_HOOK_CODE, timer_stop, begin=start, end=start + sleep['st_size'] - 1)
     write(0x5802480c, 6)  # PWR CR3, supply configuration unlocked, LDO enabled
 
     def call(name):

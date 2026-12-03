@@ -16,7 +16,7 @@
 #define NET_DEMO_UART_RATE		1000000U
 #define NET_DEMO_UART_DMA			false
 #define NET_DEMO_INT_PRIO			6
-#define NET_DEMO_TIMER_DEVNO		8
+#define NET_DEMO_TIMER_DEVNO		9
 #define NET_DEMO_TIMER_FREQ		100000U
 #define NET_DEMO_RNG_HEADER		"crypto_rng_stm32.h"
 #define NET_DEMO_RNG()			CryptoRngStm32Instance()

@@ -39,7 +39,7 @@ when using those configurations.
 
 1. Run `Blinky`: the three user LEDs cycle.
 2. Run `TimerDemo` in Release: USART3 on the ST-LINK virtual COM port prints
-   at 1000000 baud, 8N1. Default DevNo 8 selects TIM2 at 100 kHz, with trigger
+   at 1000000 baud, 8N1. Default DevNo 9 selects TIM2 at 100 kHz, with trigger
    periods of 100, 1000, 250 and 500 ms. Debug uses semihosting; add
    `monitor arm semihosting enable` to the GDB startup commands before resume.
    Debug output appears in the OpenOCD console. Semihosting delays interrupt
@@ -417,7 +417,7 @@ and HCLK with it. The APB prescalers drop a step to keep the APB frequency, and
 the wait states follow. `SystemSleep` enters Stop with the domains in Stop and
 the regulator in low power. The HSE, the CSI and PLL1 start again on exit and
 the clock of before is selected, or the HSI when the source does not come back.
-A pin of the pin driver or an RTC interrupt wakes the MCU. The delay loop
+An enabled wake interrupt such as the LPTIM1 compare or a GPIO edge wakes the MCU. The delay loop
 factors are estimates until CoreClockTest measures them on the board. The
 TimerTest example (`exemples/TimerTest`, USART3 on the ST-LINK virtual COM
 port) runs the shared `exemples/timer/timer_test.cpp`.
@@ -458,15 +458,18 @@ Timer device numbers are virtual indices, not hardware timer numbers:
 
 | DevNo | Timer | Triggers |
 |---|---|---|
-| 0, 1 | TIM6, TIM7 | 1 each |
-| 2, 3 | TIM13, TIM14 | 1 each |
-| 4, 5 | TIM16, TIM17 | 1 each |
-| 6, 7 | TIM12, TIM15 | 2 each |
-| 8, 9, 10, 11 | TIM2, TIM3, TIM4, TIM5 | 4 each |
-| 12, 13 | TIM1, TIM8 | 4 each |
+| 0 | LPTIM1 | 1 |
+| 1, 2 | TIM6, TIM7 | 1 each |
+| 3, 4 | TIM13, TIM14 | 1 each |
+| 5, 6 | TIM16, TIM17 | 1 each |
+| 7, 8 | TIM12, TIM15 | 2 each |
+| 9, 10, 11, 12 | TIM2, TIM3, TIM4, TIM5 | 4 each |
+| 13, 14 | TIM1, TIM8 | 4 each |
 
 The shared timer implementation uses a 16-bit counter extended in software.
-LPTIM is not yet exposed. `TimerGetLowFreqDevCount()` returns 0.
+LPTIM1 uses the configured LSE or LSI and wakes the CPU from Stop through
+EXTI line 47. `TimerGetLowFreqDevCount()` returns 1. Applications using the
+previous H753 timer numbering must add one to their TIM or PWM device number.
 
 The library builds the shared STM32 PWM driver, `ARM/ST/src/pwm_stm32.cpp`:
 the generic PWM API on the output channels of every TIM above except TIM6 and
@@ -490,10 +493,13 @@ power off in Standby, wake up on WKUP1 to WKUP6 (PA0, PA2, PI8, PC13, PI11,
 PC1) on either level with the pin pull resistor kept, the 32 backup registers
 as retention registers, the 4 KB backup SRAM kept with the backup regulator.
 See [STM32 power functions](../POWER.md). The example CorePowerTest
-(`exemples/misc/core_power_test.cpp`, NUCLEO-H753ZI) logs the reset reason and
-a start count in retention register 0 on the ST-LINK virtual COM port
-(USART3, 1000000 baud 8N1), then powers off; the user button B1 (PC13) wakes
-it. Not run on hardware yet.
+on NUCLEO-H753ZI logs to the ST-LINK virtual COM port (USART3, 1000000 baud
+8N1). On hardware, B1 (PC13, WKUP4) woke the board from System OFF seven
+consecutive times. Each restart reported the wake-pin reset reason. All
+21 resumable Standby cycles across the completed boots also passed.
+With LPTIM1 enabled, CorePowerTest passed three automatic one-second Stop
+wakes and three B1 Stop wakes both before and after a System OFF restart.
+[Hardware results](../../../docs/architecture/core-clock-power-validation.md#nucleo-h753zi-corepowertest-hardware-results)
 
 ## Limits and validation
 
@@ -505,7 +511,7 @@ application event and logging sources needed by these examples.
 Debug/Release, with and without hard-float, and runs Cortex-M instruction tests
 using the actual CMSIS header. Install Python `unicorn` and `pyelftools` for
 the modeled register tests. These check startup clock selection, all four APB
-clock setters, UART3/GPIO setup, DMA routing and buffer placement, all 14 timer device indices,
+clock setters, UART3/GPIO setup, DMA routing and buffer placement, all 14 TIM device indices and LPTIM1,
 timer clock calculation with APB /1 and TIMPRE, and USB2 clock/power/pin setup
 with a failed HSI48 start. USB firmware vectors select the shared OTG handler.
 
@@ -566,7 +572,7 @@ User tests on NUCLEO-H753ZI, October 18, 2026:
 | Blinky | All three user LEDs flash at 1-second intervals |
 | UartPrbsTxTest, Release, 1 Mbaud | About 100.34 kB/s through ST-LINK VCP; no errors reported in the supplied log |
 | UartLoopback, Release, 1 Mbaud | 58.6-65.0 kB/s received; zero errors in the supplied log |
-| TimerDemo, Release, USART3 at 115200 baud | TIM2 (DevNo 8), all four triggers operating; steady periods of 100000, 1000000, 250000 and 500000 us |
+| TimerDemo, Release, USART3 at 115200 baud | TIM2 (DevNo 8 in the tested image), all four triggers operating; steady periods of 100000, 1000000, 250000 and 500000 us |
 
 UART tests used the default interrupt mode with DMA disabled. Timer first-sample
 offsets settled on subsequent cycles; steady periods remained consistent through

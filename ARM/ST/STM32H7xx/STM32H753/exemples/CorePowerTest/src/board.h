@@ -57,5 +57,12 @@ SOFTWARE.
 #define WAKE_BUT_PIN		13
 #define WAKE_BUT_PINOP		IOPINOP_GPIO
 #define WAKE_BUT_SENSE		IOPINSENSE_HIGH_TRANSITION
+#define WAKE_BUT_SYSTEM_OFF	1
+
+// Backup SRAM sample checked after a B1 wake from System OFF.
+#define POWER_DEMO_RAM_RET_TEST	1
+static uint32_t s_RetainedRam[32] __attribute__((section(".bkpsram")));
+#define POWER_DEMO_RAM_RET_ADDR	((uintptr_t)s_RetainedRam)
+#define POWER_DEMO_RAM_RET_SIZE	sizeof(s_RetainedRam)
 
 #endif // __BOARD_H__

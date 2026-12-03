@@ -248,7 +248,7 @@ table above identifies the exact firmware used for each board measurement.
 | nRF5340 application, nRF54L15, LM20A, LM20B and nRF7120x | `python3 tests/nordic/run_startup_frequency.py` also passed 88 startup register selections. It exercises SystemInit on the nRF5340 and the boot PLL selector on nRF54L and nRF71. |
 | LPC11Uxx, LPC17xx and LPC546xx | Register tests compared selected rates with independent exhaustive searches. Device clock limits, flash timing and fallback tests passed. |
 | STM32 | F0, F3, F4, G4, H7, L4 and WBA clock register suites passed. The L152RE library, seven examples and register tests passed in Debug and Release. |
-| STM32H753 | The Release CoreClockTest image from `444a8f0` requested 199,999,999 Hz. From reset, the register model reported a 200 MHz CPU and 100 MHz PCLK0. Low-power mode selected 100 MHz and performance mode restored 200 MHz. The NUCLEO-H753ZI is currently unavailable, so hardware startup verification and delay measurements are deferred. |
+| STM32H753 | NUCLEO-H753ZI CoreClockTest hardware pass with 0 failures. LF/HF sharing, HF timer counting after release and CPU switching (400/200/400 MHz) passed. All four APBs stayed at 100 MHz through three cycles with readable UART output. Before runtime calibration, the largest error across the 100 ms delay checks at both speeds was 0.384%. Measured factors also passed. The earlier near-200 MHz startup request was verified in the register model. [Board test and timings](../../ARM/ST/STM32H7xx/STM32H753/exemples/CoreClockTest/README.md) |
 | SAM4E and RP2 | Host tests passed for the PLL and CPU clock selections. |
 | ESP32-C | C3 and C6 startup register suites passed. The C2, C5 and C61 libraries and UART examples linked in Debug and Release. |
 
@@ -304,6 +304,7 @@ run, since a Standby pass alone does not verify System OFF wake or retention.
 | [B-L475E-IOT01A2](#b-l475e-iot01a2-hardware-results) (STM32L475VG, Cortex-M4, STM32L476 project) | Zero failures at 80 and 40 MHz. The first timing block passed with the compiled-in factors at each speed. | All 13 passed at 80 MHz. Compensated one-second errors were -9 and -5 us on LPTIM1 and LPTIM2, and -13 to +11 us on the eleven HF timers. | 12 LPTIM1 and nine USER button wakes from Stop 1 passed. Three System OFF button wakes verified reset-on-wake and SRAM2 retention. |
 | [STM32WBA65I-DK1](#stm32wba65i-dk1-hardware-results) | Passed at 100 and 50 MHz. Both compiled-in delay factors passed at each speed. | All eight passed at 100 MHz. Compensated errors were -1 and +3 us on the low-power timers and -12 to +13 us on the HF timers. | The Release retest passed reset-on-wake and both RAM checks on seven System OFF wakes. All 21 Standby button wakes passed. Resumable timer wake is unsupported. |
 | [NUCLEO-G474RE](#nucleo-g474re-hardware-results) | Passed at 170 and 85 MHz with zero failures. Compiled-in delay factors verified at both speeds. | All 13 timers passed at 170 MHz. Compensated one-second errors were -181 us on LPTIM1 and -8 to +13 us on the 12 HF timers. | Capabilities `0x77`. B1 (WKUP2) woke the MCU from Standby in every cycle and from System OFF 25 times in two captures, all with reset reason `0x100`, retained RAM checked. Zero failures in every completed run. |
+| NUCLEO-H753ZI | Passed at 400 and 200 MHz with CPU restoration and all four APB checks. | [All 15 timers passed](#nucleo-h753zi-timertest-hardware-results). Compensated one-second errors were -67 us on LPTIM1 and -13 to +15 us on the 14 HF timers. | [Timer and B1 wakes passed](#nucleo-h753zi-corepowertest-hardware-results). Five consecutive B1 wakes from System OFF verified reset-on-wake and 128 bytes of backup SRAM. |
 | [LPCXpresso54628](#lpcxpresso54628-hardware-results) | Passed at 220 and 110 MHz with zero failures. Shared LF and HF requests and all three peripheral clocks passed. | Passed on all five HF timers at 220 MHz, including the one-second delay with the LF clock running. | 32 checks passed per CorePowerTest run. A separate RTC alarm test passed three System OFF wakes. |
 
 The SAMD11 verification run measured one-second errors from -5 to +557 us
@@ -1569,6 +1570,69 @@ The RTC counts over 200 ms were 200,012 to 200,043 us against TIMER0 at
 timer, with a period of 10,009 us on the RTC (the closest 32,768 Hz tick)
 and 10,000 us on the TIMER.
 
+### NUCLEO-H753ZI TimerTest hardware results
+
+TimerTest completed with zero failures at 400 MHz on all 14 high frequency
+timers. The driver reported zero low power timers. Each timer switched from
+200 MHz to 100 MHz and back, and its count agreed with the reference timer
+to within 1 us over 202 ms. All ownership, trigger, Disable/Enable and
+PowerOff/reinitialization checks passed.
+
+Before applying the setup times below, the first `sDelay(1)` took
+1,000,008 us. With the LF clock already running it took 1,000,006 us.
+`sDelay(0)` also passed.
+
+| Timer device | Peripheral | Error before (us) | Setup time (ns) | Error after (us) |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | TIM6 | +4 | 4700 | +4 |
+| 1 | TIM7 | +7 | 7680 | +7 |
+| 2 | TIM13 | +5 | 5760 | +5 |
+| 3 | TIM14 | +8 | 8220 | +8 |
+| 4 | TIM16 | +11 | 11390 | +11 |
+| 5 | TIM17 | +13 | 13970 | +14 |
+| 6 | TIM12 | +16 | 16650 | -14 |
+| 7 | TIM15 | +19 | 19840 | -12 |
+| 8 | TIM2 | +22 | 22780 | -8 |
+| 9 | TIM3 | +26 | 26980 | -6 |
+| 10 | TIM4 | +27 | 27600 | -3 |
+| 11 | TIM5 | +30 | 30820 | 0 |
+| 12 | TIM1 | +33 | 33350 | +4 |
+| 13 | TIM8 | +34 | 34760 | +4 |
+
+A second 400 MHz run passed all 14 timers with zero failures. The one-second
+delays again ran 4 to 34 us long. Timer 13 reported a setup time of 34,020 ns.
+That value includes the measured overrun of at least 34,000 ns, so the timer
+had at most 20 ns of setup compensation. The 34,760 ns entry added in
+`ba92bd26` was applied for the subsequent run.
+
+With the setup table active, all 14 timers passed again with zero failures.
+The last column shows the UART-reported error for each one-second delay.
+The first call was 8 us long and the call with the LF clock running was
+6 us long. At the 32,768 Hz rate requested by `sDelay`, one timer tick is
+about 30.5 us. The STM32 driver rounds the trigger to the nearest tick.
+Setup times for devices 0 through 5 are below half a tick, so their trigger
+period stayed the same. Devices 6 through 13 shortened their trigger by one
+tick. All compensated measurements were within half a tick of one second.
+
+With LPTIM1 added as device 0 and the 14 high frequency timers numbered 1
+through 14, TimerTest completed with zero failures. LPTIM1 counted 200,104 us
+against 200,940 us on the reference timer. Its single trigger passed, and its
+10,009 us periodic trigger fired 10 times in 106,451 us.
+
+Before LPTIM1 setup compensation, the one-second delay on device 0 took
+1,004,572 us. TimerTest reported 4,572,350 ns for the setup table. With the
+LF clock held running, the separate one-second check took 1,005,038 us.
+With LPTIM1 held, the high frequency fallback took 1,000,010 us. The 14 high
+frequency timers had one-second errors from -12 to +15 us. The capture starts
+during the device 0 tests and omits the first-call measurement.
+
+With the 4,572,350 ns setup value from `7bb1e682`, the board passed all
+15 timers with zero failures. The LPTIM1 one-second delay took 999,933 us
+(-67 us). With the LF clock already running it took 1,000,051 us (+51 us).
+Holding LPTIM1 forced the HF fallback, which took 1,000,012 us (+12 us).
+The 14 HF timers had one-second errors from -13 to +15 us. The capture starts
+during the device 0 checks, so the exact first-call time is unavailable.
+
 ### Additional Nordic hardware runs
 
 Each run below finished with zero TimerTest failures. The last three columns
@@ -1654,6 +1718,50 @@ substitute for automated, pass/fail checks in CoreClockTest.
   following each wake.
 - Wake pin configuration, invalid index, disable and rearm.
 - System OFF button-wake reset loop on supported boards.
+
+### NUCLEO-H753ZI CorePowerTest hardware results
+
+CorePowerTest completed 19 checks with zero failures. It reported capability
+mask `0x77` and a stable reset reason of `0x09`. Retention-register access,
+invalid-index rejection, reduced CPU power mode and performance restoration
+passed. B1 on PC13 woke the board from resumable Standby three times. CPU and
+peripheral clocks, UART rate, and static and stack RAM passed after every wake.
+
+With B1 System OFF wake enabled on PC13 (WKUP4), the initial boot reported
+reset reason `0x08` and passed 19 checks. Seven consecutive B1 wakes from
+System OFF each produced reset reason `0x100` and passed the reset-on-wake
+check. The first six wake boots each completed all 20 checks with zero failures.
+The capture ends during the seventh wake boot at its first Standby prompt.
+Across the seven completed boots, all 21 Standby wakes preserved CPU and
+peripheral clocks, UART rate, and the static and stack RAM samples.
+
+The button-wake image reported zero low power timers. The port now exposes
+LPTIM1 as DevNo 0 and advertises resumable timer wake. The existing TIM devices
+move up one index. CorePowerTest requests a one-second LPTIM1 trigger for each
+of three automatic Stop wakes before the B1 checks. The H753 register tests
+passed three one-second triggers on LSE and three on LSI in Debug and Release.
+
+On NUCLEO-H753ZI with LPTIM1 enabled, CorePowerTest reported capability mask
+`0x7f`. The initial boot (reset reason `0x08`) passed 32 checks. B1 woke the
+board from System OFF, and the next boot (reset reason `0x100`) passed 33
+checks including reset-on-wake. Each boot completed three automatic one-second
+LPTIM1 wakes and three B1 wakes from resumable Standby. CPU and peripheral
+clocks, UART rate, and static and stack RAM passed after all 12 resumes.
+Both boots finished with zero failures. That image skipped the backup SRAM test.
+
+The H753 CorePowerTest now reserves 128 bytes at `0x38800000` in a
+`NOLOAD` section. It writes 32 words using the next boot count. After a B1
+wake from System OFF, it compares the sample with the count saved in backup
+register 0 before writing the next pattern. Both linked managed builds passed
+this comparison in the emulator and detected a stale sample and a single
+corrupted bit in the last word.
+
+On the NUCLEO-H753ZI, five consecutive B1 wakes from System OFF each reported
+reset reason `0x100` and passed the 128-byte backup SRAM comparison. Each wake
+boot also passed three LPTIM1 wakes and three B1 wakes from resumable Standby,
+including clock, UART rate and static/stack RAM checks after every resume.
+The first visible summary reported 34 checks and each of the five wake boots
+reported 36, for 214 checks with zero failures.
 
 ## Acceptance rules
 

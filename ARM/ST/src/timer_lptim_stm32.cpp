@@ -4,7 +4,7 @@
 @brief	STM32 LPTIM timer implementation
 
 		Timer DevNo 0 is LPTIM1, DevNo 1 LPTIM2, on the parts that have them:
-		L4 (LPTIM1 and LPTIM2), G4 (LPTIM1), WBA (LPTIM1 and LPTIM2). See
+		L4 (LPTIM1 and LPTIM2), G4 and H753 (LPTIM1), WBA (LPTIM1 and LPTIM2). See
 		timer_stm32.h.
 
 		Each LPTIM has a 16 bits counter, counted up to 0xFFFF and extended
@@ -39,7 +39,7 @@
 		  set (WBA LSI1PREDIV, L4P5 and L4Q5 LSIPREDIV)
 		- LSE 32768 Hz (TIMER_CLKSRC_LFXTAL), crystal or, with
 		  g_McuOsc.LowPwrOsc OSC_TYPE_TCXO, external clock (bypass)
-		- HSI16 16 MHz (TIMER_CLKSRC_HFRC, TIMER_CLKSRC_HFXTAL)
+		- HSI16 16 MHz on L4, G4 and WBA (TIMER_CLKSRC_HFRC, TIMER_CLKSRC_HFXTAL)
 		TIMER_CLKSRC_DEFAULT selects LSI or LSE from g_McuOsc.LowPwrOsc.
 
 @author	Hoang Nguyen Hoan
@@ -83,10 +83,16 @@ SOFTWARE.
 #if ST_LPTIM_CNT > 0
 
 // LPTIMxSEL values
+#if defined(STM32H753xx)
+#define ST_LPTIM_CLKSEL_LSI			4U
+#define ST_LPTIM_CLKSEL_LSE			3U
+#define ST_LPTIM_CLKSEL_MSK			7U
+#else
 #define ST_LPTIM_CLKSEL_LSI			1U
 #define ST_LPTIM_CLKSEL_HSI			2U
 #define ST_LPTIM_CLKSEL_LSE			3U
 #define ST_LPTIM_CLKSEL_MSK			3U
+#endif
 
 #define ST_LSI_FREQ					32000U
 #define ST_LSE_FREQ					32768U
@@ -111,9 +117,14 @@ static const uint32_t s_StLptCmpOk[ST_LPTIM_TRIG_MAXCNT] = { LPTIM_ISR_CMP1OK, L
 static const uint32_t s_StLptCmpIf[ST_LPTIM_TRIG_MAXCNT] = { LPTIM_ISR_CC1IF, LPTIM_ISR_CC2IF };
 
 #else
-// L4, G4: interrupt enables in IER, one compare
+// L4, G4, H753: interrupt enables in IER, one compare
 #define ST_LPTIM_TRIG_MAXCNT		1
+#if defined(STM32H753xx)
+// ES0392: enable the write-completion flags that the driver acknowledges.
+#define ST_LPTIM_IE					(LPTIM_IER_ARRMIE | LPTIM_IER_CMPMIE | LPTIM_IER_ARROKIE | LPTIM_IER_CMPOKIE)
+#else
 #define ST_LPTIM_IE					(LPTIM_IER_ARRMIE | LPTIM_IER_CMPMIE)
+#endif
 #define ST_LPTIM_CMPIF				LPTIM_ISR_CMPM
 
 static const uint32_t s_StLptCmpOk[ST_LPTIM_TRIG_MAXCNT] = { LPTIM_ISR_CMPOK };
@@ -169,7 +180,13 @@ static const StLptInfo_t s_StLptInfo[ST_LPTIM_CNT] = {
 	{
 		.pReg = LPTIM1,
 		.IrqNo = LPTIM1_IRQn,
-#ifdef RCC_APB7ENR_LPTIM1EN
+#if defined(STM32H753xx)
+		.pEnReg = &RCC->APB1LENR,
+		.pRstReg = &RCC->APB1LRSTR,
+		.Mask = RCC_APB1LENR_LPTIM1EN,
+		.pSelReg = &RCC->D2CCIP2R,
+		.SelPos = RCC_D2CCIP2R_LPTIM1SEL_Pos,
+#elif defined(RCC_APB7ENR_LPTIM1EN)
 		// WBA, on APB7
 		.pEnReg = &RCC->APB7ENR,
 		.pRstReg = &RCC->APB7RSTR,
@@ -211,6 +228,9 @@ static StLptDev_t s_StLptDev[ST_LPTIM_CNT];
 #if defined(STM32G474xx)
 // NUCLEO-G474RE at 170 MHz, LPTIM1 on the 32768 Hz LSE.
 static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 882647 };
+#elif defined(STM32H753xx)
+// NUCLEO-H753ZI at 400 MHz, LPTIM1 one-second delay with the LF clock running.
+static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 4572350 };
 #elif defined(STM32L432xx)
 // NUCLEO-L432KC at 80 MHz, LPTIM1 and LPTIM2 at 32768 Hz.
 static const int32_t s_StLptSetup[ST_LPTIM_CNT] = { 570450, 564075 };
@@ -340,15 +360,26 @@ static uint64_t StLptTick(TimerDev_t * const pTimer, uint32_t Cnt)
 	return pTimer->Rollover + Cnt;
 }
 
-#if defined(IOSONATA_STM32_L4)
-// The two LPTIM interrupts wake Stop 1 through EXTI direct lines 32 and 33.
+#if defined(IOSONATA_STM32_L4) || defined(STM32H753xx)
+// Direct EXTI lines for the LPTIM wake interrupt.
 static void StLptWake(int DevNo, bool Enable)
 {
-	uint32_t mask = EXTI_IMR2_IM32 << DevNo;
-	uint32_t state = DisableInterrupt();
+	uint32_t state;
+#if defined(STM32H753xx)
+	uint32_t mask = EXTI_IMR2_IM47;
 
+	(void)DevNo;
+#else
+	uint32_t mask = EXTI_IMR2_IM32 << DevNo;
+#endif
+
+	state = DisableInterrupt();
 	if (Enable)
 	{
+#if defined(STM32H753xx)
+		RCC->APB1LLPENR |= RCC_APB1LLPENR_LPTIM1LPEN;
+		(void)RCC->APB1LLPENR;
+#endif
 		EXTI->IMR2 |= mask;
 	}
 	else
@@ -358,6 +389,19 @@ static void StLptWake(int DevNo, bool Enable)
 	EnableInterrupt(state);
 }
 #endif
+
+// On H753 clearing ENABLE can leave the wake interrupt asserted (ES0392).
+static void StLptHwDisable(const StLptInfo_t *pInfo)
+{
+#if defined(STM32H753xx)
+	*pInfo->pRstReg |= pInfo->Mask;
+	(void)*pInfo->pRstReg;
+	*pInfo->pRstReg &= ~pInfo->Mask;
+	(void)*pInfo->pRstReg;
+#else
+	pInfo->pReg->CR = 0;
+#endif
+}
 
 // Disabled, prescaler and interrupt enables written, enabled with ARR 0xFFFF
 // and the compare values, then counting continuously from 0. Returns false
@@ -370,7 +414,7 @@ static bool StLptRestart(int DevNo)
 	bool res;
 
 	StLptFinish(DevNo);
-	reg->CR = 0;
+	StLptHwDisable(info);
 	reg->CFGR = dev->Cfgr;
 	dev->pTimer->Rollover = 0;
 	dev->pTimer->LastCount = 0;
@@ -398,16 +442,20 @@ static bool StLptRestart(int DevNo)
 		dev->bDue[i] = false;
 		res = StLptWrite(reg, StLptCmpReg(reg, i), dev->Next[i], s_StLptCmpOk[i]);
 	}
-#if defined(IOSONATA_STM32_L4)
+#if defined(IOSONATA_STM32_L4) || defined(STM32H753xx)
 	StLptWake(DevNo, res && dev->bSysLf);
 #endif
 	if (res == false)
 	{
-		reg->CR = 0;
+		StLptHwDisable(info);
 
 		return false;
 	}
+#if defined(STM32H753xx)
+	reg->ICR = reg->ISR & ST_LPTIM_IE;
+#else
 	reg->ICR = reg->ISR;
+#endif
 	reg->CR = LPTIM_CR_ENABLE | LPTIM_CR_CNTSTRT;
 
 	return true;
@@ -528,10 +576,10 @@ static void StLptStop(int DevNo)
 
 	StLptFinish(DevNo);
 	NVIC_DisableIRQ(info->IrqNo);
-#if defined(IOSONATA_STM32_L4)
+#if defined(IOSONATA_STM32_L4) || defined(STM32H753xx)
 	StLptWake(DevNo, false);
 #endif
-	info->pReg->CR = 0;
+	StLptHwDisable(info);
 	*info->pEnReg &= ~info->Mask;
 	NVIC_ClearPendingIRQ(info->IrqNo);
 	StLptClockRelease(DevNo);
@@ -568,11 +616,19 @@ static void StLptReset(TimerDev_t * const pTimer)
 // the PRESC field.
 static uint32_t StLptPresc(uint32_t BaseFreq, uint32_t Freq)
 {
-	uint32_t div = Freq > 0 ? (BaseFreq + (Freq >> 1)) / Freq : 1;
 	uint32_t presc = 0;
+	uint32_t rate = BaseFreq;
+	uint32_t next;
 
-	while (presc < 7 && div >= (2UL << presc))
+	while (Freq > 0 && presc < 7)
 	{
+		next = rate >> 1;
+		// Keep the higher rate at the midpoint between adjacent rates.
+		if (Freq >= next + ((rate - next + 1U) >> 1))
+		{
+			break;
+		}
+		rate = next;
 		presc++;
 	}
 
@@ -774,7 +830,16 @@ static uint64_t StLptEnableTrigger(TimerDev_t * const pTimer, int TrigNo, uint64
 	state = DisableInterrupt();
 
 	// A match of the old compare value is not this trigger
+#if defined(STM32H753xx)
+	// The compare write itself raises CMPOK. Consume it before rearming
+	// the vector so a caller entering Stop waits for the compare match.
+	reg->ICR = s_StLptCmpIf[TrigNo] | s_StLptCmpOk[TrigNo];
+	(void)reg->ISR;
+	__DSB();
+	NVIC_ClearPendingIRQ(s_StLptInfo[devno].IrqNo);
+#else
 	reg->ICR = s_StLptCmpIf[TrigNo];
+#endif
 	res = res && dev->bTrigEn[TrigNo];
 	dev->bTrigEn[TrigNo] = res;
 
@@ -815,7 +880,11 @@ static void StLptIRQHandler(int DevNo)
 	uint32_t flag = reg->ISR;
 	uint32_t evt = 0;
 
+#if defined(STM32H753xx)
+	reg->ICR = flag & ST_LPTIM_IE;
+#else
 	reg->ICR = flag & (LPTIM_ISR_ARRM | ST_LPTIM_CMPIF);
+#endif
 
 	if (timer == nullptr)
 	{
@@ -939,12 +1008,21 @@ static uint32_t StLptClock(TIMER_CLKSRC ClkSrc, uint32_t *pSel, bool *pbSysLf)
 			}
 			*pSel = ST_LPTIM_CLKSEL_LSE;
 
+#if defined(STM32H753xx)
+			return GetLowFreqOscFreq();
+#else
 			return ST_LSE_FREQ;
+#endif
 		default:
+#if defined(STM32H753xx)
+			// This port uses the independent LSE or LSI for LPTIM1.
+			return 0;
+#else
 			*pbSysLf = false;
 			*pSel = ST_LPTIM_CLKSEL_HSI;
 
 			return ST_HSI_FREQ;
+#endif
 	}
 }
 #else

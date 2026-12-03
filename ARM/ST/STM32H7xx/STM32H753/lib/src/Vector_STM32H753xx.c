@@ -152,7 +152,7 @@ __attribute__((weak, alias("DEF_IRQHandler"))) void LTDC_ER_IRQHandler(void);
 __attribute__((weak, alias("DEF_IRQHandler"))) void DMA2D_IRQHandler(void);
 __attribute__((weak, alias("DEF_IRQHandler"))) void SAI2_IRQHandler(void);
 __attribute__((weak, alias("DEF_IRQHandler"))) void QUADSPI_IRQHandler(void);
-__attribute__((weak, alias("DEF_IRQHandler"))) void LPTIM1_IRQHandler(void);
+__attribute__((weak, alias("Stm32TimerVector"))) void LPTIM1_IRQHandler(void);
 __attribute__((weak, alias("DEF_IRQHandler"))) void CEC_IRQHandler(void);
 __attribute__((weak, alias("DEF_IRQHandler"))) void I2C4_EV_IRQHandler(void);
 __attribute__((weak, alias("DEF_IRQHandler"))) void I2C4_ER_IRQHandler(void);

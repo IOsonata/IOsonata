@@ -38,7 +38,7 @@ SOFTWARE.
 #include "stm32_boards.h"
 #define UART_DEVNO BOARD_VCP_DEVNO
 #define UART_PINS BOARD_VCP_PINS
-#define ETHERNET_TIMER_DEVNO 8
+#define ETHERNET_TIMER_DEVNO 9
 #define ETHERNET_PHY_ADDR 0
 // Locally administered demonstration address; assign a distinct MAC per board.
 #define ETHERNET_MAC_ADDR {0x02,0x00,0x00,0x75,0x30,0x01}

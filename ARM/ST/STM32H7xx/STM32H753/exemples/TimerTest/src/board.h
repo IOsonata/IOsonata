@@ -4,8 +4,7 @@
 @brief	STM32H753 NUCLEO-H753ZI test wiring
 
 Timer test report over the ST-LINK virtual COM port at 1000000 baud 8N1. The
-timers are the general purpose TIMs, clocked from the APB through the system
-clock request.
+timers are LPTIM1 on the low frequency oscillator and 14 APB timers.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 1, 2026
@@ -69,7 +68,7 @@ SOFTWARE.
 // Interrupt priority of the UART and of the timers
 #define TIMER_TEST_IRQ_PRIO 1
 
-// TIM8 is DevNo 13, one of the preceding timers is the reference.
+// TIM8 is DevNo 14. One of the preceding timers is the reference.
 #define TIMER_TEST_MAX_HELD 13
 
 #endif // __BOARD_H__
