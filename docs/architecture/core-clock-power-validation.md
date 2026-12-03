@@ -275,6 +275,10 @@ The first `sDelay(1)` returned true. TimerTest measured 1,003,085 us and the ind
 
 The earlier run had eleven visible failures. Its first delay read 317 us, and timer 2 and timers 5 through 8 each missed both the single and continuous trigger checks. The register suite covers delayed interrupt service across a 16-bit wrap and a premature AGT compare flag. The board rerun passed all eleven checks.
 
+EK-RE01 1500KB CorePowerTest (`ReleaseCFB`, `e5ad3497`) reported capabilities `0x4f`. Across seven boots, all 21 automatic Standby timer wakes passed the CPU/peripheral clock, UART rate and static/stack RAM checks. Reduced CPU power mode, performance restoration and wake-pin configuration and rearm passed on each boot. The port reported retention registers and System OFF RAM retention as unsupported.
+
+The six subsequent boot banners each followed the first Standby button prompt and reported reset reason `0x00000002`. The RE01 port reports this as a pin reset when the sampled reset flags are clear. The capture ended at the same prompt on the seventh boot. Button resume, the completion summary and System OFF pin wake are still unverified.
+
 On the consolidated branch, all 14 tests in the three Nordic scripts listed
 below passed, including the four assertions that failed on the earlier
 branch. The shared ARM delay checks use the nRF5340 application-core rates

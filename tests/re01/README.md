@@ -324,7 +324,10 @@ the WS1 CCC requirement. This verifies register sequences, not physical wake.
 
 On the EK-RE01 1500KB, build the library and CorePowerTest with
 `ReleaseCFB`. Run standalone after flashing and monitor USB2 at 1,000,000
-baud, 8N1. Allow three automatic timer wakes. Press and release SW3
+baud, 8N1. With SW5 and SW6 at the top of the board, the four pushbuttons
+near the lower left are arranged as a square. SW3 is the upper-left button,
+above SW1. RES is the upper-right button, above SW2 (kit manual, Figure 8-3).
+Allow three automatic timer wakes. Press and release SW3
 (P4.10, IRQ2/IRQ2-DS) at each of the three Standby button prompts, then
 once more at the System OFF prompt. Keep recording through the next boot.
 The reset reason must include the pin-wake bit (`0x00000100`). The port
