@@ -61,6 +61,27 @@ development key. For a product, keep the signing key private and build
 slot 1 capacity after reserving its two 16-byte trailer units. Slot 0 limits
 the application payload to 400 KiB.
 
+## Rollback protection
+
+A newer version number does not stop a signed older release from being
+installed again when downgrade is allowed, and a release with a known flaw
+stays signed. To retire it, give each release a security counter and raise it
+in the release that fixes the flaw:
+
+```sh
+imgtool sign --key key.pem --version "$version" --security-counter 2 \
+  --header-size 0x20 --pad-header --align 4 --slot-size 0x65FE0 \
+  "$app/BleOta.bin" "$signed_image"
+```
+
+Once a device has installed an image with counter 2, it refuses images with a
+lower counter, with the version check on or off. Releases signed without
+`--security-counter` have counter 0. Keep the counter at the same value until
+a release needs to retire the earlier ones: it can only go up. The device
+keeps the counter in its counter area when the layout has one, and otherwise
+in the record of the running image, see
+[DFU architecture](architecture/dfu.md#security-counter).
+
 ## Provision a board and install its first application
 
 1. Build the nRF52840 `exemples/DfuBoot/ioc` project in **Release** against

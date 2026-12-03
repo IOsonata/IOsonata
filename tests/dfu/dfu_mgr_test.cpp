@@ -403,6 +403,146 @@ static void TestSlot1(HostMem Kind)
 	CHECK(Slot0Major() == 2);
 }
 
+// A whole image sent in order.
+static int SendImage(DfuMgr &Mgr, const std::vector<uint8_t> &F, bool bCommit)
+{
+	int res = Mgr.BeginImage((uint32_t)F.size());
+
+	if (res == DFU_IMG_OK)
+	{
+		res = Mgr.Write(0, F.data(), (uint32_t)F.size());
+	}
+	if (res == DFU_IMG_OK)
+	{
+		res = Mgr.Finish(nullptr);
+	}
+	if (res == DFU_IMG_OK && bCommit && Mgr.Commit() == false)
+	{
+		res = DFU_IMG_ERR_READ;
+	}
+
+	return res;
+}
+
+static uint32_t Stored(void)
+{
+	DfuLayout_t lay = HostLayout();
+
+	return DfuSecCntStored(lay);
+}
+
+// Security counter through DfuMgr, direct mode. Downgrade is allowed so the
+// counter is the only rule at work.
+static void TestSecCntDirect(HostMem Kind)
+{
+	HostFlashInit(Kind);
+	printf("security counter, direct %s\n", HostMemName(Kind));
+
+	DfuStore_t st;
+	CHECK(DfuStoreTgt(&st, HOST_SLOT0, HOST_SLOT0_SIZE));
+
+	DfuMgrCfg_t cfg = {
+		.pStore = &st, .bDirect = true, .bManifestOnly = false,
+		.bAllowDowngrade = true, .pHash = s_Sha, .pBoot = &s_BootCfg,
+	};
+	DfuMgr mgr;
+	CHECK(mgr.Init(cfg));
+
+	std::mt19937 rng(300 + (unsigned)Kind);
+	Split c1 = SplitImg(Img("cnt1.bin")), c3 = SplitImg(Img("cnt3.bin")),
+		  c3b = SplitImg(Img("cnt3b.bin")), tam = SplitImg(Img("cnt9_tamper.bin"));
+
+	CHECK(Send(mgr, c3, rng, true) == DFU_IMG_OK);
+	CHECK(Reboot() == HOST_SLOT0);
+	CHECK(Stored() == 3);
+
+	// A lower counter is refused from the manifest, before any memory
+	// operation: what runs keeps running.
+	int ops = g_HostMemOps;
+	CHECK(mgr.BeginManifest(c1.Man.data(), (uint32_t)c1.Man.size()) ==
+		  DFU_IMG_ERR_SECCNT);
+	CHECK(g_HostMemOps == ops);
+	CHECK(Reboot() == HOST_SLOT0);
+
+	// A counter changed in the manifest passes its signature, which covers
+	// the hash, and fails the hash at the end. It is not recorded.
+	CHECK(Send(mgr, tam, rng, true) == DFU_IMG_ERR_HASH);
+	CHECK(mgr.Commit() == false);
+	CHECK(Stored() == 3);
+
+	// Image in order: the signature is checked at the end, then the counter.
+	CHECK(SendImage(mgr, Img("cnt9_badsig.bin"), true) == DFU_IMG_ERR_SIG);
+	CHECK(Stored() == 3);
+	CHECK(SendImage(mgr, Img("cnt1.bin"), true) == DFU_IMG_ERR_SECCNT);
+	CHECK(mgr.Commit() == false);
+	CHECK(Stored() == 3);
+	CHECK(Reboot() == 0);
+
+	// The same counter is taken, a higher one raises the floor before the
+	// image can start.
+	CHECK(Send(mgr, c3b, rng, true) == DFU_IMG_OK);
+	CHECK(Reboot() == HOST_SLOT0);
+	CHECK(Stored() == 3);
+	CHECK(SendImage(mgr, Img("cnt9.bin"), false) == DFU_IMG_OK);
+	CHECK(Stored() == 9);
+	CHECK(Reboot() == 0);
+	CHECK(mgr.Commit());
+	CHECK(Reboot() == HOST_SLOT0);
+	CHECK(Slot0Major() == 4);
+
+	CHECK(g_HostNorViolations == 0);
+}
+
+// The same through slot 1, as an application: it refuses what stage 0 would
+// refuse, and records nothing, only stage 0 does.
+static void TestSecCntSlot1(HostMem Kind)
+{
+	HostFlashInit(Kind);
+	printf("security counter, slot 1 %s\n", HostMemName(Kind));
+
+	DfuStore_t st;
+	CHECK(DfuStoreTgt(&st, HOST_SLOT1, HOST_SLOT1_SIZE));
+
+	DfuMgrCfg_t cfg = {
+		.pStore = &st, .bDirect = false, .bManifestOnly = false,
+		.bAllowDowngrade = true, .pHash = s_Sha, .pBoot = &s_BootCfg,
+	};
+	DfuMgr mgr;
+	CHECK(mgr.Init(cfg));
+
+	std::mt19937 rng(400 + (unsigned)Kind);
+	Split c1 = SplitImg(Img("cnt1.bin")), c3 = SplitImg(Img("cnt3.bin"));
+
+	CHECK(Send(mgr, c3, rng, true) == DFU_IMG_OK);
+	CHECK(Stored() == 0);			// the application records nothing
+	CHECK(Reboot() == HOST_SLOT0);
+	CHECK(Stored() == 3);
+
+	int ops = g_HostMemOps;
+	CHECK(mgr.BeginManifest(c1.Man.data(), (uint32_t)c1.Man.size()) ==
+		  DFU_IMG_ERR_SECCNT);
+	CHECK(g_HostMemOps == ops);
+
+	// An image already in slot 1, from an earlier session.
+	HostPutSlot1(Img("cnt1.bin"), false);
+	CHECK(mgr.MarkPending() == DFU_IMG_ERR_SECCNT);
+	CHECK(HostPending() != DFU_TRAILER_PENDING);
+	HostPutSlot1(Img("cnt3b.bin"), false);
+	CHECK(mgr.MarkPending() == DFU_IMG_OK);
+	CHECK(HostPending() == DFU_TRAILER_PENDING);
+	CHECK(Stored() == 3);
+
+	// Without keys the manifest is not signed-checked, the counter still is.
+	DfuMgrCfg_t ncfg = cfg;
+	ncfg.pBoot = nullptr;
+	DfuMgr nm;
+	CHECK(nm.Init(ncfg));
+	CHECK(nm.BeginManifest(c1.Man.data(), (uint32_t)c1.Man.size()) ==
+		  DFU_IMG_ERR_SECCNT);
+
+	CHECK(g_HostNorViolations == 0);
+}
+
 int main(int argc, char **argv)
 {
 	s_Dir = argc > 1 ? argv[1] : "build/img";
@@ -430,6 +570,15 @@ int main(int argc, char **argv)
 	for (HostMem k : slot1)
 	{
 		TestSlot1(k);
+	}
+
+	for (HostMem k : direct)
+	{
+		TestSecCntDirect(k);
+	}
+	for (HostMem k : slot1)
+	{
+		TestSecCntSlot1(k);
 	}
 
 	CHECK(g_HostNorViolations == 0);

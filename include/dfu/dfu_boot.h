@@ -84,6 +84,8 @@ SOFTWARE.
 
 #define DFU_REC_MAGIC			0x43455244UL	//!< "DREC"
 
+#define DFU_CNT_MAGIC			0x544E4353UL	//!< "SCNT", a security counter unit
+
 /// Smallest state unit, whatever the program unit.
 #define DFU_STATE_UNIT_MIN		16
 
@@ -104,7 +106,9 @@ typedef struct __Dfu_Rec_Info {
 
 #pragma pack(pop)
 
-/// Where things are, from the linker symbols.
+/// Where things are, from the linker symbols. The security counter area is
+/// optional: a layout without it keeps the counter of the image in slot 0 as
+/// the only floor, see DfuSecCntFloor.
 typedef struct __Dfu_Layout {
 	uintptr_t Slot0;			//!< Application run address
 	uint32_t Slot0Size;
@@ -113,6 +117,8 @@ typedef struct __Dfu_Layout {
 	uintptr_t Rec;				//!< Slot 0 record
 	uint32_t RecSize;
 	uint32_t Unit;				//!< State unit, DfuStateUnit
+	uintptr_t Cnt;				//!< Security counter area, when there is one
+	uint32_t CntSize;			//!< 0 with no counter area
 } DfuLayout_t;
 
 /// Memory mapped region, the context of DfuMapRead.
@@ -207,6 +213,63 @@ bool DfuSlot0Read(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len);
  * 			DFU_IMG_ERR_ value.
  */
 int DfuSlot0Parse(const DfuLayout_t &Lay, DfuImgInfo_t *pInfo);
+
+/**
+ * @brief	Highest security counter recorded in the counter area.
+ *
+ * The area is a list of state units, each written once into erased memory:
+ * the magic, the counter, and the counter inverted. A unit that is torn or
+ * does not match is skipped. The area is never erased by the boot, so the
+ * value survives an erased record and an interrupted install.
+ *
+ * @param	Lay : Layout.
+ *
+ * @return	The counter, 0 when the layout has no area or nothing is recorded.
+ */
+uint32_t DfuSecCntStored(const DfuLayout_t &Lay);
+
+/**
+ * @brief	Lowest security counter an image may carry.
+ *
+ * The larger of the area (DfuSecCntStored) and the counter of the image in
+ * slot 0, from its record. Without a counter area only the second holds, so
+ * the floor is lost with the record.
+ *
+ * @param	Lay : Layout.
+ *
+ * @return	The floor, 0 when nothing sets one.
+ */
+uint32_t DfuSecCntFloor(const DfuLayout_t &Lay);
+
+/**
+ * @brief	Check an image's security counter against the floor.
+ *
+ * Applies whatever the downgrade setting says: a version check and the
+ * counter are separate. An image without a counter TLV counts as 0.
+ *
+ * @param	Lay  : Layout.
+ * @param	Info : From DfuImgParse.
+ *
+ * @return	DFU_IMG_OK or DFU_IMG_ERR_SECCNT.
+ */
+int DfuSecCntCheck(const DfuLayout_t &Lay, const DfuImgInfo_t &Info);
+
+/**
+ * @brief	Record a security counter in the area.
+ *
+ * Call it only for an image whose hash and signature have been verified: a
+ * counter is never lowered, so a value taken from an unchecked image would
+ * lock out every legitimate update.
+ *
+ * @param	Lay : Layout.
+ * @param	Cnt : The image's counter.
+ *
+ * @return	DFU_IMG_OK when the area holds Cnt or more afterwards, or the layout
+ * 			has no area (the record holds the counter then), DFU_IMG_ERR_SECCNT
+ * 			when every unit of the area is used, DFU_IMG_ERR_READ when the write
+ * 			failed.
+ */
+int DfuSecCntRaise(const DfuLayout_t &Lay, uint32_t Cnt);
 
 /// Pending word of the slot 1 trailer, memory mapped.
 static inline uint32_t DfuTrailerPending(const DfuLayout_t &Lay) {

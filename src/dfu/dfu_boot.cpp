@@ -115,6 +115,23 @@ static int DfuBootInstall(const DfuBootCfg_t &Cfg, const DfuLayout_t &Lay)
 		}
 	}
 
+	// The counter is its own rule: the downgrade setting does not lift it.
+	// It is recorded once the image is known good, before slot 0 is touched,
+	// so a power loss from here on cannot leave a lower counter acceptable.
+	if (res == DFU_IMG_OK)
+	{
+		res = DfuSecCntCheck(Lay, info);
+	}
+	if (res == DFU_IMG_OK)
+	{
+		res = DfuSecCntRaise(Lay, info.SecCnt);
+		if (res == DFU_IMG_ERR_READ)
+		{
+			// The write failed, which retrying may change.
+			return res;
+		}
+	}
+
 	if (res != DFU_IMG_OK)
 	{
 		// Refused for good: nothing about this image changes by retrying,
@@ -250,6 +267,14 @@ int DfuBootRun(const DfuBootCfg_t &Cfg)
 		{
 			return res;
 		}
+	}
+
+	// A verified record whose counter the area does not hold yet: a device
+	// provisioned with the image in place, or one that gained an area later.
+	// Never from an image that was not verified, see DfuSecCntRaise.
+	if (installed || Cfg.bVerifySlot0)
+	{
+		(void)DfuSecCntRaise(lay, info.SecCnt);
 	}
 
 	DfuTgtStart(lay.Slot0);

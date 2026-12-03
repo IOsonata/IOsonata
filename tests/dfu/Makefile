@@ -22,7 +22,7 @@ TEST_ENV := ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stac
 
 # The layout a target gets from *_dfu_layout.ld, at the address dfu_host.cpp
 # maps its memory. Must match dfu_host.h.
-LAYOUT := -no-pie \
+LAYOUT_BASE := -no-pie \
 	-Wl,--defsym,__dfu_slot0_start=0x10000000 \
 	-Wl,--defsym,__dfu_slot0_end=0x10010000 \
 	-Wl,--defsym,__dfu_rec_start=0x10010000 \
@@ -30,6 +30,14 @@ LAYOUT := -no-pie \
 	-Wl,--defsym,__dfu_slot1_start=0x10011000 \
 	-Wl,--defsym,__dfu_slot1_end=0x10022000 \
 	-Wl,--defsym,__dfu_flag=0x1003FFF0
+
+# The security counter area, optional in a layout. Every test but
+# dfu_seccnt_noarea_test links with it.
+LAYOUT_CNT := \
+	-Wl,--defsym,__dfu_cnt_start=0x10022000 \
+	-Wl,--defsym,__dfu_cnt_end=0x10023000
+
+LAYOUT := $(LAYOUT_BASE) $(LAYOUT_CNT)
 
 CRYPTO_SRC := \
 	$(ROOT)/src/crypto/crypto_softsha256.cpp \
@@ -53,6 +61,7 @@ UECC_OBJ := $(BUILD_DIR)/uECC.o $(BUILD_DIR)/cbor.o $(BUILD_DIR)/crc.o \
 	$(BUILD_DIR)/base64.o
 
 TESTS := $(BUILD_DIR)/dfu_image_test $(BUILD_DIR)/dfu_boot_test \
+	$(BUILD_DIR)/dfu_seccnt_test $(BUILD_DIR)/dfu_seccnt_noarea_test \
 	$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_wire_test \
 	$(BUILD_DIR)/dfu_smp_test $(BUILD_DIR)/bt_dfu_smp_test \
 	$(BUILD_DIR)/dfu_serial_test $(BUILD_DIR)/dfu_http_test
@@ -95,6 +104,18 @@ $(BUILD_DIR)/dfu_boot_test: dfu_boot_test.cpp $(ROOT)/src/dfu/dfu_boot.cpp \
 		$(DFU_SRC) $(HOST_SRC) $(CRYPTO_SRC) $(UECC_OBJ) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SANITIZERS) -x c++ $(filter %.cpp,$^) \
 		-x none $(UECC_OBJ) $(LAYOUT) -o $@
+
+$(BUILD_DIR)/dfu_seccnt_test: dfu_seccnt_test.cpp $(ROOT)/src/dfu/dfu_boot.cpp \
+		$(DFU_SRC) $(HOST_SRC) $(CRYPTO_SRC) $(UECC_OBJ) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SANITIZERS) -x c++ $(filter %.cpp,$^) \
+		-x none $(UECC_OBJ) $(LAYOUT) -o $@
+
+# The same test on a layout with no counter area.
+$(BUILD_DIR)/dfu_seccnt_noarea_test: dfu_seccnt_test.cpp \
+		$(ROOT)/src/dfu/dfu_boot.cpp $(DFU_SRC) $(HOST_SRC) $(CRYPTO_SRC) \
+		$(UECC_OBJ) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DSECCNT_NO_AREA $(SANITIZERS) -x c++ \
+		$(filter %.cpp,$^) -x none $(UECC_OBJ) $(LAYOUT_BASE) -o $@
 
 $(BUILD_DIR)/dfu_mgr_test: dfu_mgr_test.cpp $(ROOT)/src/dfu/dfu_mgr.cpp \
 		$(ROOT)/src/dfu/dfu_boot.cpp \
@@ -154,6 +175,8 @@ test: $(TESTS) $(BUILD_DIR)/dfu_prod_boot images
 	$(PYTHON) cdc_wait_test.py
 	$(TEST_ENV) $(BUILD_DIR)/dfu_image_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_boot_test $(IMG_DIR)
+	$(TEST_ENV) $(BUILD_DIR)/dfu_seccnt_test $(IMG_DIR)
+	$(TEST_ENV) $(BUILD_DIR)/dfu_seccnt_noarea_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_mgr_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_wire_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_smp_test $(IMG_DIR)

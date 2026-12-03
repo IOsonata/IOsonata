@@ -50,6 +50,9 @@ Kept, because the host tools depend on it:
 - the image format: 32 byte header (magic `0x96f3b83d`), payload, protected
   and unprotected TLV areas, SHA-256 TLV (`0x10`), key hash TLV (`0x01`),
   ECDSA P-256 signature TLV (`0x22`, DER encoded);
+- the security counter TLV (`0x50`, 4 bytes, protected area), written by
+  `imgtool sign -s`, read by stage 0 and the application, see
+  [Security counter](#security-counter);
 - the SMP groups and field names the clients use (image state, upload, erase,
   reset, echo, parameters, bootloader information);
 - the SMP serial framing of MCUboot serial recovery, for a target that
@@ -116,8 +119,8 @@ the running image are in the record while its payload is in slot 0.
 
 Each layout file defines `__dfu_slot0_start/_end`, `__dfu_rec_start/_end`,
 `__dfu_boot_start/_end`, `__dfu_flag`, and for OTA parts
-`__dfu_slot1_start/_end`; the NVM regions where the part has them.
-`DfuLayoutGet` reads the symbols; no C define repeats an address. The boot
+`__dfu_slot1_start/_end`; the NVM regions where the part has them. A layout
+may also define `__dfu_cnt_start/_end`, the security counter area. `DfuLayoutGet` reads the symbols; no C define repeats an address. The boot
 and application scripts both stop their RAM at `__dfu_flag`.
 
 | Layout | Boot | Slot 0 | Slot 1 | Update |
@@ -181,6 +184,74 @@ record           [unit 0] magic "DREC", [unit 1] HdrLen, TlvLen, header, TLVs
 
 An upload erases the trailer first, so an interrupted upload is never
 pending. An image must end before the trailer.
+
+## Security counter
+
+The version check keeps an update from installing an older image than the one
+in slot 0, and `bAllowDowngrade` switches it off. It is not a way to remove a
+release that has a known flaw. The security counter is a separate rule for
+that. A release has a counter (`imgtool sign -s <n>`, protected TLV
+`0x50`, four bytes, little endian). Stage 0 and the application refuse an
+image whose counter is below the highest one recorded on the device, with
+`DFU_IMG_ERR_SECCNT`, whatever the downgrade setting says. An image with no
+counter TLV counts as 0. The TLV is only read from the protected area, which
+the hash and the signature cover. One found in the unprotected area is
+ignored.
+
+The highest counter is the larger of two values (`DfuSecCntFloor`):
+
+- the counter area, when the layout has one: units of one state unit each,
+  written once into erased memory. A unit holds the magic `SCNT`, the counter,
+  the counter inverted, then ones. The highest valid unit counts and a torn
+  unit is skipped. Nothing in the library erases the area;
+- the counter of the image in slot 0, read from its record.
+
+Without an area only the second one exists, and it goes when the record is
+erased: by an install cut part way, or by a direct recovery upload cut part
+way. A device with that layout still refuses a lower counter in every normal
+update, but an older signed image can be installed after such a cut. The area
+closes that, which is what it is for.
+
+| Where | Checked | Recorded |
+|---|---|---|
+| Stage 0 install | after the signature and the version, before slot 0 is touched | before the record is erased, so a cut anywhere after it leaves the counter in place |
+| DfuMgr direct, manifest first | at `BeginManifest`, from the manifest, and at `Finish` | at `Finish`, once the payload hash matches the signed digest |
+| DfuMgr direct, image in order | at `Finish`, after the signature | at `Finish` |
+| DfuMgr slot 1 (application) | `BeginManifest`, `Finish`, `MarkPending` | not here: stage 0 records it when it installs |
+| Stage 0 start | | the counter of slot 0, only when it was just installed or verified at this boot |
+
+A counter is recorded only for an image whose hash and signature have been
+checked, because a recorded counter is never lowered: one taken from an
+altered image would end every later update. For the same reason the counter in
+a manifest is not recorded at `BeginManifest`, where the payload and the TLV
+areas are not hashed yet.
+
+In direct mode with the image sent in order (SMP serial) the counter is only
+known at the end of the upload, after the payload is written. A refusal there
+leaves slot 0 not startable, as any other refusal at the end of that upload
+does; the manifest first protocol (DfuWire) refuses from the manifest before
+anything is erased.
+
+The area holds one raise per unit. With 16 byte units, 4 KB records 256
+raises; with 256 byte units, 16. When every unit is used, an image whose
+counter is above the recorded one is refused with `DFU_IMG_ERR_SECCNT`, and
+images with the recorded counter still install. Size the area for the raises a
+product expects. SMP answers an image group result 27 for it, as for a
+version, and DfuWire answers its version error.
+
+A layout adds the area with two symbols, a whole number of state units that
+nothing else erases:
+
+```text
+__dfu_cnt_start = <address>;
+__dfu_cnt_end   = <address>;
+```
+
+None of the supplied layouts defines them yet: where the flash comes from is a
+choice per product. A device whose record is verified at boot
+(`bVerifySlot0`) fills a blank area from the image in slot 0 at its next
+boot, so a hex programmed with the image in place and an erased area is
+covered after one boot.
 
 ## Stage 0
 
@@ -266,7 +337,8 @@ With downgrade disabled, the manager checks the staged version before marking
 it pending, including after reconnect. Stage 0 checks it again against the
 version in the slot 0 record before replacing the application. An interrupted
 install can resume after erasing the old record. Direct recovery that erases
-the record also clears the stored version floor.
+the record also clears the stored version floor. The security counter is a
+separate check that the downgrade setting does not lift.
 
 ## Transports
 
@@ -306,6 +378,7 @@ the boot and the SoftDevice.
 | What | Where |
 |---|---|
 | Host tests, `make test` in `tests/dfu` | image checks, boot with power loss at every write, DfuMgr, wire protocol with 200000 random frames, SMP server in both modes, BLE transport, serial transport, HTTP download, production hex; memories NOR, RRAM, ECC 16 byte units, 256 byte units, uneven sectors |
+| `dfu_seccnt_test`, `dfu_seccnt_noarea_test` | security counter, with a counter area and without: floor, refusals with downgrade allowed, counters from altered images never recorded, area full or torn, record erased, power cut at every operation of an install with an older image put in slot 1 after each cut |
 | `make wire` | stage 0 recovery driven by `Python/dfu_wire.py` on a pty, a link lost and taken up again |
 | `make udp` | the application server driven by `smpclient` over UDP |
 | `make serial` | stage 0 recovery with DFU_PROTO_SMP driven by `smpclient` over its serial transport, on a pty |

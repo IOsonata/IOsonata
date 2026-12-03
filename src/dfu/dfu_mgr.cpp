@@ -202,6 +202,14 @@ int DfuMgr::BeginManifest(const uint8_t *pMan, uint32_t Len)
 		return DFU_MGR_ERR_VERSION;
 	}
 
+	// Only refused here. The TLVs are not hashed yet, so the counter is not
+	// recorded until Finish has matched them with the signed digest.
+	res = DfuSecCntCheck(vLay, info);
+	if (res != DFU_IMG_OK)
+	{
+		return res;
+	}
+
 	res = vWr.Begin(total);
 	if (res != DFU_IMG_OK)
 	{
@@ -344,6 +352,19 @@ int DfuMgr::Finish(DfuImgInfo_t *pInfo)
 		}
 	}
 
+	// The hash covers the protected TLVs, so the counter is the signed one
+	// here. In direct mode it is recorded now, before Commit makes the image
+	// startable; in slot 1 mode stage 0 records it when it installs.
+	res = DfuSecCntCheck(vLay, info);
+	if (res == DFU_IMG_OK && vCfg.bDirect)
+	{
+		res = DfuSecCntRaise(vLay, info.SecCnt);
+	}
+	if (res != DFU_IMG_OK)
+	{
+		return Fail(res);
+	}
+
 	if (pInfo != nullptr)
 	{
 		*pInfo = info;
@@ -369,6 +390,11 @@ int DfuMgr::MarkPending(void)
 	if (vCfg.bAllowDowngrade == false && DfuImgVerCmp(info.Hdr.Ver, vCurVer) < 0)
 	{
 		return DFU_MGR_ERR_VERSION;
+	}
+	res = DfuSecCntCheck(vLay, info);
+	if (res != DFU_IMG_OK)
+	{
+		return res;
 	}
 	if (vWr.Commit() == false)
 	{
