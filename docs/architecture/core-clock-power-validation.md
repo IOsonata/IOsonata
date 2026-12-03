@@ -1699,6 +1699,19 @@ substitute for automated, pass/fail checks in CoreClockTest.
 - Wake pin configuration, invalid index, disable and rearm.
 - System OFF button-wake reset loop on supported boards.
 
+### NUCLEO-H753ZI CorePowerTest hardware results
+
+CorePowerTest completed 19 checks with zero failures. It reported capability
+mask `0x77` and a stable reset reason of `0x09`. Retention-register access,
+invalid-index rejection, reduced CPU power mode and performance restoration
+passed. B1 on PC13 woke the board from resumable Standby three times. CPU and
+peripheral clocks, UART rate, and static and stack RAM passed after every wake.
+
+The H753 port does not advertise resumable timer wake. The example reserves
+no RAM region for the System OFF retention test. The tested image skipped
+System OFF because the board had not enabled the B1 wake test. The example
+now enables B1 on WKUP4. Reset-on-wake still needs a hardware run.
+
 ## Acceptance rules
 
 - **PASS:** All supported checks report PASS; both test programs reach
