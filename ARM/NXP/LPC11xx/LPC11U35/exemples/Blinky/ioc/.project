@@ -3,7 +3,6 @@
 	<name>Blinky</name>
 	<comment></comment>
 	<projects>
-		<project>CMSIS</project>
 	</projects>
 	<buildSpec>
 		<buildCommand>

@@ -3,7 +3,6 @@
 	<name>CorePowerTest</name>
 	<comment></comment>
 	<projects>
-		<project>IOsonata_RP2350</project>
 	</projects>
 	<buildSpec>
 		<buildCommand>

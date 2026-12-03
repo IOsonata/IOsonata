@@ -48,11 +48,11 @@ music workload on IOsonata.
 
 ## Board measurement
 
-After changing the external LVGL checkout or pulling project changes, refresh
-`IOsonata_LPC54628` and `LvglBenchmark` in IOcomposer (F5). Select **Project > Clean** and rebuild
-the library and example in **Release**. A make error naming
-`img_benchmark_cogwheel_alpha16.c` points to a legacy asset in the generated
-build rules. A clean build regenerates those rules.
+Build `IOsonata_LPC54628` once in **Release**. Rebuild the archive when its
+sources, settings, or LVGL revision change. For benchmark changes, build only
+`LvglBenchmark` in **Release**. If make reports a missing legacy asset such as
+`img_benchmark_cogwheel_alpha16.c`, refresh the example (F5), clean that
+project, and rebuild it to regenerate its build rules.
 
 Flash the Benchmark application. Reset with SW5
 released for landscape. For portrait, hold SW5 through reset until the first

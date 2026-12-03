@@ -64,7 +64,7 @@ def metadata(partial=False):
         project = TARGET / 'exemples' / name / 'ioc'
         px = ET.parse(project / '.project').getroot()
         assert px.findtext('name') == name
-        assert px.findtext('projects/project') == 'IOsonata_RA4M1'
+        assert px.find('projects/project') is None, name
         assert px.find("natures/nature[.='org.eclipse.cdt.core.ccnature']") is not None
         expected = {ROOT / shared}
         if name in ('UartPrbsTxTest', 'UsbCdcPrbsTx', 'UsbDualCdcStress'):

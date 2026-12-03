@@ -46,8 +46,8 @@ hardware result yet.
 
 ## Other projects for the onboard TFT
 
-Import the project's `ioc` directory and the LPC54628 library project into
-IOcomposer. Build both in Debug or both in Release. Each project produces a
+Import the example's `ioc` directory into IOcomposer. Select Debug or Release
+to link the matching prebuilt LPC54628 library. Each project produces a
 separate image. The five projects below use the same panel and SDRAM pin map
 as LcdDemo and display their output directly on the TFT.
 
@@ -62,10 +62,8 @@ as LcdDemo and display their output directly on the TFT.
 ## LVGL examples
 
 The LPC54628 managed library project builds LVGL from the existing
-`external/lvgl` checkout beside the IOsonata repository. Import
-[`lib/ioc`](../../lib/ioc) and the example's `ioc` directory into IOcomposer.
-Build `IOsonata_LPC54628` first, then the example, using the same configuration
-for both. Flash the example's `.hex` file and reset the board.
+`external/lvgl` checkout beside the IOsonata repository. Build `IOsonata_LPC54628` once per configuration.
+Import the example into IOcomposer and build it against the matching archive. Flash the example's `.hex` file and reset the board.
 
 | Project | What to look for on the board |
 | --- | --- |

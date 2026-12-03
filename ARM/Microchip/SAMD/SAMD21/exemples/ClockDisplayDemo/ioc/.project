@@ -3,7 +3,6 @@
 	<name>ClockDisplayDemo</name>
 	<comment></comment>
 	<projects>
-		<project>IOsonata_SAMD21J18A</project>
 	</projects>
 	<buildSpec>
 		<buildCommand>

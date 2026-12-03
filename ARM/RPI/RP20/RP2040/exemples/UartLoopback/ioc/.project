@@ -3,7 +3,6 @@
 	<name>UartLoopback</name>
 	<comment></comment>
 	<projects>
-		<project>IOsonata_RP2040</project>
 	</projects>
 	<buildSpec>
 		<buildCommand>
