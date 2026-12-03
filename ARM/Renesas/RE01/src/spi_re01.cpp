@@ -72,9 +72,8 @@ static uint32_t Re01SpiTimeout(Re01SpiDev_t *dev)
 		   (SystemCoreClock / dev->pSpiDev->Cfg.Rate) * 16U + 256U;
 }
 
-static bool Re01SpiWait(Re01SpiDev_t *dev, uint8_t Mask, uint8_t Value)
+static bool Re01SpiWait(Re01SpiDev_t *dev, uint8_t Mask, uint8_t Value, uint32_t n)
 {
-	uint32_t n = Re01SpiTimeout(dev);
 	do {
 		uint8_t status = dev->pReg->SPSR;
 		if (status & RE01_SPI_ERRORS)
@@ -156,7 +155,7 @@ static void Re01SpiStop(DevIntrf_t *pIntrf)
 	Re01SpiDev_t *dev = Re01SpiHandle(pIntrf);
 	if (!dev || !dev->bSelected)
 		return;
-	if (dev->bError || !Re01SpiWait(dev, SPI0_SPSR_IDLNF_Msk, 0))
+	if (dev->bError || !Re01SpiWait(dev, SPI0_SPSR_IDLNF_Msk, 0, Re01SpiTimeout(dev)))
 		Re01SpiClear(dev);
 	SPIDev_t *spi = dev->pSpiDev;
 	if (spi->Cfg.ChipSel == SPICSEL_AUTO)
@@ -189,7 +188,7 @@ static bool Re01SpiStart(DevIntrf_t *pIntrf, uint32_t DevCs)
 		return !dev->bError;
 	}
 	dev->bError = false;
-	if (!Re01SpiWait(dev, SPI0_SPSR_IDLNF_Msk, 0))
+	if (!Re01SpiWait(dev, SPI0_SPSR_IDLNF_Msk, 0, Re01SpiTimeout(dev)))
 	{
 		Re01SpiClear(dev);
 		dev->bError = false;
@@ -220,6 +219,7 @@ static int Re01SpiTransfer(DevIntrf_t *pIntrf, const uint8_t *pTx,
 		return 0;
 	}
 	int count = 0;
+	uint32_t timeout = Re01SpiTimeout(dev);
 	uint16_t mask = (uint16_t)((1UL << spi->Cfg.DataSize) - 1);
 	pIntrf->bTxReady = false;
 	while (count < Len)
@@ -233,13 +233,13 @@ static int Re01SpiTransfer(DevIntrf_t *pIntrf, const uint8_t *pTx,
 			if (bytes == 2)
 				data |= (uint16_t)pTx[count + 1] << 8;
 		}
-		if (!Re01SpiWait(dev, SPI0_SPSR_SPTEF_Msk, SPI0_SPSR_SPTEF_Msk))
+		if (!Re01SpiWait(dev, SPI0_SPSR_SPTEF_Msk, SPI0_SPSR_SPTEF_Msk, timeout))
 			break;
 		if (bytes == 1)
 			dev->pReg->SPDR_HH = (uint8_t)data;
 		else
 			dev->pReg->SPDR_HA = data;
-		if (!Re01SpiWait(dev, SPI0_SPSR_SPRF_Msk, SPI0_SPSR_SPRF_Msk))
+		if (!Re01SpiWait(dev, SPI0_SPSR_SPRF_Msk, SPI0_SPSR_SPRF_Msk, timeout))
 			break;
 		data = (bytes == 1 ? dev->pReg->SPDR_HH : dev->pReg->SPDR_HA) & mask;
 		if (spi->FirstRdData < 0)
@@ -253,7 +253,7 @@ static int Re01SpiTransfer(DevIntrf_t *pIntrf, const uint8_t *pTx,
 		count += bytes;
 	}
 	if (!dev->bError)
-		(void)Re01SpiWait(dev, SPI0_SPSR_IDLNF_Msk, 0);
+		(void)Re01SpiWait(dev, SPI0_SPSR_IDLNF_Msk, 0, timeout);
 	pIntrf->bTxReady = true;
 	return count;
 }

@@ -200,7 +200,7 @@ static void ShowAnimation()
 	{
 		Rectangle(x, y, bw, bh, DemoColor(frame / 40));
 		DemoDisplayWait(25);
-		g_Lcd.Fill(x, y, bw, bh, 0);
+		Rectangle(x, y, bw, bh, 0);
 		if (x + dx < 2 || x + dx + bw > w - 2)
 		{
 			dx = -dx;

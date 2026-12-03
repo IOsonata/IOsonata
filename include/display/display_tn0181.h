@@ -34,8 +34,7 @@ private:
 	void NewLine();
 	bool WriteRows(unsigned First, unsigned End, bool Blank);
 	uint8_t *vFrame = nullptr;
-	unsigned vFirst = 256;
-	unsigned vEnd = 0;
+	uint32_t vDirty[8] = {};
 	uint32_t vEdge = 0;
 	bool vEnabled = false;
 	bool vFirstEdge = false;

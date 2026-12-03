@@ -60,23 +60,22 @@ void DemoDisplayWait(unsigned Milliseconds)
 {
 	uint32_t start = TimerGetMicrosecond(&s_Timer);
 	uint32_t now = start;
+	uint32_t elapsed;
 	bool sent;
 
-	// Finish the scene before its viewing interval. ClockDisplayDemo polls
-	// once per timer wake to keep SW3 responsive. Retry short writes later.
-	do
+	// Include SPI transfer time in the requested interval. With a zero
+	// interval the clock demo polls once, then returns to button sampling.
+	for (;;)
 	{
 		sent = s_Panel->Service(now);
 		if (!Milliseconds) { return; }
-		if (sent) { break; }
-		msDelay(1);
 		now = TimerGetMicrosecond(&s_Timer);
-	} while (now - start < 2000000U);
-
-	start = TimerGetMicrosecond(&s_Timer);
-	while ((uint32_t)(TimerGetMicrosecond(&s_Timer) - start) / 1000U < Milliseconds)
-	{
-		s_Panel->Service(TimerGetMicrosecond(&s_Timer));
-		msDelay(1);
+		elapsed = (now - start) / 1000U;
+		if (elapsed >= Milliseconds && (sent || elapsed >= 2000U)) { return; }
+		if (sent)
+		{
+			msDelay(1);
+			now = TimerGetMicrosecond(&s_Timer);
+		}
 	}
 }

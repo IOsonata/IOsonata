@@ -46,8 +46,7 @@ bool LcdTN0181::Init(const DisplayCfg_t &Cfg, DeviceIntrf * const pIntrf)
 		return false;
 	}
 	// The startup clear has already written this framebuffer to the panel.
-	vFirst = 256;
-	vEnd = 0;
+	memset(vDirty, 0, sizeof(vDirty));
 	return true;
 }
 
@@ -75,8 +74,7 @@ bool LcdTN0181::Enable()
 	vFirstEdge = true;
 	vEnabled = true;
 	vHigh = false;
-	vFirst = 0;
-	vEnd = 256;
+	memset(vDirty, 0xff, sizeof(vDirty));
 	Valid(true);
 	return true;
 }
@@ -85,6 +83,7 @@ void LcdTN0181::Disable()
 {
 	if (vEnabled)
 	{
+		msDelay(1);
 		IOPinClear(vCfg.pPins[VCOM].PortNo, vCfg.pPins[VCOM].PinNo);
 		msDelay(10);
 		IOPinSet(vCfg.pPins[RST].PortNo, vCfg.pPins[RST].PinNo);
@@ -105,8 +104,7 @@ void LcdTN0181::Clear()
 	if (vFrame)
 	{
 		memset(vFrame, 0, 8192);
-		vFirst = 0;
-		vEnd = 256;
+		memset(vDirty, 0xff, sizeof(vDirty));
 	}
 	vCurLine = 0;
 	vCurCol = 0;
@@ -117,8 +115,7 @@ void LcdTN0181::Orientation(DISPL_ORIENT Orient)
 	if ((unsigned)Orient <= DISPL_ORIENT_LANDSCAPE_INV)
 	{
 		DisplayDotMatrix::Orientation(Orient);
-		vFirst = 0;
-		vEnd = 256;
+		memset(vDirty, 0xff, sizeof(vDirty));
 		vCurCol = 0;
 		vCurLine = 0;
 	}
@@ -149,8 +146,7 @@ void LcdTN0181::SetPixel(uint16_t X, uint16_t Y, uint32_t Color)
 		case DISPL_ORIENT_LANDSCAPE_INV: row = 255 - Y; break;
 		default: break;
 	}
-	if (row < vFirst) { vFirst = row; }
-	if (row >= vEnd) { vEnd = row + 1; }
+	vDirty[row / 32] |= 1UL << (row % 32);
 }
 
 void LcdTN0181::Fill(uint16_t X, uint16_t Y, uint16_t W, uint16_t H, uint32_t Color)
@@ -230,10 +226,15 @@ bool LcdTN0181::WriteRows(unsigned First, unsigned End, bool Blank)
 bool LcdTN0181::Service(uint32_t NowUs)
 {
 	uint32_t elapsed = NowUs - vEdge;
-	unsigned end;
+	unsigned word, first, count;
+	uint32_t mask;
+
 	if (!vEnabled) { return false; }
 	if (vFirstEdge || elapsed >= 500000U)
 	{
+		// A previous call may have just released SCS. Allow thVCOM before
+		// changing polarity, even if that transfer ran past its deadline.
+		msDelay(1);
 		vHigh = !vHigh;
 		if (vHigh)
 		{
@@ -247,23 +248,33 @@ bool LcdTN0181::Service(uint32_t NowUs)
 		vEdge = NowUs;
 		elapsed = 0;
 	}
-	// Limit each transaction so SCS returns low before the next VCOM edge.
-	if (vFirst < vEnd && vHigh && elapsed >= 5000U && elapsed < 470000U)
+	for (word = 0; word < 8; word++)
 	{
-		end = vFirst + 8;
-		if (end > vEnd) { end = vEnd; }
-		if (WriteRows(vFirst, end, false))
+		if (!vDirty[word]) { continue; }
+		// Both polarities permit rewriting. Allow 4 ms after the edge,
+		// including the hold above, and leave room for the last burst.
+		if (elapsed < 6000U || elapsed >= 490000U) { return false; }
+		first = __builtin_ctz(vDirty[word]);
+		count = 1;
+		while (count < 8 && first + count < 32 &&
+			   (vDirty[word] & (1UL << (first + count))))
 		{
-			vFirst = end;
-			if (vFirst == vEnd)
-			{
-				vFirst = 256;
-				vEnd = 0;
-			}
+			count++;
 		}
-		msDelay(2);
+		mask = ((1UL << count) - 1U) << first;
+		if (!WriteRows(word * 32 + first, word * 32 + first + count, false))
+		{
+			return false;
+		}
+		vDirty[word] &= ~mask;
+		if (vDirty[word]) { return false; }
+		for (word++; word < 8; word++)
+		{
+			if (vDirty[word]) { return false; }
+		}
+		break;
 	}
-	return vFirst >= vEnd;
+	return true;
 }
 
 bool LcdTN0181::SetFont(const FontDesc_t *pFont)
@@ -290,8 +301,7 @@ void LcdTN0181::NewLine()
 	memmove(vFrame, vFrame + shift * 32, (256 - shift) * 32);
 	memset(vFrame + (256 - shift) * 32, 0, shift * 32);
 	vCurLine = 256 - shift;
-	vFirst = 0;
-	vEnd = 256;
+	memset(vDirty, 0xff, sizeof(vDirty));
 }
 
 void LcdTN0181::Print(const char *pStr, uint32_t Color)

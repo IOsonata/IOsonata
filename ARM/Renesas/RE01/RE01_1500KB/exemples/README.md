@@ -43,6 +43,10 @@ its output to the panel.
 
 All three use an 8192-byte static framebuffer. AGT0 supplies the timebase
 for the LCD common-electrode drive (VCOM), including between screen updates.
+The driver sends changed scan lines during both VCOM levels and pauses around
+each edge. At 400 kHz, one 37-byte row takes 0.74 ms on the wire and all
+256 rows take 189.44 ms, before software overhead. The graphics demo holds
+each static scene for 1.2 seconds.
 ClockDisplayDemo uses AGT1 for its clock and button sampling. These three
 builds still require a visual check on the kit.
 [Kyocera panel specification](https://media.digikey.com/pdf/Data%20Sheets/Kyocera%20International/TN0181ANVNANN-xNx03_Spec.pdf)

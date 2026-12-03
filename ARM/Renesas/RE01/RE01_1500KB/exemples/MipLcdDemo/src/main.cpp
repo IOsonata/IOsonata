@@ -65,7 +65,7 @@ static void Print(UARTDev_t *pUart, const char *pText)
 	}
 }
 
-static bool WriteFrame(SPIDev_t *pSpi, LcdPattern Pattern)
+static bool WriteRows(SPIDev_t *pSpi, LcdPattern Pattern, unsigned First, unsigned End)
 {
 	uint8_t line[1 + s_PixelBytes + s_TrailerBytes] = {};
 	unsigned row;
@@ -79,7 +79,7 @@ static bool WriteFrame(SPIDev_t *pSpi, LcdPattern Pattern)
 	}
 	IOPinSet(LCD_PORT, LCD_SCS);
 	usDelay(5);
-	for (row = 0; row < 256; row++)
+	for (row = First; row < End; row++)
 	{
 		// SPI sends bit 0 of the row address first. Each square is 16 pixels.
 		line[0] = (uint8_t)row;
@@ -114,7 +114,8 @@ int main()
 	bool pressed = false;
 	bool prevSample = false;
 	bool sample;
-	bool vcomHigh = true;
+	unsigned row = 0;
+	uint32_t lastSample;
 	uint32_t edge;
 	uint32_t elapsed;
 
@@ -135,7 +136,7 @@ int main()
 
 	// Kyocera power-on sequence: clear all rows with RST high and VCOM low.
 	msDelay(5);
-	if (!WriteFrame(&spi, LcdClear))
+	if (!WriteRows(&spi, LcdClear, 0, 256))
 	{
 		Print(&uart, "LCD clear transfer failed\r\n");
 		return 1;
@@ -146,32 +147,41 @@ int main()
 	msDelay(2);
 	IOPinSet(LCD_PORT, LCD_VCOM);
 	edge = TimerGetMicrosecond(&timer);
+	lastSample = edge;
 
 	for (;;)
 	{
 		elapsed = TimerGetMicrosecond(&timer) - edge;
 		if (elapsed >= 500000U)
 		{
+			msDelay(1);
 			IOPinToggle(LCD_PORT, LCD_VCOM);
-			vcomHigh = !vcomHigh;
 			edge = TimerGetMicrosecond(&timer);
 			elapsed = 0;
 		}
-		// Leave room for the full transfer and VCOM hold before its falling edge.
-		if (sent != requested && vcomHigh && elapsed >= 5000U && elapsed < 50000U)
+		if (row < 256 && elapsed >= 5000U && elapsed < 490000U)
 		{
-			if (WriteFrame(&spi, requested))
+			if (WriteRows(&spi, requested, row, row + 8))
 			{
-				sent = requested;
-				Print(&uart, sent == LcdChecks ? "Pattern 0 sent\r\n" : "Pattern 1 sent\r\n");
+				row += 8;
+				if (row == 256)
+				{
+					sent = requested;
+					Print(&uart, sent == LcdChecks ? "Pattern 0 sent\r\n" : "Pattern 1 sent\r\n");
+				}
 			}
 			else
 			{
 				Print(&uart, "LCD pattern transfer failed\r\n");
+				msDelay(1);
 			}
-			msDelay(2);
 		}
-
+		if ((uint32_t)(TimerGetMicrosecond(&timer) - lastSample) < 10000U)
+		{
+			if (row == 256) { msDelay(1); }
+			continue;
+		}
+		lastSample = TimerGetMicrosecond(&timer);
 		sample = IOPinRead(SW3_PORT, SW3_PIN) == 0;
 		if (sample == prevSample && sample != pressed)
 		{
@@ -179,9 +189,9 @@ int main()
 			if (pressed)
 			{
 				requested = requested == LcdChecks ? LcdInverted : LcdChecks;
+				row = 0;
 			}
 		}
 		prevSample = sample;
-		msDelay(10);
 	}
 }
