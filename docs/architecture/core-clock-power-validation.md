@@ -45,6 +45,7 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
 | [nRF5340 Audio DK application core](#application-core-startup-at-64-mhz) | CoreClockTest, `81130585` | 64 MHz startup, 128 MHz performance mode and 64 MHz low-power mode. Zero failures. |
 | [Pico RP2040 Arm and Pico 2 RP2350 Arm and RISC-V](#rp2-hardware-results) | CoreClockTest, `19172495` | All three runs completed with zero failures. The shared peripheral clock kept its configured rate with the console UART disabled. |
 | [NUCLEO-G474RE](#nucleo-g474re-startup-at-80-mhz) | CoreClockTest, `65d9ddbf` | A 79,999,999 Hz request selected 80 MHz. Low power selected 40 MHz and performance mode restored 80 MHz. Zero failures. |
+| [ESP32-C3](#esp32-c3-startup-at-80-mhz) | `ESP32-C3-CoreClockTest-80MHz.bin` | A 119,999,999 Hz request selected 80 MHz. PCLK0 read 80 MHz. Zero failures. |
 | [NUCLEO-L152RE](#december-2-nucleo-l152re-pa0-retest) | CorePowerTest, Release with `NUCLEO_L152RE_WAKE_PA0` | 13 Stop wakes and four System OFF wakes through PA0. |
 
 ### EK-RA4M1 startup at 24 MHz
@@ -179,6 +180,29 @@ the clock scan limit check passed. The UART reported
 The preceding CorePowerTest output showed capabilities `0x77`, reset
 reason `0x02` and passes through RAM retention enable. The capture ended
 before any sleep or wake result for that run.
+
+### ESP32-C3 startup at 80 MHz
+
+CoreClockTest reported an 80 MHz CPU and 80 MHz PCLK0 for a
+`g_McuOsc.CoreFreq` request of 119,999,999 Hz. The LF and HF shared-clock
+checks passed, as did the HF timer request and count after release.
+Performance mode passed. CPU low-power mode was unsupported at this startup
+speed. LF calibration also reported unsupported.
+
+| Delay at 80 MHz | Elapsed (us) |
+| --- | ---: |
+| usDelay, 100 ms | 100,138 |
+| msDelay, 100 ms | 100,007 |
+| nsDelay, 1,000 x 100 us | 100,052 |
+| usDelay, 1,000 x 100 us | 100,095 |
+| nsDelay, 1,000 x 1 us | 1,049 |
+| usDelay, 1,000 x 1 us | 1,095 |
+
+The 100 ms delay checks passed the 2 percent limit. The test reported
+zero extra cycles per delay call. Across three cycles, requests of 80, 40
+and 20 MHz all returned 80 MHz for PCLK0. The core frequency, PCLK restore,
+invalid index and clock scan limit checks passed. CoreClockTest completed
+with zero failures.
 
 ### Startup frequency selection
 
