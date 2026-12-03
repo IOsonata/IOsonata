@@ -11,7 +11,7 @@
 #define LCD_SCS		10
 #define LCD_RST		5
 #define LCD_VCOM	6
-#define LCD_SPI_PINOP	IOPINOP_FUNC6
+#define LCD_SPI_PINOP	IOPINOP_FUNC5	// PSEL 6 selects SPI1 on P607-P609.
 
 #define SW3_PORT	4
 #define SW3_PIN		10

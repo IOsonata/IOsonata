@@ -20,7 +20,7 @@ static const IOPinCfg_t s_SpiPins[] = {
 };
 static const SPICfg_t s_SpiCfg = {
 	.DevNo = LCD_SPI_DEVNO, .Phy = SPIPHY_NORMAL, .Mode = SPIMODE_MASTER,
-	.pIOPinMap = s_SpiPins, .NbIOPins = 3, .Rate = 1000000, .DataSize = 8,
+	.pIOPinMap = s_SpiPins, .NbIOPins = 3, .Rate = 400000, .DataSize = 8,
 	.BitOrder = SPIDATABIT_LSB, .DataPhase = SPIDATAPHASE_FIRST_CLK,
 	.ClkPol = SPICLKPOL_HIGH, .ChipSel = SPICSEL_MAN
 };
@@ -122,7 +122,7 @@ int main()
 	{
 		return 1;
 	}
-	Print(&uart, "MipLcdDemo\r\n");
+	Print(&uart, "MipLcdDemo (400 kHz SPI)\r\n");
 	IOPinClear(LCD_PORT, LCD_SCS);
 	IOPinClear(LCD_PORT, LCD_VCOM);
 	IOPinSet(LCD_PORT, LCD_RST);
@@ -140,6 +140,8 @@ int main()
 		Print(&uart, "LCD clear transfer failed\r\n");
 		return 1;
 	}
+	// Allow t2 after the final clear clocks before enabling the display.
+	msDelay(10);
 	IOPinClear(LCD_PORT, LCD_RST);
 	msDelay(2);
 	IOPinSet(LCD_PORT, LCD_VCOM);
@@ -148,7 +150,7 @@ int main()
 	for (;;)
 	{
 		elapsed = TimerGetMicrosecond(&timer) - edge;
-		if (elapsed >= 1000000U)
+		if (elapsed >= 500000U)
 		{
 			IOPinToggle(LCD_PORT, LCD_VCOM);
 			vcomHigh = !vcomHigh;
@@ -156,7 +158,7 @@ int main()
 			elapsed = 0;
 		}
 		// Leave room for the full transfer and VCOM hold before its falling edge.
-		if (sent != requested && vcomHigh && elapsed >= 5000U && elapsed < 250000U)
+		if (sent != requested && vcomHigh && elapsed >= 5000U && elapsed < 50000U)
 		{
 			if (WriteFrame(&spi, requested))
 			{
