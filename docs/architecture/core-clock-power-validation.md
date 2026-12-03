@@ -262,16 +262,18 @@ The ReleaseCFB rerun at `2ebdaaf5` verified those rates as the compiled defaults
 | 16 MHz | 1,998,220 | 5,267,920 | 99,980 us | 99,984 us | 100,512 us |
 | 32 MHz | 3,997,978 | 10,596,992 | 99,984 us | 99,984 us | 100,132 us |
 
-EK-RE01 1500KB TimerTest, ReleaseCFB at 32 MHz, reported two low-power and seven high-frequency timers. The first one-second delay read 317 us. All nine individual one-second delays passed, as did the calls with the LF clock already running and with both low-power timers held. All nine counter comparisons and ownership checks passed.
+EK-RE01 1500KB TimerTest (`ReleaseCFB`, 32 MHz) completed with **0 failures** on hardware at `4e62e9c7`. All nine devices passed frequency set/get and restore, counting against a second timer, single and continuous triggers, disabling triggers, ownership while disabled, re-enable and reinitialization after PowerOff.
 
-| Timer devices | Hardware | Single and continuous triggers |
-| --- | --- | --- |
-| 0, 1 | AGT0, AGT1 | Both passed |
-| 2 | Cascaded TMR0/1 | Both failed. The continuous trigger returned a 4,095 us period and delivered zero callbacks. |
-| 3, 4 | GPT0, GPT1 (32-bit) | Both passed |
-| 5 through 8 | GPT2 through GPT5 (16-bit) | Both failed on each timer. The continuous triggers returned a 2,047 us period and delivered zero callbacks. |
+| Timer devices | Hardware | Continuous period | Callbacks per device | One-second delay per device (us, in device order) |
+| --- | --- | ---: | ---: | --- |
+| 0, 1 | AGT0, AGT1 | 10,009 us | 10 | 1,003,252 / 1,002,902 |
+| 2 | Cascaded TMR0/1 | 4,095 us | 25 | 1,000,287 |
+| 3, 4 | GPT0, GPT1 (32-bit) | 10,000 us | 10 | 1,000,312 / 1,000,320 |
+| 5 through 8 | GPT2 through GPT5 (16-bit) | 2,047 us | 51 | 1,000,335 / 1,000,320 / 1,000,349 / 1,000,334 |
 
-The capture contains eleven failed checks and ends before the printed failure total. The RE01 register tests now exercise an interrupt serviced after a full-length compare wraps, and a premature AGT1 compare flag during a one-second trigger. Hardware confirmation is pending. The next first-call measurement also uses 32-bit GPT0 to check the elapsed time independently.
+The first `sDelay(1)` returned true. TimerTest measured 1,003,085 us and the independent GPT0 reference measured 1,003,135 us on the same call. With the LF clock running, the delay measured 1,003,085 us. With both low-power timers held, it measured 1,000,338 us. The zero-second call passed. These are end-to-end measurements. The low-power counter comparisons also showed about 0.3% difference from the HF reference, so the one-second excess includes clock-rate error.
+
+The earlier run had eleven visible failures. Its first delay read 317 us, and timer 2 and timers 5 through 8 each missed both the single and continuous trigger checks. The register suite covers delayed interrupt service across a 16-bit wrap and a premature AGT compare flag. The board rerun passed all eleven checks.
 
 On the consolidated branch, all 14 tests in the three Nordic scripts listed
 below passed, including the four assertions that failed on the earlier

@@ -596,10 +596,10 @@ void SystemInit(void)
 	SYSTEM->PRCR = 0xa503U | protection;
 	if (SYSTEM->RSTSR0 & SYSTEM_RSTSR0_DPSRSTF_Msk)
 	{
-		// Wake configuration belongs to the previous boot. Keep the wake flags
-		// for SystemResetReason and the retained pin levels until reconfigured.
+		// Release the retained pins for this boot, including the UART pins.
+		// Leave the wake flags available for SystemResetReason.
 		SYSTEM->SBYCR = 0;
-		SYSTEM->DPSBYCR_b.DPSBY = 0;
+		SYSTEM->DPSBYCR = 0;
 		SYSTEM->PWSTCR = 0;
 		SYSTEM->SNZCR_b.SNZE = 0;
 		SYSTEM->DPSIER0 = 0;

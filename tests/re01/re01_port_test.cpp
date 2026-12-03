@@ -253,7 +253,7 @@ static void clocks()
 	assert(SYSTEM->DPSIER0 == 0 && SYSTEM->DPSIER1 == 0);
 	assert(SYSTEM->DPSIFR0 == 4 && SYSTEM->DPSIFR1 == 0x20);
 	assert(SYSTEM->RSTSR0 == SYSTEM_RSTSR0_DPSRSTF_Msk);
-	assert(SYSTEM->SBYCR == 0 && SYSTEM->DPSBYCR == 0x40 && SYSTEM->SNZCR == 0);
+	assert(SYSTEM->SBYCR == 0 && SYSTEM->DPSBYCR == 0 && SYSTEM->SNZCR == 0);
 	SYSTEM->RSTSR0 = 0;
 	SYSTEM->SCKSCR = 0;
 	SYSTEM->HOCOMCR = 2;

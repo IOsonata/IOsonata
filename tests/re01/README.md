@@ -322,10 +322,15 @@ The power register model was also run at `-O0` and `-Os`, both with and without
 `CHIP_VERSION_WS1`, covering Boost exit, debug refusal, transition failure and
 the WS1 CCC requirement. This verifies register sequences, not physical wake.
 
-CorePowerTest uses P4.10 (IRQ2/IRQ2-DS, SW3 on EK-RE01). The six managed
-application configurations compile/link in their default resumable mode and
-with `POWER_DEMO_RESUME_WAKE=0` for reset-on-wake Deep Standby. Define that
-option in the application compiler settings; the board header supplies the
-default only when no option is given. Early WS1 hardware additionally needs
-`CHIP_VERSION_WS1` in the library settings and an application-configured CCC
-wake source. Debug attachment prevents Deep Standby entry.
+On the EK-RE01 1500KB, build the library and CorePowerTest with
+`ReleaseCFB`. Run standalone after flashing and monitor USB2 at 1,000,000
+baud, 8N1. Allow three automatic timer wakes. Press and release SW3
+(P4.10, IRQ2/IRQ2-DS) at each of the three Standby button prompts, then
+once more at the System OFF prompt. Keep recording through the next boot.
+The reset reason must include the pin-wake bit (`0x00000100`). The port
+has no retention registers for the shared test's cross-boot marker.
+
+Debug attachment prevents Deep Standby entry. Early WS1 silicon requires
+`CHIP_VERSION_WS1` in both builds and an application-configured CCC wake
+source for Deep Standby. The example enables the SW3-only System OFF test
+on the production CFB kit.
