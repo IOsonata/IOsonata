@@ -1734,9 +1734,14 @@ The H753 CorePowerTest now reserves 128 bytes at `0x38800000` in a
 wake from System OFF, it compares the sample with the count saved in backup
 register 0 before writing the next pattern. Both linked managed builds passed
 this comparison in the emulator and detected a stale sample and a single
-corrupted bit in the last word. Hardware confirmation is pending. After
-`Entering System OFF; press wake button`, press B1 and check the next boot
-for `System OFF reset-on-wake: PASS` and `RAM retention after System OFF: PASS`.
+corrupted bit in the last word.
+
+On the NUCLEO-H753ZI, five consecutive B1 wakes from System OFF each reported
+reset reason `0x100` and passed the 128-byte backup SRAM comparison. Each wake
+boot also passed three LPTIM1 wakes and three B1 wakes from resumable Standby,
+including clock, UART rate and static/stack RAM checks after every resume.
+The first visible summary reported 34 checks and each of the five wake boots
+reported 36, for 214 checks with zero failures.
 
 ## Acceptance rules
 
