@@ -242,7 +242,8 @@ table above identifies the exact firmware used for each board measurement.
 | --- | --- |
 | SAMD11 and SAMD21 | Emulated SystemInit with all eight CPU dividers on the 48 MHz root and the 8 MHz fallback. Midpoints, adjacent requests, both maximum-speed values, peripheral clocks and low-power restoration passed. |
 | SAM4LC and SAM4LS | Production SystemInit ran in both register models with RC80M. The CPU read 20 MHz for both maximum-speed requests, 10 MHz for a 15 MHz request and 20 MHz for 15,000,001 Hz. |
-| RA4M1 and RE01 | RA4M1 passed 60 register-model scenarios. RE01 booted the 2 MHz MOCO above and at the 1.5 MHz midpoint, then entered low power and restored the requested startup divider. The first EK-RE01 1500KB hardware run passed shared LF/HF clock and timer ownership, reduced CPU mode, restoration and all three PCLK cycles. Four delay checks failed across the two CPU speeds. The 16-bit reference wrapped repeatedly with interrupts masked, and SCI4 output contained duplicated characters. With the 250 kHz reference and SCI fix, the EK printed clean clock and delay measurements. Both default delay checks failed and both measured-factor checks passed. The final UART line ended before the failure count. |
+| RA4M1 | Passed 60 register-model scenarios. |
+| RE01 | The register model verified 2 MHz MOCO startup above and at the 1.5 MHz midpoint, low-power entry and restoration. On the EK-RE01 1500KB, CoreClockTest completed with 0 failures. Startup, shared LF/HF clock requests, timer counting after release, the 32/16/32 MHz CPU transition and three PCLK request/restore cycles passed. PCLK0 and PCLK1 returned 32 MHz and 16 MHz respectively during those cycles. |
 | R9A02G021 | Emulated the production oscillator setup on the 8 MHz MOCO for both clock-supply types. CPU and PCLKB readback, both maximum-speed requests, midpoint selection and mode restoration passed. |
 | nRF5340 application | Secure and nonsecure Debug and Release startup passed 72 emulator cases in total. At 96 MHz the core selected 64 MHz. At 96,000,001 Hz it selected 128 MHz. |
 | nRF5340 application, nRF54L15, LM20A, LM20B and nRF7120x | `python3 tests/nordic/run_startup_frequency.py` also passed 88 startup register selections. It exercises SystemInit on the nRF5340 and the boot PLL selector on nRF54L and nRF71. |
@@ -252,12 +253,14 @@ table above identifies the exact firmware used for each board measurement.
 | SAM4E and RP2 | Host tests passed for the PLL and CPU clock selections. |
 | ESP32-C | C3 and C6 startup register suites passed. The C2, C5 and C61 libraries and UART examples linked in Debug and Release. |
 
-The EK-RE01 1500KB ReleaseCFB run measured the following loop rates. The port uses both points on CPU clock updates. A board run with these defaults is pending.
+The first EK-RE01 run exposed duplicated SCI4 characters and a 16-bit timer that wrapped repeatedly during the 100 ms measurement. With the SCI fix and the reference timer at 250 kHz, the next run produced the two loop-rate measurements below. Both measured-factor checks passed, while both default checks failed.
 
-| CPU | us loop/s | ns loop/s | 100 ms usDelay with measured factors | 1000 x 100 us nsDelay with measured factors |
-| --- | ---: | ---: | ---: | ---: |
-| 16 MHz | 1,998,220 | 5,267,920 | 99,976 us | 100,512 us |
-| 32 MHz | 3,997,978 | 10,596,992 | 99,980 us | 100,132 us |
+The ReleaseCFB rerun at `2ebdaaf5` verified those rates as the compiled defaults. All three timed checks passed before and after runtime calibration at both CPU speeds. The USB2 console printed the complete zero-failure summary at 1,000,000 baud. HF RC calibration reported "UNSUPPORTED or failed" and LF calibration reported "UNSUPPORTED".
+
+| CPU | Default us loop/s | Default ns loop/s | usDelay 100 ms | msDelay 100 ms | nsDelay 1000 x 100 us |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 16 MHz | 1,998,220 | 5,267,920 | 99,980 us | 99,984 us | 100,512 us |
+| 32 MHz | 3,997,978 | 10,596,992 | 99,984 us | 99,984 us | 100,132 us |
 
 On the consolidated branch, all 14 tests in the three Nordic scripts listed
 below passed, including the four assertions that failed on the earlier
