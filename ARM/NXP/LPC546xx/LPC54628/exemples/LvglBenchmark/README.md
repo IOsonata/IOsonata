@@ -2,7 +2,7 @@
 
 ## Published hardware results
 
-For the comparison, run the **Benchmark** configuration with LVGL v9.6.0 on
+For the comparison, run the **Release** configuration with LVGL v9.6.0 on
 the LPCXpresso54628. Reset with SW5 released and leave it in landscape
 (480 x 272). Open the LPC-Link2 virtual COM port at 1000000 baud, 8N1,
 with flow control off. When the last scene finishes, the board prints all 16 rows and the
@@ -50,7 +50,7 @@ music workload on IOsonata.
 
 After changing the external LVGL checkout or pulling project changes, refresh
 `IOsonata_LPC54628` and `LvglBenchmark` in IOcomposer (F5). Select **Project > Clean** and rebuild
-both Benchmark configurations. A make error naming
+the library and example in **Release**. A make error naming
 `img_benchmark_cogwheel_alpha16.c` points to a legacy asset in the generated
 build rules. A clean build regenerates those rules.
 

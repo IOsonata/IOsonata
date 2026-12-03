@@ -6,6 +6,7 @@
 #include DISPLAY_DRIVER_HEADER
 #include "sdram_display.h"
 #include "lvgl.h"
+#include "display/lvgl_init.h"
 #ifdef LVGL_ROTATE_BUTTON
 #include "iopinctrl.h"
 #endif
@@ -34,6 +35,9 @@ static const IOPinCfg_t s_RotateButton = LVGL_ROTATE_BUTTON;
 static bool s_ButtonSample;
 static bool s_ButtonPressed;
 static uint32_t s_ButtonChangedAt;
+#endif
+#ifndef LVGL_POOL_IN_SDRAM
+alignas(8) static uint8_t s_Pool[LVGL_POOL_BYTES] LVGL_POOL_SECTION;
 #endif
 static TimerDev_t s_Timer;
 static DISPLAY_DRIVER s_Panel;
@@ -109,13 +113,26 @@ static void ReadTouch(lv_indev_t *pInput, lv_indev_data_t *pData)
 int main()
 {
 	lv_display_t *display;
+#ifdef LVGL_POOL_IN_SDRAM
+	void *pool;
+#else
+	void *pool = s_Pool;
+#endif
 #ifdef DEMO_TOUCH_INPUT
 	Touch *touch;
 	lv_indev_t *input;
 	lv_obj_t *label;
 #endif
 
-	if (!DemoSdramDisplayInit(s_Panel) || !TimerInit(&s_Timer, &s_TimerCfg))
+#ifdef LVGL_POOL_IN_SDRAM
+	if (!DemoSdramDisplayInit(s_Panel, &pool, LVGL_POOL_BYTES))
+#else
+	if (!DemoSdramDisplayInit(s_Panel))
+#endif
+	{
+		return 1;
+	}
+	if (!TimerInit(&s_Timer, &s_TimerCfg))
 	{
 		return 1;
 	}
@@ -126,13 +143,23 @@ int main()
 #ifdef LVGL_ROTATE_BUTTON
 	InitRotation();
 #endif
-	lv_init();
+	if (!LvglInit(pool, LVGL_POOL_BYTES))
+	{
+		return 1;
+	}
 	lv_tick_set_cb(Milliseconds);
 	display = lv_display_create(s_Panel.Width(), s_Panel.Height());
 	if (!display)
 	{
 		return 1;
 	}
+#if LV_USE_DEMO_BENCHMARK
+	lv_timer_set_period(lv_display_get_refr_timer(display), 16);
+	lv_timer_set_period(lv_anim_get_timer(), 16);
+#else
+	lv_sysmon_hide_performance(display);
+	lv_sysmon_performance_pause(display);
+#endif
 	lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
 	lv_display_set_buffers(display, s_Lines, nullptr, sizeof(s_Lines), LV_DISPLAY_RENDER_MODE_PARTIAL);
 	lv_display_set_flush_cb(display, Flush);

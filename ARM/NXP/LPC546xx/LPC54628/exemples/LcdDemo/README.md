@@ -75,7 +75,10 @@ for both. Flash the example's `.hex` file and reset the board.
 
 All three use the onboard RGB565 panel. LVGL draws 12 lines at a time in
 internal SRAM and the display driver copies them to the framebuffer in SDRAM.
-LVGL uses a 48 KiB pool in SRAM1. The two touch examples detect either panel
+Each example supplies its own aligned 48 KiB buffer in SRAM1 to
+`LvglInit(buffer, sizeof(buffer))`. Keep that storage valid while LVGL is
+running. LVGL allocates its objects from that buffer. Changing the pool size
+or moving it to another memory bank requires rebuilding only the application. The two touch examples detect either panel
 controller listed above and show a message on the TFT if detection fails.
 
 The library and all three examples were built in Debug and Release with LVGL
@@ -89,8 +92,8 @@ panel is pending.
 the same demo selected by the Nordic LvglDemo project. It builds the benchmark,
 its widgets scene, and their assets from the existing `external/lvgl` checkout.
 
-In IOcomposer, select **Benchmark** for `IOsonata_LPC54628` and build the
-library. Import and build `LvglBenchmark` in its **Benchmark** configuration,
+Build `IOsonata_LPC54628` once in **Release**. Build `LvglBenchmark` in **Release**
+against that same library,
 then flash `LvglBenchmark.hex` and reset. The run starts automatically. The TFT
 cycles through 16 scenes, including moving images, text, arcs and the widgets
 slideshow. After about a minute it shows the average FPS, CPU usage, render
@@ -106,14 +109,14 @@ The [benchmark results](../LvglBenchmark/README.md) include the published
 STM32 figures for all 16 scenes and instructions for capturing the LPC results.
 
 The benchmark uses a 28-line RGB565 draw buffer in SRAM and a 512 KiB LVGL
-pool in SDRAM after the framebuffer. Its optimized configuration enables the
-performance monitor and the fonts required by the upstream scenes. Touch
-polling is disabled during this benchmark.
+pool in SDRAM. After SDRAM initialization, the application checks how many
+bytes remain beyond the framebuffer and passes LVGL the next aligned address
+and the pool size. The board configuration selects the size. The benchmark
+sets the refresh and animation timers to 16 ms. Touch polling is disabled.
 
 Verified with LVGL v9.6.0 and development revision `de96805205`. Both
-firmware images fit in internal flash and passed the LPC boot vector checksum.
-The v9.6.0 image uses 518560 bytes and the development image uses 519664 bytes
-of the 520192 bytes available to the application. Both host runs sampled all
-16 scenes and displayed the summary. The rotation test simulated button bounce
+firmware images passed the LPC boot vector checksum. The v9.6.0 image uses
+506596 bytes and the development image uses 504620 bytes of the 520192 bytes
+available in flash. Both host runs sampled all 16 scenes and displayed the summary. The rotation test simulated button bounce
 and long presses during scenes and on the summary screen, and checked each
 flush against the rotated dimensions. Board measurements are pending.
