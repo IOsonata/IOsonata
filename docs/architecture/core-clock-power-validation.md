@@ -242,7 +242,7 @@ table above identifies the exact firmware used for each board measurement.
 | --- | --- |
 | SAMD11 and SAMD21 | Emulated SystemInit with all eight CPU dividers on the 48 MHz root and the 8 MHz fallback. Midpoints, adjacent requests, both maximum-speed values, peripheral clocks and low-power restoration passed. |
 | SAM4LC and SAM4LS | Production SystemInit ran in both register models with RC80M. The CPU read 20 MHz for both maximum-speed requests, 10 MHz for a 15 MHz request and 20 MHz for 15,000,001 Hz. |
-| RA4M1 and RE01 | RA4M1 passed 60 register-model scenarios. RE01 booted the 2 MHz MOCO above and at the 1.5 MHz midpoint, then entered low power and restored the requested startup divider. EK-RE01 1500KB hardware verification is pending because the board is unavailable. |
+| RA4M1 and RE01 | RA4M1 passed 60 register-model scenarios. RE01 booted the 2 MHz MOCO above and at the 1.5 MHz midpoint, then entered low power and restored the requested startup divider. EK-RE01 1500KB hardware verification is pending. |
 | R9A02G021 | Emulated the production oscillator setup on the 8 MHz MOCO for both clock-supply types. CPU and PCLKB readback, both maximum-speed requests, midpoint selection and mode restoration passed. |
 | nRF5340 application | Secure and nonsecure Debug and Release startup passed 72 emulator cases in total. At 96 MHz the core selected 64 MHz. At 96,000,001 Hz it selected 128 MHz. |
 | nRF5340 application, nRF54L15, LM20A, LM20B and nRF7120x | `python3 tests/nordic/run_startup_frequency.py` also passed 88 startup register selections. It exercises SystemInit on the nRF5340 and the boot PLL selector on nRF54L and nRF71. |

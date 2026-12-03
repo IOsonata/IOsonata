@@ -7,6 +7,16 @@
 > Use the generic test output and capability reporting to determine supported
 > functionality; build and hardware validation remain target-specific.
 
+## EK-RE01 1500KB hardware run
+
+For the R7F0E015D2CFB on this kit, build the MCU library and then CoreClockTest
+in IOcomposer using ReleaseCFB for both. USB1 connects to the onboard J-Link
+for SWD programming. USB2 provides the FTDI serial console on SCI4 (P812 TX,
+P813 RX). Open USB2 at 1,000,000 baud, 8N1, with flow control off. Flash
+CoreClockTest.elf and reset the board with the terminal open. The example
+configures the internal 32 MHz oscillator and prints its startup CPU and PCLK0
+frequencies. TimerTest and CorePowerTest use the same console in ReleaseCFB.
+
 ## Historical demo notes (pre-migration)
 
 # RE01_1500KB CoreClockTest
