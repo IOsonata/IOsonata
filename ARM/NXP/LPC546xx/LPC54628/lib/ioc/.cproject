@@ -83,6 +83,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 									<listOptionValue builtIn="false" value="../../../../../../../include/net/lwip"/>
+									<listOptionValue builtIn="false" value="../../../../../../../../external/lvgl"/>
 									<listOptionValue builtIn="false" value="../../../../../../../../external/lwip/src/include"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.2065629079" name="Language standard" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std" useByScannerDiscovery="true" value="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.gnu17" valueType="enumerated"/>
@@ -114,6 +115,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 									<listOptionValue builtIn="false" value="../../../../../../../include/net/lwip"/>
+									<listOptionValue builtIn="false" value="../../../../../../../../external/lvgl"/>
 									<listOptionValue builtIn="false" value="../../../../../../../../external/lwip/src/include"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti.1759518060" name="Do not use RTTI (-fno-rtti)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti" useByScannerDiscovery="true" value="true" valueType="boolean"/>
@@ -142,7 +144,7 @@
 						</toolChain>
 					</folderInfo>
 					<sourceEntries>
-						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+						<entry excluding="lvgl/libs|lvgl/drivers|lvgl/debugging/vg_lite_tvg|lvgl/draw/nanovg|lvgl/draw/nema_gfx|lvgl/draw/nxp|lvgl/draw/opengles|lvgl/draw/renesas|lvgl/draw/sdl|lvgl/draw/sifli|lvgl/draw/vg_lite|lvgl/draw/eve|lvgl/draw/espressif|lvgl/draw/dma2d|lvgl/draw/sw/blend/helium" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>
@@ -230,6 +232,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 									<listOptionValue builtIn="false" value="../../../../../../../include/net/lwip"/>
+									<listOptionValue builtIn="false" value="../../../../../../../../external/lvgl"/>
 									<listOptionValue builtIn="false" value="../../../../../../../../external/lwip/src/include"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.1627312353" name="Language standard" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std" useByScannerDiscovery="true" value="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.gnu17" valueType="enumerated"/>
@@ -261,6 +264,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 									<listOptionValue builtIn="false" value="../../../../../../../include/net/lwip"/>
+									<listOptionValue builtIn="false" value="../../../../../../../../external/lvgl"/>
 									<listOptionValue builtIn="false" value="../../../../../../../../external/lwip/src/include"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti.632546975" name="Do not use RTTI (-fno-rtti)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti" useByScannerDiscovery="true" value="true" valueType="boolean"/>
@@ -289,7 +293,7 @@
 						</toolChain>
 					</folderInfo>
 					<sourceEntries>
-						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+						<entry excluding="lvgl/libs|lvgl/drivers|lvgl/debugging/vg_lite_tvg|lvgl/draw/nanovg|lvgl/draw/nema_gfx|lvgl/draw/nxp|lvgl/draw/opengles|lvgl/draw/renesas|lvgl/draw/sdl|lvgl/draw/sifli|lvgl/draw/vg_lite|lvgl/draw/eve|lvgl/draw/espressif|lvgl/draw/dma2d|lvgl/draw/sw/blend/helium" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>

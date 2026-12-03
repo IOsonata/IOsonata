@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+// Shared entry point for RGB565 SDRAM panels. Each example supplies its screen.
+#include "board.h"
+#include "coredev/interrupt.h"
+#include "coredev/timer.h"
+#include DISPLAY_DRIVER_HEADER
+#include "sdram_display.h"
+#include "lvgl.h"
+#ifdef DEMO_TOUCH_INPUT
+#include "demo_touch.h"
+#endif
+
+void LvglCreateScreen();
+
+static const TimerCfg_t s_TimerCfg = {
+	.DevNo = LVGL_TIMER_DEVNO,
+	.ClkSrc = TIMER_CLKSRC_DEFAULT,
+	.Freq = 1000000,
+	.IntPrio = IRQ_PRIO_NORMAL,
+};
+static TimerDev_t s_Timer;
+static DISPLAY_DRIVER s_Panel;
+alignas(8) static uint16_t s_Lines[DISPLAY_WIDTH * 12];
+static_assert(DISPLAY_PIXEL_SIZE == 16 && LV_DRAW_BUF_STRIDE_ALIGN == 1,
+	"BitBlt expects packed RGB565 rows");
+
+static uint32_t Milliseconds()
+{
+	return TimerGetMilisecond(&s_Timer);
+}
+
+static void Flush(lv_display_t *pDisplay, const lv_area_t *pArea, uint8_t *pPixels)
+{
+	s_Panel.BitBlt(pArea->x1, pArea->y1, lv_area_get_width(pArea), lv_area_get_height(pArea), pPixels);
+	lv_display_flush_ready(pDisplay);
+}
+
+#ifdef DEMO_TOUCH_INPUT
+static void ReadTouch(lv_indev_t *pInput, lv_indev_data_t *pData)
+{
+	Touch *touch = static_cast<Touch *>(lv_indev_get_user_data(pInput));
+	TouchPoint_t point;
+
+	if (touch->Read(&point, 1) == 1)
+	{
+		pData->point.x = point.X;
+		pData->point.y = point.Y;
+		pData->state = LV_INDEV_STATE_PRESSED;
+	}
+	else
+	{
+		pData->state = LV_INDEV_STATE_RELEASED;
+	}
+}
+#endif
+
+int main()
+{
+	lv_display_t *display;
+#ifdef DEMO_TOUCH_INPUT
+	Touch *touch;
+	lv_indev_t *input;
+	lv_obj_t *label;
+#endif
+
+	if (!DemoSdramDisplayInit(s_Panel) || !TimerInit(&s_Timer, &s_TimerCfg))
+	{
+		return 1;
+	}
+	if (!msTimerEnableTrigger(&s_Timer, 0, 10, TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr))
+	{
+		return 1;
+	}
+	lv_init();
+	lv_tick_set_cb(Milliseconds);
+	display = lv_display_create(s_Panel.Width(), s_Panel.Height());
+	if (!display)
+	{
+		return 1;
+	}
+	lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+	lv_display_set_buffers(display, s_Lines, nullptr, sizeof(s_Lines), LV_DISPLAY_RENDER_MODE_PARTIAL);
+	lv_display_set_flush_cb(display, Flush);
+#ifdef DEMO_TOUCH_INPUT
+	touch = TouchInit(false);
+	if (touch)
+	{
+		touch->Orientation(s_Panel.Orientation());
+		input = lv_indev_create();
+		if (!input)
+		{
+			return 1;
+		}
+		lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
+		lv_indev_set_user_data(input, touch);
+		lv_indev_set_read_cb(input, ReadTouch);
+	}
+#endif
+	LvglCreateScreen();
+#ifdef DEMO_TOUCH_INPUT
+	if (!touch)
+	{
+		label = lv_label_create(lv_screen_active());
+		lv_label_set_text(label, "Touch controller unavailable");
+		lv_obj_align(label, LV_ALIGN_BOTTOM_MID, 0, -4);
+	}
+#endif
+	lv_timer_handler();
+	s_Panel.Backlight(true);
+	while (true)
+	{
+		__WFE();
+		lv_timer_handler();
+	}
+}

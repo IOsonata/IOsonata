@@ -58,3 +58,27 @@ as LcdDemo and display their output directly on the TFT.
 | [DisplaySysLogDemo](../DisplaySysLogDemo) | A system font sample, then IOsonata SysLog prints an increasing count every two seconds. |
 | [ClockDisplayDemo](../ClockDisplayDemo) | A seven-segment clock starting at noon. Tap and release SW5 to add a minute. Hold SW5 to advance the hour once per second. |
 | [MicWaveformDemo](../MicWaveformDemo/README.md) | A live waveform from the onboard PDM microphone. Speak or clap near the microphone to see the peaks. |
+
+## LVGL examples
+
+The LPC54628 managed library project builds LVGL from the existing
+`external/lvgl` checkout beside the IOsonata repository. Import
+[`lib/ioc`](../../lib/ioc) and the example's `ioc` directory into IOcomposer.
+Build `IOsonata_LPC54628` first, then the example, using the same configuration
+for both. Flash the example's `.hex` file and reset the board.
+
+| Project | What to look for on the board |
+| --- | --- |
+| [LvglUptime](../LvglUptime/ioc) | The time since startup advances once per second. A bar fills over each minute. Touch is optional. |
+| [LvglColorMixer](../LvglColorMixer/ioc) | Drag the red, green, and blue sliders. The color swatch and its hexadecimal RGB value follow the sliders. |
+| [LvglStopwatch](../LvglStopwatch/ioc) | Tap Start, Pause, and Start again to resume. Reset clears the elapsed time, including while running. |
+
+All three use the onboard RGB565 panel. LVGL draws 12 lines at a time in
+internal SRAM and the display driver copies them to the framebuffer in SDRAM.
+LVGL uses a 48 KiB pool in SRAM1. The two touch examples detect either panel
+controller listed above and show a message on the TFT if detection fails.
+
+The library and all three examples were built in Debug and Release with LVGL
+v9.6.0 and upstream development revision `de96805205`. Host tests exercised
+the three screens and both touch drivers. Verification on the LPCXpresso54628
+panel is pending.

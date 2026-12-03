@@ -10,7 +10,8 @@
   "includes": [
     "${iosonata}/ARM/NXP/include",
     "${iosonata}/ARM/NXP/LPC546xx/include",
-    "${iosonata}/ARM/NXP/LPC546xx/LPC54628/lib/include"
+    "${iosonata}/ARM/NXP/LPC546xx/LPC54628/lib/include",
+    "${external}/lvgl"
   ],
   "linker_script": "${iosonata}/ARM/NXP/LPC546xx/ldscript/gcc_lpc54628.ld",
   "lib_path": "${iosonata}/ARM/NXP/LPC546xx/LPC54628/lib/ioc/${config}",

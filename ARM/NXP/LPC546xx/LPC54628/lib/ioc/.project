@@ -1940,5 +1940,10 @@
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/lwip/arch/cc.h</locationURI>
 		</link>
+		<link>
+			<name>lvgl</name>
+			<type>2</type>
+			<locationURI>PARENT-7-PROJECT_LOC/external/lvgl/src</locationURI>
+		</link>
 	</linkedResources>
 </projectDescription>
