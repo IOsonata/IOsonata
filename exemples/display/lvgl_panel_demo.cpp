@@ -10,6 +10,10 @@
 #include "demo_touch.h"
 #endif
 
+#ifndef LVGL_DRAW_BUF_ROWS
+#define LVGL_DRAW_BUF_ROWS 12
+#endif
+
 void LvglCreateScreen();
 
 static const TimerCfg_t s_TimerCfg = {
@@ -20,7 +24,7 @@ static const TimerCfg_t s_TimerCfg = {
 };
 static TimerDev_t s_Timer;
 static DISPLAY_DRIVER s_Panel;
-alignas(8) static uint16_t s_Lines[DISPLAY_WIDTH * 12];
+alignas(8) static uint16_t s_Lines[DISPLAY_WIDTH * LVGL_DRAW_BUF_ROWS];
 static_assert(DISPLAY_PIXEL_SIZE == 16 && LV_DRAW_BUF_STRIDE_ALIGN == 1,
 	"BitBlt expects packed RGB565 rows");
 

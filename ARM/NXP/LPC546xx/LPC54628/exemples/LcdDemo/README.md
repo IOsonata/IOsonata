@@ -82,3 +82,27 @@ The library and all three examples were built in Debug and Release with LVGL
 v9.6.0 and upstream development revision `de96805205`. Host tests exercised
 the three screens and both touch drivers. Verification on the LPCXpresso54628
 panel is pending.
+
+### LVGL benchmark
+
+[LvglBenchmark](../LvglBenchmark/ioc) runs upstream `lv_demo_benchmark()`,
+the same demo selected by the Nordic LvglDemo project. It builds the benchmark,
+its widgets scene, and their assets from the existing `external/lvgl` checkout.
+
+In IOcomposer, select **Benchmark** for `IOsonata_LPC54628` and build the
+library. Import and build `LvglBenchmark` in its **Benchmark** configuration,
+then flash `LvglBenchmark.hex` and reset. The run starts automatically. The TFT
+cycles through 16 scenes, including moving images, text, arcs and the widgets
+slideshow. After about a minute it shows the average FPS, CPU usage, render
+time and flush time. Reset to repeat the run.
+
+The benchmark uses a 28-line RGB565 draw buffer in SRAM and a 512 KiB LVGL
+pool in SDRAM after the framebuffer. Its optimized configuration enables the
+performance monitor and the fonts required by the upstream scenes. Touch
+polling is disabled during this benchmark.
+
+Verified with LVGL v9.6.0 and development revision `de96805205`. Both
+firmware images fit in internal flash and passed the LPC boot vector checksum.
+The v9.6.0 image uses 517136 bytes and the development image uses 518320 bytes
+of the 520192 bytes available to the application. Both host runs sampled all
+16 scenes and displayed the summary. Board measurements are pending.
