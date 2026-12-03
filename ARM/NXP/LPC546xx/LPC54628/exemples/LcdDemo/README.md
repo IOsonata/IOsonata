@@ -103,8 +103,8 @@ For a comparison, reset with SW5 released and let all 16 scenes finish in
 landscape. Record the results, then hold SW5 through reset until the first
 scene appears in portrait. Release SW5 and let that run finish. This gives
 each orientation a full run from startup. A subsequent press rotates as usual.
-The [benchmark results](../LvglBenchmark/README.md) include the published
-STM32 figures for all 16 scenes and instructions for capturing the LPC results.
+The [benchmark results](../LvglBenchmark/README.md) include the LPC54628 landscape UART measurements on LVGL
+`main` and both published STM32 comparisons for all 16 scenes.
 
 The benchmark uses a 28-line RGB565 draw buffer in SRAM and a 512 KiB LVGL
 pool in SDRAM. After SDRAM initialization, the application checks how many
@@ -117,4 +117,4 @@ firmware images passed the LPC boot vector checksum. The v9.6.0 image uses
 506596 bytes and the development image uses 504620 bytes of the 520192 bytes
 available in flash. Both host runs sampled all 16 scenes and displayed the summary. The rotation test simulated button bounce
 and long presses during scenes and on the summary screen, and checked each
-flush against the rotated dimensions. Board measurements are pending.
+flush against the rotated dimensions.

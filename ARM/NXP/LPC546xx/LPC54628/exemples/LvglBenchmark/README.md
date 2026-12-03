@@ -1,42 +1,43 @@
 # LPC54628 LVGL benchmark
 
-## Published hardware results
+## Landscape hardware results
 
-For the comparison, run the **Release** configuration with LVGL v9.6.0 on
-the LPCXpresso54628. Reset with SW5 released and leave it in landscape
-(480 x 272). Open the LPC-Link2 virtual COM port at 1000000 baud, 8N1,
-with flow control off. When the last scene finishes, the board prints all 16 rows and the
-all-scene average as CSV. The columns are scene, CPU percent, FPS, render
-time (ms) and flush time (ms). LPC54628 hardware results are pending.
+The LPCXpresso54628 ran all 16 scenes in landscape (480 x 272) using LVGL
+`main`. The UART reported 43 FPS, 64% CPU, 25 ms render and 3 ms flush across
+all scenes. The exact LVGL commit was not recorded.
 
-Table 1 of Stelmakh et al. gives these results for two ports on the
-STM32F746G-DISCO at 216 MHz and 480 x 272. The names below follow the
-IOsonata results screen. Compare each scene's FPS and render time in whole
-milliseconds. The paper reports render time separately from frame rate.
+The last four columns reproduce the FPS and render times from Table 1 of
+Stelmakh et al. for the reference and STMCMP ports on the STM32F746G-DISCO
+at 216 MHz and 480 x 272. All times are in whole milliseconds.
 [Published measurements, Table 1](https://doi.org/10.47839/ijc.24.4.4339)
 
-| Scene | STM32 reference FPS | Render (ms) | STM32 STMCMP FPS | Render (ms) |
-| --- | ---: | ---: | ---: | ---: |
-| Empty screen | 43 | 10 | 62 | 5 |
-| Moving wallpaper | 35 | 21 | 61 | 8 |
-| Single rectangle | 51 | 1 | 61 | 0 |
-| Multiple rectangles | 52 | 10 | 61 | 3 |
-| Multiple RGB images | 53 | 4 | 61 | 0 |
-| Multiple ARGB images | 49 | 10 | 61 | 3 |
-| Rotated ARGB images | 9 | 94 | 24 | 39 |
-| Multiple labels | 51 | 6 | 61 | 2 |
-| Screen sized text | 8 | 111 | 17 | 55 |
-| Multiple arcs | 52 | 3 | 61 | 1 |
-| Containers | 51 | 12 | 61 | 4 |
-| Containers with overlay | 21 | 38 | 59 | 16 |
-| Containers with opa | 45 | 19 | 61 | 5 |
-| Containers with opa_layer | 31 | 30 | 61 | 10 |
-| Containers with scrolling | 20 | 41 | 50 | 18 |
-| Widgets demo | 9 | 53 | 28 | 24 |
-| Published average | 36 | 28 | 53 | 12 |
+| Scene | LPC CPU (%) | LPC FPS | LPC render (ms) | LPC flush (ms) | STM32 reference FPS | Reference render (ms) | STMCMP FPS | STMCMP render (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Empty screen | 99 | 47 | 12 | 7 | 43 | 10 | 62 | 5 |
+| Moving wallpaper | 99 | 35 | 19 | 7 | 35 | 21 | 61 | 8 |
+| Single rectangle | 18 | 61 | 0 | 0 | 51 | 1 | 61 | 0 |
+| Multiple rectangles | 59 | 60 | 7 | 2 | 52 | 10 | 61 | 3 |
+| Multiple RGB images | 23 | 61 | 2 | 0 | 53 | 4 | 61 | 0 |
+| Multiple ARGB images | 26 | 61 | 3 | 0 | 49 | 10 | 61 | 3 |
+| Rotated ARGB images | 93 | 33 | 27 | 1 | 9 | 94 | 24 | 39 |
+| Multiple labels | 68 | 59 | 8 | 1 | 51 | 6 | 61 | 2 |
+| Screen sized text | 98 | 6 | 146 | 7 | 8 | 111 | 17 | 55 |
+| Multiple arcs | 25 | 61 | 2 | 0 | 52 | 3 | 61 | 1 |
+| Containers | 28 | 60 | 10 | 2 | 51 | 12 | 61 | 4 |
+| Containers with overlay | 92 | 22 | 33 | 7 | 21 | 38 | 59 | 16 |
+| Containers with opa | 41 | 58 | 14 | 1 | 45 | 19 | 61 | 5 |
+| Containers with opa_layer | 62 | 41 | 29 | 2 | 31 | 30 | 61 | 10 |
+| Containers with scrolling | 97 | 21 | 37 | 7 | 20 | 41 | 50 | 18 |
+| Widgets demo | 99 | 13 | 61 | 4 | 9 | 53 | 28 | 24 |
+| All scenes avg. | 64 | 43 | 25 | 3 | 36 | 28 | 53 | 12 |
+
+The LPC averaged 7 FPS above the STM32 reference and 10 FPS below STMCMP.
+Rotated ARGB images reached 33 FPS on the LPC, compared with 9 and 24 FPS.
+Screen-sized text was the slowest LPC scene at 6 FPS, with 146 ms render
+and 7 ms flush. Widgets reached 13 FPS, with 61 ms render and 4 ms flush.
 
 The LPC benchmark sets the LVGL refresh period to 16 ms and wakes the timer
-handler every 4 ms. That lets LVGL v9.6.0 report up to 62 FPS on light scenes.
+handler every 4 ms. Several light scenes reached 60 or 61 FPS.
 The paper states that both STM32 ports used the same LVGL version and
 configuration. It gives neither the version number nor the refresh period
 used for the measurements. Treat these figures as a cross-board comparison.
@@ -54,6 +55,7 @@ sources, settings, or LVGL revision change. For benchmark changes, build only
 `img_benchmark_cogwheel_alpha16.c`, refresh the example (F5), clean that
 project, and rebuild it to regenerate its build rules.
 
+Open the LPC-Link2 virtual COM port at 1000000 baud, 8N1, with flow control off.
 Flash the Benchmark application. Reset with SW5
 released for landscape. For portrait, hold SW5 through reset until the first
 scene appears, then release it. Leave the orientation fixed throughout each run.
