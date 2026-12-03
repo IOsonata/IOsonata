@@ -115,7 +115,15 @@ static void Re01UartClearErrors(Re01UartDev_t *dev, uint8_t Status)
 	if (errors)
 	{
 		// SSR and SSR_FIFO share the error-bit positions and byte offset.
-		dev->pUartReg2->SSR &= ~errors;
+		if (dev->DevNo < 2)
+		{
+			dev->pUartReg0->SSR_FIFO &= ~errors;
+		}
+		else
+		{
+			// A one preserves TDRE and RDRF if either changes during error handling.
+			dev->pUartReg2->SSR = (Status | SCI2_SSR_TDRE_Msk | SCI2_SSR_RDRF_Msk) & ~errors;
+		}
 	}
 }
 
@@ -157,8 +165,8 @@ static int Re01UartFillTx(Re01UartDev_t *dev)
 		uint8_t *p = CFifoGet(dev->pUartDev->hTxFifo);
 		if (p)
 		{
+			// Writing TDR clears TDRE. A later software clear can resend this byte.
 			dev->pUartReg2->TDR = *p;
-			dev->pUartReg2->SSR_b.TDRE = 0;
 			sent = 1;
 		}
 	}
@@ -213,7 +221,6 @@ static void Re01UartIRQHandler(int IntNo, void *pCtx)
 		}
 		else
 			dev->pUartDev->RxDropCnt++;
-		dev->pUartReg2->SSR_b.RDRF = 0;
 	}
 	if ((dev->pUartReg2->SCR & SCI2_SCR_TIE_Msk) && (status & SCI2_SSR_TDRE_Msk))
 		sent = Re01UartFillTx(dev);
@@ -335,7 +342,6 @@ static int Re01UARTRxData(DevIntrf_t * const pDev, uint8_t *pBuff, int Bufflen)
 		else if (status & SCI2_SSR_RDRF_Msk)
 		{
 			pBuff[cnt++] = dev->pUartReg2->RDR;
-			dev->pUartReg2->SSR_b.RDRF = 0;
 		}
 	}
 	EnableInterrupt(state);
@@ -382,7 +388,6 @@ static int Re01UARTTxData(DevIntrf_t * const pDev, const uint8_t *pData, int Dat
 		else if (dev->pUartReg2->SSR & SCI2_SSR_TDRE_Msk)
 		{
 			dev->pUartReg2->TDR = pData[cnt++];
-			dev->pUartReg2->SSR_b.TDRE = 0;
 		}
 		EnableInterrupt(state);
 	}

@@ -98,5 +98,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 // Internal sources only; external crystal frequency is not assumed.
 #define CLOCK_DEMO_IRQ_PRIORITY 1
+#define CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ 32000000U
+// The 16-bit TMR must span the 100 ms delay with interrupts masked.
+#define CORE_CLOCK_TEST_HF_TIMER_FREQ 250000U
 
 #endif // __BOARD_H__

@@ -12,6 +12,7 @@
 #include "coredev/uart.h"
 #include "coredev/i2c.h"
 #include "coredev/spi.h"
+#include "../../ARM/Renesas/RE01/RE01_1500KB/exemples/CoreClockTest/src/board.h"
 
 uint32_t SystemMicroSecLoopCnt;
 
@@ -899,12 +900,15 @@ static void uarts()
 	uint8_t data[] = {0x12, 0x34};
 	SCI9->SSR = SCI2_SSR_TDRE_Msk;
 	assert(u.DevIntrf.TxData(&u.DevIntrf, data, 1) == 1 && SCI9->TDR == data[0]);
+	// A transfer to an idle shift register can immediately reassert TDRE.
+	assert(SCI9->SSR == SCI2_SSR_TDRE_Msk);
 	SCI9->SSR = 0;
 	assert(u.DevIntrf.TxData(&u.DevIntrf, data, 1) == 0);
 	*(volatile uint8_t*)&SCI9->RDR = 0x56;
 	SCI9->SSR = SCI2_SSR_RDRF_Msk;
 	assert(u.DevIntrf.RxData(&u.DevIntrf, data, 2) == 1 && data[0] == 0x56);
-	assert((SCI9->SSR & SCI2_SSR_RDRF_Msk) == 0);
+	// The memory fixture has no SCI side effects. RDR access must leave SSR alone.
+	assert(SCI9->SSR == SCI2_SSR_RDRF_Msk);
 	cfg.bIntMode = true;
 	exhaust(5); // TXI has no free line; RXI and ERI partial allocations must be released.
 	int busy = countRoutes();
@@ -917,13 +921,15 @@ static void uarts()
 	data[0] = 0x12; data[1] = 0x34;
 	assert(u.DevIntrf.TxData(&u.DevIntrf, data, 2) == 2 && SCI9->TDR == 0x12);
 	assert(SCI9->SCR & SCI2_SCR_TIE_Msk);
+	assert(SCI9->SSR == SCI2_SSR_TDRE_Msk);
 	SCI9->SSR |= SCI2_SSR_TDRE_Msk;
 	irq(5, 0x1C);
 	assert(SCI9->TDR == 0x34 && (SCI9->SCR & SCI2_SCR_TIE_Msk) == 0);
+	assert(SCI9->SSR == SCI2_SSR_TDRE_Msk);
 	SCI9->SSR = SCI2_SSR_ORER_Msk | SCI2_SSR_FER_Msk | SCI2_SSR_PER_Msk;
 	irq(7, 0x1C);
 	assert(u.RxOvrErrCnt == 1 && u.FramErrCnt == 1 && u.ParErrCnt == 1);
-	assert((SCI9->SSR & (SCI2_SSR_ORER_Msk | SCI2_SSR_FER_Msk | SCI2_SSR_PER_Msk)) == 0);
+	assert(SCI9->SSR == (SCI2_SSR_TDRE_Msk | SCI2_SSR_RDRF_Msk));
 	uint8_t received[16];
 	for (unsigned i = 0; i < 17; i++)
 	{
@@ -931,7 +937,7 @@ static void uarts()
 		SCI9->SSR = SCI2_SSR_RDRF_Msk;
 		irq(4, 0x1C);
 	}
-	assert(u.RxDropCnt == 1 && (SCI9->SSR & SCI2_SSR_RDRF_Msk) == 0);
+	assert(u.RxDropCnt == 1 && SCI9->SSR == SCI2_SSR_RDRF_Msk);
 	assert(u.DevIntrf.RxData(&u.DevIntrf, received, sizeof(received)) == 16);
 	for (unsigned i = 0; i < 16; i++) assert(received[i] == i);
 	// The handler clears the flag first: a byte received while it runs calls
@@ -1050,11 +1056,44 @@ static void standby()
 	ICU->WUPEN = wake;
 }
 
+static void clockTestDelayReference()
+{
+	TimerDev_t timer = {};
+	TimerCfg_t cfg = {.DevNo = TimerGetHighFreqDevNo(), .ClkSrc = TIMER_CLKSRC_DEFAULT,
+		.Freq = CORE_CLOCK_TEST_HF_TIMER_FREQ, .IntPrio = CLOCK_DEMO_IRQ_PRIORITY};
+	uint32_t start;
+
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
+	g_McuOsc.CoreOsc.Freq = 32000000U;
+	// Model the running HOCO and the EK clock dividers after startup.
+	SYSTEM->SCKSCR = 0;
+	SYSTEM->HOCOCR = 0;
+	SYSTEM->HOCOMCR = 1;
+	*(volatile uint8_t *)&SYSTEM->OSCSF = SYSTEM_OSCSF_HOCOSF_Msk;
+	SYSTEM->SCKDIVCR = 1UL << SYSTEM_SCKDIVCR_PCKB_Pos;
+	SystemCoreClockUpdate();
+	assert(SystemCoreClockGet() == CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ);
+	for (auto mode : {SYSTEM_POWER_MODE_PERFORMANCE, SYSTEM_POWER_MODE_LOW_POWER})
+	{
+		assert(SystemPowerModeSet(mode));
+		assert(TimerInit(&timer, &cfg));
+		assert(timer.Freq == 250000U);
+		// 100 ms crossing the counter wrap before the ISR runs.
+		TMR01->TCNT = 60000U;
+		start = TimerGetMicrosecond(&timer);
+		TMR01->TCNT = 60000U + 25000U - 65536U;
+		routes[g_Re01TimerData[cfg.DevNo].IrqOvr] |= ICU_IELSR0_IR_Msk;
+		assert(TimerGetMicrosecond(&timer) - start == 100000U);
+		assert(TimerPowerOff(&timer));
+	}
+}
+
 int main()
 {
 	assert(mmap((void*)0x40000000, 0xA0000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
 	assert(mmap((void*)0x407fe000, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
 	assert(mmap((void*)FLASH_BASE, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
 	clocks(); icuAndGpio(); timers(); gptTimers(); uarts(); busRates(); standby();
+	clockTestDelayReference();
 	puts("RE01 clock, ICU, GPIO, timer, UART, I2C, SPI rate and sleep regression checks passed");
 }
