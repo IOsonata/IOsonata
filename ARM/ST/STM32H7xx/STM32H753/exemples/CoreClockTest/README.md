@@ -24,10 +24,27 @@ after release passed. USART3 output became unreadable during the lower PCLK0
 requests in each cycle and recovered on restore. The other three domains
 reported 50 and 25 MHz. That image printed `Delay measurement: FAIL`, a
 message from an earlier revision of the application. The exact application
-and library revisions are unknown. A hardware run with the rebuilt pair is
-pending.
+and library revisions are unknown.
 
 Both rebuilt Eclipse images passed the LF and HF request sequences in the
 STM32H7 register model. The linked firmware selected 400, 200 and 400 MHz in
 sequence. On all four APBs the three rate requests returned 100 MHz without
 a prescaler write. The model does not measure delay duration on silicon.
+
+The board retest of the 250 kHz timer configuration passed LF and HF clock
+sharing, HF timer counting after release, CPU switching (400 to 200 to
+400 MHz), and all three cycles on the four 100 MHz APBs. The USART3 output
+was readable throughout. HF RC calibration reported `UNSUPPORTED or failed`.
+
+Both failures were the 100 ms checks with the previous default delay factors.
+With those factors, usDelay and msDelay took 31820 us at both clock speeds.
+The following measurements passed when CoreClockTest applied the measured
+loop rates. The nsDelay column is the total for 1000 calls of 100 us.
+
+| CPU (MHz) | us loop/s | ns loop/s | usDelay (us) | msDelay (us) | nsDelay total (us) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 400 | 114134446 | 398284913 | 99868 | 99872 | 99616 |
+| 200 | 57067215 | 199432374 | 99868 | 99872 | 99812 |
+
+The STM32H753 port now uses these two measurements in SystemCoreClockUpdate.
+A board run with the new defaults is pending.

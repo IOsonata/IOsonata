@@ -202,8 +202,16 @@ void SystemCoreClockUpdate(void)
 {
 	SystemCoreClock = SystemCoreClockGet();
 	SystemD2Clock = SystemCoreClock >> D1CorePrescTable[(RCC->D1CFGR & RCC_D1CFGR_HPRE) >> RCC_D1CFGR_HPRE_Pos];
+#if defined(STM32H753xx)
+	// NUCLEO-H753ZI CoreClockTest loop rates at 200 MHz and 400 MHz.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		200000000UL, 57067215UL, 400000000UL, 114134446UL));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		200000000UL, 199432374UL, 400000000UL, 398284913UL));
+#else
 	(void)ArmDelayClockSetDivisors(SystemCoreClock,
 		11000000UL, ((uint64_t)SYSTEM_NSDELAY_CORE_FACTOR * 1000000UL));
+#endif
 }
 
 // Wait until the bits of Mask are set, or clear. Bounded: a source that does

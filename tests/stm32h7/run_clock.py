@@ -689,12 +689,18 @@ def test_boot_state(e):
 	check('HSIKERON kept', bool(e.reg('CR') & HSIKERON), True)
 
 
+def check_delay_rates(e, us_loops, ns_loops):
+	check('usDelay factor', e.var('SystemMicroSecLoopCnt'), (us_loops << 16) // 1000000)
+	check('nsDelay factor', e.var('SystemnsDelayFactor'), (ns_loops << 16) // 1000000000)
+
+
 def test_power_mode(e):
 	pm = 'SystemPowerModeSet'
 	e.start(OSC_XTAL, 8000000, OSC_RC, 0)
 	hz = e.call('SystemCoreClockGet')
 	hclk = e.call('SystemHFClockGet')
 	check('400 MHz', hz, 400000000)
+	check_delay_rates(e, 114134446, 398284913)
 	check('200 MHz', hclk, 200000000)
 	check('same mode', e.call(pm, PERF), 1)
 	check('log of the same mode', e.m.log, [])
@@ -718,7 +724,7 @@ def test_power_mode(e):
 		check('APB in low power', e.call('SystemPeriphClockGet', index), low_rate)
 		check('shared APB request in low power', e.call('SystemPeriphClockSet', index, low_rate // 2), low_rate)
 		check('shared APB register writes in low power', e.m.log, [])
-	f_low = e.var('SystemMicroSecLoopCnt')
+	check_delay_rates(e, 57067215, 199432374)
 	check('same mode again', e.call(pm, LOWP), 1)
 	check('performance', e.call(pm, PERF), 1)
 	check('wait state back', e.reg('ACR') & LATENCY, prod_ws(hclk))
@@ -727,7 +733,7 @@ def test_power_mode(e):
 	check('HCLK back', e.call('SystemHFClockGet'), hclk)
 	for index, rate in enumerate(apb):
 		check('APB after restore', e.call('SystemPeriphClockGet', index), rate)
-	check('delay factor follows the clock', e.var('SystemMicroSecLoopCnt') > f_low, True)
+	check_delay_rates(e, 114134446, 398284913)
 	# A divider set by other code is refused
 	e.m.mem[OFF['D1CFGR']] = (e.m.mem[OFF['D1CFGR']] & ~HPRE) | 9
 	check('refused after external divider', e.call(pm, LOWP), 0)
@@ -920,13 +926,14 @@ def test_sleep(e):
 
 
 def test_factors(e):
-	e.start(OSC_RC, 64000000, OSC_RC, 0)
-	a = (e.call('SystemCoreClockGet'), e.var('SystemMicroSecLoopCnt'), e.var('SystemnsDelayFactor'))
+	# Between measured frequencies, interpolate each loop rate independently.
+	e.start(OSC_RC, 64000000, OSC_RC, 300000000)
+	check('intermediate CPU clock', e.call('SystemCoreClockGet'), 300000000)
+	check_delay_rates(e, (57067215 + 114134446 + 1) // 2, (199432374 + 398284913 + 1) // 2)
+	# Below the measured range, scale from the 200 MHz point.
 	e.start(OSC_RC, 64000000, OSC_RC, 64000000)
-	b = (e.call('SystemCoreClockGet'), e.var('SystemMicroSecLoopCnt'), e.var('SystemnsDelayFactor'))
-	check('us factor ratio', abs(a[1] * b[0] - b[1] * a[0]) <= a[0] + b[0], True)
-	check('ns factor ratio', abs(a[2] * b[0] - b[2] * a[0]) <= a[0] + b[0], True)
-	check('factors set', a[1] > 0 and a[2] > 0 and b[1] > 0, True)
+	check('HSI CPU clock', e.call('SystemCoreClockGet'), 64000000)
+	check_delay_rates(e, (57067215 * 64 + 100) // 200, (199432374 * 64 + 100) // 200)
 
 
 def test_register_readback(e):
