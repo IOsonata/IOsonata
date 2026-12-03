@@ -1581,29 +1581,37 @@ Before applying the setup times below, the first `sDelay(1)` took
 1,000,008 us. With the LF clock already running it took 1,000,006 us.
 `sDelay(0)` also passed.
 
-| Timer device | Peripheral | Measured sDelay(1) error (us) | Setup time (ns) |
-| ---: | --- | ---: | ---: |
-| 0 | TIM6 | +4 | 4700 |
-| 1 | TIM7 | +7 | 7680 |
-| 2 | TIM13 | +5 | 5760 |
-| 3 | TIM14 | +8 | 8220 |
-| 4 | TIM16 | +11 | 11390 |
-| 5 | TIM17 | +13 | 13970 |
-| 6 | TIM12 | +16 | 16650 |
-| 7 | TIM15 | +19 | 19840 |
-| 8 | TIM2 | +22 | 22780 |
-| 9 | TIM3 | +26 | 26980 |
-| 10 | TIM4 | +27 | 27600 |
-| 11 | TIM5 | +30 | 30820 |
-| 12 | TIM1 | +33 | 33350 |
-| 13 | TIM8 | +34 | 34760 |
+| Timer device | Peripheral | Error before (us) | Setup time (ns) | Error after (us) |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | TIM6 | +4 | 4700 | +4 |
+| 1 | TIM7 | +7 | 7680 | +7 |
+| 2 | TIM13 | +5 | 5760 | +5 |
+| 3 | TIM14 | +8 | 8220 | +8 |
+| 4 | TIM16 | +11 | 11390 | +11 |
+| 5 | TIM17 | +13 | 13970 | +14 |
+| 6 | TIM12 | +16 | 16650 | -14 |
+| 7 | TIM15 | +19 | 19840 | -12 |
+| 8 | TIM2 | +22 | 22780 | -8 |
+| 9 | TIM3 | +26 | 26980 | -6 |
+| 10 | TIM4 | +27 | 27600 | -3 |
+| 11 | TIM5 | +30 | 30820 | 0 |
+| 12 | TIM1 | +33 | 33350 | +4 |
+| 13 | TIM8 | +34 | 34760 | +4 |
 
 A second 400 MHz run passed all 14 timers with zero failures. The one-second
 delays again ran 4 to 34 us long. Timer 13 reported a setup time of 34,020 ns.
 That value includes the measured overrun of at least 34,000 ns, so the timer
 had at most 20 ns of setup compensation. The 34,760 ns entry added in
-`ba92bd26` was not active in this run. The compensated timing still needs a
-hardware measurement.
+`ba92bd26` was applied for the subsequent run.
+
+With the setup table active, all 14 timers passed again with zero failures.
+The last column shows the UART-reported error for each one-second delay.
+The first call was 8 us long and the call with the LF clock running was
+6 us long. At the 32,768 Hz rate requested by `sDelay`, one timer tick is
+about 30.5 us. The STM32 driver rounds the trigger to the nearest tick.
+Setup times for devices 0 through 5 are below half a tick, so their trigger
+period stayed the same. Devices 6 through 13 shortened their trigger by one
+tick. All compensated measurements were within half a tick of one second.
 
 ### Additional Nordic hardware runs
 
