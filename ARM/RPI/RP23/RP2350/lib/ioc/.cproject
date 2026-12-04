@@ -54,6 +54,8 @@
 							</tool>
 							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.151293808" name="GNU Arm Cross C Compiler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler">
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.include.paths.1715716538" name="Include paths (-I)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/pico-sdk/src/rp2350/hardware_regs/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
@@ -78,6 +80,8 @@
 							</tool>
 							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.cpp.compiler.388309771" name="GNU Arm Cross C++ Compiler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.cpp.compiler">
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.include.paths.1010995677" name="Include paths (-I)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/pico-sdk/src/rp2350/hardware_regs/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
@@ -122,6 +126,9 @@
 							</tool>
 						</toolChain>
 					</folderInfo>
+					<sourceEntries>
+						<entry excluding="lvgl/libs|lvgl/drivers|lvgl/debugging/vg_lite_tvg|lvgl/draw/nanovg|lvgl/draw/nema_gfx|lvgl/draw/nxp|lvgl/draw/opengles|lvgl/draw/renesas|lvgl/draw/sdl|lvgl/draw/sifli|lvgl/draw/vg_lite|lvgl/draw/eve|lvgl/draw/espressif|lvgl/draw/dma2d|lvgl/draw/sw/blend/helium" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+					</sourceEntries>
 				</configuration>
 			</storageModule>
 			<storageModule moduleId="org.eclipse.cdt.core.externalSettings"/>
@@ -179,6 +186,8 @@
 							</tool>
 							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.990337694" name="GNU Arm Cross C Compiler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler">
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.include.paths.751134407" name="Include paths (-I)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/pico-sdk/src/rp2350/hardware_regs/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
@@ -203,6 +212,8 @@
 							</tool>
 							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.cpp.compiler.1296080713" name="GNU Arm Cross C++ Compiler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.cpp.compiler">
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.include.paths.423086021" name="Include paths (-I)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/pico-sdk/src/rp2350/hardware_regs/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
@@ -247,6 +258,9 @@
 							</tool>
 						</toolChain>
 					</folderInfo>
+					<sourceEntries>
+						<entry excluding="lvgl/libs|lvgl/drivers|lvgl/debugging/vg_lite_tvg|lvgl/draw/nanovg|lvgl/draw/nema_gfx|lvgl/draw/nxp|lvgl/draw/opengles|lvgl/draw/renesas|lvgl/draw/sdl|lvgl/draw/sifli|lvgl/draw/vg_lite|lvgl/draw/eve|lvgl/draw/espressif|lvgl/draw/dma2d|lvgl/draw/sw/blend/helium" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+					</sourceEntries>
 				</configuration>
 			</storageModule>
 			<storageModule moduleId="org.eclipse.cdt.core.externalSettings"/>

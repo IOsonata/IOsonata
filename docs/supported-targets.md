@@ -41,6 +41,9 @@ Board pin assignments belong in the application's `board.h`. Timer device
 numbers are virtual indices, not hardware timer numbers; shared ARM SysTick
 support is separate from the MCU-specific timers listed here.
 
+The [LVGL library target table](lvgl-mcu-libraries.md) lists the MCUs with
+room for the full benchmark and describes the application memory requirements.
+
 ## Nordic
 
 The nRF52832, nRF52840, nRF54L15 and nRF54LM20 ports are actively developed
