@@ -192,8 +192,8 @@ portrait FPS minus landscape FPS for the same scene.
 
 Portrait averaged 35 FPS versus 43 in landscape. Average flush time rose
 from 5 to 14 ms and render time from 17 to 20 ms. Empty-screen render time
-was 8 ms in both runs, while its flush rose from 9 to 29 ms. In portrait,
-the LPC546xx BitBlt loop writes successive source pixels one framebuffer
+was 8 ms in both runs, while its flush rose from 9 to 29 ms. In this run,
+the LPC546xx BitBlt loop wrote successive portrait pixels one framebuffer
 row apart. Landscape can copy a full-width strip contiguously.
 
 ### Portrait hardware results with the 96-line SRAM buffer
@@ -229,6 +229,11 @@ gained the most, from 12 to 26 FPS. Screen-sized text fell from 11 to
 With the same 96-line buffer, landscape averaged 49 FPS and portrait
 averaged 38 FPS. The empty screen took 6 ms to render in both orientations,
 but the landscape flush took 3 ms and the portrait flush took 24 ms.
+
+The revised portrait copy reads a column from the draw buffer and writes
+its RGB565 pixels consecutively along a physical framebuffer row. The
+24 ms empty-screen flush and 11 ms average flush above are the baseline
+for measuring this change on the board.
 
 ## Board measurement
 
