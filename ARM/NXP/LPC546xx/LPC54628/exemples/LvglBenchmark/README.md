@@ -305,6 +305,20 @@ Screen-sized text took 61 ms to render, down from 67 ms (9%), and rose from
 reported average rose from 45 to 46 FPS, render time fell from 18 to 16 ms,
 and CPU usage fell from 65% to 63%. Average flush time was 3 ms in both runs.
 
+### Release compiler settings for text rendering
+
+The LPC54628 library builds the LVGL font lookup, bitmap-font decoder, text
+layout and RGB565 blend sources with GCC `-O2`. These four files use the same
+link-time optimization as the rest of LVGL. The Release default is `-Os`.
+
+On the host, the portrait screen-sized text scene took 386 us per refresh
+with the previous settings and 336 us with the four files at `-O2` (medians
+of 15 runs per build, LVGL `6253bde`). Both runs used the 1 KiB glyph mask,
+a fixed 4 ms tick and a paused performance overlay. A separate pixel comparison
+matched across all 939 flushes. The Eclipse Embedded CDT Release benchmark linked with 3939 more
+bytes of text and read-only data. The preceding board measurement for this
+comparison is 61 ms render, 7 ms flush and 14 FPS in portrait.
+
 ## Board measurement
 
 Build `IOsonata_LPC54628` once in **Release**. Rebuild the archive when its
