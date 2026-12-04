@@ -2141,6 +2141,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/display/display_uc8151x.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/display/display_gdew029m06.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/display_gdew029m06.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/display/eink_intrf.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/display/eink_intrf.cpp</locationURI>
