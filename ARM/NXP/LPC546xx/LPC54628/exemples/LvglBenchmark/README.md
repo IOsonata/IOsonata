@@ -196,7 +196,39 @@ was 8 ms in both runs, while its flush rose from 9 to 29 ms. In portrait,
 the LPC546xx BitBlt loop writes successive source pixels one framebuffer
 row apart. Landscape can copy a full-width strip contiguously.
 
-Portrait hardware measurements with the default 96-line SRAM buffer are pending.
+### Portrait hardware results with the 96-line SRAM buffer
+
+The UART reported `LVGL 10.0.0dev, start 272x480, draw buffer 92160 bytes`.
+The final column compares FPS with the full-screen SDRAM run in portrait.
+
+| Scene | CPU (%) | FPS | Render (ms) | Flush (ms) | FPS change from portrait SDRAM |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty screen | 99 | 30 | 6 | 24 | +6 |
+| Moving wallpaper | 100 | 25 | 12 | 24 | +4 |
+| Single rectangle | 29 | 61 | 0 | 2 | 0 |
+| Multiple rectangles | 86 | 47 | 7 | 11 | +6 |
+| Multiple RGB images | 39 | 61 | 1 | 2 | +1 |
+| Multiple ARGB images | 36 | 60 | 2 | 2 | 0 |
+| Rotated ARGB images | 95 | 30 | 26 | 4 | +1 |
+| Multiple labels | 85 | 59 | 8 | 5 | +1 |
+| Screen sized text | 99 | 10 | 69 | 24 | -1 |
+| Multiple arcs | 27 | 61 | 2 | 0 | +1 |
+| Containers | 46 | 57 | 8 | 6 | +7 |
+| Containers with overlay | 94 | 16 | 33 | 22 | +3 |
+| Containers with opa | 67 | 49 | 13 | 6 | +11 |
+| Containers with opa_layer | 88 | 26 | 31 | 8 | +14 |
+| Containers with scrolling | 99 | 16 | 32 | 24 | +2 |
+| Widgets demo | 99 | 14 | 41 | 20 | 0 |
+| All scenes avg. | 74 | 38 | 18 | 11 | +3 |
+
+The SRAM draw buffer raised the portrait average from 35 to 38 FPS and
+reduced average flush time from 14 to 11 ms. Containers with opa_layer
+gained the most, from 12 to 26 FPS. Screen-sized text fell from 11 to
+10 FPS as render time increased from 51 to 69 ms.
+
+With the same 96-line buffer, landscape averaged 49 FPS and portrait
+averaged 38 FPS. The empty screen took 6 ms to render in both orientations,
+but the landscape flush took 3 ms and the portrait flush took 24 ms.
 
 ## Board measurement
 
