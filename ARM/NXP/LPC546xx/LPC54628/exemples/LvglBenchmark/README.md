@@ -273,8 +273,37 @@ The font, draw buffer size and scene are the same as in the preceding run.
 In a host run of the portrait screen-sized text scene with the live performance
 overlay paused, all 1353 font buffer requests fit in the SRAM-sized buffer.
 The 939 flushes produced identical RGB565 output with either allocator.
-For the board comparison, the preceding portrait run measured 67 ms render,
-7 ms flush and 13 FPS for this scene.
+
+### Portrait hardware results with the SRAM glyph mask
+
+The LPC54628 run with the glyph mask change from `9dfec1d` reported
+`LVGL 10.0.0dev, start 272x480, draw buffer 92160 bytes`. The last column
+compares FPS with the preceding portrait run using the SDRAM pool for glyph masks.
+
+| Scene | CPU (%) | FPS | Render (ms) | Flush (ms) | FPS change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty screen | 75 | 61 | 5 | 7 | 0 |
+| Moving wallpaper | 97 | 49 | 11 | 7 | +2 |
+| Single rectangle | 17 | 61 | 0 | 0 | 0 |
+| Multiple rectangles | 60 | 61 | 8 | 1 | +1 |
+| Multiple RGB images | 21 | 61 | 1 | 0 | 0 |
+| Multiple ARGB images | 25 | 61 | 2 | 1 | 0 |
+| Rotated ARGB images | 91 | 34 | 26 | 1 | 0 |
+| Multiple labels | 63 | 61 | 7 | 2 | +1 |
+| Screen sized text | 98 | 14 | 61 | 7 | +1 |
+| Multiple arcs | 22 | 61 | 1 | 0 | 0 |
+| Containers | 30 | 60 | 7 | 1 | 0 |
+| Containers with overlay | 93 | 22 | 33 | 7 | 0 |
+| Containers with opa | 48 | 59 | 11 | 1 | 0 |
+| Containers with opa_layer | 81 | 35 | 27 | 1 | +3 |
+| Containers with scrolling | 97 | 25 | 30 | 7 | +2 |
+| Widgets demo | 99 | 20 | 39 | 5 | +1 |
+| All scenes avg. | 63 | 46 | 16 | 3 | +1 |
+
+Screen-sized text took 61 ms to render, down from 67 ms (9%), and rose from
+13 to 14 FPS. Its flush took 7 ms in both runs. Across all scenes, the
+reported average rose from 45 to 46 FPS, render time fell from 18 to 16 ms,
+and CPU usage fell from 65% to 63%. Average flush time was 3 ms in both runs.
 
 ## Board measurement
 
