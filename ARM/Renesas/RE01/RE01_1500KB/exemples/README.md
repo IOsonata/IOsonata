@@ -24,6 +24,44 @@ newlib-nano and nosys, with no semihosting requirement.
 The existing DFU and scheduler/SLIP projects remain separate. The direct build
 check below covers the seven applications in this table.
 
+## EK-RE01 1500KB onboard peripherals
+
+Use **ReleaseCFB** for the kit's R7F0E015D2CFB. Build **IOsonata_RE01_1500KB**
+once, then build each application against that archive. Program through USB1.
+In normal power mode, AdcDemo and QspiFlashDemo print on USB2 at 1000000 baud, 8N1.
+
+| Project | Board test |
+| --- | --- |
+| AdcDemo | Turn RV1. The console prints the AN028 (P506) voltage once per second, using a nominal 3.3 V reference. The RE01 S14AD driver supports polling single scans in 12- and 14-bit resolution. |
+| QspiFlashDemo | The generic NVM example checks the MX25R6435F JEDEC ID before writing, enables quad I/O, erases two 4 KiB sectors at **0x7FB000–0x7FCFFF**, programs a pattern across their boundary, and verifies 128 bytes. The preceding read reports whether the previous pattern survived a reset. Use those sectors as scratch. See the board manual, Table 8-11, for the flash routing links. |
+| EnergyHarvestDemo | On the supplied solar panel and supercapacitor, Renesas startup waits for the storage supply. After startup the MCU runs on the 2 MHz MOCO and briefly pulses green LED0 every five seconds. P404 enables the peripheral DC/DC supply for the pulse. |
+| UsbCdcLoopback | Native full-speed CDC ACM device. The host sends bytes and the RE01 echoes them through bulk endpoints. |
+
+For UsbCdcLoopback, power the board separately, set J2 to pins 2-3 with R15
+fitted, and connect the host to **USB_2**, the device Micro-B receptacle on the
+top edge (kit manual, section 8.11.2). Run standalone after flashing so the MCU
+can enter Boost mode for USB. Select the newly enumerated CDC port and run
+`python3 Python/usb_cdc_loopback.py --port <CDC-port>` to check the echo.
+
+EnergyHarvestDemo links Renesas's EHC startup source directly. To install it,
+run the following in the **external** directory alongside the IOsonata checkout.
+
+```sh
+git clone https://github.com/renesas/re-driver-package.git
+git -C re-driver-package checkout d67d8f1410421e33923e65a776add5401fbb11b8
+```
+
+Program the solar image with the debugger in the kit's programming configuration.
+With power disconnected, set up the supplied solar panel and supercapacitor as
+specified in section 6.2 of the [kit manual](https://www.mouser.com/pdfDocs/Renesas_EK-RE01_1500KB_UM.pdf).
+Follow its precharge instructions before standalone operation. USB power bypasses
+the solar cold-start test.
+
+All four ReleaseCFB examples were built and linked with Eclipse Embedded CDT.
+Hardware results for RV1, flash, solar startup and native USB enumeration and loopback are pending.
+The direct build check accepts `--energy-harvest` to check the extra RAM vector
+table, the RAM-resident charging and voltage-monitor handlers and their flash load image.
+
 ## EK-RE01 1500KB display examples
 
 Connect the supplied 256 x 256 Kyocera LCD to PMOD1 with power off. The
@@ -47,8 +85,8 @@ The driver sends changed scan lines during both VCOM levels and pauses around
 each edge. At 400 kHz, one 37-byte row takes 0.74 ms on the wire and all
 256 rows take 189.44 ms, before software overhead. The graphics demo holds
 each static scene for 1.2 seconds.
-ClockDisplayDemo uses AGT1 for its clock and button sampling. These three
-builds still require a visual check on the kit.
+ClockDisplayDemo uses AGT1 for its clock and button sampling. The kit owner
+confirmed the supplied LCD was tested on hardware.
 [Kyocera panel specification](https://media.digikey.com/pdf/Data%20Sheets/Kyocera%20International/TN0181ANVNANN-xNx03_Spec.pdf)
 
 ## Pin assignments and peer setup

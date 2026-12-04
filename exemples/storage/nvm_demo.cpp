@@ -61,6 +61,12 @@ McuOsc_t g_McuOsc = MCU_OSC;
 #ifndef NVM_DEMO_UART_DEVNO
 #define NVM_DEMO_UART_DEVNO 0
 #endif
+#ifndef NVM_DEMO_UART_DMA
+#define NVM_DEMO_UART_DMA true
+#endif
+#ifndef NVM_DEMO_UART_PRIO
+#define NVM_DEMO_UART_PRIO 6
+#endif
 #ifndef NVM_DEMO_REGION_NO
 #define NVM_DEMO_REGION_NO 1
 #endif
@@ -84,13 +90,13 @@ static const UARTCfg_t s_UartCfg = {
 	.StopBits = 1,
 	.FlowControl = UART_FLWCTRL_NONE,
 	.bIntMode = true,
-	.IntPrio = 6,
+	.IntPrio = NVM_DEMO_UART_PRIO,
 	.bFifoBlocking = true,
 	.RxMemSize = 0,
 	.pRxMem = NULL,
 	.TxMemSize = UART_TXFIFO_MEMSIZE,
 	.pTxMem = s_UartTxFifoMem,
-	.bDMAMode = true,
+	.bDMAMode = NVM_DEMO_UART_DMA,
 };
 
 static UART s_Uart;

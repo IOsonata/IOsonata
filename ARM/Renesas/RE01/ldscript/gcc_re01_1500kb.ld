@@ -50,7 +50,23 @@ SECTIONS
 		LONG(0xFFFFFFFF)
 		LONG(0xFFFFFFFF)
 	} > FLASH
+
+	/* The solar startup copies its low-voltage handlers into RAM before charging. */
+	.ehc_vectors (NOLOAD) : { KEEP(*(.ehc_vectors)) } > RAM
+	.ehc_ramfunc :
+	{
+		PROVIDE(__ehc_ramfunc_start = .);
+		KEEP(*(.ehc_ramfunc))
+		PROVIDE(__ehc_ramfunc_end = .);
+	} > RAM AT > FLASH
+	PROVIDE(__ehc_ramfunc_init_start = LOADADDR(.ehc_ramfunc));
+	PROVIDE(__Vectors_Start = ADDR(.ivector));
+	PROVIDE(__Vectors_Size = SIZEOF(.ivector));
 } INSERT AFTER .ivector;
+
+ASSERT(SIZEOF(.ehc_ramfunc) == 0 ||
+	(SIZEOF(.ehc_vectors) >= SIZEOF(.ivector) && (ADDR(.ehc_vectors) & 511) == 0),
+	"EHC RAM vector table misplaced or too small")
 
 INCLUDE "gcc_arm_flash.ld"
 

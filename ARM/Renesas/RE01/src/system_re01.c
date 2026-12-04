@@ -430,8 +430,17 @@ static bool Re01SetCoreClock(OSC_TYPE ClkSrc, uint32_t OscFreq)
 		g_McuOsc.bUSBClk = false;
 		return false;
 	}
-	SYSTEM->MOMCR = SYSTEM_MOMCR_OSCLPEN_Msk | (4 << SYSTEM_MOMCR_MODRV_Pos) |
-		(g_McuOsc.CoreOsc.Type == OSC_TYPE_TCXO ? SYSTEM_MOMCR_MOSEL_Msk : 0);
+	if (g_McuOsc.CoreOsc.Type == OSC_TYPE_XTAL && g_McuOsc.CoreOsc.Freq == 32000000UL)
+	{
+		// Renesas EK-RE01 32 MHz crystal drive and stabilization interval.
+		SYSTEM->MOMCR = 7U << SYSTEM_MOMCR_MODRV_Pos;
+		SYSTEM->MOSCWTCR = 5U;
+	}
+	else
+	{
+		SYSTEM->MOMCR = SYSTEM_MOMCR_OSCLPEN_Msk | (4U << SYSTEM_MOMCR_MODRV_Pos) |
+			(g_McuOsc.CoreOsc.Type == OSC_TYPE_TCXO ? SYSTEM_MOMCR_MOSEL_Msk : 0U);
+	}
 	SYSTEM->MOSCCR = 0;
 	if (!Re01WaitOsc(SYSTEM_OSCSF_MOSCSF_Msk, true))
 	{

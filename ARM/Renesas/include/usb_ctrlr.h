@@ -5,7 +5,7 @@
 
 The Renesas USBFS and USBHS hardware engines require separate register
 backends. This interface is shared with the generic IOsonata USB stack.
-RA4M1 USBFS is implemented by the target library; USBHS remains a separate
+RA4M1 and RE01 1500KB USBFS are implemented by the target library; USBHS remains a separate
 future backend and must not be selected by applications.
 
 @license MIT License
@@ -45,7 +45,7 @@ typedef enum __Usb_Ctrlr_Trans_Type
 	INT = USB_ENDPATT_TRANS_INT,
 } UsbCtrlrTransType_t;
 
-#if defined(RA4M1)
+#if defined(RA4M1) || defined(RE01_1500KB)
 enum
 {
 	USB_CTRLR_CNT = 1,
@@ -130,7 +130,7 @@ typedef struct __Usb_Ctrlr_Evt
 		UsbSetupData_t Setup;
 		UsbCtrlrXferEvt_t Xfer;
 		uint16_t FrameNo;
-		uint8_t Address;
+		uint8_t Address;		//!< Host address, or UINT8_MAX if only the addressed state is readable
 	};
 } UsbCtrlrEvt_t;
 

@@ -38,6 +38,7 @@ SOFTWARE.
 ----------------------------------------------------------------------------*/
 #include "re01xxx.h"
 #include "coredev/spi.h"
+#include "qspi_re01.h"
 #include "coredev/interrupt.h"
 #include "coredev/system_core_clock.h"
 #include "iopinctrl.h"
@@ -324,13 +325,26 @@ static void *Re01SpiGetHandle(DevIntrf_t *pIntrf)
 
 SPIPHY SPISetPhy(SPIDev_t * const pDev, SPIPHY Phy)
 {
-	// This target supports only the normal, separate MOSI/MISO bus.
+	// The physical mode and pin map are selected at initialization.
 	(void)Phy;
 	return pDev ? pDev->Cfg.Phy : SPIPHY_NORMAL;
 }
 
 bool SPIInit(SPIDev_t * const pDev, const SPICfg_t *pCfg)
 {
+	if (pCfg && pCfg->DevNo == RE01_QSPI_DEVNO)
+	{
+		if (!pDev || s_Re01SpiDev[0].pSpiDev == pDev || s_Re01SpiDev[1].pSpiDev == pDev)
+		{
+			return false;
+		}
+		return Re01QspiInit(pDev, pCfg);
+	}
+	if (Re01QspiOwns(pDev))
+	{
+		return false;
+	}
+
 	if (!pDev || !pCfg || pCfg->DevNo < 0 || pCfg->DevNo >= 2 ||
 		pCfg->Mode != SPIMODE_MASTER || pCfg->Phy != SPIPHY_NORMAL ||
 		pCfg->bIntEn || pCfg->bDmaEn || pCfg->DataSize < 8 || pCfg->DataSize > 16 ||

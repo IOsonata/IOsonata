@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'ARM/Renesas/RA4/RA4M1/src/usb_ctrlr_ra4m1.cpp').read_text()
+source = (root / 'ARM/Renesas/src/usbfs_device.cpp').read_text()
 def function(signature):
     start = source.index(signature)
     return source[start:source.index('\n}', start) + 2]
@@ -23,6 +23,7 @@ struct {
 	uint8_t CFIFOLL;
 } regs;
 #define R_USB_FS0 (&regs)
+#define USBFS_FIFO8 R_USB_FS0->CFIFOLL
 static uint16_t pid;
 static bool pidOk = true;
 static bool Ra4UsbSetPid(uint8_t, uint16_t value)
