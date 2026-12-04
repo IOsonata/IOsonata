@@ -230,10 +230,37 @@ With the same 96-line buffer, landscape averaged 49 FPS and portrait
 averaged 38 FPS. The empty screen took 6 ms to render in both orientations,
 but the landscape flush took 3 ms and the portrait flush took 24 ms.
 
-The revised portrait copy reads a column from the draw buffer and writes
-its RGB565 pixels consecutively along a physical framebuffer row. The
-24 ms empty-screen flush and 11 ms average flush above are the baseline
-for measuring this change on the board.
+### Portrait hardware results after changing the framebuffer write order
+
+The LPC54628 ran the portrait copy from `e8cea1f`. The UART reported
+`LVGL 10.0.0dev, start 272x480, draw buffer 92160 bytes`. Each source
+column is copied to consecutive RGB565 pixels in a physical framebuffer row.
+The last column compares FPS with the preceding portrait run using the same SRAM buffer.
+
+| Scene | CPU (%) | FPS | Render (ms) | Flush (ms) | FPS change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty screen | 85 | 61 | 6 | 6 | +31 |
+| Moving wallpaper | 98 | 47 | 12 | 7 | +22 |
+| Single rectangle | 17 | 61 | 0 | 0 | 0 |
+| Multiple rectangles | 61 | 60 | 8 | 2 | +13 |
+| Multiple RGB images | 21 | 61 | 1 | 0 | 0 |
+| Multiple ARGB images | 26 | 61 | 2 | 1 | +1 |
+| Rotated ARGB images | 92 | 34 | 26 | 1 | +4 |
+| Multiple labels | 69 | 60 | 8 | 1 | +1 |
+| Screen sized text | 98 | 13 | 67 | 7 | +3 |
+| Multiple arcs | 25 | 61 | 1 | 0 | 0 |
+| Containers | 32 | 60 | 8 | 1 | +3 |
+| Containers with overlay | 92 | 22 | 35 | 7 | +6 |
+| Containers with opa | 49 | 59 | 11 | 2 | +10 |
+| Containers with opa_layer | 88 | 32 | 31 | 2 | +6 |
+| Containers with scrolling | 98 | 23 | 32 | 7 | +7 |
+| Widgets demo | 99 | 19 | 41 | 5 | +5 |
+| All scenes avg. | 65 | 45 | 18 | 3 | +7 |
+
+The empty-screen flush fell from 24 to 6 ms and its frame rate rose from
+30 to 61 FPS. Average flush time fell from 11 to 3 ms, with average render
+time at 18 ms in both runs. The portrait average reached 45 FPS, compared
+with 49 FPS in the measured landscape run using the same buffer.
 
 ## Board measurement
 
