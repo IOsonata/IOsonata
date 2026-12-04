@@ -319,6 +319,37 @@ matched across all 939 flushes. The Eclipse Embedded CDT Release benchmark linke
 bytes of text and read-only data. The preceding board measurement for this
 comparison is 61 ms render, 7 ms flush and 14 FPS in portrait.
 
+### Portrait hardware results with the four sources at `-O2`
+
+The LPC54628 run with the compiler settings from `3cb54c7` reported
+`LVGL 10.0.0dev, start 272x480, draw buffer 92160 bytes`. The FPS change
+is relative to the preceding portrait run with the same SRAM glyph mask.
+
+| Scene | CPU (%) | FPS | Render (ms) | Flush (ms) | FPS change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty screen | 74 | 61 | 5 | 7 | 0 |
+| Moving wallpaper | 96 | 50 | 10 | 7 | +1 |
+| Single rectangle | 17 | 61 | 0 | 0 | 0 |
+| Multiple rectangles | 60 | 60 | 8 | 1 | -1 |
+| Multiple RGB images | 20 | 61 | 1 | 0 | 0 |
+| Multiple ARGB images | 23 | 61 | 2 | 0 | 0 |
+| Rotated ARGB images | 92 | 35 | 26 | 1 | +1 |
+| Multiple labels | 66 | 61 | 8 | 2 | 0 |
+| Screen sized text | 98 | 15 | 58 | 7 | +1 |
+| Multiple arcs | 25 | 61 | 1 | 0 | 0 |
+| Containers | 30 | 61 | 6 | 1 | +1 |
+| Containers with overlay | 90 | 26 | 28 | 7 | +4 |
+| Containers with opa | 45 | 59 | 9 | 1 | 0 |
+| Containers with opa_layer | 71 | 41 | 23 | 1 | +6 |
+| Containers with scrolling | 98 | 25 | 29 | 6 | 0 |
+| Widgets demo | 99 | 20 | 38 | 5 | 0 |
+| All scenes avg. | 62 | 47 | 15 | 2 | +1 |
+
+Screen-sized text took 58 ms to render, down from 61 ms (5%), and rose from
+14 to 15 FPS. Its flush took 7 ms in both runs. Containers with opa_layer
+gained the most, from 35 to 41 FPS, followed by containers with overlay,
+from 22 to 26 FPS. Multiple rectangles fell from 61 to 60 FPS.
+
 ## Board measurement
 
 Build `IOsonata_LPC54628` once in **Release**. Rebuild the archive when its
