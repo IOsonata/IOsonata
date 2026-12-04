@@ -15,7 +15,9 @@ The serial regression firmware was compiled and linked for all three packages
 with Arm GNU 14.3.1. The SPI and I2C register-model checks passed for each
 package, including C++ dispatch, transfer sequencing and error handling.
 These checks use the command-line test script, not an IOC IDE build.
-SPI and I2C bus tests on physical devices are still pending.
+The EK-RE01 LCD checkerboard exercised SPI1 writes on hardware. SPI readback
+and external I2C transfers still need a peer. RV1, QSPI flash, solar startup
+and native USB CDC have [board test instructions](../../ARM/Renesas/RE01/RE01_1500KB/exemples/README.md#ek-re01-1500kb-onboard-peripherals).
 
 Run the Linux host checks from the repository root:
 
