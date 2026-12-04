@@ -7,6 +7,9 @@
 #include "sdram_display.h"
 #include "lvgl.h"
 #include "display/lvgl_init.h"
+#ifdef LVGL_GLYPH_BUF_BYTES
+#include "src/draw/lv_draw_buf_private.h"
+#endif
 #ifdef LVGL_ROTATE_BUTTON
 #include "iopinctrl.h"
 #endif
@@ -48,8 +51,50 @@ static constexpr size_t DrawBytes = (size_t)DISPLAY_WIDTH * LVGL_DRAW_BUF_ROWS *
 #ifndef LVGL_DRAW_BUF_IN_SDRAM
 alignas(8) static uint16_t s_Lines[DISPLAY_WIDTH * LVGL_DRAW_BUF_ROWS] LVGL_DRAW_BUF_SECTION;
 #endif
+#ifdef LVGL_GLYPH_BUF_BYTES
+alignas(LV_DRAW_BUF_ALIGN) static uint8_t s_GlyphBuf[LVGL_GLYPH_BUF_BYTES] LVGL_DRAW_BUF_SECTION;
+static bool s_GlyphBufUsed;
+static lv_draw_buf_malloc_cb_t s_FontMalloc;
+static lv_draw_buf_free_cb_t s_FontFree;
+static_assert(LV_USE_OS == LV_OS_NONE, "Glyph buffer is shared by a single rendering thread");
+#endif
 static_assert(DISPLAY_PIXEL_SIZE == 16 && LV_DRAW_BUF_STRIDE_ALIGN == 1,
 	"BitBlt expects packed RGB565 rows");
+
+#ifdef LVGL_GLYPH_BUF_BYTES
+static void *AllocGlyph(size_t Size, lv_color_format_t Format)
+{
+	if (!s_GlyphBufUsed && Format == LV_COLOR_FORMAT_A8 && Size <= sizeof(s_GlyphBuf))
+	{
+		s_GlyphBufUsed = true;
+		return s_GlyphBuf;
+	}
+
+	return s_FontMalloc(Size, Format);
+}
+
+static void FreeGlyph(void *pBuf)
+{
+	if (pBuf == s_GlyphBuf)
+	{
+		s_GlyphBufUsed = false;
+	}
+	else
+	{
+		s_FontFree(pBuf);
+	}
+}
+
+static void InitGlyphBuffer()
+{
+	lv_draw_buf_handlers_t *handlers = lv_draw_buf_get_font_handlers();
+
+	s_FontMalloc = handlers->buf_malloc_cb;
+	s_FontFree = handlers->buf_free_cb;
+	handlers->buf_malloc_cb = AllocGlyph;
+	handlers->buf_free_cb = FreeGlyph;
+}
+#endif
 
 static uint32_t Milliseconds()
 {
@@ -164,6 +209,9 @@ int main()
 	{
 		return 1;
 	}
+#ifdef LVGL_GLYPH_BUF_BYTES
+	InitGlyphBuffer();
+#endif
 	lv_tick_set_cb(Milliseconds);
 	display = lv_display_create(s_Panel.Width(), s_Panel.Height());
 	if (!display)

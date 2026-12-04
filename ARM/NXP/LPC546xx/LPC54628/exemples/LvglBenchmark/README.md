@@ -262,6 +262,20 @@ The empty-screen flush fell from 24 to 6 ms and its frame rate rose from
 time at 18 ms in both runs. The portrait average reached 45 FPS, compared
 with 49 FPS in the measured landscape run using the same buffer.
 
+### Internal SRAM for glyph masks
+
+LVGL expands the 4-bit Montserrat glyphs into an 8-bit opacity mask before
+blending the text into the RGB565 draw buffer. The benchmark reserves 1024
+bytes beside the draw buffer in internal SRAM for one temporary mask. Larger
+masks and additional outstanding requests use the application pool in SDRAM.
+The font, draw buffer size and scene are the same as in the preceding run.
+
+In a host run of the portrait screen-sized text scene with the live performance
+overlay paused, all 1353 font buffer requests fit in the SRAM-sized buffer.
+The 939 flushes produced identical RGB565 output with either allocator.
+For the board comparison, the preceding portrait run measured 67 ms render,
+7 ms flush and 13 FPS for this scene.
+
 ## Board measurement
 
 Build `IOsonata_LPC54628` once in **Release**. Rebuild the archive when its

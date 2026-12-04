@@ -11,6 +11,7 @@
 #define LVGL_TIMER_DEVNO 0
 #define LVGL_TIMER_PERIOD_MS 4
 #define LVGL_DRAW_BUF_ROWS 96
+#define LVGL_GLYPH_BUF_BYTES 1024
 #define LVGL_DRAW_BUF_SECTION __attribute__((section(".ram2.lvgl_draw")))
 
 // SW5 user button on P1_1, active low.
