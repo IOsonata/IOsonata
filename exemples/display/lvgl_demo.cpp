@@ -35,22 +35,37 @@ SOFTWARE.
 
 #include "board.h"
 #include "coredev/spi.h"
+#include "coredev/interrupt.h"
+#ifdef LVGL_SOFTWARE_SPI
+#include "coredev/spi_soft.h"
+#endif
 #include "coredev/timer.h"
 #include "display/lvgl_init.h"
 #include "iopinctrl.h"
 #include "lvgl.h"
-#ifdef TFT2_PINS
+#if defined(TFT2_PINS) || defined(LVGL_PANEL_ST7789)
 #include "display/display_st77xx.h"
-#include "demos/stress/lv_demo_stress.h"
-#elif LV_USE_DEMO_BENCHMARK
-#include "display/display_hx8357.h"
-#include "demos/benchmark/lv_demo_benchmark.h"
 #else
 #include "display/display_hx8357.h"
+#endif
+#if LV_USE_DEMO_STRESS
+#include "demos/stress/lv_demo_stress.h"
+#elif LV_USE_DEMO_BENCHMARK
+#include "demos/benchmark/lv_demo_benchmark.h"
+#else
 #include "examples/lv_examples.h"
 #endif
 
+#ifndef LVGL_SPI_DMA
+#define LVGL_SPI_DMA true
+#endif
+#ifndef LVGL_POOL_SECTION
+#define LVGL_POOL_SECTION
+#endif
+
+#ifdef BUT_PINS
 static const IOPinCfg_t s_Buttons[] = BUT_PINS;
+#endif
 static const IOPinCfg_t s_SpiPins[] = SPI_PINS;
 static const IOPinCfg_t s_Pins[] = TFT_PINS;
 static const SPICfg_t s_SpiCfg = {
@@ -66,7 +81,7 @@ static const SPICfg_t s_SpiCfg = {
 	.DataPhase = SPIDATAPHASE_FIRST_CLK,
 	.ClkPol = SPICLKPOL_HIGH,
 	.ChipSel = SPICSEL_AUTO,
-	.bDmaEn = true,
+	.bDmaEn = LVGL_SPI_DMA,
 	.bIntEn = false,
 	.IntPrio = 6,
 };
@@ -75,6 +90,8 @@ static const SPICfg_t s_SpiCfg = {
 static const IOPinCfg_t s_Pins2[] = TFT2_PINS;
 static LcdST77xx s_Panels[2];
 static bool s_SideBySide;
+#elif defined(LVGL_PANEL_ST7789)
+static LcdST77xx s_Panels[1];
 #else
 static LcdHX8357 s_Panels[1];
 #endif
@@ -86,15 +103,21 @@ static const DisplayCfg_t s_PanelCfg[] = {
 	  .Width = 320, .Height = 240, .PixelSize = 16, .Orient = DISPL_ORIENT_LANDSCAPE },
 #else
 	{ .DevAddr = 0, .pPins = s_Pins, .NbPins = sizeof(s_Pins) / sizeof(s_Pins[0]),
-	  .Width = 240, .Height = 320, .PixelSize = 16, .Orient = DISPL_ORIENT_PORTRAIT },
+#ifdef LVGL_PANEL_ST7789
+	  .Width = ST7789_WIDTH_MAX, .Height = ST7789_HEIGHT_MAX,
+#else
+	  .Width = HX8357_WIDTH_MAX, .Height = HX8357_HEIGHT_MAX,
+#endif
+	  .PixelSize = 16, .Orient = DISPL_ORIENT_PORTRAIT },
 #endif
 };
-static const TimerCfg_t s_TimerCfg = {
-	.DevNo = 2, .ClkSrc = TIMER_CLKSRC_DEFAULT, .Freq = 1000000, .IntPrio = 7,
-};
 static TimerDev_t s_Timer;
+#ifdef LVGL_SOFTWARE_SPI
+static SPISoft s_Spi;
+#else
 static SPI s_Spi;
-alignas(8) static uint8_t s_Pool[LVGL_POOL_BYTES];
+#endif
+alignas(8) static uint8_t s_Pool[LVGL_POOL_BYTES] LVGL_POOL_SECTION;
 alignas(LV_DRAW_BUF_ALIGN) static uint16_t s_Draw[LVBUFF_SIZE];
 static_assert(LV_DRAW_BUF_STRIDE_ALIGN == 1, "BitBlt requires packed RGB565 rows");
 
@@ -167,6 +190,7 @@ static void Flush(lv_display_t *pDisplay, const lv_area_t *pArea, uint8_t *pPixe
 	lv_display_flush_ready(pDisplay);
 }
 
+#ifdef BUT_PINS
 static void Rotate(lv_display_t *pDisplay)
 {
 	int width;
@@ -184,17 +208,27 @@ static void Rotate(lv_display_t *pDisplay)
 	DisplaySize(width, height);
 	lv_display_set_resolution(pDisplay, width, height);
 }
+#endif
 
 int main()
 {
 	lv_display_t *display;
 	int width;
 	int height;
+	TimerCfg_t timerCfg = {
+		.DevNo = 2, .ClkSrc = TIMER_CLKSRC_DEFAULT, .Freq = 1000000, .IntPrio = 7,
+	};
+#ifdef BUT_PINS
 	bool pressed = false;
 	bool sample = false;
 	uint32_t changed = 0;
 
 	IOPinCfg(s_Buttons, sizeof(s_Buttons) / sizeof(s_Buttons[0]));
+#endif
+#ifdef LVGL_FIRST_HF_TIMER
+	timerCfg.DevNo = TimerGetLowFreqDevCount();
+	timerCfg.IntPrio = IRQ_PRIO_NORMAL;
+#endif
 	if (!s_Spi.Init(s_SpiCfg))
 	{
 		return 1;
@@ -208,7 +242,7 @@ int main()
 		s_Panels[i].Clear();
 		s_Panels[i].Backlight(true);
 	}
-	if (!TimerInit(&s_Timer, &s_TimerCfg) ||
+	if (!TimerInit(&s_Timer, &timerCfg) ||
 		!msTimerEnableTrigger(&s_Timer, 0, 5, TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr) ||
 		!LvglInit(s_Pool, sizeof(s_Pool)))
 	{
@@ -224,7 +258,7 @@ int main()
 	lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
 	lv_display_set_buffers(display, s_Draw, nullptr, sizeof(s_Draw), LV_DISPLAY_RENDER_MODE_PARTIAL);
 	lv_display_set_flush_cb(display, Flush);
-#ifdef TFT2_PINS
+#if LV_USE_DEMO_STRESS
 	lv_demo_stress();
 #elif LV_USE_DEMO_BENCHMARK
 	lv_demo_benchmark();
@@ -233,7 +267,11 @@ int main()
 #endif
 	while (true)
 	{
-		bool down = !IOPinRead(BUT1_PORT, BUT1_PIN) || !IOPinRead(BUT2_PORT, BUT2_PIN);
+#ifdef BUT_PINS
+		bool down = !IOPinRead(BUT1_PORT, BUT1_PIN);
+#ifdef BUT2_PIN
+		down = down || !IOPinRead(BUT2_PORT, BUT2_PIN);
+#endif
 		uint32_t now = Milliseconds();
 
 		if (down != sample)
@@ -249,6 +287,7 @@ int main()
 				Rotate(display);
 			}
 		}
+#endif
 		lv_timer_handler();
 		__WFE();
 	}

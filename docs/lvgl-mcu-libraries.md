@@ -16,8 +16,7 @@ assets it uses. A firmware image that never calls LVGL can link the same archive
 
 The [nRF52 examples](nrf52-lvgl.md) and [LPC54628 benchmark](../ARM/NXP/LPC546xx/LPC54628/exemples/LvglBenchmark/README.md)
 supply a display driver and board pin assignments. The [LPC54628 single-display stress test](../ARM/NXP/LPC546xx/LPC54628/exemples/LvglStress/README.md) exercises widget creation and deletion in both orientations. The nRF52832 uses a smaller
-LVGL configuration for animation and stress. The other entries in the table
-provide the library for a board application.
+LVGL configuration for animation and stress. The other 20 targets each have a [single-panel SPI example with Benchmark and Stress configurations](lvgl-spi-examples.md).
 
 ## Building an application
 

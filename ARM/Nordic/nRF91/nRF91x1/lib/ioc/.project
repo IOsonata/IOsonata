@@ -1855,6 +1855,41 @@
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/display/lvgl_init.c</locationURI>
 		</link>
+		<link>
+			<name>src/display/display_hx8357.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/display_hx8357.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/display/display_st77xx.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/display_st77xx.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/display/display_lcdmtrx.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/display_lcdmtrx.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/display/display.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/display.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/display/fonts</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/display/fonts/syst5x7.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/fonts/syst5x7.c</locationURI>
+		</link>
+		<link>
+			<name>src/display/igfx.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/igfx.cpp</locationURI>
+		</link>
 	</linkedResources>
 	<variableList>
 		<variable>
