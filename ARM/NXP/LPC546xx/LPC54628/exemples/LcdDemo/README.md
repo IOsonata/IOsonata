@@ -81,8 +81,8 @@ controller listed above and show a message on the TFT if detection fails.
 
 The library and all three examples were built in Debug and Release with LVGL
 v9.6.0 and upstream development revision `de96805205`. Host tests exercised
-the three screens and both touch drivers. Verification on the LPCXpresso54628
-panel is pending.
+the three screens and both touch drivers. On the LPCXpresso54628 panel, dragging each RGB
+slider in `LvglColorMixer` updated the color swatch as expected.
 
 ### LVGL benchmark
 
