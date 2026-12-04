@@ -106,13 +106,12 @@ each orientation a full run from startup. A subsequent press rotates as usual.
 The [benchmark results](../LvglBenchmark/README.md) include the LPC54628 landscape UART measurements on LVGL
 `main` and both published STM32 comparisons for all 16 scenes.
 
-The benchmark uses a 96-line RGB565 draw buffer in SRAM1 through SRAM3 and a 512 KiB LVGL
-pool in SDRAM. After SDRAM initialization, the application checks how many
-bytes remain beyond the framebuffer and passes LVGL the next aligned address
-and the pool size. The board configuration selects the size. The benchmark
-sets the refresh and animation timers to 16 ms. Touch polling is disabled.
+The benchmark reserves a full-screen RGB565 draw buffer (255 KiB) and the
+512 KiB LVGL pool in SDRAM, following the LCD framebuffer. A full-screen
+update fits in one pass in either orientation. The benchmark sets the refresh
+and animation timers to 16 ms. Touch polling is disabled.
 
-Verified with LVGL v9.6.0 and development revision `de96805205`. Both
+Verified with LVGL v9.6.0 and development revision `de96805205`. The earlier 96-line
 firmware images passed the LPC boot vector checksum. The v9.6.0 image uses
 506900 bytes and the development image uses 504924 bytes of the 520192 bytes
 available in flash. Both host runs sampled all 16 scenes and displayed the summary. The rotation test simulated button bounce

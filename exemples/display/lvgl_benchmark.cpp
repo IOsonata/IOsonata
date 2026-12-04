@@ -23,6 +23,7 @@ static const UARTCfg_t s_UartCfg = {
 	.FlowControl = UART_FLWCTRL_NONE,
 };
 static UARTDev_t s_Uart;
+static bool s_UartReady;
 
 static void WriteLine(const char *pLine)
 {
@@ -66,7 +67,7 @@ static void ShowResults(const lv_demo_benchmark_summary_t *pSummary)
 
 	lv_demo_benchmark_summary_display(pSummary);
 	g_LvglBenchmarkResults = pSummary->scenes;
-	if (UARTInit(&s_Uart, &s_UartCfg))
+	if (s_UartReady)
 	{
 		WriteLine("Scene,CPU_percent,FPS,render_ms,flush_ms\r\n");
 		while (scene->create_cb)
@@ -82,6 +83,20 @@ static void ShowResults(const lv_demo_benchmark_summary_t *pSummary)
 
 void LvglCreateScreen()
 {
+	lv_display_t *display = lv_display_get_default();
+	char line[96];
+
+	s_UartReady = UARTInit(&s_Uart, &s_UartCfg);
+	if (s_UartReady)
+	{
+		lv_snprintf(line, sizeof(line), "LVGL %u.%u.%u%s, start %ux%u, draw buffer %u bytes\r\n",
+			(unsigned)LVGL_VERSION_MAJOR, (unsigned)LVGL_VERSION_MINOR,
+			(unsigned)LVGL_VERSION_PATCH, LVGL_VERSION_INFO,
+			(unsigned)lv_display_get_horizontal_resolution(display),
+			(unsigned)lv_display_get_vertical_resolution(display),
+			(unsigned)(DISPLAY_WIDTH * LVGL_DRAW_BUF_ROWS * sizeof(uint16_t)));
+		WriteLine(line);
+	}
 	lv_demo_benchmark_set_end_cb(ShowResults);
 	lv_demo_benchmark();
 }

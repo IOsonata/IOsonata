@@ -1,6 +1,6 @@
 # LPC54628 LVGL benchmark
 
-## Hardware results after the draw-buffer and flush changes
+## Hardware results with the 96-line SRAM draw buffer
 
 The next LPC54628 UART run reported 49 FPS across all scenes, up from 43
 (+14%). CPU usage fell from 64% to 59%, render time from 25 to 15 ms, and
@@ -87,7 +87,7 @@ music workload on IOsonata.
 
 ## Draw buffer and LCD copy
 
-The benchmark gives LVGL a 90 KiB draw buffer in SRAM1 through SRAM3.
+The 96-line version gives LVGL a 90 KiB draw buffer in SRAM1 through SRAM3.
 A full 480 x 272 redraw fits in three strips of up to 96 lines each. The
 former 28-line buffer required ten strips, each with another pass over the
 objects in that part of the screen. For landscape flushes the LCD driver
@@ -110,6 +110,32 @@ weight each rendered refresh equally.
 | Portrait, widgets | 509.2 | 341.2 | 68.2 | 66.4 |
 | Portrait, all refreshes | 328.2 | 236.1 | 59.1 | 56.1 |
 
+## Full-screen draw buffer in SDRAM
+
+The next benchmark uses a 261120-byte RGB565 draw buffer in external SDRAM.
+A full-screen redraw fits in one pass in either orientation. LVGL still redraws
+only invalidated areas and the LCD scans a separate framebuffer. The application
+reserves the framebuffer first, the draw buffer next and the 512 KiB LVGL pool
+last. The resolution, fonts, scene code and 16 ms refresh period are the same.
+
+For the host comparison below, LVGL v9.6.0 ran the same 16 benchmark scenes
+with each buffer size and a simulated tick advancing by 4 ms. The table gives
+the median of three runs in microseconds of host CPU time per rendered
+refresh, including the synchronous copy into a host framebuffer. The host
+does not model contention with the LPC LCD controller for external SDRAM.
+
+| Orientation and scene | 96-line buffer (us) | Full-screen buffer (us) |
+| --- | ---: | ---: |
+| Landscape, screen-sized text | 341.4 | 243.5 |
+| Landscape, widgets | 196.5 | 176.0 |
+| Landscape, all refreshes | 137.2 | 122.9 |
+| Portrait, screen-sized text | 350.4 | 248.4 |
+| Portrait, widgets | 247.1 | 200.6 |
+| Portrait, all refreshes | 166.4 | 140.7 |
+
+The board comparison is pending. Use the 49 FPS overall and 13 FPS
+screen-sized text hardware results above as the 96-line reference.
+
 ## Board measurement
 
 Build `IOsonata_LPC54628` once in **Release**. Rebuild the archive when its
@@ -123,7 +149,8 @@ Flash the Benchmark application. Reset with SW5
 released for landscape. For portrait, hold SW5 through reset until the first
 scene appears, then release it. Leave the orientation fixed throughout each run.
 
-Save the UART output for each orientation. As an alternative, after the results
+Save the startup line and the UART table for each orientation. The startup line
+reports the LVGL version, starting resolution and draw-buffer size. As an alternative, after the results
 screen appears, halt the board in IOcomposer. In the GDB
 console, enter `source` followed by the full filename of [results.gdb](results.gdb)
 from this project. It prints the upstream per-scene CPU usage, FPS, render time

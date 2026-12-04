@@ -39,12 +39,15 @@ static bool s_ButtonSample;
 static bool s_ButtonPressed;
 static uint32_t s_ButtonChangedAt;
 #endif
-#ifndef LVGL_POOL_IN_SDRAM
+#if !defined(LVGL_POOL_IN_SDRAM) && !defined(LVGL_DRAW_BUF_IN_SDRAM)
 alignas(8) static uint8_t s_Pool[LVGL_POOL_BYTES] LVGL_POOL_SECTION;
 #endif
 static TimerDev_t s_Timer;
 static DISPLAY_DRIVER s_Panel;
+static constexpr size_t DrawBytes = (size_t)DISPLAY_WIDTH * LVGL_DRAW_BUF_ROWS * sizeof(uint16_t);
+#ifndef LVGL_DRAW_BUF_IN_SDRAM
 alignas(8) static uint16_t s_Lines[DISPLAY_WIDTH * LVGL_DRAW_BUF_ROWS] LVGL_DRAW_BUF_SECTION;
+#endif
 static_assert(DISPLAY_PIXEL_SIZE == 16 && LV_DRAW_BUF_STRIDE_ALIGN == 1,
 	"BitBlt expects packed RGB565 rows");
 
@@ -116,7 +119,13 @@ static void ReadTouch(lv_indev_t *pInput, lv_indev_data_t *pData)
 int main()
 {
 	lv_display_t *display;
-#ifdef LVGL_POOL_IN_SDRAM
+#ifdef LVGL_DRAW_BUF_IN_SDRAM
+	static_assert((DrawBytes % 8) == 0, "LVGL pool must start at an aligned address");
+	void *drawBuf;
+#else
+	void *drawBuf = s_Lines;
+#endif
+#if defined(LVGL_POOL_IN_SDRAM) || defined(LVGL_DRAW_BUF_IN_SDRAM)
 	void *pool;
 #else
 	void *pool = s_Pool;
@@ -127,7 +136,9 @@ int main()
 	lv_obj_t *label;
 #endif
 
-#ifdef LVGL_POOL_IN_SDRAM
+#ifdef LVGL_DRAW_BUF_IN_SDRAM
+	if (!DemoSdramDisplayInit(s_Panel, &drawBuf, DrawBytes + LVGL_POOL_BYTES))
+#elif defined(LVGL_POOL_IN_SDRAM)
 	if (!DemoSdramDisplayInit(s_Panel, &pool, LVGL_POOL_BYTES))
 #else
 	if (!DemoSdramDisplayInit(s_Panel))
@@ -135,6 +146,9 @@ int main()
 	{
 		return 1;
 	}
+#ifdef LVGL_DRAW_BUF_IN_SDRAM
+	pool = (uint8_t *)drawBuf + DrawBytes;
+#endif
 	if (!TimerInit(&s_Timer, &s_TimerCfg))
 	{
 		return 1;
@@ -164,7 +178,7 @@ int main()
 	lv_sysmon_performance_pause(display);
 #endif
 	lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
-	lv_display_set_buffers(display, s_Lines, nullptr, sizeof(s_Lines), LV_DISPLAY_RENDER_MODE_PARTIAL);
+	lv_display_set_buffers(display, drawBuf, nullptr, DrawBytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
 	lv_display_set_flush_cb(display, Flush);
 #ifdef DEMO_TOUCH_INPUT
 	touch = TouchInit(false);
