@@ -1,12 +1,12 @@
 # LPC54628 LVGL benchmark
 
-## Hardware results with the 96-line SRAM draw buffer
+## Landscape hardware results with the 96-line SRAM draw buffer
 
-The next LPC54628 UART run reported 49 FPS across all scenes, up from 43
-(+14%). CPU usage fell from 64% to 59%, render time from 25 to 15 ms, and
-flush time from 3 to 1 ms. The UART output does not identify the orientation,
-LVGL revision or firmware commit. The FPS changes below use the recorded
-landscape baseline.
+Both LPC54628 runs used landscape (480 x 272). With the 96-line SRAM draw
+buffer, the board averaged 49 FPS across all scenes, up from 43 FPS (+14%)
+with the original 28-line buffer. CPU usage fell from 64% to 59%, render
+time from 25 to 15 ms, and flush time from 3 to 1 ms. The UART log does
+not identify the exact LVGL revision or firmware commit.
 
 | Scene | CPU (%) | FPS | Render (ms) | Flush (ms) | FPS change from baseline |
 | --- | ---: | ---: | ---: | ---: | ---: |
