@@ -452,6 +452,111 @@ static void TestRegisters()
 	printf("registers: PASS\n");
 }
 
+static void TestLandscapeCopy()
+{
+	LcdLpc546xx lcd;
+	DisplayCfg_t cfg = Cfg();
+	alignas(4) uint8_t source[2 * PW * sizeof(uint16_t) + 1];
+	uint16_t expected;
+
+	Fresh();
+	assert(lcd.Init(cfg, NULL));
+	for (size_t i = 0; i < sizeof(source); i++)
+	{
+		source[i] = (uint8_t)(i * 31);
+	}
+
+	// Two full rows fit below Y. Clip the requested third row.
+	for (int offset = 0; offset <= 1; offset++)
+	{
+		lcd.BitBlt(0, PH - 2, PW, 3, source + offset);
+		assert(memcmp(s_Fb + PW * (PH - 2), source + offset, 2 * PW * sizeof(uint16_t)) == 0);
+		assert(s_Fb[PW * (PH - 2) - 1] == 0);
+		assert(s_Fb[PW * PH] == 0xA5A5);
+	}
+
+	// Odd input stride and an odd X, with the last two columns clipped.
+	lcd.BitBlt(PW - 3, 0, 5, 2, source + 1);
+	for (unsigned row = 0; row < 2; row++)
+	{
+		assert(s_Fb[row * PW + PW - 4] == 0);
+		for (unsigned col = 0; col < 3; col++)
+		{
+			memcpy(&expected, source + 1 + 2 * (5 * row + col), sizeof(expected));
+			assert(s_Fb[row * PW + PW - 3 + col] == expected);
+		}
+	}
+
+	// An overlapping source in the framebuffer keeps forward pixel order.
+	s_Fb[0] = 0x1234;
+	lcd.BitBlt(1, 0, 12, 1, (uint8_t *)s_Fb);
+	for (unsigned i = 1; i <= 12; i++)
+	{
+		assert(s_Fb[i] == 0x1234);
+	}
+	lcd.PowerOff();
+}
+
+static void TestPortraitCopy()
+{
+	const DISPL_ORIENT orientations[] = { DISPL_ORIENT_PORTRAIT, DISPL_ORIENT_PORTRAIT_INV };
+	const int stride = 23;
+	alignas(4) uint8_t source[1 + 2 * stride * 43];
+	const size_t count = sizeof(s_Fb) / sizeof(s_Fb[0]);
+	std::vector<uint16_t> expected(count);
+	uint16_t pixel;
+
+	for (size_t i = 0; i < sizeof(source); i++)
+	{
+		source[i] = (uint8_t)(i * 31 + i / 256);
+	}
+	for (DISPL_ORIENT o : orientations)
+	{
+		LcdLpc546xx lcd;
+		DisplayCfg_t cfg = Cfg();
+
+		Fresh();
+		cfg.Orient = o;
+		cfg.pFrameBuffer = s_Fb + 4;
+		assert(lcd.Init(cfg, NULL));
+		memcpy(expected.data(), s_Fb, sizeof(s_Fb));
+		// Unaligned input, odd source pitch, both dimensions clipped.
+		for (int y = 0; y < 43; y++)
+		{
+			for (int x = 0; x < 21; x++)
+			{
+				memcpy(&pixel, source + 1 + 2 * (y * stride + x), sizeof(pixel));
+				expected[4 + Idx(o, PH - 21 + x, PW - 43 + y)] = pixel;
+			}
+		}
+		lcd.BitBlt(PH - 21, PW - 43, stride, 45, source + 1);
+		assert(memcmp(expected.data(), s_Fb, sizeof(s_Fb)) == 0);
+
+		// The source starts just before or inside the frame and overlaps the output.
+		for (int offset : { 0, 5 })
+		{
+			unsigned x0 = o == DISPL_ORIENT_PORTRAIT ? 0 : PH - 21;
+			unsigned y0 = o == DISPL_ORIENT_PORTRAIT ? PW - 43 : 0;
+
+			for (size_t i = 0; i < count; i++)
+			{
+				s_Fb[i] = (uint16_t)i;
+			}
+			memcpy(expected.data(), s_Fb, sizeof(s_Fb));
+			for (int y = 0; y < 43; y++)
+			{
+				for (int x = 0; x < 21; x++)
+				{
+					expected[4 + Idx(o, x0 + x, y0 + y)] = expected[offset + y * 21 + x];
+				}
+			}
+			lcd.BitBlt(x0, y0, 21, 43, (uint8_t *)(s_Fb + offset));
+			assert(memcmp(expected.data(), s_Fb, sizeof(s_Fb)) == 0);
+		}
+		lcd.PowerOff();
+	}
+}
+
 static void TestPixels()
 {
 	static const DISPL_ORIENT orients[] = {
@@ -704,6 +809,8 @@ int main()
 	TestInitChecks();
 	TestRegisters();
 	TestPixels();
+	TestLandscapeCopy();
+	TestPortraitCopy();
 	TestText();
 	printf("lcd: PASS\n");
 

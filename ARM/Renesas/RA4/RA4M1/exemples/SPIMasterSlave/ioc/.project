@@ -3,7 +3,6 @@
 	<name>SPIMasterSlave</name>
 	<comment>RA4M1 RSPI master/slave loopback example.</comment>
 	<projects>
-		<project>IOsonata_RA4M1</project>
 	</projects>
 	<buildSpec>
 		<buildCommand>

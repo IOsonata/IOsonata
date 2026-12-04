@@ -41,6 +41,7 @@ SOFTWARE.
 #include "LPC546xx.h"
 
 #include "idelay.h"
+#include "memcpy_fast.h"
 #include "coredev/iopincfg.h"
 #include "coredev/system_core_clock.h"
 #include "iopinctrl.h"
@@ -363,26 +364,84 @@ void LcdLpc546xx::SetPixel(uint16_t X, uint16_t Y, uint32_t Color)
 // pMem: Width x Height pixels of 16 bits, line after line
 void LcdLpc546xx::BitBlt(uint16_t X, uint16_t Y, uint16_t Width, uint16_t Height, uint8_t *pMem)
 {
-	if (vpFb == NULL || pMem == NULL || X >= vWidth || Y >= vHeight)
+	uint32_t w;
+	uint32_t h;
+	uint16_t *dst;
+	int step;
+	uintptr_t srcAddr = (uintptr_t)pMem;
+	uintptr_t fbAddr = (uintptr_t)vpFb;
+	bool separate;
+
+	if (vpFb == NULL || pMem == NULL || Width == 0 || Height == 0 || X >= vWidth || Y >= vHeight)
 	{
 		return;
 	}
 
-	uint32_t w = (uint32_t)X + Width > vWidth ? vWidth - X : Width;
-	uint32_t h = (uint32_t)Y + Height > vHeight ? vHeight - Y : Height;
-	int ps = PixelStep();
+	w = (uint32_t)X + Width > vWidth ? vWidth - X : Width;
+	h = (uint32_t)Y + Height > vHeight ? vHeight - Y : Height;
+	step = PixelStep();
+
+	// Reordering copies is safe when the source and frame buffer are disjoint.
+	if (srcAddr < fbAddr)
+	{
+		separate = fbAddr - srcAddr >= ((size_t)(h - 1) * Width + w) * sizeof(*dst);
+	}
+	else
+	{
+		separate = srcAddr - fbAddr >= (size_t)vPanelW * vPanelH * sizeof(*dst);
+	}
+
+	if (separate && step == 1)
+	{
+		dst = vpFb + (size_t)Y * vPanelW + X;
+		if (Width == vPanelW && w == Width)
+		{
+			memcpy_fast_bulk(dst, pMem, (size_t)w * h * sizeof(*dst));
+			return;
+		}
+
+		for (uint32_t j = 0; j < h; j++)
+		{
+			memcpy_fast_bulk(dst + j * vPanelW, pMem + (size_t)j * Width * sizeof(*dst), w * sizeof(*dst));
+		}
+		return;
+	}
+
+	if (separate && (step > 1 || step < -1))
+	{
+		// Each source column maps to one contiguous row in the panel frame buffer.
+		int first = step > 0 ? (int)h - 1 : 0;
+		int pitch = (int)Width * (step > 0 ? -2 : 2);
+		const uint8_t *column = pMem + (size_t)first * Width * sizeof(*dst);
+		uint16_t *base = Pixel(X, Y + first);
+
+		for (int x = 0; x < (int)w; x++)
+		{
+			const uint8_t *src = column + x * sizeof(*dst);
+
+			dst = base + x * step;
+			for (int y = 0; y < (int)h; y++)
+			{
+				uint16_t pixel;
+
+				memcpy(&pixel, src + y * pitch, sizeof(pixel));
+				dst[y] = pixel;
+			}
+		}
+		return;
+	}
 
 	for (uint32_t j = 0; j < h; j++)
 	{
-		uint16_t *p = Pixel(X, (uint16_t)(Y + j));
-		const uint8_t *s = pMem + (size_t)j * Width * 2U;
+		const uint8_t *src = pMem + (size_t)j * Width * sizeof(*dst);
 
-		for (uint32_t i = 0; i < w; i++, p += ps, s += 2)
+		dst = Pixel(X, (uint16_t)(Y + j));
+		for (int i = 0; i < (int)w; i++)
 		{
-			uint16_t v;
+			uint16_t pixel;
 
-			memcpy(&v, s, 2);
-			*p = v;
+			memcpy(&pixel, src + i * sizeof(pixel), sizeof(pixel));
+			dst[i * step] = pixel;
 		}
 	}
 }

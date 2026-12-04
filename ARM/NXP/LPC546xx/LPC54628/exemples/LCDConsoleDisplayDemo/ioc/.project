@@ -3,7 +3,6 @@
 	<name>LCDConsoleDisplayDemo</name>
 	<comment></comment>
 	<projects>
-		<project>IOsonata_LPC54628</project>
 	</projects>
 	<buildSpec>
 		<buildCommand>

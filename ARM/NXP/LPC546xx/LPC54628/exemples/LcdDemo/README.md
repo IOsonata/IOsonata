@@ -46,8 +46,8 @@ hardware result yet.
 
 ## Other projects for the onboard TFT
 
-Import the project's `ioc` directory and the LPC54628 library project into
-IOcomposer. Build both in Debug or both in Release. Each project produces a
+Import the example's `ioc` directory into IOcomposer. Select Debug or Release
+to link the matching prebuilt LPC54628 library. Each project produces a
 separate image. The five projects below use the same panel and SDRAM pin map
 as LcdDemo and display their output directly on the TFT.
 
@@ -58,3 +58,63 @@ as LcdDemo and display their output directly on the TFT.
 | [DisplaySysLogDemo](../DisplaySysLogDemo) | A system font sample, then IOsonata SysLog prints an increasing count every two seconds. |
 | [ClockDisplayDemo](../ClockDisplayDemo) | A seven-segment clock starting at noon. Tap and release SW5 to add a minute. Hold SW5 to advance the hour once per second. |
 | [MicWaveformDemo](../MicWaveformDemo/README.md) | A live waveform from the onboard PDM microphone. Speak or clap near the microphone to see the peaks. |
+
+## LVGL examples
+
+The LPC54628 managed library project builds LVGL from the existing
+`external/lvgl` checkout beside the IOsonata repository. Build `IOsonata_LPC54628` once per configuration.
+Import the example into IOcomposer and build it against the matching archive. Flash the example's `.hex` file and reset the board.
+
+| Project | What to look for on the board |
+| --- | --- |
+| [LvglUptime](../LvglUptime/ioc) | The time since startup advances once per second. A bar fills over each minute. Touch is optional. |
+| [LvglColorMixer](../LvglColorMixer/ioc) | Drag the red, green, and blue sliders. The color swatch and its hexadecimal RGB value follow the sliders. |
+| [LvglStopwatch](../LvglStopwatch/ioc) | Tap Start, Pause, and Start again to resume. Reset clears the elapsed time, including while running. |
+
+All three use the onboard RGB565 panel. LVGL draws 12 lines at a time in
+internal SRAM and the display driver copies them to the framebuffer in SDRAM.
+Each example supplies its own aligned 48 KiB buffer in SRAM1 to
+`LvglInit(buffer, sizeof(buffer))`. Keep that storage valid while LVGL is
+running. LVGL allocates its objects from that buffer. Changing the pool size
+or moving it to another memory bank requires rebuilding only the application. The two touch examples detect either panel
+controller listed above and show a message on the TFT if detection fails.
+
+The library and all three examples were built in Debug and Release with LVGL
+v9.6.0 and upstream development revision `de96805205`. Host tests exercised
+the three screens and both touch drivers. On the LPCXpresso54628 panel, dragging each RGB
+slider in `LvglColorMixer` updated the color swatch as expected.
+
+### LVGL benchmark
+
+[LvglBenchmark](../LvglBenchmark/ioc) runs upstream `lv_demo_benchmark()`,
+the same demo selected by the Nordic LvglDemo project. It builds the benchmark,
+its widgets scene, and their assets from the existing `external/lvgl` checkout.
+
+Build `IOsonata_LPC54628` once in **Release**. Build `LvglBenchmark` in **Release**
+against that same library,
+then flash `LvglBenchmark.hex` and reset. The run starts automatically. The TFT
+cycles through 16 scenes, including moving images, text, arcs and the widgets
+slideshow. After about a minute it shows the average FPS, CPU usage, render
+time and flush time. The LPC-Link2 virtual COM port prints the 16 scene rows
+and the average at 1000000 baud, 8N1, with flow control off. Press SW5 during a scene or on the results screen to
+rotate the display by 90 degrees. Each press advances one orientation.
+Holding the button keeps the current orientation while the benchmark runs.
+For a comparison, reset with SW5 released and let all 16 scenes finish in
+landscape. Record the results, then hold SW5 through reset until the first
+scene appears in portrait. Release SW5 and let that run finish. This gives
+each orientation a full run from startup. A subsequent press rotates as usual.
+The [benchmark results](../LvglBenchmark/README.md) include the LPC54628 landscape UART measurements on LVGL
+`main` and both published STM32 comparisons for all 16 scenes.
+
+The benchmark uses a 96-line RGB565 draw buffer (90 KiB) in on-chip SRAM.
+The LCD framebuffer and the 512 KiB LVGL pool are in SDRAM. This setup
+averaged 49 FPS in landscape, compared with 43 FPS using the full-screen
+SDRAM draw buffer. The refresh and animation timers are set to 16 ms.
+Touch polling is disabled.
+
+Verified with LVGL v9.6.0 and development revision `de96805205`. The earlier 96-line
+firmware images passed the LPC boot vector checksum. The v9.6.0 image uses
+506900 bytes and the development image uses 504924 bytes of the 520192 bytes
+available in flash. Both host runs sampled all 16 scenes and displayed the summary. The rotation test simulated button bounce
+and long presses during scenes and on the summary screen, and checked each
+flush against the rotated dimensions.

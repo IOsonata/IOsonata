@@ -49,12 +49,22 @@ static DisplayCfg_t s_DisplayCfg = {
 	.pFrameBuffer = NULL,
 };
 
-bool DemoSdramDisplayInit(Display &Panel)
+bool DemoSdramDisplayInit(Display &Panel, void **ppPool, size_t PoolSize)
 {
-	if (!s_Sdram.Init(s_SdramCfg) ||
-		s_Sdram.Size() < (uint32_t)s_DisplayCfg.Stride * s_DisplayCfg.Height)
+	size_t frameBytes = (size_t)s_DisplayCfg.Stride * s_DisplayCfg.Height;
+	size_t poolOffset = (frameBytes + 7U) & ~(size_t)7U;
+
+	if (!s_Sdram.Init(s_SdramCfg) || s_Sdram.Size() < frameBytes)
 	{
 		return false;
+	}
+	if (ppPool)
+	{
+		if (poolOffset > s_Sdram.Size() || PoolSize > s_Sdram.Size() - poolOffset)
+		{
+			return false;
+		}
+		*ppPool = (uint8_t *)s_Sdram.Base() + poolOffset;
 	}
 	s_DisplayCfg.pFrameBuffer = s_Sdram.Base();
 	return Panel.Init(s_DisplayCfg, NULL);

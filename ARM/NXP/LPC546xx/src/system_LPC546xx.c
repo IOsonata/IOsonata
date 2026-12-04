@@ -109,7 +109,7 @@ typedef struct {
 #if defined(__MCUXPRESSO)
 extern void(*const g_pfnVectors[])(void);
 #else
-extern void *__Vectors;
+extern void (* const __Vectors[])(void);
 #endif
 
 __WEAK McuOsc_t g_McuOsc = {
@@ -408,7 +408,7 @@ void SystemInit(void)
 #if defined(__MCUXPRESSO)
     SCB->VTOR = (uint32_t) &g_pfnVectors;
 #else
-    SCB->VTOR = (uint32_t) &__Vectors;
+    SCB->VTOR = (uint32_t)__Vectors;
 #endif
     SYSCON->ARMTRACECLKDIV = 0;
 /* Optionally enable RAM banks that may be off by default at reset */

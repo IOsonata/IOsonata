@@ -93,7 +93,7 @@ my_project/
     └── main.cpp
 ```
 
-The project links the previously built MCU library.
+Each example links the prebuilt archive for its MCU and build profile. Leave the MCU library unchecked in Eclipse **Project References** so building or cleaning the example only builds or cleans the application.
 
 ```text
 application sources

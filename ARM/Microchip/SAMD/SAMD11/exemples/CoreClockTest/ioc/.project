@@ -3,7 +3,6 @@
 	<name>CoreClockTest</name>
 	<comment></comment>
 	<projects>
-		<project>IOsonata_SAMD11D14AM</project>
 	</projects>
 	<buildSpec>
 		<buildCommand>

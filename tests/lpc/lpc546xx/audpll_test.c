@@ -51,7 +51,7 @@ SOFTWARE.
 // SystemInit is not run, SCB and the vector table only need to exist
 static struct { uint32_t CPACR, VTOR; } s_Scb;
 #define SCB (&s_Scb)
-void *__Vectors;
+void (* const __Vectors[])(void) = {0};
 uint32_t g_IrqMasked;
 // Defined by ResetEntry.c in the library
 uint32_t SystemMicroSecLoopCnt;

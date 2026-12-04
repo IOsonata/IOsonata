@@ -83,6 +83,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 									<listOptionValue builtIn="false" value="../../../../../../../include/net/lwip"/>
+									<listOptionValue builtIn="false" value="../../../../../../../../external/lvgl"/>
 									<listOptionValue builtIn="false" value="../../../../../../../../external/lwip/src/include"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.2065629079" name="Language standard" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std" useByScannerDiscovery="true" value="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.gnu17" valueType="enumerated"/>
@@ -114,6 +115,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 									<listOptionValue builtIn="false" value="../../../../../../../include/net/lwip"/>
+									<listOptionValue builtIn="false" value="../../../../../../../../external/lvgl"/>
 									<listOptionValue builtIn="false" value="../../../../../../../../external/lwip/src/include"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti.1759518060" name="Do not use RTTI (-fno-rtti)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti" useByScannerDiscovery="true" value="true" valueType="boolean"/>
@@ -142,7 +144,7 @@
 						</toolChain>
 					</folderInfo>
 					<sourceEntries>
-						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+						<entry excluding="lvgl/libs|lvgl/drivers|lvgl/debugging/vg_lite_tvg|lvgl/draw/nanovg|lvgl/draw/nema_gfx|lvgl/draw/nxp|lvgl/draw/opengles|lvgl/draw/renesas|lvgl/draw/sdl|lvgl/draw/sifli|lvgl/draw/vg_lite|lvgl/draw/eve|lvgl/draw/espressif|lvgl/draw/dma2d|lvgl/draw/sw/blend/helium" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>
@@ -230,6 +232,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 									<listOptionValue builtIn="false" value="../../../../../../../include/net/lwip"/>
+									<listOptionValue builtIn="false" value="../../../../../../../../external/lvgl"/>
 									<listOptionValue builtIn="false" value="../../../../../../../../external/lwip/src/include"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.1627312353" name="Language standard" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std" useByScannerDiscovery="true" value="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.gnu17" valueType="enumerated"/>
@@ -261,6 +264,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 									<listOptionValue builtIn="false" value="../../../../../../../include/net/lwip"/>
+									<listOptionValue builtIn="false" value="../../../../../../../../external/lvgl"/>
 									<listOptionValue builtIn="false" value="../../../../../../../../external/lwip/src/include"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti.632546975" name="Do not use RTTI (-fno-rtti)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti" useByScannerDiscovery="true" value="true" valueType="boolean"/>
@@ -288,8 +292,48 @@
 							</tool>
 						</toolChain>
 					</folderInfo>
+					<folderInfo id="ilg.gnuarmeclipse.managedbuild.cross.config.lib.release.1481853686.lvgl" name="lvgl" resourcePath="lvgl">
+						<toolChain id="ilg.gnuarmeclipse.managedbuild.cross.toolchain.lib.release.1978799336.lvgl">
+							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl" name="GNU ARM Cross C Compiler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248">
+								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.other.lvgl" name="Other flags" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.other" value="-flto -ffat-lto-objects" valueType="string"/>
+								<inputType id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.input.1873187190" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.input"/>
+							</tool>
+							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler.786212155.lvgl" name="GNU ARM Cross Assembler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler.786212155">
+								<inputType id="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler.input.799390048" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler.input"/>
+							</tool>
+							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.cpp.compiler.207832647.lvgl" name="GNU ARM Cross C++ Compiler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.cpp.compiler.207832647">
+								<inputType id="ilg.gnuarmeclipse.managedbuild.cross.tool.cpp.compiler.input.1145387887" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.cpp.compiler.input"/>
+							</tool>
+							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.linker.2145107297.lvgl" name="GNU ARM Cross C Linker" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.linker.2145107297"/>
+							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.cpp.linker.951871462.lvgl" name="GNU ARM Cross C++ Linker" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.cpp.linker.951871462"/>
+							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.archiver.1154766566.lvgl" name="GNU ARM Cross Archiver" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.archiver.1154766566"/>
+							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.createflash.999787767.lvgl" name="GNU ARM Cross Create Flash Image" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.createflash.999787767"/>
+							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.createlisting.1627100249.lvgl" name="GNU ARM Cross Create Listing" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.createlisting.1627100249"/>
+							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.printsize.98291784.lvgl" name="GNU ARM Cross Print Size" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.printsize.98291784"/>
+						</toolChain>
+					</folderInfo>
+					<fileInfo id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_draw_sw_blend_to_rgb565.file" name="lv_draw_sw_blend_to_rgb565.c" rcbsApplicability="disable" resourcePath="lvgl/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c" toolsToInvoke="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_draw_sw_blend_to_rgb565">
+						<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_draw_sw_blend_to_rgb565" name="GNU ARM Cross C Compiler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl">
+							<option id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_draw_sw_blend_to_rgb565.other" name="Other flags" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.other" value="-O2 -flto -ffat-lto-objects" valueType="string"/>
+						</tool>
+					</fileInfo>
+					<fileInfo id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_font_fmt_txt.file" name="lv_font_fmt_txt.c" rcbsApplicability="disable" resourcePath="lvgl/font/fmt_txt/lv_font_fmt_txt.c" toolsToInvoke="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_font_fmt_txt">
+						<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_font_fmt_txt" name="GNU ARM Cross C Compiler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl">
+							<option id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_font_fmt_txt.other" name="Other flags" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.other" value="-O2 -flto -ffat-lto-objects" valueType="string"/>
+						</tool>
+					</fileInfo>
+					<fileInfo id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_font.file" name="lv_font.c" rcbsApplicability="disable" resourcePath="lvgl/font/lv_font.c" toolsToInvoke="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_font">
+						<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_font" name="GNU ARM Cross C Compiler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl">
+							<option id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_font.other" name="Other flags" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.other" value="-O2 -flto -ffat-lto-objects" valueType="string"/>
+						</tool>
+					</fileInfo>
+					<fileInfo id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_text.file" name="lv_text.c" rcbsApplicability="disable" resourcePath="lvgl/misc/lv_text.c" toolsToInvoke="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_text">
+						<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_text" name="GNU ARM Cross C Compiler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl">
+							<option id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.1335684248.lvgl.lv_text.other" name="Other flags" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.other" value="-O2 -flto -ffat-lto-objects" valueType="string"/>
+						</tool>
+					</fileInfo>
 					<sourceEntries>
-						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+						<entry excluding="lvgl/libs|lvgl/drivers|lvgl/debugging/vg_lite_tvg|lvgl/draw/nanovg|lvgl/draw/nema_gfx|lvgl/draw/nxp|lvgl/draw/opengles|lvgl/draw/renesas|lvgl/draw/sdl|lvgl/draw/sifli|lvgl/draw/vg_lite|lvgl/draw/eve|lvgl/draw/espressif|lvgl/draw/dma2d|lvgl/draw/sw/blend/helium" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>

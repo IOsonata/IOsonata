@@ -3,7 +3,6 @@
 	<name>EepromDemo</name>
 	<comment></comment>
 	<projects>
-		<project>IOsonata_STM32L152RE</project>
 	</projects>
 	<buildSpec>
 		<buildCommand>
