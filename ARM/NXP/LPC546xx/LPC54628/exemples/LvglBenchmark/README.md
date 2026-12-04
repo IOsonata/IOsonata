@@ -112,7 +112,7 @@ weight each rendered refresh equally.
 
 ## Full-screen draw buffer in SDRAM
 
-The next benchmark uses a 261120-byte RGB565 draw buffer in external SDRAM.
+The full-screen benchmark used a 261120-byte RGB565 draw buffer in external SDRAM.
 A full-screen redraw fits in one pass in either orientation. LVGL still redraws
 only invalidated areas and the LCD scans a separate framebuffer. The application
 reserves the framebuffer first, the draw buffer next and the 512 KiB LVGL pool
@@ -133,8 +133,36 @@ does not model contention with the LPC LCD controller for external SDRAM.
 | Portrait, widgets | 247.1 | 200.6 |
 | Portrait, all refreshes | 166.4 | 140.7 |
 
-The board comparison is pending. Use the 49 FPS overall and 13 FPS
-screen-sized text hardware results above as the 96-line reference.
+### Landscape hardware results with the full-screen buffer
+
+The UART reported `LVGL 10.0.0dev, start 480x272, draw buffer 261120 bytes`.
+The last column compares each scene with the 96-line SRAM run.
+
+| Scene | CPU (%) | FPS | Render (ms) | Flush (ms) | FPS change from 96-line SRAM |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty screen | 99 | 52 | 8 | 9 | -10 |
+| Moving wallpaper | 98 | 38 | 15 | 9 | -22 |
+| Single rectangle | 22 | 61 | 0 | 2 | 0 |
+| Multiple rectangles | 93 | 49 | 7 | 10 | -11 |
+| Multiple RGB images | 35 | 61 | 2 | 2 | 0 |
+| Multiple ARGB images | 39 | 61 | 4 | 2 | 0 |
+| Rotated ARGB images | 95 | 32 | 28 | 1 | -4 |
+| Multiple labels | 83 | 60 | 10 | 3 | 0 |
+| Screen sized text | 99 | 15 | 50 | 9 | +2 |
+| Multiple arcs | 23 | 61 | 2 | 0 | 0 |
+| Containers | 35 | 57 | 9 | 7 | -4 |
+| Containers with overlay | 94 | 19 | 39 | 9 | -14 |
+| Containers with opa | 53 | 49 | 16 | 7 | -12 |
+| Containers with opa_layer | 72 | 35 | 27 | 7 | -12 |
+| Containers with scrolling | 98 | 27 | 25 | 9 | -7 |
+| Widgets demo | 100 | 22 | 31 | 6 | -3 |
+| All scenes avg. | 71 | 43 | 17 | 5 | -6 |
+
+Full-screen text improved from 13 to 15 FPS as render time fell from 68 to
+50 ms. Ten scenes lost FPS and five held steady. Moving wallpaper fell
+from 60 to 38 FPS and containers with overlay fell from 33 to 19 FPS.
+Across all scenes, flush time rose from 1 to 5 ms and CPU usage rose by
+12 percentage points. The 96-line SRAM buffer is the benchmark default.
 
 ## Board measurement
 
