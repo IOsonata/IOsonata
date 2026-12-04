@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-src = (ROOT / 'ARM/Renesas/RA4/RA4M1/src/usb_ctrlr_ra4m1.cpp').read_text()
+src = (ROOT / 'ARM/Renesas/src/usbfs_device.cpp').read_text()
 
 def function(name):
     begin = src.index(name)

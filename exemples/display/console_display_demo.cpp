@@ -49,6 +49,10 @@ SOFTWARE.
 #include "display/display_ssd1306.h"
 #include "board.h"
 
+#ifndef DEMO_DISPLAY_BOARD_HEADER
+#define DemoDisplayWait msDelay
+#endif
+
 #ifdef DISPLAY_SYSLOG_ENABLE
 #include "syslog.h"
 #ifdef CONSOLE_SYSLOG_UART
@@ -59,7 +63,9 @@ SOFTWARE.
 #endif
 
 #ifndef CONSOLE_SYSLOG_UART
-#ifdef DEMO_SDRAM_DISPLAY
+#ifdef DEMO_DISPLAY_BOARD_HEADER
+#include DEMO_DISPLAY_BOARD_HEADER
+#elif defined(DEMO_SDRAM_DISPLAY)
 #include "sdram_display.h"
 #include DISPLAY_DRIVER_HEADER
 #else
@@ -190,7 +196,9 @@ static void ShowFont(const FontDesc_t *pFont, const char *pName)
 
 bool HardwareInit()
 {
-#ifdef DEMO_SDRAM_DISPLAY
+#ifdef DEMO_DISPLAY_BOARD_HEADER
+	if (!DemoDisplayInit(g_Lcd))
+#elif defined(DEMO_SDRAM_DISPLAY)
 	if (!DemoSdramDisplayInit(g_Lcd))
 #else
 	if (!g_Spi.Init(s_SpiCfg) || !g_Lcd.Init(s_LcdCfg, &g_Spi))
@@ -247,7 +255,7 @@ int main()
 		return 1;
 	}
 	ShowFont(&iFontSystem5x7, "System 5x7");
-	msDelay(2000);
+	DemoDisplayWait(2000);
 	g_Lcd.Clear();
 	SysLogGetInstance()->Printf("IOsonata display log\r\n");
 #endif
@@ -258,10 +266,10 @@ int main()
 		for (int i = 0; i < 200; i++)
 		{
 			SysLogGetInstance()->Flush();
-			msDelay(10);
+			DemoDisplayWait(10);
 		}
 #else
-		msDelay(2000);
+		DemoDisplayWait(2000);
 #endif
 		SysLogGetInstance()->Printf("Count %lu\r\n", (unsigned long)++count);
 	}
@@ -282,7 +290,7 @@ int main()
 		ShowFont(&iFontFreeMonoBold24pt, "FreeMono Bold 24pt");
 		ShowFont(&iFontFreeMonoBoldIta24pt, "FreeMono Bold Italic 24pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeMono16pt, "FreeMono 16pt");
@@ -290,7 +298,7 @@ int main()
 		ShowFont(&iFontFreeMonoBold16pt, "FreeMono Bold 16pt");
 		ShowFont(&iFontFreeMonoBoldIta16pt, "FreeMono Bold Italic 16pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeMono12pt, "FreeMono 12pt");
@@ -298,7 +306,7 @@ int main()
 		ShowFont(&iFontFreeMonoBold12pt, "FreeMono Bold 12pt");
 		ShowFont(&iFontFreeMonoBoldIta12pt, "FreeMono Bold Italic 12pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeMono10pt, "FreeMono 10pt");
@@ -306,7 +314,7 @@ int main()
 		ShowFont(&iFontFreeMonoBold10pt, "FreeMono Bold 10pt");
 		ShowFont(&iFontFreeMonoBoldIta10pt, "FreeMono Bold Italic 10pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeMono8pt, "FreeMono 8pt");
@@ -314,7 +322,7 @@ int main()
 		ShowFont(&iFontFreeMonoBold8pt, "FreeMono Bold 8pt");
 		ShowFont(&iFontFreeMonoBoldIta8pt, "FreeMono Bold Italic 8pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeSans24pt, "FreeSans 24pt");
@@ -322,7 +330,7 @@ int main()
 		ShowFont(&iFontFreeSansBold24pt, "FreeSans Bold 24pt");
 		ShowFont(&iFontFreeSansBoldIta24pt, "FreeSans Bold Italic 24pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeSans16pt, "FreeSans 16pt");
@@ -330,7 +338,7 @@ int main()
 		ShowFont(&iFontFreeSansBold16pt, "FreeSans Bold 16pt");
 		ShowFont(&iFontFreeSansBoldIta16pt, "FreeSans Bold Italic 16pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeSans12pt, "FreeSans 12pt");
@@ -338,7 +346,7 @@ int main()
 		ShowFont(&iFontFreeSansBold12pt, "FreeSans Bold 12pt");
 		ShowFont(&iFontFreeSansBoldIta12pt, "FreeSans Bold Italic 12pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeSans10pt, "FreeSans 10Pt");
@@ -346,7 +354,7 @@ int main()
 		ShowFont(&iFontFreeSansBold10pt, "FreeSans Bold 10pt");
 		ShowFont(&iFontFreeSansBoldIta10pt, "FreeSans Bold Italic 10pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeSans8pt, "FreeSans 8Pt");
@@ -354,7 +362,7 @@ int main()
 		ShowFont(&iFontFreeSansBold8pt, "FreeSans Bold 8pt");
 		ShowFont(&iFontFreeSansBoldIta8pt, "FreeSans Bold Italic 8pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeSerif24pt, "FreeSerif 24pt");
@@ -362,7 +370,7 @@ int main()
 		ShowFont(&iFontFreeSerifBold24pt, "FreeSerif Bold 24pt");
 		ShowFont(&iFontFreeSerifBoldIta24pt, "FreeSerif Bold Italic 24pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeSerif16pt, "FreeSerif 16pt");
@@ -370,7 +378,7 @@ int main()
 		ShowFont(&iFontFreeSerifBold16pt, "FreeSerif Bold 16pt");
 		ShowFont(&iFontFreeSerifBoldIta16pt, "FreeSerif Bold Italic 16pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeSerif12pt, "FreeSerif 12pt");
@@ -378,7 +386,7 @@ int main()
 		ShowFont(&iFontFreeSerifBold12pt, "FreeSerif Bold 12pt");
 		ShowFont(&iFontFreeSerifBoldIta12pt, "FreeSerif Bold Italic 12pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeSerif10pt, "FreeSerif 10pt");
@@ -386,7 +394,7 @@ int main()
 		ShowFont(&iFontFreeSerifBold10pt, "FreeSerif Bold 10pt");
 		ShowFont(&iFontFreeSerifBoldIta10pt, "FreeSerif Bold Italic 10pt");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 		g_Lcd.Clear();
 
 		ShowFont(&iFontFreeSerif8pt, "FreeSerif 8pt");
@@ -396,7 +404,7 @@ int main()
 
 		ShowFont(&iFontSystem5x7, "System fixed 5x7");
 
-		msDelay(3000);
+		DemoDisplayWait(3000);
 
 		orient++;
 

@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / "ARM/Renesas/RA4/RA4M1/src/usb_ctrlr_ra4m1.cpp").read_text()
+source = (root / "ARM/Renesas/src/usbfs_device.cpp").read_text()
 config_start = source.index("#ifndef RA4USB_USE_INTERNAL_REGULATOR")
 config_end = source.index("#endif", config_start) + len("#endif")
 start = source.index("static bool Ra4UsbClockEnable(void)")

@@ -7,7 +7,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 port = root / 'ARM/Renesas/RA4/RA4M1/src'
-usb = (port / 'usb_ctrlr_ra4m1.cpp').read_text()
+usb = (root / 'ARM/Renesas/src/usbfs_device.cpp').read_text()
 icu = (port / 'interrupt_ra4m1.cpp').read_text()
 
 def function(source, signature):

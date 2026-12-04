@@ -14,6 +14,7 @@
 #include "coredev/uart.h"
 #include "coredev/i2c.h"
 #include "coredev/spi.h"
+#include "qspi_re01.h"
 #include "../../ARM/Renesas/RE01/RE01_1500KB/exemples/CoreClockTest/src/board.h"
 
 uint32_t SystemMicroSecLoopCnt;
@@ -1095,6 +1096,54 @@ static void busRates()
 	assert(spi.DevIntrf.SetRate(&spi.DevIntrf, 1) == pclka / 4096);
 }
 
+// Exercise the QSPI direct-mode boundaries without a physical flash attached.
+static void qspiCommands()
+{
+	static SPIDev_t dev = {};
+	IOPinCfg_t pins[6] = {};
+	SPICfg_t cfg = {};
+	uint32_t clock = SystemPeriphClockGet(0);
+	uint8_t byte = 0;
+
+	for (int i = 0; i < 6; i++)
+	{
+		pins[i].PinNo = i;
+		pins[i].PinOp = IOPINOP_FUNC16;
+	}
+	cfg.DevNo = RE01_QSPI_DEVNO;
+	cfg.Mode = SPIMODE_MASTER;
+	cfg.Phy = SPIPHY_QUAD_SDR;
+	cfg.pIOPinMap = pins;
+	cfg.NbIOPins = 6;
+	cfg.Rate = clock / 8;
+	cfg.ChipSel = SPICSEL_AUTO;
+	cfg.DataSize = 8;
+	cfg.BitOrder = SPIDATABIT_MSB;
+	cfg.ClkPol = SPICLKPOL_HIGH;
+	cfg.DataPhase = SPIDATAPHASE_FIRST_CLK;
+	assert(SPIInit(&dev, &cfg));
+	assert(!SPIInit(&dev, &cfg));
+	assert(dev.DevIntrf.SetRate(&dev.DevIntrf, 1) == clock / 48);
+	assert(dev.DevIntrf.SetRate(&dev.DevIntrf, cfg.Rate) == cfg.Rate);
+	assert(dev.DevIntrf.StartRx(&dev.DevIntrf, 0));
+	assert(!SPIQuadSendCmd(&dev, 0x6b, 0, 3, 1, 1));
+	assert(SPIQuadSendCmd(&dev, 0x6b, 0, 3, 1, 8));
+	assert(QSPI->SFMSPC_b.SFMSPI == 2);
+	assert(dev.DevIntrf.RxData(&dev.DevIntrf, &byte, 1) == 1);
+	dev.DevIntrf.StopRx(&dev.DevIntrf);
+	assert(!QSPI->SFMCMD && !QSPI->SFMSPC_b.SFMSPI);
+	assert(dev.DevIntrf.StartTx(&dev.DevIntrf, 0));
+	assert(SPIQuadSendCmd(&dev, 0x38, 0x123456, 3, 1, 0));
+	assert(QSPI->SFMCOM == 0x56);
+	assert(dev.DevIntrf.TxData(&dev.DevIntrf, &byte, 1) == 1);
+	dev.DevIntrf.StopTx(&dev.DevIntrf);
+	assert(dev.DevIntrf.StartRx(&dev.DevIntrf, 0));
+	assert(SPIQuadSendCmd(&dev, 0x9f, 0, 0, 3, 0));
+	assert(!QSPI->SFMSPC_b.SFMSPI && QSPI->SFMCOM == 0x9f);
+	dev.DevIntrf.PowerOff(&dev.DevIntrf);
+	assert(!Re01QspiOwns(&dev) && !QSPI->SFMCMD);
+}
+
 // SystemSleep uses Software Standby for IRQ0-9 and AGT wake sources only
 static bool standbyFor(uint32_t Wake)
 {
@@ -1205,7 +1254,8 @@ int main()
 	assert(mmap((void*)0x40000000, 0xA0000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
 	assert(mmap((void*)0x407fe000, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
 	assert(mmap((void*)FLASH_BASE, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
-	clocks(); icuAndGpio(); timers(); gptTimers(); uarts(); busRates(); standby();
+	assert(mmap((void*)QSPI_BASE, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED);
+	clocks(); icuAndGpio(); timers(); gptTimers(); uarts(); busRates(); qspiCommands(); standby();
 	clockTestDelayReference();
 	powerOffWithPin(0);
 	powerOffWithPin(SYSTEM_SYOCDCR_DOCDF_Msk);

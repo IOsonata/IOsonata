@@ -43,7 +43,13 @@ SOFTWARE.
 #include "iopinctrl.h"
 #include "board.h"
 
-#ifdef DEMO_SDRAM_DISPLAY
+#ifndef DEMO_DISPLAY_BOARD_HEADER
+#define DemoDisplayWait msDelay
+#endif
+
+#ifdef DEMO_DISPLAY_BOARD_HEADER
+#include DEMO_DISPLAY_BOARD_HEADER
+#elif defined(DEMO_SDRAM_DISPLAY)
 #include "sdram_display.h"
 #include DISPLAY_DRIVER_HEADER
 #else
@@ -111,7 +117,9 @@ static iGfx g_Gfx;
 
 static bool HardwareInit()
 {
-#ifdef DEMO_SDRAM_DISPLAY
+#ifdef DEMO_DISPLAY_BOARD_HEADER
+	if (!DemoDisplayInit(g_Lcd))
+#elif defined(DEMO_SDRAM_DISPLAY)
 	if (!DemoSdramDisplayInit(g_Lcd))
 #else
 	if (!g_Spi.Init(s_SpiCfg) || !g_Lcd.Init(s_LcdCfg, &g_Spi))
@@ -191,8 +199,8 @@ static void ShowAnimation()
 	for (unsigned frame = 0; frame < 160; frame++)
 	{
 		Rectangle(x, y, bw, bh, DemoColor(frame / 40));
-		msDelay(25);
-		g_Lcd.Fill(x, y, bw, bh, 0);
+		DemoDisplayWait(25);
+		Rectangle(x, y, bw, bh, 0);
 		if (x + dx < 2 || x + dx + bw > w - 2)
 		{
 			dx = -dx;
@@ -215,11 +223,11 @@ int main()
 	while (1)
 	{
 		ShowLines();
-		msDelay(1200);
+		DemoDisplayWait(1200);
 		ShowRectangles();
-		msDelay(1200);
+		DemoDisplayWait(1200);
 		ShowPattern();
-		msDelay(1200);
+		DemoDisplayWait(1200);
 		ShowAnimation();
 	}
 }

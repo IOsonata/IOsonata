@@ -43,7 +43,9 @@ SOFTWARE.
 #include "iopinctrl.h"
 #include "board.h"
 
-#ifdef DEMO_SDRAM_DISPLAY
+#ifdef DEMO_DISPLAY_BOARD_HEADER
+#include DEMO_DISPLAY_BOARD_HEADER
+#elif defined(DEMO_SDRAM_DISPLAY)
 #include "sdram_display.h"
 #include DISPLAY_DRIVER_HEADER
 #endif
@@ -86,7 +88,7 @@ static_assert(CLOCK_START_HOUR >= 0 && CLOCK_START_HOUR < 24 &&
 static const IOPinCfg_t s_Button = {
 	CLOCK_BUTTON_PORT, CLOCK_BUTTON_PIN, IOPINOP_GPIO, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL
 };
-#ifndef DEMO_SDRAM_DISPLAY
+#if !defined(DEMO_SDRAM_DISPLAY) && !defined(DEMO_DISPLAY_BOARD_HEADER)
 static const IOPinCfg_t s_SpiPins[] = SPI_PINS;
 static const IOPinCfg_t s_DisplayPins[] = TFT_PINS;
 static const SPICfg_t s_SpiCfg = {
@@ -250,7 +252,9 @@ int main(void)
 	uint32_t shown = UINT32_MAX;
 
 	IOPinCfg(&s_Button, 1);
-#ifdef DEMO_SDRAM_DISPLAY
+#ifdef DEMO_DISPLAY_BOARD_HEADER
+	if (!DemoDisplayInit(s_Display))
+#elif defined(DEMO_SDRAM_DISPLAY)
 	if (!DemoSdramDisplayInit(s_Display))
 #else
 	if (!s_Spi.Init(s_SpiCfg) || !s_Display.Init(s_DisplayCfg, &s_Spi))
@@ -287,6 +291,9 @@ int main(void)
 #endif
 			shown = seconds;
 		}
+#ifdef DEMO_DISPLAY_BOARD_HEADER
+		DemoDisplayWait(0);
+#endif
 		__WFE();
 	}
 }

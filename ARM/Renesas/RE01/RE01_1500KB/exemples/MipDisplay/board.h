@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: MIT
+#ifndef EK_RE01_DISPLAY_BOARD_H
+#define EK_RE01_DISPLAY_BOARD_H
+#include "../MipLcdDemo/src/board.h"
+#define DEMO_DISPLAY_BOARD_HEADER "mip_display_demo.h"
+#define DISPLAY_DRIVER LcdTN0181
+#define DISPLAY_WIDTH 256
+#define DISPLAY_HEIGHT 256
+#define DISPLAY_PIXEL_SIZE 1
+#define CLOCK_BUTTON_PORT SW3_PORT
+#define CLOCK_BUTTON_PIN SW3_PIN
+#define CLOCK_TIMER_DEVNO 1
+#define CLOCK_TIMER_PRIORITY 1
+#define CLOCK_START_HOUR 12
+#define CLOCK_START_MINUTE 0
+#define CLOCK_START_SECOND 0
+#endif

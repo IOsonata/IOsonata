@@ -65,6 +65,9 @@ McuOsc_t g_McuOsc = MCUOSC;
 #endif
 
 // board.h can select another controller
+#ifndef USB_INT_PRIO
+#define USB_INT_PRIO 6
+#endif
 #ifndef USB_DEVNO
 #define USB_DEVNO				0
 #endif
@@ -118,7 +121,7 @@ static const UsbCfg_t s_UsbCfg = {
 	.pManufacturer = "I-SYST",
 	.pProduct = "IOsonata CDC Loopback",
 	.pFuncName = "IOsonata CDC",
-	.IntPrio = 6,
+	.IntPrio = USB_INT_PRIO,
 #ifdef USB_PINS
 	.pIOPinMap = s_UsbPins,
 	.NbIOPins = sizeof(s_UsbPins) / sizeof(IOPinCfg_t),
@@ -126,6 +129,9 @@ static const UsbCfg_t s_UsbCfg = {
 	.DeviceClass = USB_DEVCLASS_MISC,
 	.DeviceSubClass = 2U,
 	.DeviceProtocol = 1U,
+#ifdef USB_SELF_POWERED
+	.bSelfPowered = USB_SELF_POWERED,
+#endif
 #ifdef USB_REMOTE_WAKEUP
 	.bRemoteWakeup = USB_REMOTE_WAKEUP,
 #else

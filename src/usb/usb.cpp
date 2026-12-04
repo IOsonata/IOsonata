@@ -1626,7 +1626,9 @@ static bool UsbCoreSuspended(void)
 
 static uint8_t UsbCoreAddress(void)
 {
-	return s_Core.Address;
+	// A controller can confirm Address state after a newer SETUP has
+	// overwritten the assigned value. Report zero when the number is unknown.
+	return s_Core.Address <= 127U ? s_Core.Address : 0U;
 }
 
 static uint8_t UsbCoreConfiguration(void)

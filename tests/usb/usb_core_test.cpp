@@ -668,6 +668,14 @@ static bool TestAddress(void)
 	int stalls = s_Ctrlr.StallCnt;
 	Setup(STD_DEV_OUT, USB_REQ_SET_ADDRESS, 128, 0, 0);
 	CHECK(s_Ctrlr.SetAddressCnt == calls && s_Ctrlr.StallCnt == stalls + 1);
+	UsbCtrlrEvt_t evt = {};
+	evt.Type = USB_CTRLR_EVT_ADDRESS;
+	evt.Address = UINT8_MAX;
+	UsbDevProcessEvent(TEST_DEVNO, &evt);
+	CHECK(UsbGetAddress(TEST_DEVNO) == 0);
+	CHECK(SetConfig(1));
+	Event(USB_CTRLR_EVT_RESET);
+	CHECK(!UsbConfigured(TEST_DEVNO));
 	return true;
 }
 
