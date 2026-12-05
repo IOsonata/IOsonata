@@ -1846,6 +1846,16 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/dfu/dfu_compressed.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/dfu/dfu_group.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/dfu/dfu_group.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/dfu/dfu_nordic_objects.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/dfu/dfu_nordic_objects.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/dfu/Lzma2Dec.c</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/dfu/7zip/Lzma2Dec.c</locationURI>

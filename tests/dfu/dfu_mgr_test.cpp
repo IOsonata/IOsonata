@@ -18,6 +18,8 @@
 #include "crc.h"
 #include "crypto/crypto_softaes.h"
 #include "dfu/dfu_mgr.h"
+#include "dfu/dfu_group.h"
+#include "dfu/dfu_nordic_objects.h"
 #include "crypto/crypto_softsha256.h"
 #include "crypto/crypto_uecc.h"
 
@@ -734,6 +736,143 @@ static void TestNordicPackage(void)
 	CHECK(g_HostNorViolations == 0);
 }
 
+static void TestNordicObjects(void)
+{
+	HostFlashInit(HOST_MEM_NOR);
+	DfuStore_t stage;
+	DfuNordicObjects server;
+	alignas(16) uint8_t object[4096];
+	uint8_t reply[15];
+	const std::vector<uint8_t> image = Img("app1.bin");
+
+	CHECK(DfuStoreTgt(&stage, HOST_SLOT1, HOST_SLOT1_SIZE));
+	for (int kind = 0; kind < 4; kind++)
+	{
+		std::string file = "nordic" + std::to_string(kind) + ".dat";
+		std::vector<uint8_t> dat = Img(file.c_str());
+		auto request = [&](std::vector<uint8_t> pkt) {
+			return server.Request(pkt.data(), pkt.size(), reply);
+		};
+		auto send = [&](unsigned type, const std::vector<uint8_t> &data, uint32_t start, unsigned n) {
+			CHECK(request({1, (uint8_t)type, (uint8_t)n, (uint8_t)(n >> 8), 0, 0}) == 3);
+			CHECK(reply[2] == 1);
+			uint32_t end = start + n;
+			for (uint32_t off = start; off < end; )
+			{
+				uint32_t count = std::min(100U, end - off);
+				std::vector<uint8_t> pkt = {8};
+				pkt.insert(pkt.end(), data.begin() + off, data.begin() + off + count);
+				CHECK(request(pkt) == 0);
+				off += count;
+			}
+			CHECK(request({3}) == 11);
+			uint32_t checksum;
+			memcpy(&checksum, reply + 7, 4);
+			CHECK(checksum == crc32_ieee_cont(0, data.data(), end));
+			CHECK(request({4}) == 3);
+			return reply[2];
+		};
+		CHECK(server.Init(stage, s_BootCfg, object, sizeof(object), 128));
+		CHECK(request({9, 0xc0}) == 4 && reply[3] == 0xc0);
+		CHECK(request({7}) == 5 && reply[3] == 128);
+		CHECK(request({6, 1}) == 15 && reply[2] == 1);
+		int ops = g_HostMemOps;
+		dat.back() ^= 1;
+		CHECK(send(1, dat, 0, dat.size()) == 5);
+		CHECK(g_HostMemOps == ops);
+		dat.back() ^= 1;
+		CHECK(send(1, dat, 0, dat.size()) == 1);
+		if (!kind)
+		{
+			std::vector<uint8_t> corrupt = image;
+			corrupt.back() ^= 1;
+			for (uint32_t off = 0; off < corrupt.size(); )
+			{
+				uint32_t n = std::min((uint32_t)sizeof(object), (uint32_t)corrupt.size() - off);
+				CHECK(send(2, corrupt, off, n) == (off + n == corrupt.size() ? 5 : 1));
+				off += n;
+			}
+			CHECK(!server.Pending());
+			DfuNordicStage_t h;
+			CHECK(stage.Read(&stage, 0, &h, sizeof(h)) && h.Magic != DFU_NORDIC_STAGE_MAGIC);
+			CHECK(send(1, dat, 0, dat.size()) == 1);
+		}
+		for (uint32_t off = 0; off < image.size(); )
+		{
+			uint32_t count = std::min((uint32_t)sizeof(object), (uint32_t)image.size() - off);
+			CHECK(send(2, image, off, count) == 1);
+			off += count;
+			CHECK(request({6, 2}) == 15);
+			uint32_t reported;
+			memcpy(&reported, reply + 7, 4);
+			CHECK(reported == off);
+		}
+		CHECK(server.Pending());
+		CHECK(request({4}) == 3 && reply[2] == 1);
+		DfuNordicStage_t h;
+		CHECK(stage.Read(&stage, 0, &h, sizeof(h)));
+		CHECK(h.Magic == DFU_NORDIC_STAGE_MAGIC && h.DataSize == image.size());
+		CHECK(!memcmp(HostFlash(stage.Addr + h.DataOff), image.data(), image.size()));
+	}
+	CHECK(g_HostNorViolations == 0);
+}
+
+static void TestGroup(void)
+{
+	HostFlashInit(HOST_MEM_NOR);
+	HostNvm nvm(HOST_FLASH_BASE + 0x23000, 0x10000);
+	DfuStore_t stage, first, second;
+	DfuMgr mgr;
+	DfuMgrCfg_t cfg = { &stage, false, false, false, s_Sha, &s_BootCfg };
+	DfuGroupTarget_t members[] = { { 2, &first }, { 7, &second } };
+	const std::vector<uint8_t> a = Img("app1.bin");
+	const std::vector<uint8_t> b = Img("app4.bin");
+	std::vector<uint8_t> baseline(HOST_FLASH_SIZE);
+
+	if (!HostLayout().CntSize)
+	{
+		return;
+	}
+	CHECK(DfuStoreTgt(&first, HOST_FLASH_BASE + 0x33000, 0x4000));
+	CHECK(DfuStoreTgt(&second, HOST_FLASH_BASE + 0x37000, 0x4000));
+	CHECK(DfuStoreNvm(&stage, &nvm));
+	HostPutSlot1(Img("group2.bin"), true);
+	CHECK(Reboot() == HOST_SLOT0);
+	members[1].Id++;
+	int initial = g_HostMemOps;
+	CHECK(DfuGroupInstall(s_BootCfg, members, 2) == DFU_IMG_ERR_SIZE);
+	CHECK(g_HostMemOps == initial);
+	members[1].Id--;
+	CHECK(DfuGroupInstall(s_BootCfg, members, 2) == DFU_IMG_OK);
+	CHECK(!memcmp(HostFlash(first.Addr), a.data(), a.size()));
+	CHECK(!memcmp(HostFlash(second.Addr), b.data(), b.size()));
+	CHECK(mgr.InitExternal(cfg));
+	CHECK(SendImage(mgr, Img("group3.bin"), true) == DFU_IMG_OK);
+	CHECK(BootTrial(stage) == HOST_SLOT0);
+	memcpy(baseline.data(), HostFlash(HOST_FLASH_BASE), baseline.size());
+	for (volatile int cut = 0; ; cut = cut + 1)
+	{
+		memcpy(HostFlash(HOST_FLASH_BASE), baseline.data(), baseline.size());
+		g_HostFailAfter = cut;
+		if (!setjmp(g_HostPowerJmp))
+		{
+			CHECK(DfuGroupInstall(s_BootCfg, members, 2) == DFU_IMG_OK);
+			g_HostFailAfter = -1;
+			break;
+		}
+		g_HostFailAfter = -1;
+		CHECK(BootTrial(stage) == HOST_SLOT0);
+		CHECK(DfuGroupInstall(s_BootCfg, members, 2) == DFU_IMG_OK);
+		CHECK(Slot0Major() == 2 && !memcmp(HostFlash(first.Addr), a.data(), a.size()));
+		CHECK(!memcmp(HostFlash(second.Addr), b.data(), b.size()));
+	}
+	CHECK(!memcmp(HostFlash(first.Addr), b.data(), b.size()));
+	CHECK(!memcmp(HostFlash(second.Addr), a.data(), a.size()));
+	initial = g_HostMemOps;
+	CHECK(DfuGroupInstall(s_BootCfg, members, 2) == DFU_IMG_OK);
+	CHECK(g_HostMemOps == initial && g_HostNorViolations == 0);
+}
+
 static void TestCompressed(void)
 {
 	HostFlashInit(HOST_MEM_NOR);
@@ -819,6 +958,8 @@ int main(int argc, char **argv)
 	s_BootCfg.bAllowNoRec = false;
 
 	TestNordicPackage();
+	TestNordicObjects();
+	TestGroup();
 	TestCompressed();
 	TestEncrypted();
 	TestExternal();

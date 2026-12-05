@@ -88,7 +88,7 @@ SOFTWARE.
 // What a target picks in its board.h, DFU_PROTO and DFU_TRANSPORT
 #define DFU_PROTO_WIRE			1		//!< DfuWire, dfu_wire.h
 #define DFU_PROTO_SMP			2		//!< DfuSmp, dfu_smp.h
-#define DFU_PROTO_NRFDFU		3		//!< nRF5 SDK DFU opcodes, not yet
+#define DFU_PROTO_NRFDFU		3		//!< Nordic Secure DFU objects, Nordic package profile
 
 #define DFU_TRANSPORT_UART		1
 #define DFU_TRANSPORT_CDC		2		//!< USB CDC ACM, UsbdCdc
@@ -120,7 +120,7 @@ class DfuMgr {
 public:
 	DfuMgr();
 
-	/// Stage an extracted Nordic .dat and .bin pair and reset after success.
+	/// Stage an extracted Nordic .dat and .bin pair. The caller resets after success.
 	/// The caller supplies a store covering the entire reserved package partition.
 	static int StageNordic(const DfuStore_t &Store, const DfuSource_t &Init,
 						   const DfuSource_t &Firmware);

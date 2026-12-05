@@ -1,0 +1,6 @@
+// nRF52840 DK debug probe virtual COM port.
+#pragma once
+#define UART_DEVNO 0
+#define UART_PINS { \
+	{ 0, 8, 1, IOPINDIR_INPUT, IOPINRES_NONE, IOPINTYPE_NORMAL }, \
+	{ 0, 6, 1, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL } }

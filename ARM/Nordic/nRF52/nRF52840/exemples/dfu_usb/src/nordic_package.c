@@ -111,7 +111,8 @@ void NordicPackageInstall(void)
 		return;
 	}
 	if (nrf_dfu_settings_write_and_backup(NULL) == NRF_SUCCESS &&
-		!memcmp((void *)BOOTLOADER_SETTINGS_ADDRESS, &s_dfu_settings, sizeof(s_dfu_settings)))
+		!memcmp((void *)BOOTLOADER_SETTINGS_ADDRESS, &s_dfu_settings, sizeof(s_dfu_settings)) &&
+		!memcmp((void *)BOOTLOADER_SETTINGS_BACKUP_ADDRESS, &s_dfu_settings, sizeof(s_dfu_settings)))
 	{
 		PackageConsumed();
 	}

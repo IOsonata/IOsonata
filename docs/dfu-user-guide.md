@@ -222,9 +222,11 @@ settings over SWD.
 
 An application can receive a Nordic ZIP by any transport. For each manifest
 entry, pass the extracted signed init packet and its matching binary as two
-`DfuSource_t` readers to `DfuMgr::StageNordic`. Use a `DfuStoreTgt` store
-between the application linker symbols `__dfu_nordic_stage_start` and
-`__dfu_nordic_stage_end`. Reset after success. Stage a combined SoftDevice
+`DfuSource_t` readers to `DfuMgr::StageNordic`. Configure the package store between the application linker symbols
+`__dfu_nordic_stage_start` and `__dfu_nordic_stage_end`. With S140 enabled,
+use `DfuStoreNvm` over the Nordic MCU NVM driver so S140 schedules the flash
+operations. A bootloader or application running with the SoftDevice disabled
+can use `DfuStoreTgt` over the same range. Reset after success. Stage a combined SoftDevice
 and bootloader as the single binary named in its manifest. Deliver a separate
 application entry after the system update has activated. The signed replacement
 bootloader must preserve this profile to continue accepting staged packages.
@@ -234,3 +236,26 @@ bank space and payload hash. Its bootloader and MBR perform the privileged copy.
 The native MCUboot trial and confirmation policy belongs to the IOsonata boot
 profile. This Nordic profile uses Nordic's version rules. USB Secure DFU remains
 available for packages that exceed the staging partition and fit the SDK banks.
+
+### Receive a Nordic package on the DK UART
+
+Build the managed `NordicPackageOta` application in Release and provision it
+with the `dfu_usb / Release_Package` bootloader above. Both projects link the
+same Nordic-format public key. Replace the supplied demonstration key for a
+product. The application leaves the SoftDevice disabled and uses the DK
+debug-probe virtual COM port, P0.06 TX and P0.08 RX, at 115200 baud. Use the
+Nordic nRF5 SDK-compatible host tool with a ZIP signed for this board.
+
+```sh
+nrfutil dfu serial --package release.zip --port "$PORT" --baud-rate 115200 --flow-control 0
+```
+
+The generic `DfuNordicObjects` receiver checks the signed init command and
+the payload digest read back from flash. `DfuNordicSerial` provides SLIP
+framing for an IOsonata UART or CDC interface. An interrupted connection can
+resume at the reported offset while the application is running. After a
+power loss during receipt the host starts a fresh upload. After the final
+reply the example resets into the SDK bootloader, which independently checks
+the package and applies its hardware, SoftDevice dependency and version rules.
+A successful serial transfer reports receipt. Check the running application,
+SoftDevice or bootloader version after reset to verify physical activation.

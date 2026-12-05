@@ -9,6 +9,7 @@
 # signing and one whose reset vector points outside the payload. And images
 # with security counters, and altered copies of them.
 
+import hashlib
 import base64
 import os
 import random
@@ -16,7 +17,8 @@ import struct
 import subprocess
 import sys
 
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 out = sys.argv[1]
 slot0 = int(sys.argv[2], 0)
@@ -94,6 +96,51 @@ sign(p1, "cnt2.bin", "2.0.0", k1, extra=("-s", "2"))
 sign(p1, "cnt9.bin", "4.0.0", k1, extra=("-s", "9"))
 sign(p1, "cnt9_old.bin", "0.9.0", k1, extra=("-s", "9"))
 
+
+for counter, files in ((2, (p1, p4)), (3, (p4, p1))):
+    group = os.path.join(out, "group-raw.bin")
+    run(sys.executable, "../../Python/dfu_group.py", p1, group,
+        "--member", "2", files[0], "--member", "7", files[1])
+    sign(group, f"group{counter}.bin", f"{counter}.0.0", k1, extra=("-s", str(counter)))
+
+def varint(value):
+    encoded = bytearray()
+    while value >= 128:
+        encoded.append(128 | (value & 127))
+        value >>= 7
+    return bytes(encoded) + bytes([value])
+
+
+def field(number, value):
+    if isinstance(value, int):
+        return varint(number << 3) + varint(value)
+    return varint(number << 3 | 2) + varint(len(value)) + value
+
+
+# Nordic dfu-cc.proto. The firmware hash and the two signature integers
+# use little-endian byte order on the wire.
+def nordic_init(kind, binary, signing_key):
+    digest = hashlib.sha256(binary).digest()[::-1]
+    init = field(1, 2) + field(2, 52) + field(3, varint(0x100)) + field(4, kind)
+    if kind == 0:
+        init += field(7, len(binary))
+    elif kind == 3:
+        init += field(5, 4096) + field(6, len(binary) - 4096)
+    else:
+        init += field(4 + kind, len(binary))
+    init += field(8, field(1, 3) + field(2, digest))
+    sig = signing_key.sign(init, ec.ECDSA(hashes.SHA256()))
+    r, s = utils.decode_dss_signature(sig)
+    command = field(1, 1) + field(2, init)
+    signed_packet = field(1, command) + field(2, 0) + field(3, r.to_bytes(32, "little") + s.to_bytes(32, "little"))
+    return field(2, signed_packet)
+
+
+with open(k1, "rb") as source:
+    nordic_key = serialization.load_pem_private_key(source.read(), None)
+for kind in range(4):
+    with open(os.path.join(out, f"nordic{kind}.dat"), "wb") as stream:
+        stream.write(nordic_init(kind, open(p1, "rb").read(), nordic_key))
 
 for algorithm in ("lzma2", "lzma2armthumb"):
     sign(p4, algorithm + ".bin", "4.0.0", k1, hdr="0x200",

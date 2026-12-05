@@ -76,7 +76,7 @@ $(BUILD_DIR):
 
 images: $(IMG_DIR)/v1.bin
 
-$(IMG_DIR)/v1.bin: mkimages.py | $(BUILD_DIR)
+$(IMG_DIR)/v1.bin: mkimages.py $(ROOT)/Python/dfu_group.py | $(BUILD_DIR)
 	$(PYTHON) mkimages.py $(IMG_DIR) 0x10000000
 
 $(BUILD_DIR)/uECC.o: $(ROOT)/micro-ecc/uECC.c | $(BUILD_DIR)
@@ -121,7 +121,7 @@ $(LZMA_OBJ): $(BUILD_DIR)/%.o: $(ROOT)/src/dfu/7zip/%.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) -c $< -o $@
 
 $(BUILD_DIR)/dfu_mgr_noarea_test: LAYOUT := $(LAYOUT_BASE)
-$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_mgr_noarea_test: dfu_mgr_test.cpp $(ROOT)/src/dfu/dfu_compressed.cpp $(LZMA_OBJ) $(ROOT)/src/crypto/crypto_aes_soft.cpp $(ROOT)/src/crypto/crypto_aes_modes.cpp $(ROOT)/src/dfu/dfu_mgr.cpp \
+$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_mgr_noarea_test: dfu_mgr_test.cpp $(ROOT)/src/dfu/dfu_nordic_objects.cpp $(ROOT)/src/slip_intrf.cpp $(ROOT)/src/dfu/dfu_group.cpp $(ROOT)/src/dfu/dfu_compressed.cpp $(LZMA_OBJ) $(ROOT)/src/crypto/crypto_aes_soft.cpp $(ROOT)/src/crypto/crypto_aes_modes.cpp $(ROOT)/src/dfu/dfu_mgr.cpp \
 		$(ROOT)/src/dfu/dfu_boot.cpp \
 		$(DFU_SRC) $(HOST_SRC) $(CRYPTO_SRC) $(UECC_OBJ) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Wno-missing-field-initializers \

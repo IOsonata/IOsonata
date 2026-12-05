@@ -12,6 +12,9 @@ generic   dfu_image     image format checks: header, TLVs, hash, signature
           dfu_smp       SMP server (image and OS groups), any transport
           dfu_serial    SMP serial framing, over a UART or USB CDC DeviceIntrf
           bt_dfu_smp    SMP GATT service, Bluetooth LE
+          dfu_group     companion images bound to the authenticated primary release
+          dfu_compressed  imgtool LZMA2 import using caller-owned buffers
+          dfu_nordic_objects  signed Nordic Secure DFU objects and SLIP transport
           dfu_http      image download over HTTP/1.1, LTE
 target    dfu_<mcu>     internal memory erase and program, start, reset
           gcc_<mcu>_dfu_layout.ld   where everything is
@@ -62,7 +65,7 @@ Left out:
 
 - MCUboot sector swap. The default internal-slot path overwrites slot 0.
   The optional external-slot trial path keeps the entire signed previous release.
-- multi-image, RAM load, direct XIP;
+- RAM load and direct XIP;
 - RSA and Ed25519;
 - the Zephyr flash map. The linker scripts declare the layout.
 
@@ -115,6 +118,34 @@ container, reconstructs and verifies the signed clear image, then uses the
 configured manager destination and counter policy. Call `Commit()` on success.
 This form needs enough RAM for the expanded image or mapped writable external
 RAM. The executable boot path continues to reject compressed payloads.
+
+## Coordinated application and companion update
+
+Build the application and companion binaries. Assign fixed numeric component
+IDs in the board and pack the release before signing it with imgtool.
+
+```sh
+python3 Python/dfu_group.py app.bin group.bin --member 2 radio.bin --member 7 dsp.bin
+imgtool sign -k product.pem --header-size 0x20 --pad-header --align 4 \
+    -v 2.0.0 -s 2 -S 0x66000 group.bin group.signed.bin
+```
+
+Choose the slot size, counter and version for the product. The common release
+signature and counter cover the primary executable, every companion byte and
+the target directory. Provision the initial application as a group too. Each
+early application startup must keep companions stopped and call
+`DfuGroupInstall` with its trusted verification keys and fixed destination
+stores in ascending ID order. Start the other processors and enable product
+services only after success. Confirm the trial after their self-tests pass.
+
+The installer authenticates the running release, checks the complete directory,
+and repairs each destination that differs. It reads each programmed image
+back. After reset it repeats the check, including after trial rollback, when
+the previous signed group supplies the previous companion images. Each store
+must be disjoint from the primary slots, boot, counter and other members.
+A core with private flash needs a board-specific programming interface. The
+group installer operates through the supplied store and requires exclusive
+access while the companion is stopped.
 
 ## Target layer
 
