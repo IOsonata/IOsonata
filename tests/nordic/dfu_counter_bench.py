@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Test the native DfuBoot permanent-install counter on a dedicated nRF52840 DK."""
+import argparse
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+from build_managed_power_clock import build_projects, locate_eclipse
+from dfu_package_bench import (MCU, ROOT, SD, bench_python, firmware, readback,
+                               require, run, select_probe, word)
+
+APP, COUNTER, STAGE, STAGE_END, RECORD, BOOT = (
+    0x27000, 0x8A000, 0x8B000, 0xF1000, 0xF3000, 0xF4000)
+UNIT = 16
+PENDING = STAGE_END - 2 * UNIT
+DONE = STAGE_END - UNIT
+KEY = ROOT / "exemples/dfu/dfu_dev_key.pem"
+
+
+def managed_hex(work):
+    eclipse = locate_eclipse(None)
+    build_projects(eclipse, work, [(MCU / "lib/ioc", "Release")])
+    projects = [MCU / "exemples" / name / "ioc" for name in ("BleOta", "DfuBoot")]
+    build_projects(eclipse, work, [(project, "Release") for project in projects])
+    files = []
+    for project in projects:
+        target = project / "Release" / project.parent.name
+        image = target.with_suffix(".hex")
+        if not image.is_file():
+            image = work / (target.name + ".hex")
+            run("arm-none-eabi-objcopy", "-O", "ihex", target.with_suffix(".elf"), image)
+        files.append(image)
+    return files
+
+
+def prepare(out, sd_path, app_path, boot_path):
+    from intelhex import IntelHex
+    sd = IntelHex(str(sd_path))
+    boot = IntelHex(str(boot_path))
+    require(sd.minaddr() == 0 and sd.maxaddr() < APP and word(sd, 0x3008) == APP
+            and sd.gets(0x300C, 2) == b"\x00\x01", "Expected S140 7.2.0 with MBR")
+    require(word(boot, 0x10001014) == BOOT, "Native DfuBoot UICR address mismatch")
+    code = firmware(boot, BOOT, 0x100000)
+    key_source = (KEY.parent / "dfu_boot_key.c").read_text().split("{", 1)[1].split("}", 1)[0]
+    public = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", key_source))
+    require(len(public) == 91 and public in code, "Expected native DfuBoot development public key")
+    app = firmware(IntelHex(str(app_path)), APP, COUNTER)
+    sd.start_addr = boot.start_addr = None
+    sd.merge(boot)
+    sd.write_hex_file(str(out / "factory.hex"))
+    fixtures = {}
+    for name, counter in (("one", 1), ("two", 2), ("two-peer", 2)):
+        payload = app + name.encode("ascii")
+        require(len(payload) <= COUNTER - APP, "Bench application exceeds slot 0")
+        raw = out / (name + ".bin")
+        signed = out / (name + ".signed.bin")
+        raw.write_bytes(payload)
+        tool = [sys.executable, "-m", "imgtool.main"]
+        run(*tool, "sign", "-k", KEY, "-v", "1.0.0", "--security-counter", counter,
+            "--header-size", "0x20", "--pad-header", "--align", 4,
+            "--slot-size", PENDING - STAGE, raw, signed)
+        run(*tool, "verify", "-k", KEY, signed)
+        image = signed.read_bytes()
+        require(image[32:32 + len(payload)] == payload and len(image) <= PENDING - STAGE,
+                "Unexpected signed image size or payload")
+        stage = IntelHex()
+        stage.puts(STAGE, image)
+        stage.puts(PENDING, b"PEND")
+        stage.puts(DONE, b"\xff" * UNIT)
+        stage.write_hex_file(str(out / (name + ".hex")))
+        tlvs = image[32 + len(payload):]
+        body = struct.pack("<HH", 32, len(tlvs)) + image[:32] + tlvs
+        fixtures[name] = (payload, body)
+    return fixtures
+
+
+def check_install(image, fixture, counters):
+    payload, body = fixture
+    require(image.gets(DONE, 4) == b"DONE", "Stage 0 did not consume the pending image")
+    require(image.gets(APP, len(payload)) == payload, "Installed application differs")
+    require(image.gets(RECORD, 4) == b"DREC" and image.gets(RECORD + UNIT, len(body)) == body,
+            "Installed signed record differs")
+    page = b"".join(struct.pack("<4sIII", b"SCNT", n, 0xffffffff ^ n, 0xffffffff)
+                    for n in counters)
+    require(image.gets(COUNTER, STAGE - COUNTER) == page.ljust(STAGE - COUNTER, b"\xff"),
+            "Unexpected counter page contents")
+
+
+def bench(probe, out, fixtures):
+    print(f"Replacing the firmware on dedicated nRF52840 probe {probe[-1]}", flush=True)
+    run(*probe, "--eraseall")
+    run(*probe, "--program", out / "factory.hex", "--verify")
+    for candidate, active, counters in (("one", "one", [1]), ("two", "two", [1, 2]),
+                                         ("one", "two", [1, 2]), ("two-peer", "two-peer", [1, 2])):
+        # Only the slot 1 payload and its trailer pages are erased by this HEX.
+        run(*probe, "--program", out / (candidate + ".hex"), "--sectorerase", "--verify")
+        run(*probe, "--reset")
+        deadline = time.monotonic() + 60
+        while True:
+            time.sleep(2)
+            image = readback(probe, out)
+            if image.gets(DONE, 4) == b"DONE" or time.monotonic() >= deadline:
+                break
+        check_install(image, fixtures[active], counters)
+        print(f"Candidate {candidate}, installed {active}, stored counter {counters[-1]} PASS",
+              flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--prepare", metavar="DIR", type=Path, help="Write fixtures without a board")
+    modes.add_argument("--erase-and-test", action="store_true", help="Erase and reprovision the DK")
+    parser.add_argument("--snr", help="J-Link probe serial number")
+    parser.add_argument("--softdevice", type=Path, default=SD)
+    parser.add_argument("--app-hex", type=Path)
+    parser.add_argument("--boot-hex", type=Path)
+    args = parser.parse_args()
+    require(bool(args.app_hex) == bool(args.boot_hex), "Supply both --app-hex and --boot-hex")
+    with tempfile.TemporaryDirectory() as scratch:
+        work = Path(scratch)
+        python = bench_python(False, work, signing=True)
+        if python != Path(sys.executable):
+            sys.exit(subprocess.call([str(python), __file__, *sys.argv[1:]]))
+        out = args.prepare or work / "bench"
+        out.mkdir()
+        images = (args.app_hex, args.boot_hex) if args.app_hex else managed_hex(work / "workspace")
+        fixtures = prepare(out, args.softdevice, *images)
+        if args.erase_and_test:
+            bench(select_probe(args.snr), out, fixtures)
+        else:
+            print("Prepared and verified three signed native images at version 1.0.0.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as err:
+        sys.exit(str(err))

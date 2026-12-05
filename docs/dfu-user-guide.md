@@ -188,7 +188,26 @@ See [DFU architecture](architecture/dfu.md) and the
 
 ## nRF52840 counter and interrupted-update board checks
 
-Use a bench board with the counter-aware boot. Prepare two signed builds of
+To exercise the stock permanent-install bootloader on a dedicated DK, connect
+the J-Link debug USB port and run this from the repository root. The command
+erases the DK, including UICR, bonds and the previous Nordic package profile.
+
+```sh
+python3 tests/nordic/dfu_counter_bench.py --erase-and-test
+```
+
+The runner builds the Release library, DfuBoot and BleOta in IOcomposer,
+checks the boot key and images, then provisions the native layout with S140
+7.2.0. SWD stages each signed candidate in slot 1. Stage 0 processes it after
+reset. All candidates use version 1.0.0. The runner checks the installed
+payload, signed record, consumed trailer and complete counter page after
+each reset. It expects counter 1 to install, counter 2 to replace it, the
+original counter 1 image to be refused, and a different counter 2 image to
+install without consuming another counter entry. Use `--snr` to select
+among multiple probes or `--prepare DIR` to generate the files offline.
+
+The following transport and physical interruption checks use a bench board
+with the counter-aware boot. Prepare two signed builds of
 the same working BleOta application with the same release version and two
 successive security counters. Use values appropriate for this bench board.
 Record the SHA-256 image hashes reported by `imgtool dumpinfo` so the two

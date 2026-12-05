@@ -43,13 +43,16 @@ def run(*args, **kwargs):
     subprocess.run([str(x) for x in args], check=True, **kwargs)
 
 
-def bench_python(hardware, work):
+def bench_python(hardware, work, *, signing=False):
     # IOcomposer installs these packages in Tools/Python on the developer's machine.
     imports = "from intelhex import IntelHex"
     packages = ["intelhex==2.3.0"]
     if hardware:
         imports += "\nfrom serial import Serial\nfrom serial.tools import list_ports"
         packages.append("pyserial==3.5")
+    if signing:
+        imports += "\nfrom imgtool.main import imgtool"
+        packages.append("imgtool==2.5.2")
     python = Path("Scripts/python.exe" if os.name == "nt" else "bin/python3")
     roots = [ROOT.parent, Path.home() / "IOcomposer"]
     if os.environ.get("IOCOMPOSER_HOME"):
@@ -232,11 +235,20 @@ def report_transfer_state(port, init, data):
                 print(f"  Package CRC at that offset: 0x{zlib.crc32(payload[:offset]):08x}", flush=True)
 
 
+def select_probe(snr):
+    ids = subprocess.check_output(["nrfjprog", "--ids"], text=True).split()
+    sn = snr or (ids[0] if len(ids) == 1 else None)
+    require(sn and sn in ids, "Select the target DK with --snr")
+    probe = ["nrfjprog", "-f", "NRF52", "--snr", sn]
+    part = subprocess.check_output(probe + ["--memrd", "0x10000100", "--n", "4"], text=True)
+    require(re.search(r"0x10000100:\s+(?:0x)?00052840\b", part, re.I), "Probe did not identify an nRF52840")
+    return probe
+
+
 def select_dk(args):
     from serial.tools import list_ports
-    ids = subprocess.check_output(["nrfjprog", "--ids"], text=True).split()
-    sn = args.snr or (ids[0] if len(ids) == 1 else None)
-    require(sn and sn in ids, "Select the target DK with --snr")
+    probe = select_probe(args.snr)
+    sn = probe[-1]
     available = list(list_ports.comports())
     ports = [p.device for p in available if p.vid == 0x1366 and
              (p.serial_number or "").lstrip("0") == sn.lstrip("0")]
@@ -246,9 +258,6 @@ def select_dk(args):
     require(selected, "UART port is unavailable: " + port)
     if selected.vid == 0x1366 and selected.serial_number:
         require(port in ports, "UART and SWD identify different J-Link probes")
-    probe = ["nrfjprog", "-f", "NRF52", "--snr", sn]
-    part = subprocess.check_output(probe + ["--memrd", "0x10000100", "--n", "4"], text=True)
-    require(re.search(r"0x10000100:\s+(?:0x)?00052840\b", part, re.I), "Probe did not identify an nRF52840")
     return probe, port
 
 
