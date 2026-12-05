@@ -10,8 +10,8 @@ from smpclient.requests.image_management import ImageStatesWrite
 from smpclient.transport.ble import SMPBLETransport
 
 from dfu_ble_interrupt import check_slots, image_digest
-from dfu_counter_bench import (APP, COUNTER, DONE, PENDING, RECORD, STAGE, check_install,
-                               counter_page, record_body)
+from dfu_counter_bench import (APP, COUNTER, DONE, PENDING, RECORD, STAGE, UNIT, check_install,
+                               counter_page, record_body, sign_fixture)
 from dfu_package_bench import readback, require, select_probe
 
 PAGE = 4096
@@ -24,22 +24,32 @@ def probe_visible(serial):
 
 
 def wait_for_probe(serial, present):
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        if probe_visible(serial) == present:
-            return
+    while probe_visible(serial) != present:
         time.sleep(0.25)
-    raise RuntimeError(f"Timed out waiting for probe {serial} to {'return' if present else 'disappear'}")
 
 
-def check_copy(read, payload):
+def bench_counter(page):
+    entries = [page[i:i + UNIT] for i in range(0, PAGE, UNIT)]
+    count = next((i for i, entry in enumerate(entries) if entry == b"\xff" * UNIT), len(entries))
+    require(2 <= count < PAGE // UNIT and page == counter_page(range(1, count + 1)),
+            "Expected consecutive native bench counters starting at 1 and space for another entry")
+    return count
+
+
+def fixture_name(counter):
+    if counter == 2:
+        return "two-peer"
+    return "install-cut" if counter == 3 else f"install-cut-{counter}"
+
+
+def check_copy(read, payload, counter):
     require(read(APP, PAGE) == payload[:PAGE], "First slot 0 page does not match the candidate")
     end = APP + len(payload)
     require(payload[-8:] != b"\xff" * 8 and read(end - 8, 8) == b"\xff" * 8,
             "Slot 0 tail was not erased at the interruption point")
     require(read(RECORD, 4) == ERASED and read(PENDING, 4) == b"PEND" and read(DONE, 4) == ERASED,
             "Expected erased install record, pending candidate and erased done marker")
-    require(read(COUNTER, PAGE) == counter_page([1, 2, 3]), "Counter 3 was not committed")
+    require(read(COUNTER, PAGE) == counter_page(range(1, counter + 1)), f"Counter {counter} was not committed")
 
 
 async def stage(device, expected, candidate, read):
@@ -57,17 +67,31 @@ async def stage(device, expected, candidate, read):
                                        for s in reply.images), f"Candidate was not marked pending: {reply}")
 
 
-async def start_and_find(link, read, device):
-    require(read(COUNTER, PAGE) == counter_page([1, 2]), "Expected stored counters 1 and 2")
-    require(read(RECORD, 4) == b"DREC", "Missing installed application record before BLE discovery")
-    if read(PENDING, 4) == b"PEND" and read(DONE, 4) == ERASED:
-        # Reset would install the candidate before the watchpoint was armed.
-        if link.halted():
-            require(link.restart(), "Could not resume the application with an image pending")
-        print("Candidate already pending. Scanning without reset.", flush=True)
+async def start_and_find(link, read, device, counter, previous, candidate):
+    pending = read(PENDING, 4) == b"PEND" and read(DONE, 4) == ERASED
+    if pending:
+        # ECDSA signatures vary between runs. Compare the signed region,
+        # including the payload and protected counter, before restarting.
+        def staged_matches(image):
+            header = int.from_bytes(image[8:10], "little")
+            protected = int.from_bytes(image[10:12], "little")
+            payload = int.from_bytes(image[12:16], "little")
+            size = header + payload + protected
+            return read(STAGE, size) == image[:size]
+
+        if counter >= 3 and staged_matches(previous):
+            print(f"Completing the previous counter {counter} install before the retry.", flush=True)
+            link.reset(halt=False)
+        else:
+            require(staged_matches(candidate), "Unexpected pending image in slot 1")
+            require(read(RECORD, 4) == b"DREC", "Missing installed record before BLE staging")
+            if link.halted():
+                require(link.restart(), "Could not resume the application with an image pending")
+            print("Next candidate already pending. Scanning without reset.", flush=True)
     else:
+        require(read(RECORD, 4) == b"DREC", "Missing installed application record before BLE discovery")
         link.reset(halt=False)
-        print("Started the counter 2 application after SWD inspection.", flush=True)
+        print(f"Started the counter {counter} application after SWD inspection.", flush=True)
 
     print(f"Scanning for {device}", flush=True)
     if device == "IOsonataOTA":
@@ -89,8 +113,8 @@ async def start_and_find(link, read, device):
     return target.address
 
 
-async def install_power_cut(out, args, expected, payload, candidate):
-    require(len(payload) > 2 * PAGE, "Need at least two application pages for the copy check")
+async def install_power_cut(out, args, app):
+    require(len(app) > 2 * PAGE, "Need at least two application pages for the copy check")
     probe = select_probe(args.snr)
     serial = probe[-1]
     require(probe_visible(serial), "Connect the DK by its on-board J-Link debug USB port")
@@ -105,9 +129,13 @@ async def install_power_cut(out, args, expected, payload, candidate):
         def read(addr, size):
             return bytes(link.memory_read8(addr, size))
 
-        device = await start_and_find(link, read, args.install_power_cut)
-        print(f"Uploading the counter 3 image to {device}", flush=True)
-        await stage(device, expected, candidate, read)
+        current = bench_counter(read(COUNTER, PAGE))
+        counter = current + 1
+        _, previous = sign_fixture(out, app, fixture_name(current), current)
+        payload, candidate = sign_fixture(out, app, fixture_name(counter), counter)
+        device = await start_and_find(link, read, args.install_power_cut, current, previous, candidate)
+        print(f"Uploading the counter {counter} image to {device}", flush=True)
+        await stage(device, image_digest(previous), candidate, read)
         link.reset(halt=True)
         require(link.halted(), "Could not halt the DK at reset")
         link.watchpoint_set(APP + PAGE, data_mask=0xffffffff, write=True)
@@ -116,9 +144,9 @@ async def install_power_cut(out, args, expected, payload, candidate):
         while not link.halted() and time.monotonic() < deadline:
             time.sleep(0.05)
         require(link.halted(), "Stage 0 did not halt on the slot 0 write watchpoint")
-        check_copy(read, payload)
-        print("Copy stopped. First 4096 bytes verified, tail erased, counter 3 committed.\n"
-              "Unplug the DK debug USB now. Leave it disconnected until prompted.", flush=True)
+        check_copy(read, payload, counter)
+        print(f"Copy stopped. First 4096 bytes verified, tail erased, counter {counter} committed.\n"
+              "Unplug the DK debug USB now. Waiting for unplug. Reconnect only when prompted.", flush=True)
         wait_for_probe(serial, False)
         time.sleep(2)
         require(not probe_visible(serial), "Probe returned before the power-off check completed")
@@ -130,5 +158,5 @@ async def install_power_cut(out, args, expected, payload, candidate):
     # The application must answer before the debugger touches the target again.
     async with SMPClient(SMPBLETransport(), device, timeout_s=45) as client:
         await check_slots(client, image_digest(candidate))
-    check_install(readback(probe, out), (payload, record_body(payload, candidate)), [1, 2, 3])
-    print(f"Install power cut PASS. Active {image_digest(candidate).hex()}, stored counter 3.")
+    check_install(readback(probe, out), (payload, record_body(payload, candidate)), range(1, counter + 1))
+    print(f"Install power cut PASS. Active {image_digest(candidate).hex()}, stored counter {counter}.")

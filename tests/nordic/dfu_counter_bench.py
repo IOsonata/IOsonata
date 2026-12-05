@@ -133,12 +133,11 @@ def ble_bench(out, args):
         path = out / "BleOta.hex"
         run("arm-none-eabi-objcopy", "-O", "ihex", target.with_suffix(".elf"), path)
     app = firmware(IntelHex(str(path)), APP, COUNTER)
-    _, peer = sign_fixture(out, app, "two-peer", 2)
     if args.install_power_cut:
         from dfu_install_cut import install_power_cut
-        payload, candidate = sign_fixture(out, app, "install-cut", 3)
-        asyncio.run(install_power_cut(out, args, image_digest(peer), payload, candidate))
+        asyncio.run(install_power_cut(out, args, app))
     else:
+        _, peer = sign_fixture(out, app, "two-peer", 2)
         _, candidate = sign_fixture(out, app, "ble-interrupt", 2)
         asyncio.run(interrupt(args.ble_interrupt, image_digest(peer), candidate))
 
@@ -151,7 +150,7 @@ def main():
     modes.add_argument("--ble-interrupt", nargs="?", const="IOsonataOTA", metavar="DEVICE",
                        help="Interrupt a BLE upload on the DK left running two-peer")
     modes.add_argument("--install-power-cut", nargs="?", const="IOsonataOTA", metavar="DEVICE",
-                       help="Halt during the counter 3 install for a physical power cut")
+                       help="Halt during the next counter increase for a physical power cut")
     parser.add_argument("--snr", help="J-Link probe serial number")
     parser.add_argument("--softdevice", type=Path, default=SD)
     parser.add_argument("--app-hex", type=Path)

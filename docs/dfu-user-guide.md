@@ -255,20 +255,28 @@ python3 tests/nordic/dfu_counter_bench.py --install-power-cut
 ```
 
 The runner checks the installed counter and application record over SWD, then
-restarts the application before scanning for its advertisement. If an install
-is already pending it skips that reset to preserve the interruption point.
+restarts the application before scanning for its advertisement. On retry, it completes a pending copy whose counter was already committed.
+If the next candidate is pending and its counter has yet to be committed,
+the runner resumes the current application and arms the watchpoint for that install.
 To select a known DK on macOS, pass its Bluetooth identifier after
-`--install-power-cut`. The runner uploads a signed counter 3 image over BLE, checks its complete
+`--install-power-cut`. On the first run the candidate has counter 3. On a retry
+from counter 3 the candidate has counter 4. The runner uploads it over BLE, checks its complete
 slot 1 contents over SWD and marks it pending. A hardware write watchpoint
 stops stage 0 at the start of the second slot 0 page. Before prompting, the
 runner verifies the copied first page, erased tail and install record,
-pending trailer and committed counter 3 entry.
+pending trailer and newly committed counter entry.
 
 Unplug the debug USB cable when the runner prints `Copy stopped`. Keep it
-unplugged until the reconnect prompt. After power returns, the runner checks
+unplugged until the reconnect prompt. The runner waits for the cable without a
+time limit. A halt alone leaves the power-cut test pending. After power returns, it checks
 the active image hash over BLE before accessing the DK over SWD. It then
 verifies the complete installed payload, signed record, done marker and
-counter page. A successful run leaves `install-cut` active at counter 3.
+counter page. A successful run leaves the new image active at the tested counter.
+
+On 2026-12-05 the DK stopped during the counter 3 install with the first
+4,096 bytes verified, the tail erased and counter 3 committed. The DK stayed
+powered until the previous runner timed out waiting for unplug. This run
+verified the interruption point. Cold-start recovery still needs a physical cut.
 
 The remaining power loss and recovery checks use a bench board
 with the counter-aware boot. Prepare two signed builds of
