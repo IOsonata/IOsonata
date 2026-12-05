@@ -43,7 +43,7 @@ def run(*args, **kwargs):
     subprocess.run([str(x) for x in args], check=True, **kwargs)
 
 
-def bench_python(hardware, work, *, signing=False):
+def bench_python(hardware, work, *, signing=False, ble=False):
     # IOcomposer installs these packages in Tools/Python on the developer's machine.
     imports = "from intelhex import IntelHex"
     packages = ["intelhex==2.3.0"]
@@ -53,6 +53,9 @@ def bench_python(hardware, work, *, signing=False):
     if signing:
         imports += "\nfrom imgtool.main import imgtool"
         packages.append("imgtool==2.5.2")
+    if ble:
+        imports += "\nfrom smpclient.transport.ble import SMPBLETransport"
+        packages.append("smpclient[ble]==7.4.0")
     python = Path("Scripts/python.exe" if os.name == "nt" else "bin/python3")
     roots = [ROOT.parent, Path.home() / "IOcomposer"]
     if os.environ.get("IOCOMPOSER_HOME"):

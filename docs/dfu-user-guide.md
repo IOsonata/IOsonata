@@ -219,6 +219,23 @@ The counter page still contained exactly the two entries, 1 and 2.
 | `two` | 2 | `fd3b60ffabe0016d6d6297f87d292e26c75a12dfb5d1a206cb7037146c845e80` |
 | `two-peer` | 2 | `b68fb2ea4f2ade08bccb660997bad60147986a4ea4973001ac4f0a8825f23334` |
 
+Leave the DK running `two-peer` after the counter bench. Use the same
+BleOta Release build on the Mac, enable Bluetooth, and disconnect any other
+central from `IOsonataOTA`. Run:
+
+```sh
+python3 tests/nordic/dfu_counter_bench.py --ble-interrupt
+```
+
+The runner discovers the board and checks the active image hash against
+`two-peer` before writing to slot 1. It uses a different signed image at
+counter 2, disconnects after the DK acknowledges 4,352 bytes, then
+reconnects to the same Bluetooth identifier. A pass requires the original
+slot 0 hash, no bootable or pending slot 1, and an explicit refusal to mark
+the partial image pending by hash. The test leaves the partial upload in
+slot 1. A subsequent upload starts at offset 0. To select a specific DK,
+pass its Bluetooth identifier after `--ble-interrupt`.
+
 The following transport and physical interruption checks use a bench board
 with the counter-aware boot. Prepare two signed builds of
 the same working BleOta application with the same release version and two
