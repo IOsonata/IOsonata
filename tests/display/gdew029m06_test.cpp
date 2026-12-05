@@ -2,6 +2,9 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstdarg>
+#include <cstdio>
+#include <string>
 #include <vector>
 #include "display/display_gdew029m06.h"
 #include "iopinctrl.h"
@@ -13,6 +16,21 @@ static unsigned s_Polls;
 static std::vector<unsigned> s_Trace;
 static unsigned s_ReadyReads;
 static unsigned s_BusyReads;
+static std::string s_Log;
+
+static void CaptureTrace(const char *format, ...)
+{
+	char line[96];
+	va_list args;
+	int len;
+
+	va_start(args, format);
+	len = vsnprintf(line, sizeof(line), format, args);
+	va_end(args);
+	assert(len > 0 && len < (int)sizeof(line));
+	s_Log.append(line, len);
+}
+
 void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE) {}
 void IOPinSet(int, int Pin) { if (!Pin) { s_Data = true; } }
 void IOPinClear(int, int Pin) { if (!Pin) { s_Data = false; }
@@ -120,9 +138,12 @@ int main()
 	assert(s_Polls == 1000 && panel.BusyTimedOut() && panel.FailedCommand() == 0x02);
 	assert(!bus.Power && !bus.Sleep && bus.Refreshes == 0);
 	s_Ready = true;
+	panel.SetTraceHandler(CaptureTrace);
 	s_Trace.clear();
 	assert(panel.Enable());
 	assert(bus.Power && !panel.BusyTimedOut());
+	assert(s_Log.find("RST low 10 ms then high 10 ms: BUSY=1 then 1") != std::string::npos);
+	assert(s_Log.find("SPI cmd=0x50 1/1, param=0xf7 1/1") != std::string::npos);
 	assert((s_Trace == std::vector<unsigned>{
 		0x200, 0x50, 0x1f7, 0x02, 0x71, 0x07, 0x1a5,
 		0x200, 0x200, 0x200, 0x04, 0x71, 0x00, 0x11f, 0x50, 0x197, 0x71}));
@@ -158,20 +179,28 @@ int main()
 	assert((s_Trace == std::vector<unsigned>{
 		0x200, 0x200, 0x200, 0x04, 0x71, 0x00, 0x11f, 0x50, 0x197, 0x71}));
 	bus.RefreshBusyReads = 0;
+	s_Log.clear();
 	assert(!panel.Update() && bus.Refreshes == 2);
 	assert(panel.BusyTimedOut() && panel.FailedCommand() == 0x12);
 	assert(!panel.RefreshBusySeen() && !bus.Power);
+	assert(s_Log.find("Previous plane: 4736 white bytes sent") != std::string::npos);
+	assert(s_Log.find("SPI cmd=0x13 1/1, data=4736/4736 bytes") != std::string::npos);
+	assert(s_Log.find("cmd=0x12 timeout after 1000 status polls, BUSY=1") != std::string::npos);
+	assert(std::count(s_Log.begin(), s_Log.end(), '\n') < 30);
 	assert(std::all_of(bus.Previous.begin(), bus.Previous.end(), [](uint8_t b) { return b == 255; }));
 
 	bus.RefreshReadyReads = 25;
 	bus.RefreshBusyReads = 2;
 	assert(panel.Enable() && panel.Update() && bus.Refreshes == 3);
 	assert(panel.RefreshBusySeen() && !panel.BusyTimedOut());
+	assert(s_Log.find("cmd=0x12 BUSY=0 sample=26") != std::string::npos);
+	assert(s_Log.find("cmd=0x12 BUSY=1 sample=28") != std::string::npos);
 	bus.Fail = 0x13;
 	assert(!panel.Update() && !bus.Power && bus.Refreshes == 3);
 	assert(panel.FailedCommand() == 0x13 && !panel.BusyTimedOut());
 	bus.Fail = -1;
 	assert(panel.Enable() && panel.Update());
+	panel.SetTraceHandler(nullptr);
 	s_Ready = false;
 	s_Polls = 0;
 	panel.Reset();

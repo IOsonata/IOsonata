@@ -11,6 +11,9 @@ class EpdGDEW029M06 : public DisplayDotMatrix {
 public:
 	enum { NativeWidth = 128, NativeHeight = 296, RowBytes = 16,
 		   FrameBytes = RowBytes * NativeHeight };
+	// Optional synchronous diagnostics; the application supplies the output.
+	typedef void (*TraceHandler)(const char *pFormat, ...);
+	void SetTraceHandler(TraceHandler Handler) { vTrace = Handler; }
 	bool Init(const DisplayCfg_t &Cfg, DeviceIntrf * const pIntrf) override;
 	bool Enable() override;
 	void Disable() override;
@@ -42,6 +45,7 @@ private:
 	void ResetPin();
 	bool WriteWhitePlane();
 	void NewLine();
+	TraceHandler vTrace = nullptr;
 	uint8_t *vpFrame = nullptr;
 	bool vbStartupPending = false;
 	bool vbPrevious = false;

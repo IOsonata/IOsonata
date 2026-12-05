@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include <stdarg.h>
 #include "board.h"
 #include "coredev/spi.h"
 #include "coredev/uart.h"
@@ -6,6 +7,15 @@
 #include "display/display_gdew029m06.h"
 #include "iopinctrl.h"
 #include "idelay.h"
+
+static void PanelTrace(const char *pFormat, ...)
+{
+	va_list args;
+
+	va_start(args, pFormat);
+	SysLogVPrintf(SysLogGet(), pFormat, args);
+	va_end(args);
+}
 
 static void ShowFailure(unsigned Count)
 {
@@ -29,7 +39,7 @@ int main()
 		{0, UART_RX_PIN, IOPINOP_FUNC1, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL},
 		{0, UART_TX_PIN, IOPINOP_FUNC1, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL},
 	};
-	alignas(4) static uint8_t txMem[CFIFO_MEMSIZE(256)];
+	alignas(4) static uint8_t txMem[CFIFO_MEMSIZE(1024)];
 	static const UARTCfg_t uartCfg = {
 		.DevNo = 0, .pIOPinMap = uartPins, .NbIOPins = 2, .Rate = 1000000,
 		.DataBits = 8, .Parity = UART_PARITY_NONE, .StopBits = 1,
@@ -59,6 +69,7 @@ int main()
 	SysLog_t *log = SysLogGet();
 	const IOPinCfg_t &busy = panelPins[2];
 	unsigned page = 0;
+	unsigned inkBytes;
 
 	IOPinConfig(STATUS_LED_PORT, STATUS_LED_PIN, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL);
 	IOPinClear(STATUS_LED_PORT, STATUS_LED_PIN);
@@ -75,6 +86,13 @@ int main()
 	}
 	SysLogPrintf(log, "SPI%u ready, %lu Hz. Initializing M06 panel\r\n",
 			unsigned(SPI_DEVNO), (unsigned long)spi.Rate());
+	SysLogPrintf(log, "SCK=P%d.%02d MOSI=P%d.%02d ECS=P%d.%02d DC=P%d.%02d RST=P%d.%02d BUSY=P%d.%02d\r\n",
+				 spiPins[SPI_SCK_IOPIN_IDX].PortNo, spiPins[SPI_SCK_IOPIN_IDX].PinNo,
+				 spiPins[SPI_MOSI_IOPIN_IDX].PortNo, spiPins[SPI_MOSI_IOPIN_IDX].PinNo,
+				 spiPins[SPI_CS_IOPIN_IDX].PortNo, spiPins[SPI_CS_IOPIN_IDX].PinNo,
+				 panelPins[0].PortNo, panelPins[0].PinNo, panelPins[1].PortNo, panelPins[1].PinNo,
+				 busy.PortNo, busy.PinNo);
+	panel.SetTraceHandler(PanelTrace);
 	if (!panel.Init(panelCfg, &spi))
 	{
 		SysLogPrintf(log, "Panel init failed: %s cmd=0x%02x BUSY=%d\r\n",
@@ -93,7 +111,16 @@ int main()
 		{
 			panel.Fill(4 + i * 36, 48, 32, 48, (i + page) & 1U);
 		}
-		SysLogPrintf(log, "Page %u: starting refresh\r\n", page);
+		inkBytes = 0;
+		for (uint8_t pixels : frame)
+		{
+			if (pixels != 0xff)
+			{
+				++inkBytes;
+			}
+		}
+		SysLogPrintf(log, "Page %u: starting refresh, %u/%u frame bytes contain ink\r\n",
+					 page, inkBytes, unsigned(sizeof(frame)));
 		if (!panel.Enable())
 		{
 			SysLogPrintf(log, "Panel wake failed: %s cmd=0x%02x BUSY=%d\r\n",

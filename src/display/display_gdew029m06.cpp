@@ -30,19 +30,34 @@ bool EpdGDEW029M06::Init(const DisplayCfg_t &Cfg, DeviceIntrf * const pIntrf)
 bool EpdGDEW029M06::Command(uint8_t Cmd, const uint8_t *pData, int Len)
 {
 	const IOPinCfg_t &dc = vCfg.pPins[0];
+	int cmdBytes = 0;
+	int dataBytes = 0;
 	bool ok;
 
 	IOPinClear(dc.PortNo, dc.PinNo);
-	ok = vpIntrf->StartTx(DeviceAddress());
-	if (ok)
+	if (vpIntrf->StartTx(DeviceAddress()))
 	{
-		ok = vpIntrf->TxData(&Cmd, 1) == 1;
-		if (ok && Len)
+		cmdBytes = vpIntrf->TxData(&Cmd, 1);
+		if (cmdBytes == 1 && Len)
 		{
 			IOPinSet(dc.PortNo, dc.PinNo);
-			ok = vpIntrf->TxData(pData, Len) == Len;
+			dataBytes = vpIntrf->TxData(pData, Len);
 		}
 		vpIntrf->StopTx();
+	}
+	ok = cmdBytes == 1 && dataBytes == Len;
+	if (vTrace && (Cmd != UC8151X_CMD_FLG || !ok))
+	{
+		if (Len == 1)
+		{
+			vTrace("SPI cmd=0x%02x %d/1, param=0x%02x %d/1\r\n",
+				   unsigned(Cmd), cmdBytes, unsigned(*pData), dataBytes);
+		}
+		else
+		{
+			vTrace("SPI cmd=0x%02x %d/1, data=%d/%d bytes\r\n",
+				   unsigned(Cmd), cmdBytes, dataBytes, Len);
+		}
 	}
 	if (!ok && vFailedCommand < 0)
 	{
@@ -55,26 +70,49 @@ bool EpdGDEW029M06::WaitReady(uint8_t Cmd)
 {
 	const IOPinCfg_t &busy = vCfg.pPins[2];
 	const bool refresh = Cmd == UC8151X_CMD_DRF;
+	// Sample during the first 100 ms of display refresh before sending FLG.
+	const unsigned settleSamples = refresh ? 10 : 0;
+	int previous = -1;
+	int level;
 	unsigned i;
 
-	for (i = 0; i < 1000; i++)
+	for (i = 0; i < settleSamples + 1000; ++i)
 	{
-		if (!Command(UC8151X_CMD_FLG))
+		if (i >= settleSamples)
 		{
-			return false;
-		}
-		msDelay(10);
-		if (IOPinRead(busy.PortNo, busy.PinNo))
-		{
-			if (!refresh || vbRefreshBusySeen)
+			if (!Command(UC8151X_CMD_FLG))
 			{
-				return true;
+				return false;
 			}
+			msDelay(10);
 		}
-		else if (refresh)
+		level = IOPinRead(busy.PortNo, busy.PinNo);
+		if (vTrace && (level != previous || (i + 1) % 100 == 0))
+		{
+			vTrace("cmd=0x%02x BUSY=%d sample=%u\r\n", unsigned(Cmd), level, i + 1);
+		}
+		previous = level;
+		if (refresh && !level)
 		{
 			vbRefreshBusySeen = true;
 		}
+		if (i < settleSamples)
+		{
+			msDelay(10);
+		}
+		else if (level && (!refresh || vbRefreshBusySeen))
+		{
+			if (vTrace)
+			{
+				vTrace("cmd=0x%02x ready after %u status polls\r\n",
+					   unsigned(Cmd), i + 1 - settleSamples);
+			}
+			return true;
+		}
+	}
+	if (vTrace)
+	{
+		vTrace("cmd=0x%02x timeout after 1000 status polls, BUSY=%d\r\n", unsigned(Cmd), previous);
 	}
 	if (vFailedCommand < 0)
 	{
@@ -110,19 +148,31 @@ bool EpdGDEW029M06::WriteWhitePlane()
 {
 	const IOPinCfg_t &dc = vCfg.pPins[0];
 	uint8_t white[RowBytes * 4];
+	unsigned sent;
+	int count;
+
 	memset(white, 0xff, sizeof(white));
 	if (!Command(UC8151X_CMD_DTM1))
 	{
 		return false;
 	}
 	IOPinSet(dc.PortNo, dc.PinNo);
-	for (unsigned sent = 0; sent < FrameBytes; sent += sizeof(white))
+	for (sent = 0; sent < FrameBytes; sent += sizeof(white))
 	{
-		if (vpIntrf->Tx(DeviceAddress(), white, sizeof(white)) != sizeof(white))
+		count = vpIntrf->Tx(DeviceAddress(), white, sizeof(white));
+		if (count != sizeof(white))
 		{
+			if (vTrace)
+			{
+				vTrace("Previous plane stopped at byte %u, SPI returned %d\r\n", sent, count);
+			}
 			vFailedCommand = UC8151X_CMD_DTM1;
 			return false;
 		}
+	}
+	if (vTrace)
+	{
+		vTrace("Previous plane: %u white bytes sent\r\n", sent);
 	}
 	return true;
 }
@@ -130,13 +180,24 @@ bool EpdGDEW029M06::WriteWhitePlane()
 void EpdGDEW029M06::ResetPin()
 {
 	const IOPinCfg_t &rst = vCfg.pPins[1];
+	const IOPinCfg_t &busy = vCfg.pPins[2];
+	int duringReset = 0;
 
 	IOPinSet(rst.PortNo, rst.PinNo);
 	msDelay(10);
 	IOPinClear(rst.PortNo, rst.PinNo);
 	msDelay(10);
+	if (vTrace)
+	{
+		duringReset = IOPinRead(busy.PortNo, busy.PinNo);
+	}
 	IOPinSet(rst.PortNo, rst.PinNo);
 	msDelay(10);
+	if (vTrace)
+	{
+		vTrace("RST low 10 ms then high 10 ms: BUSY=%d then %d\r\n",
+			   duringReset, IOPinRead(busy.PortNo, busy.PinNo));
+	}
 }
 
 void EpdGDEW029M06::Reset()
@@ -220,15 +281,6 @@ bool EpdGDEW029M06::Update()
 		Command(UC8151X_CMD_DTM2, vpFrame, FrameBytes);
 	if (ok && Command(UC8151X_CMD_DRF))
 	{
-		const IOPinCfg_t &busy = vCfg.pPins[2];
-		for (unsigned i = 0; i < 10; ++i)
-		{
-			if (!IOPinRead(busy.PortNo, busy.PinNo))
-			{
-				vbRefreshBusySeen = true;
-			}
-			msDelay(10);
-		}
 		ok = WaitReady(UC8151X_CMD_DRF);
 	}
 	else
