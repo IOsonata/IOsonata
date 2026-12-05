@@ -68,6 +68,7 @@ SOFTWARE.
 #include "crypto/icrypto.h"
 #include "dfu/dfu_boot.h"
 #include "dfu/dfu_writer.h"
+#include "dfu/dfu_nordic.h"
 
 /** @addtogroup DFU
   * @{
@@ -98,6 +99,12 @@ SOFTWARE.
 
 #ifdef __cplusplus
 
+typedef struct {
+	DfuImgRead_t Read;
+	void *pCtx;
+	uint32_t Size;
+} DfuSource_t;
+
 typedef struct __DfuMgr_Cfg {
 	const DfuStore_t *pStore;	//!< Slot 1, or slot 0 in direct mode
 	bool bDirect;				//!< Payload into slot 0, record last (stage 0)
@@ -112,6 +119,11 @@ typedef struct __DfuMgr_Cfg {
 class DfuMgr {
 public:
 	DfuMgr();
+
+	/// Stage an extracted Nordic .dat and .bin pair and reset after success.
+	/// The caller supplies a store covering the entire reserved package partition.
+	static int StageNordic(const DfuStore_t &Store, const DfuSource_t &Init,
+						   const DfuSource_t &Firmware);
 
 	/**
 	 * @brief	Set up over the layout the linker declares.

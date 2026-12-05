@@ -199,3 +199,38 @@ images can be distinguished in `smpmgr image state-read`.
 USB recovery and BLE update have earlier board results. Record the boot
 revision, signed hashes, counter values and actual observations for this
 counter layout when running these checks.
+
+## nRF52840 Nordic Secure DFU package profile
+
+Provision this profile once over SWD. Build `dfu_usb` with the
+`Release_Package` configuration, nRF5 SDK 17.1 and the public key
+corresponding to the product's Nordic package signing key. Use an S140
+7.2.0 application linked with `gcc_nrf52840_xxaa_s140_sdk_usb_pkg_dfu.ld`.
+Program the MBR/S140 image and the bootloader HEX including its UICR records.
+A board with different programmed UICR addresses needs to be backed up and
+erased before changing profiles. Enter USB Secure DFU and install the first
+signed application, or provision it together with matching Nordic bootloader
+settings over SWD.
+
+| nRF52840 flash | Purpose |
+|---|---|
+| 0x27000 through 0x94FFF | Application and SDK update banks |
+| 0x95000 through 0xDCFFF | 288 KiB package staging, including header and init packet |
+| 0xDD000 through 0xDFFFF | Application NVM |
+| 0xE0000 through 0xFDFFF | Nordic USB bootloader |
+| 0xFE000 and 0xFF000 | MBR parameter and SDK settings pages |
+
+An application can receive a Nordic ZIP by any transport. For each manifest
+entry, pass the extracted signed init packet and its matching binary as two
+`DfuSource_t` readers to `DfuMgr::StageNordic`. Use a `DfuStoreTgt` store
+between the application linker symbols `__dfu_nordic_stage_start` and
+`__dfu_nordic_stage_end`. Reset after success. Stage a combined SoftDevice
+and bootloader as the single binary named in its manifest. Deliver a separate
+application entry after the system update has activated. The signed replacement
+bootloader must preserve this profile to continue accepting staged packages.
+
+On restart the SDK checks the signed command, dependencies, versions, available
+bank space and payload hash. Its bootloader and MBR perform the privileged copy.
+The native MCUboot trial and confirmation policy belongs to the IOsonata boot
+profile. This Nordic profile uses Nordic's version rules. USB Secure DFU remains
+available for packages that exceed the staging partition and fit the SDK banks.

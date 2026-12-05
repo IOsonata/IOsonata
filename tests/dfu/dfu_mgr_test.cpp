@@ -694,6 +694,46 @@ static void TestTrialCuts(void)
 	}
 }
 
+static void TestNordicPackage(void)
+{
+	HostFlashInit(HOST_MEM_NOR);
+	DfuStore_t stage;
+	std::vector<uint8_t> dat(33, 0xa5);
+	std::vector<uint8_t> bin(4197, 0x18);
+	DfuMap_t dm = { (uintptr_t)dat.data(), (uint32_t)dat.size() };
+	DfuMap_t bm = { (uintptr_t)bin.data(), (uint32_t)bin.size() };
+	DfuSource_t init = { DfuMapRead, &dm, dm.Size };
+	DfuSource_t firmware = { DfuMapRead, &bm, bm.Size };
+	const DfuNordicStage_t *h = (const DfuNordicStage_t *)HOST_SLOT1;
+
+	CHECK(DfuStoreTgt(&stage, HOST_SLOT1, HOST_SLOT1_SIZE));
+	firmware.Size = stage.Size;
+	CHECK(DfuMgr::StageNordic(stage, init, firmware) == DFU_IMG_ERR_SIZE);
+	firmware.Size = bm.Size + 1;
+	CHECK(DfuMgr::StageNordic(stage, init, firmware) == DFU_IMG_ERR_READ);
+	CHECK(h->Magic != DFU_NORDIC_STAGE_MAGIC);
+	firmware.Size = bm.Size;
+	for (volatile int cut = 0; ; cut = cut + 1)
+	{
+		HostFlashErase();
+		g_HostFailAfter = cut;
+		if (!setjmp(g_HostPowerJmp))
+		{
+			CHECK(DfuMgr::StageNordic(stage, init, firmware) == DFU_IMG_OK);
+			g_HostFailAfter = -1;
+			break;
+		}
+		g_HostFailAfter = -1;
+		CHECK(h->Magic != DFU_NORDIC_STAGE_MAGIC);
+	}
+	CHECK(h->Magic == DFU_NORDIC_STAGE_MAGIC && h->InitSize == dm.Size);
+	CHECK(h->DataSize == bm.Size && h->DataOff == DFU_NORDIC_FILES_OFF + 48);
+	CHECK(!memcmp((void *)(HOST_SLOT1 + DFU_NORDIC_FILES_OFF), dat.data(), dat.size()));
+	CHECK(!memcmp((void *)(HOST_SLOT1 + h->DataOff), bin.data(), bin.size()));
+	CHECK(*(const uint32_t *)(HOST_SLOT1 + sizeof(*h)) == UINT32_MAX);
+	CHECK(g_HostNorViolations == 0);
+}
+
 static void TestEncrypted(void)
 {
 	CryptoSoftAes cipher;
@@ -745,6 +785,7 @@ int main(int argc, char **argv)
 	s_BootCfg.bVerifySlot0 = true;
 	s_BootCfg.bAllowNoRec = false;
 
+	TestNordicPackage();
 	TestEncrypted();
 	TestExternal();
 	TestTrial();

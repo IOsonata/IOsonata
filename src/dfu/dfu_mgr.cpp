@@ -726,4 +726,70 @@ int DfuMgr::ImportEncrypted(DfuImgRead_t Read, void *pCtx, uint32_t Len,
 	return res;
 }
 
+// The Nordic SDK boot profile owns this staging partition. Publish its two
+// lengths and magic only after both files have reached flash. SDK stage 0
+// authenticates the original init packet and validates its payload.
+int DfuMgr::StageNordic(const DfuStore_t &Store, const DfuSource_t &Init,
+						const DfuSource_t &Firmware)
+{
+	alignas(16) uint8_t buf[256];
+	DfuNordicStage_t header = {};
+	const DfuSource_t *files[] = { &Init, &Firmware };
+	uint32_t offset = DFU_NORDIC_FILES_OFF;
+	uint32_t gran = Store.WriteGran;
+
+	if (!Init.Read || !Firmware.Read || !Store.Write || !Store.Erase ||
+		!Store.Read || gran == 0 || sizeof(header) % gran || gran > 16 ||
+		(gran & (gran - 1)) || !Store.EraseSize ||
+		Store.Addr % Store.EraseSize || Store.EraseSize % gran ||
+		Store.Size % Store.EraseSize || Store.EraseSize < sizeof(header) ||
+		!Init.Size || Init.Size > DFU_NORDIC_INIT_MAX || !Firmware.Size ||
+		Store.Size < offset || Init.Size > Store.Size - offset)
+	{
+		return DFU_IMG_ERR_SIZE;
+	}
+	header.Magic = DFU_NORDIC_STAGE_MAGIC;
+	header.InitSize = Init.Size;
+	header.DataOff = offset + ((Init.Size + 15) & ~15U);
+	header.DataSize = Firmware.Size;
+	if (header.DataOff > Store.Size || Firmware.Size > Store.Size - header.DataOff)
+	{
+		return DFU_IMG_ERR_SIZE;
+	}
+	for (uint32_t off = 0; Store.UnitAt && off < header.DataOff + Firmware.Size; off += Store.EraseSize)
+	{
+		if (Store.UnitAt(&Store, off) != Store.EraseSize)
+		{
+			return DFU_IMG_ERR_SIZE;
+		}
+	}
+	if (!Store.Erase(&Store, 0, header.DataOff + Firmware.Size))
+	{
+		return DFU_IMG_ERR_READ;
+	}
+	for (unsigned i = 0; i < 2; i++)
+	{
+		const DfuSource_t &src = *files[i];
+		offset = i ? header.DataOff : DFU_NORDIC_FILES_OFF;
+		for (uint32_t off = 0; off < src.Size; )
+		{
+			uint32_t len = src.Size - off;
+			uint32_t padded;
+			if (len > sizeof(buf))
+			{
+				len = sizeof(buf);
+			}
+			padded = (len + gran - 1) / gran * gran;
+			memset(buf + len, 0xff, padded - len);
+			if (!src.Read(src.pCtx, off, buf, len) ||
+				!Store.Write(&Store, offset + off, buf, padded))
+			{
+				return DFU_IMG_ERR_READ;
+			}
+			off += len;
+		}
+	}
+	return Store.Write(&Store, 0, &header, sizeof(header)) ? DFU_IMG_OK : DFU_IMG_ERR_READ;
+}
+
 /** @} */
