@@ -316,7 +316,6 @@ def upgrade_s140(args, out, cli):
     require(data == sd, "Generated package differs from S140 7.3.0")
 
     probe, port = select_dk(args)
-    ping(port)
     before = readback(probe, out)
     old_sd = before.tobinstr(start=0x1000, size=153140)
     require(hashlib.sha256(old_sd).hexdigest() ==
@@ -330,6 +329,15 @@ def upgrade_s140(args, out, cli):
             "Expected the completed package bench application and bootloader")
     verify(before, app, boot, old_sd, 2, 3, 1)
     print("Installed S140 7.2.0, bench application v2 and bootloader v3 verified", flush=True)
+    # Start the verified application after the SWD reads, before waiting on UART.
+    run(*probe, "--reset")
+    try:
+        ping(port)
+    except ValueError:
+        print("No application reply after reset. Reading CPU registers before resuming the DK.", flush=True)
+        subprocess.run([*probe, "--readregs"], check=False)
+        subprocess.run([*probe, "--run"], check=False)
+        raise
     transfer(cli, port, package, init, data)
     after = readback(probe, out)
     consumed(after, init, data)

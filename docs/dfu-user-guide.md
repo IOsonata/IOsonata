@@ -331,8 +331,9 @@ python3 tests/nordic/dfu_package_bench.py --upgrade-s140
 The runner downloads the Nordic S140 HEX from a pinned Adafruit bootloader
 revision. To use a local copy, pass its filename after `--upgrade-s140`.
 It checks the firmware SHA-256 digest before signing the package. It reads
-back the installed 7.2.0 image, application v2 and bootloader v3 before
-sending the update over the DK UART. After reset it checks the application
+back the installed 7.2.0 image, application v2 and bootloader v3 over SWD,
+then resets the DK and waits for the application to answer on UART before
+sending the update. After the update resets the DK, the runner checks the application
 ping, the complete 7.3.0 payload, SDK boot validation, and the application
 and bootloader bytes against the pre-update readback. This mode skips the
 factory erase, provisioning and the five preceding tests.
