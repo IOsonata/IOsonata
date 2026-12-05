@@ -206,6 +206,19 @@ original counter 1 image to be refused, and a different counter 2 image to
 install without consuming another counter entry. Use `--snr` to select
 among multiple probes or `--prepare DIR` to generate the files offline.
 
+On 2026-12-05 the nRF52840 DK passed all four permanent-install cases
+with bench revision `cd0c523` and S140 7.2.0. The original counter 1
+image installed on the first reset. When offered again after counter 2
+had installed, stage 0 consumed the candidate and preserved the counter 2
+payload and signed record. The peer image then replaced it at counter 2.
+The counter page still contained exactly the two entries, 1 and 2.
+
+| Signed image (version 1.0.0+0) | Security counter | SHA-256 reported by imgtool |
+|---|---:|---|
+| `one` | 1 | `b22efbc32a6b01b99b4e2cac1052f1b7cc4d37efe2337153c104bbb1ce324494` |
+| `two` | 2 | `fd3b60ffabe0016d6d6297f87d292e26c75a12dfb5d1a206cb7037146c845e80` |
+| `two-peer` | 2 | `b68fb2ea4f2ade08bccb660997bad60147986a4ea4973001ac4f0a8825f23334` |
+
 The following transport and physical interruption checks use a bench board
 with the counter-aware boot. Prepare two signed builds of
 the same working BleOta application with the same release version and two
