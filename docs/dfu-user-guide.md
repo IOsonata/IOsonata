@@ -236,7 +236,14 @@ the partial image pending by hash. The test leaves the partial upload in
 slot 1. A subsequent upload starts at offset 0. To select a specific DK,
 pass its Bluetooth identifier after `--ble-interrupt`.
 
-The following transport and physical interruption checks use a bench board
+On 2026-12-05 the nRF52840 DK passed the interrupted BLE upload test at
+bench revision `aadeb4d`. It acknowledged 4,352 of 51,000 bytes of candidate
+`43d5db89168e4f4f8ce0b1715c35e990041e4543bf1b0c2f73a1a3cbcf9513dd`
+before disconnect. After reconnect, slot 0 still reported the `two-peer`
+hash listed above. The DK refused to mark the candidate pending by hash,
+and a second state read confirmed slot 1 had no pending image.
+
+The remaining power loss and recovery checks use a bench board
 with the counter-aware boot. Prepare two signed builds of
 the same working BleOta application with the same release version and two
 successive security counters. Use values appropriate for this bench board.
@@ -245,7 +252,6 @@ images can be distinguished in `smpmgr image state-read`.
 
 | Check | Hardware observation required to pass |
 |---|---|
-| Interrupted BLE upload | With an application running, interrupt a BLE upload before completion. On reconnect, slot 0 is active. A partial slot 1 is absent or reported as unbootable, and cannot be marked pending. |
 | Power loss during installation | Upload and activate the higher-counter image. Interrupt power during the stage 0 copy into slot 0. Use a debugger breakpoint during the payload copy to establish the interruption point. Remove all power sources, including probe and USB back-power. Restore power and verify the expected higher-counter hash is active. |
 | Recovery interruption | Enter USB recovery and interrupt a direct upload after stage 0 has erased the record and before it commits the replacement. Power-cycle the board. The counter page retains the previously recorded minimum. |
 | Counter enforcement after power loss | Through USB recovery, the lower-counter signed image must be refused. The same-version image at the recorded counter must install. Reset and confirm its active hash over BLE. |
