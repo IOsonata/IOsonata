@@ -337,3 +337,9 @@ sending the update. After the update resets the DK, the runner checks the applic
 ping, the complete 7.3.0 payload, SDK boot validation, and the application
 and bootloader bytes against the pre-update readback. This mode skips the
 factory erase, provisioning and the five preceding tests.
+
+On 2026-12-05 the nRF52840 DK passed the in-place S140 7.2.0 to 7.3.0
+upgrade over UART. After reset, application v2 answered the DFU ping. SWD
+readback matched the complete S140 7.3.0 payload and its SDK SHA-256 boot
+validation record. Application v2 and bootloader v3 each matched their
+pre-upgrade flash contents byte for byte.
