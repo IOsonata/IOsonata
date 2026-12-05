@@ -2,13 +2,14 @@
 import time
 
 import pylink
+from bleak import BleakScanner
 from serial.tools import list_ports
 from smpclient import SMPClient
 from smpclient.generics import success
 from smpclient.requests.image_management import ImageStatesWrite
 from smpclient.transport.ble import SMPBLETransport
 
-from dfu_ble_interrupt import check_slots, device_address, image_digest
+from dfu_ble_interrupt import check_slots, image_digest
 from dfu_counter_bench import (APP, COUNTER, DONE, PENDING, RECORD, STAGE, check_install,
                                counter_page, record_body)
 from dfu_package_bench import readback, require, select_probe
@@ -56,12 +57,43 @@ async def stage(device, expected, candidate, read):
                                        for s in reply.images), f"Candidate was not marked pending: {reply}")
 
 
+async def start_and_find(link, read, device):
+    require(read(COUNTER, PAGE) == counter_page([1, 2]), "Expected stored counters 1 and 2")
+    require(read(RECORD, 4) == b"DREC", "Missing installed application record before BLE discovery")
+    if read(PENDING, 4) == b"PEND" and read(DONE, 4) == ERASED:
+        # Reset would install the candidate before the watchpoint was armed.
+        if link.halted():
+            require(link.restart(), "Could not resume the application with an image pending")
+        print("Candidate already pending. Scanning without reset.", flush=True)
+    else:
+        link.reset(halt=False)
+        print("Started the counter 2 application after SWD inspection.", flush=True)
+
+    print(f"Scanning for {device}", flush=True)
+    if device == "IOsonataOTA":
+        target = await BleakScanner.find_device_by_name(device, timeout=30)
+    else:
+        target = await BleakScanner.find_device_by_address(device, timeout=30)
+    if target is None:
+        halted = link.halted()
+        if not halted:
+            link.halt()
+        try:
+            pc = link.register_read("PC")
+        finally:
+            if not halted:
+                link.restart()
+        state = "halted" if halted else "running"
+        raise ValueError(f"No BLE advertisement from {device} within 30 seconds. "
+                         f"CPU was {state}, sampled PC 0x{pc:08x}.")
+    return target.address
+
+
 async def install_power_cut(out, args, expected, payload, candidate):
     require(len(payload) > 2 * PAGE, "Need at least two application pages for the copy check")
     probe = select_probe(args.snr)
     serial = probe[-1]
     require(probe_visible(serial), "Connect the DK by its on-board J-Link debug USB port")
-    device = await device_address(args.install_power_cut)
     link = pylink.JLink()
     link.open(serial_no=int(serial))
     try:
@@ -73,9 +105,7 @@ async def install_power_cut(out, args, expected, payload, candidate):
         def read(addr, size):
             return bytes(link.memory_read8(addr, size))
 
-        require(read(COUNTER, PAGE) == counter_page([1, 2]), "Expected stored counters 1 and 2")
-        if link.halted():
-            link.restart()
+        device = await start_and_find(link, read, args.install_power_cut)
         print(f"Uploading the counter 3 image to {device}", flush=True)
         await stage(device, expected, candidate, read)
         link.reset(halt=True)

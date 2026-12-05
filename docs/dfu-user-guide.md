@@ -254,7 +254,11 @@ Close any debugger using the probe and enable Bluetooth on the Mac.
 python3 tests/nordic/dfu_counter_bench.py --install-power-cut
 ```
 
-The runner uploads a signed counter 3 image over BLE, checks its complete
+The runner checks the installed counter and application record over SWD, then
+restarts the application before scanning for its advertisement. If an install
+is already pending it skips that reset to preserve the interruption point.
+To select a known DK on macOS, pass its Bluetooth identifier after
+`--install-power-cut`. The runner uploads a signed counter 3 image over BLE, checks its complete
 slot 1 contents over SWD and marks it pending. A hardware write watchpoint
 stops stage 0 at the start of the second slot 0 page. Before prompting, the
 runner verifies the copied first page, erased tail and install record,
