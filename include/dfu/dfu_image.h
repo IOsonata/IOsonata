@@ -69,6 +69,7 @@ SOFTWARE.
 #define DFU_IMG_TLV_PROT_MAGIC		0x6908			//!< Protected TLV area
 
 // TLV types, as imgtool writes them.
+#define DFU_IMG_TLV_ENCKW            0x31    //!< RFC 3394 wrapped payload key
 #define DFU_IMG_TLV_KEYHASH			0x01	//!< SHA-256 of the DER public key
 #define DFU_IMG_TLV_SHA256			0x10	//!< Image hash
 #define DFU_IMG_TLV_ECDSA_SIG		0x22	//!< ECDSA P-256 signature, DER
@@ -84,8 +85,7 @@ SOFTWARE.
 #define DFU_IMG_F_LZMA1				0x00000200UL	//!< Compressed, LZMA1
 #define DFU_IMG_F_LZMA2				0x00000400UL	//!< Compressed, LZMA2
 #define DFU_IMG_F_ARM_THUMB			0x00000800UL	//!< Compressed with ARM filter
-#define DFU_IMG_F_UNSUPPORTED		(DFU_IMG_F_PIC | DFU_IMG_F_ENC_AES128 | \
-									 DFU_IMG_F_ENC_AES256 | \
+#define DFU_IMG_F_UNSUPPORTED		(DFU_IMG_F_PIC | \
 									 DFU_IMG_F_NON_BOOTABLE | \
 									 DFU_IMG_F_RAM_LOAD | DFU_IMG_F_LZMA1 | \
 									 DFU_IMG_F_LZMA2 | DFU_IMG_F_ARM_THUMB)

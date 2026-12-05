@@ -519,4 +519,211 @@ bool DfuMgr::Read(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len)
 	return m != nullptr && DfuWriter::Read(&m->vWr, Off, pBuf, Len);
 }
 
+// Unwrap a 128- or 256-bit image key using RFC 3394. The engine may keep
+// the product's key-encryption key in a hardware slot.
+static int DfuUnwrap(CipherEngine &Cipher, const CryptoKey &Kek, uint8_t *pWrapped,
+					 uint32_t KeyLen)
+{
+	uint8_t block[16];
+	uint8_t diff = 0;
+	uint32_t n = KeyLen / 8;
+	int res = DFU_IMG_OK;
+
+	for (unsigned t = 6 * n; t && res == DFU_IMG_OK; --t)
+	{
+		uint8_t *r = pWrapped + 8 * (1 + (t - 1) % n);
+		memcpy(block, pWrapped, 8);
+		block[7] ^= (uint8_t)t;
+		memcpy(block + 8, r, 8);
+		if (Cipher.Cipher(CRYPTO_CIPHER_ECB, false, Kek, nullptr, 0,
+						  block, sizeof(block), block) != CRYPTO_STATUS_OK)
+		{
+			res = DFU_IMG_ERR_CRYPTO;
+		}
+		else
+		{
+			memcpy(pWrapped, block, 8);
+			memcpy(r, block + 8, 8);
+		}
+	}
+	CryptoSecureWipe(block, sizeof(block));
+	for (unsigned i = 0; i < 8; ++i)
+	{
+		diff |= pWrapped[i] ^ 0xa6;
+	}
+	return res == DFU_IMG_OK && diff ? DFU_IMG_ERR_KEY : res;
+}
+
+struct DfuEncrypted {
+	DfuImgRead_t Read;
+	void *pCtx;
+	CipherEngine *pCipher;
+	CryptoKey Key;
+	uint32_t Start;
+	uint32_t End;
+};
+
+static bool DfuDecryptRead(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len)
+{
+	DfuEncrypted *img = (DfuEncrypted *)pCtx;
+	uint8_t *p = (uint8_t *)pBuf;
+	uint8_t iv[16] = {};
+	uint8_t stream[16];
+	uint32_t first = Off < img->Start ? img->Start : Off;
+	uint32_t end;
+
+	if (Len > UINT32_MAX - Off || !img->Read(img->pCtx, Off, pBuf, Len))
+	{
+		return false;
+	}
+	end = Off + Len < img->End ? Off + Len : img->End;
+	while (first < end)
+	{
+		uint32_t index = (first - img->Start) / 16;
+		unsigned pos = (first - img->Start) % 16;
+		for (int i = 15; i >= 12; --i)
+		{
+			iv[i] = (uint8_t)index;
+			index >>= 8;
+		}
+		if (img->pCipher->Cipher(CRYPTO_CIPHER_ECB, true, img->Key, nullptr,
+								 0, iv, sizeof(iv), stream) != CRYPTO_STATUS_OK)
+		{
+			CryptoSecureWipe(stream, sizeof(stream));
+			return false;
+		}
+		while (pos < sizeof(stream) && first < end)
+		{
+			p[first - Off] ^= stream[pos++];
+			++first;
+		}
+	}
+	CryptoSecureWipe(stream, sizeof(stream));
+	return true;
+}
+
+static int DfuWrappedKey(DfuImgRead_t Read, void *pCtx, const DfuImgInfo_t &Info,
+						 uint32_t Len, uint8_t *pKey)
+{
+	uint32_t off = Info.TlvOff + Info.Hdr.ProtTlvSize + sizeof(DfuImgTlvInfo_t);
+	bool found = false;
+
+	while (off < Info.TotalLen)
+	{
+		DfuImgTlv_t tlv;
+		if (sizeof(tlv) > Info.TotalLen - off || !Read(pCtx, off, &tlv, sizeof(tlv)))
+		{
+			return DFU_IMG_ERR_READ;
+		}
+		off += sizeof(tlv);
+		if (tlv.Len > Info.TotalLen - off)
+		{
+			return DFU_IMG_ERR_TLV;
+		}
+		if (tlv.Type == DFU_IMG_TLV_ENCKW)
+		{
+			if (found || tlv.Len != Len)
+			{
+				return DFU_IMG_ERR_TLV;
+			}
+			if (!Read(pCtx, off, pKey, Len))
+			{
+				return DFU_IMG_ERR_READ;
+			}
+			found = true;
+		}
+		off += tlv.Len;
+	}
+	return found ? DFU_IMG_OK : DFU_IMG_ERR_KEY;
+}
+
+// The input is separate from the destination and remains readable throughout
+// import. Finish checks the actual destination before Commit marks it usable.
+int DfuMgr::ImportEncrypted(DfuImgRead_t Read, void *pCtx, uint32_t Len,
+							CipherEngine &Cipher, const CryptoKey &Kek)
+{
+	DfuImgInfo_t info;
+	uint8_t wrapped[40] = {};
+	uint8_t buf[256];
+	uint8_t *man = ManifestBuf();
+	DfuEncrypted img = {};
+	uint32_t keylen;
+	int res;
+
+	if (!vbInit || !vCfg.pBoot || !vCfg.pBoot->pHash || !vCfg.pBoot->pSign ||
+		!vCfg.pBoot->pKey || vCfg.pBoot->NbKey <= 0 || Active())
+	{
+		return DFU_MGR_ERR_STATE;
+	}
+	res = DfuImgParse(Read, pCtx, Len, &info);
+	if (res != DFU_IMG_OK)
+	{
+		return res;
+	}
+	if (info.Hdr.Flags != DFU_IMG_F_ENC_AES128 && info.Hdr.Flags != DFU_IMG_F_ENC_AES256)
+	{
+		return DFU_IMG_ERR_HDR;
+	}
+	keylen = info.Hdr.Flags == DFU_IMG_F_ENC_AES128 ? 16 : 32;
+	if (info.TotalLen > MaxLen() || info.Hdr.ImgSize > vLay.Slot0Size ||
+		info.TlvLen > DFU_IMG_TLV_MAX)
+	{
+		return DFU_IMG_ERR_SIZE;
+	}
+	res = DfuWrappedKey(Read, pCtx, info, keylen + 8, wrapped);
+	if (res == DFU_IMG_OK)
+	{
+		res = DfuUnwrap(Cipher, Kek, wrapped, keylen);
+	}
+	if (res == DFU_IMG_OK)
+	{
+		img.Read = Read;
+		img.pCtx = pCtx;
+		img.pCipher = &Cipher;
+		img.Start = info.Hdr.HdrSize;
+		img.End = info.TlvOff;
+		img.Key = { keylen == 16 ? CRYPTO_KEY_AES_128 : CRYPTO_KEY_AES_256,
+					CRYPTO_KEY_LOC_PLAIN, CRYPTO_KEY_USE_ENCRYPT, { .Plain = { wrapped + 8, keylen } } };
+		res = DfuBootVerify(*vCfg.pBoot, DfuDecryptRead, &img, info);
+	}
+	if (res == DFU_IMG_OK)
+	{
+		if (!Read(pCtx, 0, man, img.Start) ||
+			!Read(pCtx, img.End, man + img.Start, info.TlvLen))
+		{
+			res = DFU_IMG_ERR_READ;
+		}
+		else
+		{
+			res = BeginManifest(man, img.Start + info.TlvLen);
+			if (res == DFU_IMG_OK && memcmp(info.Sha, vSha, sizeof(vSha)))
+			{
+				res = DFU_IMG_ERR_HASH;
+			}
+		}
+	}
+	for (uint32_t off = 0; res == DFU_IMG_OK && off < info.Hdr.ImgSize; )
+	{
+		uint32_t len = info.Hdr.ImgSize - off;
+		if (len > sizeof(buf))
+		{
+			len = sizeof(buf);
+		}
+		res = DfuDecryptRead(&img, img.Start + off, buf, len) ?
+			  Write(off, buf, len) : DFU_IMG_ERR_READ;
+		off += len;
+	}
+	CryptoSecureWipe(wrapped, sizeof(wrapped));
+	CryptoSecureWipe(buf, sizeof(buf));
+	if (res == DFU_IMG_OK)
+	{
+		res = Finish(nullptr);
+	}
+	if (res != DFU_IMG_OK)
+	{
+		Abort();
+	}
+	return res;
+}
+
 /** @} */

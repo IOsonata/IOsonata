@@ -9,6 +9,7 @@
 # signing and one whose reset vector points outside the payload. And images
 # with security counters, and altered copies of them.
 
+import base64
 import os
 import random
 import struct
@@ -92,6 +93,14 @@ sign(p2, "cnt3b.bin", "3.1.0", k1, extra=("-s", "3"))
 sign(p1, "cnt2.bin", "2.0.0", k1, extra=("-s", "2"))
 sign(p1, "cnt9.bin", "4.0.0", k1, extra=("-s", "9"))
 sign(p1, "cnt9_old.bin", "0.9.0", k1, extra=("-s", "9"))
+
+
+for bits in (128, 256):
+    kek = os.path.join(out, f"test-kek-{bits}.b64")
+    with open(kek, "wb") as stream:
+        stream.write(base64.b64encode(bytes(range(bits // 8))))
+    sign(p1, f"enc{bits}.bin", "2.0.0", k1,
+         extra=("--encrypt", kek, "--encrypt-keylen", str(bits), "-s", "2"))
 
 
 def tlvs(img):

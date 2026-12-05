@@ -152,6 +152,12 @@ public:
 	 */
 	int BeginImage(uint32_t Len);
 
+	/// Import an imgtool AES-KW encrypted image from a separate readable
+	/// partition. Verify before writing cleartext into the configured store.
+	/// On success call Commit() to make it pending or startable.
+	int ImportEncrypted(DfuImgRead_t Read, void *pCtx, uint32_t Len,
+						CipherEngine &Cipher, const CryptoKey &Kek);
+
 	/**
 	 * @brief	Next bytes of the upload.
 	 *

@@ -62,7 +62,7 @@ Left out:
 
 - MCUboot sector swap. The default internal-slot path overwrites slot 0.
   The optional external-slot trial path keeps the entire signed previous release.
-- encrypted images, multi-image, RAM load, direct XIP, compressed images;
+- multi-image, RAM load, direct XIP, compressed images;
 - RSA and Ed25519;
 - the Zephyr flash map. The linker scripts declare the layout.
 
@@ -91,6 +91,17 @@ recovery button is held. A flash I/O error during resolution requires a
 retry of the trial entry point. A reset or watchdog must return control to
 stage 0 if the trial hangs. Choose the watchdog policy in the product.
 The stock DfuBoot and BleOta examples use their internal-slot configuration.
+
+## Encrypted image import
+
+`DfuMgr::ImportEncrypted` reads a complete imgtool AES-CTR image through a
+`DfuImgRead_t` reader. Use a separate source partition or a file and supply a
+`CipherEngine` with the product's AES key-encryption key. The importer accepts
+the AES-KW TLV (0x31) for 128- and 256-bit payload keys. It checks the P-256
+signature and the decrypted payload digest before writing to the destination.
+On success call `Commit()`. The destination holds the cleartext signed image.
+Products requiring confidentiality on external flash should retain the
+ciphertext there and import into the internal destination in stage 0.
 
 ## Target layer
 

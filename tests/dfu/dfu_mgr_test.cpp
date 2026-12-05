@@ -16,6 +16,7 @@
 
 #include "dfu_host.h"
 #include "crc.h"
+#include "crypto/crypto_softaes.h"
 #include "dfu/dfu_mgr.h"
 #include "crypto/crypto_softsha256.h"
 #include "crypto/crypto_uecc.h"
@@ -673,7 +674,7 @@ static void TestTrialCuts(void)
 			CHECK(DfuTrialConfirm(internal));
 		}
 		memcpy(state.data(), HostFlash(HOST_FLASH_BASE), state.size());
-		for (int cut = 0; ; ++cut)
+		for (volatile int cut = 0; ; cut = cut + 1)
 		{
 			memcpy(HostFlash(HOST_FLASH_BASE), state.data(), state.size());
 			g_HostFailAfter = cut;
@@ -693,6 +694,43 @@ static void TestTrialCuts(void)
 	}
 }
 
+static void TestEncrypted(void)
+{
+	CryptoSoftAes cipher;
+	uint8_t key[32];
+	HostFlashInit(HOST_MEM_NOR);
+	DfuStore_t store;
+	DfuMgr mgr;
+	DfuMgrCfg_t cfg = { &store, true, true, false, s_Sha, &s_BootCfg };
+
+	CHECK(DfuStoreTgt(&store, HOST_SLOT0, HOST_SLOT0_SIZE));
+	CHECK(mgr.Init(cfg));
+	for (unsigned i = 0; i < sizeof(key); ++i)
+	{
+		key[i] = i;
+	}
+	for (unsigned len : { 16U, 32U })
+	{
+		std::vector<uint8_t> enc = Img(len == 16 ? "enc128.bin" : "enc256.bin");
+		DfuMap_t map = { (uintptr_t)enc.data(), (uint32_t)enc.size() };
+		CryptoKey kek = { len == 16 ? CRYPTO_KEY_AES_128 : CRYPTO_KEY_AES_256,
+						  CRYPTO_KEY_LOC_PLAIN, CRYPTO_KEY_USE_DECRYPT, { .Plain = { key, len } } };
+		int ops = g_HostMemOps;
+
+		key[0] ^= 1;
+		CHECK(mgr.ImportEncrypted(DfuMapRead, &map, map.Size, cipher, kek) == DFU_IMG_ERR_KEY);
+		key[0] ^= 1;
+		enc[90] ^= 1;
+		CHECK(mgr.ImportEncrypted(DfuMapRead, &map, map.Size, cipher, kek) == DFU_IMG_ERR_HASH);
+		enc[90] ^= 1;
+		CHECK(g_HostMemOps == ops);
+		CHECK(mgr.ImportEncrypted(DfuMapRead, &map, map.Size, cipher, kek) == DFU_IMG_OK);
+		CHECK(mgr.Commit());
+		CHECK(Reboot() == HOST_SLOT0);
+		CHECK(Slot0Major() == 2);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	s_Dir = argc > 1 ? argv[1] : "build/img";
@@ -707,6 +745,7 @@ int main(int argc, char **argv)
 	s_BootCfg.bVerifySlot0 = true;
 	s_BootCfg.bAllowNoRec = false;
 
+	TestEncrypted();
 	TestExternal();
 	TestTrial();
 	TestTrialCuts();

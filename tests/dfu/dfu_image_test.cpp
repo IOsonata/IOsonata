@@ -353,7 +353,7 @@ static void TestImages(void)
 	{
 		std::vector<uint8_t> f = v1;
 		f[16] |= 0x04;
-		CHECK(Check(f, key1, true) == DFU_IMG_ERR_HDR);
+		CHECK(Check(f, key1, true) == DFU_IMG_ERR_HASH);
 		f = v1;
 		f[16] |= 0x20;
 		CHECK(Check(f, key1, true) == DFU_IMG_ERR_HDR);

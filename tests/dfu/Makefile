@@ -117,7 +117,7 @@ $(BUILD_DIR)/dfu_seccnt_noarea_test: dfu_seccnt_test.cpp \
 		$(filter %.cpp,$^) -x none $(UECC_OBJ) $(LAYOUT_BASE) -o $@
 
 $(BUILD_DIR)/dfu_mgr_noarea_test: LAYOUT := $(LAYOUT_BASE)
-$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_mgr_noarea_test: dfu_mgr_test.cpp $(ROOT)/src/dfu/dfu_mgr.cpp \
+$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_mgr_noarea_test: dfu_mgr_test.cpp $(ROOT)/src/crypto/crypto_aes_soft.cpp $(ROOT)/src/crypto/crypto_aes_modes.cpp $(ROOT)/src/dfu/dfu_mgr.cpp \
 		$(ROOT)/src/dfu/dfu_boot.cpp \
 		$(DFU_SRC) $(HOST_SRC) $(CRYPTO_SRC) $(UECC_OBJ) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Wno-missing-field-initializers \
