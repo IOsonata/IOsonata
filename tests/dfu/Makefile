@@ -31,8 +31,7 @@ LAYOUT_BASE := -no-pie \
 	-Wl,--defsym,__dfu_slot1_end=0x10022000 \
 	-Wl,--defsym,__dfu_flag=0x1003FFF0
 
-# The security counter area, optional in a layout. Every test but
-# dfu_seccnt_noarea_test links with it.
+# Optional security counter area. The noarea targets omit both symbols.
 LAYOUT_CNT := \
 	-Wl,--defsym,__dfu_cnt_start=0x10022000 \
 	-Wl,--defsym,__dfu_cnt_end=0x10023000
@@ -62,7 +61,7 @@ UECC_OBJ := $(BUILD_DIR)/uECC.o $(BUILD_DIR)/cbor.o $(BUILD_DIR)/crc.o \
 
 TESTS := $(BUILD_DIR)/dfu_image_test $(BUILD_DIR)/dfu_boot_test \
 	$(BUILD_DIR)/dfu_seccnt_test $(BUILD_DIR)/dfu_seccnt_noarea_test \
-	$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_wire_test \
+	$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_mgr_noarea_test $(BUILD_DIR)/dfu_wire_test \
 	$(BUILD_DIR)/dfu_smp_test $(BUILD_DIR)/bt_dfu_smp_test \
 	$(BUILD_DIR)/dfu_serial_test $(BUILD_DIR)/dfu_http_test
 
@@ -117,7 +116,8 @@ $(BUILD_DIR)/dfu_seccnt_noarea_test: dfu_seccnt_test.cpp \
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DSECCNT_NO_AREA $(SANITIZERS) -x c++ \
 		$(filter %.cpp,$^) -x none $(UECC_OBJ) $(LAYOUT_BASE) -o $@
 
-$(BUILD_DIR)/dfu_mgr_test: dfu_mgr_test.cpp $(ROOT)/src/dfu/dfu_mgr.cpp \
+$(BUILD_DIR)/dfu_mgr_noarea_test: LAYOUT := $(LAYOUT_BASE)
+$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_mgr_noarea_test: dfu_mgr_test.cpp $(ROOT)/src/dfu/dfu_mgr.cpp \
 		$(ROOT)/src/dfu/dfu_boot.cpp \
 		$(DFU_SRC) $(HOST_SRC) $(CRYPTO_SRC) $(UECC_OBJ) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Wno-missing-field-initializers \
@@ -173,11 +173,13 @@ $(BUILD_DIR)/dfu_serial_host: dfu_serial_host.cpp $(ROOT)/src/dfu/dfu_serial.cpp
 
 test: $(TESTS) $(BUILD_DIR)/dfu_prod_boot images
 	$(PYTHON) cdc_wait_test.py
+	$(PYTHON) counter_layout_test.py "$(CXX)"
 	$(TEST_ENV) $(BUILD_DIR)/dfu_image_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_boot_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_seccnt_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_seccnt_noarea_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_mgr_test $(IMG_DIR)
+	$(TEST_ENV) $(BUILD_DIR)/dfu_mgr_noarea_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_wire_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_smp_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/bt_dfu_smp_test $(IMG_DIR)

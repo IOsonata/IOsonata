@@ -91,10 +91,15 @@ DfuMgr::DfuMgr()
 	vCrc = 0;
 	vHdrSize = 0;
 	vTlvLen = 0;
+	vCurCnt = 0;
 }
 
 bool DfuMgr::Init(const DfuMgrCfg_t &Cfg)
 {
+	DfuImgInfo_t info;
+	bool keys = Cfg.pBoot != nullptr && Cfg.pBoot->NbKey > 0;
+	int res;
+
 	vbInit = false;
 	vState = DFU_MGR_STATE_IDLE;
 
@@ -104,8 +109,8 @@ bool DfuMgr::Init(const DfuMgrCfg_t &Cfg)
 	}
 	// Direct mode puts an image in place with nothing after it to check the
 	// signature, so it is checked here or not at all.
-	if (Cfg.bDirect && (Cfg.pBoot == nullptr || Cfg.pBoot->pSign == nullptr ||
-						Cfg.pBoot->pKey == nullptr || Cfg.pBoot->NbKey <= 0))
+	if (Cfg.bDirect && (keys == false || Cfg.pBoot->pHash == nullptr ||
+						Cfg.pBoot->pSign == nullptr || Cfg.pBoot->pKey == nullptr))
 	{
 		return false;
 	}
@@ -117,17 +122,42 @@ bool DfuMgr::Init(const DfuMgrCfg_t &Cfg)
 
 	vCfg = Cfg;
 
-	DfuImgInfo_t info;
-
 	memset(&vCurVer, 0, sizeof(vCurVer));
-	if (DfuSlot0Parse(vLay, &info) == DFU_IMG_OK)
+	res = keys ? DfuSlot0Verify(vLay, *Cfg.pBoot, &info) : DfuSlot0Parse(vLay, &info);
+	if (res == DFU_IMG_ERR_CRYPTO)
+	{
+		return false;
+	}
+	if (res == DFU_IMG_OK)
 	{
 		vCurVer = info.Hdr.Ver;
+	}
+	if (res == DFU_IMG_OK && keys)
+	{
+		if (info.SecCnt > vCurCnt)
+		{
+			vCurCnt = info.SecCnt;
+		}
+		// Provisioned in place: persist the verified floor before recovery
+		// can erase its only record.
+		if (Cfg.bDirect && DfuSecCntRaise(vLay, vCurCnt) != DFU_IMG_OK)
+		{
+			return false;
+		}
 	}
 
 	vbInit = true;
 
 	return true;
+}
+
+int DfuMgr::CheckCounter(uint32_t Counter) const
+{
+	if (Counter < vCurCnt || Counter < DfuSecCntStored(vLay))
+	{
+		return DFU_IMG_ERR_SECCNT;
+	}
+	return DFU_IMG_OK;
 }
 
 int DfuMgr::BeginManifest(const uint8_t *pMan, uint32_t Len)
@@ -204,7 +234,7 @@ int DfuMgr::BeginManifest(const uint8_t *pMan, uint32_t Len)
 
 	// Only refused here. The TLVs are not hashed yet, so the counter is not
 	// recorded until Finish has matched them with the signed digest.
-	res = DfuSecCntCheck(vLay, info);
+	res = CheckCounter(info.SecCnt);
 	if (res != DFU_IMG_OK)
 	{
 		return res;
@@ -355,7 +385,7 @@ int DfuMgr::Finish(DfuImgInfo_t *pInfo)
 	// The hash covers the protected TLVs, so the counter is the signed one
 	// here. In direct mode it is recorded now, before Commit makes the image
 	// startable; in slot 1 mode stage 0 records it when it installs.
-	res = DfuSecCntCheck(vLay, info);
+	res = CheckCounter(info.SecCnt);
 	if (res == DFU_IMG_OK && vCfg.bDirect)
 	{
 		res = DfuSecCntRaise(vLay, info.SecCnt);
@@ -365,6 +395,11 @@ int DfuMgr::Finish(DfuImgInfo_t *pInfo)
 		return Fail(res);
 	}
 
+	// Preserve the authenticated value even if the record write is retried.
+	if (vCfg.bDirect)
+	{
+		vCurCnt = info.SecCnt;
+	}
 	if (pInfo != nullptr)
 	{
 		*pInfo = info;
@@ -391,7 +426,7 @@ int DfuMgr::MarkPending(void)
 	{
 		return DFU_MGR_ERR_VERSION;
 	}
-	res = DfuSecCntCheck(vLay, info);
+	res = CheckCounter(info.SecCnt);
 	if (res != DFU_IMG_OK)
 	{
 		return res;

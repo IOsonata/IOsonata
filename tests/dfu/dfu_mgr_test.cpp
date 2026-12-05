@@ -446,6 +446,7 @@ static void TestSecCntDirect(HostMem Kind)
 		.bAllowDowngrade = true, .pHash = s_Sha, .pBoot = &s_BootCfg,
 	};
 	DfuMgr mgr;
+	bool area = HostLayout().CntSize != 0;
 	CHECK(mgr.Init(cfg));
 
 	std::mt19937 rng(300 + (unsigned)Kind);
@@ -454,7 +455,9 @@ static void TestSecCntDirect(HostMem Kind)
 
 	CHECK(Send(mgr, c3, rng, true) == DFU_IMG_OK);
 	CHECK(Reboot() == HOST_SLOT0);
-	CHECK(Stored() == 3);
+	CHECK(Stored() == (area ? 3U : 0U));
+
+	CHECK(mgr.Init(cfg));
 
 	// A lower counter is refused from the manifest, before any memory
 	// operation: what runs keeps running.
@@ -468,23 +471,23 @@ static void TestSecCntDirect(HostMem Kind)
 	// the hash, and fails the hash at the end. It is not recorded.
 	CHECK(Send(mgr, tam, rng, true) == DFU_IMG_ERR_HASH);
 	CHECK(mgr.Commit() == false);
-	CHECK(Stored() == 3);
+	CHECK(Stored() == (area ? 3U : 0U));
 
 	// Image in order: the signature is checked at the end, then the counter.
 	CHECK(SendImage(mgr, Img("cnt9_badsig.bin"), true) == DFU_IMG_ERR_SIG);
-	CHECK(Stored() == 3);
+	CHECK(Stored() == (area ? 3U : 0U));
 	CHECK(SendImage(mgr, Img("cnt1.bin"), true) == DFU_IMG_ERR_SECCNT);
 	CHECK(mgr.Commit() == false);
-	CHECK(Stored() == 3);
+	CHECK(Stored() == (area ? 3U : 0U));
 	CHECK(Reboot() == 0);
 
 	// The same counter is taken, a higher one raises the floor before the
 	// image can start.
 	CHECK(Send(mgr, c3b, rng, true) == DFU_IMG_OK);
 	CHECK(Reboot() == HOST_SLOT0);
-	CHECK(Stored() == 3);
+	CHECK(Stored() == (area ? 3U : 0U));
 	CHECK(SendImage(mgr, Img("cnt9.bin"), false) == DFU_IMG_OK);
-	CHECK(Stored() == 9);
+	CHECK(Stored() == (area ? 9U : 0U));
 	CHECK(Reboot() == 0);
 	CHECK(mgr.Commit());
 	CHECK(Reboot() == HOST_SLOT0);
@@ -508,6 +511,7 @@ static void TestSecCntSlot1(HostMem Kind)
 		.bAllowDowngrade = true, .pHash = s_Sha, .pBoot = &s_BootCfg,
 	};
 	DfuMgr mgr;
+	bool area = HostLayout().CntSize != 0;
 	CHECK(mgr.Init(cfg));
 
 	std::mt19937 rng(400 + (unsigned)Kind);
@@ -516,8 +520,9 @@ static void TestSecCntSlot1(HostMem Kind)
 	CHECK(Send(mgr, c3, rng, true) == DFU_IMG_OK);
 	CHECK(Stored() == 0);			// the application records nothing
 	CHECK(Reboot() == HOST_SLOT0);
-	CHECK(Stored() == 3);
+	CHECK(Stored() == (area ? 3U : 0U));
 
+	CHECK(mgr.Init(cfg));
 	int ops = g_HostMemOps;
 	CHECK(mgr.BeginManifest(c1.Man.data(), (uint32_t)c1.Man.size()) ==
 		  DFU_IMG_ERR_SECCNT);
@@ -530,15 +535,22 @@ static void TestSecCntSlot1(HostMem Kind)
 	HostPutSlot1(Img("cnt3b.bin"), false);
 	CHECK(mgr.MarkPending() == DFU_IMG_OK);
 	CHECK(HostPending() == DFU_TRAILER_PENDING);
-	CHECK(Stored() == 3);
+	CHECK(Stored() == (area ? 3U : 0U));
 
-	// Without keys the manifest is not signed-checked, the counter still is.
+	// Without keys the application can enforce the persistent counter.
 	DfuMgrCfg_t ncfg = cfg;
 	ncfg.pBoot = nullptr;
 	DfuMgr nm;
 	CHECK(nm.Init(ncfg));
 	CHECK(nm.BeginManifest(c1.Man.data(), (uint32_t)c1.Man.size()) ==
-		  DFU_IMG_ERR_SECCNT);
+		  (area ? DFU_IMG_ERR_SECCNT : DFU_IMG_OK));
+
+	if (area == false)
+	{
+		CHECK(Send(nm, c1, rng, true) == DFU_IMG_OK);
+		CHECK(Reboot() == HOST_SLOT0);
+		CHECK(Slot0Major() == 3);
+	}
 
 	CHECK(g_HostNorViolations == 0);
 }

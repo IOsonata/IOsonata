@@ -91,7 +91,14 @@ static uint32_t Floor(void)
 {
 	DfuLayout_t lay = HostLayout();
 
-	return DfuSecCntFloor(lay);
+	DfuImgInfo_t info;
+	uint32_t floor = DfuSecCntStored(lay);
+
+	if (DfuSlot0Verify(lay, s_Cfg, &info) == DFU_IMG_OK && info.SecCnt > floor)
+	{
+		return info.SecCnt;
+	}
+	return floor;
 }
 
 static uint32_t Stored(void)
@@ -263,10 +270,10 @@ static void TestSync(HostMem Kind)
 	CHECK(Stored() == 0);
 	CHECK(Floor() == 3);
 
-	// Not verified at boot: not trusted for the area.
+	// An area requires authentication even when routine boot verification is off.
 	s_Cfg.bVerifySlot0 = false;
 	CHECK(Boot() == 1);
-	CHECK(Stored() == 0);
+	CHECK(Stored() == (HAS_AREA ? 3U : 0U));
 	s_Cfg.bVerifySlot0 = true;
 
 	// Verified: recorded.
@@ -287,6 +294,7 @@ static void TestSync(HostMem Kind)
 	tlv[4 + 4] ^= 0x7F;
 	CHECK(Boot() == 0 && s_Res == DFU_IMG_ERR_HASH);
 	CHECK(Stored() == 0);
+	Install(c3);
 	CHECK(g_HostNorViolations == 0);
 }
 
@@ -322,6 +330,10 @@ static void TestArea(HostMem Kind)
 	CHECK(Stored() == 1);
 	CHECK(DfuSecCntRaise(lay, 3) == DFU_IMG_OK);
 	CHECK(Stored() == 3);
+	CHECK(Boot() == 0 && s_Res == DFU_IMG_ERR_SECCNT);
+	s_Cfg.bVerifySlot0 = false;
+	CHECK(Boot() == 0 && s_Res == DFU_IMG_ERR_SECCNT);
+	s_Cfg.bVerifySlot0 = true;
 	CHECK(*(const uint32_t *)HostFlash(HOST_CNT + 2 * lay.Unit) == DFU_CNT_MAGIC);
 	CHECK(*(const uint32_t *)HostFlash(HOST_CNT + 2 * lay.Unit + 4) == 3);
 
@@ -332,6 +344,8 @@ static void TestArea(HostMem Kind)
 
 	// Full: every unit holds counter 2. A raise has nowhere to go.
 	HostFlashErase();
+	Install(c3);
+	EraseArea();
 	uint32_t two[3] = { DFU_CNT_MAGIC, 2, ~2U };
 	for (uint32_t i = 0; i < nunit; i++)
 	{
@@ -341,6 +355,10 @@ static void TestArea(HostMem Kind)
 	CHECK(DfuSecCntRaise(lay, 3) == DFU_IMG_ERR_SECCNT);
 	CHECK(DfuSecCntRaise(lay, 2) == DFU_IMG_OK);
 	CHECK(DfuSecCntRaise(lay, 0) == DFU_IMG_OK);
+
+	// The provisioned image cannot record its higher counter in the full area.
+	CHECK(Boot() == 0 && s_Res == DFU_IMG_ERR_SECCNT);
+	EraseRecord();
 
 	// An image with the counter the area holds installs, a higher one is
 	// refused for good and what ran keeps running.

@@ -48,6 +48,8 @@ SOFTWARE.
 // address, which is why these are arrays. Weak, so a project without a DFU
 // layout links and DfuLayoutGet says there is none instead of guessing. A
 // layout with no slot 1 leaves both slot 1 symbols out, or sets them equal.
+extern "C" const char __dfu_boot_start[] __attribute__((weak));
+extern "C" const char __dfu_boot_end[] __attribute__((weak));
 extern "C" const char __dfu_slot0_start[] __attribute__((weak));
 extern "C" const char __dfu_slot0_end[] __attribute__((weak));
 extern "C" const char __dfu_slot1_start[] __attribute__((weak));
@@ -75,6 +77,38 @@ uint32_t DfuStateUnit(void)
 	return u > DFU_STATE_UNIT_MIN ? u : DFU_STATE_UNIT_MIN;
 }
 
+// A counter partition owns whole erase units. Walk them because sector sizes
+// can change within one target's flash.
+static bool DfuCntRangeValid(const DfuLayout_t &Lay, uintptr_t End)
+{
+	uintptr_t addr = Lay.Cnt;
+
+	if (addr == 0 && End == 0)
+	{
+		return true;
+	}
+	if (addr == 0 || End <= addr || End - addr > UINT32_MAX ||
+		addr % Lay.Unit != 0 || End % Lay.Unit != 0 ||
+		(addr < (uintptr_t)__dfu_boot_end && End > (uintptr_t)__dfu_boot_start) ||
+		(addr < (uintptr_t)__dfu_slot0_end && End > Lay.Slot0) ||
+		(addr < (uintptr_t)__dfu_rec_end && End > Lay.Rec) ||
+		(Lay.Slot1Size && addr < (uintptr_t)__dfu_slot1_end && End > Lay.Slot1))
+	{
+		return false;
+	}
+	while (addr < End)
+	{
+		uint32_t unit = DfuTgtEraseUnit(addr);
+
+		if (unit == 0 || addr % unit != 0 || unit > End - addr)
+		{
+			return false;
+		}
+		addr += unit;
+	}
+	return true;
+}
+
 bool DfuLayoutGet(DfuLayout_t *pLay)
 {
 	if (pLay == nullptr)
@@ -90,17 +124,12 @@ bool DfuLayoutGet(DfuLayout_t *pLay)
 	pLay->RecSize = (uint32_t)(__dfu_rec_end - __dfu_rec_start);
 	pLay->Unit = DfuStateUnit();
 	pLay->Cnt = (uintptr_t)__dfu_cnt_start;
-	pLay->CntSize = (uint32_t)(__dfu_cnt_end - __dfu_cnt_start);
+	pLay->CntSize = (uint32_t)((uintptr_t)__dfu_cnt_end - pLay->Cnt);
 
 	if ((uintptr_t)__dfu_slot1_end <= pLay->Slot1)
 	{
 		pLay->Slot1 = 0;
 		pLay->Slot1Size = 0;
-	}
-	if ((uintptr_t)__dfu_cnt_end <= pLay->Cnt)
-	{
-		pLay->Cnt = 0;
-		pLay->CntSize = 0;
 	}
 
 	uint32_t u = pLay->Unit;
@@ -122,8 +151,7 @@ bool DfuLayoutGet(DfuLayout_t *pLay)
 		   (pLay->Slot1Size == 0 ||
 			(pLay->Slot1Size > 2 * DfuTrailerSize(*pLay) &&
 			 (pLay->Slot1 % u) == 0 && (pLay->Slot1Size % u) == 0)) &&
-		   (pLay->CntSize == 0 ||
-			((pLay->Cnt % u) == 0 && (pLay->CntSize % u) == 0));
+		   DfuCntRangeValid(*pLay, (uintptr_t)__dfu_cnt_end);
 }
 
 bool DfuMapRead(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len)
@@ -422,26 +450,6 @@ uint32_t DfuSecCntStored(const DfuLayout_t &Lay)
 	}
 
 	return DfuCntScan(Lay, nullptr);
-}
-
-uint32_t DfuSecCntFloor(const DfuLayout_t &Lay)
-{
-	DfuImgInfo_t info;
-	uint32_t cnt = DfuSecCntStored(Lay);
-
-	// The image in slot 0 set its counter when it was installed, so it is a
-	// floor of its own where there is no area, and after an area is added.
-	if (DfuSlot0Parse(Lay, &info) == DFU_IMG_OK && info.SecCnt > cnt)
-	{
-		cnt = info.SecCnt;
-	}
-
-	return cnt;
-}
-
-int DfuSecCntCheck(const DfuLayout_t &Lay, const DfuImgInfo_t &Info)
-{
-	return Info.SecCnt < DfuSecCntFloor(Lay) ? DFU_IMG_ERR_SECCNT : DFU_IMG_OK;
 }
 
 int DfuSecCntRaise(const DfuLayout_t &Lay, uint32_t Cnt)

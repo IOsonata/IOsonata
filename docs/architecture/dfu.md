@@ -191,26 +191,27 @@ The version check keeps an update from installing an older image than the one
 in slot 0, and `bAllowDowngrade` switches it off. It is not a way to remove a
 release that has a known flaw. The security counter is a separate rule for
 that. A release has a counter (`imgtool sign -s <n>`, protected TLV
-`0x50`, four bytes, little endian). Stage 0 and the application refuse an
-image whose counter is below the highest one recorded on the device, with
+`0x50`, four bytes, little endian). Stage 0 refuses an image whose counter is below the highest trusted
+counter on the device, with
 `DFU_IMG_ERR_SECCNT`, whatever the downgrade setting says. An image with no
 counter TLV counts as 0. The TLV is only read from the protected area, which
 the hash and the signature cover. One found in the unprotected area is
 ignored.
 
-The highest counter is the larger of two values (`DfuSecCntFloor`):
+Stage 0 enforces the larger of two values:
 
 - the counter area, when the layout has one: units of one state unit each,
   written once into erased memory. A unit holds the magic `SCNT`, the counter,
   the counter inverted, then ones. The highest valid unit counts and a torn
   unit is skipped. Nothing in the library erases the area;
-- the counter of the image in slot 0, read from its record.
+- the counter of the installed image after its payload, record and signature verify.
+  A damaged record cannot raise the minimum required for a signed repair.
 
-Without an area only the second one exists, and it goes when the record is
-erased: by an install cut part way, or by a direct recovery upload cut part
-way. A device with that layout still refuses a lower counter in every normal
-update, but an older signed image can be installed after such a cut. The area
-closes that, which is what it is for.
+Without a counter area, slot 0 holds the only persistent copy. Direct
+recovery keeps the authenticated counter in RAM through record erasure,
+retries and subsequent uploads in the same session. If the MCU resets while
+the record is erased, only a dedicated counter area can preserve that
+minimum across the reset.
 
 | Where | Checked | Recorded |
 |---|---|---|
@@ -218,7 +219,11 @@ closes that, which is what it is for.
 | DfuMgr direct, manifest first | at `BeginManifest`, from the manifest, and at `Finish` | at `Finish`, once the payload hash matches the signed digest |
 | DfuMgr direct, image in order | at `Finish`, after the signature | at `Finish` |
 | DfuMgr slot 1 (application) | `BeginManifest`, `Finish`, `MarkPending` | not here: stage 0 records it when it installs |
-| Stage 0 start | | the counter of slot 0, only when it was just installed or verified at this boot |
+| Stage 0 start | slot 0 must meet the stored minimum, including after an interrupted install | a higher verified counter must be recorded before starting |
+
+An application that stages images without verification keys checks the persistent
+counter. Stage 0 authenticates the installed image and checks both counters
+before replacing slot 0.
 
 A counter is recorded only for an image whose hash and signature have been
 checked, because a recorded counter is never lowered: one taken from an
@@ -239,8 +244,9 @@ images with the recorded counter still install. Size the area for the raises a
 product expects. SMP answers an image group result 27 for it, as for a
 version, and DfuWire answers its version error.
 
-A layout adds the area with two symbols, a whole number of state units that
-nothing else erases:
+Reserve whole erase blocks outside stage 0, both slots and the record. Define both
+symbols, with a nonzero start and an exclusive end. Omit both for a layout
+without persistent counter storage.
 
 ```text
 __dfu_cnt_start = <address>;
@@ -248,10 +254,10 @@ __dfu_cnt_end   = <address>;
 ```
 
 None of the supplied layouts defines them yet: where the flash comes from is a
-choice per product. A device whose record is verified at boot
-(`bVerifySlot0`) fills a blank area from the image in slot 0 at its next
-boot, so a hex programmed with the image in place and an erased area is
-covered after one boot.
+choice per product. On a provisioned device with a counter area, stage 0
+authenticates slot 0 and records its higher counter before the first start,
+even when routine boot verification is disabled. A persistence error keeps
+the device in recovery.
 
 ## Stage 0
 

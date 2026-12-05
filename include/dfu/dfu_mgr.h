@@ -237,6 +237,7 @@ public:
 	static bool Read(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len);
 
 private:
+	int CheckCounter(uint32_t Counter) const;
 	int Fail(int Res) { vState = DFU_MGR_STATE_IDLE; vWr.Abort(); return Res; }
 
 	DfuMgrCfg_t vCfg;
@@ -253,6 +254,7 @@ private:
 	uint32_t vTlvLen;			//!< Manifest: TLV bytes, after the header
 	uint8_t vSha[32];			//!< Manifest: the SHA-256 value signed
 	DfuImgVer_t vCurVer;
+	uint32_t vCurCnt;			//!< Authenticated floor retained through a direct upload
 };
 
 #endif

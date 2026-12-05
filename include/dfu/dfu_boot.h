@@ -108,7 +108,7 @@ typedef struct __Dfu_Rec_Info {
 
 /// Where things are, from the linker symbols. The security counter area is
 /// optional: a layout without it keeps the counter of the image in slot 0 as
-/// the only floor, see DfuSecCntFloor.
+/// the only persistent copy of its counter.
 typedef struct __Dfu_Layout {
 	uintptr_t Slot0;			//!< Application run address
 	uint32_t Slot0Size;
@@ -229,32 +229,6 @@ int DfuSlot0Parse(const DfuLayout_t &Lay, DfuImgInfo_t *pInfo);
 uint32_t DfuSecCntStored(const DfuLayout_t &Lay);
 
 /**
- * @brief	Lowest security counter an image may carry.
- *
- * The larger of the area (DfuSecCntStored) and the counter of the image in
- * slot 0, from its record. Without a counter area only the second holds, so
- * the floor is lost with the record.
- *
- * @param	Lay : Layout.
- *
- * @return	The floor, 0 when nothing sets one.
- */
-uint32_t DfuSecCntFloor(const DfuLayout_t &Lay);
-
-/**
- * @brief	Check an image's security counter against the floor.
- *
- * Applies whatever the downgrade setting says: a version check and the
- * counter are separate. An image without a counter TLV counts as 0.
- *
- * @param	Lay  : Layout.
- * @param	Info : From DfuImgParse.
- *
- * @return	DFU_IMG_OK or DFU_IMG_ERR_SECCNT.
- */
-int DfuSecCntCheck(const DfuLayout_t &Lay, const DfuImgInfo_t &Info);
-
-/**
  * @brief	Record a security counter in the area.
  *
  * Call it only for an image whose hash and signature have been verified: a
@@ -353,8 +327,8 @@ typedef struct __Dfu_Boot_Cfg {
 	SignEngine *pSign;			//!< P-256 verify
 	const DfuImgKey_t *pKey;	//!< Keys an image may be signed with
 	int NbKey;
-	bool bVerifySlot0;			//!< Verify slot 0 at every boot, not only after
-								//!< an install
+	bool bVerifySlot0;			//!< Always verify slot 0. Active counter storage
+								//!< also requires verification.
 	bool bAllowNoRec;			//!< Start slot 0 with no record. Debugger
 								//!< development only: it starts unsigned code
 	bool bAllowDowngrade = false;		//!< Install a staged image older than slot 0
@@ -367,6 +341,10 @@ typedef struct __Dfu_Boot_Cfg {
  */
 int DfuBootVerify(const DfuBootCfg_t &Cfg, DfuImgRead_t Read, void *pCtx,
 				  const DfuImgInfo_t &Info);
+
+/// Read and authenticate the installed image before using its update policy.
+int DfuSlot0Verify(const DfuLayout_t &Lay, const DfuBootCfg_t &Cfg,
+					  DfuImgInfo_t *pInfo);
 
 /**
  * @brief	Stage 0: install slot 1 when it is pending, then start slot 0.

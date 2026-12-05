@@ -66,6 +66,23 @@ int DfuBootVerify(const DfuBootCfg_t &Cfg, DfuImgRead_t Read, void *pCtx,
 	return res;
 }
 
+int DfuSlot0Verify(const DfuLayout_t &Lay, const DfuBootCfg_t &Cfg,
+					  DfuImgInfo_t *pInfo)
+{
+	if (Cfg.pKey == nullptr || Cfg.NbKey <= 0 || Cfg.pHash == nullptr ||
+		Cfg.pSign == nullptr)
+	{
+		return DFU_IMG_ERR_CRYPTO;
+	}
+	int res = DfuSlot0Parse(Lay, pInfo);
+
+	if (res == DFU_IMG_OK)
+	{
+		res = DfuBootVerify(Cfg, DfuSlot0Read, (void *)&Lay, *pInfo);
+	}
+	return res;
+}
+
 // Slot 1 to slot 0. Returns DFU_IMG_OK once slot 0 verifies from the record.
 static int DfuBootInstall(const DfuBootCfg_t &Cfg, const DfuLayout_t &Lay)
 {
@@ -103,24 +120,36 @@ static int DfuBootInstall(const DfuBootCfg_t &Cfg, const DfuLayout_t &Lay)
 		}
 	}
 
-	if (res == DFU_IMG_OK && Cfg.bAllowDowngrade == false)
+	if (res == DFU_IMG_OK)
 	{
 		DfuImgInfo_t current;
 
 		// After an interrupted install the old record may already be erased.
-		if (DfuSlot0Parse(Lay, &current) == DFU_IMG_OK &&
-			DfuImgVerCmp(info.Hdr.Ver, current.Hdr.Ver) < 0)
+		int check = DfuSlot0Verify(Lay, Cfg, &current);
+		if (check == DFU_IMG_ERR_CRYPTO)
 		{
-			res = DFU_IMG_ERR_VERSION;
+			return check;
+		}
+		if (check == DFU_IMG_OK)
+		{
+			if (Cfg.bAllowDowngrade == false &&
+				DfuImgVerCmp(info.Hdr.Ver, current.Hdr.Ver) < 0)
+			{
+				res = DFU_IMG_ERR_VERSION;
+			}
+			else if (info.SecCnt < current.SecCnt)
+			{
+				res = DFU_IMG_ERR_SECCNT;
+			}
 		}
 	}
 
 	// The counter is its own rule: the downgrade setting does not lift it.
 	// It is recorded once the image is known good, before slot 0 is touched,
 	// so a power loss from here on cannot leave a lower counter acceptable.
-	if (res == DFU_IMG_OK)
+	if (res == DFU_IMG_OK && info.SecCnt < DfuSecCntStored(Lay))
 	{
-		res = DfuSecCntCheck(Lay, info);
+		res = DFU_IMG_ERR_SECCNT;
 	}
 	if (res == DFU_IMG_OK)
 	{
@@ -237,10 +266,12 @@ int DfuBootRun(const DfuBootCfg_t &Cfg)
 	DfuImgInfo_t info;
 	int res = DfuSlot0Parse(lay, &info);
 
+	uint32_t stored = DfuSecCntStored(lay);
+
 	if (res == DFU_IMG_ERR_MAGIC)
 	{
 		// No record: only a debugger puts an application there that way.
-		if (Cfg.bAllowNoRec &&
+		if (Cfg.bAllowNoRec && stored == 0 &&
 			DfuTgtEntryValid((const void *)lay.Slot0, lay.Slot0, lay.Slot0Size))
 		{
 			DfuTgtStart(lay.Slot0);
@@ -259,8 +290,13 @@ int DfuBootRun(const DfuBootCfg_t &Cfg)
 		return DFU_IMG_ERR_VECTOR;
 	}
 
-	// Just installed means just verified, from the record, with the keys.
-	if (Cfg.bVerifySlot0 && installed == false)
+	// Every start must meet the counter already recorded in flash.
+	if (info.SecCnt < stored)
+	{
+		return DFU_IMG_ERR_SECCNT;
+	}
+	if (installed == false && (Cfg.bVerifySlot0 || stored != 0 ||
+		(lay.CntSize != 0 && info.SecCnt != 0)))
 	{
 		res = DfuBootVerify(Cfg, DfuSlot0Read, &lay, info);
 		if (res != DFU_IMG_OK)
@@ -272,9 +308,13 @@ int DfuBootRun(const DfuBootCfg_t &Cfg)
 	// A verified record whose counter the area does not hold yet: a device
 	// provisioned with the image in place, or one that gained an area later.
 	// Never from an image that was not verified, see DfuSecCntRaise.
-	if (installed || Cfg.bVerifySlot0)
+	if (lay.CntSize != 0 && info.SecCnt > stored)
 	{
-		(void)DfuSecCntRaise(lay, info.SecCnt);
+		res = DfuSecCntRaise(lay, info.SecCnt);
+		if (res != DFU_IMG_OK)
+		{
+			return res;
+		}
 	}
 
 	DfuTgtStart(lay.Slot0);
