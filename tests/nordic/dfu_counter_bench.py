@@ -55,6 +55,11 @@ def sign_fixture(out, app, name, counter):
     return payload, image
 
 
+def record_body(payload, image):
+    tlvs = image[32 + len(payload):]
+    return struct.pack("<HH", 32, len(tlvs)) + image[:32] + tlvs
+
+
 def prepare(out, sd_path, app_path, boot_path):
     from intelhex import IntelHex
     sd = IntelHex(str(sd_path))
@@ -78,9 +83,7 @@ def prepare(out, sd_path, app_path, boot_path):
         stage.puts(PENDING, b"PEND")
         stage.puts(DONE, b"\xff" * UNIT)
         stage.write_hex_file(str(out / (name + ".hex")))
-        tlvs = image[32 + len(payload):]
-        body = struct.pack("<HH", 32, len(tlvs)) + image[:32] + tlvs
-        fixtures[name] = (payload, body)
+        fixtures[name] = (payload, record_body(payload, image))
     return fixtures
 
 
@@ -90,10 +93,14 @@ def check_install(image, fixture, counters):
     require(image.gets(APP, len(payload)) == payload, "Installed application differs")
     require(image.gets(RECORD, 4) == b"DREC" and image.gets(RECORD + UNIT, len(body)) == body,
             "Installed signed record differs")
+    require(image.gets(COUNTER, STAGE - COUNTER) == counter_page(counters),
+            "Unexpected counter page contents")
+
+
+def counter_page(counters):
     page = b"".join(struct.pack("<4sIII", b"SCNT", n, 0xffffffff ^ n, 0xffffffff)
                     for n in counters)
-    require(image.gets(COUNTER, STAGE - COUNTER) == page.ljust(STAGE - COUNTER, b"\xff"),
-            "Unexpected counter page contents")
+    return page.ljust(STAGE - COUNTER, b"\xff")
 
 
 def bench(probe, out, fixtures):
@@ -116,7 +123,7 @@ def bench(probe, out, fixtures):
               flush=True)
 
 
-def ble_interrupt(out, args):
+def ble_bench(out, args):
     from intelhex import IntelHex
     from dfu_ble_interrupt import interrupt, image_digest
 
@@ -127,8 +134,13 @@ def ble_interrupt(out, args):
         run("arm-none-eabi-objcopy", "-O", "ihex", target.with_suffix(".elf"), path)
     app = firmware(IntelHex(str(path)), APP, COUNTER)
     _, peer = sign_fixture(out, app, "two-peer", 2)
-    _, candidate = sign_fixture(out, app, "ble-interrupt", 2)
-    asyncio.run(interrupt(args.ble_interrupt, image_digest(peer), candidate))
+    if args.install_power_cut:
+        from dfu_install_cut import install_power_cut
+        payload, candidate = sign_fixture(out, app, "install-cut", 3)
+        asyncio.run(install_power_cut(out, args, image_digest(peer), payload, candidate))
+    else:
+        _, candidate = sign_fixture(out, app, "ble-interrupt", 2)
+        asyncio.run(interrupt(args.ble_interrupt, image_digest(peer), candidate))
 
 
 def main():
@@ -138,24 +150,28 @@ def main():
     modes.add_argument("--erase-and-test", action="store_true", help="Erase and reprovision the DK")
     modes.add_argument("--ble-interrupt", nargs="?", const="IOsonataOTA", metavar="DEVICE",
                        help="Interrupt a BLE upload on the DK left running two-peer")
+    modes.add_argument("--install-power-cut", nargs="?", const="IOsonataOTA", metavar="DEVICE",
+                       help="Halt during the counter 3 install for a physical power cut")
     parser.add_argument("--snr", help="J-Link probe serial number")
     parser.add_argument("--softdevice", type=Path, default=SD)
     parser.add_argument("--app-hex", type=Path)
     parser.add_argument("--boot-hex", type=Path)
     args = parser.parse_args()
-    if args.ble_interrupt:
-        require(not args.boot_hex, "--ble-interrupt only uses the application HEX")
+    use_ble = bool(args.ble_interrupt or args.install_power_cut)
+    if use_ble:
+        require(not args.boot_hex, "BLE bench modes only use the application HEX")
     else:
         require(bool(args.app_hex) == bool(args.boot_hex), "Supply both --app-hex and --boot-hex")
     with tempfile.TemporaryDirectory() as scratch:
         work = Path(scratch)
-        python = bench_python(False, work, signing=True, ble=bool(args.ble_interrupt))
+        python = bench_python(bool(args.install_power_cut), work, signing=True, ble=use_ble,
+                              jlink=bool(args.install_power_cut))
         if python != Path(sys.executable):
             sys.exit(subprocess.call([str(python), __file__, *sys.argv[1:]]))
         out = args.prepare or work / "bench"
         out.mkdir()
-        if args.ble_interrupt:
-            ble_interrupt(out, args)
+        if use_ble:
+            ble_bench(out, args)
             return
         images = (args.app_hex, args.boot_hex) if args.app_hex else managed_hex(work / "workspace")
         fixtures = prepare(out, args.softdevice, *images)

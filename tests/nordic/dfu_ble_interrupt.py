@@ -18,14 +18,14 @@ def image_digest(image):
     return hashlib.sha256(image[:header + payload + protected]).digest()
 
 
-async def check_slots(client, expected):
+async def check_slots(client, expected, *, staging_hash=None):
     response = await client.request(ImageStatesRead())
     require(success(response), f"Image state read failed: {response}")
     active = [s for s in response.images if s.slot == 0 and s.active]
     require(len(active) == 1 and active[0].hash == expected,
-            f"Expected active two-peer {expected.hex()}, received {response.images}")
+            f"Expected active slot 0 hash {expected.hex()}, received {response.images}")
     for slot in response.images:
-        if slot.slot == 1:
+        if slot.slot == 1 and (staging_hash is None or slot.hash != staging_hash):
             require(not slot.bootable and not slot.pending and not slot.permanent,
                     f"Slot 1 is eligible for installation: {slot}")
 
@@ -55,11 +55,16 @@ async def check_refusal(client, expected, candidate):
     print(f"Interrupted BLE upload PASS. Slot 0 {expected.hex()}, slot 1 not pending.")
 
 
-async def interrupt(device, expected, candidate):
+async def device_address(device):
     if device == "IOsonataOTA":
         target = await BleakScanner.find_device_by_name(device, timeout=20)
         require(target is not None, "IOsonataOTA was not found. Check DK power and Bluetooth access.")
         device = target.address
+    return device
+
+
+async def interrupt(device, expected, candidate):
+    device = await device_address(device)
     print(f"Connecting to {device}", flush=True)
     async with SMPClient(SMPBLETransport(), device, timeout_s=30) as client:
         await check_slots(client, expected)

@@ -243,6 +243,29 @@ before disconnect. After reconnect, slot 0 still reported the `two-peer`
 hash listed above. The DK refused to mark the candidate pending by hash,
 and a second state read confirmed slot 1 had no pending image.
 
+### Cut power during a native nRF52840 install
+
+Start with the same DK running `two-peer` at counter 2 and the same BleOta
+Release build. Power the DK solely from the J-Link debug USB cable. Remove
+the battery, native USB cable and external supplies or powered connections.
+Close any debugger using the probe and enable Bluetooth on the Mac.
+
+```sh
+python3 tests/nordic/dfu_counter_bench.py --install-power-cut
+```
+
+The runner uploads a signed counter 3 image over BLE, checks its complete
+slot 1 contents over SWD and marks it pending. A hardware write watchpoint
+stops stage 0 at the start of the second slot 0 page. Before prompting, the
+runner verifies the copied first page, erased tail and install record,
+pending trailer and committed counter 3 entry.
+
+Unplug the debug USB cable when the runner prints `Copy stopped`. Keep it
+unplugged until the reconnect prompt. After power returns, the runner checks
+the active image hash over BLE before accessing the DK over SWD. It then
+verifies the complete installed payload, signed record, done marker and
+counter page. A successful run leaves `install-cut` active at counter 3.
+
 The remaining power loss and recovery checks use a bench board
 with the counter-aware boot. Prepare two signed builds of
 the same working BleOta application with the same release version and two
