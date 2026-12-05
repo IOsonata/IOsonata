@@ -555,6 +555,144 @@ static void TestSecCntSlot1(HostMem Kind)
 	CHECK(g_HostNorViolations == 0);
 }
 
+// SPI-like store: different capacity from the linker slot, accessed only
+// through Nvm. Leave a valid pending image in internal slot 1 as a sentinel.
+static void TestExternal(void)
+{
+	HostFlashInit(HOST_MEM_NOR);
+	HostNvm nvm(HOST_FLASH_BASE + 0x23000, 0x18000);
+	DfuStore_t store;
+	DfuMgr mgr;
+	DfuMgrCfg_t cfg = { &store, false, false, false, s_Sha, &s_BootCfg };
+	std::vector<uint8_t> image = Img("cnt2.bin");
+	DfuLayout_t lay = HostLayout();
+	uint32_t word;
+
+	CHECK(DfuStoreNvm(&store, &nvm));
+	CHECK(!mgr.Init(cfg));
+	CHECK(mgr.InitExternal(cfg));
+	CHECK(SendImage(mgr, image, true) == DFU_IMG_OK);
+	HostPutSlot1(Img("v3.bin"), true);
+	if (setjmp(g_HostStartJmp) == 0)
+	{
+		CHECK(DfuBootRun(s_BootCfg, store) == DFU_IMG_OK);
+		CHECK(false);
+	}
+	CHECK(HostPending() == DFU_TRAILER_PENDING && HostDone() == DFU_ERASED_WORD);
+	CHECK(store.Read(&store, store.Size - lay.Unit, &word, sizeof(word)));
+	CHECK(word == DFU_TRAILER_DONE);
+	CHECK(DfuSecCntStored(lay) == (lay.CntSize ? 2U : 0U));
+	CHECK(Slot0Major() == 2);
+	CHECK(g_HostNorViolations == 0);
+}
+
+static int BootTrial(const DfuStore_t &Store)
+{
+	if (setjmp(g_HostStartJmp))
+	{
+		return (int)g_HostStartAddr;
+	}
+	return DfuBootTrial(s_BootCfg, Store);
+}
+
+static void TestTrial(void)
+{
+	HostFlashInit(HOST_MEM_NOR);
+	HostNvm nvm(HOST_FLASH_BASE + 0x23000, 0x18000);
+	DfuStore_t stage, internal;
+	DfuMgr mgr;
+	DfuMgrCfg_t cfg = { &stage, false, false, false, s_Sha, &s_BootCfg };
+	DfuLayout_t lay = HostLayout();
+	const std::vector<uint8_t> old = Img("cnt2.bin");
+	const std::vector<uint8_t> next = Img("cnt3.bin");
+
+	CHECK(DfuStoreNvm(&stage, &nvm));
+	CHECK(DfuStoreTgt(&internal, HOST_SLOT1, HOST_SLOT1_SIZE));
+	if (!lay.CntSize)
+	{
+		CHECK(BootTrial(stage) == DFU_IMG_ERR_SIZE);
+		return;
+	}
+	HostPutSlot1(old, true);
+	CHECK(Reboot() == HOST_SLOT0);
+	CHECK(!DfuTrialConfirm(internal));
+	for (int confirm = 0; confirm <= 1; confirm++)
+	{
+		CHECK(mgr.InitExternal(cfg));
+		CHECK(SendImage(mgr, next, true) == DFU_IMG_OK);
+		CHECK(BootTrial(stage) == HOST_SLOT0);
+		CHECK(Slot0Major() == 3);
+		CHECK(DfuSecCntStored(lay) == 2);
+		if (confirm)
+		{
+			CHECK(DfuTrialConfirm(internal));
+			CHECK(DfuTrialConfirm(internal));
+		}
+		CHECK(BootTrial(stage) == HOST_SLOT0);
+		CHECK(Slot0Major() == (confirm ? 3 : 2));
+		CHECK(DfuSecCntStored(lay) == (confirm ? 3U : 2U));
+		CHECK(!DfuTrialConfirm(internal));
+		CHECK(BootTrial(stage) == HOST_SLOT0);
+	}
+	CHECK(g_HostNorViolations == 0);
+}
+
+// Exercise every internal NOR write and erase of trial launch, rollback and
+// counter promotion. Each iteration starts with the same durable bytes.
+static void TestTrialCuts(void)
+{
+	HostFlashInit(HOST_MEM_NOR);
+	HostNvm nvm(HOST_FLASH_BASE + 0x23000, 0x18000);
+	DfuStore_t stage, internal;
+	DfuMgr mgr;
+	DfuMgrCfg_t cfg = { &stage, false, false, false, s_Sha, &s_BootCfg };
+	DfuLayout_t lay = HostLayout();
+	std::vector<uint8_t> baseline(HOST_FLASH_SIZE);
+	std::vector<uint8_t> state(HOST_FLASH_SIZE);
+
+	if (!lay.CntSize)
+	{
+		return;
+	}
+	CHECK(DfuStoreNvm(&stage, &nvm));
+	CHECK(DfuStoreTgt(&internal, HOST_SLOT1, HOST_SLOT1_SIZE));
+	HostPutSlot1(Img("cnt2.bin"), true);
+	CHECK(Reboot() == HOST_SLOT0);
+	CHECK(mgr.InitExternal(cfg));
+	CHECK(SendImage(mgr, Img("cnt3.bin"), true) == DFU_IMG_OK);
+	memcpy(baseline.data(), HostFlash(HOST_FLASH_BASE), baseline.size());
+	for (int phase = 0; phase < 3; phase++)
+	{
+		memcpy(HostFlash(HOST_FLASH_BASE), baseline.data(), baseline.size());
+		if (phase > 0)
+		{
+			CHECK(BootTrial(stage) == HOST_SLOT0);
+		}
+		if (phase == 2)
+		{
+			CHECK(DfuTrialConfirm(internal));
+		}
+		memcpy(state.data(), HostFlash(HOST_FLASH_BASE), state.size());
+		for (int cut = 0; ; ++cut)
+		{
+			memcpy(HostFlash(HOST_FLASH_BASE), state.data(), state.size());
+			g_HostFailAfter = cut;
+			if (setjmp(g_HostPowerJmp) == 0)
+			{
+				CHECK(BootTrial(stage) == HOST_SLOT0);
+				g_HostFailAfter = -1;
+				break;
+			}
+			g_HostFailAfter = -1;
+			CHECK(BootTrial(stage) == HOST_SLOT0);
+			CHECK(BootTrial(stage) == HOST_SLOT0);
+			CHECK(Slot0Major() == (phase == 2 ? 3 : 2));
+			CHECK(DfuSecCntStored(lay) == (phase == 2 ? 3U : 2U));
+			CHECK(g_HostNorViolations == 0);
+		}
+	}
+}
+
 int main(int argc, char **argv)
 {
 	s_Dir = argc > 1 ? argv[1] : "build/img";
@@ -568,6 +706,10 @@ int main(int argc, char **argv)
 	s_BootCfg.NbKey = 1;
 	s_BootCfg.bVerifySlot0 = true;
 	s_BootCfg.bAllowNoRec = false;
+
+	TestExternal();
+	TestTrial();
+	TestTrialCuts();
 
 	const HostMem direct[] = {
 		HOST_MEM_NOR, HOST_MEM_RRAM, HOST_MEM_ECC16, HOST_MEM_BIG256,

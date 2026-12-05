@@ -121,6 +121,9 @@ public:
 	 */
 	bool Init(const DfuMgrCfg_t &Cfg);
 
+	/// Upload into an erase-aligned external store also available to stage 0.
+	bool InitExternal(const DfuMgrCfg_t &Cfg);
+
 	/**
 	 * @brief	Start an upload from its manifest.
 	 *
@@ -237,6 +240,7 @@ public:
 	static bool Read(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len);
 
 private:
+	bool InitStore(const DfuMgrCfg_t &Cfg);
 	int CheckCounter(uint32_t Counter) const;
 	int Fail(int Res) { vState = DFU_MGR_STATE_IDLE; vWr.Abort(); return Res; }
 

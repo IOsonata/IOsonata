@@ -60,12 +60,37 @@ Kept, because the host tools depend on it:
 
 Left out:
 
-- swap, scratch and revert. Stage 0 only overwrites (MCUboot "overwrite
-  only" mode, reported as mode 2 from the application, and as mode 0,
-  single application, from recovery);
+- MCUboot sector swap. The default internal-slot path overwrites slot 0.
+  The optional external-slot trial path keeps the entire signed previous release.
 - encrypted images, multi-image, RAM load, direct XIP, compressed images;
 - RSA and Ed25519;
 - the Zephyr flash map. The linker scripts declare the layout.
+
+## External staging and trial boot
+
+Initialize the same SPI NOR partition as an IOsonata `Nvm` in the application
+and stage 0. Give its `DfuStoreNvm` store to `DfuMgr::InitExternal` in the
+application. It can have a different capacity from the internal upload slot.
+Reserve whole erase units and include room for the two trailer units at its
+end. For a permanent install call `DfuBootRun(cfg, stage)` at reset.
+
+For a one-boot trial use `DfuBootTrial(cfg, stage)` on **every** boot.
+Provision a signed initial release and a persistent counter partition. This
+configuration owns internal slot 1. Its first erase unit holds the old and
+new image digests, the second holds the launch, confirmation and completion
+markers, and the remainder must fit the entire previous signed image.
+Stage 0 verifies that backup before changing slot 0. The trial image runs
+once. After its self-test, the application calls
+`DfuTrialConfirm(internalSlot1Store)` and resets. Stage 0 authenticates the
+installed image against the trial digest, persists its counter and starts it.
+A reset without confirmation restores the previous signed release. That
+restore also verifies the signature, recorded digest and permanent floor.
+
+Resolve the trial before opening direct recovery, including when the
+recovery button is held. A flash I/O error during resolution requires a
+retry of the trial entry point. A reset or watchdog must return control to
+stage 0 if the trial hangs. Choose the watchdog policy in the product.
+The stock DfuBoot and BleOta examples use their internal-slot configuration.
 
 ## Target layer
 

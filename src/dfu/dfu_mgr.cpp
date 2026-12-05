@@ -96,6 +96,23 @@ DfuMgr::DfuMgr()
 
 bool DfuMgr::Init(const DfuMgrCfg_t &Cfg)
 {
+	vbInit = false;
+	return DfuLayoutGet(&vLay) && InitStore(Cfg);
+}
+
+bool DfuMgr::InitExternal(const DfuMgrCfg_t &Cfg)
+{
+	vbInit = false;
+	if (Cfg.bDirect || !DfuLayoutGet(&vLay) ||
+		!DfuExternalLayout(vLay, Cfg.pStore))
+	{
+		return false;
+	}
+	return InitStore(Cfg);
+}
+
+bool DfuMgr::InitStore(const DfuMgrCfg_t &Cfg)
+{
 	DfuImgInfo_t info;
 	bool keys = Cfg.pBoot != nullptr && Cfg.pBoot->NbKey > 0;
 	int res;
@@ -114,8 +131,7 @@ bool DfuMgr::Init(const DfuMgrCfg_t &Cfg)
 	{
 		return false;
 	}
-	if (DfuLayoutGet(&vLay) == false ||
-		vWr.Init(vLay, Cfg.pStore, Cfg.bDirect) == false)
+	if (vWr.Init(vLay, Cfg.pStore, Cfg.bDirect) == false)
 	{
 		return false;
 	}
