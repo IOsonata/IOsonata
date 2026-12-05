@@ -15,7 +15,7 @@ import time
 from zipfile import ZipFile
 import zlib
 
-from build_managed_power_clock import build, locate_eclipse
+from build_managed_power_clock import build_projects, locate_eclipse
 
 ROOT = Path(__file__).resolve().parents[2]
 MCU = ROOT / "ARM/Nordic/nRF52/nRF52840"
@@ -86,8 +86,10 @@ def managed_images(args, work):
     projects = [(MCU / "lib/ioc", "Release"),
                 (MCU / "exemples/dfu_usb/ioc", "Release_Package"),
                 (MCU / "exemples/NordicPackageOta/ioc", "Release")]
-    for project, config in projects:
-        build(eclipse, work, project, config)
+    # CDT does not guarantee command-line build order. Both images link the
+    # Release archive, so finish that first, then build the images together.
+    build_projects(eclipse, work, projects[:1])
+    build_projects(eclipse, work, projects[1:])
     images = []
     for project, config in projects[1:]:
         target = project / config / project.parent.name
@@ -311,5 +313,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, subprocess.CalledProcessError) as err:
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as err:
         sys.exit(str(err))
