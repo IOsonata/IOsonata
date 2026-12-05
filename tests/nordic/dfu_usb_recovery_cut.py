@@ -16,7 +16,7 @@ from smpclient.transport.serial import SMPSerialTransport
 
 from dfu_ble_interrupt import check_slots, device_address, image_digest
 from dfu_counter_bench import (APP, BOOT, COUNTER, DONE, RECORD, STAGE, UNIT, counter_page,
-                               record_body, sign_fixture)
+                               read_pc, record_body, sign_fixture)
 from dfu_package_bench import readback, require, select_probe
 
 PREFIX = 4352
@@ -75,7 +75,7 @@ async def enter_recovery(probe):
         entry &= ~1
         link.reset(halt=True)
         require(link.halted(), "Could not halt the DK at reset")
-        if link.register_read("PC") != entry:
+        if read_pc(link) != entry:
             bp = link.hardware_breakpoint_set(entry, thumb=True)
             try:
                 require(link.restart(), "Could not start the MBR")
@@ -85,7 +85,7 @@ async def enter_recovery(probe):
                     await asyncio.sleep(0.05)
                 if not link.halted():
                     link.halt()
-                pc = link.register_read("PC")
+                pc = read_pc(link)
                 require(pc == entry, f"Stage 0 entry {entry:#x} was not reached; PC {pc:#x}")
             finally:
                 link.breakpoint_clear(bp)
@@ -98,7 +98,7 @@ async def enter_recovery(probe):
             return await asyncio.wait_for(wait_ports(serial, True), timeout=30)
         except asyncio.TimeoutError:
             link.halt()
-            pc = link.register_read("PC")
+            pc = read_pc(link)
             word = link.memory_read32(flag, 1)[0]
             power = link.memory_read32(0x40000438, 1)[0]
             mask = link.memory_read32(0x40027300, 1)[0]

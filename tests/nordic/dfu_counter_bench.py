@@ -22,6 +22,14 @@ DONE = STAGE_END - UNIT
 KEY = ROOT / "exemples/dfu/dfu_dev_key.pem"
 
 
+def read_pc(link):
+    # J-Link DLL versions label Cortex-M R15 differently. Use the ID from the probe.
+    for register in link.register_list():
+        if link.register_name(register).upper() in ("R15 (PC)", "PC", "R15"):
+            return link.register_read(register)
+    raise ValueError("J-Link did not report a Cortex-M program counter")
+
+
 def managed_hex(work):
     eclipse = locate_eclipse(None)
     build_projects(eclipse, work, [(MCU / "lib/ioc", "Release")])

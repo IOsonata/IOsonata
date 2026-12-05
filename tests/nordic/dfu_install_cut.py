@@ -11,7 +11,7 @@ from smpclient.transport.ble import SMPBLETransport
 
 from dfu_ble_interrupt import check_slots, image_digest
 from dfu_counter_bench import (APP, COUNTER, DONE, PENDING, RECORD, STAGE, UNIT, check_install,
-                               counter_page, record_body, sign_fixture)
+                               counter_page, read_pc, record_body, sign_fixture)
 from dfu_package_bench import readback, require, select_probe
 
 PAGE = 4096
@@ -103,7 +103,7 @@ async def start_and_find(link, read, device, counter, previous, candidate):
         if not halted:
             link.halt()
         try:
-            pc = link.register_read("PC")
+            pc = read_pc(link)
         finally:
             if not halted:
                 link.restart()
