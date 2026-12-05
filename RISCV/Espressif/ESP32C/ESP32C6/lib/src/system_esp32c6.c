@@ -86,7 +86,7 @@ void SystemInit(void)
 		}
 	}
 
-	__asm volatile("csrci mstatus, 0x8" ::: "memory");
+	__asm volatile("csrci mstatus, 0x8\n csrw mscratch, zero" ::: "memory");
 
 	// Clear ROM routing and CPU priorities before installing drivers.
 	ESP32_INTMTX_CLOCK_GATE_REG = 1U;

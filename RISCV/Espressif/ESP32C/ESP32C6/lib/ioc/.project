@@ -2020,5 +2020,20 @@
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/syslog.cpp</locationURI>
 		</link>
+		<link>
+			<name>src/core_timer_esp32c6.c</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/src/core_timer_esp32c6.c</locationURI>
+		</link>
+		<link>
+			<name>include/core_timer.h</name>
+			<type>1</type>
+			<locationURI>PARENT-5-PROJECT_LOC/include/core_timer.h</locationURI>
+		</link>
+		<link>
+			<name>include/riscv_irq.h</name>
+			<type>1</type>
+			<locationURI>PARENT-5-PROJECT_LOC/include/riscv_irq.h</locationURI>
+		</link>
 	</linkedResources>
 </projectDescription>

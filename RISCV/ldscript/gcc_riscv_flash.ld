@@ -124,6 +124,8 @@ SECTIONS {
 		. = ALIGN(4);
 		KEEP(*(.iram.text))
 		*(.iram.text.*)
+		/* Complete core IRQ entries must be in range of RAM vector jumps. */
+		*(.irq.text .irq.text.*)
 		. = ALIGN(4);
 		PROVIDE(__iram_end__ = .);
 	} > IRAM AT > FLASH
