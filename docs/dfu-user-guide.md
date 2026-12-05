@@ -282,17 +282,30 @@ On cold boot, the application reported the expected active hash over BLE:
 SWD readback verified the complete payload, signed record, done marker and
 counter entries 1 through 4.
 
-The remaining USB recovery checks use a bench board
-with the counter-aware boot. Prepare two signed builds of
-the same working BleOta application with the same release version and two
-successive security counters. Use values appropriate for this bench board.
-Record the SHA-256 image hashes reported by `imgtool dumpinfo` so the two
-images can be distinguished in `smpmgr image state-read`.
+### Interrupt direct USB recovery on the counter 4 DK
 
-| Check | Hardware observation required to pass |
-|---|---|
-| Recovery interruption | Enter USB recovery and interrupt a direct upload after stage 0 has erased the record and before it commits the replacement. Power-cycle the board. The counter page retains the previously recorded minimum. |
-| Counter enforcement after power loss | Through USB recovery, the lower-counter signed image must be refused. The same-version image at the recorded counter must install. Reset and confirm its active hash over BLE. |
+Use the DK left by the counter 4 install test and the same BleOta Release
+build. Connect the J-Link debug USB cable and the DK's native USB data
+cable. These must be the only power sources. From the repository root run:
+
+```sh
+python3 tests/nordic/dfu_counter_bench.py --usb-recovery-cut
+```
+
+You can pass the DK's Bluetooth identifier after the option for the final
+active-image check. At the first prompt, hold BUTTON1 through reset and
+release it. Stage 0 enumerates on native USB as `1915:5300`. The bench
+writes 4,352 bytes directly to slot 0 and checks over SWD that its signed
+record is erased and the counter page still holds entries 1 through 4.
+
+Unplug **both cables** at the unplug prompt. Reconnect both at the next
+prompt with BUTTON1 released. Stage 0 must enter USB recovery on its own.
+The bench checks that slot 0 is unbootable and the counter survived. It
+uploads a signed counter 3 image and requires the protocol's explicit
+counter refusal. It then installs a different signed image of the same
+version (`1.0.0`) at counter 4, verifies its payload and signed record over
+SWD, resets the DK and checks the active hash over BLE. A successful run
+ends with `USB recovery power cut PASS`. Physical DK validation is pending.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four

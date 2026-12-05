@@ -133,7 +133,10 @@ def ble_bench(out, args):
         path = out / "BleOta.hex"
         run("arm-none-eabi-objcopy", "-O", "ihex", target.with_suffix(".elf"), path)
     app = firmware(IntelHex(str(path)), APP, COUNTER)
-    if args.install_power_cut:
+    if args.usb_recovery_cut:
+        from dfu_usb_recovery_cut import recovery_cut
+        asyncio.run(recovery_cut(out, args, app))
+    elif args.install_power_cut:
         from dfu_install_cut import install_power_cut
         asyncio.run(install_power_cut(out, args, app))
     else:
@@ -151,19 +154,21 @@ def main():
                        help="Interrupt a BLE upload on the DK left running two-peer")
     modes.add_argument("--install-power-cut", nargs="?", const="IOsonataOTA", metavar="DEVICE",
                        help="Halt during the next counter increase for a physical power cut")
+    modes.add_argument("--usb-recovery-cut", nargs="?", const="IOsonataOTA", metavar="DEVICE",
+                       help="Interrupt a native USB recovery upload on the counter 4 DK")
     parser.add_argument("--snr", help="J-Link probe serial number")
     parser.add_argument("--softdevice", type=Path, default=SD)
     parser.add_argument("--app-hex", type=Path)
     parser.add_argument("--boot-hex", type=Path)
     args = parser.parse_args()
-    use_ble = bool(args.ble_interrupt or args.install_power_cut)
+    use_ble = bool(args.ble_interrupt or args.install_power_cut or args.usb_recovery_cut)
     if use_ble:
         require(not args.boot_hex, "BLE bench modes only use the application HEX")
     else:
         require(bool(args.app_hex) == bool(args.boot_hex), "Supply both --app-hex and --boot-hex")
     with tempfile.TemporaryDirectory() as scratch:
         work = Path(scratch)
-        python = bench_python(bool(args.install_power_cut), work, signing=True, ble=use_ble,
+        python = bench_python(bool(args.install_power_cut or args.usb_recovery_cut), work, signing=True, ble=use_ble,
                               jlink=bool(args.install_power_cut))
         if python != Path(sys.executable):
             sys.exit(subprocess.call([str(python), __file__, *sys.argv[1:]]))
