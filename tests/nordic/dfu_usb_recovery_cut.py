@@ -46,11 +46,16 @@ async def recovery_port(probe, timeout):
     except asyncio.TimeoutError:
         native, debug = ports(probe[-1])
         print(f"After {timeout}s: native CDC 1915:5300 = {native}, J-Link CDC = {debug}", flush=True)
+        for port in list_ports.comports():
+            print(f"  {port.device}: {port.hwid}", flush=True)
         if debug:
-            # Read the physical reset selectors and the one-shot request left in RAM.
-            for addr, size in (("0x10001200", "8"), ("0x2003fff0", "4")):
+            for label, addr, size in (("PSELRESET[0..1]", "0x10001200", "8"),
+                                      ("Recovery request", "0x2003fff0", "4"),
+                                      ("POWER.USBREGSTATUS", "0x40000438", "4"),
+                                      ("USBD.ENABLE and USBPULLUP", "0x40027500", "8")):
+                print(label, flush=True)
                 subprocess.run([*probe, "--memrd", addr, "--n", size], timeout=15)
-        raise ValueError("Check the data cable on the DK connector marked nRF USB.") from None
+        raise ValueError("Timed out waiting for both the selected probe and native USB recovery CDC.") from None
 
 
 async def slot_state(client):
