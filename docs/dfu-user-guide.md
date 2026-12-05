@@ -259,3 +259,36 @@ reply the example resets into the SDK bootloader, which independently checks
 the package and applies its hardware, SoftDevice dependency and version rules.
 A successful serial transfer reports receipt. Check the running application,
 SoftDevice or bootloader version after reset to verify physical activation.
+
+### Run the nRF52840 DK package test
+
+Connect a dedicated nRF52840 DK through its J-Link debug USB port and close
+the serial terminal. The test uses IOcomposer, nRF5 SDK 17.1 with S140 7.2.0,
+Nordic nrfjprog, nrfutil with the nrf5sdk-tools command (or pc-nrfutil 6.x),
+and the Python packages intelhex and pyserial. Run from the repository root.
+This command erases the selected DK, including its application and UICR.
+
+```sh
+python3 tests/nordic/dfu_package_bench.py --erase-and-test
+```
+
+The runner builds the nRF52840 Release library, dfu_usb Release_Package and
+NordicPackageOta Release, then checks the factory image and all five signed
+packages before erasing. It selects a single probe and its matching virtual
+COM port. With multiple probes or ports, specify `--snr` and `--port`.
+To generate the same files offline, use `--prepare DIR` with a new directory.
+The bench images use the repository's demonstration signing key.
+
+| UART package | Expected state after the DK restarts |
+|---|---|
+| Application v2 | Application v2 installed, bootloader v1 |
+| Signed application v1 | Downgrade consumed and rejected, application v2 still running |
+| Bootloader v2 | Bootloader v2 installed, application v2 responds |
+| S140 7.2.0 | S140 matches the SDK image, boot validation changes from CRC to SHA-256 |
+| S140 and bootloader v3 | Bootloader v3 installed, S140 boot validation returns to CRC |
+
+After each transfer the runner pings the application, reads the installed images
+over SWD, and checks SDK settings and the consumed init packet. The application
+and bootloader updates carry distinct bytes. Both SoftDevice transfers reuse
+S140 7.2.0, so this run exercises reinstalling that release. Upgrading between
+different SoftDevice versions requires a separate hardware test.
