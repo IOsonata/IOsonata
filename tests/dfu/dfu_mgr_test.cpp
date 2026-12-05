@@ -772,6 +772,8 @@ static void TestNordicObjects(void)
 			CHECK(request({4}) == 3);
 			return reply[2];
 		};
+		// Reuse a staging partition containing an old package.
+		memset(HostFlash(stage.Addr), 0, stage.Size);
 		CHECK(server.Init(stage, s_BootCfg, object, sizeof(object), 128));
 		CHECK(request({9, 0xc0}) == 4 && reply[3] == 0xc0);
 		CHECK(request({7}) == 5 && reply[3] == 128);
@@ -782,6 +784,7 @@ static void TestNordicObjects(void)
 		CHECK(g_HostMemOps == ops);
 		dat.back() ^= 1;
 		CHECK(send(1, dat, 0, dat.size()) == 1);
+		CHECK(*HostFlash(stage.Addr + stage.EraseSize) == 0);
 		if (!kind)
 		{
 			std::vector<uint8_t> corrupt = image;
@@ -812,6 +815,7 @@ static void TestNordicObjects(void)
 		DfuNordicStage_t h;
 		CHECK(stage.Read(&stage, 0, &h, sizeof(h)));
 		CHECK(h.Magic == DFU_NORDIC_STAGE_MAGIC && h.DataSize == image.size());
+		CHECK(!memcmp(HostFlash(stage.Addr + DFU_NORDIC_FILES_OFF), dat.data(), dat.size()));
 		CHECK(!memcmp(HostFlash(stage.Addr + h.DataOff), image.data(), image.size()));
 	}
 	CHECK(g_HostNorViolations == 0);

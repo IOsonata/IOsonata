@@ -186,8 +186,7 @@ int DfuNordicObjects::Execute(void)
 		{
 			return INVALID;
 		}
-		if (DfuNordicBegin(*vpStore, vUsed, size, vHeader) != DFU_IMG_OK ||
-			!DfuNordicWrite(*vpStore, DFU_NORDIC_FILES_OFF, source))
+		if (DfuNordicBegin(*vpStore, source, size, vHeader) != DFU_IMG_OK)
 		{
 			return FAILED;
 		}
@@ -196,10 +195,10 @@ int DfuNordicObjects::Execute(void)
 	}
 	else
 	{
-		if (!DfuNordicWrite(*vpStore, vHeader.DataOff + vOffset, source))
+		if (!DfuNordicWriteData(*vpStore, vHeader.DataOff + vOffset, source))
 		{
 			// A write can fail part way through a program unit. A new
-			// signed command erases the partition before retransmission.
+			// signed command restarts erasure from the first page.
 			vOpen = 0;
 			vInitSize = 0;
 			vOffset = 0;

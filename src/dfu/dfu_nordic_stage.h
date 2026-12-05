@@ -2,5 +2,5 @@
 #pragma once
 #include "dfu/dfu_mgr.h"
 
-int DfuNordicBegin(const DfuStore_t &Store, uint32_t InitSize, uint32_t BinSize, DfuNordicStage_t &Header);
-bool DfuNordicWrite(const DfuStore_t &Store, uint32_t Offset, const DfuSource_t &Source);
+int DfuNordicBegin(const DfuStore_t &Store, const DfuSource_t &Init, uint32_t BinSize, DfuNordicStage_t &Header);
+bool DfuNordicWriteData(const DfuStore_t &Store, uint32_t Offset, const DfuSource_t &Source);

@@ -267,7 +267,10 @@ nrfutil dfu serial --package release.zip --port "$PORT" --baud-rate 115200 --flo
 ```
 
 The generic `DfuNordicObjects` receiver checks the signed init command and
-the payload digest read back from flash. `DfuNordicSerial` provides SLIP
+the payload digest read back from flash. On the DK, executing the signed init
+packet erases the first staging page. Each 4096-byte firmware object erases
+new pages as it reaches them. This keeps the bulk erase out of the init
+reply time. `DfuNordicSerial` provides SLIP
 framing for an IOsonata UART or CDC interface. An interrupted connection can
 resume at the reported offset while the application is running. After a
 power loss during receipt the host starts a fresh upload. After the final
@@ -304,6 +307,10 @@ The bench images use the repository's demonstration signing key.
 | Bootloader v2 | Bootloader v2 installed, application v2 responds |
 | S140 7.2.0 | S140 matches the SDK image, boot validation changes from CRC to SHA-256 |
 | S140 and bootloader v3 | Bootloader v3 installed, S140 boot validation returns to CRC |
+
+The nRF52840 DK passed the factory check, the application v2 update, and
+rejection of the signed application v1 downgrade. Bootloader, SoftDevice,
+and combined activation still need hardware confirmation.
 
 After each transfer the runner pings the application, reads the installed images
 over SWD, and checks SDK settings and the consumed init packet. The application

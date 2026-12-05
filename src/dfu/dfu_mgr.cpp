@@ -729,40 +729,7 @@ int DfuMgr::ImportEncrypted(DfuImgRead_t Read, void *pCtx, uint32_t Len,
 // The Nordic SDK boot profile owns this staging partition. Publish its two
 // lengths and magic only after both files have reached flash. SDK stage 0
 // authenticates the original init packet and validates its payload.
-int DfuNordicBegin(const DfuStore_t &Store, uint32_t InitSize, uint32_t BinSize,
-				   DfuNordicStage_t &header)
-{
-	uint32_t gran = Store.WriteGran;
-
-	if (!Store.Write || !Store.Erase ||
-		!Store.Read || gran == 0 || sizeof(header) % gran || gran > 16 ||
-		(gran & (gran - 1)) || !Store.EraseSize ||
-		Store.Addr % Store.EraseSize || Store.EraseSize % gran ||
-		Store.Size % Store.EraseSize || Store.EraseSize < sizeof(header) ||
-		!InitSize || InitSize > DFU_NORDIC_INIT_MAX || !BinSize ||
-		Store.Size < DFU_NORDIC_FILES_OFF || InitSize > Store.Size - DFU_NORDIC_FILES_OFF)
-	{
-		return DFU_IMG_ERR_SIZE;
-	}
-	header.Magic = DFU_NORDIC_STAGE_MAGIC;
-	header.InitSize = InitSize;
-	header.DataOff = DFU_NORDIC_FILES_OFF + ((InitSize + 15) & ~15U);
-	header.DataSize = BinSize;
-	if (header.DataOff > Store.Size || BinSize > Store.Size - header.DataOff)
-	{
-		return DFU_IMG_ERR_SIZE;
-	}
-	for (uint32_t off = 0; Store.UnitAt && off < header.DataOff + BinSize; off += Store.EraseSize)
-	{
-		if (Store.UnitAt(&Store, off) != Store.EraseSize)
-		{
-			return DFU_IMG_ERR_SIZE;
-		}
-	}
-	return Store.Erase(&Store, 0, header.DataOff + BinSize) ? DFU_IMG_OK : DFU_IMG_ERR_READ;
-}
-
-bool DfuNordicWrite(const DfuStore_t &Store, uint32_t Offset, const DfuSource_t &Source)
+static bool DfuNordicCopy(const DfuStore_t &Store, uint32_t Offset, const DfuSource_t &Source)
 {
 	alignas(16) uint8_t buf[256];
 	uint32_t gran = Store.WriteGran;
@@ -787,6 +754,58 @@ bool DfuNordicWrite(const DfuStore_t &Store, uint32_t Offset, const DfuSource_t 
 	return true;
 }
 
+int DfuNordicBegin(const DfuStore_t &Store, const DfuSource_t &Init, uint32_t BinSize,
+				   DfuNordicStage_t &header)
+{
+	uint32_t gran = Store.WriteGran;
+
+	if (!Store.Write || !Store.Erase ||
+		!Store.Read || gran == 0 || sizeof(header) % gran || gran > 16 ||
+		(gran & (gran - 1)) || !Store.EraseSize ||
+		Store.Addr % Store.EraseSize || Store.EraseSize % gran ||
+		Store.Size % Store.EraseSize || Store.EraseSize < sizeof(header) ||
+		!Init.Read || !Init.Size || Init.Size > DFU_NORDIC_INIT_MAX || !BinSize ||
+		Store.Size < DFU_NORDIC_FILES_OFF || Init.Size > Store.Size - DFU_NORDIC_FILES_OFF)
+	{
+		return DFU_IMG_ERR_SIZE;
+	}
+	header.Magic = DFU_NORDIC_STAGE_MAGIC;
+	header.InitSize = Init.Size;
+	header.DataOff = DFU_NORDIC_FILES_OFF + ((Init.Size + 15) & ~15U);
+	header.DataSize = BinSize;
+	if (header.DataOff > Store.Size || BinSize > Store.Size - header.DataOff)
+	{
+		return DFU_IMG_ERR_SIZE;
+	}
+	for (uint32_t off = 0; Store.UnitAt && off < header.DataOff + BinSize; off += Store.EraseSize)
+	{
+		if (Store.UnitAt(&Store, off) != Store.EraseSize)
+		{
+			return DFU_IMG_ERR_SIZE;
+		}
+	}
+	if (!Store.Erase(&Store, 0, header.DataOff) ||
+		!DfuNordicCopy(Store, DFU_NORDIC_FILES_OFF, Init))
+	{
+		return DFU_IMG_ERR_READ;
+	}
+	return DFU_IMG_OK;
+}
+
+// The previous object (or the init packet) already erased the page it
+// ended in. Erase only the new pages reached by this sequential write.
+bool DfuNordicWriteData(const DfuStore_t &Store, uint32_t Offset, const DfuSource_t &Source)
+{
+	uint32_t inPage = Offset % Store.EraseSize;
+	uint32_t available = inPage ? Store.EraseSize - inPage : 0;
+
+	if (Source.Size > available && !Store.Erase(&Store, Offset + available, Source.Size - available))
+	{
+		return false;
+	}
+	return DfuNordicCopy(Store, Offset, Source);
+}
+
 int DfuMgr::StageNordic(const DfuStore_t &Store, const DfuSource_t &Init,
 						const DfuSource_t &Firmware)
 {
@@ -797,13 +816,12 @@ int DfuMgr::StageNordic(const DfuStore_t &Store, const DfuSource_t &Init,
 	{
 		return DFU_IMG_ERR_READ;
 	}
-	res = DfuNordicBegin(Store, Init.Size, Firmware.Size, header);
+	res = DfuNordicBegin(Store, Init, Firmware.Size, header);
 	if (res != DFU_IMG_OK)
 	{
 		return res;
 	}
-	if (!DfuNordicWrite(Store, DFU_NORDIC_FILES_OFF, Init) ||
-		!DfuNordicWrite(Store, header.DataOff, Firmware))
+	if (!DfuNordicWriteData(Store, header.DataOff, Firmware))
 	{
 		return DFU_IMG_ERR_READ;
 	}
