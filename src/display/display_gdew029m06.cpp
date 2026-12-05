@@ -29,20 +29,23 @@ bool EpdGDEW029M06::Init(const DisplayCfg_t &Cfg, DeviceIntrf * const pIntrf)
 bool EpdGDEW029M06::Command(uint8_t Cmd, const uint8_t *pData, int Len)
 {
 	const IOPinCfg_t &dc = vCfg.pPins[0];
+	bool ok;
+
 	IOPinClear(dc.PortNo, dc.PinNo);
-	if (vpIntrf->Tx(DeviceAddress(), &Cmd, 1) != 1)
+	ok = vpIntrf->Tx(DeviceAddress(), &Cmd, 1) == 1;
+	if (ok && Len)
 	{
-		return false;
+		IOPinSet(dc.PortNo, dc.PinNo);
+		ok = vpIntrf->Tx(DeviceAddress(), pData, Len) == Len;
 	}
-	if (!Len)
+	if (!ok && vFailedCommand < 0)
 	{
-		return true;
+		vFailedCommand = Cmd;
 	}
-	IOPinSet(dc.PortNo, dc.PinNo);
-	return vpIntrf->Tx(DeviceAddress(), pData, Len) == Len;
+	return ok;
 }
 
-bool EpdGDEW029M06::WaitReady()
+bool EpdGDEW029M06::WaitReady(uint8_t Cmd)
 {
 	const IOPinCfg_t &busy = vCfg.pPins[2];
 	for (unsigned i = 0; i < 1000; i++)
@@ -56,8 +59,38 @@ bool EpdGDEW029M06::WaitReady()
 		{
 			return true;
 		}
+		if (Cmd == UC8151X_CMD_DRF)
+		{
+			vbRefreshBusySeen = true;
+		}
+	}
+	if (vFailedCommand < 0)
+	{
+		vFailedCommand = Cmd;
 	}
 	return false;
+}
+
+bool EpdGDEW029M06::DrivePower(bool On)
+{
+	uint8_t cmd = On ? UC8151X_CMD_PON : UC8151X_CMD_POF;
+
+	if (On == vbPowered)
+	{
+		return true;
+	}
+	if (!Command(cmd))
+	{
+		return false;
+	}
+	// Once POWER_ON was sent, a BUSY timeout still needs a power-off attempt.
+	vbPowered = true;
+	if (!WaitReady(cmd))
+	{
+		return false;
+	}
+	vbPowered = On;
+	return true;
 }
 
 bool EpdGDEW029M06::WriteWhitePlane()
@@ -74,6 +107,7 @@ bool EpdGDEW029M06::WriteWhitePlane()
 	{
 		if (vpIntrf->Tx(DeviceAddress(), white, sizeof(white)) != sizeof(white))
 		{
+			vFailedCommand = UC8151X_CMD_DTM1;
 			return false;
 		}
 	}
@@ -87,20 +121,33 @@ void EpdGDEW029M06::Reset()
 	const IOPinCfg_t *rst;
 
 	vbPrevious = false;
+	vFailedCommand = -1;
 	Valid(false);
 	if (!vpFrame)
 	{
 		return;
 	}
 	rst = &vCfg.pPins[1];
-	IOPinSet(rst->PortNo, rst->PinNo);
-	msDelay(10);
-	IOPinClear(rst->PortNo, rst->PinNo);
-	msDelay(10);
-	IOPinSet(rst->PortNo, rst->PinNo);
-	msDelay(10);
-	Valid(WaitReady() && Command(UC8151X_CMD_PSR, &panel, 1) &&
-		  Command(UC8151X_CMD_CDI, &interval, 1));
+	for (unsigned i = 0; i < 3; ++i)
+	{
+		IOPinSet(rst->PortNo, rst->PinNo);
+		msDelay(10);
+		IOPinClear(rst->PortNo, rst->PinNo);
+		msDelay(10);
+		IOPinSet(rst->PortNo, rst->PinNo);
+		msDelay(20);
+	}
+	vbPowered = false;
+	if (DrivePower(true))
+	{
+		msDelay(10);
+		Valid(Command(UC8151X_CMD_PSR, &panel, 1) &&
+			  Command(UC8151X_CMD_CDI, &interval, 1) && WaitReady(UC8151X_CMD_CDI));
+	}
+	if (!Valid())
+	{
+		DrivePower(false);
+	}
 }
 
 bool EpdGDEW029M06::Enable()
@@ -115,7 +162,7 @@ bool EpdGDEW029M06::Enable()
 void EpdGDEW029M06::Disable()
 {
 	uint8_t key = 0xa5;
-	if (vpFrame && Valid())
+	if (vpFrame && DrivePower(false) && Valid())
 	{
 		Command(UC8151X_CMD_DSLP, &key, 1);
 	}
@@ -131,12 +178,22 @@ bool EpdGDEW029M06::Update()
 	{
 		return false;
 	}
-	ok = Command(UC8151X_CMD_PON) && WaitReady() && (vbPrevious || WriteWhitePlane()) &&
+	vFailedCommand = -1;
+	vbRefreshBusySeen = false;
+	ok = DrivePower(true) && (vbPrevious || WriteWhitePlane()) &&
 		Command(UC8151X_CMD_DTM2, vpFrame, FrameBytes);
 	if (ok && Command(UC8151X_CMD_DRF))
 	{
-		msDelay(100);
-		ok = WaitReady();
+		const IOPinCfg_t &busy = vCfg.pPins[2];
+		for (unsigned i = 0; i < 10; ++i)
+		{
+			if (!IOPinRead(busy.PortNo, busy.PinNo))
+			{
+				vbRefreshBusySeen = true;
+			}
+			msDelay(10);
+		}
+		ok = WaitReady(UC8151X_CMD_DRF);
 	}
 	else
 	{
@@ -144,7 +201,7 @@ bool EpdGDEW029M06::Update()
 	}
 	// Keep the previous-image RAM in sync for the next update.
 	vbPrevious = ok && Command(UC8151X_CMD_DTM1, vpFrame, FrameBytes);
-	poweredOff = Command(UC8151X_CMD_POF) && WaitReady();
+	poweredOff = DrivePower(false);
 	ok = vbPrevious && poweredOff;
 	Valid(ok);
 	return ok;

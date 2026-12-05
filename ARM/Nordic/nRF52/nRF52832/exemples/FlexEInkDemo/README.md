@@ -17,4 +17,10 @@ Leave MISO disconnected, keep the breakout SRAM deselected by tying SRCS to the 
 
 Flash the [BLYST-NANO-DK Release HEX](../PrecompiledHex/FlexEInkDemo_BLYST_NANO_DK.hex) as a standalone application at address zero. To build it in IOcomposer, build **IOsonata_nRF52832 / Release**, then **FlexEInkDemo_BLYST_NANO_DK / Release**. Debug links the Debug library.
 
-After reset the panel displays page 1 with alternating bars. Press and release **BUT1 (P0.02)** to increment the page and reverse the bars. The image persists while the panel sleeps. The example reports its result on the display.
+After reset the panel displays page 1 with alternating bars. Press and release **BUT1 (P0.02)** to increment the page and reverse the bars. The image persists while the panel sleeps.
+
+## SysLog UART trace
+
+Open UART0 at 1,000,000 baud, 8N1, with flow control disabled, then reset. TX is P0.07 and RX is P0.08. The trace covers SPI setup, panel startup and each refresh. On failure it reports the controller command and the sampled BUSY level. A completed refresh reports whether BUSY was observed low after the refresh command.
+
+LED1 lights at startup and goes out after a completed page. Repeating groups of one, two, three or four flashes indicate SPI initialization, panel initialization or wake, update or sleep, or UART/SysLog initialization failure, respectively.

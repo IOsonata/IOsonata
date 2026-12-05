@@ -9,13 +9,17 @@
 static bool s_Data;
 static bool s_Ready = true;
 static unsigned s_Polls;
+static unsigned s_ResetPulses;
+static unsigned s_BusyReads;
 void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE) {}
 void IOPinSet(int, int Pin) { if (!Pin) { s_Data = true; } }
-void IOPinClear(int, int Pin) { if (!Pin) { s_Data = false; } }
+void IOPinClear(int, int Pin) { if (!Pin) { s_Data = false; }
+	if (Pin == 1) { ++s_ResetPulses; } }
 int IOPinRead(int, int Pin)
 {
 	assert(Pin == 2);
 	s_Polls++;
+	if (s_BusyReads) { --s_BusyReads; return 0; }
 	return s_Ready;
 }
 
@@ -39,6 +43,7 @@ public:
 		{
 			assert(Len == 1);
 			vCmd = *pData;
+			if (vCmd == 0x00) { assert(Power); }
 			if (vCmd == Fail) { return 0; }
 			if (vCmd == 0x04) { Power = true; Sleep = false; }
 			if (vCmd == 0x02) { Power = false; }
@@ -50,6 +55,7 @@ public:
 				assert(Previous.size() == Current.size());
 				Shown = Current;
 				Refreshes++;
+				if (Refreshes == 1) { s_BusyReads = 12; }
 			}
 		}
 		else if (vCmd == 0x10) { Previous.insert(Previous.end(), pData, pData + Len); }
@@ -81,6 +87,7 @@ int main()
 	assert(!panel.Init(cfg, &bus));
 	cfg.PixelSize = 1;
 	assert(panel.Init(cfg, &bus));
+	assert(s_ResetPulses == 3 && bus.Power);
 	assert(panel.Width() == 128 && panel.Height() == 296);
 	assert(std::all_of(frame.begin(), frame.end(), [](uint8_t b) { return b == 255; }));
 	panel.BitBlt(0, 0, 9, 2, bits);
@@ -88,6 +95,7 @@ int main()
 	panel.Fill(127, 295, 65535, 65535, 1);
 	assert(frame.back() == 0xfe);
 	assert(bus.Refreshes == 0 && panel.Update());
+	assert(panel.RefreshBusySeen());
 	assert(!bus.Power && bus.Current == bus.Previous && bus.Shown == bus.Current);
 	panel.Clear();
 	panel.Orientation(DISPL_ORIENT_LANDSCAPE);
@@ -106,14 +114,16 @@ int main()
 	panel.Disable();
 	assert(bus.Sleep && !panel.Update());
 	assert(panel.Enable() && panel.Update() && bus.Refreshes == 2);
+	assert(!panel.RefreshBusySeen());
 	bus.Fail = 0x13;
 	assert(!panel.Update() && !bus.Power && bus.Refreshes == 2);
+	assert(panel.FailedCommand() == 0x13);
 	bus.Fail = -1;
 	assert(panel.Enable() && panel.Update());
 	s_Ready = false;
 	s_Polls = 0;
 	panel.Reset();
-	assert(!panel.Valid() && s_Polls == 1000);
+	assert(!panel.Valid() && s_Polls == 2000 && panel.FailedCommand() == 0x04);
 	s_Ready = true;
 	assert(panel.Enable() && panel.Update());
 }

@@ -27,17 +27,24 @@ public:
 	void BitBlt(uint16_t X, uint16_t Y, uint16_t W, uint16_t H, uint8_t *pBits) override;
 	// Apply a full OTP waveform, wait for BUSY and switch off the panel drive.
 	bool Update();
+	// First command that failed or timed out during the operation, or -1.
+	int FailedCommand() const { return vFailedCommand; }
+	bool RefreshBusySeen() const { return vbRefreshBusySeen; }
 
 protected:
 	void Print(const char *pText, uint32_t Color) override;
 
 private:
 	bool Command(uint8_t Cmd, const uint8_t *pData = nullptr, int Len = 0);
-	bool WaitReady();
+	bool WaitReady(uint8_t Cmd);
+	bool DrivePower(bool On);
 	bool WriteWhitePlane();
 	void NewLine();
 	uint8_t *vpFrame = nullptr;
 	bool vbPrevious = false;
+	bool vbPowered = false;
+	bool vbRefreshBusySeen = false;
+	int vFailedCommand = -1;
 };
 
 #endif

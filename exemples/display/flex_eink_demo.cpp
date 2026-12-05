@@ -1,12 +1,42 @@
 // SPDX-License-Identifier: MIT
 #include "board.h"
 #include "coredev/spi.h"
+#include "coredev/uart.h"
+#include "syslog.h"
 #include "display/display_gdew029m06.h"
 #include "iopinctrl.h"
 #include "idelay.h"
 
+static void ShowFailure(unsigned Count)
+{
+	for (;;)
+	{
+		IOPinSet(STATUS_LED_PORT, STATUS_LED_PIN);
+		msDelay(1200);
+		for (unsigned i = 0; i < Count; ++i)
+		{
+			IOPinClear(STATUS_LED_PORT, STATUS_LED_PIN);
+			msDelay(200);
+			IOPinSet(STATUS_LED_PORT, STATUS_LED_PIN);
+			msDelay(200);
+		}
+	}
+}
+
 int main()
 {
+	static const IOPinCfg_t uartPins[] = {
+		{0, UART_RX_PIN, IOPINOP_FUNC1, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL},
+		{0, UART_TX_PIN, IOPINOP_FUNC1, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL},
+	};
+	static const UARTCfg_t uartCfg = {
+		.DevNo = 0, .pIOPinMap = uartPins, .NbIOPins = 2, .Rate = 1000000,
+		.DataBits = 8, .Parity = UART_PARITY_NONE, .StopBits = 1,
+		.FlowControl = UART_FLWCTRL_NONE, .bIntMode = true, .IntPrio = 6, .bDMAMode = true,
+	};
+	static UARTDev_t uart;
+	alignas(4) static uint8_t logMem[SYSLOG_MEMSIZE(4, 96)];
+	static const SysLogCfg_t logCfg = {logMem, sizeof(logMem), 96, false};
 	static const IOPinCfg_t spiPins[] = SPI_PINS;
 	static const IOPinCfg_t panelPins[] = EPD_PINS;
 	static const SPICfg_t spiCfg = {
@@ -24,15 +54,35 @@ int main()
 	};
 	static SPI spi;
 	static EpdGDEW029M06 panel;
+	SysLog_t *log = SysLogGet();
+	const IOPinCfg_t &busy = panelPins[2];
 	unsigned page = 0;
 
-	IOPinConfig(BUTTON_PORT, BUTTON_PIN, IOPINOP_GPIO, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL);
-	if (!spi.Init(spiCfg) || !panel.Init(panelCfg, &spi))
+	IOPinConfig(STATUS_LED_PORT, STATUS_LED_PIN, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL);
+	IOPinClear(STATUS_LED_PORT, STATUS_LED_PIN);
+	if (!UARTInit(&uart, &uartCfg) || !SysLogInitNoTimer(log, &logCfg, &uart.DevIntrf, 0, 0))
 	{
-		return 1;
+		ShowFailure(4);
 	}
+	SysLogPrintf(log, "FlexEInkDemo: UART0 TX P0.%02u, 1000000 baud\r\n", unsigned(UART_TX_PIN));
+	IOPinConfig(BUTTON_PORT, BUTTON_PIN, IOPINOP_GPIO, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL);
+	if (!spi.Init(spiCfg))
+	{
+		SysLogPrintf(log, "SPI%u init failed\r\n", unsigned(SPI_DEVNO));
+		ShowFailure(1);
+	}
+	SysLogPrintf(log, "SPI%u ready, %lu Hz. Resetting panel and sending POWER_ON\r\n",
+			unsigned(SPI_DEVNO), (unsigned long)spi.Rate());
+	if (!panel.Init(panelCfg, &spi))
+	{
+		SysLogPrintf(log, "Panel init failed: cmd=0x%02x BUSY=%d\r\n",
+				(unsigned)panel.FailedCommand(), IOPinRead(busy.PortNo, busy.PinNo));
+		ShowFailure(2);
+	}
+	SysLogPrintf(log, "Panel init complete, BUSY=%d\r\n", IOPinRead(busy.PortNo, busy.PinNo));
 	for (;;)
 	{
+		IOPinClear(STATUS_LED_PORT, STATUS_LED_PIN);
 		panel.Clear();
 		panel.SetCursor(4, 6);
 		panel.printf("IOsonata flex e-paper\r\n  Page %u", ++page);
@@ -40,11 +90,29 @@ int main()
 		{
 			panel.Fill(4 + i * 36, 48, 32, 48, (i + page) & 1U);
 		}
-		if (!panel.Enable() || !panel.Update())
+		SysLogPrintf(log, "Page %u: starting refresh\r\n", page);
+		if (!panel.Enable())
 		{
-			return 1;
+			SysLogPrintf(log, "Panel wake failed: cmd=0x%02x BUSY=%d\r\n",
+					(unsigned)panel.FailedCommand(), IOPinRead(busy.PortNo, busy.PinNo));
+			ShowFailure(2);
+		}
+		if (!panel.Update())
+		{
+			SysLogPrintf(log, "Refresh failed: cmd=0x%02x BUSY=%d\r\n",
+					(unsigned)panel.FailedCommand(), IOPinRead(busy.PortNo, busy.PinNo));
+			ShowFailure(3);
 		}
 		panel.Disable();
+		if (panel.FailedCommand() >= 0)
+		{
+			SysLogPrintf(log, "Sleep failed: cmd=0x%02x BUSY=%d\r\n",
+					(unsigned)panel.FailedCommand(), IOPinRead(busy.PortNo, busy.PinNo));
+			ShowFailure(3);
+		}
+		SysLogPrintf(log, "Page %u: refresh complete, BUSY went low=%u. Press BUTTON1\r\n",
+				page, unsigned(panel.RefreshBusySeen()));
+		IOPinSet(STATUS_LED_PORT, STATUS_LED_PIN);
 		while (IOPinRead(BUTTON_PORT, BUTTON_PIN)) { msDelay(20); }
 		while (!IOPinRead(BUTTON_PORT, BUTTON_PIN)) { msDelay(20); }
 	}
