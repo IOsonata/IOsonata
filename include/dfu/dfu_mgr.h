@@ -170,6 +170,12 @@ public:
 	int ImportEncrypted(DfuImgRead_t Read, void *pCtx, uint32_t Len,
 						CipherEngine &Cipher, const CryptoKey &Kek);
 
+	/// Import an imgtool LZMA2 or LZMA2/Thumb image. Supply distinct buffers
+	/// for the mapped input, the expanded signed image and aligned decoder
+	/// workspace (32 KiB for the bundled decoder). Call Commit on success.
+	int ImportCompressed(const void *pImage, uint32_t Size, void *pExpanded,
+						 uint32_t Capacity, void *pWorkspace, uint32_t WorkspaceSize);
+
 	/**
 	 * @brief	Next bytes of the upload.
 	 *

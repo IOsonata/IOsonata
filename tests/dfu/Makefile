@@ -116,12 +116,16 @@ $(BUILD_DIR)/dfu_seccnt_noarea_test: dfu_seccnt_test.cpp \
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DSECCNT_NO_AREA $(SANITIZERS) -x c++ \
 		$(filter %.cpp,$^) -x none $(UECC_OBJ) $(LAYOUT_BASE) -o $@
 
+LZMA_OBJ := $(addprefix $(BUILD_DIR)/,Lzma2Dec.o LzmaDec.o Bra.o)
+$(LZMA_OBJ): $(BUILD_DIR)/%.o: $(ROOT)/src/dfu/7zip/%.c | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) -c $< -o $@
+
 $(BUILD_DIR)/dfu_mgr_noarea_test: LAYOUT := $(LAYOUT_BASE)
-$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_mgr_noarea_test: dfu_mgr_test.cpp $(ROOT)/src/crypto/crypto_aes_soft.cpp $(ROOT)/src/crypto/crypto_aes_modes.cpp $(ROOT)/src/dfu/dfu_mgr.cpp \
+$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_mgr_noarea_test: dfu_mgr_test.cpp $(ROOT)/src/dfu/dfu_compressed.cpp $(LZMA_OBJ) $(ROOT)/src/crypto/crypto_aes_soft.cpp $(ROOT)/src/crypto/crypto_aes_modes.cpp $(ROOT)/src/dfu/dfu_mgr.cpp \
 		$(ROOT)/src/dfu/dfu_boot.cpp \
 		$(DFU_SRC) $(HOST_SRC) $(CRYPTO_SRC) $(UECC_OBJ) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Wno-missing-field-initializers \
-		$(SANITIZERS) -x c++ $(filter %.cpp,$^) -x none $(UECC_OBJ) \
+		$(SANITIZERS) -x c++ $(filter %.cpp,$^) -x none $(UECC_OBJ) $(LZMA_OBJ) \
 		$(LAYOUT) -o $@
 
 $(BUILD_DIR)/dfu_wire_test: dfu_wire_test.cpp $(ROOT)/src/dfu/dfu_wire.cpp \

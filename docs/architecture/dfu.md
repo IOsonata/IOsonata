@@ -62,7 +62,7 @@ Left out:
 
 - MCUboot sector swap. The default internal-slot path overwrites slot 0.
   The optional external-slot trial path keeps the entire signed previous release.
-- multi-image, RAM load, direct XIP, compressed images;
+- multi-image, RAM load, direct XIP;
 - RSA and Ed25519;
 - the Zephyr flash map. The linker scripts declare the layout.
 
@@ -102,6 +102,19 @@ signature and the decrypted payload digest before writing to the destination.
 On success call `Commit()`. The destination holds the cleartext signed image.
 Products requiring confidentiality on external flash should retain the
 ciphertext there and import into the internal destination in stage 0.
+
+## Compressed image import
+
+Sign with imgtool using `--compression lzma2` or `--compression lzma2armthumb`.
+Imgtool can emit a regular signed image when compression would increase its
+size. Send that image through the ordinary upload path. For an LZMA2 container,
+pass the mapped input, a separate buffer large enough for the expanded signed
+image, and a 32 KiB aligned decoder workspace to `DfuMgr::ImportCompressed`.
+The caller owns all three buffers. The importer authenticates the compressed
+container, reconstructs and verifies the signed clear image, then uses the
+configured manager destination and counter policy. Call `Commit()` on success.
+This form needs enough RAM for the expanded image or mapped writable external
+RAM. The executable boot path continues to reject compressed payloads.
 
 ## Target layer
 

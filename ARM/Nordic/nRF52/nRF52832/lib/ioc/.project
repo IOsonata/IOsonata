@@ -2066,6 +2066,26 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/dfu/dfu_mgr.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/dfu/dfu_compressed.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/dfu/dfu_compressed.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/dfu/Lzma2Dec.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/dfu/7zip/Lzma2Dec.c</locationURI>
+		</link>
+		<link>
+			<name>src/dfu/LzmaDec.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/dfu/7zip/LzmaDec.c</locationURI>
+		</link>
+		<link>
+			<name>src/dfu/Bra.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/dfu/7zip/Bra.c</locationURI>
+		</link>
+		<link>
 			<name>src/dfu/dfu_nrfx.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/ARM/Nordic/src/dfu_nrfx.cpp</locationURI>

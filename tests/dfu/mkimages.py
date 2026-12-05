@@ -95,6 +95,10 @@ sign(p1, "cnt9.bin", "4.0.0", k1, extra=("-s", "9"))
 sign(p1, "cnt9_old.bin", "0.9.0", k1, extra=("-s", "9"))
 
 
+for algorithm in ("lzma2", "lzma2armthumb"):
+    sign(p4, algorithm + ".bin", "4.0.0", k1, hdr="0x200",
+         extra=("--compression", algorithm, "-s", "4", "--custom-tlv", "0xa0", "0x1234"))
+
 for bits in (128, 256):
     kek = os.path.join(out, f"test-kek-{bits}.b64")
     with open(kek, "wb") as stream:

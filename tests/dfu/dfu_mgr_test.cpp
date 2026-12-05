@@ -734,6 +734,39 @@ static void TestNordicPackage(void)
 	CHECK(g_HostNorViolations == 0);
 }
 
+static void TestCompressed(void)
+{
+	HostFlashInit(HOST_MEM_NOR);
+	DfuStore_t store;
+	DfuMgr mgr;
+	DfuMgrCfg_t cfg = { &store, true, true, false, s_Sha, &s_BootCfg };
+	std::vector<uint32_t> workspace(8192);
+	std::vector<uint8_t> expanded(16384);
+	const std::vector<uint8_t> raw = Img("app4.bin");
+
+	CHECK(DfuStoreTgt(&store, HOST_SLOT0, HOST_SLOT0_SIZE));
+	CHECK(mgr.Init(cfg));
+	for (const char *file : { "lzma2.bin", "lzma2armthumb.bin" })
+	{
+		std::vector<uint8_t> compressed = Img(file);
+		auto import = [&](uint32_t size) {
+			return mgr.ImportCompressed(compressed.data(), compressed.size(), expanded.data(),
+										expanded.size(), workspace.data(), size);
+		};
+		int ops = g_HostMemOps;
+
+		CHECK(import(32) == DFU_IMG_ERR_SIZE);
+		compressed[520] ^= 1;
+		CHECK(import(32768) == DFU_IMG_ERR_HASH);
+		CHECK(g_HostMemOps == ops);
+		compressed[520] ^= 1;
+		CHECK(import(32768) == DFU_IMG_OK);
+		CHECK(mgr.Commit());
+		CHECK(Reboot() == HOST_SLOT0);
+		CHECK(!memcmp(HostFlash(HOST_SLOT0), raw.data(), raw.size()));
+	}
+}
+
 static void TestEncrypted(void)
 {
 	CryptoSoftAes cipher;
@@ -786,6 +819,7 @@ int main(int argc, char **argv)
 	s_BootCfg.bAllowNoRec = false;
 
 	TestNordicPackage();
+	TestCompressed();
 	TestEncrypted();
 	TestExternal();
 	TestTrial();
