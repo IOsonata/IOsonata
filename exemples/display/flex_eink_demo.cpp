@@ -29,14 +29,16 @@ int main()
 		{0, UART_RX_PIN, IOPINOP_FUNC1, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL},
 		{0, UART_TX_PIN, IOPINOP_FUNC1, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL},
 	};
+	alignas(4) static uint8_t txMem[CFIFO_MEMSIZE(256)];
 	static const UARTCfg_t uartCfg = {
 		.DevNo = 0, .pIOPinMap = uartPins, .NbIOPins = 2, .Rate = 1000000,
 		.DataBits = 8, .Parity = UART_PARITY_NONE, .StopBits = 1,
-		.FlowControl = UART_FLWCTRL_NONE, .bIntMode = true, .IntPrio = 6, .bDMAMode = true,
+		.FlowControl = UART_FLWCTRL_NONE, .bIntMode = true, .IntPrio = 6,
+		.bFifoBlocking = true, .TxMemSize = sizeof(txMem), .pTxMem = txMem, .bDMAMode = true,
 	};
 	static UARTDev_t uart;
 	alignas(4) static uint8_t logMem[SYSLOG_MEMSIZE(4, 96)];
-	static const SysLogCfg_t logCfg = {logMem, sizeof(logMem), 96, false};
+	static const SysLogCfg_t logCfg = {logMem, sizeof(logMem), 96, true};
 	static const IOPinCfg_t spiPins[] = SPI_PINS;
 	static const IOPinCfg_t panelPins[] = EPD_PINS;
 	static const SPICfg_t spiCfg = {
@@ -75,7 +77,8 @@ int main()
 			unsigned(SPI_DEVNO), (unsigned long)spi.Rate());
 	if (!panel.Init(panelCfg, &spi))
 	{
-		SysLogPrintf(log, "Panel init failed: cmd=0x%02x BUSY=%d\r\n",
+		SysLogPrintf(log, "Panel init failed: %s cmd=0x%02x BUSY=%d\r\n",
+				panel.BusyTimedOut() ? "BUSY timeout" : "SPI write",
 				(unsigned)panel.FailedCommand(), IOPinRead(busy.PortNo, busy.PinNo));
 		ShowFailure(2);
 	}
@@ -93,20 +96,23 @@ int main()
 		SysLogPrintf(log, "Page %u: starting refresh\r\n", page);
 		if (!panel.Enable())
 		{
-			SysLogPrintf(log, "Panel wake failed: cmd=0x%02x BUSY=%d\r\n",
+			SysLogPrintf(log, "Panel wake failed: %s cmd=0x%02x BUSY=%d\r\n",
+					panel.BusyTimedOut() ? "BUSY timeout" : "SPI write",
 					(unsigned)panel.FailedCommand(), IOPinRead(busy.PortNo, busy.PinNo));
 			ShowFailure(2);
 		}
 		if (!panel.Update())
 		{
-			SysLogPrintf(log, "Refresh failed: cmd=0x%02x BUSY=%d\r\n",
+			SysLogPrintf(log, "Refresh failed: %s cmd=0x%02x BUSY=%d\r\n",
+					panel.BusyTimedOut() ? "BUSY timeout" : "SPI write",
 					(unsigned)panel.FailedCommand(), IOPinRead(busy.PortNo, busy.PinNo));
 			ShowFailure(3);
 		}
 		panel.Disable();
 		if (panel.FailedCommand() >= 0)
 		{
-			SysLogPrintf(log, "Sleep failed: cmd=0x%02x BUSY=%d\r\n",
+			SysLogPrintf(log, "Sleep failed: %s cmd=0x%02x BUSY=%d\r\n",
+					panel.BusyTimedOut() ? "BUSY timeout" : "SPI write",
 					(unsigned)panel.FailedCommand(), IOPinRead(busy.PortNo, busy.PinNo));
 			ShowFailure(3);
 		}

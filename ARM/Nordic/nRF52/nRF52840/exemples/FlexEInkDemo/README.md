@@ -27,6 +27,6 @@ Host tests cover drawing, rotations, previous/current frame transfers, sleep and
 
 ## SysLog UART trace
 
-Open UART0 at 1,000,000 baud, 8N1, with flow control disabled, then reset. TX is P0.06 and RX is P0.08. The trace covers SPI setup, panel startup and each refresh. On failure it reports the controller command and the sampled BUSY level. A completed refresh reports whether BUSY was observed low after the refresh command.
+Open UART0 at 1,000,000 baud, 8N1, with flow control disabled, then reset. TX is P0.06 and RX is P0.08. The trace covers SPI setup, panel startup and each refresh. On failure it reports either an SPI write failure or a BUSY timeout, the controller command, and the sampled BUSY level. A completed refresh reports whether BUSY was observed low after the refresh command.
 
 LED1 lights at startup and goes out after a completed page. Repeating groups of one, two, three or four flashes indicate SPI initialization, panel initialization or wake, update or sleep, or UART/SysLog initialization failure, respectively.

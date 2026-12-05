@@ -117,13 +117,17 @@ int main()
 	assert(!panel.RefreshBusySeen());
 	bus.Fail = 0x13;
 	assert(!panel.Update() && !bus.Power && bus.Refreshes == 2);
-	assert(panel.FailedCommand() == 0x13);
+	assert(panel.FailedCommand() == 0x13 && !panel.BusyTimedOut());
 	bus.Fail = -1;
 	assert(panel.Enable() && panel.Update());
 	s_Ready = false;
 	s_Polls = 0;
 	panel.Reset();
 	assert(!panel.Valid() && s_Polls == 2000 && panel.FailedCommand() == 0x04);
+	assert(panel.BusyTimedOut());
 	s_Ready = true;
-	assert(panel.Enable() && panel.Update());
+	bus.Fail = 0x04;
+	assert(!panel.Enable() && panel.FailedCommand() == 0x04 && !panel.BusyTimedOut());
+	bus.Fail = -1;
+	assert(panel.Enable() && panel.Update() && !panel.BusyTimedOut());
 }

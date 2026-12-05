@@ -29,6 +29,7 @@ public:
 	bool Update();
 	// First command that failed or timed out during the operation, or -1.
 	int FailedCommand() const { return vFailedCommand; }
+	bool BusyTimedOut() const { return vbBusyTimedOut; }
 	bool RefreshBusySeen() const { return vbRefreshBusySeen; }
 
 protected:
@@ -44,6 +45,7 @@ private:
 	bool vbPrevious = false;
 	bool vbPowered = false;
 	bool vbRefreshBusySeen = false;
+	bool vbBusyTimedOut = false;
 	int vFailedCommand = -1;
 };
 

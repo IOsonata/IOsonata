@@ -66,6 +66,7 @@ bool EpdGDEW029M06::WaitReady(uint8_t Cmd)
 	}
 	if (vFailedCommand < 0)
 	{
+		vbBusyTimedOut = true;
 		vFailedCommand = Cmd;
 	}
 	return false;
@@ -122,6 +123,7 @@ void EpdGDEW029M06::Reset()
 
 	vbPrevious = false;
 	vFailedCommand = -1;
+	vbBusyTimedOut = false;
 	Valid(false);
 	if (!vpFrame)
 	{
@@ -179,6 +181,7 @@ bool EpdGDEW029M06::Update()
 		return false;
 	}
 	vFailedCommand = -1;
+	vbBusyTimedOut = false;
 	vbRefreshBusySeen = false;
 	ok = DrivePower(true) && (vbPrevious || WriteWhitePlane()) &&
 		Command(UC8151X_CMD_DTM2, vpFrame, FrameBytes);
