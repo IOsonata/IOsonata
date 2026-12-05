@@ -258,9 +258,12 @@ same Nordic-format public key. Replace the supplied demonstration key for a
 product. The application leaves the SoftDevice disabled and uses the DK
 debug-probe virtual COM port, P0.06 TX and P0.08 RX, at 115200 baud. Use the
 Nordic nRF5 SDK-compatible host tool with a ZIP signed for this board.
+The DK advertises a 64-byte serial MTU to keep each encoded write within one
+J-Link virtual COM USB packet. A packet receipt notification interval of one
+makes the host wait for the receiver's offset and CRC after each write.
 
 ```sh
-nrfutil dfu serial --package release.zip --port "$PORT" --baud-rate 115200 --flow-control 0
+nrfutil dfu serial --package release.zip --port "$PORT" --baud-rate 115200 --flow-control 0 --packet-receipt-notification 1
 ```
 
 The generic `DfuNordicObjects` receiver checks the signed init command and

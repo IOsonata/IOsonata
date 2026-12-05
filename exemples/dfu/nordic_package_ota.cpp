@@ -14,7 +14,7 @@ static const IOPinCfg_t s_Pins[] = UART_PINS;
 alignas(4) static uint8_t s_Rx[CFIFO_MEMSIZE(1024)];
 alignas(4) static uint8_t s_Tx[CFIFO_MEMSIZE(128)];
 alignas(4) static uint8_t s_Object[4096];
-static uint8_t s_Frame[257];
+static uint8_t s_Frame[DFU_UART_MTU + 1];
 static const UARTCfg_t s_UartCfg = {
 	.DevNo = UART_DEVNO,
 	.pIOPinMap = s_Pins,
@@ -57,7 +57,7 @@ int main()
 		der[DFU_IMG_P256_DER_POINT + 32 + i] = pk[63-i];
 	}
 	if (!DfuStoreTgt(&store, start, (uintptr_t)__dfu_nordic_stage_end - start) ||
-		!objects.Init(store, keys, s_Object, sizeof(s_Object), sizeof(s_Frame)-1) ||
+		!objects.Init(store, keys, s_Object, sizeof(s_Object), DFU_UART_MTU) ||
 		!uart.Init(s_UartCfg) || !serial.Init(objects, uart, s_Frame, sizeof(s_Frame)))
 	{
 		return 1;

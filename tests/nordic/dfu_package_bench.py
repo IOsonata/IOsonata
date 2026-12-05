@@ -212,6 +212,23 @@ def ping(port):
         raise ValueError("No Nordic DFU application ping on " + port)
 
 
+def report_transfer_state(port, init, data):
+    """Read the receiver offsets before the temporary signed package is removed."""
+    import serial
+    with serial.Serial(port, 115200, timeout=1, write_timeout=1) as uart:
+        for kind, name, payload in ((1, "init packet", init), (2, "firmware", data)):
+            uart.write(bytes((6, kind, 0xC0)))  # SELECT
+            frame = uart.read_until(b"\xc0", size=32)
+            reply = frame[:-1].replace(b"\xdb\xdc", b"\xc0").replace(b"\xdb\xdd", b"\xdb")
+            if not frame.endswith(b"\xc0") or len(reply) != 15 or reply[:3] != b"\x60\x06\x01":
+                print(f"No valid SELECT reply for {name}", flush=True)
+                return
+            _, offset, crc = struct.unpack_from("<III", reply, 3)
+            print(f"{name}: receiver has {offset}/{len(payload)} bytes, CRC 0x{crc:08x}", flush=True)
+            if offset <= len(payload):
+                print(f"  Package CRC at that offset: 0x{zlib.crc32(payload[:offset]):08x}", flush=True)
+
+
 def bench(args, out, cli, sd, app, boot, steps):
     from intelhex import IntelHex
     from serial.tools import list_ports
@@ -247,8 +264,15 @@ def bench(args, out, cli, sd, app, boot, steps):
     print("Factory application and bootloader v1 PASS", flush=True)
     for package, init, data, installed_app, installed_boot, av, bv, validation in steps:
         print(f"Testing {package.stem}", flush=True)
-        run(*cli, "dfu", "serial", "--package", package, "--port", port,
-            "--baud-rate", 115200, "--flow-control", 0)
+        try:
+            run(*cli, "dfu", "serial", "--package", package, "--port", port,
+                "--baud-rate", 115200, "--flow-control", 0, "--packet-receipt-notification", 1)
+        except subprocess.CalledProcessError:
+            try:
+                report_transfer_state(port, init, data)
+            except OSError as err:
+                print(f"Could not read DFU receiver state: {err}", flush=True)
+            raise
         ping(port)
         image = readback()
         consumed(image, init, data)
