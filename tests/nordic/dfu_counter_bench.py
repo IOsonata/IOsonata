@@ -171,7 +171,7 @@ def main():
     with tempfile.TemporaryDirectory() as scratch:
         work = Path(scratch)
         python = bench_python(bool(args.install_power_cut or args.usb_recovery_cut), work, signing=True, ble=use_ble,
-                              jlink=bool(args.install_power_cut))
+                              jlink=bool(args.install_power_cut or args.usb_recovery_cut))
         if python != Path(sys.executable):
             sys.exit(subprocess.call([str(python), __file__, *sys.argv[1:]]))
         out = args.prepare or work / "bench"

@@ -3,6 +3,8 @@ import asyncio
 import hashlib
 import subprocess
 
+import pylink
+
 from serial.tools import list_ports
 from smp.image_management import IMG_MGMT_ERR
 from smpclient import SMPClient
@@ -13,9 +15,9 @@ from smpclient.transport.ble import SMPBLETransport
 from smpclient.transport.serial import SMPSerialTransport
 
 from dfu_ble_interrupt import check_slots, device_address, image_digest
-from dfu_counter_bench import (APP, COUNTER, DONE, RECORD, STAGE, UNIT, counter_page,
+from dfu_counter_bench import (APP, BOOT, COUNTER, DONE, RECORD, STAGE, UNIT, counter_page,
                                record_body, sign_fixture)
-from dfu_package_bench import readback, require, run, select_probe
+from dfu_package_bench import readback, require, select_probe
 
 PREFIX = 4352
 PAGE = 4096
@@ -56,6 +58,60 @@ async def recovery_port(probe, timeout):
                 print(label, flush=True)
                 subprocess.run([*probe, "--memrd", addr, "--n", size], timeout=15)
         raise ValueError("Timed out waiting for both the selected probe and native USB recovery CDC.") from None
+
+
+async def enter_recovery(probe):
+    serial = probe[-1]
+    flag = 0x2003fff0
+    request = 0x56434552
+    link = pylink.JLink()
+    link.open(serial_no=int(serial))
+    try:
+        link.set_tif(pylink.enums.JLinkInterfaces.SWD)
+        link.connect("NRF52840_XXAA", speed=1000)
+        link.exec_command("SetAllowFlashCache = 0")
+        entry = link.memory_read32(BOOT + 4, 1)[0]
+        require(entry & 1 and BOOT < entry < 0x100000, f"Invalid stage 0 reset vector {entry:#x}")
+        entry &= ~1
+        link.reset(halt=True)
+        require(link.halted(), "Could not halt the DK at reset")
+        if link.register_read("PC") != entry:
+            bp = link.hardware_breakpoint_set(entry, thumb=True)
+            try:
+                require(link.restart(), "Could not start the MBR")
+                for _ in range(100):
+                    if link.halted():
+                        break
+                    await asyncio.sleep(0.05)
+                if not link.halted():
+                    link.halt()
+                pc = link.register_read("PC")
+                require(pc == entry, f"Stage 0 entry {entry:#x} was not reached; PC {pc:#x}")
+            finally:
+                link.breakpoint_clear(bp)
+        # Deliver the request after the MBR has handed control to stage 0.
+        link.memory_write32(flag, [request])
+        require(link.memory_read32(flag, 1) == [request], "Recovery request RAM readback failed")
+        print(f"Stage 0 reached at {entry:#x}; recovery request written and verified.", flush=True)
+        require(link.restart(), "Could not resume stage 0")
+        try:
+            return await asyncio.wait_for(wait_ports(serial, True), timeout=30)
+        except asyncio.TimeoutError:
+            link.halt()
+            pc = link.register_read("PC")
+            word = link.memory_read32(flag, 1)[0]
+            power = link.memory_read32(0x40000438, 1)[0]
+            mask = link.memory_read32(0x40027300, 1)[0]
+            enable, pullup = link.memory_read32(0x40027500, 2)
+            raise ValueError(f"USB recovery timeout: PC={pc:#x}, request={word:#x}, "
+                             f"USBREGSTATUS={power:#x}, INTEN={mask:#x}, "
+                             f"ENABLE={enable}, USBPULLUP={pullup}, ports={ports(serial)}") from None
+    finally:
+        try:
+            if link.target_connected() and link.halted():
+                link.restart()
+        finally:
+            link.close()
 
 
 async def slot_state(client):
@@ -112,12 +168,8 @@ async def recovery_cut(out, args, app):
             "Expected the completed install-cut-4 bench on this probe")
     port, _ = ports(serial)
     if not port:
-        # __dfu_flag in the native nRF52840 layout, consumed by DfuRecoveryAsked().
-        print("Requesting USB recovery over SWD. Keep both USB cables connected and buttons released.",
-              flush=True)
-        run(*probe, "--memwr", "0x2003fff0", "--val", "0x56434552")
-        run(*probe, "--reset")
-    port = await recovery_port(probe, 30)
+        print("Entering USB recovery. Keep both USB cables connected and buttons released.", flush=True)
+        port = await enter_recovery(probe)
     print(f"Native USB recovery detected on {port}.", flush=True)
     async with SMPClient(SMPSerialTransport(), port, timeout_s=30) as client:
         slot = await slot_state(client)
