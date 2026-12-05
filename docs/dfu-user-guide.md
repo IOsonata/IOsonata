@@ -74,13 +74,18 @@ imgtool sign --key key.pem --version "$version" --security-counter 2 \
   "$app/BleOta.bin" "$signed_image"
 ```
 
-Once a device has installed an image with counter 2, it refuses images with a
-lower counter, with the version check on or off. Releases signed without
-`--security-counter` have counter 0. Keep the counter at the same value until
-a release needs to retire the earlier ones: it can only go up. The device
-keeps the counter in its counter area when the layout has one, and otherwise
-in the record of the running image, see
-[DFU architecture](architecture/dfu.md#security-counter).
+Once the device records counter 2, it refuses images with a lower counter,
+even when version downgrades are allowed. The stock nRF52840 `DfuBoot`
+records the counter during permanent installation. In the external-staging
+trial configuration, the previous counter stays in force during the first
+boot. After the application confirms and resets, stage 0 verifies the new
+image and records its counter. A reset before confirmation restores the
+previous signed release.
+
+Releases signed without `--security-counter` have counter 0. Keep the same
+value until a release needs to retire the earlier ones. The device keeps the
+counter in its counter area when the layout has one, and otherwise in the
+record of the running image. See [DFU architecture](architecture/dfu.md#security-counter).
 
 ### nRF52840/S140 provisioning and migration
 
@@ -195,6 +200,14 @@ images can be distinguished in `smpmgr image state-read`.
 | Power loss during installation | Upload and activate the higher-counter image. Interrupt power during the stage 0 copy into slot 0. Use a debugger breakpoint during the payload copy to establish the interruption point. Remove all power sources, including probe and USB back-power. Restore power and verify the expected higher-counter hash is active. |
 | Recovery interruption | Enter USB recovery and interrupt a direct upload after stage 0 has erased the record and before it commits the replacement. Power-cycle the board. The counter page retains the previously recorded minimum. |
 | Counter enforcement after power loss | Through USB recovery, the lower-counter signed image must be refused. The same-version image at the recorded counter must install. Reset and confirm its active hash over BLE. |
+
+The nRF52840 Release bootloader also passed an emulated permanent install
+with counter 2 interrupted at eight NVMC writes. These covered all four
+words of the counter entry, a payload write, a verification record write
+and the last two trailer writes. After each restart the bootloader reached
+the SoftDevice entry with the expected payload in slot 0 and counter 2 in
+flash. The emulator reports the interrupted address and fails if the
+requested write is never reached.
 
 USB recovery and BLE update have earlier board results. Record the boot
 revision, signed hashes, counter values and actual observations for this

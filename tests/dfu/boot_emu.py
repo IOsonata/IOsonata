@@ -99,11 +99,15 @@ flash_mode = [0]   # nRF52 NVMC CONFIG, nRF54 RRAMC write enable
 errors = []
 # Power loss: "cut:N" stops the core at the N-th flash word write, then the
 # next run starts from reset on what the memory holds.
-cut = [int(SCEN.split(":")[1]) if SCEN.startswith("cut:") else 0, False]
+cut_at = int(SCEN.split(":")[1]) if SCEN.startswith("cut:") else None
+cut_addr = None
+if cut_at is not None and cut_at <= 0:
+    sys.exit("cut:N requires a positive flash write number")
 
 # Before the store lands: check the controller mode and, on NOR, that the
 # bits written are still erased. The store itself then goes through.
 def hook_flash_w(uc, access, addr, size, value, ud):
+    global cut_addr
     old = int.from_bytes(uc.mem_read(addr, size), "little")
     value &= (1 << (8 * size)) - 1
     if flash_mode[0] != 1:
@@ -111,9 +115,8 @@ def hook_flash_w(uc, access, addr, size, value, ud):
     if N52 and (old & value) != value:
         stats["nor_bad"] += 1
     stats["writes"] += 1
-    if cut[0] > 0 and stats["writes"] >= cut[0]:
-        cut[0] = 0
-        cut[1] = True
+    if stats["writes"] == cut_at:
+        cut_addr = addr
         uc.emu_stop()
 
 def hook_periph_w(uc, access, addr, size, value, ud):
@@ -173,11 +176,12 @@ def run():
     uc.reg_write(UC_ARM_REG_SP, sp)
     uc.emu_start(pc | 1, stop, timeout=int(sys.argv[5]) if len(sys.argv) > 5 else 900_000_000)
 
+cut_restarted = False
 for attempt in range(4):
     try:
         run()
-        if cut[1]:
-            cut[1] = False
+        if cut_addr is not None and not cut_restarted:
+            cut_restarted = True
             stats["resets"] += 1
             continue
         break
@@ -216,8 +220,6 @@ if T == "54":
 else:
     print("  MBR calls:", ["cmd %d addr 0x%x" % b for b in mbr])
     ok = ok and (SCEN == "tamper" or mbr[-1:] == [(6, 0x1000)])
-if SCEN.startswith("cut:"):
-    ok = ok and stats["resets"] >= 1
 if SCEN == "tamper":
     ok = pc != stop and not installed and done == 0x454E4F44
 if len(sys.argv) > 6:
@@ -233,7 +235,11 @@ if len(sys.argv) > 6:
 for e in errors[:5]:
     print("  error:", e)
 ok = ok and not errors
-if SCEN.startswith("cut:"):
-    ok = ok and stats["resets"] >= 1
+if cut_at is not None:
+    if cut_restarted:
+        print("  injected power cut at flash write %d, address 0x%x" % (cut_at, cut_addr))
+    else:
+        print("  no restart from a power cut at flash write %d" % cut_at)
+    ok = ok and cut_restarted
 print("RESULT:", "PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
