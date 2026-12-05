@@ -103,9 +103,10 @@ int main()
 		}
 		if (!panel.Update())
 		{
-			SysLogPrintf(log, "Refresh failed: %s cmd=0x%02x BUSY=%d\r\n",
+			SysLogPrintf(log, "Refresh failed: %s cmd=0x%02x BUSY=%d, refresh BUSY seen=%u\r\n",
 					panel.BusyTimedOut() ? "BUSY timeout" : "SPI write",
-					(unsigned)panel.FailedCommand(), IOPinRead(busy.PortNo, busy.PinNo));
+					(unsigned)panel.FailedCommand(), IOPinRead(busy.PortNo, busy.PinNo),
+					unsigned(panel.RefreshBusySeen()));
 			ShowFailure(3);
 		}
 		panel.Disable();

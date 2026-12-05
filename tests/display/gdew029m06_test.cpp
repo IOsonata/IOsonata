@@ -11,6 +11,7 @@ static bool s_Ready = true;
 static unsigned s_Polls;
 // Commands are bytes, command parameters have bit 8 set, and 0x200 marks reset.
 static std::vector<unsigned> s_Trace;
+static unsigned s_ReadyReads;
 static unsigned s_BusyReads;
 void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE) {}
 void IOPinSet(int, int Pin) { if (!Pin) { s_Data = true; } }
@@ -20,6 +21,7 @@ int IOPinRead(int, int Pin)
 {
 	assert(Pin == 2);
 	s_Polls++;
+	if (s_ReadyReads) { --s_ReadyReads; return 1; }
 	if (s_BusyReads) { --s_BusyReads; return 0; }
 	return s_Ready;
 }
@@ -31,6 +33,8 @@ public:
 	std::vector<uint8_t> Shown;
 	unsigned Refreshes = 0;
 	int Fail = -1;
+	unsigned RefreshReadyReads = 0;
+	unsigned RefreshBusyReads = 12;
 	bool Power = false;
 	bool Sleep = false;
 
@@ -78,7 +82,8 @@ public:
 				assert(Previous.size() == Current.size());
 				Shown = Current;
 				Refreshes++;
-				if (Refreshes == 1) { s_BusyReads = 12; }
+				s_ReadyReads = RefreshReadyReads;
+				s_BusyReads = RefreshBusyReads;
 			}
 		}
 		else if (vCmd == 0x10) { Previous.insert(Previous.end(), pData, pData + Len); }
@@ -152,10 +157,18 @@ int main()
 	assert(panel.Enable());
 	assert((s_Trace == std::vector<unsigned>{
 		0x200, 0x200, 0x200, 0x04, 0x71, 0x00, 0x11f, 0x50, 0x197, 0x71}));
-	assert(panel.Update() && bus.Refreshes == 2);
-	assert(!panel.RefreshBusySeen());
+	bus.RefreshBusyReads = 0;
+	assert(!panel.Update() && bus.Refreshes == 2);
+	assert(panel.BusyTimedOut() && panel.FailedCommand() == 0x12);
+	assert(!panel.RefreshBusySeen() && !bus.Power);
+	assert(std::all_of(bus.Previous.begin(), bus.Previous.end(), [](uint8_t b) { return b == 255; }));
+
+	bus.RefreshReadyReads = 25;
+	bus.RefreshBusyReads = 2;
+	assert(panel.Enable() && panel.Update() && bus.Refreshes == 3);
+	assert(panel.RefreshBusySeen() && !panel.BusyTimedOut());
 	bus.Fail = 0x13;
-	assert(!panel.Update() && !bus.Power && bus.Refreshes == 2);
+	assert(!panel.Update() && !bus.Power && bus.Refreshes == 3);
 	assert(panel.FailedCommand() == 0x13 && !panel.BusyTimedOut());
 	bus.Fail = -1;
 	assert(panel.Enable() && panel.Update());

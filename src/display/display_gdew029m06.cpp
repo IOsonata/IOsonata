@@ -54,7 +54,10 @@ bool EpdGDEW029M06::Command(uint8_t Cmd, const uint8_t *pData, int Len)
 bool EpdGDEW029M06::WaitReady(uint8_t Cmd)
 {
 	const IOPinCfg_t &busy = vCfg.pPins[2];
-	for (unsigned i = 0; i < 1000; i++)
+	const bool refresh = Cmd == UC8151X_CMD_DRF;
+	unsigned i;
+
+	for (i = 0; i < 1000; i++)
 	{
 		if (!Command(UC8151X_CMD_FLG))
 		{
@@ -63,9 +66,12 @@ bool EpdGDEW029M06::WaitReady(uint8_t Cmd)
 		msDelay(10);
 		if (IOPinRead(busy.PortNo, busy.PinNo))
 		{
-			return true;
+			if (!refresh || vbRefreshBusySeen)
+			{
+				return true;
+			}
 		}
-		if (Cmd == UC8151X_CMD_DRF)
+		else if (refresh)
 		{
 			vbRefreshBusySeen = true;
 		}
