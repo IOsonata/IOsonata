@@ -126,7 +126,7 @@ and application scripts both stop their RAM at `__dfu_flag`.
 | Layout | Boot | Slot 0 | Slot 1 | Update |
 |---|---|---|---|---|
 | nRF52832 xxAA S132 | 0x74000, 48 KB | 0x26000, 148 KB | 152 KB | BLE, wire |
-| nRF52840 S140 | 0xF4000, 48 KB | 0x27000, 400 KB | 408 KB | BLE, USB CDC (SMP) |
+| nRF52840 S140 | 0xF4000, 48 KB | 0x27000, 396 KB | 408 KB | BLE, USB CDC (SMP) |
 | nRF52805 / nRF52810 S112 | 0x27000, 36 KB | 0x19000, 40 KB | none | wire |
 | nRF5340 application | 0x0, 48 KB | 0xD000, 972 KB | none | wire |
 | nRF5340 network | 0x1000000, 36 KB | 106 KB | 110 KB | BLE, wire |
@@ -253,8 +253,9 @@ __dfu_cnt_start = <address>;
 __dfu_cnt_end   = <address>;
 ```
 
-None of the supplied layouts defines them yet: where the flash comes from is a
-choice per product. On a provisioned device with a counter area, stage 0
+The native nRF52840/S140 layout reserves one 4 KiB page at 0x8A000.
+Its 16-byte state units provide room for 256 counter increases on a fresh
+page. The other supplied layouts leave the choice of flash to the product. On a provisioned device with a counter area, stage 0
 authenticates slot 0 and records its higher counter before the first start,
 even when routine boot verification is disabled. A persistence error keeps
 the device in recovery.

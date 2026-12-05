@@ -59,7 +59,7 @@ The example boot trusts the public key paired with the repository's
 development key. For a product, keep the signing key private and build
 `DfuBoot` with its matching public key. Here `0x65FE0` is the nRF52840
 slot 1 capacity after reserving its two 16-byte trailer units. Slot 0 limits
-the application payload to 400 KiB.
+the application payload to 396 KiB.
 
 ## Rollback protection
 
@@ -81,6 +81,31 @@ a release needs to retire the earlier ones: it can only go up. The device
 keeps the counter in its counter area when the layout has one, and otherwise
 in the record of the running image, see
 [DFU architecture](architecture/dfu.md#security-counter).
+
+### nRF52840/S140 provisioning and migration
+
+The native boot and application share a 4 KiB counter page at
+`0x8A000..0x8AFFF`. Slot 0 still starts at `0x27000` and now holds 396 KiB.
+Slot 1, its trailer, the bond store, the record and the boot start at their
+previous addresses. A fresh page holds 256 counter increases. Signing several
+releases at the same counter consumes a single entry.
+
+For first provisioning, start with the counter page erased. For migration,
+check the installed payload length in its signed image and read the new
+counter page before programming the new boot. Older layouts allowed 400 KiB.
+Install a signed application of 396 KiB or less using the existing boot
+before migrating any larger application. Complete any pending update first.
+Previously used flash can contain bytes from an older, larger application
+even when the current payload fits. Establish a blank counter page during the
+one-time migration from the old layout, after checking it is outside the
+installed payload. Preserve the page during all subsequent programming and
+bootloader updates. A mass erase removes the recorded minimum.
+
+Program the counter-aware boot and use a signed application with the intended
+nonzero security counter. Stage 0 records that value when it first verifies
+the installed image. An older signed application that fits slot 0 still uses
+the same upload slot and trailer. Its upload protocol may accept a candidate
+that the new stage 0 rejects at installation.
 
 ## Provision a board and install its first application
 
@@ -144,7 +169,7 @@ physical slot 1 for staging.
 
 Full-image application-side OTA needs a complete running image and enough
 separate storage for the signed replacement. The native nRF52840/S140 layout
-provides 400 KiB for slot 0 and 408 KiB for slot 1. The nRF52832 xxAA/S132
+provides 396 KiB for slot 0 and 408 KiB for slot 1. The nRF52832 xxAA/S132
 layout provides 148 KiB and 152 KiB respectively. A 600 KiB payload exceeds
 both native layouts. A 300 KiB payload fits the nRF52840 slots but exceeds
 the nRF52832 slots. Include any linked SDC code when measuring the payload.
@@ -154,3 +179,23 @@ The native nRF52840 example uses SMP over USB CDC. The Nordic SDK
 `dfu_ble` and `dfu_usb` projects use their own layouts and packages.
 See [DFU architecture](architecture/dfu.md) and the
 [DfuWire protocol](architecture/dfu_wire.md).
+
+
+## nRF52840 counter and interrupted-update board checks
+
+Use a bench board with the counter-aware boot. Prepare two signed builds of
+the same working BleOta application with the same release version and two
+successive security counters. Use values appropriate for this bench board.
+Record the SHA-256 image hashes reported by `imgtool dumpinfo` so the two
+images can be distinguished in `smpmgr image state-read`.
+
+| Check | Hardware observation required to pass |
+|---|---|
+| Interrupted BLE upload | With an application running, interrupt a BLE upload before completion. On reconnect, slot 0 is active. A partial slot 1 is absent or reported as unbootable, and cannot be marked pending. |
+| Power loss during installation | Upload and activate the higher-counter image. Interrupt power during the stage 0 copy into slot 0. Use a debugger breakpoint during the payload copy to establish the interruption point. Remove all power sources, including probe and USB back-power. Restore power and verify the expected higher-counter hash is active. |
+| Recovery interruption | Enter USB recovery and interrupt a direct upload after stage 0 has erased the record and before it commits the replacement. Power-cycle the board. The counter page retains the previously recorded minimum. |
+| Counter enforcement after power loss | Through USB recovery, the lower-counter signed image must be refused. The same-version image at the recorded counter must install. Reset and confirm its active hash over BLE. |
+
+USB recovery and BLE update have earlier board results. Record the boot
+revision, signed hashes, counter values and actual observations for this
+counter layout when running these checks.

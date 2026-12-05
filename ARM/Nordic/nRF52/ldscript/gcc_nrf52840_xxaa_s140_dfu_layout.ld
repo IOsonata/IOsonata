@@ -7,7 +7,8 @@
  *
  *   0x000000 - 0x000FFF  MBR
  *   0x001000 - 0x026FFF  S140
- *   0x027000 - 0x08AFFF  slot 0, application   400 KB
+ *   0x027000 - 0x089FFF  slot 0, application   396 KB
+ *   0x08A000 - 0x08AFFF  security counter log    4 KB
  *   0x08B000 - 0x0F0FFF  slot 1, upload        408 KB, trailer at the end
  *   0x0F1000 - 0x0F2FFF  NVM0, bond store        8 KB
  *   0x0F3000 - 0x0F3FFF  record of slot 0        4 KB
@@ -16,8 +17,8 @@
  * Slot 0 starts at the end of the SoftDevice: the SoftDevice starts the
  * application there and forwards its interrupts there.
  *
- * Slot 1 is one unit larger than slot 0, for the image header, the TLV areas
- * and the trailer that come with a slot 0 sized payload.
+ * The counter occupies its own erase page. Slot 1 and its trailer keep their
+ * original addresses, including for applications built with the older layout.
  *
  * __dfu_flag is the recovery request word, the last 16 bytes of RAM: the
  * boot and the application both stop their RAM short of it, so neither
@@ -26,7 +27,9 @@
 
 __dfu_flag			= 0x2003FFF0;
 __dfu_slot0_start	= 0x00027000;
-__dfu_slot0_end		= 0x0008B000;
+__dfu_slot0_end		= 0x0008A000;
+__dfu_cnt_start		= 0x0008A000;
+__dfu_cnt_end		= 0x0008B000;
 __dfu_slot1_start	= 0x0008B000;
 __dfu_slot1_end		= 0x000F1000;
 __dfu_nvm0_start	= 0x000F1000;
@@ -35,3 +38,7 @@ __dfu_rec_start		= 0x000F3000;
 __dfu_rec_end		= 0x000F4000;
 __dfu_boot_start	= 0x000F4000;
 __dfu_boot_end		= 0x00100000;
+
+ASSERT(__dfu_slot0_end == __dfu_cnt_start && __dfu_cnt_end == __dfu_slot1_start &&
+       (__dfu_cnt_start % 0x1000) == 0 && __dfu_cnt_end - __dfu_cnt_start == 0x1000,
+       "nRF52840 security counter must own one erase page between slots")

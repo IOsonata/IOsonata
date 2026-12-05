@@ -4,7 +4,7 @@
 # SoftDevice start) and nRF54L15 (RRAMC, VTOR start). Checks the install from
 # slot 1 and the jump.
 #
-# boot_emu.py 52|52832|54 <boot.elf> <signed app.bin> [scenario [timeout us]]
+# boot_emu.py 52|52832|54 <boot.elf> <signed app.bin> [scenario [timeout us [expected counter]]]
 #
 # 52 is the nRF52840.
 #
@@ -220,6 +220,16 @@ if SCEN.startswith("cut:"):
     ok = ok and stats["resets"] >= 1
 if SCEN == "tamper":
     ok = pc != stop and not installed and done == 0x454E4F44
+if len(sys.argv) > 6:
+    expected = int(sys.argv[6], 0)
+    unit = sym.get("__dfu_state_unit", 16)
+    start, end = sym["__dfu_cnt_start"], sym["__dfu_cnt_end"]
+    entries = [struct.unpack("<III", uc.mem_read(addr, 12))
+               for addr in range(start, end, unit)]
+    highest = max((counter for magic, counter, inv in entries
+                   if magic == 0x544E4353 and counter ^ inv == 0xFFFFFFFF), default=0)
+    print("  persistent counter %d (expected %d)" % (highest, expected))
+    ok = ok and highest == expected
 for e in errors[:5]:
     print("  error:", e)
 ok = ok and not errors
