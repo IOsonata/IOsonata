@@ -203,6 +203,7 @@ void EpdGDEW029M06::ResetPin()
 void EpdGDEW029M06::Reset()
 {
 	uint8_t panel = 0x1f; // M06 black/white full refresh, waveform from OTP.
+	uint8_t resolution[] = {NativeWidth, NativeHeight >> 8, NativeHeight & 0xff};
 	uint8_t interval = 0x97;
 	uint8_t sleepInterval = 0xf7;
 	uint8_t sleepKey = 0xa5;
@@ -238,6 +239,7 @@ void EpdGDEW029M06::Reset()
 	{
 		msDelay(10);
 		Valid(Command(UC8151X_CMD_PSR, &panel, 1) &&
+			  Command(UC8151X_CMD_TRES, resolution, sizeof(resolution)) &&
 			  Command(UC8151X_CMD_CDI, &interval, 1) && WaitReady(UC8151X_CMD_CDI));
 	}
 	if (!Valid())

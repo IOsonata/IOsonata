@@ -107,6 +107,7 @@ public:
 		else if (vCmd == 0x10) { Previous.insert(Previous.end(), pData, pData + Len); }
 		else if (vCmd == 0x13) { Current.insert(Current.end(), pData, pData + Len); }
 		else if (vCmd == 0x00) { assert(Len == 1 && *pData == 0x1f); }
+		else if (vCmd == 0x61) { assert(Len == 3 && pData[0] == 0x80 && pData[1] == 0x01 && pData[2] == 0x28); }
 		else if (vCmd == 0x50) { assert(Len == 1 && (*pData == 0x97 || *pData == 0xf7)); }
 		else if (vCmd == 0x07) { assert(!Power && *pData == 0xa5); Sleep = true; }
 		return Len;
@@ -146,7 +147,7 @@ int main()
 	assert(s_Log.find("SPI cmd=0x50 1/1, param=0xf7 1/1") != std::string::npos);
 	assert((s_Trace == std::vector<unsigned>{
 		0x200, 0x50, 0x1f7, 0x02, 0x71, 0x07, 0x1a5,
-		0x200, 0x200, 0x200, 0x04, 0x71, 0x00, 0x11f, 0x50, 0x197, 0x71}));
+		0x200, 0x200, 0x200, 0x04, 0x71, 0x00, 0x11f, 0x61, 0x50, 0x197, 0x71}));
 	s_Trace.clear();
 	assert(panel.Enable() && s_Trace.empty());
 	assert(panel.Width() == 128 && panel.Height() == 296);
@@ -177,7 +178,7 @@ int main()
 	s_Trace.clear();
 	assert(panel.Enable());
 	assert((s_Trace == std::vector<unsigned>{
-		0x200, 0x200, 0x200, 0x04, 0x71, 0x00, 0x11f, 0x50, 0x197, 0x71}));
+		0x200, 0x200, 0x200, 0x04, 0x71, 0x00, 0x11f, 0x61, 0x50, 0x197, 0x71}));
 	bus.RefreshBusyReads = 0;
 	s_Log.clear();
 	assert(!panel.Update() && bus.Refreshes == 2);
