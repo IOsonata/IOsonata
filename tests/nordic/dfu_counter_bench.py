@@ -74,6 +74,8 @@ def prepare(out, sd_path, app_path, boot_path):
     app = firmware(IntelHex(str(app_path)), APP, COUNTER)
     sd.start_addr = boot.start_addr = None
     sd.merge(boot)
+    # SW5 on the nRF52840 DK drives P0.18. A chip erase clears both UICR selectors.
+    sd.puts(0x10001200, struct.pack("<II", 18, 18))
     sd.write_hex_file(str(out / "factory.hex"))
     fixtures = {}
     for name, counter in (("one", 1), ("two", 2), ("two-peer", 2)):

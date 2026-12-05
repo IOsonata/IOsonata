@@ -1,6 +1,7 @@
 """Interrupt native USB recovery on the DK left at counter 4 by the install bench."""
 import asyncio
 import hashlib
+import subprocess
 
 from serial.tools import list_ports
 from smp.image_management import IMG_MGMT_ERR
@@ -14,7 +15,7 @@ from smpclient.transport.serial import SMPSerialTransport
 from dfu_ble_interrupt import check_slots, device_address, image_digest
 from dfu_counter_bench import (APP, COUNTER, DONE, RECORD, STAGE, UNIT, counter_page,
                                record_body, sign_fixture)
-from dfu_package_bench import readback, require, select_probe
+from dfu_package_bench import readback, require, run, select_probe
 
 PREFIX = 4352
 PAGE = 4096
@@ -37,6 +38,19 @@ async def wait_ports(serial, connected):
         if not connected and not native and not debug:
             return
         await asyncio.sleep(0.25)
+
+
+async def recovery_port(probe, timeout):
+    try:
+        return await asyncio.wait_for(wait_ports(probe[-1], True), timeout)
+    except asyncio.TimeoutError:
+        native, debug = ports(probe[-1])
+        print(f"After {timeout}s: native CDC 1915:5300 = {native}, J-Link CDC = {debug}", flush=True)
+        if debug:
+            # Read the physical reset selectors and the one-shot request left in RAM.
+            for addr, size in (("0x10001200", "8"), ("0x2003fff0", "4")):
+                subprocess.run([*probe, "--memrd", addr, "--n", size], timeout=15)
+        raise ValueError("Check the data cable on the DK connector marked nRF USB.") from None
 
 
 async def slot_state(client):
@@ -91,10 +105,15 @@ async def recovery_cut(out, args, app):
     staged = flash.gets(STAGE, len(previous))
     require(image_digest(staged) == image_digest(previous) and flash.gets(DONE, 4) == b"DONE",
             "Expected the completed install-cut-4 bench on this probe")
-    print("Connect both USB cables and hold BUTTON1. Reset the DK using RESET or run this "
-          "in a second terminal:\n" + " ".join([*probe, "--reset"]), flush=True)
-    port = await wait_ports(serial, True)
-    print("Native USB recovery detected. Release BUTTON1.", flush=True)
+    port, _ = ports(serial)
+    if not port:
+        # __dfu_flag in the native nRF52840 layout, consumed by DfuRecoveryAsked().
+        print("Requesting USB recovery over SWD. Keep both USB cables connected and buttons released.",
+              flush=True)
+        run(*probe, "--memwr", "0x2003fff0", "--val", "0x56434552")
+        run(*probe, "--reset")
+    port = await recovery_port(probe, 30)
+    print(f"Native USB recovery detected on {port}.", flush=True)
     async with SMPClient(SMPSerialTransport(), port, timeout_s=30) as client:
         slot = await slot_state(client)
         require((slot.bootable and slot.hash in (image_digest(previous), image_digest(peer))) or
@@ -108,10 +127,7 @@ async def recovery_cut(out, args, app):
     await asyncio.sleep(2)
     require(ports(serial) == (None, False), "A USB cable returned before the power-off check")
     print("Reconnect both cables. Leave BUTTON1 released for automatic recovery.", flush=True)
-    try:
-        port = await asyncio.wait_for(wait_ports(serial, True), timeout=120)
-    except asyncio.TimeoutError:
-        raise ValueError(f"Recovery did not enumerate after reconnect: native port, debug probe = {ports(serial)}")
+    port = await recovery_port(probe, 120)
     async with SMPClient(SMPSerialTransport(), port, timeout_s=30) as client:
         require(not (await slot_state(client)).bootable, "Interrupted image is bootable")
         check_partial(readback(probe, out), payload)

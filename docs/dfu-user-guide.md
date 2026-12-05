@@ -293,9 +293,14 @@ python3 tests/nordic/dfu_counter_bench.py --usb-recovery-cut
 ```
 
 You can pass the DK's Bluetooth identifier after the option for the final
-active-image check. At the first prompt, hold BUTTON1 and reset the DK
-with RESET or with the displayed `nrfjprog` command in a second terminal.
-Release BUTTON1 when the bench detects native USB recovery (`1915:5300`). The bench
+active-image check. Leave both buttons released. The bench asks stage 0 for
+recovery by setting its reserved RAM request word over SWD and issuing a
+system reset. It waits up to 30 seconds for native USB CDC (`1915:5300`).
+The debug connection and the native USB connection use separate cables.
+
+The DK factory HEX sets both UICR PSELRESET words to P0.18 for physical
+RESET (SW5). On an already provisioned DK, Nordic's `nrfjprog --pinresetenable`
+can enable SW5 without repeating factory provisioning. The USB bench
 writes 4,352 bytes directly to slot 0 and checks over SWD that its signed
 record is erased and the counter page still holds entries 1 through 4.
 
