@@ -277,8 +277,10 @@ SoftDevice or bootloader version after reset to verify physical activation.
 
 Connect a dedicated nRF52840 DK through its J-Link debug USB port and close
 the serial terminal. The test uses IOcomposer, nRF5 SDK 17.1 with S140 7.2.0,
-Nordic nrfjprog, nrfutil with the nrf5sdk-tools command (or pc-nrfutil 6.x),
-and the Python packages intelhex and pyserial. Run from the repository root.
+Nordic nrfjprog, and nrfutil with the nrf5sdk-tools command (or pc-nrfutil 6.x).
+The runner checks the active Python and IOcomposer's Tools/Python for intelhex
+and, for hardware tests, pyserial. If needed it installs the packages in a
+temporary virtual environment before programming. Run from the repository root.
 This command erases the selected DK, including its application and UICR.
 
 ```sh

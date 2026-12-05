@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -14,7 +15,6 @@ import time
 from zipfile import ZipFile
 import zlib
 
-from intelhex import IntelHex
 from build_managed_power_clock import build, locate_eclipse
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,7 +42,35 @@ def run(*args, **kwargs):
     subprocess.run([str(x) for x in args], check=True, **kwargs)
 
 
+def bench_python(hardware, work):
+    # IOcomposer installs these packages in Tools/Python on the developer's machine.
+    imports = "from intelhex import IntelHex"
+    packages = ["intelhex==2.3.0"]
+    if hardware:
+        imports += "\nfrom serial import Serial\nfrom serial.tools import list_ports"
+        packages.append("pyserial==3.5")
+    python = Path("Scripts/python.exe" if os.name == "nt" else "bin/python3")
+    roots = [ROOT.parent, Path.home() / "IOcomposer"]
+    if os.environ.get("IOCOMPOSER_HOME"):
+        roots.insert(0, Path(os.environ["IOCOMPOSER_HOME"]))
+    candidates = [Path(sys.executable)] + [root / "Tools/Python" / python for root in roots]
+    for candidate in dict.fromkeys(candidates):
+        if candidate.is_file() and subprocess.run(
+                [str(candidate), "-c", imports], stderr=subprocess.DEVNULL).returncode == 0:
+            return candidate
+
+    # Keep pip and the bench dependencies isolated from the invoking Python.
+    env = work / "python"
+    print("Installing " + ", ".join(packages) + " in a temporary bench environment", flush=True)
+    run(sys.executable, "-m", "venv", env)
+    candidate = env / python
+    run(candidate, "-m", "pip", "install", "--disable-pip-version-check", *packages)
+    run(candidate, "-c", imports)
+    return candidate
+
+
 def nordic_cli():
+    require(shutil.which("nrfutil"), "Install Nordic nrfutil with nrf5sdk-tools, or pc-nrfutil 6.x")
     for cmd in (["nrfutil", "nrf5sdk-tools"], ["nrfutil"]):
         p = subprocess.run(cmd + ["pkg", "generate", "--help"], capture_output=True, text=True)
         if p.returncode == 0 and "--hw-version" in p.stdout:
@@ -89,6 +117,7 @@ def zip_entry(filename):
 
 
 def prepare(args, out, work, cli):
+    from intelhex import IntelHex
     sd_path = args.softdevice.resolve()
     sd_image = IntelHex(str(sd_path))
     require(sd_image.gets(0x300C, 2) == b"\x00\x01" and word(sd_image, 0x3008) == APP,
@@ -184,6 +213,7 @@ def ping(port):
 
 
 def bench(args, out, cli, sd, app, boot, steps):
+    from intelhex import IntelHex
     from serial.tools import list_ports
     ids = subprocess.check_output(["nrfjprog", "--ids"], text=True).split()
     sn = args.snr or (ids[0] if len(ids) == 1 else None)
@@ -237,12 +267,14 @@ def main():
     parser.add_argument("--app-hex", type=Path)
     parser.add_argument("--boot-hex", type=Path)
     args = parser.parse_args()
-    cli = nordic_cli()
-    if args.erase_and_test:
-        import serial.tools.list_ports
-        require(shutil.which("nrfjprog"), "Install Nordic nrfjprog with J-Link support")
     with tempfile.TemporaryDirectory() as scratch:
         work = Path(scratch)
+        python = bench_python(args.erase_and_test, work)
+        if python != Path(sys.executable):
+            sys.exit(subprocess.call([str(python), __file__, *sys.argv[1:]]))
+        cli = nordic_cli()
+        if args.erase_and_test:
+            require(shutil.which("nrfjprog"), "Install Nordic nrfjprog with J-Link support")
         out = args.prepare.resolve() if args.prepare else work / "bench"
         out.mkdir()
         fixtures = prepare(args, out, work / "workspace", cli)
