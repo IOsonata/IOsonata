@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.request import urlretrieve
 from zipfile import ZipFile
 import zlib
 
@@ -231,8 +232,7 @@ def report_transfer_state(port, init, data):
                 print(f"  Package CRC at that offset: 0x{zlib.crc32(payload[:offset]):08x}", flush=True)
 
 
-def bench(args, out, cli, sd, app, boot, steps):
-    from intelhex import IntelHex
+def select_dk(args):
     from serial.tools import list_ports
     ids = subprocess.check_output(["nrfjprog", "--ids"], text=True).split()
     sn = args.snr or (ids[0] if len(ids) == 1 else None)
@@ -249,37 +249,92 @@ def bench(args, out, cli, sd, app, boot, steps):
     probe = ["nrfjprog", "-f", "NRF52", "--snr", sn]
     part = subprocess.check_output(probe + ["--memrd", "0x10000100", "--n", "4"], text=True)
     require(re.search(r"0x10000100:\s+(?:0x)?00052840\b", part, re.I), "Probe did not identify an nRF52840")
-    print(f"Erasing nRF52840 on probe {sn}, UART {port}", flush=True)
+    return probe, port
+
+
+def readback(probe, out):
+    from intelhex import IntelHex
+    path = out / "readback.hex"
+    path.unlink(missing_ok=True)
+    run(*probe, "--readcode", path)
+    run(*probe, "--run")
+    return IntelHex(str(path))
+
+
+def bench(args, out, cli, sd, app, boot, steps):
+    probe, port = select_dk(args)
+    print(f"Erasing nRF52840 on probe {probe[-1]}, UART {port}", flush=True)
     run(*probe, "--eraseall")
     run(*probe, "--program", out / "factory.hex", "--verify")
     run(*probe, "--reset")
 
-    def readback():
-        path = out / "readback.hex"
-        path.unlink(missing_ok=True)
-        run(*probe, "--readcode", path)
-        run(*probe, "--run")
-        return IntelHex(str(path))
-
     ping(port)
-    verify(readback(), app, boot, sd, 1, 1, 1)
+    verify(readback(probe, out), app, boot, sd, 1, 1, 1)
     print("Factory application and bootloader v1 PASS", flush=True)
     for package, init, data, installed_app, installed_boot, av, bv, validation in steps:
-        print(f"Testing {package.stem}", flush=True)
-        try:
-            run(*cli, "dfu", "serial", "--package", package, "--port", port,
-                "--baud-rate", 115200, "--flow-control", 0, "--packet-receipt-notification", 1)
-        except subprocess.CalledProcessError:
-            try:
-                report_transfer_state(port, init, data)
-            except OSError as err:
-                print(f"Could not read DFU receiver state: {err}", flush=True)
-            raise
-        ping(port)
-        image = readback()
+        transfer(cli, port, package, init, data)
+        image = readback(probe, out)
         consumed(image, init, data)
         verify(image, installed_app, installed_boot, sd, av, bv, validation)
         print(f"{package.stem} PASS (application v{av}, bootloader v{bv})", flush=True)
+
+
+def transfer(cli, port, package, init, data):
+    print(f"Testing {package.stem}", flush=True)
+    try:
+        run(*cli, "dfu", "serial", "--package", package, "--port", port,
+            "--baud-rate", 115200, "--flow-control", 0, "--packet-receipt-notification", 1)
+    except subprocess.CalledProcessError:
+        try:
+            report_transfer_state(port, init, data)
+        except OSError as err:
+            print(f"Could not read DFU receiver state: {err}", flush=True)
+        raise
+    ping(port)
+
+
+def upgrade_s140(args, out, cli):
+    from intelhex import IntelHex
+    filename = "s140_nrf52_7.3.0_softdevice.hex"
+    path = args.upgrade_s140
+    if path is True:
+        path = out / filename
+        url = ("https://raw.githubusercontent.com/adafruit/Adafruit_nRF52_Bootloader/"
+               "110d60de03496d75c1b5a8dabcbf06c856f7b58e/"
+               "lib/softdevice/s140_nrf52_7.3.0/" + filename)
+        urlretrieve(url, path)
+    target = IntelHex(str(path))
+    require(target.maxaddr() == 0x26497, "Unexpected S140 7.3.0 image extent")
+    sd = target.tobinstr(start=0x1000, end=target.maxaddr())
+    require(hashlib.sha256(sd).hexdigest() ==
+            "fbd42f29af8f95309e7aaef9f60994e4749526c3e0c08cb30a8bf44bbda78663",
+            "Expected the Nordic S140 7.3.0 firmware")
+    package = out / "s140-7.3.0.zip"
+    run(*cli, "pkg", "generate", "--hw-version", 52, "--sd-req", "0x100", "--key-file", KEY,
+        "--softdevice", path.resolve(), "--sd-boot-validation", SHA, package, cwd=out)
+    init, data = zip_entry(package)
+    require(data == sd, "Generated package differs from S140 7.3.0")
+
+    probe, port = select_dk(args)
+    ping(port)
+    before = readback(probe, out)
+    old_sd = before.tobinstr(start=0x1000, size=153140)
+    require(hashlib.sha256(old_sd).hexdigest() ==
+            "192af010d0c5ca2111e14e644c02f79ac149f980c5ce7c729b006b1cf70eafd2",
+            "Expected installed S140 7.2.0 before transfer")
+    size = word(before, SETTINGS + 0x18)
+    require(0 < size <= STAGE - APP, "Invalid installed application size")
+    app = before.tobinstr(start=APP, size=size)
+    boot = before.tobinstr(start=BOOT, end=0xFE000 - 1)
+    require(app.endswith(b"IOsonata APP 002") and b"IOsonata BL  003" in boot,
+            "Expected the completed package bench application and bootloader")
+    verify(before, app, boot, old_sd, 2, 3, 1)
+    print("Installed S140 7.2.0, bench application v2 and bootloader v3 verified", flush=True)
+    transfer(cli, port, package, init, data)
+    after = readback(probe, out)
+    consumed(after, init, data)
+    verify(after, app, boot, sd, 2, 3, 2)
+    print("S140 7.2.0 -> 7.3.0 PASS (application v2, bootloader v3)", flush=True)
 
 
 def main():
@@ -287,6 +342,9 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", type=Path, metavar="DIR", help="Create bench files in a new directory without a DK")
     mode.add_argument("--erase-and-test", action="store_true", help="Erase the selected DK, provision it and test all packages")
+    mode.add_argument("--upgrade-s140", nargs="?", const=True, type=Path, metavar="HEX",
+                      help="Upgrade the completed DK bench from S140 7.2.0 to 7.3.0 in place; "
+                           "download the pinned HEX or use a local copy")
     parser.add_argument("--snr", help="J-Link serial number")
     parser.add_argument("--port", help="DK debug-probe virtual COM port")
     parser.add_argument("--softdevice", type=Path, default=SD)
@@ -295,14 +353,18 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as scratch:
         work = Path(scratch)
-        python = bench_python(args.erase_and_test, work)
+        hardware = args.erase_and_test or args.upgrade_s140 is not None
+        python = bench_python(hardware, work)
         if python != Path(sys.executable):
             sys.exit(subprocess.call([str(python), __file__, *sys.argv[1:]]))
         cli = nordic_cli()
-        if args.erase_and_test:
+        if hardware:
             require(shutil.which("nrfjprog"), "Install Nordic nrfjprog with J-Link support")
         out = args.prepare.resolve() if args.prepare else work / "bench"
         out.mkdir()
+        if args.upgrade_s140 is not None:
+            upgrade_s140(args, out, cli)
+            return
         fixtures = prepare(args, out, work / "workspace", cli)
         if args.erase_and_test:
             bench(args, out, cli, *fixtures)

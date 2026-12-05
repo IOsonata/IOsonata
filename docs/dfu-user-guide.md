@@ -316,5 +316,23 @@ S140 7.2.0.
 After each transfer the runner pings the application, reads the installed images
 over SWD, and checks SDK settings and the consumed init packet. The application
 and bootloader updates carry distinct bytes. Both SoftDevice transfers reuse
-S140 7.2.0, so this run exercises reinstalling that release. Upgrading between
-different SoftDevice versions requires a separate hardware test.
+S140 7.2.0, so this run exercises reinstalling that release.
+
+### Upgrade the installed S140 release
+
+Leave the DK in the final state from the five-package bench and close the UART
+terminal. Run this once to test S140 7.2.0 to 7.3.0 on the same application
+and bootloader.
+
+```sh
+python3 tests/nordic/dfu_package_bench.py --upgrade-s140
+```
+
+The runner downloads the Nordic S140 HEX from a pinned Adafruit bootloader
+revision. To use a local copy, pass its filename after `--upgrade-s140`.
+It checks the firmware SHA-256 digest before signing the package. It reads
+back the installed 7.2.0 image, application v2 and bootloader v3 before
+sending the update over the DK UART. After reset it checks the application
+ping, the complete 7.3.0 payload, SDK boot validation, and the application
+and bootloader bytes against the pre-update readback. This mode skips the
+factory erase, provisioning and the five preceding tests.
