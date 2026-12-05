@@ -17,6 +17,8 @@ Leave MISO disconnected, keep the breakout SRAM deselected by tying SRCS to the 
 
 Flash the [BLYST-NANO-DK Release HEX](../PrecompiledHex/FlexEInkDemo_BLYST_NANO_DK.hex) as a standalone application at address zero. To build it in IOcomposer, build **IOsonata_nRF52832 / Release**, then **FlexEInkDemo_BLYST_NANO_DK / Release**. Debug links the Debug library.
 
+BUSY is an active-low input with no internal pull. On startup the driver resets the panel, sends power-off, waits for BUSY to go high, then enters deep sleep. Three reset pulses wake the panel before power-on. A BUSY timeout on command `0x02` identifies the initial power-off wait. A timeout on `0x04` identifies the power-on wait.
+
 After reset the panel displays page 1 with alternating bars. Press and release **BUT1 (P0.02)** to increment the page and reverse the bars. The image persists while the panel sleeps.
 
 ## SysLog UART trace

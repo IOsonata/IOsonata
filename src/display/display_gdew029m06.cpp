@@ -18,6 +18,7 @@ bool EpdGDEW029M06::Init(const DisplayCfg_t &Cfg, DeviceIntrf * const pIntrf)
 	DeviceAddress(Cfg.DevAddr);
 	Type(DISPL_TYPE_MATRIX);
 	vpFrame = (uint8_t *)Cfg.pFrameBuffer;
+	vbStartupPending = true;
 	vPixelLen = 1;
 	IOPinCfg(Cfg.pPins, Cfg.NbPins);
 	Orientation(Cfg.Orient);
@@ -32,11 +33,16 @@ bool EpdGDEW029M06::Command(uint8_t Cmd, const uint8_t *pData, int Len)
 	bool ok;
 
 	IOPinClear(dc.PortNo, dc.PinNo);
-	ok = vpIntrf->Tx(DeviceAddress(), &Cmd, 1) == 1;
-	if (ok && Len)
+	ok = vpIntrf->StartTx(DeviceAddress());
+	if (ok)
 	{
-		IOPinSet(dc.PortNo, dc.PinNo);
-		ok = vpIntrf->Tx(DeviceAddress(), pData, Len) == Len;
+		ok = vpIntrf->TxData(&Cmd, 1) == 1;
+		if (ok && Len)
+		{
+			IOPinSet(dc.PortNo, dc.PinNo);
+			ok = vpIntrf->TxData(pData, Len) == Len;
+		}
+		vpIntrf->StopTx();
 	}
 	if (!ok && vFailedCommand < 0)
 	{
@@ -115,11 +121,25 @@ bool EpdGDEW029M06::WriteWhitePlane()
 	return true;
 }
 
+void EpdGDEW029M06::ResetPin()
+{
+	const IOPinCfg_t &rst = vCfg.pPins[1];
+
+	IOPinSet(rst.PortNo, rst.PinNo);
+	msDelay(10);
+	IOPinClear(rst.PortNo, rst.PinNo);
+	msDelay(10);
+	IOPinSet(rst.PortNo, rst.PinNo);
+	msDelay(10);
+}
+
 void EpdGDEW029M06::Reset()
 {
 	uint8_t panel = 0x1f; // M06 black/white full refresh, waveform from OTP.
 	uint8_t interval = 0x97;
-	const IOPinCfg_t *rst;
+	uint8_t sleepInterval = 0xf7;
+	uint8_t sleepKey = 0xa5;
+	unsigned i;
 
 	vbPrevious = false;
 	vFailedCommand = -1;
@@ -129,17 +149,24 @@ void EpdGDEW029M06::Reset()
 	{
 		return;
 	}
-	rst = &vCfg.pPins[1];
-	for (unsigned i = 0; i < 3; ++i)
-	{
-		IOPinSet(rst->PortNo, rst->PinNo);
-		msDelay(10);
-		IOPinClear(rst->PortNo, rst->PinNo);
-		msDelay(10);
-		IOPinSet(rst->PortNo, rst->PinNo);
-		msDelay(20);
-	}
 	vbPowered = false;
+	if (vbStartupPending)
+	{
+		// The M06 starts its first wake from a known deep-sleep state.
+		ResetPin();
+		if (!Command(UC8151X_CMD_CDI, &sleepInterval, 1) ||
+			!Command(UC8151X_CMD_POF) || !WaitReady(UC8151X_CMD_POF) ||
+			!Command(UC8151X_CMD_DSLP, &sleepKey, 1))
+		{
+			return;
+		}
+		vbStartupPending = false;
+	}
+	for (i = 0; i < 3; ++i)
+	{
+		ResetPin();
+		msDelay(10);
+	}
 	if (DrivePower(true))
 	{
 		msDelay(10);

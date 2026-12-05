@@ -73,7 +73,7 @@ int main()
 		SysLogPrintf(log, "SPI%u init failed\r\n", unsigned(SPI_DEVNO));
 		ShowFailure(1);
 	}
-	SysLogPrintf(log, "SPI%u ready, %lu Hz. Resetting panel and sending POWER_ON\r\n",
+	SysLogPrintf(log, "SPI%u ready, %lu Hz. Initializing M06 panel\r\n",
 			unsigned(SPI_DEVNO), (unsigned long)spi.Rate());
 	if (!panel.Init(panelCfg, &spi))
 	{

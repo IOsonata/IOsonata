@@ -39,9 +39,11 @@ private:
 	bool Command(uint8_t Cmd, const uint8_t *pData = nullptr, int Len = 0);
 	bool WaitReady(uint8_t Cmd);
 	bool DrivePower(bool On);
+	void ResetPin();
 	bool WriteWhitePlane();
 	void NewLine();
 	uint8_t *vpFrame = nullptr;
+	bool vbStartupPending = false;
 	bool vbPrevious = false;
 	bool vbPowered = false;
 	bool vbRefreshBusySeen = false;

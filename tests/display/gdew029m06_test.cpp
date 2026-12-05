@@ -9,12 +9,13 @@
 static bool s_Data;
 static bool s_Ready = true;
 static unsigned s_Polls;
-static unsigned s_ResetPulses;
+// Commands are bytes, command parameters have bit 8 set, and 0x200 marks reset.
+static std::vector<unsigned> s_Trace;
 static unsigned s_BusyReads;
 void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE) {}
 void IOPinSet(int, int Pin) { if (!Pin) { s_Data = true; } }
 void IOPinClear(int, int Pin) { if (!Pin) { s_Data = false; }
-	if (Pin == 1) { ++s_ResetPulses; } }
+	if (Pin == 1) { s_Trace.push_back(0x200); } }
 int IOPinRead(int, int Pin)
 {
 	assert(Pin == 2);
@@ -36,13 +37,35 @@ public:
 	operator DevIntrf_t *() override { return &vDev; }
 	uint32_t Rate(uint32_t) override { return 4000000; }
 	uint32_t Rate() override { return 4000000; }
+	bool StartTx(uint32_t Addr) override
+	{
+		assert(Addr == 0 && !vSelected);
+		vSelected = true;
+		return true;
+	}
+	void StopTx() override
+	{
+		assert(vSelected);
+		vSelected = false;
+	}
 	int Tx(uint32_t Addr, const uint8_t *pData, int Len) override
 	{
-		assert(Addr == 0 && Len > 0);
+		int len;
+
+		if (!StartTx(Addr)) { return 0; }
+		len = TxData(pData, Len);
+		StopTx();
+		return len;
+	}
+	int TxData(const uint8_t *pData, int Len) override
+	{
+		assert(vSelected && Len > 0);
+		if (s_Data && Len == 1) { s_Trace.push_back(0x100 | *pData); }
 		if (!s_Data)
 		{
 			assert(Len == 1);
 			vCmd = *pData;
+			s_Trace.push_back(vCmd);
 			if (vCmd == 0x00) { assert(Power); }
 			if (vCmd == Fail) { return 0; }
 			if (vCmd == 0x04) { Power = true; Sleep = false; }
@@ -61,12 +84,13 @@ public:
 		else if (vCmd == 0x10) { Previous.insert(Previous.end(), pData, pData + Len); }
 		else if (vCmd == 0x13) { Current.insert(Current.end(), pData, pData + Len); }
 		else if (vCmd == 0x00) { assert(Len == 1 && *pData == 0x1f); }
-		else if (vCmd == 0x50) { assert(Len == 1 && *pData == 0x97); }
+		else if (vCmd == 0x50) { assert(Len == 1 && (*pData == 0x97 || *pData == 0xf7)); }
 		else if (vCmd == 0x07) { assert(!Power && *pData == 0xa5); Sleep = true; }
 		return Len;
 	}
 
 private:
+	bool vSelected = false;
 	DevIntrf_t vDev{};
 	uint8_t vCmd = 0;
 };
@@ -86,8 +110,19 @@ int main()
 	cfg.PixelSize = 2;
 	assert(!panel.Init(cfg, &bus));
 	cfg.PixelSize = 1;
-	assert(panel.Init(cfg, &bus));
-	assert(s_ResetPulses == 3 && bus.Power);
+	s_Ready = false;
+	assert(!panel.Init(cfg, &bus));
+	assert(s_Polls == 1000 && panel.BusyTimedOut() && panel.FailedCommand() == 0x02);
+	assert(!bus.Power && !bus.Sleep && bus.Refreshes == 0);
+	s_Ready = true;
+	s_Trace.clear();
+	assert(panel.Enable());
+	assert(bus.Power && !panel.BusyTimedOut());
+	assert((s_Trace == std::vector<unsigned>{
+		0x200, 0x50, 0x1f7, 0x02, 0x71, 0x07, 0x1a5,
+		0x200, 0x200, 0x200, 0x04, 0x71, 0x00, 0x11f, 0x50, 0x197, 0x71}));
+	s_Trace.clear();
+	assert(panel.Enable() && s_Trace.empty());
 	assert(panel.Width() == 128 && panel.Height() == 296);
 	assert(std::all_of(frame.begin(), frame.end(), [](uint8_t b) { return b == 255; }));
 	panel.BitBlt(0, 0, 9, 2, bits);
@@ -113,7 +148,11 @@ int main()
 	assert(std::any_of(frame.begin(), frame.end(), [](uint8_t b) { return b != 255; }));
 	panel.Disable();
 	assert(bus.Sleep && !panel.Update());
-	assert(panel.Enable() && panel.Update() && bus.Refreshes == 2);
+	s_Trace.clear();
+	assert(panel.Enable());
+	assert((s_Trace == std::vector<unsigned>{
+		0x200, 0x200, 0x200, 0x04, 0x71, 0x00, 0x11f, 0x50, 0x197, 0x71}));
+	assert(panel.Update() && bus.Refreshes == 2);
 	assert(!panel.RefreshBusySeen());
 	bus.Fail = 0x13;
 	assert(!panel.Update() && !bus.Power && bus.Refreshes == 2);
