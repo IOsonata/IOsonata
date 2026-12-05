@@ -308,9 +308,10 @@ The bench images use the repository's demonstration signing key.
 | S140 7.2.0 | S140 matches the SDK image, boot validation changes from CRC to SHA-256 |
 | S140 and bootloader v3 | Bootloader v3 installed, S140 boot validation returns to CRC |
 
-The nRF52840 DK passed the factory check, the application v2 update, and
-rejection of the signed application v1 downgrade. Bootloader, SoftDevice,
-and combined activation still need hardware confirmation.
+On 2026-12-05 the nRF52840 DK passed the factory check and all five UART
+package tests above. After the combined update, the application responded
+as expected and SWD readback confirmed application v2, bootloader v3, and
+S140 7.2.0.
 
 After each transfer the runner pings the application, reads the installed images
 over SWD, and checks SDK settings and the consumed init packet. The application
