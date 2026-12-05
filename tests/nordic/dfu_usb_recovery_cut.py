@@ -91,9 +91,10 @@ async def recovery_cut(out, args, app):
     staged = flash.gets(STAGE, len(previous))
     require(image_digest(staged) == image_digest(previous) and flash.gets(DONE, 4) == b"DONE",
             "Expected the completed install-cut-4 bench on this probe")
-    print("Connect the DK native USB and keep debug USB connected. Hold BUTTON1 through reset, "
-          "then release. Waiting for native USB recovery.", flush=True)
+    print("Connect both USB cables and hold BUTTON1. Reset the DK using RESET or run this "
+          "in a second terminal:\n" + " ".join([*probe, "--reset"]), flush=True)
     port = await wait_ports(serial, True)
+    print("Native USB recovery detected. Release BUTTON1.", flush=True)
     async with SMPClient(SMPSerialTransport(), port, timeout_s=30) as client:
         slot = await slot_state(client)
         require((slot.bootable and slot.hash in (image_digest(previous), image_digest(peer))) or

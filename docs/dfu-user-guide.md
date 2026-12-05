@@ -293,8 +293,9 @@ python3 tests/nordic/dfu_counter_bench.py --usb-recovery-cut
 ```
 
 You can pass the DK's Bluetooth identifier after the option for the final
-active-image check. At the first prompt, hold BUTTON1 through reset and
-release it. Stage 0 enumerates on native USB as `1915:5300`. The bench
+active-image check. At the first prompt, hold BUTTON1 and reset the DK
+with RESET or with the displayed `nrfjprog` command in a second terminal.
+Release BUTTON1 when the bench detects native USB recovery (`1915:5300`). The bench
 writes 4,352 bytes directly to slot 0 and checks over SWD that its signed
 record is erased and the counter page still holds entries 1 through 4.
 
