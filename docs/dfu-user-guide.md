@@ -169,7 +169,7 @@ physical slot 1 for staging.
 |---|---|
 | BLE upload loses power | Slot 0 can start again. Repeat the upload to replace the partial candidate. A parseable partial image can appear in slot 1; current firmware checks its contents before reporting it bootable and rejects activation on a hash mismatch. |
 | An older signed image is uploaded | With downgrade disabled, upload completion and a later mark-by-hash request both check the version. Bytes can remain visible in slot 1 with `pending=False`. |
-| Power fails during installation | The bootloader uses the pending image in slot 1 to retry the copy on restart. Host tests exercise this case; physical power loss during copying remains to be tested on nRF52840. |
+| Power fails during installation | The bootloader uses the pending image in slot 1 to retry the copy on restart. The nRF52840 DK completed the copy on cold boot after losing power during the counter 4 install. |
 | Direct USB recovery is interrupted | The old application may already have been overwritten. Re-enter USB recovery and repeat the upload. |
 
 Full-image application-side OTA needs a complete running image and enough
@@ -273,12 +273,16 @@ the active image hash over BLE before accessing the DK over SWD. It then
 verifies the complete installed payload, signed record, done marker and
 counter page. A successful run leaves the new image active at the tested counter.
 
-On 2026-12-05 the DK stopped during the counter 3 install with the first
-4,096 bytes verified, the tail erased and counter 3 committed. The DK stayed
-powered until the previous runner timed out waiting for unplug. This run
-verified the interruption point. Cold-start recovery still needs a physical cut.
+On 2026-12-05 the nRF52840 DK passed the physical power-cut test at bench
+revision `be9ae1d`. The DK started at counter 3. Stage 0 stopped with the
+first 4,096 bytes of the new image verified, the tail erased and counter 4
+committed. The debug USB cable was unplugged and reconnected at the prompts.
+On cold boot, the application reported the expected active hash over BLE:
+`c0d418dd0d7048f2de625d60363fbe325e5f1a12a5bd42e3ee5e0a143a453e48`.
+SWD readback verified the complete payload, signed record, done marker and
+counter entries 1 through 4.
 
-The remaining power loss and recovery checks use a bench board
+The remaining USB recovery checks use a bench board
 with the counter-aware boot. Prepare two signed builds of
 the same working BleOta application with the same release version and two
 successive security counters. Use values appropriate for this bench board.
@@ -287,7 +291,6 @@ images can be distinguished in `smpmgr image state-read`.
 
 | Check | Hardware observation required to pass |
 |---|---|
-| Power loss during installation | Upload and activate the higher-counter image. Interrupt power during the stage 0 copy into slot 0. Use a debugger breakpoint during the payload copy to establish the interruption point. Remove all power sources, including probe and USB back-power. Restore power and verify the expected higher-counter hash is active. |
 | Recovery interruption | Enter USB recovery and interrupt a direct upload after stage 0 has erased the record and before it commits the replacement. Power-cycle the board. The counter page retains the previously recorded minimum. |
 | Counter enforcement after power loss | Through USB recovery, the lower-counter signed image must be refused. The same-version image at the recorded counter must install. Reset and confirm its active hash over BLE. |
 
