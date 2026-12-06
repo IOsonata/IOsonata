@@ -417,7 +417,11 @@ in approximately two seconds. Image-list reported slot 0, version
 The hash matches the signed release, which carried security counter 1.
 After reset, nRF Connect displayed connectable `IOsonataOTA` advertising.
 Normal native USB recovery and application startup therefore passed on
-IBK-NRF52840; loss-of-power recovery on this hardware is not yet validated.
+IBK-NRF52840. Using IDAP-Link, OpenOCD and GDB, the maintainer observed
+`DfuSecCntStored()` return 1 before and after completely power-cycling
+both the board and debug connection. Persistent counter retention after
+completed installation passed. Interrupted-installation recovery on this
+hardware is not yet validated.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four
