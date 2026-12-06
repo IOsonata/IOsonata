@@ -426,8 +426,26 @@ confirmed, with hash
 `9240f7022a29e86cd6a7cca0b309f2e229b9b0259ddb34fdfdcb8ee1cc6ab185`.
 The stored counter advanced to 2, remained 2 after cold restart, and
 `IOsonataOTA` advertised normally. Counter advancement and persistent
-retention after completed installations passed. Interrupted-installation
-recovery on this hardware is not yet validated.
+retention after completed installations passed.
+
+The maintainer then installed version 1.2.0 over BLE using nRF Connect
+Device Manager (Confirm Only mode). The application reported the new
+version active and confirmed; the read-only USB status check verified
+its signed hash
+`aece8e7ae236d81e39bbf3f0574d85f626d83d798f1b1c399e600bf62e15d8bc`.
+
+Following an independently conducted power-loss test of a version 1.3.0
+update, DfuBoot enumerated automatically over native USB. Image-list
+reported slot 0 unbootable and inactive. The read-only stored counter
+measurement still returned 2. A subsequent complete signed version
+1.3.0 installation passed the status check (bootable, confirmed, and
+matching hash
+`8cbb5b57756c3673c80a75522f6049e61f9e6f0a93bbee3054fc3d72ae285eb0`).
+On reset the application again advertised as `IOsonataOTA`. The
+IBK-NRF52840 hardware test therefore passed interruption recovery,
+counter retention, and successful signed application restoration. This
+is a single observed hardware interruption case, not exhaustive fault
+coverage.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four
