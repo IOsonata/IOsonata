@@ -57,6 +57,8 @@ def port_probe(port):
 
 def capture(snr):
     for label, addr, size in (("Last SETUP", 0x40027480, 32),
+                              ("EP0 OUT size", 0x400274a0, 4),
+                              ("EP0 OUT DMA", 0x40027700, 12),
                               ("EP2 OUT DMA", 0x40027728, 12),
                               ("EP2 IN DMA", 0x40027628, 12)):
         print(label, flush=True)
@@ -73,10 +75,12 @@ def main():
     parser.add_argument("--snr", required=True, help="J-Link serial number of the recovery DK")
     parser.add_argument("--enter-recovery", action="store_true",
                         help="If the callout is absent, reset the selected DK into stage 0 recovery over SWD")
+    parser.add_argument("--refresh-boot", action="store_true",
+                        help="Clean-build and flash the Release bootloader, enter recovery and check CDC")
     args = parser.parse_args()
     devices = dfu_macos_usb.registry()
     ports = dfu_macos_usb.recovery_ports(devices)
-    if not ports and args.enter_recovery:
+    if args.refresh_boot or (not ports and args.enter_recovery):
         from dfu_package_bench import bench_python, select_probe
         with tempfile.TemporaryDirectory() as work:
             python = bench_python(True, Path(work), jlink=True)
@@ -84,6 +88,9 @@ def main():
                 return subprocess.call([str(python), __file__, *sys.argv[1:]])
             from dfu_usb_recovery import enter_recovery
             probe = select_probe(args.snr)
+            if args.refresh_boot:
+                from dfu_counter_bench import refresh_boot
+                refresh_boot(Path(work), probe)
             print("Entering the installed DfuBoot through J-Link. Leave the buttons released.", flush=True)
             ports = [asyncio.run(enter_recovery(probe))]
     if ports is None:
@@ -106,7 +113,10 @@ def main():
     finally:
         if process.poll() is None:
             process.kill()
-            process.wait(timeout=2)
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                print("macOS has not released the CDC worker after SIGKILL.", file=sys.stderr)
 
 
 if __name__ == "__main__":

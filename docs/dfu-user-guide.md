@@ -321,6 +321,10 @@ If the callout is missing after moving the DK to another host, add
 `--enter-recovery`. With both USB cables connected and the buttons released,
 the probe can reset the selected DK and request recovery through J-Link.
 It then runs the same read-only request. This needs no local firmware build.
+To test a changed driver on this DK, pass `--refresh-boot` to the probe.
+It checks the installed bootloader address, clean-builds the Release library
+and DfuBoot, programs and verifies the stage 0 flash pages, then probes CDC.
+The standalone probe does not require the BleOta application build.
 
 The DK factory HEX sets both UICR PSELRESET words to P0.18 for physical
 RESET (SW5). On an already provisioned DK, Nordic's `nrfjprog --pinresetenable`
@@ -342,7 +346,13 @@ on macOS. The first two SMP reads (MCUmgr parameters and image state) timed
 out. SWD then showed zero put/get counts in both CDC FIFOs and empty SMP
 buffers. After the serial probe exited, a separate SWD read showed EP2 enabled in both directions with both
 callbacks installed. Both EP2 DMA register sets were zero and EasyDMA
-was idle. The bench stopped before uploading an image or cutting power.
+was idle. On a second Mac, SWD recovery entry and CDC enumeration succeeded.
+The Mac accepted the 23-byte SMP parameters frame. While its port was open,
+the last SETUP was CDC SET_LINE_CODING with a seven-byte data stage and the
+EP2 DMA registers were still zero. The bench stopped before image upload.
+A host regression reproduced the nRF52 driver arming the next EP0 OUT
+packet before status on a completed control write. Hardware verification
+of the corrected sequence and the USB recovery power cut is pending.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four

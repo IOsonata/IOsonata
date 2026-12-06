@@ -85,6 +85,25 @@ def boot_code(boot):
     return code
 
 
+def refresh_boot(out, probe):
+    from intelhex import IntelHex
+    address = subprocess.check_output([*probe, "--memrd", "0x10001014", "--n", "4"], text=True)
+    require(re.search(rf"0x10001014:\s+(?:0x)?{BOOT:08x}\b", address, re.I),
+            "This DK does not have the native DfuBoot UICR layout")
+    project = MCU / "exemples/DfuBoot/ioc"
+    eclipse = locate_eclipse(None)
+    workspace = out / "workspace"
+    for directory in (MCU / "lib/ioc", project):
+        build_projects(eclipse, workspace, [(directory, "Release")])
+    code = boot_code(IntelHex(str(release_hex(project, out))))
+    # The managed HEX also contains UICR. Program only the stage 0 flash pages.
+    image = IntelHex()
+    image.puts(BOOT, code)
+    path = out / "stage0.hex"
+    image.write_hex_file(str(path))
+    run(*probe, "--program", path, "--sectorerase", "--verify")
+
+
 def prepare(out, sd_path, app_path, boot_path):
     from intelhex import IntelHex
     sd = IntelHex(str(sd_path))

@@ -3,8 +3,6 @@ import asyncio
 import hashlib
 import subprocess
 
-from intelhex import IntelHex
-
 from smp.image_management import IMG_MGMT_ERR
 from smpclient import SMPClient
 from smpclient.generics import error, success
@@ -15,10 +13,9 @@ from smpclient.transport.serial import SMPSerialTransport
 
 from dfu_usb_recovery import enter_recovery, ports, report_host_usb, wait_ports
 from dfu_ble_interrupt import check_slots, device_address, image_digest
-from build_managed_power_clock import build_projects, locate_eclipse
-from dfu_counter_bench import (APP, BOOT, COUNTER, DONE, RECORD, STAGE, UNIT, boot_code, counter_page,
-                               record_body, release_hex, sign_fixture)
-from dfu_package_bench import MCU, readback, require, run, select_probe
+from dfu_counter_bench import (APP, COUNTER, DONE, RECORD, STAGE, UNIT, counter_page,
+                               record_body, refresh_boot, sign_fixture)
+from dfu_package_bench import readback, require, select_probe
 
 PREFIX = 4352
 PAGE = 4096
@@ -77,21 +74,6 @@ def check_partial(flash, payload):
     check_counter(flash)
     require(flash.gets(RECORD, UNIT) == b"\xff" * UNIT, "Slot 0 record is still committed")
     require(flash.gets(APP, PAGE) == payload[:PAGE], "Slot 0 first page differs")
-
-
-def refresh_boot(out, probe):
-    project = MCU / "exemples/DfuBoot/ioc"
-    eclipse = locate_eclipse(None)
-    workspace = out / "workspace"
-    for directory in (MCU / "lib/ioc", project):
-        build_projects(eclipse, workspace, [(directory, "Release")])
-    code = boot_code(IntelHex(str(release_hex(project, out))))
-    # The managed HEX also contains UICR. Program only the stage 0 flash pages.
-    image = IntelHex()
-    image.puts(BOOT, code)
-    path = out / "stage0.hex"
-    image.write_hex_file(str(path))
-    run(*probe, "--program", path, "--sectorerase", "--verify")
 
 
 async def recovery_cut(out, args, app):
