@@ -18,12 +18,10 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
-#include "riscv_irq.h"
 
 extern void RISCV_TrapHandler(void);
+// Optional complete software-interrupt entry; other inputs keep normal dispatch.
 void MSIP_IRQHandler(void) __attribute__((weak, alias("RISCV_TrapHandler")));
-void MTIP_IRQHandler(void) __attribute__((weak, alias("RISCV_TrapHandler")));
-void Esp32C6TrapDispatch(void);
 
 __asm__(
     ".pushsection .iram.text.vectors,\"ax\",@progbits\n"
@@ -33,38 +31,13 @@ __asm__(
     ".global RISCV_VectorTable\n"
     ".type RISCV_VectorTable, @function\n"
     "RISCV_VectorTable:\n"
+    "  .rept 3\n"
     "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
+    "  .endr\n"
     "    jal x0, MSIP_IRQHandler\n"
+    "  .rept 28\n"
     "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, MTIP_IRQHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
-    "    jal x0, RISCV_TrapHandler\n"
+    "  .endr\n"
     ".global RISCV_VectorTableEnd\n"
     "RISCV_VectorTableEnd:\n"
     ".size RISCV_VectorTable, . - RISCV_VectorTable\n"
@@ -233,18 +206,8 @@ void Esp32C3IntMtxDispatch(void)
     }
 }
 
-__attribute__((naked, aligned(4), section(".iram.text"), used))
+__attribute__((interrupt("machine"), aligned(4), section(".iram.text"), used))
 void RISCV_TrapHandler(void)
-{
-	__asm volatile (
-		RISCV_IRQ_SAVE
-		"call Esp32C6TrapDispatch\n"
-		RISCV_IRQ_RESTORE
-	);
-}
-
-__attribute__((section(".iram.text"), used))
-void Esp32C6TrapDispatch(void)
 {
     uint32_t mcause;
     uint32_t mepc;
@@ -282,3 +245,4 @@ void Esp32C6TrapDispatch(void)
     g_Esp32C3UnhandledTrapCount++;
     DEF_IRQHandler();
 }
+

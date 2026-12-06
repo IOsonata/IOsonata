@@ -13,10 +13,9 @@ entries indexed by CLIC ID. Every CLIC input is hardware vectored
 The table entries are weak aliases of R9a02IrqEntry, which saves the caller
 saved registers, mepc and mcause, re-enables mstatus.MIE so a higher level
 can preempt, and calls R9a02IrqDispatch with the CLIC ID. An application
-can replace an entry with a complete machine interrupt handler of the same
-name. When a runtime supplies a separate IRQ stack, custom entries must also
-follow the mscratch convention in riscv_irq.h. interrupt_r9a02.cpp leaves
-overridden inputs alone.
+can replace an entry with its own function of the same name, built with
+__attribute__((interrupt)). interrupt_r9a02.cpp then leaves that input
+alone.
 
 The table and the entries go in .vectors sections: the normal boot linker
 script places them in the first 2 KB of the code flash around the option
@@ -54,7 +53,6 @@ SOFTWARE.
 
 #include "r9a02g021.h"
 #include "clic.h"
-#include "riscv_irq.h"
 #include "interrupt_r9a02.h"
 
 // Last exception seen by the default handler, for the debugger
@@ -71,13 +69,29 @@ __attribute__((naked, aligned(64), section(".vectors.text.trap")))
 void R9a02TrapEntry(void)
 {
 	__asm volatile (
-		RISCV_IRQ_SAVE
+		"addi	sp, sp, -80\n"
+		"sw		ra, 0(sp)\n"
+		"sw		t0, 4(sp)\n"
+		"sw		t1, 8(sp)\n"
+		"sw		t2, 12(sp)\n"
+		"sw		a0, 16(sp)\n"
+		"sw		a1, 20(sp)\n"
+		"sw		a2, 24(sp)\n"
+		"sw		a3, 28(sp)\n"
+		"sw		a4, 32(sp)\n"
+		"sw		a5, 36(sp)\n"
+		"sw		a6, 40(sp)\n"
+		"sw		a7, 44(sp)\n"
+		"sw		t3, 48(sp)\n"
+		"sw		t4, 52(sp)\n"
+		"sw		t5, 56(sp)\n"
+		"sw		t6, 60(sp)\n"
 		"csrr	a0, mcause\n"
 		"bltz	a0, 1f\n"
 		"csrr	a1, mepc\n"
 		"csrr	a2, mtval\n"
 		"call	R9a02ExceptionHandler\n"
-		"sw		a0, 64(sp)\n"
+		"csrw	mepc, a0\n"
 		"j		2f\n"
 		"1:\n"
 		"andi	a0, a0, 0x3FF\n"
@@ -87,7 +101,24 @@ void R9a02TrapEntry(void)
 		"sb		zero, 0(t0)\n"
 		"call	R9a02IrqDispatch\n"
 		"2:\n"
-		RISCV_IRQ_RESTORE
+		"lw		ra, 0(sp)\n"
+		"lw		t0, 4(sp)\n"
+		"lw		t1, 8(sp)\n"
+		"lw		t2, 12(sp)\n"
+		"lw		a0, 16(sp)\n"
+		"lw		a1, 20(sp)\n"
+		"lw		a2, 24(sp)\n"
+		"lw		a3, 28(sp)\n"
+		"lw		a4, 32(sp)\n"
+		"lw		a5, 36(sp)\n"
+		"lw		a6, 40(sp)\n"
+		"lw		a7, 44(sp)\n"
+		"lw		t3, 48(sp)\n"
+		"lw		t4, 52(sp)\n"
+		"lw		t5, 56(sp)\n"
+		"lw		t6, 60(sp)\n"
+		"addi	sp, sp, 80\n"
+		"mret\n"
 		:: "i"(R9A02_CLIC_CTRL_BASE)
 	);
 }
@@ -98,12 +129,53 @@ __attribute__((naked, aligned(4), section(".vectors.text.irq")))
 void R9a02IrqEntry(void)
 {
 	__asm volatile (
-		RISCV_IRQ_SAVE
-		"csrr	a0, mcause\n"
-		"andi	a0, a0, 0x3FF\n"
+		"addi	sp, sp, -80\n"
+		"sw		ra, 0(sp)\n"
+		"sw		t0, 4(sp)\n"
+		"sw		t1, 8(sp)\n"
+		"sw		t2, 12(sp)\n"
+		"sw		a0, 16(sp)\n"
+		"sw		a1, 20(sp)\n"
+		"sw		a2, 24(sp)\n"
+		"sw		a3, 28(sp)\n"
+		"sw		a4, 32(sp)\n"
+		"sw		a5, 36(sp)\n"
+		"sw		a6, 40(sp)\n"
+		"sw		a7, 44(sp)\n"
+		"sw		t3, 48(sp)\n"
+		"sw		t4, 52(sp)\n"
+		"sw		t5, 56(sp)\n"
+		"sw		t6, 60(sp)\n"
+		"csrr	t0, mepc\n"
+		"csrr	t1, mcause\n"
+		"sw		t0, 64(sp)\n"
+		"sw		t1, 68(sp)\n"
+		"andi	a0, t1, 0x3FF\n"
 		"csrsi	mstatus, 8\n"
 		"call	R9a02IrqDispatch\n"
-		RISCV_IRQ_RESTORE
+		"csrci	mstatus, 8\n"
+		"lw		t0, 64(sp)\n"
+		"lw		t1, 68(sp)\n"
+		"csrw	mepc, t0\n"
+		"csrw	mcause, t1\n"
+		"lw		ra, 0(sp)\n"
+		"lw		t0, 4(sp)\n"
+		"lw		t1, 8(sp)\n"
+		"lw		t2, 12(sp)\n"
+		"lw		a0, 16(sp)\n"
+		"lw		a1, 20(sp)\n"
+		"lw		a2, 24(sp)\n"
+		"lw		a3, 28(sp)\n"
+		"lw		a4, 32(sp)\n"
+		"lw		a5, 36(sp)\n"
+		"lw		a6, 40(sp)\n"
+		"lw		a7, 44(sp)\n"
+		"lw		t3, 48(sp)\n"
+		"lw		t4, 52(sp)\n"
+		"lw		t5, 56(sp)\n"
+		"lw		t6, 60(sp)\n"
+		"addi	sp, sp, 80\n"
+		"mret\n"
 	);
 }
 
@@ -257,7 +329,6 @@ void R9a02TrapInit(void)
 
 	// mintthresh 0x347, mtvt 0x307. mtvec mode bits 11b select CLIC mode.
 	__asm volatile (
-		"csrw	mscratch, zero\n"
 		"csrw	0x347, zero\n"
 		"csrw	0x307, %0\n"
 		"csrw	mtvec, %1\n"
@@ -267,3 +338,4 @@ void R9a02TrapInit(void)
 
 	R9A02_CPU_AUX_NMIADDR = (uint32_t)(uintptr_t)R9a02NmiEntry;
 }
+

@@ -86,7 +86,7 @@ void SystemInit(void)
 		}
 	}
 
-	__asm volatile("csrci mstatus, 0x8\n csrw mscratch, zero" ::: "memory");
+	__asm volatile("csrci mstatus, 0x8" ::: "memory");
 
 	// Clear ROM routing and CPU priorities before installing drivers.
 	ESP32_INTMTX_CLOCK_GATE_REG = 1U;
@@ -112,3 +112,4 @@ void SystemInit(void)
 	// input still disabled and mstatus.MIE clear. Drivers enable their inputs.
 	__asm volatile("csrw mie, %0" : : "r"(UINT32_MAX) : "memory");
 }
+
