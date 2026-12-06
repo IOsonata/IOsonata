@@ -16,8 +16,14 @@ import tty
 import dfu_macos_usb
 
 
-def port_probe(port):
-    request = bytes.fromhex("0800000100003106a0")  # OS parameters, sequence 0x31
+READ_REQUESTS = {
+    "parameters": ("OS parameters", bytes.fromhex("0800000100003106a0")),
+    "image-state": ("image state", bytes.fromhex("0800000100013100a0")),
+}
+
+
+def port_probe(port, operation="parameters"):
+    label, request = READ_REQUESTS[operation]
     packet = request + binascii.crc_hqx(request, 0).to_bytes(2, "big")
     frame = b"\x06\x09" + base64.b64encode(len(packet).to_bytes(2, "big") + packet) + b"\n"
     print(f"Opening {port}", flush=True)
@@ -30,26 +36,35 @@ def port_probe(port):
         print(f"Mac accepted {sent}/{len(frame)} bytes", flush=True)
         if sent != len(frame):
             raise ValueError("Short CDC write")
-        print("Waiting for the OS parameters reply", flush=True)
-        line = bytearray()
-        while b"\n" not in line:
-            select.select([fd], [], [])
-            data = os.read(fd, 512)
-            if not data:
-                raise ValueError("CDC port disconnected")
-            line.extend(data)
-            if len(line) > 512:
-                raise ValueError("Oversized OS parameters reply")
-        reply = bytes(line).split(b"\n", 1)[0].rstrip(b"\r")
-        if not reply.startswith(b"\x06\x09"):
-            raise ValueError(f"Unexpected serial frame {reply.hex()}")
-        raw = base64.b64decode(reply[2:], validate=True)
-        if (len(raw) < 12 or int.from_bytes(raw[:2], "big") != len(raw) - 2
+        print(f"Waiting for the {label} reply", flush=True)
+        pending = bytearray()
+        raw = bytearray()
+        expected = None
+        while expected is None or len(raw) < expected:
+            while b"\n" not in pending:
+                select.select([fd], [], [])
+                data = os.read(fd, 512)
+                if not data:
+                    raise ValueError("CDC port disconnected")
+                pending.extend(data)
+                if len(pending) > 4096:
+                    raise ValueError("Oversized serial reply")
+            line, _, tail = pending.partition(b"\n")
+            pending = bytearray(tail)
+            marker = b"\x06\x09" if not raw else b"\x04\x14"
+            if not line.startswith(marker):
+                raise ValueError(f"Unexpected serial frame {line.hex()}")
+            raw.extend(base64.b64decode(line[2:].rstrip(b"\r"), validate=True))
+            if expected is None and len(raw) >= 2:
+                expected = int.from_bytes(raw[:2], "big") + 2
+                if not 12 <= expected <= 4096:
+                    raise ValueError("Invalid serial reply size")
+        if (len(raw) != expected
                 or binascii.crc_hqx(raw[2:], 0) or raw[2:4] != b"\x09\x00"
                 or int.from_bytes(raw[4:6], "big") != len(raw) - 12
                 or raw[6:10] != request[4:8]):
-            raise ValueError(f"Invalid OS parameters reply {raw.hex()}")
-        print(f"DK replied to sequence 0x31, payload {raw[10:-2].hex()}", flush=True)
+            raise ValueError(f"Invalid {label} reply {raw.hex()}")
+        print(f"Device replied to sequence 0x31, payload {raw[10:-2].hex()}", flush=True)
     finally:
         print("Closing the CDC port", flush=True)
         os.close(fd)
@@ -116,6 +131,8 @@ def main():
                         help="Clean-build and flash the Release bootloader, enter recovery and check CDC")
     parser.add_argument("--snapshot", action="store_true",
                         help="Read the DK in its current state without opening CDC or entering recovery")
+    parser.add_argument("--image-state", action="store_true",
+                        help="Read image state instead of OS parameters")
     args = parser.parse_args()
     if (args.enter_recovery or args.refresh_boot or args.snapshot) and not args.snr:
         parser.error("--enter-recovery, --refresh-boot and --snapshot require --snr")
@@ -146,7 +163,9 @@ def main():
         raise ValueError("macOS sees IOsonata DFU (1915:5300) but has no serial callout for it.")
     if len(ports) > 1:
         raise ValueError("Multiple native DFU callouts: " + ", ".join(ports))
-    process = subprocess.Popen([sys.executable, __file__, "--port-worker", ports[0]])
+    operation = "image-state" if args.image_state else "parameters"
+    process = subprocess.Popen([sys.executable, __file__, "--port-worker",
+                                ports[0], operation])
     try:
         return process.wait(timeout=5)
     except subprocess.TimeoutExpired:
@@ -168,8 +187,8 @@ def main():
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 3 and sys.argv[1] == "--port-worker":
-            port_probe(sys.argv[2])
+        if len(sys.argv) == 4 and sys.argv[1] == "--port-worker":
+            port_probe(sys.argv[2], sys.argv[3])
         else:
             sys.exit(main())
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:

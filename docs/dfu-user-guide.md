@@ -349,7 +349,7 @@ version (`1.0.0`) at counter 4, verifies its payload and signed record over
 SWD, resets the DK and checks the active hash over BLE. A successful run
 ends with `USB recovery power cut PASS`.
 
-On the nRF52840 DK, Release build `661a0af5f` enumerated as native USB CDC
+On the nRF52840 PDK, Release build `661a0af5f` enumerated as native USB CDC
 on macOS. The first two SMP reads (MCUmgr parameters and image state) timed
 out. SWD then showed zero put/get counts in both CDC FIFOs and empty SMP
 buffers. After the serial probe exited, a separate SWD read showed EP2 enabled in both directions with both
@@ -365,11 +365,34 @@ both 7). On two enumerations the Mac selected configuration 1, then recorded
 a transaction error on bulk OUT (0x02) with zero bytes transferred. Control
 endpoint timeouts followed, including SET_CONTROL_LINE_STATE. Neither EP2
 direction showed a DMA transfer in the open-port capture. An SMP response
-and the USB recovery power cut remain unverified. A subsequent SWD snapshot
+and the USB recovery power cut were not verified on this PDK. A subsequent
+SWD snapshot
 showed the frame counter advancing (885 to 911), EP2 OUT enabled and
 unhalted, and USB IRQ 39 pending in thread mode. The CPU was halted when
 sampled after debugger attachment. Its state during the earlier bulk
 transfer is unknown.
+
+On December 6, 2026, the maintainer reproduced the CDC loopback stall on
+the PDK with both main and the DFU branch. Its FICR INFO.PART was
+0x00052840 and INFO.VARIANT was 0x41414141 (AAAA, Engineering A).
+Nordic [Anomaly 104](https://docs.nordicsemi.com/r/bundle/errata_nrf52840_enga/page/err/nrf52840/engineeringa/latest/anomaly_840_104.html)
+documents missing EPDATA events and EPDATASTATUS updates on this revision.
+Do not use this PDK to validate the IOsonata USB driver.
+
+The BLYST840 passed CDC loopback on both branches. With DfuBoot running
+on the BLYST840, using IDAP-Link for programming and native USB for CDC,
+the maintainer ran the USB-only probe. The callout opened, accepted the
+23-byte request, returned SMP sequence 0x31 with buf_size 512 and
+buf_count 1, and closed normally. This verifies the USB recovery
+communication path without a J-Link UART bridge. To read image state over
+the same native USB link without third-party Python packages, run
+
+```sh
+python3 tests/nordic/dfu_usb_probe.py --image-state
+```
+
+The BLYST840 result does not yet validate an image installation or
+recovery after loss of power.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four
