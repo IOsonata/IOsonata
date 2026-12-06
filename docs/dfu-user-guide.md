@@ -419,9 +419,15 @@ After reset, nRF Connect displayed connectable `IOsonataOTA` advertising.
 Normal native USB recovery and application startup therefore passed on
 IBK-NRF52840. Using IDAP-Link, OpenOCD and GDB, the maintainer observed
 `DfuSecCntStored()` return 1 before and after completely power-cycling
-both the board and debug connection. Persistent counter retention after
-completed installation passed. Interrupted-installation recovery on this
-hardware is not yet validated.
+both the board and debug connection. The application advertised again
+following that cold restart. A second successful native USB installation
+of version 1.1.0 with security counter 2 reported slot 0 bootable and
+confirmed, with hash
+`9240f7022a29e86cd6a7cca0b309f2e229b9b0259ddb34fdfdcb8ee1cc6ab185`.
+The stored counter advanced to 2, remained 2 after cold restart, and
+`IOsonataOTA` advertised normally. Counter advancement and persistent
+retention after completed installations passed. Interrupted-installation
+recovery on this hardware is not yet validated.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four
