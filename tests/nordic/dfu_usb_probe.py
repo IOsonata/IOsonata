@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import time
 import tty
 
 import dfu_macos_usb
@@ -56,18 +57,52 @@ def port_probe(port):
 
 
 def capture(snr):
-    for label, addr, size in (("Last SETUP", 0x40027480, 32),
-                              ("EP0 OUT size", 0x400274a0, 4),
-                              ("EP0 OUT DMA", 0x40027700, 12),
-                              ("EP2 OUT DMA", 0x40027728, 12),
-                              ("EP2 IN DMA", 0x40027628, 12)):
-        print(label, flush=True)
-        result = subprocess.run(["nrfjprog", "-f", "NRF52", "--snr", snr, "--memrd",
-                                 hex(addr), "--n", str(size)], capture_output=True,
-                                text=True, timeout=6)
-        if result.returncode:
-            raise ValueError(result.stderr.strip() or f"SWD read exited {result.returncode}")
-        print(result.stdout.strip(), flush=True)
+    import pylink
+    from dfu_counter_bench import read_pc
+
+    link = pylink.JLink()
+    link.open(serial_no=int(snr))
+    try:
+        link.set_tif(pylink.enums.JLinkInterfaces.SWD)
+        link.connect("NRF52840_XXAA", speed=1000)
+        # Read peripheral state before halting. USB frames and transfers can
+        # continue independently of the CPU, even while the debugger reads.
+        frame = link.memory_read32(0x40027520, 1)[0]
+        time.sleep(0.025)
+        print(f"USB frame {frame} -> {link.memory_read32(0x40027520, 1)[0]}", flush=True)
+        for label, addr, words in (
+                ("HFCLKSTAT", 0x4000040c, 1), ("USBREGSTATUS", 0x40000438, 1),
+                ("USBD ENABLE/PULLUP", 0x40027500, 2), ("USBD LOWPOWER", 0x4002752c, 1),
+                ("EPINEN/EPOUTEN", 0x40027510, 2), ("HALTED.EPOUT2", 0x4002744c, 1),
+                ("EPSTATUS/EPDATASTATUS/USBADDR", 0x40027468, 3),
+                ("Last SETUP", 0x40027480, 8), ("OUT sizes EP0..2", 0x400274a0, 3),
+                ("EP0 OUT DMA", 0x40027700, 3), ("EP2 OUT DMA", 0x40027728, 3),
+                ("EP2 IN DMA", 0x40027628, 3), ("USBD INTEN", 0x40027300, 1),
+                ("EasyDMA lock", 0x40027c1c, 1), ("ICSR", 0xe000ed04, 1),
+                ("CFSR/HFSR", 0xe000ed28, 2), ("MMFAR/BFAR", 0xe000ed34, 2)):
+            values = link.memory_read32(addr, words)
+            print(label, *(f"{value:08x}" for value in values), flush=True)
+        was_halted = link.halted()
+        try:
+            if not was_halted:
+                link.halt()
+            print(f"PC={read_pc(link):#010x} XPSR={link.register_read('XPSR'):#010x} "
+                  f"PRIMASK={link.register_read('PRIMASK')} previously halted={was_halted}",
+                  flush=True)
+        finally:
+            if not was_halted and link.halted() and not link.restart():
+                raise ValueError("Could not resume the DK after sampling PC")
+    finally:
+        link.close()
+
+
+def capture_with_dependencies(snr):
+    from dfu_package_bench import bench_python
+    with tempfile.TemporaryDirectory() as work:
+        python = bench_python(True, Path(work), jlink=True)
+        if python == Path(sys.executable):
+            return capture(snr)
+        subprocess.run([str(python), __file__, "--snr", snr, "--snapshot"], check=True)
 
 
 def main():
@@ -77,7 +112,13 @@ def main():
                         help="If the callout is absent, reset the selected DK into stage 0 recovery over SWD")
     parser.add_argument("--refresh-boot", action="store_true",
                         help="Clean-build and flash the Release bootloader, enter recovery and check CDC")
+    parser.add_argument("--snapshot", action="store_true",
+                        help="Read the DK in its current state without opening CDC or entering recovery")
     args = parser.parse_args()
+    if args.snapshot and (args.refresh_boot or args.enter_recovery):
+        parser.error("--snapshot takes no recovery or flash options")
+    if args.snapshot:
+        return capture_with_dependencies(args.snr)
     devices = dfu_macos_usb.registry()
     ports = dfu_macos_usb.recovery_ports(devices)
     if args.refresh_boot or (not ports and args.enter_recovery):
@@ -106,7 +147,7 @@ def main():
         return process.wait(timeout=5)
     except subprocess.TimeoutExpired:
         print("Port check still running after 5 seconds. Reading DK registers now.", flush=True)
-        capture(args.snr)
+        capture_with_dependencies(args.snr)
         if process.poll() is None:
             raise ValueError("Port check timed out at the last printed operation")
         return process.returncode

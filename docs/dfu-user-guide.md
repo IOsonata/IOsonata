@@ -316,7 +316,10 @@ If the callout appears but SMP times out, run
 `python3 tests/nordic/dfu_usb_probe.py --snr <J-Link serial number>`.
 It prints each serial operation and sends a single read-only OS parameters
 request. If the port check is still running after five seconds, the same
-command samples SETUP and the EP2 DMA registers before stopping the worker.
+command samples the USB clock, frame counter, endpoint and CPU registers
+through J-Link before stopping the worker. Use `--snapshot` after a timeout
+to read the current DK state without opening the callout or resetting it.
+The probe briefly halts a running core to read its PC and then resumes it.
 If the callout is missing after moving the DK to another host, add
 `--enter-recovery`. With both USB cables connected and the buttons released,
 the probe can reset the selected DK and request recovery through J-Link.
@@ -351,8 +354,13 @@ The Mac accepted the 23-byte SMP parameters frame. While its port was open,
 the last SETUP was CDC SET_LINE_CODING with a seven-byte data stage and the
 EP2 DMA registers were still zero. The bench stopped before image upload.
 A host regression reproduced the nRF52 driver arming the next EP0 OUT
-packet before status on a completed control write. Hardware verification
-of the corrected sequence and the USB recovery power cut is pending.
+packet before status on a completed control write. With the corrected driver,
+the DK received all seven line-coding bytes into RAM (EP0 MAXCNT and AMOUNT
+both 7). On two enumerations the Mac selected configuration 1, then recorded
+a transaction error on bulk OUT (0x02) with zero bytes transferred. Control
+endpoint timeouts followed, including SET_CONTROL_LINE_STATE. Neither EP2
+direction showed a DMA transfer in the open-port capture. An SMP response
+and the USB recovery power cut remain unverified.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four
