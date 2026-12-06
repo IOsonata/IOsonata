@@ -69,9 +69,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snr", required=True, help="J-Link serial number of the recovery DK")
     args = parser.parse_args()
-    ports = dfu_macos_usb.recovery_ports(dfu_macos_usb.registry())
-    if not ports or len(ports) != 1:
-        raise ValueError(f"Expected one native DFU callout, found {ports or []}")
+    devices = dfu_macos_usb.registry()
+    ports = dfu_macos_usb.recovery_ports(devices)
+    if ports is None:
+        dfu_macos_usb.report(devices)
+        raise ValueError("Hold BUTTON1 while resetting the DK to enter native USB recovery.")
+    if not ports:
+        dfu_macos_usb.report(devices)
+        raise ValueError("macOS sees IOsonata DFU (1915:5300) but has no serial callout for it.")
+    if len(ports) > 1:
+        raise ValueError("Multiple native DFU callouts: " + ", ".join(ports))
     process = subprocess.Popen([sys.executable, __file__, "--port-worker", ports[0]])
     try:
         return process.wait(timeout=5)
