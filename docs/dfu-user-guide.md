@@ -298,7 +298,11 @@ recovery in one SWD session. It resets the DK, stops at the stage 0 reset
 handler from the installed vector table, writes and verifies the reserved RAM
 request word, then resumes. It waits up to 30 seconds for native USB CDC
 (`1915:5300`). On timeout it samples the CPU and USB registers before
-closing that same session.
+closing that same session. On macOS the bench also looks for the serial
+callout under the USB device with that VID and PID in the I/O Registry.
+To inspect the current connection without resetting or flashing the DK,
+run `python3 tests/nordic/dfu_macos_usb.py`. It lists USB IDs and serial
+callouts, plus the attached services for the recovery device.
 The debug connection and the native USB connection use separate cables.
 
 The DK factory HEX sets both UICR PSELRESET words to P0.18 for physical

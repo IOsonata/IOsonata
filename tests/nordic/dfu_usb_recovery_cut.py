@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import subprocess
+import sys
 
 import pylink
 
@@ -14,6 +15,7 @@ from smpclient.requests.os_management import ResetWrite
 from smpclient.transport.ble import SMPBLETransport
 from smpclient.transport.serial import SMPSerialTransport
 
+import dfu_macos_usb
 from dfu_ble_interrupt import check_slots, device_address, image_digest
 from dfu_counter_bench import (APP, BOOT, COUNTER, DONE, RECORD, STAGE, UNIT, counter_page,
                                read_pc, record_body, sign_fixture)
@@ -25,7 +27,9 @@ PAGE = 4096
 
 def ports(serial):
     devices = list(list_ports.comports())
-    native = [p.device for p in devices if (p.vid, p.pid) == (0x1915, 0x5300)]
+    native = [p.device for p in devices if (p.vid, p.pid) == dfu_macos_usb.RECOVERY_ID]
+    if not native and sys.platform == "darwin":
+        native = dfu_macos_usb.recovery_ports(dfu_macos_usb.registry())
     require(len(native) <= 1, "Connect only the DK under test to native USB recovery")
     debug = any(p.vid == 0x1366 and (p.serial_number or "").lstrip("0") == serial.lstrip("0")
                 for p in devices)
@@ -39,7 +43,14 @@ async def wait_ports(serial, connected):
             return native
         if not connected and not native and not debug:
             return
-        await asyncio.sleep(0.25)
+        await asyncio.sleep(1)
+
+
+def report_host_usb():
+    if sys.platform == "darwin":
+        dfu_macos_usb.report(dfu_macos_usb.registry())
+    for port in list_ports.comports():
+        print(f"  {port.device}: {port.hwid}", flush=True)
 
 
 async def recovery_port(probe, timeout):
@@ -48,8 +59,7 @@ async def recovery_port(probe, timeout):
     except asyncio.TimeoutError:
         native, debug = ports(probe[-1])
         print(f"After {timeout}s: native CDC 1915:5300 = {native}, J-Link CDC = {debug}", flush=True)
-        for port in list_ports.comports():
-            print(f"  {port.device}: {port.hwid}", flush=True)
+        report_host_usb()
         if debug:
             for label, addr, size in (("PSELRESET[0..1]", "0x10001200", "8"),
                                       ("Recovery request", "0x2003fff0", "4"),
@@ -97,6 +107,7 @@ async def enter_recovery(probe):
         try:
             return await asyncio.wait_for(wait_ports(serial, True), timeout=30)
         except asyncio.TimeoutError:
+            report_host_usb()
             link.halt()
             pc = read_pc(link)
             word = link.memory_read32(flag, 1)[0]
