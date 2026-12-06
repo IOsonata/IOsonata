@@ -60,6 +60,8 @@
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.726785064" name="GNU RISC-V Cross C Compiler" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler">
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths.73146653" name="Include paths (-I)" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
@@ -84,6 +86,8 @@
 									<listOptionValue builtIn="false" value="uECC_ENABLE_VLI_API=1"/>
 								</option>
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths.533497322" name="Include paths (-I)" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
@@ -121,7 +125,7 @@
 						</toolChain>
 					</folderInfo>
 					<sourceEntries>
-						<entry excluding="src/Vectors_esp32_intmtx.c|src/bluetooth/bt_host.cpp|src/motion/mot_icm20948.cpp|src/sensors/agm_icm20948.cpp|src/I-SYST_Logo320_little.c|src/I-SYST_Logo320.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+						<entry excluding="src/Vectors_esp32_intmtx.c|src/bluetooth/bt_host.cpp|src/motion/mot_icm20948.cpp|src/sensors/agm_icm20948.cpp|src/I-SYST_Logo320_little.c|src/I-SYST_Logo320.c|lvgl/libs|lvgl/drivers|lvgl/debugging/vg_lite_tvg|lvgl/draw/nanovg|lvgl/draw/nema_gfx|lvgl/draw/nxp|lvgl/draw/opengles|lvgl/draw/renesas|lvgl/draw/sdl|lvgl/draw/sifli|lvgl/draw/vg_lite|lvgl/draw/eve|lvgl/draw/espressif|lvgl/draw/dma2d|lvgl/draw/sw/blend/helium" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>
@@ -186,6 +190,8 @@
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.114506853" name="GNU RISC-V Cross C Compiler" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler">
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths.961572294" name="Include paths (-I)" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
@@ -210,6 +216,8 @@
 									<listOptionValue builtIn="false" value="uECC_ENABLE_VLI_API=1"/>
 								</option>
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths.1850311640" name="Include paths (-I)" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
@@ -247,7 +255,7 @@
 						</toolChain>
 					</folderInfo>
 					<sourceEntries>
-						<entry excluding="src/Vectors_esp32_intmtx.c|src/bluetooth/bt_host.cpp|src/motion/mot_icm20948.cpp|src/sensors/agm_icm20948.cpp|src/I-SYST_Logo320_little.c|src/I-SYST_Logo320.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+						<entry excluding="src/Vectors_esp32_intmtx.c|src/bluetooth/bt_host.cpp|src/motion/mot_icm20948.cpp|src/sensors/agm_icm20948.cpp|src/I-SYST_Logo320_little.c|src/I-SYST_Logo320.c|lvgl/libs|lvgl/drivers|lvgl/debugging/vg_lite_tvg|lvgl/draw/nanovg|lvgl/draw/nema_gfx|lvgl/draw/nxp|lvgl/draw/opengles|lvgl/draw/renesas|lvgl/draw/sdl|lvgl/draw/sifli|lvgl/draw/vg_lite|lvgl/draw/eve|lvgl/draw/espressif|lvgl/draw/dma2d|lvgl/draw/sw/blend/helium" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>

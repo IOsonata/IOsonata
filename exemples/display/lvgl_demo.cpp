@@ -33,207 +33,262 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
-#include <stdio.h>
-
-#include "lv_conf.h"
-#include "lvgl.h"
-#include "idelay.h"
-#include "convutil.h"
-#include "coredev/spi.h"
-#include "coredev/timer.h"
-#include "display/display_st77xx.h"
-#include "display/display_hx8357.h"
-#include "display/display_ili9341.h"
-#include "iopinctrl.h"
-#include "lv_demos.h"
-#include "lv_examples.h"
-
 #include "board.h"
+#include "coredev/spi.h"
+#include "coredev/interrupt.h"
+#ifdef LVGL_SOFTWARE_SPI
+#include "coredev/spi_soft.h"
+#endif
+#include "coredev/timer.h"
+#include "display/lvgl_init.h"
+#include "iopinctrl.h"
+#include "lvgl.h"
+#if defined(TFT2_PINS) || defined(LVGL_PANEL_ST7789)
+#include "display/display_st77xx.h"
+#else
+#include "display/display_hx8357.h"
+#endif
+#if LV_USE_DEMO_STRESS
+#include "demos/stress/lv_demo_stress.h"
+#elif LV_USE_DEMO_BENCHMARK
+#include "demos/benchmark/lv_demo_benchmark.h"
+#else
+#include "examples/lv_examples.h"
+#endif
 
-static const IOPinCfg_t s_But[] = BUT_PINS;
-static const int s_NbBut = sizeof(s_But) / sizeof(IOPinCfg_t);
+#ifndef LVGL_SPI_DMA
+#define LVGL_SPI_DMA true
+#endif
+#ifndef LVGL_POOL_SECTION
+#define LVGL_POOL_SECTION
+#endif
 
-void TimerHandler(TimerDev_t * const pTimer, uint32_t Evt);
-
-const static TimerCfg_t s_TimerCfg = {
-	.DevNo = 2,
-	.ClkSrc = TIMER_CLKSRC_DEFAULT,
-	.Freq = 0,			// 0 => Default frequency
-	.IntPrio = 7,
-	.EvtHandler = TimerHandler
-};
-
-Timer g_Timer;
-
-static const IOPinCfg_t s_TFTCtrlPins[] = TFT_PINS;
-const int s_NbTFTCtrlPins = sizeof(s_TFTCtrlPins) / sizeof(IOPinCfg_t);
-
+#ifdef BUT_PINS
+static const IOPinCfg_t s_Buttons[] = BUT_PINS;
+#endif
 static const IOPinCfg_t s_SpiPins[] = SPI_PINS;
-
+static const IOPinCfg_t s_Pins[] = TFT_PINS;
 static const SPICfg_t s_SpiCfg = {
 	.DevNo = SPI_DEVNO,
 	.Phy = SPI_PHY,
 	.Mode = SPIMODE_MASTER,
 	.pIOPinMap = s_SpiPins,
-	.NbIOPins = sizeof(s_SpiPins) / sizeof(IOPinCfg_t),
-	.Rate = SPI_RATE,   // Speed in Hz
-	.DataSize = 8,      // Data Size
-	.MaxRetry = 5,      // Max retries
+	.NbIOPins = sizeof(s_SpiPins) / sizeof(s_SpiPins[0]),
+	.Rate = SPI_RATE,
+	.DataSize = 8,
+	.MaxRetry = 5,
 	.BitOrder = SPIDATABIT_MSB,
-	.DataPhase = SPIDATAPHASE_FIRST_CLK, // Data phase
-	.ClkPol = SPICLKPOL_HIGH,         // clock polarity
+	.DataPhase = SPIDATAPHASE_FIRST_CLK,
+	.ClkPol = SPICLKPOL_HIGH,
 	.ChipSel = SPICSEL_AUTO,
-	.bDmaEn = true,	// DMA
+	.bDmaEn = LVGL_SPI_DMA,
 	.bIntEn = false,
-	.IntPrio = 6, //APP_IRQ_PRIORITY_LOW,      // Interrupt priority
-	.EvtCB = NULL
+	.IntPrio = 6,
 };
 
-SPI g_Spi;
-
-static DisplayCfg_t s_LcdCfg = {
-	.DevAddr = 0,
-	.pPins = s_TFTCtrlPins,
-	.NbPins = sizeof(s_TFTCtrlPins) / sizeof(IOPinCfg_t),
-	.Stride = 320 * 3,
-	.Width = 240,
-	.Height = 320,
-	.PixelSize = 16,
-	.Orient = DISPL_ORIENT_PORTRAIT,
+#ifdef TFT2_PINS
+static const IOPinCfg_t s_Pins2[] = TFT2_PINS;
+static LcdST77xx s_Panels[2];
+static bool s_SideBySide;
+#elif defined(LVGL_PANEL_ST7789)
+static LcdST77xx s_Panels[1];
+#else
+static LcdHX8357 s_Panels[1];
+#endif
+static const DisplayCfg_t s_PanelCfg[] = {
+#ifdef TFT2_PINS
+	{ .DevAddr = 0, .pPins = s_Pins, .NbPins = sizeof(s_Pins) / sizeof(s_Pins[0]),
+	  .Width = 320, .Height = 240, .PixelSize = 16, .Orient = DISPL_ORIENT_LANDSCAPE },
+	{ .DevAddr = 1, .pPins = s_Pins2, .NbPins = sizeof(s_Pins2) / sizeof(s_Pins2[0]),
+	  .Width = 320, .Height = 240, .PixelSize = 16, .Orient = DISPL_ORIENT_LANDSCAPE },
+#else
+	{ .DevAddr = 0, .pPins = s_Pins, .NbPins = sizeof(s_Pins) / sizeof(s_Pins[0]),
+#ifdef LVGL_PANEL_ST7789
+	  .Width = ST7789_WIDTH_MAX, .Height = ST7789_HEIGHT_MAX,
+#else
+	  .Width = HX8357_WIDTH_MAX, .Height = HX8357_HEIGHT_MAX,
+#endif
+	  .PixelSize = 16, .Orient = DISPL_ORIENT_PORTRAIT },
+#endif
 };
+static TimerDev_t s_Timer;
+#ifdef LVGL_SOFTWARE_SPI
+static SPISoft s_Spi;
+#else
+static SPI s_Spi;
+#endif
+alignas(8) static uint8_t s_Pool[LVGL_POOL_BYTES] LVGL_POOL_SECTION;
+alignas(LV_DRAW_BUF_ALIGN) static uint16_t s_Draw[LVBUFF_SIZE];
+static_assert(LV_DRAW_BUF_STRIDE_ALIGN == 1, "BitBlt requires packed RGB565 rows");
 
-//LcdST77xx g_Lcd;
-LcdHX8357 g_Lcd;
-//LcdILI9341 g_Lcd;
-
-static lv_disp_drv_t s_LvglDriver;
-static lv_disp_draw_buf_t s_DrawBuf;
-static lv_color_t s_Buf[LVBUFF_SIZE];
-uint8_t g_LvglMem[LV_MEM_SIZE];
-lv_disp_t *g_pDispl = NULL;
-bool g_bLandscape = false;
-
-void TimerHandler(TimerDev_t *pTimer, uint32_t Evt)
+static uint32_t Milliseconds()
 {
-	if (Evt & TIMER_EVT_TRIGGER(0))
+	return TimerGetMilisecond(&s_Timer);
+}
+
+static void DisplaySize(int &Width, int &Height)
+{
+	Width = s_Panels[0].Width();
+	Height = s_Panels[0].Height();
+#ifdef TFT2_PINS
+	if (s_SideBySide)
 	{
-		lv_tick_inc(LV_DISP_DEF_REFR_PERIOD);
+		Width += s_Panels[1].Width();
+	}
+	else
+	{
+		Height += s_Panels[1].Height();
+	}
+#endif
+}
+
+#ifdef TFT2_PINS
+// Clip the dirty rectangle to one panel. A horizontal split leaves a gap
+// between successive source rows, so only full-width spans can be sent together.
+static void FlushPanel(LcdST77xx &Panel, int X, int Y, const lv_area_t &Area, uint16_t *pPixels)
+{
+	lv_area_t part = { LV_MAX(X, Area.x1), LV_MAX(Y, Area.y1),
+		LV_MIN(X + Panel.Width() - 1, Area.x2), LV_MIN(Y + Panel.Height() - 1, Area.y2) };
+	int stride = lv_area_get_width(&Area);
+	int width;
+	int height;
+
+	if (part.x1 > part.x2 || part.y1 > part.y2)
+	{
+		return;
+	}
+	width = lv_area_get_width(&part);
+	height = lv_area_get_height(&part);
+	pPixels += (part.y1 - Area.y1) * stride + part.x1 - Area.x1;
+	if (width == stride)
+	{
+		Panel.BitBlt(part.x1 - X, part.y1 - Y, width, height, (uint8_t *)pPixels);
+	}
+	else
+	{
+		for (int row = 0; row < height; row++)
+		{
+			Panel.BitBlt(part.x1 - X, part.y1 - Y + row, width, 1, (uint8_t *)(pPixels + row * stride));
+		}
 	}
 }
+#endif
 
-void my_disp_flush( lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *color_p )
+static void Flush(lv_display_t *pDisplay, const lv_area_t *pArea, uint8_t *pPixels)
 {
-	uint32_t w = ( area->x2 - area->x1 + 1 );
-	uint32_t h = ( area->y2 - area->y1 + 1 );
+	int width = lv_area_get_width(pArea);
+	int height = lv_area_get_height(pArea);
 
-	g_Lcd.BitBlt(area->x1, area->y1, w, h, ( uint8_t * )color_p );
-	lv_disp_flush_ready( disp );
+	// The SPI panels take the most significant RGB565 byte first.
+	lv_draw_rgb565_swap(pPixels, width * height);
+#ifdef TFT2_PINS
+	FlushPanel(s_Panels[0], 0, s_SideBySide ? 0 : s_Panels[1].Height(), *pArea, (uint16_t *)pPixels);
+	FlushPanel(s_Panels[1], s_SideBySide ? s_Panels[0].Width() : 0, 0, *pArea, (uint16_t *)pPixels);
+#else
+	s_Panels[0].BitBlt(pArea->x1, pArea->y1, width, height, pPixels);
+#endif
+	lv_display_flush_ready(pDisplay);
 }
 
-void HardwareInit()
+#ifdef BUT_PINS
+static void Rotate(lv_display_t *pDisplay)
 {
-	IOPinCfg(s_But, s_NbBut);
+	int width;
+	int height;
 
-	g_Spi.Init(s_SpiCfg);
-
-	g_Lcd.Init(s_LcdCfg, &g_Spi);
-	g_Lcd.Backlight(true);
-
-	g_Lcd.Clear();
-
-	lv_init();
-	lv_disp_draw_buf_init( &s_DrawBuf, s_Buf, NULL, LVBUFF_SIZE );
-
-	lv_disp_drv_init( &s_LvglDriver );
-
-	s_LvglDriver.hor_res = g_Lcd.Width();
-	s_LvglDriver.ver_res = g_Lcd.Height();
-	s_LvglDriver.flush_cb = my_disp_flush;
-	s_LvglDriver.draw_buf = &s_DrawBuf;
-	g_pDispl = lv_disp_drv_register( &s_LvglDriver );
-
-	g_Timer.Init(s_TimerCfg);
-
+#ifdef TFT2_PINS
+	s_SideBySide = !s_SideBySide;
+	for (auto &panel : s_Panels)
+	{
+		panel.Orientation(s_SideBySide ? DISPL_ORIENT_PORTRAIT : DISPL_ORIENT_LANDSCAPE);
+	}
+#else
+	s_Panels[0].Rotate90();
+#endif
+	DisplaySize(width, height);
+	lv_display_set_resolution(pDisplay, width, height);
 }
-
-//
-// Print a greeting message on standard output and exit.
-//
-// On embedded platforms this might require semi-hosting or similar.
-//
-// For example, for toolchains derived from GNU Tools for Embedded,
-// to enable semi-hosting, the following was added to the linker:
-//
-// `--specs=rdimon.specs -Wl,--start-group -lgcc -lc -lc -lm -lrdimon -Wl,--end-group`
-//
-// Adjust it for other toolchains.
-//
-// If functionality is not required, to only pass the build, use
-// `--specs=nosys.specs`.
-//
+#endif
 
 int main()
 {
-	HardwareInit();
-	//lv_demo_widgets();
-	//lv_example_get_started_1();
-	//DisplayInit();
-	//lv_img_set_src(&img, &logo);
-	//lv_demo_stress();
-	lv_demo_benchmark();
-	//lv_example_anim_1();
+	lv_display_t *display;
+	int width;
+	int height;
+	TimerCfg_t timerCfg = {
+		.DevNo = 2, .ClkSrc = TIMER_CLKSRC_DEFAULT, .Freq = 1000000, .IntPrio = 7,
+	};
+#ifdef BUT_PINS
+	bool pressed = false;
+	bool sample = false;
+	uint32_t changed = 0;
 
-	uint64_t period = g_Timer.EnableTimerTrigger(0, LV_DISP_DEF_REFR_PERIOD, TIMER_TRIG_TYPE_CONTINUOUS);
-
-	int orient = (int)g_Lcd.Orientation();
-
-	while (1) {
-		__WFE();
-		if (IOPinRead(BUT1_PORT, BUT1_PIN) == 0 || IOPinRead(BUT2_PORT, BUT2_PIN) == 0)
-		{
-			// Switch display mode portrait/landscape
-			g_bLandscape = !g_bLandscape;
-
-			g_Timer.DisableTimerTrigger(0);
-
-			orient++;
-			if (orient > DISPL_ORIENT_LANDSCAPE_INV)
-			{
-				orient = DISPL_ORIENT_PORTRAIT;
-			}
-			//g_Lcd.Orientation((DISPL_ORIENT)orient);
-			g_Lcd.Rotate90();
-#if 0
-			if (g_bLandscape == true)
-			{
-				s_LcdCfg.Width = 320;
-				s_LcdCfg.Height = 240;
-				s_LcdCfg.Orient = DISPL_ORIENT_LANDSCAPE;
-			}
-			else
-			{
-				s_LcdCfg.Width = 240;
-				s_LcdCfg.Height = 320;
-				s_LcdCfg.Orient = DISPL_ORIENT_PORTRAIT;
-			}
-			g_Lcd.Init(s_LcdCfg, &g_Spi);
-			g_Lcd.Backlight(true);
-			g_Lcd.Clear();
+	IOPinCfg(s_Buttons, sizeof(s_Buttons) / sizeof(s_Buttons[0]));
 #endif
-
-			s_LvglDriver.hor_res = g_Lcd.Width();
-			s_LvglDriver.ver_res = g_Lcd.Height();
-
-			lv_disp_drv_update(g_pDispl, &s_LvglDriver);
-
-			g_Timer.EnableTimerTrigger(0, LV_DISP_DEF_REFR_PERIOD, TIMER_TRIG_TYPE_CONTINUOUS);
-			while(IOPinRead(BUT1_PORT, BUT1_PIN) == 0 ||  IOPinRead(BUT2_PORT, BUT2_PIN) == 0);
-		}
-		else
-		{
-			lv_task_handler();
-		}
+#ifdef LVGL_FIRST_HF_TIMER
+	timerCfg.DevNo = TimerGetLowFreqDevCount();
+	timerCfg.IntPrio = IRQ_PRIO_NORMAL;
+#endif
+	if (!s_Spi.Init(s_SpiCfg))
+	{
+		return 1;
 	}
+	for (unsigned i = 0; i < sizeof(s_Panels) / sizeof(s_Panels[0]); i++)
+	{
+		if (!s_Panels[i].Init(s_PanelCfg[i], &s_Spi))
+		{
+			return 1;
+		}
+		s_Panels[i].Clear();
+		s_Panels[i].Backlight(true);
+	}
+	if (!TimerInit(&s_Timer, &timerCfg) ||
+		!msTimerEnableTrigger(&s_Timer, 0, 5, TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr) ||
+		!LvglInit(s_Pool, sizeof(s_Pool)))
+	{
+		return 1;
+	}
+	lv_tick_set_cb(Milliseconds);
+	DisplaySize(width, height);
+	display = lv_display_create(width, height);
+	if (!display)
+	{
+		return 1;
+	}
+	lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
+	lv_display_set_buffers(display, s_Draw, nullptr, sizeof(s_Draw), LV_DISPLAY_RENDER_MODE_PARTIAL);
+	lv_display_set_flush_cb(display, Flush);
+#if LV_USE_DEMO_STRESS
+	lv_demo_stress();
+#elif LV_USE_DEMO_BENCHMARK
+	lv_demo_benchmark();
+#else
+	lv_example_anim_2();
+#endif
+	while (true)
+	{
+#ifdef BUT_PINS
+		bool down = !IOPinRead(BUT1_PORT, BUT1_PIN);
+#ifdef BUT2_PIN
+		down = down || !IOPinRead(BUT2_PORT, BUT2_PIN);
+#endif
+		uint32_t now = Milliseconds();
 
-	return 0;
+		if (down != sample)
+		{
+			sample = down;
+			changed = now;
+		}
+		if (sample != pressed && now - changed >= 20)
+		{
+			pressed = sample;
+			if (pressed)
+			{
+				Rotate(display);
+			}
+		}
+#endif
+		lv_timer_handler();
+		__WFE();
+	}
 }

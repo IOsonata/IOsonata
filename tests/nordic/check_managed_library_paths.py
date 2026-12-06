@@ -40,14 +40,18 @@ class ManagedLibraryPaths(unittest.TestCase):
                 block = source[match.start():end]
                 paths = LIB_PATH.findall(block)
                 with self.subTest(project=str(relative), config=config):
-                    self.assertRegex(config, r'^(Debug|Release)')
+                    display_demo = project.parents[1].name == "LvglDisplay"
+                    if display_demo:
+                        self.assertIn(config, ("Benchmark", "Stress"))
+                    else:
+                        self.assertRegex(config, r'^(Debug|Release)')
                     self.assertIn(expected_library, block)
                     self.assertGreater(
                         len(paths), 0,
                         "Missing managed library search directory in %s:%s" %
                         (relative, config)
                     )
-                    expected = ("Release" if config.startswith("Release")
+                    expected = ("Release" if display_demo or config.startswith("Release")
                                 else "Debug")
                     for linked in paths:
                         self.assertTrue(

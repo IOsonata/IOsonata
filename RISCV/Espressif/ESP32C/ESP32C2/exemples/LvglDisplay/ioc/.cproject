@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?fileVersion 4.0.0?><cproject storage_type_id="org.eclipse.cdt.core.XmlProjectDescriptionStorage">
+	<storageModule moduleId="org.eclipse.cdt.core.settings">
+		<cconfiguration id="ilg.gnumcueclipse.managedbuild.cross.riscv.config.elf.release.esp32c2.coreclocktest.2098342831">
+			<storageModule buildSystemId="org.eclipse.cdt.managedbuilder.core.configurationDataProvider" id="ilg.gnumcueclipse.managedbuild.cross.riscv.config.elf.release.esp32c2.coreclocktest.2098342831" moduleId="org.eclipse.cdt.core.settings" name="Benchmark">
+				<externalSettings />
+				<extensions>
+					<extension id="org.eclipse.cdt.core.GNU_ELF" point="org.eclipse.cdt.core.BinaryParser" />
+					<extension id="org.eclipse.cdt.core.GASErrorParser" point="org.eclipse.cdt.core.ErrorParser" />
+					<extension id="org.eclipse.cdt.core.GmakeErrorParser" point="org.eclipse.cdt.core.ErrorParser" />
+					<extension id="org.eclipse.cdt.core.GLDErrorParser" point="org.eclipse.cdt.core.ErrorParser" />
+					<extension id="org.eclipse.cdt.core.CWDLocator" point="org.eclipse.cdt.core.ErrorParser" />
+					<extension id="org.eclipse.cdt.core.GCCErrorParser" point="org.eclipse.cdt.core.ErrorParser" />
+				</extensions>
+			</storageModule>
+			<storageModule moduleId="cdtBuildSystem" version="4.0.0">
+				<configuration id="ilg.gnumcueclipse.managedbuild.cross.riscv.config.elf.release.esp32c2.coreclocktest.2098342831" name="Benchmark" parent="ilg.gnumcueclipse.managedbuild.cross.riscv.config.elf.release" artifactName="${ProjName}" artifactExtension="elf" buildArtefactType="org.eclipse.cdt.build.core.buildArtefactType.exe" buildProperties="org.eclipse.cdt.build.core.buildArtefactType=org.eclipse.cdt.build.core.buildArtefactType.exe,org.eclipse.cdt.build.core.buildType=org.eclipse.cdt.build.core.buildType.release" cleanCommand="${cross_rm} -rf" postbuildStep="riscv-none-elf-objcopy -O binary &quot;${ProjName}.elf&quot; &quot;${ProjName}.bin&quot;">
+					<folderInfo id="ilg.gnumcueclipse.managedbuild.cross.riscv.config.elf.release.esp32c2.coreclocktest.2098342831." name="/" resourcePath="">
+						<toolChain id="ilg.gnumcueclipse.managedbuild.cross.riscv.toolchain.elf.release.esp32c2.coreclocktest.169155385" name="RISC-V Cross GCC" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.toolchain.elf.release">
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.base.esp32c2.coreclocktest.447350440" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.base" valueType="enumerated" name="Architecture" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.arch.rv32i" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.multiply.esp32c2.coreclocktest.1840068158" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.multiply" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic.esp32c2.coreclocktest.225099739" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic" valueType="boolean" value="false" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.compressed.esp32c2.coreclocktest.2054000461" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.compressed" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.extensions.esp32c2.coreclocktest.1667555063" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.extensions" valueType="string" name="Other extensions" value="zicsr" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.abi.integer.esp32c2.coreclocktest.342093409" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.abi.integer" valueType="enumerated" name="Integer ABI" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.abi.integer.ilp32" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.toolchain.id.esp32c2.coreclocktest.168262594" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.toolchain.id" valueType="string" value="2273142913" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.toolchain.name.esp32c2.coreclocktest.2097171284" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.toolchain.name" valueType="string" value="xPack GNU RISC-V Embedded GCC" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.prefix.esp32c2.coreclocktest.1678318318" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.prefix" valueType="string" value="riscv-none-elf-" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.c.esp32c2.coreclocktest.319695480" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.c" valueType="string" value="gcc" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.cpp.esp32c2.coreclocktest.61945833" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.cpp" valueType="string" value="g++" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.ar.esp32c2.coreclocktest.1958086527" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.ar" valueType="string" value="ar" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.objcopy.esp32c2.coreclocktest.183673620" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.objcopy" valueType="string" value="objcopy" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.objdump.esp32c2.coreclocktest.2113246082" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.objdump" valueType="string" value="objdump" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.size.esp32c2.coreclocktest.1694286392" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.size" valueType="string" value="size" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.make.esp32c2.coreclocktest.335278766" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.make" valueType="string" value="make" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.rm.esp32c2.coreclocktest.228550413" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.rm" valueType="string" value="rm" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.level.esp32c2.coreclocktest.2056804251" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.level" valueType="enumerated" name="Optimization Level" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.level.size" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.messagelength.esp32c2.coreclocktest.1670448673" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.messagelength" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.signedchar.esp32c2.coreclocktest.345388727" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.signedchar" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.functionsections.esp32c2.coreclocktest.69806886" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.functionsections" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.datasections.esp32c2.coreclocktest.1932401584" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.datasections" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.debugging.level.esp32c2.coreclocktest.334074453" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.debugging.level" valueType="enumerated" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.debugging.level.none" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.addtools.createflash.esp32c2.coreclocktest.1693360835" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.addtools.createflash" valueType="boolean" value="false" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.addtools.printsize.esp32c2.coreclocktest.2112353145" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.addtools.printsize" valueType="boolean" value="true" />
+							<targetPlatform id="ilg.gnumcueclipse.managedbuild.cross.riscv.targetPlatform.esp32c2.coreclocktest.182502383" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.targetPlatform" archList="all" binaryParser="org.eclipse.cdt.core.GNU_ELF" isAbstract="false" osList="all" />
+							<builder id="ilg.gnumcueclipse.managedbuild.cross.riscv.builder.esp32c2.coreclocktest.344217164" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.builder" name="Gnu Make Builder" buildPath="${workspace_loc:/LvglDisplay_ESP32C2}/Benchmark" keepEnvironmentInBuildfile="false" managedBuildOn="true" />
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.assembler.esp32c2.coreclocktest.1669555930" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.assembler" name="GNU RISC-V Cross Assembler">
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.assembler.usepreprocessor.esp32c2.coreclocktest.2055878496" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.assembler.usepreprocessor" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.assembler.defs.esp32c2.coreclocktest.227346422" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.assembler.defs" valueType="definedSymbols" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="ESP32C2" />
+								</option>
+								<inputType id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.assembler.input.esp32c2.coreclocktest.489822823" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.assembler.input" />
+							</tool>
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.esp32c2.coreclocktest.1781869297" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler" name="GNU RISC-V Cross C Compiler">
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.defs.esp32c2.coreclocktest.1641726576" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.defs" valueType="definedSymbols" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="ESP32C2" />
+									<listOptionValue builtIn="false" value="NDEBUG" />
+									<listOptionValue builtIn="false" value="LV_USE_DEMO_BENCHMARK=1" />
+									<listOptionValue builtIn="false" value="LV_USE_DEMO_WIDGETS=1" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths.esp32c2.coreclocktest.383644390" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths" valueType="includePath" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include/display/lvgl&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../exemples/display&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/lvgl&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.esp32c2.coreclocktest.265593692" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std" valueType="enumerated" name="Language standard" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.gnu11" />
+								<inputType id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.input.esp32c2.coreclocktest.2027131850" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.input" />
+							</tool>
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler.esp32c2.coreclocktest.1723270761" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler" name="GNU RISC-V Cross C++ Compiler">
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.defs.esp32c2.coreclocktest.296761087" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.defs" valueType="definedSymbols" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="ESP32C2" />
+									<listOptionValue builtIn="false" value="NDEBUG" />
+									<listOptionValue builtIn="false" value="LV_USE_DEMO_BENCHMARK=1" />
+									<listOptionValue builtIn="false" value="LV_USE_DEMO_WIDGETS=1" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths.esp32c2.coreclocktest.146368325" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths" valueType="includePath" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include/display/lvgl&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../exemples/display&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/lvgl&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.noexceptions.esp32c2.coreclocktest.2143180755" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.noexceptions" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.nortti.esp32c2.coreclocktest.1862355522" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.nortti" valueType="boolean" value="true" />
+								<inputType id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler.input.esp32c2.coreclocktest.403077844" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler.input" />
+							</tool>
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker.esp32c2.coreclocktest.2025976625" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker" name="GNU RISC-V Cross C Linker">
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections.esp32c2.coreclocktest.264684455" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c2.coreclocktest.382702109" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile.esp32c2.coreclocktest.1640538763" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c2.ld&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths.esp32c2.coreclocktest.2141992744" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Release&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs.esp32c2.coreclocktest.145426366" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="IOsonata_ESP32C2" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnano.esp32c2.coreclocktest.295851524" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnano" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnosys.esp32c2.coreclocktest.1722115730" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnosys" valueType="boolean" value="true" />
+							</tool>
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker.esp32c2.coreclocktest.1981446915" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker" name="GNU RISC-V Cross C++ Linker">
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections.esp32c2.coreclocktest.18697109" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c2.coreclocktest.1408016626" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile.esp32c2.coreclocktest.619417700" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c2.ld&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths.esp32c2.coreclocktest.1038270942" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Release&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs.esp32c2.coreclocktest.1256583496" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="IOsonata_ESP32C2" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnano.esp32c2.coreclocktest.1417766123" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnano" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnosys.esp32c2.coreclocktest.596006013" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnosys" valueType="boolean" value="true" />
+								<inputType id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker.input.esp32c2.coreclocktest.982451655" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker.input">
+									<additionalInput kind="additionalinputdependency" paths="$(USER_OBJS)" />
+									<additionalInput kind="additionalinput" paths="$(LIBS)" />
+								</inputType>
+							</tool>
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.archiver.esp32c2.coreclocktest.1300772177" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.archiver" name="GNU RISC-V Cross Archiver" />
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.createflash.esp32c2.coreclocktest.1563896000" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.createflash" name="GNU RISC-V Cross Create Flash Image" />
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.createlisting.esp32c2.coreclocktest.707795030" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.createlisting" name="GNU RISC-V Cross Create Listing" />
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.printsize.esp32c2.coreclocktest.1257738675" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.printsize" name="GNU RISC-V Cross Print Size" />
+						</toolChain>
+					</folderInfo>
+					<sourceEntries>
+						<entry excluding="src/lv_demo_stress.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="" />
+					</sourceEntries>
+				</configuration>
+			</storageModule>
+			<storageModule moduleId="org.eclipse.cdt.core.externalSettings" />
+		</cconfiguration>
+		<cconfiguration id="ilg.gnumcueclipse.managedbuild.cross.riscv.config.elf.release.esp32c2.coreclocktest.2133117484">
+			<storageModule buildSystemId="org.eclipse.cdt.managedbuilder.core.configurationDataProvider" id="ilg.gnumcueclipse.managedbuild.cross.riscv.config.elf.release.esp32c2.coreclocktest.2133117484" moduleId="org.eclipse.cdt.core.settings" name="Stress">
+				<externalSettings />
+				<extensions>
+					<extension id="org.eclipse.cdt.core.GNU_ELF" point="org.eclipse.cdt.core.BinaryParser" />
+					<extension id="org.eclipse.cdt.core.GASErrorParser" point="org.eclipse.cdt.core.ErrorParser" />
+					<extension id="org.eclipse.cdt.core.GmakeErrorParser" point="org.eclipse.cdt.core.ErrorParser" />
+					<extension id="org.eclipse.cdt.core.GLDErrorParser" point="org.eclipse.cdt.core.ErrorParser" />
+					<extension id="org.eclipse.cdt.core.CWDLocator" point="org.eclipse.cdt.core.ErrorParser" />
+					<extension id="org.eclipse.cdt.core.GCCErrorParser" point="org.eclipse.cdt.core.ErrorParser" />
+				</extensions>
+			</storageModule>
+			<storageModule moduleId="cdtBuildSystem" version="4.0.0">
+				<configuration id="ilg.gnumcueclipse.managedbuild.cross.riscv.config.elf.release.esp32c2.coreclocktest.2133117484" name="Stress" parent="ilg.gnumcueclipse.managedbuild.cross.riscv.config.elf.release" artifactName="${ProjName}" artifactExtension="elf" buildArtefactType="org.eclipse.cdt.build.core.buildArtefactType.exe" buildProperties="org.eclipse.cdt.build.core.buildArtefactType=org.eclipse.cdt.build.core.buildArtefactType.exe,org.eclipse.cdt.build.core.buildType=org.eclipse.cdt.build.core.buildType.release" cleanCommand="${cross_rm} -rf" postbuildStep="riscv-none-elf-objcopy -O binary &quot;${ProjName}.elf&quot; &quot;${ProjName}.bin&quot;">
+					<folderInfo id="ilg.gnumcueclipse.managedbuild.cross.riscv.config.elf.release.esp32c2.coreclocktest.2133117484." name="/" resourcePath="">
+						<toolChain id="ilg.gnumcueclipse.managedbuild.cross.riscv.toolchain.elf.release.esp32c2.coreclocktest.136575674" name="RISC-V Cross GCC" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.toolchain.elf.release">
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.base.esp32c2.coreclocktest.412935979" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.base" valueType="enumerated" name="Architecture" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.arch.rv32i" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.multiply.esp32c2.coreclocktest.1872484285" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.multiply" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic.esp32c2.coreclocktest.257711704" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic" valueType="boolean" value="false" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.compressed.esp32c2.coreclocktest.2019258062" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.compressed" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.extensions.esp32c2.coreclocktest.1632780148" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.extensions" valueType="string" name="Other extensions" value="zicsr" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.abi.integer.esp32c2.coreclocktest.374673378" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.abi.integer" valueType="enumerated" name="Integer ABI" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.abi.integer.ilp32" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.toolchain.id.esp32c2.coreclocktest.137468481" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.toolchain.id" valueType="string" value="2273142913" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.toolchain.name.esp32c2.coreclocktest.2134289111" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.toolchain.name" valueType="string" value="xPack GNU RISC-V Embedded GCC" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.prefix.esp32c2.coreclocktest.1715469165" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.prefix" valueType="string" value="riscv-none-elf-" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.c.esp32c2.coreclocktest.288934907" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.c" valueType="string" value="gcc" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.cpp.esp32c2.coreclocktest.25679466" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.cpp" valueType="string" value="g++" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.ar.esp32c2.coreclocktest.1988159228" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.ar" valueType="string" value="ar" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.objcopy.esp32c2.coreclocktest.147079831" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.objcopy" valueType="string" value="objcopy" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.objdump.esp32c2.coreclocktest.2143515137" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.objdump" valueType="string" value="objdump" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.size.esp32c2.coreclocktest.1724523451" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.size" valueType="string" value="size" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.make.esp32c2.coreclocktest.298652461" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.make" valueType="string" value="make" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.rm.esp32c2.coreclocktest.262768270" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.command.rm" valueType="string" value="rm" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.level.esp32c2.coreclocktest.2024715800" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.level" valueType="enumerated" name="Optimization Level" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.level.size" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.messagelength.esp32c2.coreclocktest.1638393762" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.messagelength" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.signedchar.esp32c2.coreclocktest.379639604" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.signedchar" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.functionsections.esp32c2.coreclocktest.102746789" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.functionsections" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.datasections.esp32c2.coreclocktest.1897462323" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.optimization.datasections" valueType="boolean" value="true" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.debugging.level.esp32c2.coreclocktest.299856854" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.debugging.level" valueType="enumerated" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.debugging.level.none" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.addtools.createflash.esp32c2.coreclocktest.1725449024" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.addtools.createflash" valueType="boolean" value="false" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.addtools.printsize.esp32c2.coreclocktest.2144408314" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.addtools.printsize" valueType="boolean" value="true" />
+							<targetPlatform id="ilg.gnumcueclipse.managedbuild.cross.riscv.targetPlatform.esp32c2.coreclocktest.148251244" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.targetPlatform" archList="all" binaryParser="org.eclipse.cdt.core.GNU_ELF" isAbstract="false" osList="all" />
+							<builder id="ilg.gnumcueclipse.managedbuild.cross.riscv.builder.esp32c2.coreclocktest.380811215" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.builder" name="Gnu Make Builder" buildPath="${workspace_loc:/LvglDisplay_ESP32C2}/Stress" keepEnvironmentInBuildfile="false" managedBuildOn="true" />
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.assembler.esp32c2.coreclocktest.1639286617" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.assembler" name="GNU RISC-V Cross Assembler">
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.assembler.usepreprocessor.esp32c2.coreclocktest.2025641699" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.assembler.usepreprocessor" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.assembler.defs.esp32c2.coreclocktest.263972469" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.assembler.defs" valueType="definedSymbols" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="ESP32C2" />
+								</option>
+								<inputType id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.assembler.input.esp32c2.coreclocktest.520420324" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.assembler.input" />
+							</tool>
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.esp32c2.coreclocktest.1745079154" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler" name="GNU RISC-V Cross C Compiler">
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.defs.esp32c2.coreclocktest.367601163" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.defs" valueType="definedSymbols" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="ESP32C2" />
+									<listOptionValue builtIn="false" value="NDEBUG" />
+									<listOptionValue builtIn="false" value="LV_USE_DEMO_STRESS=1" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths.esp32c2.coreclocktest.1659770525" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths" valueType="includePath" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include/display/lvgl&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../exemples/display&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/lvgl&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.esp32c2.coreclocktest.2078754599" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std" valueType="enumerated" name="Language standard" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.gnu11" />
+								<inputType id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.input.esp32c2.coreclocktest.216037297" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.input" />
+							</tool>
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler.esp32c2.coreclocktest.310698514" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler" name="GNU RISC-V Cross C++ Compiler">
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.defs.esp32c2.coreclocktest.1703137924" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.defs" valueType="definedSymbols" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="ESP32C2" />
+									<listOptionValue builtIn="false" value="NDEBUG" />
+									<listOptionValue builtIn="false" value="LV_USE_DEMO_STRESS=1" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths.esp32c2.coreclocktest.2089452350" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths" valueType="includePath" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include/display/lvgl&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../exemples/display&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/lvgl&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.noexceptions.esp32c2.coreclocktest.193835944" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.noexceptions" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.nortti.esp32c2.coreclocktest.456306233" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.nortti" valueType="boolean" value="true" />
+								<inputType id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler.input.esp32c2.coreclocktest.1815453359" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler.input" />
+							</tool>
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker.esp32c2.coreclocktest.217192266" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker" name="GNU RISC-V Cross C Linker">
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections.esp32c2.coreclocktest.2079664092" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c2.coreclocktest.1660712550" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile.esp32c2.coreclocktest.368789232" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c2.ld&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths.esp32c2.coreclocktest.195023699" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Release&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs.esp32c2.coreclocktest.2090394565" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="IOsonata_ESP32C2" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnano.esp32c2.coreclocktest.1704047231" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnano" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnosys.esp32c2.coreclocktest.311853801" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnosys" valueType="boolean" value="true" />
+							</tool>
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker.esp32c2.coreclocktest.36282232" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker" name="GNU RISC-V Cross C++ Linker">
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections.esp32c2.coreclocktest.1965993966" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c2.coreclocktest.668943497" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile.esp32c2.coreclocktest.1356362783" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c2.ld&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths.esp32c2.coreclocktest.1238443429" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Release&quot;" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs.esp32c2.coreclocktest.1054217523" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
+									<listOptionValue builtIn="false" value="IOsonata_ESP32C2" />
+								</option>
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnano.esp32c2.coreclocktest.548569232" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnano" valueType="boolean" value="true" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnosys.esp32c2.coreclocktest.1471524870" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnosys" valueType="boolean" value="true" />
+								<inputType id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker.input.esp32c2.coreclocktest.1321001404" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker.input">
+									<additionalInput kind="additionalinputdependency" paths="$(USER_OBJS)" />
+									<additionalInput kind="additionalinput" paths="$(LIBS)" />
+								</inputType>
+							</tool>
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.archiver.esp32c2.coreclocktest.968610090" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.archiver" name="GNU RISC-V Cross Archiver" />
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.createflash.esp32c2.coreclocktest.688180411" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.createflash" name="GNU RISC-V Cross Create Flash Image" />
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.createlisting.esp32c2.coreclocktest.1577319469" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.createlisting" name="GNU RISC-V Cross Create Listing" />
+							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.printsize.esp32c2.coreclocktest.1053062600" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.printsize" name="GNU RISC-V Cross Print Size" />
+						</toolChain>
+					</folderInfo>
+					<sourceEntries>
+						<entry excluding="src/lv_demo_benchmark.c|src/lv_demos.c|src/widgets|src/img_benchmark_avatar.c|src/img_benchmark_lvgl_logo_argb.c|src/img_benchmark_lvgl_logo_rgb.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="" />
+					</sourceEntries>
+				</configuration>
+			</storageModule>
+			<storageModule moduleId="org.eclipse.cdt.core.externalSettings" />
+		</cconfiguration>
+	</storageModule>
+	<storageModule moduleId="cdtBuildSystem" version="4.0.0">
+		<project id="LvglDisplay_ESP32C2.ilg.gnumcueclipse.managedbuild.cross.riscv.target.elf.esp32c2.coreclocktest.131" name="Executable" projectType="ilg.gnumcueclipse.managedbuild.cross.riscv.target.elf" />
+	</storageModule>
+	<storageModule moduleId="org.eclipse.cdt.core.LanguageSettingsProviders" />
+	<storageModule moduleId="refreshScope" />
+	<storageModule moduleId="org.eclipse.cdt.make.core.buildtargets" />
+</cproject>

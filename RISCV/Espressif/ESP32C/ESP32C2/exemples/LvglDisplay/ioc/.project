@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<projectDescription>
+	<name>LvglDisplay_ESP32C2</name>
+	<comment>ESP32C2 CoreClockTest</comment>
+	<projects/>
+	<buildSpec>
+		<buildCommand>
+			<name>org.eclipse.cdt.managedbuilder.core.genmakebuilder</name>
+			<triggers>clean,full,incremental,</triggers>
+			<arguments />
+		</buildCommand>
+		<buildCommand>
+			<name>org.eclipse.cdt.managedbuilder.core.ScannerConfigBuilder</name>
+			<triggers>clean,full,incremental,</triggers>
+			<arguments />
+		</buildCommand>
+	</buildSpec>
+	<natures>
+		<nature>org.eclipse.cdt.core.cnature</nature>
+		<nature>org.eclipse.cdt.core.ccnature</nature>
+		<nature>org.eclipse.cdt.managedbuilder.core.managedBuildNature</nature>
+		<nature>org.eclipse.cdt.managedbuilder.core.ScannerConfigNature</nature>
+	</natures>
+	<linkedResources>
+		<link>
+			<name>src</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/board.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/src/board.h</locationURI>
+		</link>
+		<link>
+			<name>src/lvgl_demo.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-7-PROJECT_LOC/exemples/display/lvgl_demo.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/lv_demo_stress.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/stress/lv_demo_stress.c</locationURI>
+		</link>
+		<link>
+			<name>src/lv_demo_benchmark.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/benchmark/lv_demo_benchmark.c</locationURI>
+		</link>
+		<link>
+			<name>src/lv_demos.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/lv_demos.c</locationURI>
+		</link>
+		<link>
+			<name>src/widgets</name>
+			<type>2</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/widgets</locationURI>
+		</link>
+		<link>
+			<name>src/img_benchmark_avatar.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/benchmark/assets/img_benchmark_avatar.c</locationURI>
+		</link>
+		<link>
+			<name>src/img_benchmark_lvgl_logo_argb.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/benchmark/assets/img_benchmark_lvgl_logo_argb.c</locationURI>
+		</link>
+		<link>
+			<name>src/img_benchmark_lvgl_logo_rgb.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/lvgl/demos/benchmark/assets/img_benchmark_lvgl_logo_rgb.c</locationURI>
+		</link>
+	</linkedResources>
+</projectDescription>

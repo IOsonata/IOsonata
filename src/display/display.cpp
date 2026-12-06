@@ -44,7 +44,7 @@ SOFTWARE.
 
 void Display::Backlight(bool bOn)
 {
-	if (vCfg.NbPins > DISPL_CTRL_DCX_PINIDX)
+	if (vCfg.NbPins > DISPL_CTRL_BKLIGHT_PINIDX)
 	{
 		if (bOn)
 		{
@@ -78,7 +78,7 @@ void DisplayDotMatrix::Reset()
 {
 	SetFont(&iFontSystem5x7);
 
-	if (vCfg.NbPins > DISPL_CTRL_BKLIGHT_PINIDX)
+	if (vCfg.NbPins > DISPL_CTRL_RST_PINIDX)
 	{
 		IOPinClear(vCfg.pPins[DISPL_CTRL_RST_PINIDX].PortNo, vCfg.pPins[DISPL_CTRL_RST_PINIDX].PinNo);
 		usDelay(100);

@@ -138,12 +138,8 @@ void LCDMatrix::Disable()
  */
 void LCDMatrix::Reset()
 {
-	if (vCfg.NbPins > DISPL_CTRL_BKLIGHT_PINIDX)
-	{
-		// Reset controllable, try hard reset
-		DisplayDotMatrix::Reset();
-	}
-	else
+	DisplayDotMatrix::Reset();
+	if (vCfg.NbPins <= DISPL_CTRL_RST_PINIDX)
 	{
 		// Soft reset
 		uint8_t cmd = LCDMTRX_CMD_SWRESET;

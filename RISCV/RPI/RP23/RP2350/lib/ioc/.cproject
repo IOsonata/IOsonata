@@ -57,6 +57,8 @@
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.185244862" name="GNU RISC-V Cross C Compiler" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler">
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths.1694262493" name="Include paths (-I)" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../ARM/RPI/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/pico-sdk/src/rp2350/hardware_regs/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;"/>
@@ -80,6 +82,8 @@
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler.597369564" name="GNU RISC-V Cross C++ Compiler" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler">
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths.897434481" name="Include paths (-I)" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../ARM/RPI/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/pico-sdk/src/rp2350/hardware_regs/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;"/>
@@ -124,7 +128,7 @@
 						</toolChain>
 					</folderInfo>
 					<sourceEntries>
-						<entry excluding="src/sensors/agm_icm20948.cpp|src/cli|src/motion|src/display/eink_vb3300.cpp" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+						<entry excluding="src/sensors/agm_icm20948.cpp|src/cli|src/motion|src/display/eink_vb3300.cpp|lvgl/libs|lvgl/drivers|lvgl/debugging/vg_lite_tvg|lvgl/draw/nanovg|lvgl/draw/nema_gfx|lvgl/draw/nxp|lvgl/draw/opengles|lvgl/draw/renesas|lvgl/draw/sdl|lvgl/draw/sifli|lvgl/draw/vg_lite|lvgl/draw/eve|lvgl/draw/espressif|lvgl/draw/dma2d|lvgl/draw/sw/blend/helium" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>
@@ -187,6 +191,8 @@
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.278872753" name="GNU RISC-V Cross C Compiler" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler">
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.other.lto2026" name="Other compiler flags" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.other" value="-flto" valueType="string"/>
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths.946666028" name="Include paths (-I)" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../ARM/RPI/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/pico-sdk/src/rp2350/hardware_regs/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;"/>
@@ -211,6 +217,8 @@
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler.820731120" name="GNU RISC-V Cross C++ Compiler" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.compiler">
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.other.lto2026" name="Other compiler flags" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.other" value="-flto" valueType="string"/>
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths.63545000" name="Include paths (-I)" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths" useByScannerDiscovery="true" valueType="includePath">
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../ARM/RPI/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/pico-sdk/src/rp2350/hardware_regs/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;"/>
@@ -256,7 +264,7 @@
 						</toolChain>
 					</folderInfo>
 					<sourceEntries>
-						<entry excluding="src/sensors/agm_icm20948.cpp|src/cli|src/motion|src/display/eink_vb3300.cpp" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+						<entry excluding="src/sensors/agm_icm20948.cpp|src/cli|src/motion|src/display/eink_vb3300.cpp|lvgl/libs|lvgl/drivers|lvgl/debugging/vg_lite_tvg|lvgl/draw/nanovg|lvgl/draw/nema_gfx|lvgl/draw/nxp|lvgl/draw/opengles|lvgl/draw/renesas|lvgl/draw/sdl|lvgl/draw/sifli|lvgl/draw/vg_lite|lvgl/draw/eve|lvgl/draw/espressif|lvgl/draw/dma2d|lvgl/draw/sw/blend/helium" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>

@@ -39,3 +39,11 @@ with tempfile.TemporaryDirectory(prefix="display-intrf-") as directory:
                         *[str(ROOT / source) for source in sources], *objects,
                         "-o", str(console)], check=True)
         subprocess.run([str(console)], check=True)
+
+        pins = out / "lcd_panel_pins_test"
+        pin_sources = ["tests/display/lcd_panel_pins_test.cpp", "src/display/display_lcdmtrx.cpp",
+                       "src/display/display.cpp", "src/device.cpp", "src/device_intrf.cpp"]
+        subprocess.run([os.environ.get("CXX", "g++"), "-std=gnu++23", "-fno-rtti", *flags,
+                        "-Wl,--gc-sections", *[str(ROOT / source) for source in pin_sources],
+                        *objects, "-o", str(pins)], check=True)
+        subprocess.run([str(pins)], check=True)

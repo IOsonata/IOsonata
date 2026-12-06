@@ -2101,6 +2101,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/display/display_uc8151x.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/display/display_gdew029m06.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/display_gdew029m06.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/display/eink_intrf.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/display/eink_intrf.cpp</locationURI>
@@ -5609,6 +5614,16 @@
 			<name>src/coredev/pei.c</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/coredev/pei.c</locationURI>
+		</link>
+		<link>
+			<name>lvgl</name>
+			<type>2</type>
+			<locationURI>PARENT-7-PROJECT_LOC/external/lvgl/src</locationURI>
+		</link>
+		<link>
+			<name>src/lvgl_init.c</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/display/lvgl_init.c</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>
