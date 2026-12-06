@@ -312,7 +312,12 @@ callouts, plus the attached services for the recovery device. The USB tree
 identifies each physical device. The service tree supplies its serial port.
 If two recovery devices are present the error lists their USB locations.
 The debug connection and the native USB connection use separate cables.
-If the callout appears but SMP times out, run
+For a standalone test, hold BUTTON1, press and release RESET (SW5), then
+release BUTTON1 after the recovery device appears. Run
+`python3 tests/nordic/dfu_usb_probe.py` on the Mac to send the SMP
+parameters request using only the native USB connection. It uses Python's
+standard library and does not open a J-Link session, even on timeout.
+For an SWD capture during a CDC timeout, run
 `python3 tests/nordic/dfu_usb_probe.py --snr <J-Link serial number>`.
 It prints each serial operation and sends a single read-only OS parameters
 request. If the port check is still running after five seconds, the same
@@ -360,7 +365,11 @@ both 7). On two enumerations the Mac selected configuration 1, then recorded
 a transaction error on bulk OUT (0x02) with zero bytes transferred. Control
 endpoint timeouts followed, including SET_CONTROL_LINE_STATE. Neither EP2
 direction showed a DMA transfer in the open-port capture. An SMP response
-and the USB recovery power cut remain unverified.
+and the USB recovery power cut remain unverified. A subsequent SWD snapshot
+showed the frame counter advancing (885 to 911), EP2 OUT enabled and
+unhalted, and USB IRQ 39 pending in thread mode. The CPU was halted when
+sampled after debugger attachment. Its state during the earlier bulk
+transfer is unknown.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four

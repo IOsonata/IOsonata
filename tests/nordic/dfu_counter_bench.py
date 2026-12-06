@@ -23,12 +23,17 @@ DONE = STAGE_END - UNIT
 KEY = ROOT / "exemples/dfu/dfu_dev_key.pem"
 
 
-def read_pc(link):
-    # J-Link DLL versions label Cortex-M R15 differently. Use the ID from the probe.
+def read_core_register(link, *names):
+    # PyLink 2.1.1's name lookup passes the list position to the DLL. The
+    # probe returns actual register IDs, which can have gaps.
     for register in link.register_list():
-        if link.register_name(register).upper() in ("R15 (PC)", "PC", "R15"):
+        if link.register_name(register).upper() in names:
             return link.register_read(register)
-    raise ValueError("J-Link did not report a Cortex-M program counter")
+    raise ValueError(f"J-Link did not report register {names[0]}")
+
+
+def read_pc(link):
+    return read_core_register(link, "R15 (PC)", "PC", "R15")
 
 
 def managed_hex(work):

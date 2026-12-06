@@ -58,13 +58,15 @@ def port_probe(port):
 
 def capture(snr):
     import pylink
-    from dfu_counter_bench import read_pc
+    from dfu_counter_bench import read_core_register, read_pc
 
     link = pylink.JLink()
     link.open(serial_no=int(snr))
     try:
         link.set_tif(pylink.enums.JLinkInterfaces.SWD)
         link.connect("NRF52840_XXAA", speed=1000)
+        halted_on_attach = link.halted()
+        print(f"CPU halted after J-Link connect={halted_on_attach}", flush=True)
         # Read peripheral state before halting. USB frames and transfers can
         # continue independently of the CPU, even while the debugger reads.
         frame = link.memory_read32(0x40027520, 1)[0]
@@ -86,8 +88,8 @@ def capture(snr):
         try:
             if not was_halted:
                 link.halt()
-            print(f"PC={read_pc(link):#010x} XPSR={link.register_read('XPSR'):#010x} "
-                  f"PRIMASK={link.register_read('PRIMASK')} previously halted={was_halted}",
+            print(f"PC={read_pc(link):#010x} XPSR={read_core_register(link, 'XPSR'):#010x} "
+                  f"PRIMASK={read_core_register(link, 'PRIMASK'):#010x}",
                   flush=True)
         finally:
             if not was_halted and link.halted() and not link.restart():
@@ -107,7 +109,7 @@ def capture_with_dependencies(snr):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--snr", required=True, help="J-Link serial number of the recovery DK")
+    parser.add_argument("--snr", help="Enable SWD diagnostics with this J-Link serial number")
     parser.add_argument("--enter-recovery", action="store_true",
                         help="If the callout is absent, reset the selected DK into stage 0 recovery over SWD")
     parser.add_argument("--refresh-boot", action="store_true",
@@ -115,6 +117,8 @@ def main():
     parser.add_argument("--snapshot", action="store_true",
                         help="Read the DK in its current state without opening CDC or entering recovery")
     args = parser.parse_args()
+    if (args.enter_recovery or args.refresh_boot or args.snapshot) and not args.snr:
+        parser.error("--enter-recovery, --refresh-boot and --snapshot require --snr")
     if args.snapshot and (args.refresh_boot or args.enter_recovery):
         parser.error("--snapshot takes no recovery or flash options")
     if args.snapshot:
@@ -146,6 +150,8 @@ def main():
     try:
         return process.wait(timeout=5)
     except subprocess.TimeoutExpired:
+        if not args.snr:
+            raise ValueError("Native CDC request timed out at the last printed operation (USB only)") from None
         print("Port check still running after 5 seconds. Reading DK registers now.", flush=True)
         capture_with_dependencies(args.snr)
         if process.poll() is None:
