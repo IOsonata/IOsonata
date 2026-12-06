@@ -135,7 +135,8 @@ static int DfuSmpImgErr(int Res)
 		case DFU_IMG_ERR_NOHASH:	return DFUSMP_IMG_ERR_NO_TLVS;
 		case DFU_IMG_ERR_HASH:		return DFUSMP_IMG_ERR_INVALID_HASH;
 		case DFU_IMG_ERR_VECTOR:	return DFUSMP_IMG_ERR_VECTOR_TABLE;
-		case DFU_IMG_ERR_VERSION:	return DFUSMP_IMG_ERR_CUR_VER_NEWER;
+		case DFU_IMG_ERR_VERSION:
+		case DFU_IMG_ERR_SECCNT:	return DFUSMP_IMG_ERR_CUR_VER_NEWER;
 		case DFU_IMG_ERR_KEY:
 		case DFU_IMG_ERR_SIG:		return DFUSMP_IMG_ERR_INVALID_TLV;
 		default:					return DFUSMP_IMG_ERR_UNKNOWN;
@@ -374,7 +375,7 @@ int DfuSmp::ImgState(const uint8_t *p, uint32_t Len, CborWr_t &Wr, int &GrpRc)
 	}
 
 	res = vCfg.pMgr->MarkPending();
-	if (res == DFU_MGR_ERR_VERSION)
+	if (res == DFU_MGR_ERR_VERSION || res == DFU_IMG_ERR_SECCNT)
 	{
 		GrpRc = DFUSMP_IMG_ERR_CUR_VER_NEWER;
 		return DFUSMP_ERR_EINVAL;
@@ -388,7 +389,29 @@ int DfuSmp::ImgState(const uint8_t *p, uint32_t Len, CborWr_t &Wr, int &GrpRc)
 	return ImgList(Wr, GrpRc);
 }
 
-int DfuSmp::UploadDone(CborWr_t &Wr, int &GrpRc)
+// Legacy serial recovery clients require an explicit success result on
+// upload acknowledgements. Version 2 keeps the existing offset-only form.
+static void DfuSmpUploadReply(CborWr_t &Wr, uint8_t Ver, uint32_t Off,
+							bool HasMatch, bool Match)
+{
+	const bool legacy = Ver == DFUSMP_VER_1;
+
+	CborPutMap(&Wr, 1U + (legacy ? 1U : 0U) + (HasMatch ? 1U : 0U));
+	if (legacy)
+	{
+		CborPutStr(&Wr, "rc");
+		CborPutUint(&Wr, DFUSMP_ERR_OK);
+	}
+	CborPutStr(&Wr, "off");
+	CborPutUint(&Wr, Off);
+	if (HasMatch)
+	{
+		CborPutStr(&Wr, "match");
+		CborPutBool(&Wr, Match);
+	}
+}
+
+int DfuSmp::UploadDone(CborWr_t &Wr, int &GrpRc, uint8_t Ver)
 {
 	uint32_t len = vCfg.pMgr->Length();
 	DfuImgInfo_t info;
@@ -436,19 +459,12 @@ int DfuSmp::UploadDone(CborWr_t &Wr, int &GrpRc)
 		}
 	}
 
-	CborPutMap(&Wr, vbSha ? 2 : 1);
-	CborPutStr(&Wr, "off");
-	CborPutUint(&Wr, len);
-	if (vbSha)
-	{
-		CborPutStr(&Wr, "match");
-		CborPutBool(&Wr, match);
-	}
+	DfuSmpUploadReply(Wr, Ver, len, vbSha, match);
 
 	return DFUSMP_ERR_OK;
 }
 
-int DfuSmp::ImgUpload(const uint8_t *p, uint32_t Len, CborWr_t &Wr, int &GrpRc)
+int DfuSmp::ImgUpload(const uint8_t *p, uint32_t Len, CborWr_t &Wr, int &GrpRc, uint8_t Ver)
 {
 	CborFld_t fld[] = {
 		CBOR_FLD("off", CBOR_FLD_UINT),
@@ -516,9 +532,8 @@ int DfuSmp::ImgUpload(const uint8_t *p, uint32_t Len, CborWr_t &Wr, int &GrpRc)
 	// Not where this upload is: tell the host where it is, it resumes there.
 	if (vCfg.pMgr->Active() == false || off.U != vCfg.pMgr->Offset())
 	{
-		CborPutMap(&Wr, 1);
-		CborPutStr(&Wr, "off");
-		CborPutUint(&Wr, vCfg.pMgr->Active() ? vCfg.pMgr->Offset() : 0);
+		DfuSmpUploadReply(Wr, Ver, vCfg.pMgr->Active() ? vCfg.pMgr->Offset() : 0,
+			false, false);
 
 		return DFUSMP_ERR_OK;
 	}
@@ -540,12 +555,10 @@ int DfuSmp::ImgUpload(const uint8_t *p, uint32_t Len, CborWr_t &Wr, int &GrpRc)
 
 	if (vCfg.pMgr->Offset() == vCfg.pMgr->Length())
 	{
-		return UploadDone(Wr, GrpRc);
+		return UploadDone(Wr, GrpRc, Ver);
 	}
 
-	CborPutMap(&Wr, 1);
-	CborPutStr(&Wr, "off");
-	CborPutUint(&Wr, vCfg.pMgr->Offset());
+	DfuSmpUploadReply(Wr, Ver, vCfg.pMgr->Offset(), false, false);
 
 	return DFUSMP_ERR_OK;
 }
@@ -646,7 +659,7 @@ int DfuSmp::Process(const uint8_t *pReq, uint32_t ReqLen, uint8_t *pRsp,
 			case DFUSMP_IMG_UPLOAD:
 				if (op == DFUSMP_OP_WRITE)
 				{
-					rc = ImgUpload(pl, len, wr, grc);
+					rc = ImgUpload(pl, len, wr, grc, ver);
 				}
 				break;
 			case DFUSMP_IMG_ERASE:

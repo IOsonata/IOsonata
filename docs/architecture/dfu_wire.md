@@ -96,7 +96,7 @@ its DfuBoot (and OTA) project:
     DFU_PROTO       DFU_PROTO_WIRE, DFU_PROTO_SMP
     DFU_TRANSPORT   DFU_TRANSPORT_UART, DFU_TRANSPORT_CDC, DFU_TRANSPORT_BLE
 
-`DFU_PROTO_NRFDFU` is reserved in the header and has no implementation.
+`DFU_PROTO_NRFDFU` identifies Nordic Secure DFU objects. The Nordic package profile uses its own signed init packet and MBR bootloader.
 The stage 0 example rejects it. Stage 0 defaults to DFU_PROTO_WIRE and UART
 unless the board overrides the protocol or transport. The boot
 region must hold the build: 32 KB for UART, 40 KB for CDC (section 12).

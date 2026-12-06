@@ -51,9 +51,9 @@
 			<locationURI>PARENT-1-PROJECT_LOC/src/sdk_config.h</locationURI>
 		</link>
 		<link>
-			<name>src/secure_bootloader_gcc_nrf52.ld</name>
+			<name>src/gcc_nrf52840_xxaa_sdk_usb_dfu_boot.ld</name>
 			<type>1</type>
-			<locationURI>PARENT-1-PROJECT_LOC/src/secure_bootloader_gcc_nrf52.ld</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/ldscript/gcc_nrf52840_xxaa_sdk_usb_dfu_boot.ld</locationURI>
 		</link>
 		<link>
 			<name>src/nRF5_SDK/libraries</name>
@@ -599,6 +599,41 @@
 			<name>src/nRF5_SDK/utf_converter/utf.c</name>
 			<type>1</type>
 			<locationURI>PARENT-8-PROJECT_LOC/external/nRF5_SDK/external/utf_converter/utf.c</locationURI>
+		</link>
+		<link>
+			<name>src/nordic_package.c</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/src/nordic_package.c</locationURI>
+		</link>
+		<link>
+			<name>src/nRF5_SDK/nrfx/nrf_drv_clock.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/nRF5_SDK/integration/nrfx/legacy/nrf_drv_clock.c</locationURI>
+		</link>
+		<link>
+			<name>src/nRF5_SDK/nrfx/nrfx_clock.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/nRF5_SDK/modules/nrfx/drivers/src/nrfx_clock.c</locationURI>
+		</link>
+		<link>
+			<name>src/nRF5_SDK/nrfx/nrfx_clock_hfclk.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/nRF5_SDK/modules/nrfx/drivers/src/nrfx_clock_hfclk.c</locationURI>
+		</link>
+		<link>
+			<name>src/nRF5_SDK/nrfx/nrfx_clock_lfclk.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/nRF5_SDK/modules/nrfx/drivers/src/nrfx_clock_lfclk.c</locationURI>
+		</link>
+		<link>
+			<name>src/nRF5_SDK/nrfx/nrfx_power.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/nRF5_SDK/modules/nrfx/drivers/src/nrfx_power.c</locationURI>
+		</link>
+		<link>
+			<name>src/nRF5_SDK/nrfx/nrfx_atomic.c</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/external/nRF5_SDK/modules/nrfx/lib/nrfx_atomic.c</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>

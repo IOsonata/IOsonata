@@ -173,11 +173,15 @@ uc.mem_map(0xF0000000, 0x10000, UC_PROT_ALL)
 stats = {"writes": 0, "erases": 0, "nor_bad": 0, "resets": 0}
 mode = [0]		# NVMC CONFIG, RRAMC write enable
 errors = []
-cut = [int(SCEN.split(":")[1]) if SCEN.startswith("cut:") else 0, False]
+cut_at = int(SCEN.split(":")[1]) if SCEN.startswith("cut:") else None
+cut_addr = None
+if cut_at is not None and cut_at <= 0:
+	sys.exit("cut:N requires a positive flash write number")
 CTL = t["ctl"]
 KIND = t["kind"]
 
 def hook_flash_w(uc, access, addr, size, value, ud):
+	global cut_addr
 	value &= (1 << (8 * size)) - 1
 	if KIND == "nvmc53" and mode[0] == 2:
 		# Erase mode: a word written anywhere in a page erases the page.
@@ -195,9 +199,8 @@ def hook_flash_w(uc, access, addr, size, value, ud):
 	if KIND != "rramc" and (size != 4 or addr & 3):
 		errors.append("NVMC write of %d bytes at 0x%x" % (size, addr))
 	stats["writes"] += 1
-	if cut[0] > 0 and stats["writes"] >= cut[0]:
-		cut[0] = 0
-		cut[1] = True
+	if stats["writes"] == cut_at:
+		cut_addr = addr
 		uc.emu_stop()
 
 def hook_periph_w(uc, access, addr, size, value, ud):
@@ -252,11 +255,12 @@ def run():
 	uc.reg_write(UC_ARM_REG_SP, sp)
 	uc.emu_start(pc | 1, stop, timeout=min(TIMEOUT, 20_000_000) if short else TIMEOUT)
 
+cut_restarted = False
 for attempt in range(4):
 	try:
 		run()
-		if cut[1]:
-			cut[1] = False
+		if cut_addr is not None and not cut_restarted:
+			cut_restarted = True
 			stats["resets"] += 1
 			continue
 		break
@@ -305,11 +309,15 @@ elif SCEN == "tamper":
 else:
 	ok = started_ok and installed and rec_magic == 0x43455244 and done == 0x454E4F44 \
 		 and (stats["erases"] > 0 or KIND == "rramc")
-	if SCEN.startswith("cut:"):
-		ok = ok and stats["resets"] >= 1
 ok = ok and stats["nor_bad"] == 0
 for e in errors[:5]:
 	print("  error:", e)
 ok = ok and not errors
+if cut_at is not None:
+	if cut_restarted:
+		print("  injected power cut at flash write %d, address 0x%x" % (cut_at, cut_addr))
+	else:
+		print("  no restart from a power cut at flash write %d" % cut_at)
+	ok = ok and cut_restarted
 print("RESULT:", "PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)

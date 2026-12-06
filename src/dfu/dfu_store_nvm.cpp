@@ -70,7 +70,7 @@ static bool DfuNvmStWrite(const DfuStore_t *pSt, uint32_t Off,
 		res = nvm->Write(Off, pData, Len);
 	}
 
-	return res >= 0;
+	return res == (int)Len;
 }
 
 static bool DfuNvmStErase(const DfuStore_t *pSt, uint32_t Off, uint32_t Len)
@@ -98,7 +98,7 @@ static bool DfuNvmStErase(const DfuStore_t *pSt, uint32_t Off, uint32_t Len)
 
 bool DfuStoreNvm(DfuStore_t *pSt, Nvm *pNvm)
 {
-	if (pSt == nullptr || pNvm == nullptr || pNvm->WriteGran() == 0 ||
+	if (pSt == nullptr || pNvm == nullptr || pNvm->Size() > UINT32_MAX || pNvm->WriteGran() == 0 ||
 		pNvm->WriteGran() > DFU_TGT_WRITE_UNIT_MAX)
 	{
 		return false;

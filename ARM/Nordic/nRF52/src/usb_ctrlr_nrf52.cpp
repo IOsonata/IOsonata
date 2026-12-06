@@ -578,6 +578,26 @@ static inline __attribute__((always_inline)) bool nRFUsbdDmaAllowed(void)
 // acquiring it; ISR retirement retains ownership for immediate handoff.
 static __attribute__((noinline)) void nRFUsbdStartQueuedDma(bool ep0out)
 {
+	const uint8_t task = s_Usbd.Flags & USBD_FLAG_EP0_TASKS;
+
+	// EP0STATUS and EP0RCVOUT require idle EasyDMA and have no END event.
+	// Issue the handshake before starting another endpoint's DMA.
+	if (task != 0U)
+	{
+		s_Usbd.Flags &= ~USBD_FLAG_EP0_TASKS;
+		if (task == USBD_FLAG_EP0_RECEIVE)
+		{
+			NRF_USBD->TASKS_EP0RCVOUT = 1U;
+			(void)NRF_USBD->TASKS_EP0RCVOUT;
+		}
+		else
+		{
+			NRF_USBD->TASKS_EP0STATUS = 1U;
+			(void)NRF_USBD->TASKS_EP0STATUS;
+			nRFUsbdEmitXfer(task == USBD_FLAG_EP0_STATUS_IN ? USB_ENDPADDR_DIR_IN : 0U, 0U);
+		}
+	}
+
 	// ISO first: it is the only transfer with a deadline. The IN data must
 	// be in the endpoint buffer before the host's IN token, which follows
 	// SOF by tens of microseconds, and the OUT data must be read before the
@@ -588,9 +608,12 @@ static __attribute__((noinline)) void nRFUsbdStartQueuedDma(bool ep0out)
 	// EP0 OUT data-ready next.
 	if (ep0out)
 	{
+		const uint32_t received = NRF_USBD->SIZE.EPOUT[0];
+
 		NRF_USBD->EVENTS_EP0DATADONE = 0U;
 		NRF_USBD->EPOUT[0].PTR = (uint32_t)(uintptr_t)s_Usbd.Ep0Bounce;
-		NRF_USBD->EPOUT[0].MAXCNT = NRFX_USBD_MAX_PACKET_SIZE;
+		NRF_USBD->EPOUT[0].MAXCNT = received < sizeof(s_Usbd.Ep0Bounce) ?
+			received : sizeof(s_Usbd.Ep0Bounce);
 		nRFUsbdDmaStartLocked(&NRF_USBD->TASKS_STARTEPOUT[0],
 			&NRF_USBD->EVENTS_ENDEPOUT[0]);
 		return;
@@ -690,6 +713,7 @@ static void nRFUsbdAbortEp0(void)
 
 	// Hardware DMA is now either unrelated to EP0 or retired. Drop only the
 	// superseded control-transfer software state.
+	s_Usbd.Flags &= ~USBD_FLAG_EP0_TASKS;
 	CFifoFlush(s_Usbd.hEp0Que);
 	NRF_USBD->SHORTS = 0U;
 	NRF_USBD->EVENTS_EP0DATADONE = 0U;
@@ -903,15 +927,14 @@ static void nRFUsbdProcessEP0Setup(void)
 		evt.Address = addr;
 	}
 
-	UsbDevProcessEvent(0, &evt);
-
 	if (evt.Type == USB_CTRLR_EVT_SETUP &&
 		(evt.Setup.bmRequestType & USB_REQTYPE_MASK_DIR) == 0U &&
 		evt.Setup.wLength != 0U)
 	{
-		NRF_USBD->TASKS_EP0RCVOUT = 1U;
-		(void)NRF_USBD->TASKS_EP0RCVOUT;
+		s_Usbd.Flags |= USBD_FLAG_EP0_RECEIVE;
 	}
+
+	UsbDevProcessEvent(0, &evt);
 
 	// If the request itself did not start EP0 DMA, resume any older regular
 	// or ISO work now that the aborted EP0 channel has been retired.
@@ -1012,8 +1035,12 @@ extern "C" void USBD_IRQHandler(void){
 				NRF_USBD->EPSTATUS = dmastatus;
 				reuseDma = true;
 				const uint16_t amount = (uint16_t)NRF_USBD->EPOUT[0].AMOUNT;
-				NRF_USBD->TASKS_EP0RCVOUT = 1U;
-				(void)NRF_USBD->TASKS_EP0RCVOUT;
+				// A full packet may continue. The core selects status or stall
+				// synchronously if this packet finishes the control write.
+				if (amount == NRFX_USBD_MAX_PACKET_SIZE)
+				{
+					s_Usbd.Flags |= USBD_FLAG_EP0_RECEIVE;
+				}
 				nRFUsbdEmitXfer(0U, amount);
 				break;
 			}
@@ -1426,11 +1453,16 @@ bool UsbCtrlrEp0Status(int DevNo, uint8_t EpAddr)
 	if (USB_ENDPADDR_IS_IN(EpAddr) ||
 		(NRF_USBD->SHORTS & USBD_SHORTS_EP0DATADONE_EP0STATUS_Msk) == 0U)
 	{
-		NRF_USBD->TASKS_EP0STATUS = 1U;
-		(void)NRF_USBD->TASKS_EP0STATUS;
+		s_Usbd.Flags &= ~USBD_FLAG_EP0_TASKS;
+		s_Usbd.Flags |= USB_ENDPADDR_IS_IN(EpAddr) ? USBD_FLAG_EP0_STATUS_IN :
+			USBD_FLAG_EP0_STATUS_OUT;
+		nRFUsbdResumeQueuedDmaLocked();
+	}
+	else
+	{
+		nRFUsbdEmitXfer(EpAddr, 0U);
 	}
 	EnableInterrupt(state);
-	nRFUsbdEmitXfer(EpAddr, 0U);
 	return true;
 }
 
@@ -1482,6 +1514,7 @@ void UsbCtrlrEpStall(int DevNo, uint8_t EpNo, bool bIn)
 	(void)DevNo;
 	if (EpNo == 0U)
 	{
+		s_Usbd.Flags &= ~USBD_FLAG_EP0_TASKS;
 		NRF_USBD->TASKS_EP0STALL = 1;
 		(void)NRF_USBD->TASKS_EP0STALL;
 	}

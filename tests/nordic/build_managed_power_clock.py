@@ -61,29 +61,36 @@ def project_name(project_dir):
     return match.group(1)
 
 
-def build(eclipse, workspace, directory, configuration):
-    name = project_name(directory)
+def build_projects(eclipse, workspace, projects):
+    """Clean-build independent project configurations in one CDT invocation."""
     args = [
         str(eclipse),
         "--launcher.suppressErrors",
         "-nosplash",
+        "-consoleLog",
         "-application",
         "org.eclipse.cdt.managedbuilder.core.headlessbuild",
         "-data",
         str(workspace),
         "-no-indexer",
-        "-import",
-        str(directory),
-        "-cleanBuild",
-        name + "/" + configuration,
-        "-printErrorMarkers",
     ]
+    targets = []
+    for directory, configuration in projects:
+        target = project_name(directory) + "/" + configuration
+        args.extend(["-import", str(directory), "-cleanBuild", target])
+        targets.append(target)
+    args.append("-printErrorMarkers")
     print("RUN:", " ".join(args), flush=True)
     result = subprocess.run(args, check=False)
     if result.returncode != 0:
-        raise RuntimeError(
-            "Managed build failed: " + name + "/" + configuration +
-            ", return code " + str(result.returncode))
+        status = f"exit {result.returncode}"
+        if os.name == "posix" and result.returncode in (-15, 143):
+            status += " (consistent with SIGTERM)"
+        raise RuntimeError(f"IOcomposer {status} while building {', '.join(targets)}")
+
+
+def build(eclipse, workspace, directory, configuration):
+    build_projects(eclipse, workspace, [(directory, configuration)])
 
 
 def main():

@@ -22,6 +22,9 @@ def function(name):
     return source[match.start():end]
 
 
+flags = re.search(r'enum\s*\{[^}]*USBD_FLAG_SUSPENDED[^}]*\};', header)
+assert flags
+
 code = r'''
 #include <cassert>
 #include <cstdint>
@@ -36,10 +39,14 @@ struct Registers {
  volatile uint32_t EVENTS_EP0SETUP, TASKS_EP0RCVOUT;
 } regs;
 auto *NRF_USBD = &regs;
+struct { uint8_t Flags; } s_Usbd;
+''' + flags.group(0) + r'''
 unsigned stage;
+bool rejectSetup;
 UsbCtrlrEvt_t delivered;
 void nRFUsbdAbortEp0() {
  assert(stage++ == 0 && regs.EVENTS_EP0SETUP == 0);
+ s_Usbd.Flags=0;
  // A later SETUP must not replace the bytes already captured for this event.
  regs.BMREQUESTTYPE = regs.BREQUEST = regs.WVALUEL = regs.WVALUEH = 0;
  regs.WINDEXL = regs.WINDEXH = regs.WLENGTHL = regs.WLENGTHH = 0;
@@ -48,6 +55,8 @@ void nRFUsbdHostResume() { assert(stage++ == 1); }
 void UsbDevProcessEvent(int dev, const UsbCtrlrEvt_t *evt) {
  assert(stage++ == 2 && dev == 0 && regs.TASKS_EP0RCVOUT == 0);
  delivered = *evt;
+ if(rejectSetup)s_Usbd.Flags &= ~USBD_FLAG_EP0_TASKS; // UsbCtrlrEpStall(0)
+
 }
 void nRFUsbdResumeQueuedDmaLocked() { assert(stage++ == 3); }
 '''
@@ -60,7 +69,7 @@ void check() {
  for(unsigned length : {0U, 1U, 0xCAFEU}) {
   regs = {0xA500U | type, 0x5A00U | request, 0xFFFF, 0xFF12,
           0xAB34, 0xCD56, 0x1100U | (length & 255), 0x2200U | (length >> 8), 1, 0};
-  stage = 0;
+  stage = 0;rejectSetup=false;
   nRFUsbdProcessEP0Setup();
   assert(stage == 4);
   const bool address = !(type & (USB_REQTYPE_MASK_RECEIPT | USB_REQTYPE_MASK_TYPE)) &&
@@ -72,15 +81,17 @@ void check() {
    assert(delivered.Setup.wValue == 0x12FF && delivered.Setup.wIndex == 0x5634);
    assert(delivered.Setup.wLength == length);
   }
-  assert(regs.TASKS_EP0RCVOUT == unsigned(!address && !(type & USB_REQTYPE_MASK_DIR) && length));
+  assert(bool(s_Usbd.Flags & USBD_FLAG_EP0_RECEIVE) == (!address && !(type & USB_REQTYPE_MASK_DIR) && length));
  }
+ regs={0x21,0x20,0,0,0,0,7,0,1,0};stage=0;rejectSetup=true;
+ nRFUsbdProcessEP0Setup();
+ assert(stage==4 && !(s_Usbd.Flags & USBD_FLAG_EP0_TASKS));
+ puts("PASS: rejected OUT setup cannot rearm receive after a stall");
  puts("PASS: SETUP snapshot survives abort, preserves all eight bytes, and arms only OUT data requests");
 }
 }
 namespace resume {
 '''
-flags = re.search(r'enum\s*\{[^}]*USBD_FLAG_SUSPENDED[^}]*\};', header)
-assert flags
 code += flags.group(0)
 code += r'''
 struct { volatile uint8_t Flags; } s_Usbd;

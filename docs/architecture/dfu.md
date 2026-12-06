@@ -12,6 +12,9 @@ generic   dfu_image     image format checks: header, TLVs, hash, signature
           dfu_smp       SMP server (image and OS groups), any transport
           dfu_serial    SMP serial framing, over a UART or USB CDC DeviceIntrf
           bt_dfu_smp    SMP GATT service, Bluetooth LE
+          dfu_group     companion images bound to the authenticated primary release
+          dfu_compressed  imgtool LZMA2 import using caller-owned buffers
+          dfu_nordic_objects  signed Nordic Secure DFU objects and SLIP transport
           dfu_http      image download over HTTP/1.1, LTE
 target    dfu_<mcu>     internal memory erase and program, start, reset
           gcc_<mcu>_dfu_layout.ld   where everything is
@@ -50,6 +53,9 @@ Kept, because the host tools depend on it:
 - the image format: 32 byte header (magic `0x96f3b83d`), payload, protected
   and unprotected TLV areas, SHA-256 TLV (`0x10`), key hash TLV (`0x01`),
   ECDSA P-256 signature TLV (`0x22`, DER encoded);
+- the security counter TLV (`0x50`, 4 bytes, protected area), written by
+  `imgtool sign -s`, read by stage 0 and the application, see
+  [Security counter](#security-counter);
 - the SMP groups and field names the clients use (image state, upload, erase,
   reset, echo, parameters, bootloader information);
 - the SMP serial framing of MCUboot serial recovery, for a target that
@@ -57,12 +63,89 @@ Kept, because the host tools depend on it:
 
 Left out:
 
-- swap, scratch and revert. Stage 0 only overwrites (MCUboot "overwrite
-  only" mode, reported as mode 2 from the application, and as mode 0,
-  single application, from recovery);
-- encrypted images, multi-image, RAM load, direct XIP, compressed images;
+- MCUboot sector swap. The default internal-slot path overwrites slot 0.
+  The optional external-slot trial path keeps the entire signed previous release.
+- RAM load and direct XIP;
 - RSA and Ed25519;
 - the Zephyr flash map. The linker scripts declare the layout.
+
+## External staging and trial boot
+
+Initialize the same SPI NOR partition as an IOsonata `Nvm` in the application
+and stage 0. Give its `DfuStoreNvm` store to `DfuMgr::InitExternal` in the
+application. It can have a different capacity from the internal upload slot.
+Reserve whole erase units and include room for the two trailer units at its
+end. For a permanent install call `DfuBootRun(cfg, stage)` at reset.
+
+For a one-boot trial use `DfuBootTrial(cfg, stage)` on **every** boot.
+Provision a signed initial release and a persistent counter partition. This
+configuration owns internal slot 1. Its first erase unit holds the old and
+new image digests, the second holds the launch, confirmation and completion
+markers, and the remainder must fit the entire previous signed image.
+Stage 0 verifies that backup before changing slot 0. The trial image runs
+once. After its self-test, the application calls
+`DfuTrialConfirm(internalSlot1Store)` and resets. Stage 0 authenticates the
+installed image against the trial digest, persists its counter and starts it.
+A reset without confirmation restores the previous signed release. That
+restore also verifies the signature, recorded digest and permanent floor.
+
+Resolve the trial before opening direct recovery, including when the
+recovery button is held. A flash I/O error during resolution requires a
+retry of the trial entry point. A reset or watchdog must return control to
+stage 0 if the trial hangs. Choose the watchdog policy in the product.
+The stock DfuBoot and BleOta examples use their internal-slot configuration.
+
+## Encrypted image import
+
+`DfuMgr::ImportEncrypted` reads a complete imgtool AES-CTR image through a
+`DfuImgRead_t` reader. Use a separate source partition or a file and supply a
+`CipherEngine` with the product's AES key-encryption key. The importer accepts
+the AES-KW TLV (0x31) for 128- and 256-bit payload keys. It checks the P-256
+signature and the decrypted payload digest before writing to the destination.
+On success call `Commit()`. The destination holds the cleartext signed image.
+Products requiring confidentiality on external flash should retain the
+ciphertext there and import into the internal destination in stage 0.
+
+## Compressed image import
+
+Sign with imgtool using `--compression lzma2` or `--compression lzma2armthumb`.
+Imgtool can emit a regular signed image when compression would increase its
+size. Send that image through the ordinary upload path. For an LZMA2 container,
+pass the mapped input, a separate buffer large enough for the expanded signed
+image, and a 32 KiB aligned decoder workspace to `DfuMgr::ImportCompressed`.
+The caller owns all three buffers. The importer authenticates the compressed
+container, reconstructs and verifies the signed clear image, then uses the
+configured manager destination and counter policy. Call `Commit()` on success.
+This form needs enough RAM for the expanded image or mapped writable external
+RAM. The executable boot path continues to reject compressed payloads.
+
+## Coordinated application and companion update
+
+Build the application and companion binaries. Assign fixed numeric component
+IDs in the board and pack the release before signing it with imgtool.
+
+```sh
+python3 Python/dfu_group.py app.bin group.bin --member 2 radio.bin --member 7 dsp.bin
+imgtool sign -k product.pem --header-size 0x20 --pad-header --align 4 \
+    -v 2.0.0 -s 2 -S 0x66000 group.bin group.signed.bin
+```
+
+Choose the slot size, counter and version for the product. The common release
+signature and counter cover the primary executable, every companion byte and
+the target directory. Provision the initial application as a group too. Each
+early application startup must keep companions stopped and call
+`DfuGroupInstall` with its trusted verification keys and fixed destination
+stores in ascending ID order. Start the other processors and enable product
+services only after success. Confirm the trial after their self-tests pass.
+
+The installer authenticates the running release, checks the complete directory,
+and repairs each destination that differs. It reads each programmed image
+back. After reset it repeats the check, including after trial rollback, when
+the previous signed group supplies the previous companion images. Each store
+must be disjoint from the primary slots, boot, counter and other members.
+A core with private flash needs a board-specific programming interface. The
+group installer operates through the supplied store and requires exclusive
+access while the companion is stopped.
 
 ## Target layer
 
@@ -116,14 +199,14 @@ the running image are in the record while its payload is in slot 0.
 
 Each layout file defines `__dfu_slot0_start/_end`, `__dfu_rec_start/_end`,
 `__dfu_boot_start/_end`, `__dfu_flag`, and for OTA parts
-`__dfu_slot1_start/_end`; the NVM regions where the part has them.
-`DfuLayoutGet` reads the symbols; no C define repeats an address. The boot
+`__dfu_slot1_start/_end`; the NVM regions where the part has them. A layout
+may also define `__dfu_cnt_start/_end`, the security counter area. `DfuLayoutGet` reads the symbols; no C define repeats an address. The boot
 and application scripts both stop their RAM at `__dfu_flag`.
 
 | Layout | Boot | Slot 0 | Slot 1 | Update |
 |---|---|---|---|---|
 | nRF52832 xxAA S132 | 0x74000, 48 KB | 0x26000, 148 KB | 152 KB | BLE, wire |
-| nRF52840 S140 | 0xF4000, 48 KB | 0x27000, 400 KB | 408 KB | BLE, USB CDC (SMP) |
+| nRF52840 S140 | 0xF4000, 48 KB | 0x27000, 396 KB | 408 KB | BLE, USB CDC (SMP) |
 | nRF52805 / nRF52810 S112 | 0x27000, 36 KB | 0x19000, 40 KB | none | wire |
 | nRF5340 application | 0x0, 48 KB | 0xD000, 972 KB | none | wire |
 | nRF5340 network | 0x1000000, 36 KB | 106 KB | 110 KB | BLE, wire |
@@ -181,6 +264,81 @@ record           [unit 0] magic "DREC", [unit 1] HdrLen, TlvLen, header, TLVs
 
 An upload erases the trailer first, so an interrupted upload is never
 pending. An image must end before the trailer.
+
+## Security counter
+
+The version check keeps an update from installing an older image than the one
+in slot 0, and `bAllowDowngrade` switches it off. It is not a way to remove a
+release that has a known flaw. The security counter is a separate rule for
+that. A release has a counter (`imgtool sign -s <n>`, protected TLV
+`0x50`, four bytes, little endian). Stage 0 refuses an image whose counter is below the highest trusted
+counter on the device, with
+`DFU_IMG_ERR_SECCNT`, whatever the downgrade setting says. An image with no
+counter TLV counts as 0. The TLV is only read from the protected area, which
+the hash and the signature cover. One found in the unprotected area is
+ignored.
+
+Stage 0 enforces the larger of two values:
+
+- the counter area, when the layout has one: units of one state unit each,
+  written once into erased memory. A unit holds the magic `SCNT`, the counter,
+  the counter inverted, then ones. The highest valid unit counts and a torn
+  unit is skipped. Nothing in the library erases the area;
+- the counter of the installed image after its payload, record and signature verify.
+  A damaged record cannot raise the minimum required for a signed repair.
+
+Without a counter area, slot 0 holds the only persistent copy. Direct
+recovery keeps the authenticated counter in RAM through record erasure,
+retries and subsequent uploads in the same session. If the MCU resets while
+the record is erased, only a dedicated counter area can preserve that
+minimum across the reset.
+
+| Where | Checked | Recorded |
+|---|---|---|
+| Stage 0 install | after the signature and the version, before slot 0 is touched | before the record is erased, so a cut anywhere after it leaves the counter in place |
+| DfuMgr direct, manifest first | at `BeginManifest`, from the manifest, and at `Finish` | at `Finish`, once the payload hash matches the signed digest |
+| DfuMgr direct, image in order | at `Finish`, after the signature | at `Finish` |
+| DfuMgr slot 1 (application) | `BeginManifest`, `Finish`, `MarkPending` | not here: stage 0 records it when it installs |
+| Stage 0 start | slot 0 must meet the stored minimum, including after an interrupted install | a higher verified counter must be recorded before starting |
+
+An application that stages images without verification keys checks the persistent
+counter. Stage 0 authenticates the installed image and checks both counters
+before replacing slot 0.
+
+A counter is recorded only for an image whose hash and signature have been
+checked, because a recorded counter is never lowered: one taken from an
+altered image would end every later update. For the same reason the counter in
+a manifest is not recorded at `BeginManifest`, where the payload and the TLV
+areas are not hashed yet.
+
+In direct mode with the image sent in order (SMP serial) the counter is only
+known at the end of the upload, after the payload is written. A refusal there
+leaves slot 0 not startable, as any other refusal at the end of that upload
+does; the manifest first protocol (DfuWire) refuses from the manifest before
+anything is erased.
+
+The area holds one raise per unit. With 16 byte units, 4 KB records 256
+raises; with 256 byte units, 16. When every unit is used, an image whose
+counter is above the recorded one is refused with `DFU_IMG_ERR_SECCNT`, and
+images with the recorded counter still install. Size the area for the raises a
+product expects. SMP answers an image group result 27 for it, as for a
+version, and DfuWire answers its version error.
+
+Reserve whole erase blocks outside stage 0, both slots and the record. Define both
+symbols, with a nonzero start and an exclusive end. Omit both for a layout
+without persistent counter storage.
+
+```text
+__dfu_cnt_start = <address>;
+__dfu_cnt_end   = <address>;
+```
+
+The native nRF52840/S140 layout reserves one 4 KiB page at 0x8A000.
+Its 16-byte state units provide room for 256 counter increases on a fresh
+page. The other supplied layouts leave the choice of flash to the product. On a provisioned device with a counter area, stage 0
+authenticates slot 0 and records its higher counter before the first start,
+even when routine boot verification is disabled. A persistence error keeps
+the device in recovery.
 
 ## Stage 0
 
@@ -266,7 +424,8 @@ With downgrade disabled, the manager checks the staged version before marking
 it pending, including after reconnect. Stage 0 checks it again against the
 version in the slot 0 record before replacing the application. An interrupted
 install can resume after erasing the old record. Direct recovery that erases
-the record also clears the stored version floor.
+the record also clears the stored version floor. The security counter is a
+separate check that the downgrade setting does not lift.
 
 ## Transports
 
@@ -306,6 +465,7 @@ the boot and the SoftDevice.
 | What | Where |
 |---|---|
 | Host tests, `make test` in `tests/dfu` | image checks, boot with power loss at every write, DfuMgr, wire protocol with 200000 random frames, SMP server in both modes, BLE transport, serial transport, HTTP download, production hex; memories NOR, RRAM, ECC 16 byte units, 256 byte units, uneven sectors |
+| `dfu_seccnt_test`, `dfu_seccnt_noarea_test` | security counter, with a counter area and without: floor, refusals with downgrade allowed, counters from altered images never recorded, area full or torn, record erased, power cut at every operation of an install with an older image put in slot 1 after each cut |
 | `make wire` | stage 0 recovery driven by `Python/dfu_wire.py` on a pty, a link lost and taken up again |
 | `make udp` | the application server driven by `smpclient` over UDP |
 | `make serial` | stage 0 recovery with DFU_PROTO_SMP driven by `smpclient` over its serial transport, on a pty |

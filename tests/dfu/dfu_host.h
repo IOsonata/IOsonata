@@ -36,13 +36,16 @@
 #define HOST_FLASH_SIZE			0x00040000UL
 #define HOST_UNIT				0x1000U
 
-// Must match the --defsym values in the Makefile.
+// Must match the --defsym values in the Makefile. The counter area is only
+// in the layout of the tests that link with LAYOUT_CNT.
 #define HOST_SLOT0				(HOST_FLASH_BASE + 0x00000)
 #define HOST_SLOT0_SIZE			0x10000U
 #define HOST_REC				(HOST_FLASH_BASE + 0x10000)
 #define HOST_REC_SIZE			0x1000U
 #define HOST_SLOT1				(HOST_FLASH_BASE + 0x11000)
 #define HOST_SLOT1_SIZE			0x11000U
+#define HOST_CNT				(HOST_FLASH_BASE + 0x22000)
+#define HOST_CNT_SIZE			0x1000U
 #define HOST_FLAG				(HOST_FLASH_BASE + 0x3FFF0)
 
 enum HostMem { HOST_MEM_NOR, HOST_MEM_RRAM, HOST_MEM_ECC16, HOST_MEM_BIG256,

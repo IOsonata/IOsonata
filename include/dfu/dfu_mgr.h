@@ -68,6 +68,7 @@ SOFTWARE.
 #include "crypto/icrypto.h"
 #include "dfu/dfu_boot.h"
 #include "dfu/dfu_writer.h"
+#include "dfu/dfu_nordic.h"
 
 /** @addtogroup DFU
   * @{
@@ -87,7 +88,7 @@ SOFTWARE.
 // What a target picks in its board.h, DFU_PROTO and DFU_TRANSPORT
 #define DFU_PROTO_WIRE			1		//!< DfuWire, dfu_wire.h
 #define DFU_PROTO_SMP			2		//!< DfuSmp, dfu_smp.h
-#define DFU_PROTO_NRFDFU		3		//!< nRF5 SDK DFU opcodes, not yet
+#define DFU_PROTO_NRFDFU		3		//!< Nordic Secure DFU objects, Nordic package profile
 
 #define DFU_TRANSPORT_UART		1
 #define DFU_TRANSPORT_CDC		2		//!< USB CDC ACM, UsbdCdc
@@ -97,6 +98,12 @@ SOFTWARE.
 #define DFU_MGR_MANIFEST_MAX	(DFU_IMG_HDR_MAX + DFU_IMG_TLV_MAX)
 
 #ifdef __cplusplus
+
+typedef struct {
+	DfuImgRead_t Read;
+	void *pCtx;
+	uint32_t Size;
+} DfuSource_t;
 
 typedef struct __DfuMgr_Cfg {
 	const DfuStore_t *pStore;	//!< Slot 1, or slot 0 in direct mode
@@ -113,6 +120,11 @@ class DfuMgr {
 public:
 	DfuMgr();
 
+	/// Stage an extracted Nordic .dat and .bin pair. The caller resets after success.
+	/// The caller supplies a store covering the entire reserved package partition.
+	static int StageNordic(const DfuStore_t &Store, const DfuSource_t &Init,
+						   const DfuSource_t &Firmware);
+
 	/**
 	 * @brief	Set up over the layout the linker declares.
 	 *
@@ -120,6 +132,9 @@ public:
 	 * 			direct mode has no keys.
 	 */
 	bool Init(const DfuMgrCfg_t &Cfg);
+
+	/// Upload into an erase-aligned external store also available to stage 0.
+	bool InitExternal(const DfuMgrCfg_t &Cfg);
 
 	/**
 	 * @brief	Start an upload from its manifest.
@@ -148,6 +163,18 @@ public:
 	 * 			configuration is manifest only.
 	 */
 	int BeginImage(uint32_t Len);
+
+	/// Import an imgtool AES-KW encrypted image from a separate readable
+	/// partition. Verify before writing cleartext into the configured store.
+	/// On success call Commit() to make it pending or startable.
+	int ImportEncrypted(DfuImgRead_t Read, void *pCtx, uint32_t Len,
+						CipherEngine &Cipher, const CryptoKey &Kek);
+
+	/// Import an imgtool LZMA2 or LZMA2/Thumb image. Supply distinct buffers
+	/// for the mapped input, the expanded signed image and aligned decoder
+	/// workspace (32 KiB for the bundled decoder). Call Commit on success.
+	int ImportCompressed(const void *pImage, uint32_t Size, void *pExpanded,
+						 uint32_t Capacity, void *pWorkspace, uint32_t WorkspaceSize);
 
 	/**
 	 * @brief	Next bytes of the upload.
@@ -237,6 +264,8 @@ public:
 	static bool Read(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len);
 
 private:
+	bool InitStore(const DfuMgrCfg_t &Cfg);
+	int CheckCounter(uint32_t Counter) const;
 	int Fail(int Res) { vState = DFU_MGR_STATE_IDLE; vWr.Abort(); return Res; }
 
 	DfuMgrCfg_t vCfg;
@@ -253,6 +282,7 @@ private:
 	uint32_t vTlvLen;			//!< Manifest: TLV bytes, after the header
 	uint8_t vSha[32];			//!< Manifest: the SHA-256 value signed
 	DfuImgVer_t vCurVer;
+	uint32_t vCurCnt;			//!< Authenticated floor retained through a direct upload
 };
 
 #endif

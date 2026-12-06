@@ -84,6 +84,8 @@ SOFTWARE.
 
 #define DFU_REC_MAGIC			0x43455244UL	//!< "DREC"
 
+#define DFU_CNT_MAGIC			0x544E4353UL	//!< "SCNT", a security counter unit
+
 /// Smallest state unit, whatever the program unit.
 #define DFU_STATE_UNIT_MIN		16
 
@@ -104,7 +106,9 @@ typedef struct __Dfu_Rec_Info {
 
 #pragma pack(pop)
 
-/// Where things are, from the linker symbols.
+/// Where things are, from the linker symbols. The security counter area is
+/// optional: a layout without it keeps the counter of the image in slot 0 as
+/// the only persistent copy of its counter.
 typedef struct __Dfu_Layout {
 	uintptr_t Slot0;			//!< Application run address
 	uint32_t Slot0Size;
@@ -113,6 +117,8 @@ typedef struct __Dfu_Layout {
 	uintptr_t Rec;				//!< Slot 0 record
 	uint32_t RecSize;
 	uint32_t Unit;				//!< State unit, DfuStateUnit
+	uintptr_t Cnt;				//!< Security counter area, when there is one
+	uint32_t CntSize;			//!< 0 with no counter area
 } DfuLayout_t;
 
 /// Memory mapped region, the context of DfuMapRead.
@@ -208,6 +214,37 @@ bool DfuSlot0Read(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len);
  */
 int DfuSlot0Parse(const DfuLayout_t &Lay, DfuImgInfo_t *pInfo);
 
+/**
+ * @brief	Highest security counter recorded in the counter area.
+ *
+ * The area is a list of state units, each written once into erased memory:
+ * the magic, the counter, and the counter inverted. A unit that is torn or
+ * does not match is skipped. The area is never erased by the boot, so the
+ * value survives an erased record and an interrupted install.
+ *
+ * @param	Lay : Layout.
+ *
+ * @return	The counter, 0 when the layout has no area or nothing is recorded.
+ */
+uint32_t DfuSecCntStored(const DfuLayout_t &Lay);
+
+/**
+ * @brief	Record a security counter in the area.
+ *
+ * Call it only for an image whose hash and signature have been verified: a
+ * counter is never lowered, so a value taken from an unchecked image would
+ * lock out every legitimate update.
+ *
+ * @param	Lay : Layout.
+ * @param	Cnt : The image's counter.
+ *
+ * @return	DFU_IMG_OK when the area holds Cnt or more afterwards, or the layout
+ * 			has no area (the record holds the counter then), DFU_IMG_ERR_SECCNT
+ * 			when every unit of the area is used, DFU_IMG_ERR_READ when the write
+ * 			failed.
+ */
+int DfuSecCntRaise(const DfuLayout_t &Lay, uint32_t Cnt);
+
 /// Pending word of the slot 1 trailer, memory mapped.
 static inline uint32_t DfuTrailerPending(const DfuLayout_t &Lay) {
 	return *(const volatile uint32_t *)(Lay.Slot1 + DfuTrailerOff(Lay));
@@ -290,8 +327,8 @@ typedef struct __Dfu_Boot_Cfg {
 	SignEngine *pSign;			//!< P-256 verify
 	const DfuImgKey_t *pKey;	//!< Keys an image may be signed with
 	int NbKey;
-	bool bVerifySlot0;			//!< Verify slot 0 at every boot, not only after
-								//!< an install
+	bool bVerifySlot0;			//!< Always verify slot 0. Active counter storage
+								//!< also requires verification.
 	bool bAllowNoRec;			//!< Start slot 0 with no record. Debugger
 								//!< development only: it starts unsigned code
 	bool bAllowDowngrade = false;		//!< Install a staged image older than slot 0
@@ -304,6 +341,10 @@ typedef struct __Dfu_Boot_Cfg {
  */
 int DfuBootVerify(const DfuBootCfg_t &Cfg, DfuImgRead_t Read, void *pCtx,
 				  const DfuImgInfo_t &Info);
+
+/// Read and authenticate the installed image before using its update policy.
+int DfuSlot0Verify(const DfuLayout_t &Lay, const DfuBootCfg_t &Cfg,
+					  DfuImgInfo_t *pInfo);
 
 /**
  * @brief	Stage 0: install slot 1 when it is pending, then start slot 0.

@@ -210,10 +210,10 @@ private:
 	int CheckSlot1(const DfuImgInfo_t &info);
 	int ImgList(CborWr_t &Wr, int &GrpRc);
 	int ImgState(const uint8_t *p, uint32_t Len, CborWr_t &Wr, int &GrpRc);
-	int ImgUpload(const uint8_t *p, uint32_t Len, CborWr_t &Wr, int &GrpRc);
+	int ImgUpload(const uint8_t *p, uint32_t Len, CborWr_t &Wr, int &GrpRc, uint8_t Ver);
 	int ImgErase(CborWr_t &Wr, int &GrpRc);
 
-	int UploadDone(CborWr_t &Wr, int &GrpRc);
+	int UploadDone(CborWr_t &Wr, int &GrpRc, uint8_t Ver);
 
 	DfuSmpCfg_t vCfg;
 	bool vbInit;

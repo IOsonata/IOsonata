@@ -34,7 +34,7 @@ SOFTWARE.
 #include <string.h>
 
 #include "crc.h"
-#include "dfu/dfu_mgr.h"
+#include "dfu_nordic_stage.h"
 
 /** @addtogroup DFU
   * @{
@@ -91,10 +91,32 @@ DfuMgr::DfuMgr()
 	vCrc = 0;
 	vHdrSize = 0;
 	vTlvLen = 0;
+	vCurCnt = 0;
 }
 
 bool DfuMgr::Init(const DfuMgrCfg_t &Cfg)
 {
+	vbInit = false;
+	return DfuLayoutGet(&vLay) && InitStore(Cfg);
+}
+
+bool DfuMgr::InitExternal(const DfuMgrCfg_t &Cfg)
+{
+	vbInit = false;
+	if (Cfg.bDirect || !DfuLayoutGet(&vLay) ||
+		!DfuExternalLayout(vLay, Cfg.pStore))
+	{
+		return false;
+	}
+	return InitStore(Cfg);
+}
+
+bool DfuMgr::InitStore(const DfuMgrCfg_t &Cfg)
+{
+	DfuImgInfo_t info;
+	bool keys = Cfg.pBoot != nullptr && Cfg.pBoot->NbKey > 0;
+	int res;
+
 	vbInit = false;
 	vState = DFU_MGR_STATE_IDLE;
 
@@ -104,30 +126,54 @@ bool DfuMgr::Init(const DfuMgrCfg_t &Cfg)
 	}
 	// Direct mode puts an image in place with nothing after it to check the
 	// signature, so it is checked here or not at all.
-	if (Cfg.bDirect && (Cfg.pBoot == nullptr || Cfg.pBoot->pSign == nullptr ||
-						Cfg.pBoot->pKey == nullptr || Cfg.pBoot->NbKey <= 0))
+	if (Cfg.bDirect && (keys == false || Cfg.pBoot->pHash == nullptr ||
+						Cfg.pBoot->pSign == nullptr || Cfg.pBoot->pKey == nullptr))
 	{
 		return false;
 	}
-	if (DfuLayoutGet(&vLay) == false ||
-		vWr.Init(vLay, Cfg.pStore, Cfg.bDirect) == false)
+	if (vWr.Init(vLay, Cfg.pStore, Cfg.bDirect) == false)
 	{
 		return false;
 	}
 
 	vCfg = Cfg;
 
-	DfuImgInfo_t info;
-
 	memset(&vCurVer, 0, sizeof(vCurVer));
-	if (DfuSlot0Parse(vLay, &info) == DFU_IMG_OK)
+	res = keys ? DfuSlot0Verify(vLay, *Cfg.pBoot, &info) : DfuSlot0Parse(vLay, &info);
+	if (res == DFU_IMG_ERR_CRYPTO)
+	{
+		return false;
+	}
+	if (res == DFU_IMG_OK)
 	{
 		vCurVer = info.Hdr.Ver;
+	}
+	if (res == DFU_IMG_OK && keys)
+	{
+		if (info.SecCnt > vCurCnt)
+		{
+			vCurCnt = info.SecCnt;
+		}
+		// Provisioned in place: persist the verified floor before recovery
+		// can erase its only record.
+		if (Cfg.bDirect && DfuSecCntRaise(vLay, vCurCnt) != DFU_IMG_OK)
+		{
+			return false;
+		}
 	}
 
 	vbInit = true;
 
 	return true;
+}
+
+int DfuMgr::CheckCounter(uint32_t Counter) const
+{
+	if (Counter < vCurCnt || Counter < DfuSecCntStored(vLay))
+	{
+		return DFU_IMG_ERR_SECCNT;
+	}
+	return DFU_IMG_OK;
 }
 
 int DfuMgr::BeginManifest(const uint8_t *pMan, uint32_t Len)
@@ -200,6 +246,14 @@ int DfuMgr::BeginManifest(const uint8_t *pMan, uint32_t Len)
 	if (vCfg.bAllowDowngrade == false && DfuImgVerCmp(h.Ver, vCurVer) < 0)
 	{
 		return DFU_MGR_ERR_VERSION;
+	}
+
+	// Only refused here. The TLVs are not hashed yet, so the counter is not
+	// recorded until Finish has matched them with the signed digest.
+	res = CheckCounter(info.SecCnt);
+	if (res != DFU_IMG_OK)
+	{
+		return res;
 	}
 
 	res = vWr.Begin(total);
@@ -344,6 +398,24 @@ int DfuMgr::Finish(DfuImgInfo_t *pInfo)
 		}
 	}
 
+	// The hash covers the protected TLVs, so the counter is the signed one
+	// here. In direct mode it is recorded now, before Commit makes the image
+	// startable; in slot 1 mode stage 0 records it when it installs.
+	res = CheckCounter(info.SecCnt);
+	if (res == DFU_IMG_OK && vCfg.bDirect)
+	{
+		res = DfuSecCntRaise(vLay, info.SecCnt);
+	}
+	if (res != DFU_IMG_OK)
+	{
+		return Fail(res);
+	}
+
+	// Preserve the authenticated value even if the record write is retried.
+	if (vCfg.bDirect)
+	{
+		vCurCnt = info.SecCnt;
+	}
 	if (pInfo != nullptr)
 	{
 		*pInfo = info;
@@ -369,6 +441,11 @@ int DfuMgr::MarkPending(void)
 	if (vCfg.bAllowDowngrade == false && DfuImgVerCmp(info.Hdr.Ver, vCurVer) < 0)
 	{
 		return DFU_MGR_ERR_VERSION;
+	}
+	res = CheckCounter(info.SecCnt);
+	if (res != DFU_IMG_OK)
+	{
+		return res;
 	}
 	if (vWr.Commit() == false)
 	{
@@ -440,6 +517,315 @@ bool DfuMgr::Read(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len)
 	DfuMgr *m = (DfuMgr *)pCtx;
 
 	return m != nullptr && DfuWriter::Read(&m->vWr, Off, pBuf, Len);
+}
+
+// Unwrap a 128- or 256-bit image key using RFC 3394. The engine may keep
+// the product's key-encryption key in a hardware slot.
+static int DfuUnwrap(CipherEngine &Cipher, const CryptoKey &Kek, uint8_t *pWrapped,
+					 uint32_t KeyLen)
+{
+	uint8_t block[16];
+	uint8_t diff = 0;
+	uint32_t n = KeyLen / 8;
+	int res = DFU_IMG_OK;
+
+	for (unsigned t = 6 * n; t && res == DFU_IMG_OK; --t)
+	{
+		uint8_t *r = pWrapped + 8 * (1 + (t - 1) % n);
+		memcpy(block, pWrapped, 8);
+		block[7] ^= (uint8_t)t;
+		memcpy(block + 8, r, 8);
+		if (Cipher.Cipher(CRYPTO_CIPHER_ECB, false, Kek, nullptr, 0,
+						  block, sizeof(block), block) != CRYPTO_STATUS_OK)
+		{
+			res = DFU_IMG_ERR_CRYPTO;
+		}
+		else
+		{
+			memcpy(pWrapped, block, 8);
+			memcpy(r, block + 8, 8);
+		}
+	}
+	CryptoSecureWipe(block, sizeof(block));
+	for (unsigned i = 0; i < 8; ++i)
+	{
+		diff |= pWrapped[i] ^ 0xa6;
+	}
+	return res == DFU_IMG_OK && diff ? DFU_IMG_ERR_KEY : res;
+}
+
+struct DfuEncrypted {
+	DfuImgRead_t Read;
+	void *pCtx;
+	CipherEngine *pCipher;
+	CryptoKey Key;
+	uint32_t Start;
+	uint32_t End;
+};
+
+static bool DfuDecryptRead(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len)
+{
+	DfuEncrypted *img = (DfuEncrypted *)pCtx;
+	uint8_t *p = (uint8_t *)pBuf;
+	uint8_t iv[16] = {};
+	uint8_t stream[16];
+	uint32_t first = Off < img->Start ? img->Start : Off;
+	uint32_t end;
+
+	if (Len > UINT32_MAX - Off || !img->Read(img->pCtx, Off, pBuf, Len))
+	{
+		return false;
+	}
+	end = Off + Len < img->End ? Off + Len : img->End;
+	while (first < end)
+	{
+		uint32_t index = (first - img->Start) / 16;
+		unsigned pos = (first - img->Start) % 16;
+		for (int i = 15; i >= 12; --i)
+		{
+			iv[i] = (uint8_t)index;
+			index >>= 8;
+		}
+		if (img->pCipher->Cipher(CRYPTO_CIPHER_ECB, true, img->Key, nullptr,
+								 0, iv, sizeof(iv), stream) != CRYPTO_STATUS_OK)
+		{
+			CryptoSecureWipe(stream, sizeof(stream));
+			return false;
+		}
+		while (pos < sizeof(stream) && first < end)
+		{
+			p[first - Off] ^= stream[pos++];
+			++first;
+		}
+	}
+	CryptoSecureWipe(stream, sizeof(stream));
+	return true;
+}
+
+static int DfuWrappedKey(DfuImgRead_t Read, void *pCtx, const DfuImgInfo_t &Info,
+						 uint32_t Len, uint8_t *pKey)
+{
+	uint32_t off = Info.TlvOff + Info.Hdr.ProtTlvSize + sizeof(DfuImgTlvInfo_t);
+	bool found = false;
+
+	while (off < Info.TotalLen)
+	{
+		DfuImgTlv_t tlv;
+		if (sizeof(tlv) > Info.TotalLen - off || !Read(pCtx, off, &tlv, sizeof(tlv)))
+		{
+			return DFU_IMG_ERR_READ;
+		}
+		off += sizeof(tlv);
+		if (tlv.Len > Info.TotalLen - off)
+		{
+			return DFU_IMG_ERR_TLV;
+		}
+		if (tlv.Type == DFU_IMG_TLV_ENCKW)
+		{
+			if (found || tlv.Len != Len)
+			{
+				return DFU_IMG_ERR_TLV;
+			}
+			if (!Read(pCtx, off, pKey, Len))
+			{
+				return DFU_IMG_ERR_READ;
+			}
+			found = true;
+		}
+		off += tlv.Len;
+	}
+	return found ? DFU_IMG_OK : DFU_IMG_ERR_KEY;
+}
+
+// The input is separate from the destination and remains readable throughout
+// import. Finish checks the actual destination before Commit marks it usable.
+int DfuMgr::ImportEncrypted(DfuImgRead_t Read, void *pCtx, uint32_t Len,
+							CipherEngine &Cipher, const CryptoKey &Kek)
+{
+	DfuImgInfo_t info;
+	uint8_t wrapped[40] = {};
+	uint8_t buf[256];
+	uint8_t *man = ManifestBuf();
+	DfuEncrypted img = {};
+	uint32_t keylen;
+	int res;
+
+	if (!vbInit || !vCfg.pBoot || !vCfg.pBoot->pHash || !vCfg.pBoot->pSign ||
+		!vCfg.pBoot->pKey || vCfg.pBoot->NbKey <= 0 || Active())
+	{
+		return DFU_MGR_ERR_STATE;
+	}
+	res = DfuImgParse(Read, pCtx, Len, &info);
+	if (res != DFU_IMG_OK)
+	{
+		return res;
+	}
+	if (info.Hdr.Flags != DFU_IMG_F_ENC_AES128 && info.Hdr.Flags != DFU_IMG_F_ENC_AES256)
+	{
+		return DFU_IMG_ERR_HDR;
+	}
+	keylen = info.Hdr.Flags == DFU_IMG_F_ENC_AES128 ? 16 : 32;
+	if (info.TotalLen > MaxLen() || info.Hdr.ImgSize > vLay.Slot0Size ||
+		info.TlvLen > DFU_IMG_TLV_MAX)
+	{
+		return DFU_IMG_ERR_SIZE;
+	}
+	res = DfuWrappedKey(Read, pCtx, info, keylen + 8, wrapped);
+	if (res == DFU_IMG_OK)
+	{
+		res = DfuUnwrap(Cipher, Kek, wrapped, keylen);
+	}
+	if (res == DFU_IMG_OK)
+	{
+		img.Read = Read;
+		img.pCtx = pCtx;
+		img.pCipher = &Cipher;
+		img.Start = info.Hdr.HdrSize;
+		img.End = info.TlvOff;
+		img.Key = { keylen == 16 ? CRYPTO_KEY_AES_128 : CRYPTO_KEY_AES_256,
+					CRYPTO_KEY_LOC_PLAIN, CRYPTO_KEY_USE_ENCRYPT, { .Plain = { wrapped + 8, keylen } } };
+		res = DfuBootVerify(*vCfg.pBoot, DfuDecryptRead, &img, info);
+	}
+	if (res == DFU_IMG_OK)
+	{
+		if (!Read(pCtx, 0, man, img.Start) ||
+			!Read(pCtx, img.End, man + img.Start, info.TlvLen))
+		{
+			res = DFU_IMG_ERR_READ;
+		}
+		else
+		{
+			res = BeginManifest(man, img.Start + info.TlvLen);
+			if (res == DFU_IMG_OK && memcmp(info.Sha, vSha, sizeof(vSha)))
+			{
+				res = DFU_IMG_ERR_HASH;
+			}
+		}
+	}
+	for (uint32_t off = 0; res == DFU_IMG_OK && off < info.Hdr.ImgSize; )
+	{
+		uint32_t len = info.Hdr.ImgSize - off;
+		if (len > sizeof(buf))
+		{
+			len = sizeof(buf);
+		}
+		res = DfuDecryptRead(&img, img.Start + off, buf, len) ?
+			  Write(off, buf, len) : DFU_IMG_ERR_READ;
+		off += len;
+	}
+	CryptoSecureWipe(wrapped, sizeof(wrapped));
+	CryptoSecureWipe(buf, sizeof(buf));
+	if (res == DFU_IMG_OK)
+	{
+		res = Finish(nullptr);
+	}
+	if (res != DFU_IMG_OK)
+	{
+		Abort();
+	}
+	return res;
+}
+
+// The Nordic SDK boot profile owns this staging partition. Publish its two
+// lengths and magic only after both files have reached flash. SDK stage 0
+// authenticates the original init packet and validates its payload.
+static bool DfuNordicCopy(const DfuStore_t &Store, uint32_t Offset, const DfuSource_t &Source)
+{
+	alignas(16) uint8_t buf[256];
+	uint32_t gran = Store.WriteGran;
+
+	for (uint32_t off = 0; off < Source.Size; )
+	{
+		uint32_t len = Source.Size - off;
+		uint32_t padded;
+		if (len > sizeof(buf))
+		{
+			len = sizeof(buf);
+		}
+		padded = (len + gran - 1) / gran * gran;
+		memset(buf + len, 0xff, padded - len);
+		if (!Source.Read(Source.pCtx, off, buf, len) ||
+			!Store.Write(&Store, Offset + off, buf, padded))
+		{
+			return false;
+		}
+		off += len;
+	}
+	return true;
+}
+
+int DfuNordicBegin(const DfuStore_t &Store, const DfuSource_t &Init, uint32_t BinSize,
+				   DfuNordicStage_t &header)
+{
+	uint32_t gran = Store.WriteGran;
+
+	if (!Store.Write || !Store.Erase ||
+		!Store.Read || gran == 0 || sizeof(header) % gran || gran > 16 ||
+		(gran & (gran - 1)) || !Store.EraseSize ||
+		Store.Addr % Store.EraseSize || Store.EraseSize % gran ||
+		Store.Size % Store.EraseSize || Store.EraseSize < sizeof(header) ||
+		!Init.Read || !Init.Size || Init.Size > DFU_NORDIC_INIT_MAX || !BinSize ||
+		Store.Size < DFU_NORDIC_FILES_OFF || Init.Size > Store.Size - DFU_NORDIC_FILES_OFF)
+	{
+		return DFU_IMG_ERR_SIZE;
+	}
+	header.Magic = DFU_NORDIC_STAGE_MAGIC;
+	header.InitSize = Init.Size;
+	header.DataOff = DFU_NORDIC_FILES_OFF + ((Init.Size + 15) & ~15U);
+	header.DataSize = BinSize;
+	if (header.DataOff > Store.Size || BinSize > Store.Size - header.DataOff)
+	{
+		return DFU_IMG_ERR_SIZE;
+	}
+	for (uint32_t off = 0; Store.UnitAt && off < header.DataOff + BinSize; off += Store.EraseSize)
+	{
+		if (Store.UnitAt(&Store, off) != Store.EraseSize)
+		{
+			return DFU_IMG_ERR_SIZE;
+		}
+	}
+	if (!Store.Erase(&Store, 0, header.DataOff) ||
+		!DfuNordicCopy(Store, DFU_NORDIC_FILES_OFF, Init))
+	{
+		return DFU_IMG_ERR_READ;
+	}
+	return DFU_IMG_OK;
+}
+
+// The previous object (or the init packet) already erased the page it
+// ended in. Erase only the new pages reached by this sequential write.
+bool DfuNordicWriteData(const DfuStore_t &Store, uint32_t Offset, const DfuSource_t &Source)
+{
+	uint32_t inPage = Offset % Store.EraseSize;
+	uint32_t available = inPage ? Store.EraseSize - inPage : 0;
+
+	if (Source.Size > available && !Store.Erase(&Store, Offset + available, Source.Size - available))
+	{
+		return false;
+	}
+	return DfuNordicCopy(Store, Offset, Source);
+}
+
+int DfuMgr::StageNordic(const DfuStore_t &Store, const DfuSource_t &Init,
+						const DfuSource_t &Firmware)
+{
+	DfuNordicStage_t header;
+	int res;
+
+	if (!Init.Read || !Firmware.Read)
+	{
+		return DFU_IMG_ERR_READ;
+	}
+	res = DfuNordicBegin(Store, Init, Firmware.Size, header);
+	if (res != DFU_IMG_OK)
+	{
+		return res;
+	}
+	if (!DfuNordicWriteData(Store, header.DataOff, Firmware))
+	{
+		return DFU_IMG_ERR_READ;
+	}
+	return Store.Write(&Store, 0, &header, sizeof(header)) ? DFU_IMG_OK : DFU_IMG_ERR_READ;
 }
 
 /** @} */

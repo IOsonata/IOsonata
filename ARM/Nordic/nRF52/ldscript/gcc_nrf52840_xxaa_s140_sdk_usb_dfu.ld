@@ -19,7 +19,7 @@ MEMORY
 {
 	/* nRF52840 has 1MB Flash (0x100000), 256KB RAM (0x40000) */
 	
-	FLASH (rx) : ORIGIN = 0x27000, LENGTH = 0xB6000
+	FLASH (rx) : ORIGIN = 0x27000, LENGTH = 0xB6000 - (DEFINED(__dfu_nordic_stage_start) ? 0xDD000 - __dfu_nordic_stage_start : 0)
 	NVM0 (rw) : ORIGIN = 0x000DD000, LENGTH = 0x00002000
 	NVM1 (rw) : ORIGIN = 0x000DF000, LENGTH = 0x00001000
 	RAM (rwx) :  ORIGIN = 0x20003dc0, LENGTH = 0x3c240

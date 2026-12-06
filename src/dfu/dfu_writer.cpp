@@ -116,6 +116,24 @@ bool DfuStoreTgt(DfuStore_t *pSt, uintptr_t Addr, uint32_t Size)
 // Writer
 // ---------------------------------------------------------------------------
 
+bool DfuExternalLayout(DfuLayout_t &Lay, const DfuStore_t *pStore)
+{
+	if (pStore == nullptr || pStore->Read == nullptr ||
+		pStore->Write == nullptr || pStore->Erase == nullptr ||
+		pStore->EraseSize == 0 || pStore->UnitAt != nullptr ||
+		pStore->Size % pStore->EraseSize != 0 ||
+		pStore->WriteGran == 0 || pStore->WriteGran > DFU_STATE_UNIT_MIN ||
+		DFU_STATE_UNIT_MIN % pStore->WriteGran != 0 ||
+		pStore->EraseSize % DFU_STATE_UNIT_MIN != 0 ||
+		pStore->Size <= DfuTrailerSize(Lay) || pStore->Size % Lay.Unit != 0)
+	{
+		return false;
+	}
+	Lay.Slot1 = 0;
+	Lay.Slot1Size = pStore->Size;
+	return true;
+}
+
 DfuWriter::DfuWriter()
 {
 	memset(&vLay, 0, sizeof(vLay));
@@ -171,7 +189,7 @@ bool DfuWriter::Init(const DfuLayout_t &Lay, const DfuStore_t *pStore,
 		vStage = vStageBuf;
 		vStageSize = sizeof(vStageBuf);
 	}
-	else if (bDirect)
+	else if (bDirect || Lay.Slot1 == 0)
 	{
 		// Past the largest record body, the part DfuRecWrite pads into only
 		// once the upload is over.

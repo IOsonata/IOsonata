@@ -1,0 +1,51 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<projectDescription>
+	<name>UartPrbsTxTestTaktOS</name>
+	<comment>ESP32-C6 UART PRBS transmit under TaktOS</comment>
+	<projects />
+	<buildSpec>
+		<buildCommand>
+			<name>org.eclipse.cdt.managedbuilder.core.genmakebuilder</name>
+			<triggers>clean,full,incremental,</triggers>
+			<arguments />
+		</buildCommand>
+		<buildCommand>
+			<name>org.eclipse.cdt.managedbuilder.core.ScannerConfigBuilder</name>
+			<triggers>clean,full,incremental,</triggers>
+			<arguments />
+		</buildCommand>
+	</buildSpec>
+	<natures>
+		<nature>org.eclipse.cdt.core.cnature</nature>
+		<nature>org.eclipse.cdt.core.ccnature</nature>
+		<nature>org.eclipse.cdt.managedbuilder.core.managedBuildNature</nature>
+		<nature>org.eclipse.cdt.managedbuilder.core.ScannerConfigNature</nature>
+	</natures>
+	<linkedResources>
+		<link>
+			<name>src</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/uart_prbs_tx_taktos.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-7-PROJECT_LOC/exemples/uart/uart_prbs_tx_taktos.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/board.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/src/board.h</locationURI>
+		</link>
+		<link>
+			<name>src/takt_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/TaktOS/KVB/Targets/ESP32C6/src/takt_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/takt_esp32c6_vectors.S</name>
+			<type>1</type>
+			<locationURI>PARENT-8-PROJECT_LOC/TaktOS/KVB/Targets/ESP32C6/src/takt_esp32c6_vectors.S</locationURI>
+		</link>
+	</linkedResources>
+</projectDescription>

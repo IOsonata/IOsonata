@@ -89,6 +89,21 @@ typedef struct __Dfu_Store {
 
 class Nvm;
 
+/// Use this external partition as the upload slot. Internal layout is unchanged.
+bool DfuExternalLayout(DfuLayout_t &Lay, const DfuStore_t *pStore);
+
+/// Stage 0 with its upload slot on an initialized external flash partition.
+int DfuBootRun(const DfuBootCfg_t &Cfg, const DfuStore_t &Stage);
+
+/// Boot an external candidate once, keeping the installed signed release in
+/// internal slot 1. Requires a counter area and a provisioned signed release.
+/// On a storage error retry this entry on reset before permitting recovery.
+int DfuBootTrial(const DfuBootCfg_t &Cfg, const DfuStore_t &Stage);
+
+/// The running trial passed its self-test. Use the application's write
+/// interface for internal slot 1. Stage 0 commits its counter on next boot.
+bool DfuTrialConfirm(const DfuStore_t &InternalSlot1);
+
 /**
  * @brief	A store over internal memory, through the target layer.
  *

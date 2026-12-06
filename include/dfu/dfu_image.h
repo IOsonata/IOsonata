@@ -15,6 +15,10 @@ The SHA-256 TLV is the hash of everything before the unprotected TLV area.
 The signature TLV signs that hash. The key hash TLV is the SHA-256 of the
 public key in the DER form imgtool getpub prints.
 
+The security counter TLV (imgtool sign -s) is read from the protected area
+only. The unprotected area is not covered by the hash or the signature, so a
+counter found there is ignored.
+
 Nothing here knows where the image is stored. The caller hands a read
 function over the image offsets above, so the same code verifies an image
 in one piece (slot 1) and one that is split between the record and the
@@ -65,9 +69,12 @@ SOFTWARE.
 #define DFU_IMG_TLV_PROT_MAGIC		0x6908			//!< Protected TLV area
 
 // TLV types, as imgtool writes them.
+#define DFU_IMG_TLV_ENCKW            0x31    //!< RFC 3394 wrapped payload key
 #define DFU_IMG_TLV_KEYHASH			0x01	//!< SHA-256 of the DER public key
 #define DFU_IMG_TLV_SHA256			0x10	//!< Image hash
 #define DFU_IMG_TLV_ECDSA_SIG		0x22	//!< ECDSA P-256 signature, DER
+#define DFU_IMG_TLV_SECCNT			0x50	//!< Security counter, 4 bytes little endian,
+											//!< protected area only
 
 // Header flags that describe an image this loader cannot run.
 #define DFU_IMG_F_PIC				0x00000001UL	//!< Position independent
@@ -78,8 +85,7 @@ SOFTWARE.
 #define DFU_IMG_F_LZMA1				0x00000200UL	//!< Compressed, LZMA1
 #define DFU_IMG_F_LZMA2				0x00000400UL	//!< Compressed, LZMA2
 #define DFU_IMG_F_ARM_THUMB			0x00000800UL	//!< Compressed with ARM filter
-#define DFU_IMG_F_UNSUPPORTED		(DFU_IMG_F_PIC | DFU_IMG_F_ENC_AES128 | \
-									 DFU_IMG_F_ENC_AES256 | \
+#define DFU_IMG_F_UNSUPPORTED		(DFU_IMG_F_PIC | \
 									 DFU_IMG_F_NON_BOOTABLE | \
 									 DFU_IMG_F_RAM_LOAD | DFU_IMG_F_LZMA1 | \
 									 DFU_IMG_F_LZMA2 | DFU_IMG_F_ARM_THUMB)
@@ -110,6 +116,9 @@ SOFTWARE.
 #define DFU_IMG_ERR_SIG				-9		//!< Signature missing or bad
 #define DFU_IMG_ERR_VECTOR			-10		//!< Vector table not for here
 #define DFU_IMG_ERR_CRYPTO			-11		//!< Engine refused the work
+
+#define DFU_IMG_ERR_SECCNT			-12		//!< Security counter below the stored one,
+											//!< or no room to store a higher one
 
 #define DFU_IMG_ERR_VERSION			-22		//!< Older than slot 0
 
@@ -162,6 +171,8 @@ typedef struct __Dfu_Img_Info {
 	uint8_t Sig[64];			//!< Signature as r then s, when bSig
 	bool bKeyHash;
 	bool bSig;
+	uint32_t SecCnt;			//!< Security counter TLV value, 0 when none
+	bool bSecCnt;				//!< The image has one, in its protected area
 } DfuImgInfo_t;
 
 /// A verification key.

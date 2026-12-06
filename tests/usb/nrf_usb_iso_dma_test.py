@@ -88,7 +88,7 @@ names = [
     ('nRFUsbdHandleSof', None), ('USBD_IRQHandler', None),
     ('nRFUsbdAcquireDma', None),
     ('UsbCtrlrProcess', None),
-    ('nRFUsbdResetState', None),
+    ('nRFUsbdResetState', None), ('nRFUsbdAbortEp0', None),
     ('nRFUsbdEpDisable', None),
     ('nRFIsoHwEnable', None),
     ('nRFUsbdIsoStart', None), ('UsbCtrlrIsoSend', None),
@@ -98,7 +98,7 @@ names = [
     ('UsbCtrlrEpReceive', 'productionEpReceive'),
     ('UsbCtrlrEpOpenData', 'productionEpOpenData'),
     ('UsbCtrlrEpClose', 'productionEpClose'),
-    ('UsbCtrlrEpClearStall', None),
+    ('UsbCtrlrEpClearStall', None), ('UsbCtrlrEp0Status', None),
 ]
 extracted = [function(n, r) for n, r in names]
 prototypes = '\n'.join(p for p, _ in extracted)
@@ -172,7 +172,7 @@ struct Registers {
  uint32_t TASKS_STARTEPIN[8]={},TASKS_STARTISOIN=0,TASKS_STARTEPOUT[8]={},TASKS_STARTISOOUT=0;
  USBD_EPIN_Type EPIN[8];USBD_ISOIN_Type ISOIN;USBD_EPOUT_Type EPOUT[8];USBD_ISOOUT_Type ISOOUT;
  W1C EPSTATUS,EPDATASTATUS,EVENTCAUSE;
- uint32_t EVENTS_EP0SETUP=0,EVENTS_EPDATA=0,TASKS_EP0RCVOUT=0;
+ uint32_t EVENTS_EP0SETUP=0,EVENTS_EPDATA=0,TASKS_EP0RCVOUT=0,TASKS_EP0STATUS=0;
  uint32_t EPINEN=0,EPOUTEN=0,INTEN=0,INTENSET=0,INTENCLR=0,FRAMECNTR=0;
  uint32_t EPSTALL=0,DTOGGLE=0,SHORTS=0,BMREQUESTTYPE=0,ISOSPLIT=0,ISOINCONFIG=0;
  struct {uint32_t EPOUT[8]={},ISOOUT=0;} SIZE;
@@ -248,10 +248,16 @@ void UsbDevProcessEvent(int,const UsbCtrlrEvt_t *evt){
 }
 unsigned ep0Callbacks[2]={},busEventCalls=0,tailVisits=0;
 uint16_t ep0Lengths[2]={};
+bool UsbCtrlrEp0Status(int,uint8_t);
+bool endControlWrite=false;
 void nRFUsbdEmitXfer(uint8_t address,uint16_t length){
  assert(!regs.EPSTATUS.bits && dmaBusy);
  const unsigned dir=(address&USB_ENDPADDR_DIR_IN)!=0;
  ++ep0Callbacks[dir];ep0Lengths[dir]=length;
+ if(endControlWrite && !dir) {
+  assert(!regs.TASKS_EP0RCVOUT);
+  assert(UsbCtrlrEp0Status(0,USB_ENDPADDR_DIR_IN));
+ }
 }
 // Unchanged reset/setup/power hooks are outside this completion test.
 void nRFUsbdBusReset(){assert(!"unexpected bus reset in DMA test");}
@@ -607,6 +613,30 @@ void testRegularIn(){
  puts("PASS: EP1-7/ZLP preserve IN lengths; close/reset clear pending acknowledgements");
 }
 int main(int argc,char **argv){
+ // SET_CONFIGURATION starts the CDC notification on EP1 before its IN status.
+ endpointInit();
+ assert(productionEpSend(0,1,inBuffer,10));
+ assert(productionEpSend(0,2,inBuffer2,64));
+ assert(UsbCtrlrEp0Status(0,USB_ENDPADDR_DIR_IN));
+ assert(!regs.TASKS_EP0STATUS && !ep0Callbacks[1]);
+ finish();
+ assert(regs.TASKS_EP0STATUS && ep0Callbacks[1]==1 && activeBit==2);
+ finish();
+ assert(ep0Callbacks[1]==1);
+ endpointInit();
+ assert(productionEpSend(0,1,inBuffer,10));
+ assert(UsbCtrlrEp0Status(0,USB_ENDPADDR_DIR_IN));
+ nRFUsbdAbortEp0();
+ s_Usbd.Flags |= USBD_FLAG_EP0_RECEIVE;
+ nRFUsbdResumeQueuedDmaLocked();
+ assert(!regs.TASKS_EP0RCVOUT && !regs.TASKS_EP0STATUS);
+ finish();
+ assert(regs.TASKS_EP0RCVOUT && !regs.TASKS_EP0STATUS && !ep0Callbacks[1]);
+ endpointInit();
+ assert(UsbCtrlrEp0Status(0,0));
+ assert(regs.TASKS_EP0STATUS && ep0Callbacks[0]==1 && !dmaBusy);
+ puts("PASS: superseding SETUP cancels status, OUT receive waits for DMA, idle status runs immediately");
+ puts("PASS: configuration status waits for the CDC notification DMA and precedes queued bulk IN");
  testRegularOut();
  if(argc==2 && !strcmp(argv[1],"--regular-out"))return 0;
  testRegularIn();
@@ -682,14 +712,23 @@ int main(int argc,char **argv){
  puts("PASS: EP0 IN chains packets without releasing DMA ownership or reporting an early completion");
  // EP0 OUT readiness exists before any EPOUT0 DMA is captured. It starts
  // from idle, or stays latched behind an active regular/ISO DMA.
- init();regs.BMREQUESTTYPE=0;regs.EVENTS_EP0DATADONE=1;
- interrupt();
- assert(activeBit==16 && ep0OutStarts==1 && !regs.EVENTS_EP0DATADONE);
- assert(regs.EPOUT[0].PTR==uint32_t(uintptr_t(s_Usbd.Ep0Bounce)));
- assert(regs.EPOUT[0].MAXCNT==NRFX_USBD_MAX_PACKET_SIZE);
- regs.EPOUT[0].AMOUNT=17;regs.EVENTS_ENDEPOUT[0]=1;interrupt();
- assert(!dmaBusy && ep0Callbacks[0]==1 && ep0Lengths[0]==17);
- assert(regs.TASKS_EP0RCVOUT==1);
+ for(unsigned length:{0U,7U,64U}) {
+  for(bool last:{false,true}) {
+   if(!last && length<64U)continue;
+   init();regs.BMREQUESTTYPE=0x21;regs.SIZE.EPOUT[0]=length;
+   regs.EVENTS_EP0DATADONE=1;endControlWrite=last;
+   interrupt();
+   assert(activeBit==16 && ep0OutStarts==1 && !regs.EVENTS_EP0DATADONE);
+   assert(regs.EPOUT[0].PTR==uint32_t(uintptr_t(s_Usbd.Ep0Bounce)));
+   assert(regs.EPOUT[0].MAXCNT==length);
+   finish();
+   assert(!dmaBusy && ep0Callbacks[0]==1 && ep0Lengths[0]==length);
+   assert(bool(regs.TASKS_EP0RCVOUT)==!last);
+   assert(bool(regs.TASKS_EP0STATUS)==last);
+   endControlWrite=false;
+  }
+ }
+ puts("PASS: seven-byte CDC line coding, ZLP and full EP0 OUT select exactly one next stage");
  for(unsigned held:{2U,8U,18U,24U}){
   init();regs.BMREQUESTTYPE=0;regs.EVENTS_EP0DATADONE=1;
   dmaBusy=0x82;regs.EPSTATUS.bits=1U<<held;activeBit=int(held);

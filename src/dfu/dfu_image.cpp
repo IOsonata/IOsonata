@@ -175,8 +175,9 @@ int DfuImgParse(DfuImgRead_t Read, void *pCtx, uint32_t MaxLen,
 
 	DfuImgTlvInfo_t info;
 
-	// Protected area first, when there is one. Nothing in it is needed here,
-	// only that it is well formed, because the hash covers it.
+	// Protected area first, when there is one. It must be well formed, and
+	// the security counter is read from it: the hash covers this area, the
+	// unprotected one is not signed.
 	if (hdr.ProtTlvSize != 0)
 	{
 		if (hdr.ProtTlvSize < sizeof(info) ||
@@ -211,6 +212,19 @@ int DfuImgParse(DfuImgRead_t Read, void *pCtx, uint32_t MaxLen,
 			if (tlv.Len > end - p)
 			{
 				return DFU_IMG_ERR_TLV;
+			}
+			if (tlv.Type == DFU_IMG_TLV_SECCNT)
+			{
+				// One counter, 4 bytes.
+				if (pInfo->bSecCnt || tlv.Len != sizeof(pInfo->SecCnt))
+				{
+					return DFU_IMG_ERR_TLV;
+				}
+				if (Read(pCtx, p, &pInfo->SecCnt, sizeof(pInfo->SecCnt)) == false)
+				{
+					return DFU_IMG_ERR_READ;
+				}
+				pInfo->bSecCnt = true;
 			}
 			p += tlv.Len;
 		}

@@ -8,6 +8,7 @@ the same Debug or Release configuration. Use Release for throughput tests.
 | --- | --- | --- |
 | UartLoopback | Binary echo and full-duplex traffic | C2/C3/C5/C6/C61 |
 | UartPrbsTxTest | Continuous PRBS transmission | C2/C3/C5/C6/C61 |
+| UartPrbsTxTestTaktOS | Continuous PRBS transmission from a TaktOS thread | C6 |
 | UartPrbsRxTest | Check incoming PRBS and report errors | C2/C3/C5/C6/C61 |
 | UartRetarget | Standard input/output through UART | C2/C3/C5/C6/C61 |
 | UartSlipPrbsTx | PRBS payloads in SLIP frames | C2/C3/C5/C6/C61 |

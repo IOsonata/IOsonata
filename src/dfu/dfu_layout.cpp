@@ -48,12 +48,19 @@ SOFTWARE.
 // address, which is why these are arrays. Weak, so a project without a DFU
 // layout links and DfuLayoutGet says there is none instead of guessing. A
 // layout with no slot 1 leaves both slot 1 symbols out, or sets them equal.
+extern "C" const char __dfu_boot_start[] __attribute__((weak));
+extern "C" const char __dfu_boot_end[] __attribute__((weak));
 extern "C" const char __dfu_slot0_start[] __attribute__((weak));
 extern "C" const char __dfu_slot0_end[] __attribute__((weak));
 extern "C" const char __dfu_slot1_start[] __attribute__((weak));
 extern "C" const char __dfu_slot1_end[] __attribute__((weak));
 extern "C" const char __dfu_rec_start[] __attribute__((weak));
 extern "C" const char __dfu_rec_end[] __attribute__((weak));
+
+// The security counter area, optional: erased units a counter is recorded in,
+// see DfuSecCntRaise. Left out, the layout has no persistent counter.
+extern "C" const char __dfu_cnt_start[] __attribute__((weak));
+extern "C" const char __dfu_cnt_end[] __attribute__((weak));
 
 // The recovery request word: RAM that neither the boot nor the application
 // links anything into, and that their startup code does not clear.
@@ -70,6 +77,38 @@ uint32_t DfuStateUnit(void)
 	return u > DFU_STATE_UNIT_MIN ? u : DFU_STATE_UNIT_MIN;
 }
 
+// A counter partition owns whole erase units. Walk them because sector sizes
+// can change within one target's flash.
+static bool DfuCntRangeValid(const DfuLayout_t &Lay, uintptr_t End)
+{
+	uintptr_t addr = Lay.Cnt;
+
+	if (addr == 0 && End == 0)
+	{
+		return true;
+	}
+	if (addr == 0 || End <= addr || End - addr > UINT32_MAX ||
+		addr % Lay.Unit != 0 || End % Lay.Unit != 0 ||
+		(addr < (uintptr_t)__dfu_boot_end && End > (uintptr_t)__dfu_boot_start) ||
+		(addr < (uintptr_t)__dfu_slot0_end && End > Lay.Slot0) ||
+		(addr < (uintptr_t)__dfu_rec_end && End > Lay.Rec) ||
+		(Lay.Slot1Size && addr < (uintptr_t)__dfu_slot1_end && End > Lay.Slot1))
+	{
+		return false;
+	}
+	while (addr < End)
+	{
+		uint32_t unit = DfuTgtEraseUnit(addr);
+
+		if (unit == 0 || addr % unit != 0 || unit > End - addr)
+		{
+			return false;
+		}
+		addr += unit;
+	}
+	return true;
+}
+
 bool DfuLayoutGet(DfuLayout_t *pLay)
 {
 	if (pLay == nullptr)
@@ -84,6 +123,8 @@ bool DfuLayoutGet(DfuLayout_t *pLay)
 	pLay->Rec = (uintptr_t)__dfu_rec_start;
 	pLay->RecSize = (uint32_t)(__dfu_rec_end - __dfu_rec_start);
 	pLay->Unit = DfuStateUnit();
+	pLay->Cnt = (uintptr_t)__dfu_cnt_start;
+	pLay->CntSize = (uint32_t)((uintptr_t)__dfu_cnt_end - pLay->Cnt);
 
 	if ((uintptr_t)__dfu_slot1_end <= pLay->Slot1)
 	{
@@ -109,7 +150,8 @@ bool DfuLayoutGet(DfuLayout_t *pLay)
 		   (pLay->Rec % u) == 0 && (pLay->Slot0 % u) == 0 &&
 		   (pLay->Slot1Size == 0 ||
 			(pLay->Slot1Size > 2 * DfuTrailerSize(*pLay) &&
-			 (pLay->Slot1 % u) == 0 && (pLay->Slot1Size % u) == 0));
+			 (pLay->Slot1 % u) == 0 && (pLay->Slot1Size % u) == 0)) &&
+		   DfuCntRangeValid(*pLay, (uintptr_t)__dfu_cnt_end);
 }
 
 bool DfuMapRead(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len)
@@ -299,10 +341,13 @@ bool DfuEraseRange(uintptr_t Addr, uint32_t Len)
 static uint32_t s_RecBody[(DFU_REC_BODY_MAX + DFU_TGT_WRITE_UNIT_MAX + 3) / 4];
 
 // The state unit is built after the record body it may follow, so a record
-// written in the body and then its magic unit need no second buffer.
-bool DfuWriteState(uintptr_t Addr, uint32_t Unit, uint32_t Value)
+// written in the body and then its magic unit need no second buffer. The
+// first NbWord words of the unit are Word, ones follow.
+static bool DfuWriteUnit(uintptr_t Addr, uint32_t Unit, const uint32_t *pWord,
+						 uint32_t NbWord)
 {
-	if (Unit < DFU_STATE_UNIT_MIN || Unit > DFU_STATE_UNIT_MAX)
+	if (Unit < DFU_STATE_UNIT_MIN || Unit > DFU_STATE_UNIT_MAX ||
+		NbWord * 4 > Unit)
 	{
 		return false;
 	}
@@ -310,9 +355,14 @@ bool DfuWriteState(uintptr_t Addr, uint32_t Unit, uint32_t Value)
 	uint32_t *u = s_RecBody + (sizeof(s_RecBody) - DFU_STATE_UNIT_MAX) / 4;
 
 	memset(u, 0xFF, Unit);
-	u[0] = Value;
+	memcpy(u, pWord, NbWord * 4);
 
 	return DfuTgtWrite(Addr, u, Unit);
+}
+
+bool DfuWriteState(uintptr_t Addr, uint32_t Unit, uint32_t Value)
+{
+	return DfuWriteUnit(Addr, Unit, &Value, 1);
 }
 
 uint8_t *DfuRecBody(void)
@@ -344,6 +394,91 @@ bool DfuRecWrite(const DfuLayout_t &Lay, uint32_t BodyLen)
 	return DfuRecClear(Lay) &&
 		   DfuTgtWrite(Lay.Rec + Lay.Unit, body, len) &&
 		   DfuWriteState(Lay.Rec, Lay.Unit, DFU_REC_MAGIC);
+}
+
+// A security counter unit: magic, counter, counter inverted, ones after.
+static bool DfuCntUnitValid(uintptr_t Addr, uint32_t *pCnt)
+{
+	const volatile uint32_t *w = (const volatile uint32_t *)Addr;
+	uint32_t cnt = w[1];
+
+	if (w[0] != DFU_CNT_MAGIC || w[2] != ~cnt)
+	{
+		return false;
+	}
+	*pCnt = cnt;
+
+	return true;
+}
+
+// Highest valid counter of the area, and the first unit that is still erased
+// (0 when none is).
+static uint32_t DfuCntScan(const DfuLayout_t &Lay, uintptr_t *pFree)
+{
+	uint32_t max = 0;
+	uintptr_t free = 0;
+
+	for (uintptr_t a = Lay.Cnt; a < Lay.Cnt + Lay.CntSize; a += Lay.Unit)
+	{
+		uint32_t cnt;
+
+		if (DfuCntUnitValid(a, &cnt))
+		{
+			if (cnt > max)
+			{
+				max = cnt;
+			}
+		}
+		else if (free == 0 && DfuIsErased(a, Lay.Unit))
+		{
+			free = a;
+		}
+	}
+	if (pFree != nullptr)
+	{
+		*pFree = free;
+	}
+
+	return max;
+}
+
+uint32_t DfuSecCntStored(const DfuLayout_t &Lay)
+{
+	if (Lay.CntSize == 0)
+	{
+		return 0;
+	}
+
+	return DfuCntScan(Lay, nullptr);
+}
+
+int DfuSecCntRaise(const DfuLayout_t &Lay, uint32_t Cnt)
+{
+	uintptr_t free;
+	uint32_t w[3] = { DFU_CNT_MAGIC, Cnt, ~Cnt };
+	uint32_t got;
+
+	if (Lay.CntSize == 0)
+	{
+		return DFU_IMG_OK;
+	}
+	if (DfuCntScan(Lay, &free) >= Cnt)
+	{
+		return DFU_IMG_OK;
+	}
+	if (free == 0)
+	{
+		return DFU_IMG_ERR_SECCNT;
+	}
+
+	// Read back: a unit that did not take the write is not a recorded counter.
+	if (DfuWriteUnit(free, Lay.Unit, w, 3) == false ||
+		DfuCntUnitValid(free, &got) == false || got != Cnt)
+	{
+		return DFU_IMG_ERR_READ;
+	}
+
+	return DFU_IMG_OK;
 }
 
 // The address of a weak symbol the layout may leave out, through an integer
