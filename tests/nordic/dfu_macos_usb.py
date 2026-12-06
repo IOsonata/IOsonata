@@ -55,7 +55,12 @@ def usb_devices(usb_roots, service_roots):
 def registry_tree(plane, *filters):
     result = subprocess.run(["ioreg", "-a", "-l", "-p", plane, *filters],
                             capture_output=True, check=True, timeout=5)
-    return plistlib.loads(result.stdout)
+    roots = plistlib.loads(result.stdout)
+    if isinstance(roots, dict):
+        return [roots]
+    if isinstance(roots, list) and all(isinstance(node, dict) for node in roots):
+        return roots
+    raise ValueError(f"Unexpected ioreg plist root for {plane}: {type(roots).__name__}")
 
 
 def registry():
