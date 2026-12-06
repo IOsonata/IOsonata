@@ -392,7 +392,12 @@ python3 tests/nordic/dfu_usb_probe.py --image-state
 ```
 
 The BLYST840 result does not yet validate an image installation or
-recovery after loss of power.
+recovery after loss of power. nRF Util device 2.3.6 detected IOsonata DFU
+and checked the signed image, but rejected the first upload acknowledgement
+because its SMP version 1 client expects an explicit success result.
+The version 1 upload response now includes that result; version 2
+response and signature verification behavior are unchanged. Hardware
+installation with the updated response remains to be verified.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four

@@ -169,7 +169,8 @@ static Rsp Chunk(DfuSmp &Mgr, const std::vector<uint8_t> &File, uint32_t Off,
 
 // Upload in pieces of random size, 1 to MaxChunk bytes.
 static bool Upload(DfuSmp &Mgr, const std::vector<uint8_t> &File,
-				   std::mt19937 &Rng, uint32_t MaxChunk, bool *pMatch)
+				   std::mt19937 &Rng, uint32_t MaxChunk, bool *pMatch,
+				   int Ver = DFUSMP_VER_2)
 {
 	uint32_t off = 0;
 	while (off < File.size())
@@ -179,11 +180,14 @@ static bool Upload(DfuSmp &Mgr, const std::vector<uint8_t> &File,
 		{
 			l = (uint32_t)(File.size() - off);
 		}
-		Rsp r = Chunk(Mgr, File, off, l, true);
+		Rsp r = Chunk(Mgr, File, off, l, true, Ver);
 		if (Rc(r) != 0 || GrpRc(r) != 0)
 		{
 			return false;
 		}
+		CborFld_t result[] = { CBOR_FLD("rc", CBOR_FLD_INT) };
+		CHECK(CborMapRead(r.Body.data(), (uint32_t)r.Body.size(), result, 1));
+		CHECK(result[0].bFound == (Ver == DFUSMP_VER_1));
 		uint64_t n = UploadOff(r, pMatch);
 		if (n != off + l)
 		{
@@ -743,7 +747,7 @@ static void TestDirect(HostMem Kind)
 
 	// Uploaded in odd pieces, first ones shorter than the header: in place
 	// and startable at the next reset.
-	CHECK(Upload(mgr, v1, rng, 7, &match) && match);
+	CHECK(Upload(mgr, v1, rng, 7, &match, DFUSMP_VER_1) && match);
 	l = List(mgr);
 	CHECK(l.size() == 1 && l[0].Hash == h1 && l[0].Ver == "1.0.0");
 	CHECK(Reboot());
