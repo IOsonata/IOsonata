@@ -312,6 +312,11 @@ callouts, plus the attached services for the recovery device. The USB tree
 identifies each physical device. The service tree supplies its serial port.
 If two recovery devices are present the error lists their USB locations.
 The debug connection and the native USB connection use separate cables.
+If the callout appears but SMP times out, run
+`python3 tests/nordic/dfu_usb_probe.py --snr <J-Link serial number>`.
+It prints each serial operation and sends a single read-only OS parameters
+request. If the port check is still running after five seconds, the same
+command samples SETUP and the EP2 DMA registers before stopping the worker.
 
 The DK factory HEX sets both UICR PSELRESET words to P0.18 for physical
 RESET (SW5). On an already provisioned DK, Nordic's `nrfjprog --pinresetenable`
@@ -331,7 +336,7 @@ ends with `USB recovery power cut PASS`.
 On the nRF52840 DK, Release build `661a0af5f` enumerated as native USB CDC
 on macOS. The first two SMP reads (MCUmgr parameters and image state) timed
 out. SWD then showed zero put/get counts in both CDC FIFOs and empty SMP
-buffers. A later read showed EP2 enabled in both directions with both
+buffers. After the serial probe exited, a separate SWD read showed EP2 enabled in both directions with both
 callbacks installed. Both EP2 DMA register sets were zero and EasyDMA
 was idle. The bench stopped before uploading an image or cutting power.
 
