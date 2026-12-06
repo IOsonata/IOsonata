@@ -385,6 +385,15 @@ Nordic [Anomaly 104](https://docs.nordicsemi.com/r/bundle/errata_nrf52840_enga/p
 documents missing EPDATA events and EPDATASTATUS updates on this revision.
 Do not use this PDK to validate the IOsonata USB driver.
 
+The experimental nRF52 EP0/EasyDMA changes made during the PDK
+investigation were subsequently reverted. The Nordic controller source,
+header and the two affected USB regression tests were restored exactly
+to their contents before the DFU squash merge (main a8ae6330), preserving
+the previously performance-tuned USB baseline. The restored driver
+passed the seven Nordic USB host regression suites. The hardware DFU
+results below were obtained before this restoration; the restored
+driver's production-board DFU path has not yet been rerun.
+
 The BLYST840 passed CDC loopback on both branches. With DfuBoot running
 on the BLYST840, using IDAP-Link for programming and native USB for CDC,
 the maintainer ran the USB-only probe. The callout opened, accepted the
