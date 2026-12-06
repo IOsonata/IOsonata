@@ -35,8 +35,13 @@ Use a Python virtual environment and install the host tools once:
 ```sh
 python3 -m venv ../.venv
 . ../.venv/bin/activate
-python -m pip install imgtool smpmgr bleak
+python -m pip install --only-binary=cbor2 'cbor2==5.9.0' imgtool
 ```
+
+The USB procedure below uses the standalone Nordic nRF Util command
+`mcu-manager` (`nrfutil install mcu-manager`) and does not require
+`smpmgr`, `smpclient`, or the Zephyr SDK. The BLE interoperability
+examples use optional third-party host tools separately.
 
 In subsequent terminals, activate the same environment. Set `version` to the
 release you are building. If IOcomposer finds objcopy but the shell cannot,
@@ -124,19 +129,20 @@ that the new stage 0 rejects at installation.
 3. Reset and connect native USB. A blank slot 0 enters recovery automatically.
    For a board with a valid application, hold Button 1 (P0.13 on the supplied
    IBK configuration) through reset, then release it. Find the CDC port with
-   `python -m serial.tools.list_ports -v` and look for `1915:5300`.
+   `nrfutil device list --traits mcuBoot` and select the IOsonata DFU device.
 4. Set `port` to the device path shown on your Mac, then upload the signed
    file directly to slot 0:
 
 ```sh
 port=/dev/cu.usbmodem142301   # replace with your board's port
-smpmgr --port "$port" --timeout 30 image upload --slot 0 "$signed_image" &&
-smpmgr --port "$port" image state-read
+nrfutil mcu-manager serial image-upload --serial-port "$port" --firmware "$signed_image" &&
+nrfutil mcu-manager serial image-list --serial-port "$port"
 ```
 
 With the bootloader running, a successful upload shows the signed version
 and hash, `bootable=True` and `active=False`. Release Button 1 and run
-`smpmgr --port "$port" os reset`. The example starts S140 and advertises as
+`nrfutil mcu-manager serial reset --serial-port "$port"`. The example
+starts S140 and advertises as
 `IOsonataOTA`. This same USB procedure recovers a board whose application
 cannot start BLE.
 
@@ -397,7 +403,21 @@ and checked the signed image, but rejected the first upload acknowledgement
 because its SMP version 1 client expects an explicit success result.
 The version 1 upload response now includes that result; version 2
 response and signature verification behavior are unchanged. Hardware
-installation with the updated response remains to be verified.
+installation using the legacy `device program` command remains unverified.
+
+On December 6, 2026, the maintainer validated the normal signed-image USB
+installation on a new IBK-NRF52840 through IDAP-Link provisioning of S140
+and DfuBoot. nRF Util device 2.22.0 reported a missing SHA-256 hash for
+an Intel HEX image that imgtool independently validated, including its
+protected security-counter TLV. The dedicated `nrfutil mcu-manager`
+command successfully uploaded the same signed image in binary format
+in approximately two seconds. Image-list reported slot 0, version
+1.0.0, bootable and confirmed, with hash
+`67d94c0fbc11e0d85578f6d30b032dfd4ce64f43be94dc4cd947612d4100a620`.
+The hash matches the signed release, which carried security counter 1.
+After reset, nRF Connect displayed connectable `IOsonataOTA` advertising.
+Normal native USB recovery and application startup therefore passed on
+IBK-NRF52840; loss-of-power recovery on this hardware is not yet validated.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four
