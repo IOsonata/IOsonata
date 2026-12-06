@@ -326,7 +326,14 @@ uploads a signed counter 3 image and requires the protocol's explicit
 counter refusal. It then installs a different signed image of the same
 version (`1.0.0`) at counter 4, verifies its payload and signed record over
 SWD, resets the DK and checks the active hash over BLE. A successful run
-ends with `USB recovery power cut PASS`. Physical DK validation is pending.
+ends with `USB recovery power cut PASS`.
+
+On the nRF52840 DK, Release build `661a0af5f` enumerated as native USB CDC
+on macOS. The first two SMP reads (MCUmgr parameters and image state) timed
+out. SWD then showed zero put/get counts in both CDC FIFOs and empty SMP
+buffers. A later read showed EP2 enabled in both directions with both
+callbacks installed. Both EP2 DMA register sets were zero and EasyDMA
+was idle. The bench stopped before uploading an image or cutting power.
 
 The nRF52840 Release bootloader also passed an emulated permanent install
 with counter 2 interrupted at eight NVMC writes. These covered all four
