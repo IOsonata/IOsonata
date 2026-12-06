@@ -1,11 +1,14 @@
 """Send one read-only SMP request and inspect the DK while that callout is open."""
 import argparse
+import asyncio
 import base64
 import binascii
 import os
+from pathlib import Path
 import select
 import subprocess
 import sys
+import tempfile
 import termios
 import tty
 
@@ -68,9 +71,21 @@ def capture(snr):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snr", required=True, help="J-Link serial number of the recovery DK")
+    parser.add_argument("--enter-recovery", action="store_true",
+                        help="If the callout is absent, reset the selected DK into stage 0 recovery over SWD")
     args = parser.parse_args()
     devices = dfu_macos_usb.registry()
     ports = dfu_macos_usb.recovery_ports(devices)
+    if not ports and args.enter_recovery:
+        from dfu_package_bench import bench_python, select_probe
+        with tempfile.TemporaryDirectory() as work:
+            python = bench_python(True, Path(work), jlink=True)
+            if python != Path(sys.executable):
+                return subprocess.call([str(python), __file__, *sys.argv[1:]])
+            from dfu_usb_recovery import enter_recovery
+            probe = select_probe(args.snr)
+            print("Entering the installed DfuBoot through J-Link. Leave the buttons released.", flush=True)
+            ports = [asyncio.run(enter_recovery(probe))]
     if ports is None:
         dfu_macos_usb.report(devices)
         raise ValueError("Hold BUTTON1 while resetting the DK to enter native USB recovery.")

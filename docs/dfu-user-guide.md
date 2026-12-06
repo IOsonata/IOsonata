@@ -317,6 +317,10 @@ If the callout appears but SMP times out, run
 It prints each serial operation and sends a single read-only OS parameters
 request. If the port check is still running after five seconds, the same
 command samples SETUP and the EP2 DMA registers before stopping the worker.
+If the callout is missing after moving the DK to another host, add
+`--enter-recovery`. With both USB cables connected and the buttons released,
+the probe can reset the selected DK and request recovery through J-Link.
+It then runs the same read-only request. This needs no local firmware build.
 
 The DK factory HEX sets both UICR PSELRESET words to P0.18 for physical
 RESET (SW5). On an already provisioned DK, Nordic's `nrfjprog --pinresetenable`
