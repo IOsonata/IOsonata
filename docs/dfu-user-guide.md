@@ -302,7 +302,9 @@ closing that same session. On macOS the bench also looks for the serial
 callout under the USB device with that VID and PID in the I/O Registry.
 To inspect the current connection without resetting or flashing the DK,
 run `python3 tests/nordic/dfu_macos_usb.py`. It lists USB IDs and serial
-callouts, plus the attached services for the recovery device.
+callouts, plus the attached services for the recovery device. The USB tree
+identifies each physical device. The service tree supplies its serial port.
+If two recovery devices are present the error lists their USB locations.
 The debug connection and the native USB connection use separate cables.
 
 The DK factory HEX sets both UICR PSELRESET words to P0.18 for physical

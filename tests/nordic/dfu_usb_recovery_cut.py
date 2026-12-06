@@ -28,9 +28,10 @@ PAGE = 4096
 def ports(serial):
     devices = list(list_ports.comports())
     native = [p.device for p in devices if (p.vid, p.pid) == dfu_macos_usb.RECOVERY_ID]
-    if not native and sys.platform == "darwin":
-        native = dfu_macos_usb.recovery_ports(dfu_macos_usb.registry())
-    require(len(native) <= 1, "Connect only the DK under test to native USB recovery")
+    if sys.platform == "darwin":
+        callouts = dfu_macos_usb.recovery_ports(dfu_macos_usb.registry())
+        native = sorted(set(native) | set(callouts)) if callouts is not None else []
+    require(len(native) <= 1, "Multiple recovery serial ports: " + ", ".join(native))
     debug = any(p.vid == 0x1366 and (p.serial_number or "").lstrip("0") == serial.lstrip("0")
                 for p in devices)
     return (native[0] if native else None), debug

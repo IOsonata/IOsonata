@@ -6,53 +6,88 @@ import sys
 RECOVERY_ID = (0x1915, 0x5300)
 
 
-def usb_devices(roots):
-    devices = {}
+def registry_nodes(roots):
+    for node in roots:
+        yield node
+        yield from registry_nodes(node.get("IORegistryEntryChildren", ()))
 
-    def visit(node, device):
-        if "bDeviceClass" in node:
-            vid, pid = node.get("idVendor"), node.get("idProduct")
-            device = None
-            if isinstance(vid, int) and isinstance(pid, int):
-                key = (vid, pid, node.get("locationID"), node.get("IORegistryEntryID"))
-                device = devices.setdefault(key, {
-                    "name": node.get("USB Product Name") or node.get("IORegistryEntryName", "?"),
-                    "ports": set(), "drivers": set(),
-                })
+
+def usb_devices(usb_roots, service_roots):
+    devices = {}
+    locations = {}
+    for node in registry_nodes(usb_roots):
+        vid, pid = node.get("idVendor"), node.get("idProduct")
+        if isinstance(vid, int) and isinstance(pid, int):
+            device = devices.setdefault(node["IORegistryEntryID"], {
+                "id": (vid, pid), "location": node.get("locationID"),
+                "name": node.get("USB Product Name") or node.get("IORegistryEntryName", "?"),
+                "ports": set(), "drivers": set(),
+            })
+            if device["location"]:
+                locations[(vid, pid, device["location"])] = device
+
+    def attach(node, device):
+        entry = node.get("IORegistryEntryID")
+        if entry in devices:
+            device = devices[entry]
+        elif "bDeviceClass" in node and node.get("locationID"):
+            # The IOUSB compatibility entry and the host driver for one device
+            # can have separate registry IDs at the same physical location.
+            key = (node.get("idVendor"), node.get("idProduct"), node["locationID"])
+            device = locations.get(key)
         if device is not None:
             port = node.get("IOCalloutDevice")
             if isinstance(port, str) and port.startswith("/dev/cu."):
                 device["ports"].add(port)
-            if node.get("IOObjectClass"):
-                device["drivers"].add(node["IOObjectClass"])
+            driver = node.get("IOObjectClass")
+            if driver:
+                if isinstance(node.get("bInterfaceClass"), int):
+                    driver += f' (interface class 0x{node["bInterfaceClass"]:02x})'
+                device["drivers"].add(driver)
         for child in node.get("IORegistryEntryChildren", ()):
-            visit(child, device)
+            attach(child, device)
 
-    for root in roots:
-        visit(root, None)
+    for root in service_roots:
+        attach(root, None)
     return devices
 
 
-def registry():
-    result = subprocess.run(["ioreg", "-a", "-p", "IOService", "-r", "-k", "bDeviceClass"],
+def registry_tree(plane, *filters):
+    result = subprocess.run(["ioreg", "-a", "-l", "-p", plane, *filters],
                             capture_output=True, check=True, timeout=5)
-    return usb_devices(plistlib.loads(result.stdout))
+    return plistlib.loads(result.stdout)
+
+
+def registry():
+    # IOService also contains interfaces and drivers which repeat the USB IDs.
+    # Use IOUSB for physical devices, then follow their IOService descendants.
+    usb = registry_tree("IOUSB")
+    services = registry_tree("IOService", "-r", "-k", "bDeviceClass")
+    return usb_devices(usb, services)
+
+
+def describe(device):
+    vid, pid = device["id"]
+    location = device["location"]
+    where = f" at {location:#010x}" if isinstance(location, int) else ""
+    ports = ", ".join(sorted(device["ports"])) or "(no serial callout)"
+    return f'{vid:04x}:{pid:04x} {device["name"]}{where}  {ports}'
 
 
 def recovery_ports(devices):
-    matches = [d for key, d in devices.items() if key[:2] == RECOVERY_ID]
+    matches = [d for d in devices.values() if d["id"] == RECOVERY_ID]
     if len(matches) > 1:
-        raise ValueError("Multiple native DFU devices are connected")
-    return sorted(matches[0]["ports"]) if matches else []
+        raise ValueError("Multiple native DFU devices on USB:\n  " +
+                         "\n  ".join(describe(d) for d in matches))
+    return sorted(matches[0]["ports"]) if matches else None
 
 
 def report(devices):
-    for (vid, pid, _, _), device in devices.items():
-        ports = ", ".join(sorted(device["ports"])) or "(no serial callout)"
-        print(f'{vid:04x}:{pid:04x} {device["name"]}  {ports}', flush=True)
-        if (vid, pid) == RECOVERY_ID:
+    for device in devices.values():
+        print(describe(device), flush=True)
+        if device["id"] == RECOVERY_ID:
             print("  Attached services: " + ", ".join(sorted(device["drivers"])), flush=True)
-    if not any(key[:2] == RECOVERY_ID for key in devices):
+    if not any(d["id"] == RECOVERY_ID for d in devices.values()):
         print("IORegistry has no USB device with recovery ID 1915:5300.", flush=True)
 
 
