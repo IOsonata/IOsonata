@@ -370,6 +370,11 @@ enum
 	USBD_FLAG_SUSPENDED   = 0x01U,
 	USBD_FLAG_REMOTE_WAKE = 0x02U,
 	USBD_FLAG_MAC_AWAKE   = 0x04U,
+	USBD_FLAG_EP0_STATUS_IN  = 0x08U,
+	USBD_FLAG_EP0_STATUS_OUT = 0x10U,
+	USBD_FLAG_EP0_RECEIVE    = 0x20U,
+	USBD_FLAG_EP0_TASKS = USBD_FLAG_EP0_STATUS_IN | USBD_FLAG_EP0_STATUS_OUT |
+		USBD_FLAG_EP0_RECEIVE,
 };
 
 enum
@@ -387,7 +392,7 @@ typedef struct __nRF_Usbd_State
 	bool IsoOpen;                 //!< Both EP8 directions are open.
 	uint16_t IsoInDmaLen;
 	uint8_t IsoDataFlag;          //!< ISO directions with data ready for DMA.
-	volatile uint8_t Flags;       //!< Controller power/wake state only.
+	volatile uint8_t Flags;       //!< Controller power state and pending EP0 tasks.
 	hCFifo_t hQue;
 	hCFifo_t hEp0Que;
 	// Regular DMA buffers and lengths live in hQue; only ISO retains slots.

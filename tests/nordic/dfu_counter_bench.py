@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -35,15 +36,22 @@ def managed_hex(work):
     build_projects(eclipse, work, [(MCU / "lib/ioc", "Release")])
     projects = [MCU / "exemples" / name / "ioc" for name in ("BleOta", "DfuBoot")]
     build_projects(eclipse, work, [(project, "Release") for project in projects])
-    files = []
-    for project in projects:
-        target = project / "Release" / project.parent.name
-        image = target.with_suffix(".hex")
-        if not image.is_file():
-            image = work / (target.name + ".hex")
-            run("arm-none-eabi-objcopy", "-O", "ihex", target.with_suffix(".elf"), image)
-        files.append(image)
-    return files
+    return [release_hex(project, work) for project in projects]
+
+
+def release_hex(project, work):
+    target = project / "Release" / project.parent.name
+    image = target.with_suffix(".hex")
+    elf = target.with_suffix(".elf")
+    if image.is_file() and (not elf.is_file() or image.stat().st_mtime_ns >= elf.stat().st_mtime_ns):
+        return image
+    objcopy = shutil.which("arm-none-eabi-objcopy")
+    if not objcopy:
+        objcopy = next(Path("/opt/xPacks").glob("xpack-arm-none-eabi-*/bin/arm-none-eabi-objcopy"), None)
+    require(objcopy, "arm-none-eabi-objcopy is needed to convert the Release ELF")
+    image = work / (target.name + ".hex")
+    run(objcopy, "-O", "ihex", elf, image)
+    return image
 
 
 def sign_fixture(out, app, name, counter):
@@ -68,17 +76,22 @@ def record_body(payload, image):
     return struct.pack("<HH", 32, len(tlvs)) + image[:32] + tlvs
 
 
+def boot_code(boot):
+    require(word(boot, 0x10001014) == BOOT, "Native DfuBoot UICR address mismatch")
+    code = firmware(boot, BOOT, 0x100000)
+    key_source = (KEY.parent / "dfu_boot_key.c").read_text().split("{", 1)[1].split("}", 1)[0]
+    public = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", key_source))
+    require(len(public) == 91 and public in code, "Expected native DfuBoot development public key")
+    return code
+
+
 def prepare(out, sd_path, app_path, boot_path):
     from intelhex import IntelHex
     sd = IntelHex(str(sd_path))
     boot = IntelHex(str(boot_path))
     require(sd.minaddr() == 0 and sd.maxaddr() < APP and word(sd, 0x3008) == APP
             and sd.gets(0x300C, 2) == b"\x00\x01", "Expected S140 7.2.0 with MBR")
-    require(word(boot, 0x10001014) == BOOT, "Native DfuBoot UICR address mismatch")
-    code = firmware(boot, BOOT, 0x100000)
-    key_source = (KEY.parent / "dfu_boot_key.c").read_text().split("{", 1)[1].split("}", 1)[0]
-    public = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", key_source))
-    require(len(public) == 91 and public in code, "Expected native DfuBoot development public key")
+    boot_code(boot)
     app = firmware(IntelHex(str(app_path)), APP, COUNTER)
     sd.start_addr = boot.start_addr = None
     sd.merge(boot)
@@ -166,11 +179,14 @@ def main():
                        help="Halt during the next counter increase for a physical power cut")
     modes.add_argument("--usb-recovery-cut", nargs="?", const="IOsonataOTA", metavar="DEVICE",
                        help="Interrupt a native USB recovery upload on the counter 4 DK")
+    parser.add_argument("--refresh-boot", action="store_true",
+                        help="Clean-build and flash only DfuBoot before the USB recovery cut")
     parser.add_argument("--snr", help="J-Link probe serial number")
     parser.add_argument("--softdevice", type=Path, default=SD)
     parser.add_argument("--app-hex", type=Path)
     parser.add_argument("--boot-hex", type=Path)
     args = parser.parse_args()
+    require(not args.refresh_boot or args.usb_recovery_cut, "--refresh-boot requires --usb-recovery-cut")
     use_ble = bool(args.ble_interrupt or args.install_power_cut or args.usb_recovery_cut)
     if use_ble:
         require(not args.boot_hex, "BLE bench modes only use the application HEX")

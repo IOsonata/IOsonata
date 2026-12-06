@@ -4,6 +4,7 @@ import hashlib
 import subprocess
 import sys
 
+from intelhex import IntelHex
 import pylink
 
 from serial.tools import list_ports
@@ -17,9 +18,10 @@ from smpclient.transport.serial import SMPSerialTransport
 
 import dfu_macos_usb
 from dfu_ble_interrupt import check_slots, device_address, image_digest
-from dfu_counter_bench import (APP, BOOT, COUNTER, DONE, RECORD, STAGE, UNIT, counter_page,
-                               read_pc, record_body, sign_fixture)
-from dfu_package_bench import readback, require, select_probe
+from build_managed_power_clock import build_projects, locate_eclipse
+from dfu_counter_bench import (APP, BOOT, COUNTER, DONE, RECORD, STAGE, UNIT, boot_code, counter_page,
+                               read_pc, record_body, release_hex, sign_fixture)
+from dfu_package_bench import MCU, readback, require, run, select_probe
 
 PREFIX = 4352
 PAGE = 4096
@@ -164,6 +166,21 @@ def check_partial(flash, payload):
     require(flash.gets(APP, PAGE) == payload[:PAGE], "Slot 0 first page differs")
 
 
+def refresh_boot(out, probe):
+    project = MCU / "exemples/DfuBoot/ioc"
+    eclipse = locate_eclipse(None)
+    workspace = out / "workspace"
+    for directory in (MCU / "lib/ioc", project):
+        build_projects(eclipse, workspace, [(directory, "Release")])
+    code = boot_code(IntelHex(str(release_hex(project, out))))
+    # The managed HEX also contains UICR. Program only the stage 0 flash pages.
+    image = IntelHex()
+    image.puts(BOOT, code)
+    path = out / "stage0.hex"
+    image.write_hex_file(str(path))
+    run(*probe, "--program", path, "--sectorerase", "--verify")
+
+
 async def recovery_cut(out, args, app):
     probe = select_probe(args.snr)
     serial = probe[-1]
@@ -178,7 +195,11 @@ async def recovery_cut(out, args, app):
     staged = flash.gets(STAGE, len(previous))
     require(image_digest(staged) == image_digest(previous) and flash.gets(DONE, 4) == b"DONE",
             "Expected the completed install-cut-4 bench on this probe")
-    port, _ = ports(serial)
+    if args.refresh_boot:
+        refresh_boot(out, probe)
+        port = None
+    else:
+        port, _ = ports(serial)
     if not port:
         print("Entering USB recovery. Keep both USB cables connected and buttons released.", flush=True)
         port = await enter_recovery(probe)

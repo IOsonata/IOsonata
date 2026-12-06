@@ -22,6 +22,9 @@ def function(name):
     return source[match.start():end]
 
 
+flags = re.search(r'enum\s*\{[^}]*USBD_FLAG_SUSPENDED[^}]*\};', header)
+assert flags
+
 code = r'''
 #include <cassert>
 #include <cstdint>
@@ -36,10 +39,13 @@ struct Registers {
  volatile uint32_t EVENTS_EP0SETUP, TASKS_EP0RCVOUT;
 } regs;
 auto *NRF_USBD = &regs;
+struct { uint8_t Flags; } s_Usbd;
+''' + flags.group(0) + r'''
 unsigned stage;
 UsbCtrlrEvt_t delivered;
 void nRFUsbdAbortEp0() {
  assert(stage++ == 0 && regs.EVENTS_EP0SETUP == 0);
+ s_Usbd.Flags=0;
  // A later SETUP must not replace the bytes already captured for this event.
  regs.BMREQUESTTYPE = regs.BREQUEST = regs.WVALUEL = regs.WVALUEH = 0;
  regs.WINDEXL = regs.WINDEXH = regs.WLENGTHL = regs.WLENGTHH = 0;
@@ -72,15 +78,13 @@ void check() {
    assert(delivered.Setup.wValue == 0x12FF && delivered.Setup.wIndex == 0x5634);
    assert(delivered.Setup.wLength == length);
   }
-  assert(regs.TASKS_EP0RCVOUT == unsigned(!address && !(type & USB_REQTYPE_MASK_DIR) && length));
+  assert(bool(s_Usbd.Flags & USBD_FLAG_EP0_RECEIVE) == (!address && !(type & USB_REQTYPE_MASK_DIR) && length));
  }
  puts("PASS: SETUP snapshot survives abort, preserves all eight bytes, and arms only OUT data requests");
 }
 }
 namespace resume {
 '''
-flags = re.search(r'enum\s*\{[^}]*USBD_FLAG_SUSPENDED[^}]*\};', header)
-assert flags
 code += flags.group(0)
 code += r'''
 struct { volatile uint8_t Flags; } s_Usbd;

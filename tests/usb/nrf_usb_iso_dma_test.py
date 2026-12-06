@@ -88,7 +88,7 @@ names = [
     ('nRFUsbdHandleSof', None), ('USBD_IRQHandler', None),
     ('nRFUsbdAcquireDma', None),
     ('UsbCtrlrProcess', None),
-    ('nRFUsbdResetState', None),
+    ('nRFUsbdResetState', None), ('nRFUsbdAbortEp0', None),
     ('nRFUsbdEpDisable', None),
     ('nRFIsoHwEnable', None),
     ('nRFUsbdIsoStart', None), ('UsbCtrlrIsoSend', None),
@@ -98,7 +98,7 @@ names = [
     ('UsbCtrlrEpReceive', 'productionEpReceive'),
     ('UsbCtrlrEpOpenData', 'productionEpOpenData'),
     ('UsbCtrlrEpClose', 'productionEpClose'),
-    ('UsbCtrlrEpClearStall', None),
+    ('UsbCtrlrEpClearStall', None), ('UsbCtrlrEp0Status', None),
 ]
 extracted = [function(n, r) for n, r in names]
 prototypes = '\n'.join(p for p, _ in extracted)
@@ -172,7 +172,7 @@ struct Registers {
  uint32_t TASKS_STARTEPIN[8]={},TASKS_STARTISOIN=0,TASKS_STARTEPOUT[8]={},TASKS_STARTISOOUT=0;
  USBD_EPIN_Type EPIN[8];USBD_ISOIN_Type ISOIN;USBD_EPOUT_Type EPOUT[8];USBD_ISOOUT_Type ISOOUT;
  W1C EPSTATUS,EPDATASTATUS,EVENTCAUSE;
- uint32_t EVENTS_EP0SETUP=0,EVENTS_EPDATA=0,TASKS_EP0RCVOUT=0;
+ uint32_t EVENTS_EP0SETUP=0,EVENTS_EPDATA=0,TASKS_EP0RCVOUT=0,TASKS_EP0STATUS=0;
  uint32_t EPINEN=0,EPOUTEN=0,INTEN=0,INTENSET=0,INTENCLR=0,FRAMECNTR=0;
  uint32_t EPSTALL=0,DTOGGLE=0,SHORTS=0,BMREQUESTTYPE=0,ISOSPLIT=0,ISOINCONFIG=0;
  struct {uint32_t EPOUT[8]={},ISOOUT=0;} SIZE;
@@ -607,6 +607,30 @@ void testRegularIn(){
  puts("PASS: EP1-7/ZLP preserve IN lengths; close/reset clear pending acknowledgements");
 }
 int main(int argc,char **argv){
+ // SET_CONFIGURATION starts the CDC notification on EP1 before its IN status.
+ endpointInit();
+ assert(productionEpSend(0,1,inBuffer,10));
+ assert(productionEpSend(0,2,inBuffer2,64));
+ assert(UsbCtrlrEp0Status(0,USB_ENDPADDR_DIR_IN));
+ assert(!regs.TASKS_EP0STATUS && !ep0Callbacks[1]);
+ finish();
+ assert(regs.TASKS_EP0STATUS && ep0Callbacks[1]==1 && activeBit==2);
+ finish();
+ assert(ep0Callbacks[1]==1);
+ endpointInit();
+ assert(productionEpSend(0,1,inBuffer,10));
+ assert(UsbCtrlrEp0Status(0,USB_ENDPADDR_DIR_IN));
+ nRFUsbdAbortEp0();
+ s_Usbd.Flags |= USBD_FLAG_EP0_RECEIVE;
+ nRFUsbdResumeQueuedDmaLocked();
+ assert(!regs.TASKS_EP0RCVOUT && !regs.TASKS_EP0STATUS);
+ finish();
+ assert(regs.TASKS_EP0RCVOUT && !regs.TASKS_EP0STATUS && !ep0Callbacks[1]);
+ endpointInit();
+ assert(UsbCtrlrEp0Status(0,0));
+ assert(regs.TASKS_EP0STATUS && ep0Callbacks[0]==1 && !dmaBusy);
+ puts("PASS: superseding SETUP cancels status, OUT receive waits for DMA, idle status runs immediately");
+ puts("PASS: configuration status waits for the CDC notification DMA and precedes queued bulk IN");
  testRegularOut();
  if(argc==2 && !strcmp(argv[1],"--regular-out"))return 0;
  testRegularIn();

@@ -292,6 +292,12 @@ cable. These must be the only power sources. From the repository root run:
 python3 tests/nordic/dfu_counter_bench.py --usb-recovery-cut
 ```
 
+After a DfuBoot or nRF52840 USB driver change, add `--refresh-boot` to the
+same command. Once the bench has verified the counter 4 fixture, it clean-builds
+the nRF52840 Release library and DfuBoot, then programs and verifies only the
+stage 0 flash pages. This preserves UICR, the application, staging slot,
+installation record and counter page.
+
 You can pass the DK's Bluetooth identifier after the option for the final
 active-image check. Leave both buttons released. The bench asks stage 0 for
 recovery in one SWD session. It resets the DK, stops at the stage 0 reset
