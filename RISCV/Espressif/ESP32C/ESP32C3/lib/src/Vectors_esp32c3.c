@@ -5,7 +5,8 @@
 
 ESP32-C3 mtvec is vectored mode only. The vector base must be aligned to
 256 bytes. CPU interrupt id n enters at mtvec.BASE + 4*n. Each entry in
-RISCV_VectorTable is one 32-bit jump instruction to RISCV_TrapHandler.
+RISCV_VectorTable is one 32-bit jump instruction. Slot 3 enters the weak
+MSIP_IRQHandler alias; the other slots enter RISCV_TrapHandler.
 
 Peripheral sources are routed by the interrupt matrix to CPU interrupt IDs.
 The common trap handler first dispatches the CPU interrupt ID from mcause,
@@ -20,6 +21,9 @@ when an interrupt input is shared.
 #include <stdbool.h>
 
 extern void RISCV_TrapHandler(void);
+/* A scheduler may replace the complete entry, before any C ISR prologue.
+ * Bare-metal images retain the ordinary CPU/source dispatcher at slot 3. */
+void MSIP_IRQHandler(void) __attribute__((weak, alias("RISCV_TrapHandler")));
 
 __asm__(
     ".pushsection .iram.text.vectors,\"ax\",@progbits\n"
@@ -29,7 +33,11 @@ __asm__(
     ".global RISCV_VectorTable\n"
     ".type RISCV_VectorTable, @function\n"
     "RISCV_VectorTable:\n"
-    "  .rept 32\n"
+    "  .rept 3\n"
+    "    jal x0, RISCV_TrapHandler\n"
+    "  .endr\n"
+    "    jal x0, MSIP_IRQHandler\n"
+    "  .rept 28\n"
     "    jal x0, RISCV_TrapHandler\n"
     "  .endr\n"
     ".global RISCV_VectorTableEnd\n"
