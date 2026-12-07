@@ -34,8 +34,11 @@ production startup and UART objects from the MCU library project in a
 separate archive and the RV32 kernel archive. It is not an IOcomposer
 managed build or a hardware result.
 
-R9A02 hardware validation remains pending. Local link inspection selects
-the standard CLINT defaults: software interrupt address `0x02000000`,
+R9A02 hardware validation is blocked: the maintainer reports that the
+FPB-R9A02G021 board is no longer working. Debug and Release compile/link
+checks passed; no R9A02 runtime result is available.
+
+Local link inspection selects the standard CLINT defaults: software interrupt address `0x02000000`,
 standard timer offsets and no ISR detection. Those defaults do not match
 R9A02 and remain an unresolved concern for this build. The maintainer's
 C6 UART hardware confirmation does not establish an R9A02 result.
