@@ -21,18 +21,6 @@ extern void RISCV_VectorTable(void);
 void Esp32CpuClockInit(void);
 void SystemOscInit(void);
 
-/* Scheduler references are weak so the MCU archive also links bare metal. */
-extern volatile uint32_t *g_TaktSoftIntReg __attribute__((weak));
-extern uint32_t g_TaktSoftIntTrigVal __attribute__((weak));
-extern uint32_t g_TaktSoftIntClrVal __attribute__((weak));
-extern uint32_t g_TaktRiscvIsrTest __attribute__((weak));
-
-/* ESP32-C3 TRM: SYSREG 16.13, interrupt-matrix source table 8.2.
- * CPU input 3 matches the generic RV32 MSIP entry; it is not a CLINT. */
-#define ESP32C3_SOFT_INT_REG ((volatile uint32_t *)0x600C0028UL)
-#define ESP32C3_SOFT_INT_SOURCE 50U
-#define ESP32C3_SOFT_INT_CPU 3U
-
 #define ESP32C3_INTMTX_DISABLED_INUM    0U  //!< CPU INT 0 == "disabled" per TRM.
 
 volatile uintptr_t g_Esp32C3VectorBase;
@@ -45,6 +33,10 @@ void SystemInit(void)
     Esp32SystemInit();
 	Esp32CpuClockInit();
 	SystemOscInit();
+
+	// SYSTIMER is a CPU/system timer, not an IOsonata TIMG channel.
+	ESP32_REG32(ESP32_SYSTEM_BASE + 0x10UL) |= 1UL << 29;
+	ESP32_REG32(ESP32_SYSTEM_BASE + 0x18UL) &= ~(1UL << 29);
 
     uintptr_t vt = (uintptr_t)RISCV_VectorTable;
     g_Esp32C3VectorBase = vt;
@@ -88,42 +80,16 @@ void SystemInit(void)
     __asm volatile("csrr %0, mtvec" : "=r"(g_Esp32C3MtvecReadback));
 }
 
-/* Reserve the software-interrupt input and map the scheduler priority.
- * The generic RV32 library owns the tick timer. */
-int TaktRiscvIrqInit(uint32_t TickPriority)
-{
-	uint32_t source;
-	uint32_t priority;
-
-	__asm__ volatile ("csrci mstatus, 8" ::: "memory");
-	if (&g_TaktSoftIntReg == NULL || &g_TaktSoftIntTrigVal == NULL ||
-		&g_TaktSoftIntClrVal == NULL || &g_TaktRiscvIsrTest == NULL)
-	{
-		return -1;
-	}
-	if ((uintptr_t)g_TaktSoftIntReg != 0x02000000UL &&
-		g_TaktSoftIntReg != ESP32C3_SOFT_INT_REG)
-	{
-		return -1;
-	}
-	for (source = 0U; source < ESP32_INTMTX_NUM_SOURCES; source++)
-	{
-		if (source != ESP32C3_SOFT_INT_SOURCE &&
-			ESP32_INTMTX_SOURCE_MAP_REG(source) == ESP32C3_SOFT_INT_CPU)
-		{
-			return -1;
-		}
-	}
-	g_TaktSoftIntReg = ESP32C3_SOFT_INT_REG;
-	g_TaktSoftIntTrigVal = 1U;
-	g_TaktSoftIntClrVal = 0U;
-	*g_TaktSoftIntReg = 0U;
-	g_TaktRiscvIsrTest = 2U; // TAKT_RISCV_ISR_TEST_MPP
-	__asm__ volatile ("csrc mstatus, %0" :: "r"(0x1800U) : "memory");
-	if (!Esp32RouteSourceIrq(ESP32C3_SOFT_INT_SOURCE, ESP32C3_SOFT_INT_CPU, 1U))
-	{
-		return -1;
-	}
-	priority = TickPriority > 31U ? 31U : TickPriority;
-	return priority == 0U ? 2 : (int)((priority * 15U + 30U) / 31U);
-}
+/* RV32 INTMTX target data: addresses, source IDs and clock rate only. */
+const uintptr_t g_Rv32SoftIntAddr = 0x600C0028UL;
+const uint32_t g_Rv32SoftIntSetValue = 1U;
+const uint32_t g_Rv32SoftIntClearValue = 0U;
+uint32_t g_Rv32TimerHz = 16000000UL;
+const uintptr_t g_Rv32IntmtxBase = ESP32_INTMTX_BASE;
+const uintptr_t g_Rv32IntCtrlBase = ESP32_INTMTX_BASE + 0x104UL;
+const uint32_t g_Rv32IntmtxSourceCount = ESP32_INTMTX_NUM_SOURCES;
+const uint32_t g_Rv32IntmtxDisabledInput = ESP32_INTMTX_DISABLED_CPU;
+const uint32_t g_Rv32TickSource = 37U;
+const uint32_t g_Rv32SoftSource = 50U;
+const uintptr_t g_Rv32SysTimerBase = ESP32_SYSTIMER_BASE;
+const uint32_t g_Rv32DelegationMask = 0U;

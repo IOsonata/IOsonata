@@ -24,6 +24,7 @@ extern void RISCV_TrapHandler(void);
 /* A scheduler may replace the complete entry, before any C ISR prologue.
  * Bare-metal images retain the ordinary CPU/source dispatcher at slot 3. */
 void MSIP_IRQHandler(void) __attribute__((weak, alias("RISCV_TrapHandler")));
+void SYSTIMER_IRQHandler(void) __attribute__((weak, alias("RISCV_TrapHandler")));
 
 __asm__(
     ".pushsection .iram.text.vectors,\"ax\",@progbits\n"
@@ -37,7 +38,11 @@ __asm__(
     "    jal x0, RISCV_TrapHandler\n"
     "  .endr\n"
     "    jal x0, MSIP_IRQHandler\n"
-    "  .rept 28\n"
+    "  .rept 5\n"
+    "    jal x0, RISCV_TrapHandler\n"
+    "  .endr\n"
+    "  jal x0, SYSTIMER_IRQHandler\n"
+    "  .rept 22\n"
     "    jal x0, RISCV_TrapHandler\n"
     "  .endr\n"
     ".global RISCV_VectorTableEnd\n"

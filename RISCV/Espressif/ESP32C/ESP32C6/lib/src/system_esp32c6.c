@@ -75,6 +75,12 @@ void SystemInit(void)
 	Esp32CpuClockInit();
 	SystemOscInit();
 
+	// SYSTIMER clock: XTAL source, APB enabled, reset released.
+	ESP32_REG32(ESP32_PCR_BASE + 0x54UL) =
+		(ESP32_REG32(ESP32_PCR_BASE + 0x54UL) | 1UL) & ~2UL;
+	ESP32_REG32(ESP32_PCR_BASE + 0x58UL) =
+		(ESP32_REG32(ESP32_PCR_BASE + 0x58UL) | (1UL << 22)) & ~(1UL << 20);
+
 	vt = (uintptr_t)RISCV_VectorTable;
 	g_Esp32C6VectorBase = vt;
 	// Keep the CPU trap table in executable SRAM above the cache reservation.
@@ -114,41 +120,16 @@ void SystemInit(void)
 	__asm volatile("csrw mie, %0" : : "r"(UINT32_MAX) : "memory");
 }
 
-/* Optional TaktOS RV32 interrupt integration, independent of the tick timer. */
-extern volatile uint32_t *g_TaktSoftIntReg __attribute__((weak));
-extern uint32_t g_TaktSoftIntTrigVal __attribute__((weak));
-extern uint32_t g_TaktSoftIntClrVal __attribute__((weak));
-extern uint32_t g_TaktRiscvIsrTest __attribute__((weak));
-
-int TaktRiscvIrqInit(uint32_t TickPriority)
-{
-	uint32_t priority = TickPriority == 0U ? 1U : TickPriority;
-	uint32_t mask = 1U << 3;
-
-	__asm__ volatile ("csrci mstatus, 8" ::: "memory");
-	if (&g_TaktSoftIntReg == NULL || &g_TaktSoftIntTrigVal == NULL ||
-		&g_TaktSoftIntClrVal == NULL || &g_TaktRiscvIsrTest == NULL)
-	{
-		return -1;
-	}
-	if (priority > 31U)
-	{
-		priority = 31U;
-	}
-	if ((uintptr_t)g_TaktSoftIntReg != 0x02000000UL &&
-		(uintptr_t)g_TaktSoftIntReg != ESP32_CLINT_M_BASE)
-	{
-		return -1;
-	}
-	__asm__ volatile ("csrc mie, %0" :: "r"(mask) : "memory");
-	__asm__ volatile ("csrc mideleg, %0" :: "r"(mask) : "memory");
-	g_TaktSoftIntReg = (volatile uint32_t *)ESP32_CLINT_M_BASE;
-	g_TaktSoftIntTrigVal = 1U;
-	g_TaktSoftIntClrVal = 0U;
-	g_TaktRiscvIsrTest = 2U; // TAKT_RISCV_ISR_TEST_MPP
-	*g_TaktSoftIntReg = 0U;
-	__asm__ volatile ("csrc mstatus, %0" :: "r"(0x1800U) : "memory");
-	__asm__ volatile ("fence iorw, iorw" ::: "memory");
-	__asm__ volatile ("csrs mie, %0" :: "r"(mask) : "memory");
-	return (int)(1U + (priority - 1U) * 14U / 30U);
-}
+/* RV32 INTMTX target data: addresses, source IDs and clock rate only. */
+const uintptr_t g_Rv32SoftIntAddr = ESP32_CLINT_M_BASE;
+const uint32_t g_Rv32SoftIntSetValue = 1U;
+const uint32_t g_Rv32SoftIntClearValue = 0U;
+uint32_t g_Rv32TimerHz = 16000000UL;
+const uintptr_t g_Rv32IntmtxBase = ESP32_INTMTX_BASE;
+const uintptr_t g_Rv32IntCtrlBase = ESP32_PLIC_MX_BASE;
+const uint32_t g_Rv32IntmtxSourceCount = ESP32_INTMTX_NUM_SOURCES;
+const uint32_t g_Rv32IntmtxDisabledInput = ESP32_INTMTX_DISABLED_CPU;
+const uint32_t g_Rv32TickSource = 57U;
+const uint32_t g_Rv32SoftSource = UINT32_MAX;
+const uintptr_t g_Rv32SysTimerBase = ESP32_SYSTIMER_BASE;
+const uint32_t g_Rv32DelegationMask = (1U << 3) | (1U << 9);

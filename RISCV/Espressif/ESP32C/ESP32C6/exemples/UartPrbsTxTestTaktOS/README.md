@@ -18,7 +18,7 @@ Place `TaktOS` beside `IOsonata`. Build the matching Debug or Release
 archives first:
 
 - `IOsonata_ESP32C6`: `RISCV/Espressif/ESP32C/ESP32C6/lib/ioc`
-- `TaktOS_RV32`: `TaktOS/RISCV/rv32/ioc`
+- `TaktOS_RV32_INTMTX`: `TaktOS/RISCV/rv32/intmtx/ioc`
 
 Import this example's `ioc` folder in IOcomposer and select the same
 configuration. Leave the libraries unchecked in Project References.
@@ -36,7 +36,7 @@ managed build or a hardware result.
 The maintainer confirmed that the UART PRBS example works on ESP32-C6
 hardware. This result supersedes the earlier assessment that the C6 example
 was blocked. The shared application source remains unchanged. The subsequent RV32
-Timer refactoring requires fresh IOsonata and TaktOS archives and a repeat
+architecture refactoring requires fresh IOsonata and TaktOS archives and a repeat
 of the hardware test.
 
 ## UART output

@@ -89,6 +89,8 @@ typedef struct __R9a02_Clock_Plan {
 // ICLK after reset is MOCO / 16. ResetEntry initializes this storage before
 // calling SystemInit, including an application's strong g_McuOsc.
 uint32_t SystemCoreClock = 500000UL;
+// RV32 CLIC target data: MTIMER clocked from ICLK when used by the kernel.
+uint32_t g_Rv32TimerHz = 500000UL;
 uint64_t SystemCoreClockPeriodus = 1ULL;
 
 // Delay factors of idelay.h for the 500 kHz ICLK after reset,
@@ -589,6 +591,7 @@ void SystemCoreClockUpdate(void)
 	if (hz == 0U)
 	{
 		SystemCoreClock = 0U;
+		g_Rv32TimerHz = 0U;
 		SystemCoreClockPeriodus = 0U;
 		// Unknown EXTAL frequency: delays for the fastest ICLK, never short
 		IOsonataRiscvDelaySet(R9A02_ICLK_MAX);
@@ -596,6 +599,7 @@ void SystemCoreClockUpdate(void)
 	}
 
 	SystemCoreClock = hz;
+	g_Rv32TimerHz = hz;
 	SystemCoreClockPeriodus = (hz + 500000UL) / 1000000UL;
 	IOsonataRiscvDelaySet(hz);
 }
@@ -1766,39 +1770,12 @@ bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 	return false;
 }
 
-/* Optional TaktOS RV32 interrupt integration, independent of the tick timer. */
-extern volatile uint32_t *g_TaktSoftIntReg __attribute__((weak));
-extern uint32_t g_TaktSoftIntTrigVal __attribute__((weak));
-extern uint32_t g_TaktSoftIntClrVal __attribute__((weak));
-extern uint32_t g_TaktRiscvIsrTest __attribute__((weak));
-
-int TaktRiscvIrqInit(uint32_t TickPriority)
-{
-	uint32_t priority = TickPriority == 0U ? 1U : TickPriority;
-
-	__asm__ volatile ("csrci mstatus, 8" ::: "memory");
-	if (&g_TaktSoftIntReg == NULL || &g_TaktSoftIntTrigVal == NULL ||
-		&g_TaktSoftIntClrVal == NULL || &g_TaktRiscvIsrTest == NULL)
-	{
-		return -1;
-	}
-	if (priority > 31U)
-	{
-		priority = 31U;
-	}
-	if ((uintptr_t)g_TaktSoftIntReg != 0x02000000UL &&
-		g_TaktSoftIntReg != &R9A02_IMT->MSIP)
-	{
-		return -1;
-	}
-	CLIC_INT_IE_REG(R9A02_CLIC_CTRL_BASE, R9A02_CLIC_ID_MSIP) = 0U;
-	g_TaktSoftIntReg = &R9A02_IMT->MSIP;
-	g_TaktSoftIntTrigVal = 0U;
-	g_TaktSoftIntClrVal = 1U;
-	g_TaktRiscvIsrTest = 1U; // TAKT_RISCV_ISR_TEST_MIL
-	*g_TaktSoftIntReg = 1U;
-	ClicEnableSlotRaw(R9A02_CLIC_CTRL_BASE, R9A02_CLIC_ID_MSIP,
-		CLIC_INT_ATTR_SHV_Msk, ClicCtlFromLevel(1U, R9A02_CLIC_NLBITS));
-	__asm__ volatile ("fence iorw, iorw" ::: "memory");
-	return (int)(2U + (priority - 1U) * 13U / 30U);
-}
+/* RV32 CLIC target data. No scheduler code or kernel references. */
+const uintptr_t g_Rv32SoftIntAddr = R9A02_IMT_BASE + 0xFFCUL;
+const uint32_t g_Rv32SoftIntSetValue = 0U;
+const uint32_t g_Rv32SoftIntClearValue = 1U;
+const uintptr_t g_Rv32MtimeAddr = R9A02_IMT_BASE;
+const uintptr_t g_Rv32MtimecmpAddr = R9A02_IMT_BASE + 8UL;
+const uintptr_t g_Rv32MtimeControlAddr = R9A02_CPU_AUX_BASE;
+const uint32_t g_Rv32MtimeControlValue = R9A02_MACTCR_ENABLE | R9A02_MACTCR_CLOCKSOURCE;
+const uintptr_t g_Rv32ClicBase = R9A02_CLIC_BASE;

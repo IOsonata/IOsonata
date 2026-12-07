@@ -19,7 +19,7 @@ Place `TaktOS` beside `IOsonata`. Build the matching Debug or Release
 archives first:
 
 - `IOsonata_R9A02G021`: `RISCV/Renesas/R9A02/R9A02G021/lib/ioc`
-- `TaktOS_RV32`: `TaktOS/RISCV/rv32/ioc`
+- `TaktOS_RV32_CLIC`: `TaktOS/RISCV/rv32/clic/ioc`
 
 Import this example's `ioc` folder in IOcomposer and select the same
 configuration. Leave the libraries unchecked in Project References.
@@ -38,10 +38,10 @@ R9A02 hardware validation is blocked: the maintainer reports that the
 FPB-R9A02G021 board is no longer working. Debug and Release compile/link
 checks passed; no R9A02 runtime result is available.
 
-The shared Timer refactoring replaces the generic CLINT tick fallback.
-IOsonata now supplies the R9A02 software-interrupt address, CLIC routing,
-trigger polarity and ISR detection. Fresh library builds and hardware
-validation are required.
+The CLIC architecture uses MTIMER from ICLK, with target-provided
+addresses, polarity and clock information. TaktOS owns CLIC priority and
+timer programming. TAU channels remain available to ordinary drivers.
+Hardware validation is required.
 
 ## UART output
 

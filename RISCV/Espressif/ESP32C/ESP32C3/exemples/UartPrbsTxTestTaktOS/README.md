@@ -8,10 +8,10 @@ file is `src/board.h`, containing UART pins and settings for ESP32-C3-DevKitM-1.
 
 Place `TaktOS` beside `IOsonata`. Build the precompiled libraries first:
 
-| Application | IOsonata_ESP32C3 | TaktOS_RV32 |
+| Application | IOsonata_ESP32C3 | TaktOS_RV32_INTMTX |
 | --- | --- | --- |
-| Debug | `ESP32C3/lib/ioc/Debug` | `TaktOS/RISCV/rv32/ioc/Debug_imc` |
-| Release | `ESP32C3/lib/ioc/Release` | `TaktOS/RISCV/rv32/ioc/Release_imc` |
+| Debug | `ESP32C3/lib/ioc/Debug` | `TaktOS/RISCV/rv32/intmtx/ioc/Debug_imc` |
+| Release | `ESP32C3/lib/ioc/Release` | `TaktOS/RISCV/rv32/intmtx/ioc/Release_imc` |
 
 Import this example's `ioc` folder in IOcomposer. Leave the libraries
 unchecked in Project References. All three builds use `rv32imc_zicsr` and
@@ -29,37 +29,13 @@ python3 Python/uartprbs_rx.py --port <serial-port> --baud 1000000
 
 ## Scheduler integration
 
-The generic RV32 TaktOS library implements `TaktOSTickInit`. It selects the first high-frequency timer (TIMG0)
-through the existing Timer interface, requests approximately 1000 counter
-ticks per scheduler tick and accepts period rounding within one counter
-tick. TIMG0 remains owned by the scheduler until reset; TIMG1 is available
-for other uses. Initialization stops if the timer is already owned or the
-requested period cannot be supplied.
-
-The MCU library's `TaktRiscvIrqInit` maps FROM_CPU0 (source 50, register `0x600C0028`) to CPU input 3
-at priority 1. Reserve that source and input whenever TaktOS is linked.
-The vector jumps directly to the generic RV32 `MSIP_IRQHandler`. UART1
-uses input 5, avoiding the scheduler input; UART0 remains on input 2.
-Ordinary HAL interrupts remain non-nesting and use the existing dispatcher.
-The hook selects TaktOS's existing MPP ISR detection for machine-mode tasks.
-
-Tick priority 0 selects hardware priority 2. Values 1..31 map upward to
-1..15, with values above 31 clamped. The processor/default clock selection
-uses the timer driver's clock selection. Reference-clock selection is not
-supported. IOsonata resolves the generic software-interrupt address before
-launching the first thread, so the shared example needs no chip-specific
-configuration. An explicit incompatible address stops initialization.
-
-The HAL interrupt definition stays in the SystemInit object; the generic
-TaktOS library requires it at link time. The same IOsonata archive works
-without TaktOS: unused interrupt setup and its weak references are removed
-by section garbage collection. Clean-build both archives after this change. The C3 linker script also
-sets the SRAM1 write alias (0x3FC80000) for the startup IRAM copy while
-keeping the vectors at executable address 0x40380000.
-
-Hardware details follow the ESP32-C3 TRM v1.4, sections 1.4 (MPP/U-mode),
-8.2 (interrupt sources) and register 16.13 (FROM_CPU0):
-https://documentation.espressif.com/esp32-c3_technical_reference_manual_en.pdf
+The INTMTX architecture library implements the scheduler tick directly
+using SYSTIMER COMP0 and interrupt input 9. The MCU library supplies only
+the hardware target data and clock initialization. FROM_CPU0 (source 50)
+is routed by TaktOS to input 3 for deferred context switching. TIMG0 and
+TIMG1 remain available to IOsonata drivers. The SRAM1 instruction alias
+is 0x40380000; startup writes through the data alias at 0x3FC80000.
+No application code or HAL Timer integration is needed.
 
 ## Validation
 

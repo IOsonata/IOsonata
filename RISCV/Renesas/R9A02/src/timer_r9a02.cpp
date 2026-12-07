@@ -862,8 +862,10 @@ static bool R9a02MtimerInit(TimerDev_t * const pTimer, const TimerCfg_t * const 
 {
 	R9a02TimerDev_t *dev = &s_R9a02TimerDev[R9A02_TIMER_MTIMER_DEVNO];
 
-	// MTCLK is the LOCO (8.5.9)
-	if ((pCfg->ClkSrc != TIMER_CLKSRC_DEFAULT && pCfg->ClkSrc != TIMER_CLKSRC_LFRC) ||
+	// MTCLK is the LOCO (8.5.9). An enabled ICLK MTIMER belongs to another user.
+	if ((R9A02_CPU_AUX_MACTCR & (R9A02_MACTCR_ENABLE | R9A02_MACTCR_CLOCKSOURCE)) ==
+		(R9A02_MACTCR_ENABLE | R9A02_MACTCR_CLOCKSOURCE) ||
+		(pCfg->ClkSrc != TIMER_CLKSRC_DEFAULT && pCfg->ClkSrc != TIMER_CLKSRC_LFRC) ||
 		(R9A02_SYSC_LOCOCR & R9A02_LOCOCR_LCSTP))
 	{
 		return false;
