@@ -85,7 +85,7 @@ provisioning format for this development revision. No deployed-product
 migration is provided.
 
 See [DFU architecture](architecture/dfu.md#persistent-release-version).
-Hardware validation of the revised bootloader is pending.
+The revised bootloader and application have been hardware validated on IBK-NRF52840.
 
 ## Provision a board and install its first application
 
@@ -171,9 +171,22 @@ See [DFU architecture](architecture/dfu.md) and the
 
 The previous bootloader and signed firmware update implementation was
 hardware validated on IBK-NRF52840 over native USB and BLE, including
-installation verification and recovery. That evidence applies to the
-previous record format. The complete-version record introduced here
-requires a fresh hardware validation with the matching boot and application.
+installation verification and recovery. The new complete-version record
+was also validated on the IBK-NRF52840 on 2026-12-07:
+
+- Signed release 1.9.2 installed over USB in 2 seconds, verified and restarted.
+- Native BLE update to 1.9.2+1 uploaded in 12 seconds, restarted, reconnected
+  and verified the running image.
+- Read-only GDB flash readback showed valid records for 1.8.0, 1.9.1,
+  1.9.2 and 1.9.2+1. The final record stored the complete version including
+  build 1, with both complementary words matching.
+- The first USB upload timed out; a normal retry succeeded. A stale BleOta
+  build was also identified by its linked symbols and rebuilt before the
+  successful BLE test.
+
+These results validate the update and version record readback on this board.
+The previous interrupted-installation result remains historical and does
+not constitute a new test of the revised record format.
 See [IODfu](iodfu.md) for the host update procedure.
 
 ## nRF52840 Nordic Secure DFU package profile

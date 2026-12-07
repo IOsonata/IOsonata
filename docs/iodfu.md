@@ -109,6 +109,15 @@ staged image verification, restart, reconnection and verification of the
 running image passed. No USB recovery, external BLE adapter or Zephyr
 component was needed for this update.
 
+## Complete-version hardware validation
+
+On 2026-12-07 the maintainer installed signed BleOta 1.9.2 through USB,
+then 1.9.2+1 through native BLE on IBK-NRF52840. Both updates verified and
+restarted successfully. BLE reconnected and verified the running build.
+Read-only GDB flash inspection confirmed the full 1.9.2+1 version persisted.
+The signing command used only the release version, without a separately
+assigned security value.
+
 ## Design state
 
 `DfuTransport` describes the host operations used by `Update`. The
