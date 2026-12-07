@@ -146,6 +146,11 @@ starts S140 and advertises as
 `IOsonataOTA`. This same USB procedure recovers a board whose application
 cannot start BLE.
 
+The [IODfu host utility](iodfu.md) provides a single confirmed USB or BLE update
+operation using the same signed release. Both USB and native BLE installation
+have been hardware validated on IBK-NRF52840, including BLE reconnection
+and verification of the running image after restart.
+
 ## Find the BLE device on macOS
 
 Disconnect any phone already using the example. With the board advertising,
