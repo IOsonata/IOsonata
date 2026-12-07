@@ -38,6 +38,11 @@ scheduler setup is compiled in the application.
 | ESP32-C6 | IOsonata_ESP32C6 | TaktOS/RISCV/rv32/intmtx/ioc | Debug_imac / Release_imac |
 | R9A02G021 | IOsonata_R9A02G021 | TaktOS/RISCV/rv32/clic/ioc | Debug_imac / Release_imac |
 
+In wizard schema version 1, the optional `taktos_arch` string names the
+MCU's interrupt controller. IOcomposer wizard bundles from version 0.1.9 use
+that field and the application ISA in `cpu` to select the prebuilt TaktOS
+library. Leave the field absent on RV32 targets without a validated port.
+
 The IOsonata MCU libraries and applications keep Debug/Release. Only the
 TaktOS RV32 architecture libraries have ISA-suffixed configurations.
 The selected TaktOS architecture and IOsonata MCU library are linked

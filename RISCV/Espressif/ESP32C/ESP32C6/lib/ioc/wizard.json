@@ -1,7 +1,8 @@
 {
   "schema_version": 1,
   "mcu": "ESP32C6",
-  "cpu": "rv32imc_zicsr",
+  "cpu": "rv32imac_zicsr",
+  "taktos_arch": "intmtx",
   "fpu": false,
   "fpu_unit": "none",
   "defines": [],
