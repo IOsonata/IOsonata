@@ -13,9 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Python"))
 import iodfu
 from iodfu_sign import SignRelease
 from iodfu_ble import SmpBleTransport
+from iodfu_gui import InstallSelected
 
-from iodfu_host import (BleDfuDevice, DfuDevice, DfuError, DfuRelease, ParseDevices,
-                        ParseBleDevices, ScanBleDevices, SelectBleDevice, ReleaseVersion,
+from iodfu_host import (BleDfuDevice, DfuDevice, DfuError, DfuRelease,
+                         NrfUtilProgress, RunProgress, ReleaseVersion, ParseDevices,
+                         ParseBleDevices, ScanBleDevices, SelectBleDevice,
                         ParseImageState, PrepareRelease, SelectDevice,
                         SmpUsbTransport, Update)
 
@@ -216,6 +218,49 @@ class DfuHostTest(unittest.TestCase):
         with self.assertRaises(DfuError):
             ParseImageState(IMAGE + IMAGE)
 
+    def test_usb_gui_progress_preserves_verification_sequence(self):
+        events = []
+
+        def run_progress(args, progress, timeout):
+            self.assertEqual(args[:5], ["nrfutil", "--json", "mcu-manager",
+                                       "serial", "image-upload"])
+            for percent in (0, 30, 100):
+                progress(percent)
+            self.Runner.Calls.append(args)
+
+        transport = SmpUsbTransport(self.Runner, run_progress=run_progress)
+        transport.Install(DEVICE, self.Release, notify=lambda _: None,
+                          progress=events.append)
+        self.assertEqual(events, [0, 30, 100])
+        self.assertIn("image-upload", self.Runner.Calls[2])
+        self.assertIn("image-list", self.Runner.Calls[3])
+        self.assertIn("reset", self.Runner.Calls[4])
+
+    def test_nrfutil_task_percentage(self):
+        self.assertEqual(NrfUtilProgress(
+            '{"type":"task_progress","data":{"progress":{"progressPercentage":37}}}'), 37)
+        self.assertIsNone(NrfUtilProgress('{"type":"info","data":{}}'))
+        self.assertIsNone(NrfUtilProgress('invalid'))
+        self.assertIsNone(NrfUtilProgress(
+            '{"type":"task_progress","data":{"progress":{"progressPercentage":120}}}'))
+
+    def test_nrfutil_stream_progress(self):
+        progress = []
+        lines = [
+            '{"type":"task_progress","data":{"progress":{"progressPercentage":25}}}',
+            '{"type":"task_progress","data":{"progress":{"progressPercentage":70}}}',
+        ]
+        script = f"print({lines[0]!r}); print({lines[1]!r})"
+        RunProgress([sys.executable, "-u", "-c", script], progress.append, timeout=5)
+        self.assertEqual(progress, [25, 70, 100])
+
+    def test_nrfutil_stream_error(self):
+        progress = []
+        with self.assertRaisesRegex(DfuError, "exit 1"):
+            RunProgress([sys.executable, "-u", "-c", "print('upload failed'); raise SystemExit(1)"],
+                        progress.append, timeout=5)
+        self.assertEqual(progress, [])
+
     def test_completed_installation(self):
         Update(self.Transport, DEVICE, self.Release, notify=lambda _: None)
         self.assertEqual([c[2] if c[1] == "device" else c[3] for c in
@@ -299,6 +344,60 @@ class DfuHostTest(unittest.TestCase):
             with self.assertRaises(DfuError):
                 with PrepareRelease(source, key, run=verify):
                     self.fail("Invalid signature accepted")
+
+
+class GuiInstallationTest(unittest.TestCase):
+    def setUp(self):
+        self.Release = DfuRelease(Path("signed.bin"), "1.4.0", DIGEST)
+        self.Device = BleDfuDevice("A", "IOsonataOTA")
+
+    @contextlib.contextmanager
+    def Prepare(self, firmware, key):
+        self.assertEqual(firmware, Path("signed.bin"))
+        self.assertEqual(key, Path("key.pem"))
+        yield self.Release
+
+    def test_gui_confirmed_ble_update(self):
+        calls = []
+        transport = SimpleNamespace(Select=lambda identifier: self.Device,
+                                    Install=lambda *args, **kwargs: calls.append((args, kwargs)))
+        notify = lambda _: None
+        progress = lambda _: None
+        self.assertTrue(InstallSelected(
+            "Bluetooth", transport, self.Device, Path("signed.bin"), Path("key.pem"),
+            lambda device, release: device == self.Device and release == self.Release,
+            notify, progress, prepare=self.Prepare))
+        self.assertEqual(calls, [((self.Device, self.Release),
+                                  {"notify": notify, "progress": progress})])
+
+    def test_gui_cancel_never_installs(self):
+        transport = SimpleNamespace(Select=lambda identifier: self.Device,
+                                    Install=lambda *args, **kwargs: self.fail("Unexpected installation"))
+        self.assertFalse(InstallSelected(
+            "Bluetooth", transport, self.Device, Path("signed.bin"), Path("key.pem"),
+            lambda *args: False, lambda _: None, lambda _: None, prepare=self.Prepare))
+
+    def test_gui_changed_selection_never_installs(self):
+        transport = SimpleNamespace(Select=lambda identifier: BleDfuDevice("B", "IOsonataOTA"),
+                                    Install=lambda *args, **kwargs: self.fail("Unexpected installation"))
+        with self.assertRaises(DfuError):
+            InstallSelected("Bluetooth", transport, self.Device,
+                            Path("signed.bin"), Path("key.pem"),
+                            lambda *args: self.fail("Unexpected confirmation"),
+                            lambda _: None, lambda _: None, prepare=self.Prepare)
+
+    def test_gui_usb_uses_existing_installation(self):
+        calls = []
+        transport = SimpleNamespace(Select=lambda identifier: DEVICE,
+                                    Install=lambda *args, **kwargs: calls.append((args, kwargs)))
+        notify = lambda _: None
+        self.assertTrue(InstallSelected(
+            "USB", transport, DEVICE, Path("signed.bin"), Path("key.pem"),
+            lambda *args: True, notify, lambda _: None, prepare=self.Prepare))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], (DEVICE, self.Release))
+        self.assertEqual(calls[0][1]["notify"], notify)
+        self.assertTrue(callable(calls[0][1]["progress"]))
 
 
 class BleInstallationTest(unittest.IsolatedAsyncioTestCase):

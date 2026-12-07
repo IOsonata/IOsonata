@@ -118,6 +118,25 @@ Read-only GDB flash inspection confirmed the full 1.9.2+1 version persisted.
 The signing command used only the release version, without a separately
 assigned security value.
 
+## Desktop application
+
+The Tkinter desktop application uses the same verified-release and
+installation functions as the CLI. The trusted product verification key
+must be configured before starting the application:
+
+```sh
+python3 Python/iodfu_gui.py --key /path/to/product-public-key.pem
+```
+
+Select USB or Bluetooth, select the device, browse for a signed BIN file
+and click Update Firmware. Confirm the displayed device and verified
+version. Wait for the completion status before disconnecting the device.
+Both transports display upload percentage from their respective clients.
+USB uses nRF Util's streaming JSON progress messages; if unavailable,
+the activity indicator remains until upload completes. Both use the existing image
+verification and restart checks. The GUI requires Python with Tkinter
+support. No additional embedded firmware is needed.
+
 ## Design state
 
 `DfuTransport` describes the host operations used by `Update`. The
@@ -129,7 +148,13 @@ product must supply its own trusted key and appropriate release.
 
 USB and native BLE discovery and signed installation are hardware validated
 on IBK-NRF52840. IOsonata wire-protocol integration, standalone transport
-implementations and the graphical application are pending.
+implementations are pending. The desktop application is implemented and
+has been hardware validated on IBK-NRF52840: the maintainer confirmed
+BLE OTA and USB installation (version 1.8.0, bootable and confirmed).
+On 2026-12-07 the maintainer confirmed a successful USB installation and
+live percentage display on the integrated complete-version GUI. The BLE
+desktop update was validated earlier; the shared BLE complete-version
+installation was separately hardware validated through the CLI.
 
 Host-only tests use simulated command results:
 
