@@ -3,10 +3,56 @@
 import argparse
 import os
 import sys
+import time
 from pathlib import Path
 
 from iodfu_host import DfuError, PrepareRelease, ScanBleDevices, SmpUsbTransport
 from iodfu_ble import SmpBleTransport
+
+
+class ConsoleProgress:
+    """Render upload progress in the same style as the USB client."""
+
+    def __init__(self, device, stream=None, clock=time.monotonic):
+        self.Device = device
+        self.Stream = stream if stream is not None else sys.stdout
+        self.Clock = clock
+        self.Start = None
+        self.Percent = -1
+        self.LineOpen = False
+
+    def __call__(self, percent):
+        if self.Start is None:
+            self.Start = self.Clock()
+        if percent == self.Percent:
+            return
+        terminal = self.Stream.isatty()
+        previous = self.Percent
+        self.Percent = percent
+        if not terminal and percent not in (0, 100) and percent // 10 == previous // 10:
+            return
+        elapsed = int(self.Clock() - self.Start)
+        hours, remainder = divmod(elapsed, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        filled = percent * 6 // 100
+        bar = "#" * filled + "-" * (6 - filled)
+        status = "Uploaded" if percent == 100 else "Uploading"
+        line = (f"[{hours:02d}:{minutes:02d}:{seconds:02d}] {bar} {percent:3d}% "
+                f"[{self.Device.Name}] {status}")
+        if terminal:
+            self.Stream.write("\r" + line + "\033[K")
+            self.LineOpen = percent != 100
+            if not self.LineOpen:
+                self.Stream.write("\n")
+        else:
+            self.Stream.write(line + "\n")
+        self.Stream.flush()
+
+    def Close(self):
+        if self.LineOpen:
+            self.Stream.write("\n")
+            self.Stream.flush()
+            self.LineOpen = False
 
 
 def main():
@@ -61,7 +107,14 @@ def main():
             if answer not in ("y", "yes"):
                 print("Update cancelled.")
                 return 0
-            transport.Install(device, release)
+            if args.transport == "ble":
+                progress = ConsoleProgress(device)
+                try:
+                    transport.Install(device, release, progress=progress)
+                finally:
+                    progress.Close()
+            else:
+                transport.Install(device, release)
         return 0
     except (DfuError, OSError, EOFError) as exc:
         print(f"IODfu: {exc}", file=sys.stderr)

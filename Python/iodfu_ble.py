@@ -8,15 +8,15 @@ class SmpBleTransport:
     def Select(self, identifier=None):
         return SelectBleDevice(identifier)
 
-    def Install(self, device, release, notify=print):
+    def Install(self, device, release, notify=print, progress=None):
         try:
-            asyncio.run(self.InstallAsync(device, release, notify))
+            asyncio.run(self.InstallAsync(device, release, notify, progress))
         except DfuError:
             raise
         except Exception as exc:
             raise DfuError(f"BLE update failed: {exc}") from exc
 
-    async def InstallAsync(self, device, release, notify):
+    async def InstallAsync(self, device, release, notify, progress=None):
         try:
             from smpclient import SMPClient
             from smpclient.generics import success
@@ -28,12 +28,12 @@ class SmpBleTransport:
 
         if await asyncio.wait_for(
                 self.RunInstallation(device, release, notify, SMPClient, SMPBLETransport,
-                                     success, ImageStatesRead, ImageStatesWrite, ResetWrite),
+                                     success, ImageStatesRead, ImageStatesWrite, ResetWrite, progress),
                 timeout=900) is False:
             raise DfuError("Restart requested, but the running firmware could not be verified")
 
     async def RunInstallation(self, device, release, notify, client_type, transport_type,
-                              success, read, confirm, reset):
+                              success, read, confirm, reset, progress=None):
         data = release.Path.read_bytes()
         digest = bytes.fromhex(release.Digest)
 
@@ -64,13 +64,18 @@ class SmpBleTransport:
                 return True
             notify("Installing firmware...")
             last = 0
-            percent = -1
+            percent = 0
+            if progress is not None:
+                progress(0)
             async for offset in connection.upload(data):
                 last = offset
-                progress = (100 * offset) // len(data)
-                if progress // 10 > percent // 10:
-                    notify(f"Upload: {progress}%")
-                    percent = progress
+                current = (100 * offset) // len(data)
+                if progress is not None:
+                    if current != percent:
+                        progress(current)
+                elif current // 10 > percent // 10:
+                    notify(f"Upload: {current}%")
+                percent = current
             if last != len(data):
                 raise DfuError("Firmware upload did not complete")
             state = await images(connection)

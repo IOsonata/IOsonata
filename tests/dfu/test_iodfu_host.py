@@ -138,7 +138,44 @@ class DfuHostTest(unittest.TestCase):
                 patch("builtins.input", return_value="y"), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(iodfu.main(), 0)
-        install.assert_called_once_with(device, self.Release)
+        install.assert_called_once()
+        self.assertEqual(install.call_args.args, (device, self.Release))
+        self.assertIsInstance(install.call_args.kwargs["progress"], iodfu.ConsoleProgress)
+
+    def test_ble_progress_bar_terminal(self):
+        stream = io.StringIO()
+        stream.isatty = lambda: True
+        clock = iter([100, 100, 101, 102])
+        bar = iodfu.ConsoleProgress(BleDfuDevice("A", "IOsonataOTA"),
+                                   stream=stream, clock=lambda: next(clock))
+        bar(0)
+        bar(50)
+        bar(100)
+        bar.Close()
+        output = stream.getvalue()
+        self.assertIn("[00:00:00] ------   0% [IOsonataOTA] Uploading", output)
+        self.assertIn("[00:00:01] ###---  50% [IOsonataOTA] Uploading", output)
+        self.assertIn("[00:00:02] ###### 100% [IOsonataOTA] Uploaded", output)
+        self.assertEqual(output.count("\n"), 1)
+
+    def test_ble_progress_bar_finishes_partial_line(self):
+        stream = io.StringIO()
+        stream.isatty = lambda: True
+        bar = iodfu.ConsoleProgress(BleDfuDevice("A", "IOsonataOTA"), stream=stream)
+        bar(30)
+        bar.Close()
+        bar.Close()
+        self.assertTrue(stream.getvalue().endswith("\n"))
+        self.assertEqual(stream.getvalue().count("\n"), 1)
+
+    def test_ble_progress_bar_redirected(self):
+        stream = io.StringIO()
+        bar = iodfu.ConsoleProgress(BleDfuDevice("A", "IOsonataOTA"), stream=stream)
+        for percent in (0, 1, 2, 9, 10, 11, 100):
+            bar(percent)
+        output = stream.getvalue()
+        self.assertEqual(len(output.splitlines()), 3)
+        self.assertNotIn("\r", output)
 
     def test_ble_dependency_missing(self):
         with patch.dict(sys.modules, {"bleak": None}):
@@ -237,6 +274,7 @@ class DfuHostTest(unittest.TestCase):
 class BleInstallationTest(unittest.IsolatedAsyncioTestCase):
     async def test_normal_signed_installation(self):
         calls = []
+        progress = []
         device = BleDfuDevice("A", "IOsonataOTA")
         old = SimpleNamespace(slot=0, hash=bytes(32), version="1.2.0",
                               bootable=True, active=True, confirmed=True)
@@ -275,8 +313,9 @@ class BleInstallationTest(unittest.IsolatedAsyncioTestCase):
                 result = await SmpBleTransport().RunInstallation(
                     device, release, lambda _: None, Connection, object,
                     lambda _: True, lambda: "read",
-                    lambda **kwargs: ("confirm", kwargs), lambda: "reset")
+                    lambda **kwargs: ("confirm", kwargs), lambda: "reset", progress.append)
         self.assertTrue(result)
+        self.assertEqual(progress, [0, 100])
         self.assertEqual(calls, [
             ("connect", "A"), "read", "upload", "read",
             ("confirm", {"hash": bytes.fromhex(DIGEST), "confirm": True}),

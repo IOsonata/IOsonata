@@ -78,7 +78,7 @@ Do not install the all or HCI firmware extras: they are not needed. With
 more than one IOsonataOTA candidate, select the identifier using
 `--device` from the list command. The same trusted product key and
 confirmation prompt are used as with USB. The selected device must be
-running the compatible BleOta application. The utility installs the signed
+running the compatible BleOta application. The utility displays the upload progress and elapsed time, installs the signed
 release via the existing SMP client, verifies the staged image, marks it
 for installation and requests restart. It then reconnects to the selected
 device and checks the running version, hash and image state. A restart
