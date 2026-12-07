@@ -40,10 +40,5 @@
 			<type>1</type>
 			<locationURI>PARENT-7-PROJECT_LOC/exemples/uart/uart_prbs_tx_taktos.cpp</locationURI>
 		</link>
-		<link>
-			<name>src/taktos_platform.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-1-PROJECT_LOC/src/taktos_platform.cpp</locationURI>
-		</link>
 	</linkedResources>
 </projectDescription>

@@ -35,9 +35,6 @@ SOFTWARE.
 #define __BOARD_H__
 
 #include "coredev/iopincfg.h"
-#include "r9a02g021.h"
-
-#define TAKTOS_APP_SOFTINT_ADDR ((uintptr_t)&R9A02_IMT->MSIP)
 
 // The library defaults are kept: HOCO 48 MHz core clock, LOCO low
 // frequency clock. Define MCUOSC here for another setting, for example the

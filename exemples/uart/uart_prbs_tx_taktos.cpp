@@ -55,9 +55,6 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef UART_DMA_MODE
 #define UART_DMA_MODE true
 #endif
-#ifndef TAKTOS_APP_SOFTINT_ADDR
-#define TAKTOS_APP_SOFTINT_ADDR 0u
-#endif
 
 #ifdef MCUOSC
 McuOsc_t g_McuOsc = MCUOSC;
@@ -68,9 +65,9 @@ McuOsc_t g_McuOsc = MCUOSC;
 
 #define TEST_BUFSIZE				16
 #define APP_THREAD_STACK_SIZE		1024
-#define APP_THREAD_MEM_SIZE			TAKTOS_THREAD_MEM_SIZE(APP_THREAD_STACK_SIZE)
+#define APP_THREAD_MEM_SIZE			(APP_THREAD_STACK_SIZE + 256)
 
-static uint8_t s_AppThreadMem[APP_THREAD_MEM_SIZE] TAKT_ALIGNED(16);
+static uint8_t s_AppThreadMem[APP_THREAD_MEM_SIZE] TAKT_ALIGNED(4);
 static hTaktOSThread_t s_hAppThread = NULL;
 
 
@@ -201,7 +198,6 @@ int main()
 		.KernClockHz = SystemCoreClockGet(),
 		.TickHz      = 1000u,
 		.TickClockSrc = TAKTOS_TICK_CLOCK_PROCESSOR,
-		.SoftIntAddr = TAKTOS_APP_SOFTINT_ADDR,
 	};
 	TaktOSErr_t err = TaktOSInit(&s_TaktOSCfg);
 	if (err != TAKTOS_OK)

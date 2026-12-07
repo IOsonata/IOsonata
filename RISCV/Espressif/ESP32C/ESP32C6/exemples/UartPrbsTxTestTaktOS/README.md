@@ -1,63 +1,52 @@
-# ESP32-C6 UartPrbsTxTestTaktOS
+# ESP32C6 UartPrbsTxTestTaktOS
 
-UART PRBS transmission from a TaktOS thread on ESP32-C6-DevKitC-1 N8.
-UART0 uses the board USB-to-UART bridge: GPIO16 TX and GPIO17 RX,
-1,000,000 baud, 8N1, interrupts enabled, DMA disabled. Use the bridge USB
-connector; the native USB Serial/JTAG connector is a different path.
+IOcomposer project for the existing shared TaktOS UART PRBS example on
+ESP32-C6-DevKitC-1 N8.
 
-## Integration
+The project compiles `exemples/uart/uart_prbs_tx_taktos.cpp` unchanged,
+with the UART configuration in `src/board.h`. It follows the existing
+Nordic TaktOS example layout and links the prebuilt IOsonata MCU and
+TaktOS architecture libraries.
 
-The project links the shared `exemples/uart/uart_prbs_tx_taktos.cpp` source.
-Thread storage uses `TAKTOS_THREAD_MEM_SIZE`; the usable stack is 1024 bytes,
-including application and interrupt call depth.
-
-`board.h` supplies `TAKTOS_APP_SOFTINT_ADDR` to the existing
-`TaktOSCfg_t.SoftIntAddr` field. ARM examples leave it at zero. The local
-`src/taktos_platform.cpp` defines the existing `TaktKernelHandlerAssign`
-and `TaktOSTickInit` hooks, following the corresponding KVB integration.
-It uses IOsonata's `TimerInit` and continuous trigger callback for the
-1000 Hz scheduler tick. There is no additional startup or vector table.
-
-IOsonata keeps reset, clocks, vectors, device interrupt routing and timer
-hardware. The TaktOS RV32 archive supplies the complete `MSIP_IRQHandler`
-context-switch entry. Other interrupts keep their IOsonata handlers.
+UART0 uses GPIO16 TX and GPIO17 RX through the USB-to-UART bridge,
+1,000,000 baud, 8N1, interrupts enabled and DMA disabled. The native USB
+Serial/JTAG connector is a different path.
 
 ## Build
 
-Place `TaktOS` beside `IOsonata`. Use TaktOS main at `0fc6449` or newer and
-IOsonata containing the C6 software-interrupt vector update (`f0361b5`).
-Build the matching Debug or Release archives first:
+Place `TaktOS` beside `IOsonata`. Build the matching Debug or Release
+archives first:
 
 - `IOsonata_ESP32C6`: `RISCV/Espressif/ESP32C/ESP32C6/lib/ioc`
 - `TaktOS_RV32`: `TaktOS/RISCV/rv32/ioc`
 
-Import this example's `ioc` folder in IOcomposer and build the same
-configuration. The application links those archives; it does not compile
-the HAL or kernel sources. Leave the libraries unchecked in Project References.
+Import this example's `ioc` folder in IOcomposer and select the same
+configuration. Leave the libraries unchecked in Project References.
+The application uses `rv32imac_zicsr`, `ilp32`, the ordinary
+MCU linker script and `nosys` in both configurations.
 
-The application selects `rv32imac_zicsr`, `ilp32` and the ordinary C6
-linker script. The software interrupt uses the C6 machine-software register.
-The tick uses the first high-frequency Timer device (TIMG0). C6 handlers
-run without nesting; the integration selects the MPP ISR test.
+## Current RV32 limitation
 
-## Run and validation
+With TaktOS `0fc6449` and IOsonata `f0361b5`, Debug and Release compile and
+link in a command-line check using xPack RISC-V GCC 15.2.0. The check uses
+production startup and UART objects from the MCU library project in a
+separate archive and the RV32 kernel archive. It is not an IOcomposer
+managed build or a hardware result.
 
-Flash the image, then run from the IOsonata root:
+The linked kernel still selects its standard CLINT defaults: software
+interrupt address `0x02000000`, standard timer offsets and no ISR detection.
+Those defaults do not match this MCU. The reusable RV32 port must support
+the unchanged application before this project can be considered runnable.
+The C6 KVB result uses benchmark-specific initialization and does not
+establish that support.
+
+## UART output
+
+The shared example sends 16-byte PRBS buffers without a text banner.
+Once the RV32 port supports it, check the stream from the IOsonata root:
 
 ```sh
 python3 Python/uartprbs_rx.py --port <serial-port> --baud 1000000
 ```
 
-The example sends 16-byte PRBS buffers without a text banner. Record the
-byte-integrity result and sustained receive rate. Use Release for throughput
-comparisons, including Release libraries. Do not compare DMA and non-DMA
-results as though they used the same configuration.
-
-Debug and Release, with both C and C++ UART API selections, were
-cross-compiled and linked using xPack RISC-V GCC
-15.2.0 and the production startup, UART and Timer source selected from the
-IOsonata library project. Linked symbols confirm the application tick hooks,
-TaktOS software-interrupt entry and IOsonata reset/device handlers. This was
-a command-line link check, not an IOcomposer managed build or hardware run.
-The C6 KVB port has separate 12/12 hardware results; this UART example
-still needs its own board run.
+Use Release application and library builds for throughput measurements.
