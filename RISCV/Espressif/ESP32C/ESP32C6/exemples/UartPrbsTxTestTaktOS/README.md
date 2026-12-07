@@ -14,8 +14,8 @@ Serial/JTAG connector is a different path.
 
 ## Build
 
-Place `TaktOS` beside `IOsonata`. Build the matching Debug or Release
-archives first:
+Place `TaktOS` beside `IOsonata`. Build the matching archives first (Debug/Release for IOsonata,
+Debug_imac/Release_imac for TaktOS):
 
 - `IOsonata_ESP32C6`: `RISCV/Espressif/ESP32C/ESP32C6/lib/ioc`
 - `TaktOS_RV32_INTMTX`: `TaktOS/RISCV/rv32/intmtx/ioc`

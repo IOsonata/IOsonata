@@ -15,8 +15,8 @@ default 48 MHz HOCO clock configuration.
 
 ## Build
 
-Place `TaktOS` beside `IOsonata`. Build the matching Debug or Release
-archives first:
+Place `TaktOS` beside `IOsonata`. Build the matching archives first (Debug/Release for IOsonata,
+Debug_imac/Release_imac for TaktOS):
 
 - `IOsonata_R9A02G021`: `RISCV/Renesas/R9A02/R9A02G021/lib/ioc`
 - `TaktOS_RV32_CLIC`: `TaktOS/RISCV/rv32/clic/ioc`
