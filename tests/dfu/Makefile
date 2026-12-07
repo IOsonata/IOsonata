@@ -177,6 +177,7 @@ $(BUILD_DIR)/dfu_serial_host: dfu_serial_host.cpp $(ROOT)/src/dfu/dfu_serial.cpp
 
 test: $(TESTS) $(BUILD_DIR)/dfu_prod_boot images
 	$(PYTHON) cdc_wait_test.py
+	$(PYTHON) -m unittest discover -s . -p test_iodfu_host.py
 	$(PYTHON) counter_layout_test.py "$(CXX)"
 	$(TEST_ENV) $(BUILD_DIR)/dfu_image_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_boot_test $(IMG_DIR)

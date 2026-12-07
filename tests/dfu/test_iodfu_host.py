@@ -1,0 +1,173 @@
+"""Host-only tests of the normal IODfu installation sequence."""
+import sys
+import contextlib
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Python"))
+
+import iodfu
+
+from iodfu_host import (DfuDevice, DfuError, DfuRelease, ParseDevices,
+                        ParseImageState, PrepareRelease, SelectDevice,
+                        SmpUsbTransport, Update)
+
+DIGEST = "a" * 64
+DEVICE = DfuDevice("3763623F4A40D459", "IOsonata DFU", "/dev/cu.usbmodem142301")
+LISTING = """3763623F4A40D459
+Product         IOsonata DFU
+Board version   PCA20053
+Ports           /dev/tty.usbmodem142301
+Traits          devkit, mcuBoot, nordicUsb, serialPorts, usb
+
+Found 1 supported device
+"""
+IMAGE = f"""Image
+    slot: 0
+    version: 1.3.0
+    hash: {DIGEST}
+    bootable: true
+    confirmed: true
+    active: false
+"""
+
+
+class Recorder:
+    def __init__(self):
+        self.Calls = []
+        self.Listing = LISTING
+        self.Image = IMAGE
+        self.FailUpload = False
+
+    def __call__(self, args, timeout=30, capture=True):
+        self.Calls.append(args)
+        if args[:3] == ["nrfutil", "device", "list"]:
+            return self.Listing
+        if args[3] == "image-list":
+            return self.Image
+        if args[3] == "image-upload" and self.FailUpload:
+            raise DfuError("upload failed")
+        return ""
+
+
+class DfuHostTest(unittest.TestCase):
+    def setUp(self):
+        self.Runner = Recorder()
+        self.Transport = SmpUsbTransport(self.Runner)
+        self.Release = DfuRelease(Path("signed.bin"), "1.3.0", DIGEST)
+
+    def test_discovery_handles_mac_callout(self):
+        self.assertEqual(ParseDevices(LISTING), [DEVICE])
+
+    def test_discovery_excludes_other_products(self):
+        self.assertEqual(ParseDevices(LISTING.replace("IOsonata DFU", "Other")), [])
+
+    def test_multiple_devices_require_selection(self):
+        self.Runner.Listing = LISTING + LISTING.replace(
+            "3763623F4A40D459", "AABBCCDDEEFF").replace("142301", "142302")
+        with self.assertRaises(DfuError):
+            SelectDevice(self.Transport)
+        self.assertEqual(SelectDevice(self.Transport, DEVICE.Port), DEVICE)
+
+    def test_ambiguous_ports_are_not_used(self):
+        self.assertEqual(ParseDevices(LISTING.replace(
+            "/dev/tty.usbmodem142301", "/dev/tty.usbmodem142301, /dev/tty.usbmodem142302")), [])
+
+    def test_unknown_selected_port_rejected(self):
+        with self.assertRaises(DfuError):
+            SelectDevice(self.Transport, "/dev/cu.other")
+
+    def test_image_state_requires_single_primary(self):
+        with self.assertRaises(DfuError):
+            ParseImageState(IMAGE + IMAGE)
+
+    def test_completed_installation(self):
+        Update(self.Transport, DEVICE, self.Release, notify=lambda _: None)
+        self.assertEqual([c[2] if c[1] == "device" else c[3] for c in
+                          self.Runner.Calls],
+                         ["list", "image-list", "image-upload", "image-list", "reset"])
+
+    def test_failed_upload_never_requests_reset(self):
+        self.Runner.FailUpload = True
+        with self.assertRaises(DfuError):
+            Update(self.Transport, DEVICE, self.Release, notify=lambda _: None)
+        self.assertFalse(any("reset" in c for c in self.Runner.Calls))
+
+    def test_hash_mismatch_never_requests_reset(self):
+        self.Runner.Image = IMAGE.replace(DIGEST, "b" * 64)
+        with self.assertRaises(DfuError):
+            Update(self.Transport, DEVICE, self.Release, notify=lambda _: None)
+        self.assertFalse(any("reset" in c for c in self.Runner.Calls))
+
+    def test_changed_device_never_uploads(self):
+        self.Runner.Listing = LISTING.replace("3763623F4A40D459", "AABBCCDDEEFF")
+        with self.assertRaises(DfuError):
+            Update(self.Transport, DEVICE, self.Release, notify=lambda _: None)
+        self.assertFalse(any("image-upload" in c for c in self.Runner.Calls))
+
+    def test_prepared_file_is_a_verified_private_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "signed.bin"
+            key = Path(directory) / "key.pem"
+            source.write_bytes(b"test signed image")
+            key.write_text("trusted key")
+
+            def verify(args):
+                self.assertEqual(Path(args[-1]).read_bytes(), source.read_bytes())
+                return f"Image version: 1.3.0+0\nImage digest: {DIGEST}\n"
+
+            with PrepareRelease(source, key, run=verify) as release:
+                self.assertEqual(release.Version, "1.3.0")
+                self.assertNotEqual(release.Path, source)
+                copy = release.Path
+                source.write_bytes(b"changed")
+                self.assertEqual(copy.read_bytes(), b"test signed image")
+            self.assertFalse(copy.exists())
+
+    def test_cli_cancel_does_not_upload(self):
+        @contextlib.contextmanager
+        def prepared(*args):
+            yield self.Release
+
+        with patch.object(iodfu, "SmpUsbTransport", return_value=self.Transport), \
+                patch.object(iodfu, "PrepareRelease", side_effect=prepared), \
+                patch("sys.argv", ["iodfu.py", "update", "signed.bin", "--key", "key.pem"]), \
+                patch("builtins.input", return_value="n"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(iodfu.main(), 0)
+        self.assertFalse(any("image-upload" in c for c in self.Runner.Calls))
+
+    def test_cli_confirmed_update(self):
+        @contextlib.contextmanager
+        def prepared(*args):
+            yield self.Release
+
+        with patch.object(iodfu, "SmpUsbTransport", return_value=self.Transport), \
+                patch.object(iodfu, "PrepareRelease", side_effect=prepared), \
+                patch("sys.argv", ["iodfu.py", "update", "signed.bin", "--key", "key.pem"]), \
+                patch("builtins.input", return_value="y"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(iodfu.main(), 0)
+        self.assertTrue(any("image-upload" in c for c in self.Runner.Calls))
+        self.assertTrue(any("reset" in c for c in self.Runner.Calls))
+
+    def test_verification_error_stops_preparation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "signed.bin"
+            key = Path(directory) / "key.pem"
+            source.write_bytes(b"test")
+            key.write_text("trusted key")
+
+            def verify(args):
+                raise DfuError("invalid signature")
+
+            with self.assertRaises(DfuError):
+                with PrepareRelease(source, key, run=verify):
+                    self.fail("Invalid signature accepted")
+
+
+if __name__ == "__main__":
+    unittest.main()
