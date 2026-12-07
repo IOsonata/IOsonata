@@ -151,7 +151,10 @@ on IBK-NRF52840. IOsonata wire-protocol integration, standalone transport
 implementations are pending. The desktop application is implemented and
 has been hardware validated on IBK-NRF52840: the maintainer confirmed
 BLE OTA and USB installation (version 1.8.0, bootable and confirmed).
-USB percentage display and the integrated complete-version GUI await desktop validation.
+On 2026-12-07 the maintainer confirmed a successful USB installation and
+live percentage display on the integrated complete-version GUI. The BLE
+desktop update was validated earlier; the shared BLE complete-version
+installation was separately hardware validated through the CLI.
 
 Host-only tests use simulated command results:
 
