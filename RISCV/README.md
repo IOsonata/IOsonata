@@ -46,9 +46,9 @@ rather than silently selecting default peripheral addresses.
 
 Import the matching project from the sibling TaktOS checkout with
 IOcomposer. The original TaktOS_RV32 project has been replaced by the
-three architecture projects (CLINT, CLIC and INTMTX). Current installer
-discovery still expects RISCV/<core>/ioc, so manually import and build
-the nested RV32 architecture projects until the installer is updated.
+three architecture projects (CLINT, CLIC and INTMTX). Installer library
+builders v2.4.3 discover the nested projects on macOS, Linux and Windows
+and require all eight ISA/ABI and build-profile archives per architecture.
 
 ### ISA and ABI selection
 

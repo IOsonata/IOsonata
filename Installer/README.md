@@ -518,8 +518,12 @@ Build scripts compile IOsonata libraries for specific MCU targets. These standal
 
 The scripts list every `lib/ioc` library project except the host libraries
 and the unfinished `RISCV/Nordic/nRF54/nRF54H20/lib/ioc` project. They then build the TaktOS
-`ARM/<core>/ioc` and `RISCV/<core>/ioc` library projects except cm55 and
-esp32c3, which TaktOS does not support yet.
+`ARM/<core>/ioc` and `RISCV/rv32/<architecture>/ioc` library projects
+(CLINT, CLIC, INTMTX). Legacy `RISCV/<core>/ioc` projects remain discoverable;
+the historical exclusions for `ARM/cm55/ioc` and `RISCV/esp32c3/ioc`
+remain. The RV32 libraries build and verify all eight configurations:
+Debug and Release for IMC, IMAC, IMAFC and IMAFDC. An absent or empty
+expected archive fails the project build.
 
 ### Usage
 
