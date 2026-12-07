@@ -49,5 +49,7 @@ magic is present in both TaktOS binaries.
 
 The generic RV32 QEMU regression on IMC passes 6,077 checks with zero
 failures in normal and inline builds, with the A extension disabled.
-QEMU does not validate C3 peripheral routing. IOcomposer managed builds and
-C3 hardware execution remain pending.
+QEMU does not validate C3 peripheral routing. The maintainer confirmed
+successful C3 UART PRBS TX operation with TaktOS on 2026-12-07 after
+the INTMTX/SYSTIMER refactoring. The PRBS receiver statistics, duration
+and build profile were not supplied.
