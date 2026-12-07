@@ -106,8 +106,9 @@ python3 Python/iodfu_gui.py --key /path/to/product-public-key.pem
 Select USB or Bluetooth, select the device, browse for a signed BIN file
 and click Update Firmware. Confirm the displayed device and verified
 version. Wait for the completion status before disconnecting the device.
-The Bluetooth upload reports percentage; USB shows activity until the
-external client reports upload completion. Both use the existing image
+Both transports display upload percentage from their respective clients.
+USB uses nRF Util's streaming JSON progress messages; if unavailable,
+the activity indicator remains until upload completes. Both use the existing image
 verification and restart checks. The GUI requires Python with Tkinter
 support. No additional embedded firmware is needed.
 
@@ -123,7 +124,9 @@ product must supply its own trusted key and appropriate release.
 USB and native BLE discovery and signed installation are hardware validated
 on IBK-NRF52840. IOsonata wire-protocol integration, standalone transport
 implementations are pending. The desktop application is implemented and
-awaits desktop and hardware validation.
+has been hardware validated on IBK-NRF52840: the maintainer confirmed
+BLE OTA and USB installation (version 1.8.0, bootable and confirmed).
+USB percentage display awaits desktop validation.
 
 Host-only tests use simulated command results:
 

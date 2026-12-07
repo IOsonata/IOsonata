@@ -1,6 +1,9 @@
 """Host-side signed firmware update operations shared by IODfu front ends."""
 from abc import ABC, abstractmethod
 import asyncio
+from collections import deque
+import json
+import queue
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -8,6 +11,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from contextlib import contextmanager
 
 
@@ -45,6 +50,69 @@ def Run(args, timeout=30, capture=True):
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise DfuError(str(exc)) from exc
     return result.stdout if capture else ""
+
+
+def NrfUtilProgress(line):
+    """Extract the actual percentage from an nRF Util JSON task update."""
+    try:
+        message = json.loads(line)
+        if message["type"] != "task_progress":
+            return None
+        value = message["data"]["progress"]["progressPercentage"]
+        if type(value) in (int, float) and 0 <= value <= 100:
+            return int(value)
+    except (ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
+def RunProgress(args, progress, timeout=600):
+    """Read JSON progress as it arrives; keep the command's exit status."""
+    events = queue.Queue()
+    recent = deque(maxlen=12)
+    deadline = time.monotonic() + timeout
+    last = -1
+    try:
+        process = subprocess.Popen(args, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True,
+                                   errors="replace", bufsize=1)
+    except OSError as exc:
+        raise DfuError(str(exc)) from exc
+
+    def reader():
+        try:
+            with process.stdout:
+                for line in process.stdout:
+                    events.put(line)
+        finally:
+            events.put(None)
+
+    threading.Thread(target=reader, daemon=True).start()
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise queue.Empty
+            line = events.get(timeout=remaining)
+            if line is None:
+                break
+            recent.append(line)
+            percent = NrfUtilProgress(line)
+            if percent is not None and percent > last:
+                progress(percent)
+                last = percent
+        status = process.wait(timeout=max(0, deadline - time.monotonic()))
+        if status != 0:
+            raise DfuError(f"{args[0]} failed (exit {status}): "
+                           + "".join(recent).strip())
+        if last != 100:
+            progress(100)
+    except (queue.Empty, subprocess.TimeoutExpired) as exc:
+        raise DfuError(f"{args[0]} timed out") from exc
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
 
 
 def NormalizePort(port):
@@ -184,7 +252,7 @@ class DfuTransport(ABC):
         pass
 
     @abstractmethod
-    def Upload(self, device, release):
+    def Upload(self, device, release, progress=None):
         pass
 
     @abstractmethod
@@ -195,14 +263,15 @@ class DfuTransport(ABC):
 class SmpUsbTransport(DfuTransport):
     """Native USB CDC using the installed Nordic SMP command-line client."""
 
-    def __init__(self, run=Run):
+    def __init__(self, run=Run, run_progress=RunProgress):
         self.Run = run
+        self.RunProgress = run_progress
 
     def Select(self, identifier=None):
         return SelectDevice(self, identifier)
 
-    def Install(self, device, release, notify=print):
-        Update(self, device, release, notify)
+    def Install(self, device, release, notify=print, progress=None):
+        Update(self, device, release, notify, progress)
 
     def Devices(self):
         return ParseDevices(self.Run(["nrfutil", "device", "list",
@@ -213,10 +282,14 @@ class SmpUsbTransport(DfuTransport):
                                          "image-list", "--serial-port",
                                          device.Port]))
 
-    def Upload(self, device, release):
-        self.Run(["nrfutil", "mcu-manager", "serial", "image-upload",
-                  "--serial-port", device.Port, "--firmware", str(release.Path)],
-                 timeout=600, capture=False)
+    def Upload(self, device, release, progress=None):
+        args = ["nrfutil", "mcu-manager", "serial", "image-upload",
+                "--serial-port", device.Port, "--firmware", str(release.Path)]
+        if progress is None:
+            self.Run(args, timeout=600, capture=False)
+        else:
+            # Only the output format changes; the same signed upload is performed.
+            self.RunProgress([args[0], "--json", *args[1:]], progress, timeout=600)
 
     def Reset(self, device):
         self.Run(["nrfutil", "mcu-manager", "serial", "reset",
@@ -235,14 +308,17 @@ def SelectDevice(transport, port=None):
     return devices[0]
 
 
-def Update(transport, device, release, notify=print):
+def Update(transport, device, release, notify=print, progress=None):
     """Complete an ordinary signed installation on one selected device."""
     # Discovery must still identify the same target when the update begins.
     if SelectDevice(transport, device.Port) != device:
         raise DfuError("Selected device changed; select it again")
     transport.ImageState(device)
     notify("Installing firmware...")
-    transport.Upload(device, release)
+    if progress is None:
+        transport.Upload(device, release)
+    else:
+        transport.Upload(device, release, progress=progress)
     notify("Verifying installed firmware...")
     state = transport.ImageState(device)
     expected = {"version": release.Version, "hash": release.Digest,

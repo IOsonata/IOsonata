@@ -31,10 +31,7 @@ def InstallSelected(mode, transport, device, firmware, key, approve, notify, pro
             raise DfuError("Selected device changed. Refresh the device list.")
         if not approve(device, release):
             return False
-        if mode == "Bluetooth":
-            transport.Install(device, release, notify=notify, progress=progress)
-        else:
-            transport.Install(device, release, notify=notify)
+        transport.Install(device, release, notify=notify, progress=progress)
         return True
 
 
@@ -200,7 +197,9 @@ class DfuGui:
                         self.Bar.stop()
                         self.Bar.configure(mode="determinate", value=100)
             elif kind == "progress":
+                self.Bar.stop()
                 self.Bar.configure(mode="determinate", value=value)
+                self.Status.set(f"Installing firmware... {value}%")
             elif kind == "complete":
                 installed, mode = value
                 self.Bar.stop()
