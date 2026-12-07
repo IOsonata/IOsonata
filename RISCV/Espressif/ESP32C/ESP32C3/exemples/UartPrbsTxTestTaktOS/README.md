@@ -29,15 +29,14 @@ python3 Python/uartprbs_rx.py --port <serial-port> --baud 1000000
 
 ## Scheduler integration
 
-The MCU library implements the existing `TaktOSTickInit` hook in
-`system_esp32c3.c`. It selects the first high-frequency timer (TIMG0)
+The generic RV32 TaktOS library implements `TaktOSTickInit`. It selects the first high-frequency timer (TIMG0)
 through the existing Timer interface, requests approximately 1000 counter
 ticks per scheduler tick and accepts period rounding within one counter
 tick. TIMG0 remains owned by the scheduler until reset; TIMG1 is available
 for other uses. Initialization stops if the timer is already owned or the
 requested period cannot be supplied.
 
-The hook maps FROM_CPU0 (source 50, register `0x600C0028`) to CPU input 3
+The MCU library's `TaktRiscvIrqInit` maps FROM_CPU0 (source 50, register `0x600C0028`) to CPU input 3
 at priority 1. Reserve that source and input whenever TaktOS is linked.
 The vector jumps directly to the generic RV32 `MSIP_IRQHandler`. UART1
 uses input 5, avoiding the scheduler input; UART0 remains on input 2.
@@ -51,10 +50,12 @@ supported. IOsonata resolves the generic software-interrupt address before
 launching the first thread, so the shared example needs no chip-specific
 configuration. An explicit incompatible address stops initialization.
 
-The definition stays in the SystemInit object so normal archive linking
-selects it over TaktOS's weak CLINT fallback. The same IOsonata archive
-works without TaktOS: unused scheduler code and its weak references are
-removed by section garbage collection.
+The HAL interrupt definition stays in the SystemInit object; the generic
+TaktOS library requires it at link time. The same IOsonata archive works
+without TaktOS: unused interrupt setup and its weak references are removed
+by section garbage collection. Clean-build both archives after this change. The C3 linker script also
+sets the SRAM1 write alias (0x3FC80000) for the startup IRAM copy while
+keeping the vectors at executable address 0x40380000.
 
 Hardware details follow the ESP32-C3 TRM v1.4, sections 1.4 (MPP/U-mode),
 8.2 (interrupt sources) and register 16.13 (FROM_CPU0):
@@ -62,7 +63,7 @@ https://documentation.espressif.com/esp32-c3_technical_reference_manual_en.pdf
 
 ## Validation
 
-Command-line builds with xPack RISC-V GCC 15.2.0 compile the production
+Before this refactoring, command-line builds with xPack RISC-V GCC 15.2.0 compile the production
 startup, timer and UART dependencies from the MCU library project into a
 separate archive, then link the unchanged example. Debug and Release pass.
 The same archive links the unchanged bare-metal UART source with no TaktOS

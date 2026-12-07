@@ -35,7 +35,9 @@ managed build or a hardware result.
 
 The maintainer confirmed that the UART PRBS example works on ESP32-C6
 hardware. This result supersedes the earlier assessment that the C6 example
-was blocked. The shared application source remains unchanged.
+was blocked. The shared application source remains unchanged. The subsequent RV32
+Timer refactoring requires fresh IOsonata and TaktOS archives and a repeat
+of the hardware test.
 
 ## UART output
 

@@ -1765,3 +1765,40 @@ bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 	(void)bRetain;
 	return false;
 }
+
+/* Optional TaktOS RV32 interrupt integration, independent of the tick timer. */
+extern volatile uint32_t *g_TaktSoftIntReg __attribute__((weak));
+extern uint32_t g_TaktSoftIntTrigVal __attribute__((weak));
+extern uint32_t g_TaktSoftIntClrVal __attribute__((weak));
+extern uint32_t g_TaktRiscvIsrTest __attribute__((weak));
+
+int TaktRiscvIrqInit(uint32_t TickPriority)
+{
+	uint32_t priority = TickPriority == 0U ? 1U : TickPriority;
+
+	__asm__ volatile ("csrci mstatus, 8" ::: "memory");
+	if (&g_TaktSoftIntReg == NULL || &g_TaktSoftIntTrigVal == NULL ||
+		&g_TaktSoftIntClrVal == NULL || &g_TaktRiscvIsrTest == NULL)
+	{
+		return -1;
+	}
+	if (priority > 31U)
+	{
+		priority = 31U;
+	}
+	if ((uintptr_t)g_TaktSoftIntReg != 0x02000000UL &&
+		g_TaktSoftIntReg != &R9A02_IMT->MSIP)
+	{
+		return -1;
+	}
+	CLIC_INT_IE_REG(R9A02_CLIC_CTRL_BASE, R9A02_CLIC_ID_MSIP) = 0U;
+	g_TaktSoftIntReg = &R9A02_IMT->MSIP;
+	g_TaktSoftIntTrigVal = 0U;
+	g_TaktSoftIntClrVal = 1U;
+	g_TaktRiscvIsrTest = 1U; // TAKT_RISCV_ISR_TEST_MIL
+	*g_TaktSoftIntReg = 1U;
+	ClicEnableSlotRaw(R9A02_CLIC_CTRL_BASE, R9A02_CLIC_ID_MSIP,
+		CLIC_INT_ATTR_SHV_Msk, ClicCtlFromLevel(1U, R9A02_CLIC_NLBITS));
+	__asm__ volatile ("fence iorw, iorw" ::: "memory");
+	return (int)(2U + (priority - 1U) * 13U / 30U);
+}

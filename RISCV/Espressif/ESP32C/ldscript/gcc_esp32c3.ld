@@ -78,6 +78,9 @@ MEMORY
  * flash 0..7, so ResetEntry starts at flash 8 = IROM 0x42000008. */
 RESET_VECTOR        = 0x42000008;
 
+/* Copy executable SRAM through its data-side alias during ResetEntry. */
+__iram_data_start__ = ORIGIN(RAM) - LENGTH(IRAM);
+
 /* RISC-V ABI small-data anchor.  ResetEntry loads this into gp. */
 __global_pointer$   = ORIGIN(RAM) + 0x800;
 

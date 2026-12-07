@@ -38,10 +38,10 @@ R9A02 hardware validation is blocked: the maintainer reports that the
 FPB-R9A02G021 board is no longer working. Debug and Release compile/link
 checks passed; no R9A02 runtime result is available.
 
-Local link inspection selects the standard CLINT defaults: software interrupt address `0x02000000`,
-standard timer offsets and no ISR detection. Those defaults do not match
-R9A02 and remain an unresolved concern for this build. The maintainer's
-C6 UART hardware confirmation does not establish an R9A02 result.
+The shared Timer refactoring replaces the generic CLINT tick fallback.
+IOsonata now supplies the R9A02 software-interrupt address, CLIC routing,
+trigger polarity and ISR detection. Fresh library builds and hardware
+validation are required.
 
 ## UART output
 
