@@ -5,13 +5,15 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Python"))
 
 import iodfu
 
-from iodfu_host import (DfuDevice, DfuError, DfuRelease, ParseDevices,
+from iodfu_host import (BleDfuDevice, DfuDevice, DfuError, DfuRelease, ParseDevices,
+                        ParseBleDevices, ScanBleDevices,
                         ParseImageState, PrepareRelease, SelectDevice,
                         SmpUsbTransport, Update)
 
@@ -79,6 +81,42 @@ class DfuHostTest(unittest.TestCase):
     def test_unknown_selected_port_rejected(self):
         with self.assertRaises(DfuError):
             SelectDevice(self.Transport, "/dev/cu.other")
+
+    def test_ble_discovery_matches_advertised_name(self):
+        advertisements = {
+            address: (SimpleNamespace(address=address),
+                      SimpleNamespace(local_name=name, service_uuids=[]))
+            for address, name in (("B", "IOsonataOTA"), ("A", "IOsonataOTA"),
+                                  ("C", "Other"), ("D", None))
+        }
+        self.assertEqual(ParseBleDevices(advertisements),
+                         [BleDfuDevice("A", "IOsonataOTA"),
+                          BleDfuDevice("B", "IOsonataOTA")])
+
+    def test_ble_scanner_uses_native_discovery(self):
+        async def discover(**kwargs):
+            self.assertEqual(kwargs, {"timeout": 10, "return_adv": True})
+            return {}
+
+        scanner = SimpleNamespace(discover=discover)
+        with patch.dict(sys.modules, {"bleak": SimpleNamespace(BleakScanner=scanner)}):
+            self.assertEqual(ScanBleDevices(), [])
+
+    def test_ble_cli_lists_without_usb(self):
+        output = io.StringIO()
+        with patch.object(iodfu, "ScanBleDevices",
+                          return_value=[BleDfuDevice("A", "IOsonataOTA")]), \
+                patch.object(iodfu, "SmpUsbTransport", return_value=self.Transport), \
+                patch("sys.argv", ["iodfu.py", "list", "--transport", "ble"]), \
+                contextlib.redirect_stdout(output):
+            self.assertEqual(iodfu.main(), 0)
+        self.assertEqual(output.getvalue(), "IOsonataOTA  A\n")
+        self.assertEqual(self.Runner.Calls, [])
+
+    def test_ble_dependency_missing(self):
+        with patch.dict(sys.modules, {"bleak": None}):
+            with self.assertRaisesRegex(DfuError, "requires bleak"):
+                ScanBleDevices()
 
     def test_image_state_requires_single_primary(self):
         with self.assertRaises(DfuError):

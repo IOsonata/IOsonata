@@ -38,6 +38,30 @@ checks that the device reports the image bootable and confirmed. It requests
 an ordinary restart only if those checks pass. Application startup is not
 independently measured by this USB-only implementation.
 
+## USB hardware validation
+
+The maintainer ran IODfu on IBK-NRF52840 with signed BleOta 1.3.0.
+Automatic USB selection, local signature verification, upload (2 seconds),
+installed image verification and restart request passed. The maintainer
+confirmed that the application advertised as IOsonataOTA after restart.
+
+## Native BLE discovery
+
+With BleOta advertising and any phone disconnected, use:
+
+```sh
+python3 -m pip install bleak
+python3 Python/iodfu.py list --transport ble
+```
+
+Bleak uses the operating system's Bluetooth interface without a second
+radio or a Zephyr SDK. The discovery command lists IOsonataOTA advertising
+candidates and their operating-system identifiers. The name is not proof of
+device identity or firmware compatibility. On macOS the identifier is a
+CoreBluetooth UUID rather than a Bluetooth MAC address. Grant Bluetooth
+access if macOS prompts for it. No GATT connection or firmware update is
+performed by discovery. USB operation does not require Bleak.
+
 ## Design state
 
 `DfuTransport` describes the host operations used by `Update`. The
@@ -47,10 +71,10 @@ signature verification on the target remains authoritative. The signed
 image format does not in itself identify all compatible hardware, so a
 product must supply its own trusted key and appropriate release.
 
-The current version is a USB-only command line implementation. BLE,
-IOsonata wire-protocol integration, standalone transport implementations
-and the graphical application are pending. This initial host utility has
-not yet been run on hardware; the underlying nRF Util USB procedure has.
+USB installation is hardware validated. Native BLE discovery is implemented
+and awaits hardware validation. BLE installation, IOsonata wire-protocol
+integration, standalone transport implementations and the graphical
+application are pending.
 
 Host-only tests use simulated command results:
 

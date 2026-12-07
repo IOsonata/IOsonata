@@ -1,5 +1,6 @@
 """Host-side signed firmware update operations shared by IODfu front ends."""
 from abc import ABC, abstractmethod
+import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -19,6 +20,12 @@ class DfuDevice:
     Id: str
     Name: str
     Port: str
+
+
+@dataclass(frozen=True)
+class BleDfuDevice:
+    Id: str
+    Name: str
 
 
 @dataclass(frozen=True)
@@ -76,6 +83,30 @@ def ParseDevices(output):
         if len(ports) == 1:
             result.append(DfuDevice(item["id"], item["product"], ports.pop()))
     return result
+
+
+def ParseBleDevices(advertisements):
+    # BleOta advertises its name, not necessarily the SMP service UUID.
+    # These are candidates only; the name does not establish identity.
+    devices = []
+    for device, advertisement in advertisements.values():
+        if advertisement.local_name == "IOsonataOTA":
+            devices.append(BleDfuDevice(device.address, advertisement.local_name))
+    return sorted(devices, key=lambda device: device.Id)
+
+
+def ScanBleDevices(timeout=10):
+    # USB users do not need to install Bleak.
+    try:
+        from bleak import BleakScanner
+    except ImportError as exc:
+        raise DfuError("BLE discovery requires bleak; install it in this Python environment") from exc
+    try:
+        advertisements = asyncio.run(BleakScanner.discover(timeout=timeout,
+                                                            return_adv=True))
+    except Exception as exc:
+        raise DfuError(f"BLE discovery failed: {exc}") from exc
+    return ParseBleDevices(advertisements)
 
 
 def ParseImageState(output):
