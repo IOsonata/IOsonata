@@ -23,6 +23,7 @@ The book remains useful for the object-design model and historical background, b
 6. [FAQ](FAQ.md): concise answers about the architecture, target projects and build model.
 7. [Supported Targets](supported-targets.md): MCU support, implementation limits, hardware-validation baselines and target-status rules.
 8. [Dependencies](dependencies.md): tool, SDK and optional-library boundaries.
+9. [RISC-V TaktOS integration](../RISCV/README.md): architecture/ISA selection, mandatory target data and validation status.
 
 ## User guides
 

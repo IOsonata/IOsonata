@@ -9,12 +9,12 @@ scheduler timer programming.
 
 | MCU | Target data source | Architecture |
 | --- | --- | --- |
-| ESP32-C3 | ESP32C3/lib/src/system_esp32c3.c | INTMTX / SYSTIMER |
-| ESP32-C6 | ESP32C6/lib/src/system_esp32c6.c | INTMTX / SYSTIMER |
-| R9A02G021 | R9A02G021/lib/src/system_r9a02.c | CLIC / MTIMER |
+| ESP32-C3 | [system_esp32c3.c](Espressif/ESP32C/ESP32C3/lib/src/system_esp32c3.c) | INTMTX / SYSTIMER |
+| ESP32-C6 | [system_esp32c6.c](Espressif/ESP32C/ESP32C6/lib/src/system_esp32c6.c) | INTMTX / SYSTIMER |
+| R9A02G021 | [system_r9a02.c](Renesas/R9A02/R9A02G021/lib/src/system_r9a02.c) | CLIC / MTIMER |
 
-The data contract is described in the TaktOS repository,
-RISCV/rv32/include/port_rv32_target.h. These are plain C scalar symbols;
+The data contract is described in the [TaktOS repository](https://github.com/IOsonata/TaktOS),
+`RISCV/rv32/include/port_rv32_target.h`. These are plain C scalar symbols;
 IOsonata does not include TaktOS headers, call TaktOS or link TaktOS.
 The HAL's startup vector defaults remain usable in bare-metal builds.
 When the application links an architecture library, its strong handlers
@@ -29,3 +29,68 @@ available. Keep ICLK fixed during scheduler operation.
 The three MCU libraries link without a scheduler. Their application
 projects link the matching architecture library; no target-specific
 scheduler setup is compiled in the application.
+
+## Managed project selection
+
+| MCU | IOsonata library | TaktOS project | TaktOS Debug / Release |
+| --- | --- | --- | --- |
+| ESP32-C3 | IOsonata_ESP32C3 | TaktOS/RISCV/rv32/intmtx/ioc | Debug_imc / Release_imc |
+| ESP32-C6 | IOsonata_ESP32C6 | TaktOS/RISCV/rv32/intmtx/ioc | Debug_imac / Release_imac |
+| R9A02G021 | IOsonata_R9A02G021 | TaktOS/RISCV/rv32/clic/ioc | Debug_imac / Release_imac |
+
+The IOsonata MCU libraries and applications keep Debug/Release. Only the
+TaktOS RV32 architecture libraries have ISA-suffixed configurations.
+The selected TaktOS architecture and IOsonata MCU library are linked
+at the final application link. TaktOS requires target data at link time
+rather than silently selecting default peripheral addresses.
+
+Import the matching project from the sibling TaktOS checkout with
+IOcomposer. The original TaktOS_RV32 project has been replaced by the
+three architecture projects (CLINT, CLIC and INTMTX). Current installer
+discovery still expects RISCV/<core>/ioc, so manually import and build
+the nested RV32 architecture projects until the installer is updated.
+
+### ISA and ABI selection
+
+The three architecture projects use the same configurations:
+
+| Debug | Release | ISA | ABI |
+| --- | --- | --- | --- |
+| Debug_imc | Release_imc | rv32imc_zicsr | ilp32 |
+| Debug_imac | Release_imac | rv32imac_zicsr | ilp32 |
+| Debug_imafc | Release_imafc | rv32imafc_zicsr | ilp32f |
+| Debug_imafdc | Release_imafdc | rv32imafdc_zicsr | ilp32d |
+
+Use the F/D configurations only on hardware with the corresponding
+extension and FPU initialization during startup. The current three MCU
+ports use integer ISA and software floating-point. The F/D entries are
+TaktOS architecture build variants, not additional IOsonata-supported
+MCU targets.
+
+## Verification status
+
+The compile/link results are command-line cross-build checks using the
+managed source lists and production core HAL objects, not complete
+IOcomposer managed-builder runs or physical hardware tests.
+
+| Check | Status |
+| --- | --- |
+| C3, C6, R9A02 architecture KVB Debug/Release compile and link | PASS |
+| C3, C6, R9A02 TaktOS UART PRBS Release compile and link | PASS |
+| Standalone IOsonata MCU library link without TaktOS | PASS, all three |
+| All 24 TaktOS architecture configurations | Compile PASS |
+| Managed project configuration and archive references | 24 configurations, 50 references PASS |
+| QEMU CLINT IMC and IMAC | 6,077 checks each, zero failures |
+| QEMU CLINT IMAFC and IMAFDC | 6,146 checks each, zero failures |
+| New architecture implementation on MCU boards | Pending |
+| Hardware FPU validation | Pending |
+
+The previous C6 KVB 12/12 board result uses the old TIMG0 integration;
+it does not validate the new SYSTIMER implementation. The earlier MCU
+peripheral hardware results are unchanged.
+
+### Hardware test examples
+
+- [C3 UART PRBS with TaktOS](Espressif/ESP32C/ESP32C3/exemples/UartPrbsTxTestTaktOS/README.md)
+- [C6 UART PRBS with TaktOS](Espressif/ESP32C/ESP32C6/exemples/UartPrbsTxTestTaktOS/README.md)
+- [R9A02 UART PRBS with TaktOS](Renesas/R9A02/R9A02G021/exemples/UartPrbsTxTestTaktOS/README.md)

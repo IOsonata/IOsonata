@@ -445,7 +445,13 @@ The builder:
 4. Runs the IOcomposer managed builder headlessly.
 5. Builds both Debug and Release configurations and places the libraries in the selected project's `Debug/` and `Release/` directories.
 
-When TaktOS is installed, its ARM and RISC-V library projects are built automatically after the selected IOsonata MCU library. Use `--no-taktos` on macOS/Linux or `-NoTaktos` on Windows to build IOsonata only.
+When TaktOS is installed, the builder also builds detected architecture
+library projects. The new nested RV32 CLINT, CLIC and INTMTX projects
+currently require manual import and build in IOcomposer. See the
+[RV32 architecture library selection and target data](RISCV/README.md)
+for the explicit ISA/ABI configuration names, target mapping and
+validation status. Linux accepts `--no-taktos`, and Windows accepts
+`-NoTaktos`; the current macOS builder requires TaktOS.
 
 ### Open a working example
 

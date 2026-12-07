@@ -97,7 +97,11 @@ The builder produces matching Debug and Release archives:
 
 For either selected profile, every application using that MCU links the same IOsonata library binary. Board, product, peripheral and RTOS changes do not create another HAL build.
 
-When TaktOS is installed, the builder also builds detected TaktOS architecture libraries. Use `--no-taktos` on macOS/Linux or `-NoTaktos` on Windows to build IOsonata only.
+When TaktOS is installed, the builder also builds detected TaktOS architecture
+libraries. The new nested RV32 architecture projects currently require
+manual import and build. See the [RV32 target and build matrix](../RISCV/README.md).
+Linux accepts `--no-taktos`, Windows accepts `-NoTaktos`, and the current
+macOS builder requires TaktOS.
 
 ## 3. Open the Blinky target project
 
@@ -236,7 +240,11 @@ and `Release_TaktOS` library configurations; match those to the application's
 TaktOS configuration. See [nRF91 modem build selection](bluetooth-user-guide.md#nrf91-modem-os-library-build-selection).
 
 For other targets, the application and optional kernel change at the final link.
-Use the configuration supplied by the target project.
+Use the configuration supplied by the target project. In particular,
+RV32 TaktOS applications link the architecture-specific library selected
+by the MCU. The MCU library and example retain Debug/Release while TaktOS
+uses Debug_imc/Release_imc for C3 and Debug_imac/Release_imac for C6 and
+R9A02. See [RV32 target and build matrix](../RISCV/README.md).
 
 ## Updating IOsonata
 
