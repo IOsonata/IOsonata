@@ -5,8 +5,8 @@ import os
 import sys
 from pathlib import Path
 
-from iodfu_host import (DfuError, PrepareRelease, ScanBleDevices, SelectDevice,
-                         SmpUsbTransport, Update)
+from iodfu_host import DfuError, PrepareRelease, ScanBleDevices, SmpUsbTransport
+from iodfu_ble import SmpBleTransport
 
 
 def main():
@@ -18,7 +18,9 @@ def main():
     update.add_argument("Firmware", type=Path)
     update.add_argument("--key", type=Path, default=os.environ.get("IODFU_VERIFY_KEY"),
                         help="Trusted product verification key (or IODFU_VERIFY_KEY)")
-    update.add_argument("--port", help="Select a device if more than one is connected")
+    update.add_argument("--transport", choices=("usb", "ble"), default="usb")
+    update.add_argument("--port", help="Select a USB port")
+    update.add_argument("--device", help="Select a BLE device identifier")
     args = parser.parse_args()
 
     transport = SmpUsbTransport()
@@ -40,16 +42,26 @@ def main():
 
         if not args.key:
             raise DfuError("Set IODFU_VERIFY_KEY or supply the trusted product --key")
+        if args.transport == "ble":
+            if args.port:
+                raise DfuError("Use --device for BLE selection")
+            transport = SmpBleTransport()
+            identifier = args.device
+        else:
+            if args.device:
+                raise DfuError("Use --port for USB selection")
+            identifier = args.port
         with PrepareRelease(args.Firmware, args.key) as release:
-            device = SelectDevice(transport, args.port)
+            device = transport.Select(identifier)
             print(f"Device:   {device.Name} ({device.Id})")
-            print(f"Port:     {device.Port}")
+            if args.transport == "usb":
+                print(f"Port:     {device.Port}")
             print(f"Firmware: {release.Version} (signature verified)")
             answer = input("Install this firmware now? [y/N] ").strip().lower()
             if answer not in ("y", "yes"):
                 print("Update cancelled.")
                 return 0
-            Update(transport, device, release)
+            transport.Install(device, release)
         return 0
     except (DfuError, OSError, EOFError) as exc:
         print(f"IODfu: {exc}", file=sys.stderr)

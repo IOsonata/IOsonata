@@ -62,6 +62,28 @@ CoreBluetooth UUID rather than a Bluetooth MAC address. Grant Bluetooth
 access if macOS prompts for it. No GATT connection or firmware update is
 performed by discovery. USB operation does not require Bleak.
 
+The maintainer's iMac detected IOsonataOTA using native BLE discovery
+on the IBK-NRF52840.
+
+## BLE installation
+
+Install only the BLE extra of the Python SMP client:
+
+```sh
+python3 -m pip install --only-binary=cbor2 'smpclient[ble]'
+python3 Python/iodfu.py update --transport ble /path/to/signed-release.bin
+```
+
+Do not install the all or HCI firmware extras: they are not needed. With
+more than one IOsonataOTA candidate, select the identifier using
+`--device` from the list command. The same trusted product key and
+confirmation prompt are used as with USB. The selected device must be
+running the compatible BleOta application. The utility installs the signed
+release via the existing SMP client, verifies the staged image, marks it
+for installation and requests restart. It then reconnects to the selected
+device and checks the running version, hash and image state. A restart
+request alone is not reported as successful installation.
+
 ## Design state
 
 `DfuTransport` describes the host operations used by `Update`. The
@@ -71,10 +93,10 @@ signature verification on the target remains authoritative. The signed
 image format does not in itself identify all compatible hardware, so a
 product must supply its own trusted key and appropriate release.
 
-USB installation is hardware validated. Native BLE discovery is implemented
-and awaits hardware validation. BLE installation, IOsonata wire-protocol
-integration, standalone transport implementations and the graphical
-application are pending.
+USB installation and native BLE discovery are hardware validated. BLE
+installation is implemented and awaits hardware validation. IOsonata
+wire-protocol integration, standalone transport implementations and the
+graphical application are pending.
 
 Host-only tests use simulated command results:
 

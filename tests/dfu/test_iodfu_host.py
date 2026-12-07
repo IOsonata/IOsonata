@@ -6,14 +6,15 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Python"))
 
 import iodfu
+from iodfu_ble import SmpBleTransport
 
 from iodfu_host import (BleDfuDevice, DfuDevice, DfuError, DfuRelease, ParseDevices,
-                        ParseBleDevices, ScanBleDevices,
+                        ParseBleDevices, ScanBleDevices, SelectBleDevice,
                         ParseImageState, PrepareRelease, SelectDevice,
                         SmpUsbTransport, Update)
 
@@ -113,6 +114,32 @@ class DfuHostTest(unittest.TestCase):
         self.assertEqual(output.getvalue(), "IOsonataOTA  A\n")
         self.assertEqual(self.Runner.Calls, [])
 
+    def test_ble_selection(self):
+        devices = [BleDfuDevice("A", "IOsonataOTA"), BleDfuDevice("B", "IOsonataOTA")]
+        with self.assertRaises(DfuError):
+            SelectBleDevice(scan=lambda: devices)
+        self.assertEqual(SelectBleDevice("b", scan=lambda: devices), devices[1])
+        with self.assertRaises(DfuError):
+            SelectBleDevice("C", scan=lambda: devices)
+
+    def test_ble_cli_confirmed_update(self):
+        device = BleDfuDevice("A", "IOsonataOTA")
+
+        @contextlib.contextmanager
+        def prepared(*args):
+            yield self.Release
+
+        transport = SimpleNamespace(Select=lambda _: device, Install=lambda *args: None)
+        with patch.object(iodfu, "SmpBleTransport", return_value=transport), \
+                patch.object(iodfu, "PrepareRelease", side_effect=prepared), \
+                patch.object(transport, "Install") as install, \
+                patch("sys.argv", ["iodfu.py", "update", "signed.bin", "--key",
+                                   "key.pem", "--transport", "ble", "--device", "A"]), \
+                patch("builtins.input", return_value="y"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(iodfu.main(), 0)
+        install.assert_called_once_with(device, self.Release)
+
     def test_ble_dependency_missing(self):
         with patch.dict(sys.modules, {"bleak": None}):
             with self.assertRaisesRegex(DfuError, "requires bleak"):
@@ -205,6 +232,55 @@ class DfuHostTest(unittest.TestCase):
             with self.assertRaises(DfuError):
                 with PrepareRelease(source, key, run=verify):
                     self.fail("Invalid signature accepted")
+
+
+class BleInstallationTest(unittest.IsolatedAsyncioTestCase):
+    async def test_normal_signed_installation(self):
+        calls = []
+        device = BleDfuDevice("A", "IOsonataOTA")
+        old = SimpleNamespace(slot=0, hash=bytes(32), version="1.2.0",
+                              bootable=True, active=True, confirmed=True)
+        staged = SimpleNamespace(slot=1, hash=bytes.fromhex(DIGEST), version="1.3.0",
+                                 bootable=True, pending=False, permanent=False)
+        pending = SimpleNamespace(**vars(staged))
+        pending.pending = True
+        pending.permanent = True
+        running = SimpleNamespace(slot=0, hash=bytes.fromhex(DIGEST), version="1.3.0",
+                                  bootable=True, active=True, confirmed=True)
+        states = iter([[old], [old, staged], [old, pending], [running]])
+
+        class Connection:
+            def __init__(self, transport, identifier, timeout_s):
+                calls.append(("connect", identifier))
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                pass
+
+            async def request(self, command):
+                calls.append(command)
+                return SimpleNamespace(images=next(states) if command != "reset" else [])
+
+            async def upload(self, data):
+                calls.append("upload")
+                yield len(data)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "signed.bin"
+            path.write_bytes(b"signed firmware")
+            release = DfuRelease(path, "1.3.0", DIGEST)
+            with patch("iodfu_ble.asyncio.sleep", new=AsyncMock()):
+                result = await SmpBleTransport().RunInstallation(
+                    device, release, lambda _: None, Connection, object,
+                    lambda _: True, lambda: "read",
+                    lambda **kwargs: ("confirm", kwargs), lambda: "reset")
+        self.assertTrue(result)
+        self.assertEqual(calls, [
+            ("connect", "A"), "read", "upload", "read",
+            ("confirm", {"hash": bytes.fromhex(DIGEST), "confirm": True}),
+            "reset", ("connect", "A"), "read"])
 
 
 if __name__ == "__main__":

@@ -109,6 +109,18 @@ def ScanBleDevices(timeout=10):
     return ParseBleDevices(advertisements)
 
 
+def SelectBleDevice(device_id=None, scan=ScanBleDevices):
+    devices = scan()
+    if device_id:
+        devices = [device for device in devices
+                   if device.Id.casefold() == device_id.casefold()]
+    if len(devices) != 1:
+        if not devices:
+            raise DfuError("No matching IOsonataOTA device found")
+        raise DfuError("Multiple IOsonataOTA devices found; select one with --device")
+    return devices[0]
+
+
 def ParseImageState(output):
     images = []
     current = None
@@ -185,6 +197,12 @@ class SmpUsbTransport(DfuTransport):
 
     def __init__(self, run=Run):
         self.Run = run
+
+    def Select(self, identifier=None):
+        return SelectDevice(self, identifier)
+
+    def Install(self, device, release, notify=print):
+        Update(self, device, release, notify)
 
     def Devices(self):
         return ParseDevices(self.Run(["nrfutil", "device", "list",
