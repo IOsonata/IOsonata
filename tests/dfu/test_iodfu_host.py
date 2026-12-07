@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Python"))
 
 import iodfu
 from iodfu_ble import SmpBleTransport
+from iodfu_gui import InstallSelected
 
 from iodfu_host import (BleDfuDevice, DfuDevice, DfuError, DfuRelease, ParseDevices,
                         ParseBleDevices, ScanBleDevices, SelectBleDevice,
@@ -269,6 +270,57 @@ class DfuHostTest(unittest.TestCase):
             with self.assertRaises(DfuError):
                 with PrepareRelease(source, key, run=verify):
                     self.fail("Invalid signature accepted")
+
+
+class GuiInstallationTest(unittest.TestCase):
+    def setUp(self):
+        self.Release = DfuRelease(Path("signed.bin"), "1.4.0", DIGEST)
+        self.Device = BleDfuDevice("A", "IOsonataOTA")
+
+    @contextlib.contextmanager
+    def Prepare(self, firmware, key):
+        self.assertEqual(firmware, Path("signed.bin"))
+        self.assertEqual(key, Path("key.pem"))
+        yield self.Release
+
+    def test_gui_confirmed_ble_update(self):
+        calls = []
+        transport = SimpleNamespace(Select=lambda identifier: self.Device,
+                                    Install=lambda *args, **kwargs: calls.append((args, kwargs)))
+        notify = lambda _: None
+        progress = lambda _: None
+        self.assertTrue(InstallSelected(
+            "Bluetooth", transport, self.Device, Path("signed.bin"), Path("key.pem"),
+            lambda device, release: device == self.Device and release == self.Release,
+            notify, progress, prepare=self.Prepare))
+        self.assertEqual(calls, [((self.Device, self.Release),
+                                  {"notify": notify, "progress": progress})])
+
+    def test_gui_cancel_never_installs(self):
+        transport = SimpleNamespace(Select=lambda identifier: self.Device,
+                                    Install=lambda *args, **kwargs: self.fail("Unexpected installation"))
+        self.assertFalse(InstallSelected(
+            "Bluetooth", transport, self.Device, Path("signed.bin"), Path("key.pem"),
+            lambda *args: False, lambda _: None, lambda _: None, prepare=self.Prepare))
+
+    def test_gui_changed_selection_never_installs(self):
+        transport = SimpleNamespace(Select=lambda identifier: BleDfuDevice("B", "IOsonataOTA"),
+                                    Install=lambda *args, **kwargs: self.fail("Unexpected installation"))
+        with self.assertRaises(DfuError):
+            InstallSelected("Bluetooth", transport, self.Device,
+                            Path("signed.bin"), Path("key.pem"),
+                            lambda *args: self.fail("Unexpected confirmation"),
+                            lambda _: None, lambda _: None, prepare=self.Prepare)
+
+    def test_gui_usb_uses_existing_installation(self):
+        calls = []
+        transport = SimpleNamespace(Select=lambda identifier: DEVICE,
+                                    Install=lambda *args, **kwargs: calls.append((args, kwargs)))
+        notify = lambda _: None
+        self.assertTrue(InstallSelected(
+            "USB", transport, DEVICE, Path("signed.bin"), Path("key.pem"),
+            lambda *args: True, notify, lambda _: None, prepare=self.Prepare))
+        self.assertEqual(calls, [((DEVICE, self.Release), {"notify": notify})])
 
 
 class BleInstallationTest(unittest.IsolatedAsyncioTestCase):

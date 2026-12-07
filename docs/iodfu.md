@@ -93,6 +93,24 @@ staged image verification, restart, reconnection and verification of the
 running image passed. No USB recovery, external BLE adapter or Zephyr
 component was needed for this update.
 
+## Desktop application
+
+The Tkinter desktop application uses the same verified-release and
+installation functions as the CLI. The trusted product verification key
+must be configured before starting the application:
+
+```sh
+python3 Python/iodfu_gui.py --key /path/to/product-public-key.pem
+```
+
+Select USB or Bluetooth, select the device, browse for a signed BIN file
+and click Update Firmware. Confirm the displayed device and verified
+version. Wait for the completion status before disconnecting the device.
+The Bluetooth upload reports percentage; USB shows activity until the
+external client reports upload completion. Both use the existing image
+verification and restart checks. The GUI requires Python with Tkinter
+support. No additional embedded firmware is needed.
+
 ## Design state
 
 `DfuTransport` describes the host operations used by `Update`. The
@@ -104,7 +122,8 @@ product must supply its own trusted key and appropriate release.
 
 USB and native BLE discovery and signed installation are hardware validated
 on IBK-NRF52840. IOsonata wire-protocol integration, standalone transport
-implementations and the graphical application are pending.
+implementations are pending. The desktop application is implemented and
+awaits desktop and hardware validation.
 
 Host-only tests use simulated command results:
 
