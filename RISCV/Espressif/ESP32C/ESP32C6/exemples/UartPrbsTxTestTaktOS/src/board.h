@@ -9,6 +9,8 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 
 #include "esp32xx_uart.h"
 
+#define TAKTOS_APP_SOFTINT_ADDR ESP32_CLINT_M_BASE
+
 #define UART_DEVNO 0
 #define UART_BAUDRATE 1000000
 #define UART_INT_MODE true

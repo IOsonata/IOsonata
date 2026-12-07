@@ -20,7 +20,7 @@
 						<toolChain id="ilg.gnumcueclipse.managedbuild.cross.riscv.toolchain.elf.debug.esp32c6.uartprbstxtesttaktos.2" name="RISC-V Cross GCC" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.toolchain.elf.debug">
 							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.base.esp32c6.uartprbstxtesttaktos.3" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.base" valueType="enumerated" name="Architecture" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.arch.rv32i" />
 							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.multiply.esp32c6.uartprbstxtesttaktos.4" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.multiply" valueType="boolean" value="true" />
-							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic.esp32c6.uartprbstxtesttaktos.5" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic" valueType="boolean" value="false" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic.esp32c6.uartprbstxtesttaktos.5" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic" valueType="boolean" value="true" />
 							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.compressed.esp32c6.uartprbstxtesttaktos.6" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.compressed" valueType="boolean" value="true" />
 							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.extensions.esp32c6.uartprbstxtesttaktos.7" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.extensions" valueType="string" name="Other extensions" value="zicsr" />
 							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.abi.integer.esp32c6.uartprbstxtesttaktos.8" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.abi.integer" valueType="enumerated" name="Integer ABI" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.abi.integer.ilp32" />
@@ -67,7 +67,6 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/RISCV/include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/RISCV/rv32/include&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/KVB/Targets/ESP32C6/include&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.esp32c6.uartprbstxtesttaktos.37" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std" valueType="enumerated" name="Language standard" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.gnu11" />
 								<inputType id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.input.esp32c6.uartprbstxtesttaktos.38" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.input" />
@@ -84,7 +83,6 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/RISCV/include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/RISCV/rv32/include&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/KVB/Targets/ESP32C6/include&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.std.esp32c6.uartprbstxtesttaktos.s1" name="Language standard" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.std" useByScannerDiscovery="true" value="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.std.gnucpp23" valueType="enumerated"/>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.noexceptions.esp32c6.uartprbstxtesttaktos.42" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.noexceptions" valueType="boolean" value="true" />
@@ -160,7 +158,7 @@
 						<toolChain id="ilg.gnumcueclipse.managedbuild.cross.riscv.toolchain.elf.release.esp32c6.uartprbstxtesttaktos.67" name="RISC-V Cross GCC" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.toolchain.elf.release">
 							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.base.esp32c6.uartprbstxtesttaktos.68" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.base" valueType="enumerated" name="Architecture" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.arch.rv32i" />
 							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.multiply.esp32c6.uartprbstxtesttaktos.69" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.multiply" valueType="boolean" value="true" />
-							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic.esp32c6.uartprbstxtesttaktos.70" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic" valueType="boolean" value="false" />
+							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic.esp32c6.uartprbstxtesttaktos.70" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.atomic" valueType="boolean" value="true" />
 							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.compressed.esp32c6.uartprbstxtesttaktos.71" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.compressed" valueType="boolean" value="true" />
 							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.extensions.esp32c6.uartprbstxtesttaktos.72" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.isa.extensions" valueType="string" name="Other extensions" value="zicsr" />
 							<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.abi.integer.esp32c6.uartprbstxtesttaktos.73" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.target.abi.integer" valueType="enumerated" name="Integer ABI" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.abi.integer.ilp32" />
@@ -208,7 +206,6 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/RISCV/include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/RISCV/rv32/include&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/KVB/Targets/ESP32C6/include&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.esp32c6.uartprbstxtesttaktos.102" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std" valueType="enumerated" name="Language standard" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.gnu11" />
 								<inputType id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.input.esp32c6.uartprbstxtesttaktos.103" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.compiler.input" />
@@ -226,7 +223,6 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/RISCV/include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/RISCV/rv32/include&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../TaktOS/KVB/Targets/ESP32C6/include&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.std.esp32c6.uartprbstxtesttaktos.s2" name="Language standard" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.std" useByScannerDiscovery="true" value="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.std.gnucpp23" valueType="enumerated"/>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.noexceptions.esp32c6.uartprbstxtesttaktos.107" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.noexceptions" valueType="boolean" value="true" />
