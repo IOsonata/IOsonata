@@ -20,6 +20,8 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include <stdbool.h>
 
 extern void RISCV_TrapHandler(void);
+// Optional complete software-interrupt entry; other inputs keep normal dispatch.
+void MSIP_IRQHandler(void) __attribute__((weak, alias("RISCV_TrapHandler")));
 
 __asm__(
     ".pushsection .iram.text.vectors,\"ax\",@progbits\n"
@@ -29,7 +31,11 @@ __asm__(
     ".global RISCV_VectorTable\n"
     ".type RISCV_VectorTable, @function\n"
     "RISCV_VectorTable:\n"
-    "  .rept 32\n"
+    "  .rept 3\n"
+    "    jal x0, RISCV_TrapHandler\n"
+    "  .endr\n"
+    "    jal x0, MSIP_IRQHandler\n"
+    "  .rept 28\n"
     "    jal x0, RISCV_TrapHandler\n"
     "  .endr\n"
     ".global RISCV_VectorTableEnd\n"
