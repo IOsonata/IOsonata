@@ -245,4 +245,3 @@ void RISCV_TrapHandler(void)
     g_Esp32C3UnhandledTrapCount++;
     DEF_IRQHandler();
 }
-

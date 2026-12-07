@@ -112,4 +112,3 @@ void SystemInit(void)
 	// input still disabled and mstatus.MIE clear. Drivers enable their inputs.
 	__asm volatile("csrw mie, %0" : : "r"(UINT32_MAX) : "memory");
 }
-

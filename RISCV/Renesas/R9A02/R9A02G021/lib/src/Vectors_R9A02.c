@@ -338,4 +338,3 @@ void R9a02TrapInit(void)
 
 	R9A02_CPU_AUX_NMIADDR = (uint32_t)(uintptr_t)R9a02NmiEntry;
 }
-
