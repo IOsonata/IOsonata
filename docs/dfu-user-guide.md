@@ -390,9 +390,14 @@ investigation were subsequently reverted. The Nordic controller source,
 header and the two affected USB regression tests were restored exactly
 to their contents before the DFU squash merge (main a8ae6330), preserving
 the previously performance-tuned USB baseline. The restored driver
-passed the seven Nordic USB host regression suites. The hardware DFU
-results below were obtained before this restoration; the restored
-driver's production-board DFU path has not yet been rerun.
+passed the seven Nordic USB host regression suites. On December 6, 2026,
+the maintainer reran DfuBoot on IBK-NRF52840 with the restored driver.
+The USB-only SMP probe passed, a normal signed version 1.3.0 upload
+completed in about two seconds, and the read-only status check verified
+the installed version, hash, bootable and confirmed states. After reset,
+`IOsonataOTA` advertised successfully. Native USB DFU revalidation with
+the restored driver passed. The earlier counter and interruption results
+below were obtained before this restoration.
 
 The BLYST840 passed CDC loopback on both branches. With DfuBoot running
 on the BLYST840, using IDAP-Link for programming and native USB for CDC,
