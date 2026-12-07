@@ -143,6 +143,20 @@ def ParseImageState(output):
     return state
 
 
+def ReleaseVersion(value):
+    """Canonical signed image version, including the optional build number."""
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:[+.]([0-9]+))?", value)
+    if not match:
+        raise DfuError("Use major.minor.revision[+build] for the firmware version")
+    fields = tuple(int(field or "0") for field in match.groups())
+    if any(number > limit for number, limit in zip(fields, (255, 255, 65535, 4294967295))):
+        raise DfuError("Firmware version exceeds the image header field sizes")
+    version = ".".join(str(field) for field in fields[:3])
+    if fields[3]:
+        version += f"+{fields[3]}"
+    return version
+
+
 def VerifyRelease(path, key, run=Run):
     if path.suffix.lower() != ".bin":
         raise DfuError("Select a signed BIN file")
@@ -153,7 +167,7 @@ def VerifyRelease(path, key, run=Run):
                        output, re.MULTILINE)
     if not version or not digest:
         raise DfuError("Could not read the verified image version and digest")
-    return DfuRelease(path, version.group(1).removesuffix("+0"),
+    return DfuRelease(path, ReleaseVersion(version.group(1)),
                       digest.group(1).lower())
 
 
@@ -245,6 +259,7 @@ def Update(transport, device, release, notify=print):
     transport.Upload(device, release)
     notify("Verifying installed firmware...")
     state = transport.ImageState(device)
+    state["version"] = ReleaseVersion(state["version"])
     expected = {"version": release.Version, "hash": release.Digest,
                 "bootable": "true", "confirmed": "true"}
     for field, value in expected.items():

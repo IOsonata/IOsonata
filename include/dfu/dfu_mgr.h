@@ -109,7 +109,7 @@ typedef struct __DfuMgr_Cfg {
 	const DfuStore_t *pStore;	//!< Slot 1, or slot 0 in direct mode
 	bool bDirect;				//!< Payload into slot 0, record last (stage 0)
 	bool bManifestOnly;			//!< Refuse BeginImage (stage 0)
-	bool bAllowDowngrade;		//!< Take an image older than slot 0
+
 	HashEngine *pHash;			//!< SHA-256
 	const DfuBootCfg_t *pBoot;	//!< Keys and verify engine. Needed in direct
 								//!< mode; in slot 1 mode, when given, a
@@ -154,8 +154,8 @@ public:
 	 * @brief	Start an upload of a whole image sent in order.
 	 *
 	 * In direct mode the record is erased only once the whole header is in:
-	 * Write refuses an image older than slot 0 there (DFU_MGR_ERR_VERSION,
-	 * unless downgrade is allowed) and slot 0 stays startable.
+	 * Write refuses an image older than the accepted version there
+	 * (DFU_MGR_ERR_VERSION) and slot 0 stays startable.
 	 *
 	 * @param	Len : Image length, header to last TLV.
 	 *
@@ -227,7 +227,7 @@ public:
 	bool Active(void) const { return vState == DFU_MGR_STATE_RECV; }
 	bool Manifest(void) const { return vbManifest; }
 	bool Direct(void) const { return vCfg.bDirect; }
-	bool AllowDowngrade(void) const { return vCfg.bAllowDowngrade; }
+
 
 	/// Bytes taken, payload (manifest) or image (image).
 	uint32_t Offset(void) const { return vOff; }
@@ -241,7 +241,7 @@ public:
 	/// Largest image this takes, header to last TLV.
 	uint32_t MaxLen(void) const { return vWr.MaxLen(); }
 
-	/// Version of the image in slot 0, zero when there is none.
+	/// Minimum accepted release version, including during direct recovery.
 	const DfuImgVer_t &CurVer(void) const { return vCurVer; }
 
 	const DfuLayout_t &Layout(void) const { return vLay; }
@@ -265,7 +265,6 @@ public:
 
 private:
 	bool InitStore(const DfuMgrCfg_t &Cfg);
-	int CheckCounter(uint32_t Counter) const;
 	int Fail(int Res) { vState = DFU_MGR_STATE_IDLE; vWr.Abort(); return Res; }
 
 	DfuMgrCfg_t vCfg;
@@ -282,7 +281,6 @@ private:
 	uint32_t vTlvLen;			//!< Manifest: TLV bytes, after the header
 	uint8_t vSha[32];			//!< Manifest: the SHA-256 value signed
 	DfuImgVer_t vCurVer;
-	uint32_t vCurCnt;			//!< Authenticated floor retained through a direct upload
 };
 
 #endif

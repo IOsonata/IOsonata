@@ -31,12 +31,12 @@ LAYOUT_BASE := -no-pie \
 	-Wl,--defsym,__dfu_slot1_end=0x10022000 \
 	-Wl,--defsym,__dfu_flag=0x1003FFF0
 
-# Optional security counter area. The noarea targets omit both symbols.
-LAYOUT_CNT := \
-	-Wl,--defsym,__dfu_cnt_start=0x10022000 \
-	-Wl,--defsym,__dfu_cnt_end=0x10023000
+# Optional release version area. The noarea targets omit both symbols.
+LAYOUT_VERSION := \
+	-Wl,--defsym,__dfu_ver_start=0x10022000 \
+	-Wl,--defsym,__dfu_ver_end=0x10023000
 
-LAYOUT := $(LAYOUT_BASE) $(LAYOUT_CNT)
+LAYOUT := $(LAYOUT_BASE) $(LAYOUT_VERSION)
 
 CRYPTO_SRC := \
 	$(ROOT)/src/crypto/crypto_softsha256.cpp \
@@ -60,7 +60,7 @@ UECC_OBJ := $(BUILD_DIR)/uECC.o $(BUILD_DIR)/cbor.o $(BUILD_DIR)/crc.o \
 	$(BUILD_DIR)/base64.o
 
 TESTS := $(BUILD_DIR)/dfu_image_test $(BUILD_DIR)/dfu_boot_test \
-	$(BUILD_DIR)/dfu_seccnt_test $(BUILD_DIR)/dfu_seccnt_noarea_test \
+	$(BUILD_DIR)/dfu_version_test $(BUILD_DIR)/dfu_version_noarea_test \
 	$(BUILD_DIR)/dfu_mgr_test $(BUILD_DIR)/dfu_mgr_noarea_test $(BUILD_DIR)/dfu_wire_test \
 	$(BUILD_DIR)/dfu_smp_test $(BUILD_DIR)/bt_dfu_smp_test \
 	$(BUILD_DIR)/dfu_serial_test $(BUILD_DIR)/dfu_http_test
@@ -104,16 +104,16 @@ $(BUILD_DIR)/dfu_boot_test: dfu_boot_test.cpp $(ROOT)/src/dfu/dfu_boot.cpp \
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SANITIZERS) -x c++ $(filter %.cpp,$^) \
 		-x none $(UECC_OBJ) $(LAYOUT) -o $@
 
-$(BUILD_DIR)/dfu_seccnt_test: dfu_seccnt_test.cpp $(ROOT)/src/dfu/dfu_boot.cpp \
+$(BUILD_DIR)/dfu_version_test: dfu_version_test.cpp $(ROOT)/src/dfu/dfu_boot.cpp \
 		$(DFU_SRC) $(HOST_SRC) $(CRYPTO_SRC) $(UECC_OBJ) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(SANITIZERS) -x c++ $(filter %.cpp,$^) \
 		-x none $(UECC_OBJ) $(LAYOUT) -o $@
 
-# The same test on a layout with no counter area.
-$(BUILD_DIR)/dfu_seccnt_noarea_test: dfu_seccnt_test.cpp \
+# The same test on a layout with no version area.
+$(BUILD_DIR)/dfu_version_noarea_test: dfu_version_test.cpp \
 		$(ROOT)/src/dfu/dfu_boot.cpp $(DFU_SRC) $(HOST_SRC) $(CRYPTO_SRC) \
 		$(UECC_OBJ) | $(BUILD_DIR)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DSECCNT_NO_AREA $(SANITIZERS) -x c++ \
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DVERSION_NO_AREA $(SANITIZERS) -x c++ \
 		$(filter %.cpp,$^) -x none $(UECC_OBJ) $(LAYOUT_BASE) -o $@
 
 LZMA_OBJ := $(addprefix $(BUILD_DIR)/,Lzma2Dec.o LzmaDec.o Bra.o)
@@ -178,11 +178,11 @@ $(BUILD_DIR)/dfu_serial_host: dfu_serial_host.cpp $(ROOT)/src/dfu/dfu_serial.cpp
 test: $(TESTS) $(BUILD_DIR)/dfu_prod_boot images
 	$(PYTHON) cdc_wait_test.py
 	$(PYTHON) -m unittest discover -s . -p test_iodfu_host.py
-	$(PYTHON) counter_layout_test.py "$(CXX)"
+	$(PYTHON) version_layout_test.py "$(CXX)"
 	$(TEST_ENV) $(BUILD_DIR)/dfu_image_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_boot_test $(IMG_DIR)
-	$(TEST_ENV) $(BUILD_DIR)/dfu_seccnt_test $(IMG_DIR)
-	$(TEST_ENV) $(BUILD_DIR)/dfu_seccnt_noarea_test $(IMG_DIR)
+	$(TEST_ENV) $(BUILD_DIR)/dfu_version_test $(IMG_DIR)
+	$(TEST_ENV) $(BUILD_DIR)/dfu_version_noarea_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_mgr_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_mgr_noarea_test $(IMG_DIR)
 	$(TEST_ENV) $(BUILD_DIR)/dfu_wire_test $(IMG_DIR)

@@ -35,12 +35,12 @@ with tempfile.TemporaryDirectory() as tmp:
         input='#include "dfu/dfu_boot.h"\n'
               'int main() { DfuLayout_t lay; return DfuLayoutGet(&lay) ? 0 : 1; }\n')
     for start, end, valid in cases:
-        symbols = dict(regions, cnt_start=start, cnt_end=end)
+        symbols = dict(regions, ver_start=start, ver_end=end)
         link = [f"-Wl,--defsym,__dfu_{name}={value:#x}"
                 for name, value in symbols.items() if value is not None]
         run(compiler + ["-no-pie", "-Wl,--gc-sections", *link, "check.o", "host.o",
                         "layout.o", "-o", "check"])
         result = subprocess.run(["./check"], cwd=tmp).returncode
         if result != int(not valid):
-            sys.exit(f"counter area {start}..{end}: returned {result}, expected valid={valid}")
-print(f"counter_layout_test: {len(cases)} passed")
+            sys.exit(f"version area {start}..{end}: returned {result}, expected valid={valid}")
+print(f"version_layout_test: {len(cases)} passed")

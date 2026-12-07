@@ -287,7 +287,7 @@ static void Test(HostMem Kind)
 
 	DfuMgrCfg_t mc = {
 		.pStore = &st, .bDirect = true, .bManifestOnly = true,
-		.bAllowDowngrade = false, .pHash = s_Sha, .pBoot = &s_BootCfg,
+		.pHash = s_Sha, .pBoot = &s_BootCfg,
 	};
 	DfuMgr mgr;
 	CHECK(mgr.Init(mc));
@@ -510,7 +510,7 @@ static void Fuzz(HostMem Kind)
 	CHECK(DfuStoreTgt(&st, HOST_SLOT0, HOST_SLOT0_SIZE));
 	DfuMgrCfg_t mc = {
 		.pStore = &st, .bDirect = true, .bManifestOnly = true,
-		.bAllowDowngrade = true, .pHash = s_Sha, .pBoot = &s_BootCfg,
+		.pHash = s_Sha, .pBoot = &s_BootCfg,
 	};
 	DfuMgr mgr;
 	CHECK(mgr.Init(mc));

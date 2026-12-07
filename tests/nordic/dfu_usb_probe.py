@@ -73,7 +73,7 @@ def port_probe(port, operation="parameters"):
 
 def capture(snr):
     import pylink
-    from dfu_counter_bench import read_core_register, read_pc
+    from dfu_board_tools import read_core_register, read_pc
 
     link = pylink.JLink()
     link.open(serial_no=int(snr))
@@ -151,7 +151,7 @@ def main():
             from dfu_usb_recovery import enter_recovery
             probe = select_probe(args.snr)
             if args.refresh_boot:
-                from dfu_counter_bench import refresh_boot
+                from dfu_board_tools import refresh_boot
                 refresh_boot(Path(work), probe)
             print("Entering the installed DfuBoot through J-Link. Leave the buttons released.", flush=True)
             ports = [asyncio.run(enter_recovery(probe))]

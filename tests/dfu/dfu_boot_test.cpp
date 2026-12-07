@@ -81,7 +81,7 @@ static void Install(const std::vector<uint8_t> &File)
 
 static void TestBasic(HostMem Kind)
 {
-	s_Cfg.bAllowDowngrade = true;
+
 	HostFlashInit(Kind);
 
 	DfuLayout_t lay;
@@ -114,11 +114,11 @@ static void TestBasic(HostMem Kind)
 	CHECK(*(const uint32_t *)HostFlash(HOST_REC) == DFU_REC_MAGIC);
 	std::vector<uint8_t> vp = Img("v2_prot.bin");
 	Install(vp);
-	s_Cfg.bAllowDowngrade = false;
+
 	HostPutSlot1(v1, true);
 	CHECK(Boot() == 1 && Slot0Is(vp));
 	CHECK(HostDone() == DFU_TRAILER_DONE);
-	s_Cfg.bAllowDowngrade = true;
+	HostFlashInit(Kind);
 	Install(v1);
 
 	// Refused images: marked done, slot 0 untouched, old image starts.
@@ -146,6 +146,7 @@ static void TestBasic(HostMem Kind)
 
 	// Now only the second key signed slot 0: with one key it does not start.
 	CHECK(Boot() == 0 && s_Res == DFU_IMG_ERR_KEY);
+	HostFlashInit(Kind);
 	Install(v1);
 
 	// Not pending: nothing happens, whatever slot 1 holds.
@@ -157,7 +158,7 @@ static void TestBasic(HostMem Kind)
 	HostFlash(HOST_SLOT0)[100] ^= 0x40;
 	CHECK(Boot() == 0 && s_Res == DFU_IMG_ERR_HASH);
 	s_Cfg.bVerifySlot0 = false;
-	CHECK(Boot() == 1);
+	CHECK(Boot() == 0 && s_Res == DFU_IMG_ERR_HASH);
 	s_Cfg.bVerifySlot0 = true;
 	HostFlash(HOST_SLOT0)[100] ^= 0x40;
 
@@ -180,13 +181,11 @@ static void TestBasic(HostMem Kind)
 	HostPutSlot1(v2, true);
 	*(volatile uint32_t *)HostFlash(HOST_FLAG) = DFU_FLAG_RECOVERY;
 	CHECK(Boot() == 0 && s_Res == DFU_IMG_OK && Slot0Is(v2));
-	Install(v1);
 
 	// A payload with a page of ones, then another image over it: on ECC
 	// flash the page must be erased although it reads as erased.
 	std::vector<uint8_t> v4 = Img("v4.bin");
 	Install(v4);
-	Install(v1);
 	Install(v4);
 
 	// A Done write cut by power loss: not erased, not DONE. It counts as
@@ -204,7 +203,7 @@ static void TestBasic(HostMem Kind)
 // end it must be v2.
 static void TestPowerLoss(HostMem Kind)
 {
-	s_Cfg.bAllowDowngrade = false;
+
 	std::vector<uint8_t> v1 = Img("v1.bin"), v2 = Img("v2.bin");
 	int cuts = 0;
 

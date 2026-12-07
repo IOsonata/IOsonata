@@ -12,8 +12,8 @@ signature, installs the image into slot 0 and starts it.
 The flash layout is the project's linker script, which includes the one the
 boot uses, see docs/architecture/dfu.md. Build this application, sign it:
 
-	imgtool sign -k dfu_dev_key.pem --header-size 0x20 --pad-header --align 4 \
-		-v 1.0.1 -S <slot 1 size - 32> BleOta.bin BleOta_signed.bin
+	python3 Python/iodfu.py sign --key dfu_dev_key.pem --version 1.0.1 \
+		--slot-size <slot 1 size - 32> BleOta.bin BleOta_signed.bin
 
 The last 32 bytes of slot 1 are its trailer, two 16 byte state units; on a
 part whose program unit is larger, two of those units.
@@ -269,7 +269,6 @@ static bool OtaInit(void)
 		.pStore = &s_Slot1Store,
 		.bDirect = false,
 		.bManifestOnly = false,
-		.bAllowDowngrade = false,
 		.pHash = CryptoSoftSha256Create(s_ShaMem, sizeof(s_ShaMem)),
 		.pBoot = nullptr,
 	};

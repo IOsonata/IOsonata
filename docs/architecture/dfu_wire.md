@@ -61,7 +61,7 @@ Three layers, each swappable without touching the others:
 DfuMgr (include/dfu/dfu_mgr.h), over DfuWriter and the boot checks:
 
     Init(DfuMgrCfg_t)                store, direct or slot 1, keys, hash,
-                                     bManifestOnly, bAllowDowngrade
+                                     bManifestOnly
     BeginManifest(p, len)            header + TLVs, signature checked first
     BeginImage(len)                  image in order, checked at Finish
     Write(off, p, len)               payload or image offset; a resend of
@@ -163,7 +163,7 @@ Response body:
     Status      u8    0
     ProtoVer    u8    1
     State       u8    0 idle, 1 receiving, 2 complete
-    Flags       u8    bit 0 downgrade allowed
+    Flags       u8    reserved, zero
     MaxBody     u16
     WriteUnit   u16   DfuTgtWriteUnit
     EraseMaxMs  u16   worst case one erase unit takes, for host timeouts
@@ -194,7 +194,7 @@ Device steps, in order, stopping on the first failure:
    one ECDSA P-256 signature (0x22). Other types skipped by length.
 3. Key hash equals SHA-256 of the boot key.
 4. ECDSA P-256 verify of the signature over the SHA-256 TLV value.
-5. Version: header version >= CurVer unless downgrade is allowed.
+5. Version: header version >= CurVer.
 
 Only after step 5: the header and TLVs stay in RAM (record body), the
 record is erased so slot 0 is no longer startable, State becomes
@@ -259,7 +259,7 @@ recovery service. The host script exposes it with `--enter`.
     5   ERR_TLV        TLV area malformed or a TLV missing or repeated
     6   ERR_KEY        key hash not ours
     7   ERR_SIG        signature bad
-    8   ERR_VERSION    older than slot 0, downgrade not allowed
+    8   ERR_VERSION    older than the accepted version
     9   ERR_OFFSET     offset past what the device holds
     10  ERR_FLASH      erase or program failed
     11  ERR_HASH       payload hash differs from the signed digest
@@ -369,8 +369,7 @@ carry only the check); exit handlers and the heap. What came: DfuWire
 
 ## 15. Configuration and remaining work
 
-- Downgrade is refused by default. Stage 0 maps `DFU_BOOT_ALLOW_DOWNGRADE`
-  to the wired recovery manager and the staged-image installer.
+- A lower signed release version is refused. An equal version can be retried.
 - ENTER is implemented; applications must supply its transport and polling.
 - MaxBody defaults to 512 through `DFU_BOOT_BUFSIZE`.
 - A USB DFU-class protocol and Web Serial client are not supplied.

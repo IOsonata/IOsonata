@@ -84,7 +84,6 @@ SOFTWARE.
 
 #define DFU_REC_MAGIC			0x43455244UL	//!< "DREC"
 
-#define DFU_CNT_MAGIC			0x544E4353UL	//!< "SCNT", a security counter unit
 
 /// Smallest state unit, whatever the program unit.
 #define DFU_STATE_UNIT_MIN		16
@@ -106,9 +105,8 @@ typedef struct __Dfu_Rec_Info {
 
 #pragma pack(pop)
 
-/// Where things are, from the linker symbols. The security counter area is
-/// optional: a layout without it keeps the counter of the image in slot 0 as
-/// the only persistent copy of its counter.
+/// Where things are, from the linker symbols. A dedicated version area
+/// preserves the accepted release version independently of the slot 0 record.
 typedef struct __Dfu_Layout {
 	uintptr_t Slot0;			//!< Application run address
 	uint32_t Slot0Size;
@@ -117,8 +115,8 @@ typedef struct __Dfu_Layout {
 	uintptr_t Rec;				//!< Slot 0 record
 	uint32_t RecSize;
 	uint32_t Unit;				//!< State unit, DfuStateUnit
-	uintptr_t Cnt;				//!< Security counter area, when there is one
-	uint32_t CntSize;			//!< 0 with no counter area
+	uintptr_t VerArea;				//!< Persistent version area, when there is one
+	uint32_t VerAreaSize;			//!< 0 with no dedicated version area
 } DfuLayout_t;
 
 /// Memory mapped region, the context of DfuMapRead.
@@ -215,35 +213,21 @@ bool DfuSlot0Read(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len);
 int DfuSlot0Parse(const DfuLayout_t &Lay, DfuImgInfo_t *pInfo);
 
 /**
- * @brief	Highest security counter recorded in the counter area.
+ * @brief	Highest complete signed release version persisted in flash.
  *
- * The area is a list of state units, each written once into erased memory:
- * the magic, the counter, and the counter inverted. A unit that is torn or
- * does not match is skipped. The area is never erased by the boot, so the
- * value survives an erased record and an interrupted install.
- *
- * @param	Lay : Layout.
- *
- * @return	The counter, 0 when the layout has no area or nothing is recorded.
+ * Each state unit holds two version words and their complements. Torn
+ * records are skipped. The area is independent of the slot 0 image.
+ * A layout without the area returns version zero here.
  */
-uint32_t DfuSecCntStored(const DfuLayout_t &Lay);
+DfuImgVer_t DfuVersionStored(const DfuLayout_t &Lay);
 
 /**
- * @brief	Record a security counter in the area.
+ * @brief	Record an authenticated release version before permanent installation.
  *
- * Call it only for an image whose hash and signature have been verified: a
- * counter is never lowered, so a value taken from an unchecked image would
- * lock out every legitimate update.
- *
- * @param	Lay : Layout.
- * @param	Cnt : The image's counter.
- *
- * @return	DFU_IMG_OK when the area holds Cnt or more afterwards, or the layout
- * 			has no area (the record holds the counter then), DFU_IMG_ERR_SECCNT
- * 			when every unit of the area is used, DFU_IMG_ERR_READ when the write
- * 			failed.
+ * Only call this after checking the image hash and signature. An older
+ * version is refused. The same version does not consume another unit.
  */
-int DfuSecCntRaise(const DfuLayout_t &Lay, uint32_t Cnt);
+int DfuVersionRaise(const DfuLayout_t &Lay, const DfuImgVer_t &Ver);
 
 /// Pending word of the slot 1 trailer, memory mapped.
 static inline uint32_t DfuTrailerPending(const DfuLayout_t &Lay) {
@@ -327,11 +311,11 @@ typedef struct __Dfu_Boot_Cfg {
 	SignEngine *pSign;			//!< P-256 verify
 	const DfuImgKey_t *pKey;	//!< Keys an image may be signed with
 	int NbKey;
-	bool bVerifySlot0;			//!< Always verify slot 0. Active counter storage
+	bool bVerifySlot0;			//!< Always verify slot 0. Active version storage
 								//!< also requires verification.
 	bool bAllowNoRec;			//!< Start slot 0 with no record. Debugger
 								//!< development only: it starts unsigned code
-	bool bAllowDowngrade = false;		//!< Install a staged image older than slot 0
+
 } DfuBootCfg_t;
 
 /**
