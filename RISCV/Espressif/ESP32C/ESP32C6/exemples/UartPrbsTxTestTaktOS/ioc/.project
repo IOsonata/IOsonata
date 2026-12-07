@@ -37,15 +37,5 @@
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/src/board.h</locationURI>
 		</link>
-		<link>
-			<name>src/takt_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-8-PROJECT_LOC/TaktOS/KVB/Targets/ESP32C6/src/takt_esp32c6.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/takt_esp32c6_vectors.S</name>
-			<type>1</type>
-			<locationURI>PARENT-8-PROJECT_LOC/TaktOS/KVB/Targets/ESP32C6/src/takt_esp32c6_vectors.S</locationURI>
-		</link>
 	</linkedResources>
 </projectDescription>

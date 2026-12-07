@@ -2,14 +2,16 @@
 """Read-only validation of an installed signed IOsonata firmware release.
 
 Uses the existing nrfutil mcu-manager command or a captured image-list report.
-Optionally checks recorded debugger return values. Does not reset, program,
-erase, interrupt power, or alter the device.
+Does not reset, program, erase or alter the device.
 """
 import argparse
 from pathlib import Path
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Python"))
+from iodfu_host import DfuError, ReleaseVersion
 
 
 def image_list(text):
@@ -35,8 +37,10 @@ def check_image(text, version, digest, active=None):
     if len(images) != 1:
         raise ValueError("Expected exactly one slot 0 entry")
     image = images[0]
+    if image.get("version"):
+        image["version"] = ReleaseVersion(image["version"])
     expected = {
-        "version": version,
+        "version": ReleaseVersion(version),
         "hash": digest.lower(),
         "bootable": "true",
         "confirmed": "true",
@@ -45,22 +49,6 @@ def check_image(text, version, digest, active=None):
         expected["active"] = active
     return [(key, image.get(key), want)
             for key, want in expected.items()]
-
-
-def check_counter(text, expected):
-    values = []
-    reading = False
-    for line in text.splitlines():
-        if line.startswith("Run till exit from"):
-            reading = "DfuSecCntStored" in line
-        match = re.fullmatch(r"Value returned is \$\d+ = (\d+)\s*", line)
-        if match and reading:
-            values.append(match.group(1))
-            reading = False
-    if not values:
-        raise ValueError("No DfuSecCntStored debugger return value found")
-    return [(f"counter reading {i + 1}", str(int(value)), str(expected))
-            for i, value in enumerate(values)]
 
 
 def report(results):
@@ -84,7 +72,7 @@ def signed_image_info(path, key):
                        flags=re.MULTILINE)
     if not version or not digest:
         raise ValueError("Could not read verified image version and digest")
-    return version.group(1).removesuffix("+0"), digest.group(1).lower()
+    return ReleaseVersion(version.group(1)), digest.group(1).lower()
 
 
 def main():
@@ -99,9 +87,6 @@ def main():
     parser.add_argument("--sha256",
                         help="Expected signed image SHA-256 digest")
     parser.add_argument("--active", choices=("true", "false"))
-    parser.add_argument("--counter", type=int)
-    parser.add_argument("--counter-log", type=Path, action="append", default=[],
-                        help="Saved read-only debugger output; may be repeated")
     args = parser.parse_args()
     if args.signed_image:
         if not args.key or args.version is not None or args.sha256 is not None:
@@ -110,11 +95,6 @@ def main():
         parser.error("Supply --signed-image and --key, or --version and --sha256")
     elif not re.fullmatch(r"[0-9a-fA-F]{64}", args.sha256):
         parser.error("--sha256 must contain 64 hexadecimal digits")
-    if bool(args.counter_log) != (args.counter is not None):
-        parser.error("--counter and --counter-log must be supplied together")
-    if args.counter is not None and not 0 <= args.counter <= 0xffffffff:
-        parser.error("--counter must be a 32-bit unsigned integer")
-
     try:
         if args.signed_image:
             version, digest = signed_image_info(args.signed_image, args.key)
@@ -131,12 +111,7 @@ def main():
             text = args.image_list_log.read_text()
 
         passed = report(check_image(text, version, digest, args.active))
-        for log in args.counter_log:
-            print(f"Counter evidence: {log.name}")
-            passed &= report(check_counter(log.read_text(), args.counter))
-        if not args.counter_log:
-            print("Stored counter: NOT CHECKED (no debugger evidence supplied)")
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (DfuError, OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"Validation error: {exc}", file=sys.stderr)
         return 1
 

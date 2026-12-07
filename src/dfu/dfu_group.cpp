@@ -27,7 +27,7 @@ bool ValidStore(const DfuStore_t &St, const DfuLayout_t &Layout,
 		Overlaps(St.Addr, St.Size, Layout.Slot0, Layout.Slot0Size) ||
 		Overlaps(St.Addr, St.Size, Layout.Slot1, Layout.Slot1Size) ||
 		Overlaps(St.Addr, St.Size, Layout.Rec, Layout.RecSize) ||
-		Overlaps(St.Addr, St.Size, Layout.Cnt, Layout.CntSize)))
+		Overlaps(St.Addr, St.Size, Layout.VerArea, Layout.VerAreaSize)))
 	{
 		return false;
 	}
@@ -119,9 +119,9 @@ int DfuGroupInstall(const DfuBootCfg_t &Cfg, const DfuGroupTarget_t *pTargets, u
 	{
 		return res;
 	}
-	if (info.SecCnt < DfuSecCntStored(layout))
+	if (DfuImgVerCmp(info.Hdr.Ver, DfuVersionStored(layout)) < 0)
 	{
-		return DFU_IMG_ERR_SECCNT;
+		return DFU_IMG_ERR_VERSION;
 	}
 	payload = (const uint8_t *)layout.Slot0;
 	if (info.Hdr.ImgSize < 8 + sizeof(footer) ||

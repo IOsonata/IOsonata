@@ -1,49 +1,49 @@
-# ESP32-C6 UartPrbsTxTestTaktOS
+# ESP32C6 UartPrbsTxTestTaktOS
 
-The UartPrbsTxTest example with the transmit loop in a TaktOS thread.
-ESP32-C6-DevKitC-1 N8, UART0 through the board USB-to-UART bridge:
-GPIO16 TX, GPIO17 RX, 1,000,000 baud, 8N1, interrupts enabled, DMA disabled.
-Use the bridge USB connector; native USB Serial/JTAG is not this UART path.
+IOcomposer project for the existing shared TaktOS UART PRBS example on
+ESP32-C6-DevKitC-1 N8.
 
-The managed project links the shared `exemples/uart/uart_prbs_tx_taktos.cpp`
-example, unchanged. Only pin assignments and UART options are in
-`src/board.h`.
+The project compiles `exemples/uart/uart_prbs_tx_taktos.cpp` unchanged,
+with the UART configuration in `src/board.h`. It follows the existing
+Nordic TaktOS example layout and links the prebuilt IOsonata MCU and
+TaktOS architecture libraries.
 
-## TaktOS on this chip
-
-TaktOS is expected next to IOsonata, in a folder named `TaktOS`.
-
-The project also links two files of the TaktOS ESP32-C6 glue,
-`TaktOS/KVB/Targets/ESP32C6/src/takt_esp32c6.cpp` and
-`takt_esp32c6_vectors.S`. The glue installs a trap vector table whose entries
-3 (machine software interrupt) and 7 (machine timer) go to the kernel, every
-other entry still goes to the IOsonata handler, and it gives the kernel the
-addresses of the core-local timer and software interrupt registers.
-
-The shared example makes no chip-specific call. `TaktOSInit()` runs the glue
-through `TaktHalChipInit()` and takes the software-interrupt address from
-it, so `TaktOSCfg_t` only carries the clock.
+UART0 uses GPIO16 TX and GPIO17 RX through the USB-to-UART bridge,
+1,000,000 baud, 8N1, interrupts enabled and DMA disabled. The native USB
+Serial/JTAG connector is a different path.
 
 ## Build
 
-Import `ioc` in IOcomposer. Build these first, in the same configuration
-(Debug or Release) as the example:
+Place `TaktOS` beside `IOsonata`. Build the matching Debug or Release
+archives first:
 
 - `IOsonata_ESP32C6`: `RISCV/Espressif/ESP32C/ESP32C6/lib/ioc`
 - `TaktOS_RV32`: `TaktOS/RISCV/rv32/ioc`
 
-The project selects `rv32imc_zicsr`, `ilp32`, and the C6 linker script. The
-TaktOS library is built as rv32imac; the chip has the A extension and the
-objects link together.
+Import this example's `ioc` folder in IOcomposer and select the same
+configuration. Leave the libraries unchecked in Project References.
+The application uses `rv32imac_zicsr`, `ilp32`, the ordinary
+MCU linker script and `nosys` in both configurations.
 
-## Run
+## Validation
 
-Run `python3 Python/uartprbs_rx.py --port <bridge-port> --baud 1000000`.
-The shared example sends 16-byte buffers.
+With TaktOS `0fc6449` and IOsonata `f0361b5`, Debug and Release compile and
+link in a command-line check using xPack RISC-V GCC 15.2.0. The check uses
+production startup and UART objects from the MCU library project in a
+separate archive and the RV32 kernel archive. It is not an IOcomposer
+managed build or a hardware result.
 
-## Status
+The maintainer confirmed that the UART PRBS example works on ESP32-C6
+hardware. This result supersedes the earlier assessment that the C6 example
+was blocked. The shared application source remains unchanged.
 
-The project compiles and links with the command-line equivalent of the
-Eclipse settings. TaktOS itself is validated on this board with the KVB suite
-(`TaktOS/KVB/Targets/ESP32C6`). This example has not yet been run on the
-board.
+## UART output
+
+The shared example sends 16-byte PRBS buffers without a text banner.
+Check the stream from the IOsonata root:
+
+```sh
+python3 Python/uartprbs_rx.py --port <serial-port> --baud 1000000
+```
+
+Use Release application and library builds for throughput measurements.

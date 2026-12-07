@@ -1,7 +1,7 @@
 """Signed firmware installation using the native BLE SMP client."""
 import asyncio
 
-from iodfu_host import DfuError, SelectBleDevice
+from iodfu_host import DfuError, ReleaseVersion, SelectBleDevice
 
 
 class SmpBleTransport:
@@ -51,7 +51,7 @@ class SmpBleTransport:
 
         def matching(image, slot):
             return (image.slot == slot and image.hash == digest
-                    and image.version.removesuffix("+0") == release.Version
+                    and ReleaseVersion(image.version) == release.Version
                     and image.bootable is True)
 
         async with client() as connection:

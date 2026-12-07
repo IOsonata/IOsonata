@@ -153,7 +153,7 @@ int main(int argc, char **argv)
 	s_Boot.pKey = &s_Key;
 	s_Boot.NbKey = 1;
 	s_Boot.bVerifySlot0 = true;
-	s_Boot.bAllowDowngrade = true;
+
 
 	HostFlashInit(HOST_MEM_NOR);
 	DfuLayout_t lay = HostLayout();
@@ -163,7 +163,7 @@ int main(int argc, char **argv)
 	CHECK(DfuStoreTgt(&st, HOST_SLOT1, HOST_SLOT1_SIZE));
 	DfuMgrCfg_t mc = {
 		.pStore = &st, .bDirect = false, .bManifestOnly = false,
-		.bAllowDowngrade = true, .pHash = s_Boot.pHash, .pBoot = nullptr,
+		.pHash = s_Boot.pHash, .pBoot = nullptr,
 	};
 	CHECK(wr.Init(mc));
 	CHECK(http.Init(&wr));
@@ -216,27 +216,27 @@ int main(int argc, char **argv)
 	// Broken before the body: the resume starts the image over.
 	{
 		FakeServer a, b;
-		a.vFile = b.vFile = v2;
+		a.vFile = b.vFile = v3;
 		a.vDropAt = 20;
-		CHECK(http.Get(&a, "h", "/v2"));
+		CHECK(http.Get(&a, "h", "/v3"));
 		CHECK(Run(http, a) == DFU_HTTP_BROKEN);
 		CHECK(http.Resume(&b));
 		CHECK(b.vReq.find("Range") == std::string::npos);
 		CHECK(Run(http, b) == DFU_HTTP_DONE);
-		CHECK(Reboot() && Slot0Is(v2));
+		CHECK(Reboot() && Slot0Is(v3));
 	}
 
 	// A server that answers a Range request with the whole image.
 	{
 		FakeServer a, b;
-		a.vFile = b.vFile = v1;
+		a.vFile = b.vFile = v3;
 		a.vDropAt = 3000;
 		b.vMode = 1;
-		CHECK(http.Get(&a, "h", "/v1"));
+		CHECK(http.Get(&a, "h", "/v3"));
 		CHECK(Run(http, a) == DFU_HTTP_BROKEN);
 		CHECK(http.Resume(&b));
 		CHECK(Run(http, b) == DFU_HTTP_DONE);
-		CHECK(Reboot() && Slot0Is(v1));
+		CHECK(Reboot() && Slot0Is(v3));
 	}
 
 	// Refused answers; slot 1 is not pending after any of them.
@@ -286,7 +286,7 @@ int main(int argc, char **argv)
 	CHECK(http.Resume(&s) == false);
 
 	// The image that runs is the last one installed.
-	CHECK(Reboot() && Slot0Is(v1));
+	CHECK(Reboot() && Slot0Is(v3));
 	CHECK(g_HostNorViolations == 0);
 
 	printf("dfu_http_test: %d passed, %d failed\n", s_Pass, s_Fail);

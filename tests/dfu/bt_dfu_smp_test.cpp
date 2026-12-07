@@ -593,7 +593,6 @@ int main(int argc, char **argv)
 		.pStore = &st,
 		.bDirect = false,
 		.bManifestOnly = false,
-		.bAllowDowngrade = true,
 		.pHash = sha,
 		.pBoot = nullptr,
 	};

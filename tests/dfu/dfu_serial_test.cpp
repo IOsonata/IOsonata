@@ -225,7 +225,6 @@ int main(int argc, char **argv)
 		.pStore = &st,
 		.bDirect = false,
 		.bManifestOnly = false,
-		.bAllowDowngrade = true,
 		.pHash = CryptoSoftSha256Create(s_ShaMem, sizeof(s_ShaMem)),
 		.pBoot = nullptr,
 	};

@@ -139,7 +139,6 @@ int main(int argc, char **argv)
 		.pStore = &s_Store,
 		.bDirect = true,
 		.bManifestOnly = true,
-		.bAllowDowngrade = false,
 		.pHash = s_Boot.pHash,
 		.pBoot = &s_Boot,
 	};

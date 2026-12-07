@@ -81,8 +81,7 @@ int DfuWireStatus(int Res)
 		case DFU_IMG_ERR_KEY:		return DFU_WIRE_ERR_KEY;
 		case DFU_IMG_ERR_SIG:
 		case DFU_IMG_ERR_CRYPTO:	return DFU_WIRE_ERR_SIG;
-		case DFU_MGR_ERR_VERSION:
-		case DFU_IMG_ERR_SECCNT:	return DFU_WIRE_ERR_VERSION;
+		case DFU_MGR_ERR_VERSION:	return DFU_WIRE_ERR_VERSION;
 		case DFU_MGR_ERR_OFFSET:	return DFU_WIRE_ERR_OFFSET;
 		case DFU_IMG_ERR_HASH:		return DFU_WIRE_ERR_HASH;
 		case DFU_IMG_ERR_VECTOR:	return DFU_WIRE_ERR_ENTRY;
@@ -197,7 +196,7 @@ void DfuWire::Serve(uint8_t Op, const uint8_t *p, uint32_t Len)
 			b[1] = DFU_WIRE_PROTO_VER;
 			b[2] = m->Active() ? DFU_WIRE_STATE_RECV :
 				   vbDone ? DFU_WIRE_STATE_DONE : DFU_WIRE_STATE_IDLE;
-			b[3] = m->AllowDowngrade() ? DFU_WIRE_F_DOWNGRADE : 0;
+			b[3] = 0;
 			DfuWirePut16(&b[4], vCfg.MaxBody);
 			DfuWirePut16(&b[6], DfuTgtWriteUnit());
 			DfuWirePut16(&b[8], vCfg.EraseMaxMs);

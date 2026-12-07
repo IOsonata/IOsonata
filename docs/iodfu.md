@@ -5,6 +5,22 @@ The end user selects a device and a signed release, confirms once, and waits
 for installation and verification. The CLI and future graphical application
 share the functions in `Python/iodfu_host.py`.
 
+## Sign a release (developer only)
+
+Use the configured product signing key, image layout size and version.
+For the nRF52840 BleOta example:
+
+```sh
+python3 Python/iodfu.py sign --key exemples/dfu/dfu_dev_key.pem \
+  --version 1.9.0 --slot-size 0x65FE0 BleOta.hex BleOta-1.9.0.signed.bin
+```
+
+IODfu signs the complete version using imgtool and verifies the signed
+output. It does not add a separate counter field.
+The optional build number is accepted as `major.minor.revision+build`.
+Use the matching version-based DfuBoot and application; see the
+[firmware update guide](dfu-user-guide.md#rollback-protection).
+
 ## Initial USB support
 
 The first implementation uses the Nordic `nrfutil mcu-manager` program for
@@ -93,6 +109,15 @@ staged image verification, restart, reconnection and verification of the
 running image passed. No USB recovery, external BLE adapter or Zephyr
 component was needed for this update.
 
+## Complete-version hardware validation
+
+On 2026-12-07 the maintainer installed signed BleOta 1.9.2 through USB,
+then 1.9.2+1 through native BLE on IBK-NRF52840. Both updates verified and
+restarted successfully. BLE reconnected and verified the running build.
+Read-only GDB flash inspection confirmed the full 1.9.2+1 version persisted.
+The signing command used only the release version, without a separately
+assigned security value.
+
 ## Desktop application
 
 The Tkinter desktop application uses the same verified-release and
@@ -126,7 +151,7 @@ on IBK-NRF52840. IOsonata wire-protocol integration, standalone transport
 implementations are pending. The desktop application is implemented and
 has been hardware validated on IBK-NRF52840: the maintainer confirmed
 BLE OTA and USB installation (version 1.8.0, bootable and confirmed).
-USB percentage display awaits desktop validation.
+USB percentage display and the integrated complete-version GUI await desktop validation.
 
 Host-only tests use simulated command results:
 

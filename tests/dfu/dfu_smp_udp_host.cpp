@@ -63,8 +63,7 @@ int main(int argc, char **argv)
 		.NbKey = 1,
 		.bVerifySlot0 = true,
 		.bAllowNoRec = false,
-		.bAllowDowngrade = true,
-	};
+		};
 
 	HostNvm slot1(HOST_SLOT1, HOST_SLOT1_SIZE);
 	DfuStore_t st;
@@ -75,7 +74,6 @@ int main(int argc, char **argv)
 		.pStore = &st,
 		.bDirect = false,
 		.bManifestOnly = false,
-		.bAllowDowngrade = true,
 		.pHash = boot.pHash,
 		.pBoot = nullptr,
 	};

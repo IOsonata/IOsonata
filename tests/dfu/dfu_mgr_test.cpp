@@ -214,7 +214,7 @@ static void TestDirect(HostMem Kind)
 
 	DfuMgrCfg_t cfg = {
 		.pStore = &st, .bDirect = true, .bManifestOnly = true,
-		.bAllowDowngrade = false, .pHash = s_Sha, .pBoot = &s_BootCfg,
+		.pHash = s_Sha, .pBoot = &s_BootCfg,
 	};
 	DfuMgr mgr;
 
@@ -295,20 +295,22 @@ static void TestDirect(HostMem Kind)
 	CHECK(Reboot() == HOST_SLOT0);
 	CHECK(Slot0Major() == 3);
 
-	// Downgrade allowed by configuration.
+	// A previously accepted version remains the floor.
 	DfuMgrCfg_t dcfg = cfg;
-	dcfg.bAllowDowngrade = true;
+
 	DfuMgr dm;
 	CHECK(dm.Init(dcfg));
 	CHECK(dm.CurVer().Major == 3);
-	CHECK(Send(dm, s1, rng, true) == DFU_IMG_OK);
+	CHECK(Send(dm, s1, rng, true) == DFU_IMG_ERR_VERSION);
 	CHECK(Reboot() == HOST_SLOT0);
-	CHECK(Slot0Major() == 1);
+	CHECK(Slot0Major() == 3);
 
 	// Power lost at every memory operation of a v2 upload over v1.
 	int cuts = 0;
 	for (int n = 0; ; n++)
 	{
+		HostFlashInit(Kind);
+		CHECK(dm.Init(dcfg));
 		CHECK(Send(dm, s1, rng, true) == DFU_IMG_OK);
 		CHECK(Slot0Major() == 1);
 
@@ -337,7 +339,7 @@ static void TestDirect(HostMem Kind)
 	// Image in order, allowed by configuration: signature checked at Finish.
 	DfuMgrCfg_t icfg = cfg;
 	icfg.bManifestOnly = false;
-	icfg.bAllowDowngrade = true;
+
 	DfuMgr im;
 	CHECK(im.Init(icfg));
 
@@ -350,7 +352,7 @@ static void TestDirect(HostMem Kind)
 	CHECK(Reboot() == HOST_SLOT0);
 	CHECK(Slot0Major() == 3);
 
-	f = Img("v1_badsig.bin");
+	f = Img("v4_badsig.bin");
 	CHECK(im.BeginImage((uint32_t)f.size()) == DFU_IMG_OK);
 	CHECK(im.Write(0, f.data(), (uint32_t)f.size()) == DFU_IMG_OK);
 	CHECK(im.Finish(nullptr) == DFU_IMG_ERR_SIG);
@@ -369,7 +371,7 @@ static void TestSlot1(HostMem Kind)
 
 	DfuMgrCfg_t cfg = {
 		.pStore = &st, .bDirect = false, .bManifestOnly = false,
-		.bAllowDowngrade = false, .pHash = s_Sha, .pBoot = &s_BootCfg,
+		.pHash = s_Sha, .pBoot = &s_BootCfg,
 	};
 	DfuMgr mgr;
 	CHECK(mgr.Init(cfg));
@@ -397,10 +399,11 @@ static void TestSlot1(HostMem Kind)
 	// refuses a bad signature at install.
 	DfuMgrCfg_t ncfg = cfg;
 	ncfg.pBoot = nullptr;
-	ncfg.bAllowDowngrade = true;
+
 	DfuMgr nm;
 	CHECK(nm.Init(ncfg));
-	Split sb = SplitImg(Img("v1_badsig.bin"));
+	CHECK(nm.BeginManifest(s1.Man.data(), (uint32_t)s1.Man.size()) == DFU_IMG_ERR_VERSION);
+	Split sb = SplitImg(Img("v4_badsig.bin"));
 	CHECK(Send(nm, sb, rng, true) == DFU_IMG_OK);
 	CHECK(Reboot() == HOST_SLOT0);
 	CHECK(Slot0Major() == 2);
@@ -427,137 +430,6 @@ static int SendImage(DfuMgr &Mgr, const std::vector<uint8_t> &F, bool bCommit)
 	return res;
 }
 
-static uint32_t Stored(void)
-{
-	DfuLayout_t lay = HostLayout();
-
-	return DfuSecCntStored(lay);
-}
-
-// Security counter through DfuMgr, direct mode. Downgrade is allowed so the
-// counter is the only rule at work.
-static void TestSecCntDirect(HostMem Kind)
-{
-	HostFlashInit(Kind);
-	printf("security counter, direct %s\n", HostMemName(Kind));
-
-	DfuStore_t st;
-	CHECK(DfuStoreTgt(&st, HOST_SLOT0, HOST_SLOT0_SIZE));
-
-	DfuMgrCfg_t cfg = {
-		.pStore = &st, .bDirect = true, .bManifestOnly = false,
-		.bAllowDowngrade = true, .pHash = s_Sha, .pBoot = &s_BootCfg,
-	};
-	DfuMgr mgr;
-	bool area = HostLayout().CntSize != 0;
-	CHECK(mgr.Init(cfg));
-
-	std::mt19937 rng(300 + (unsigned)Kind);
-	Split c1 = SplitImg(Img("cnt1.bin")), c3 = SplitImg(Img("cnt3.bin")),
-		  c3b = SplitImg(Img("cnt3b.bin")), tam = SplitImg(Img("cnt9_tamper.bin"));
-
-	CHECK(Send(mgr, c3, rng, true) == DFU_IMG_OK);
-	CHECK(Reboot() == HOST_SLOT0);
-	CHECK(Stored() == (area ? 3U : 0U));
-
-	CHECK(mgr.Init(cfg));
-
-	// A lower counter is refused from the manifest, before any memory
-	// operation: what runs keeps running.
-	int ops = g_HostMemOps;
-	CHECK(mgr.BeginManifest(c1.Man.data(), (uint32_t)c1.Man.size()) ==
-		  DFU_IMG_ERR_SECCNT);
-	CHECK(g_HostMemOps == ops);
-	CHECK(Reboot() == HOST_SLOT0);
-
-	// A counter changed in the manifest passes its signature, which covers
-	// the hash, and fails the hash at the end. It is not recorded.
-	CHECK(Send(mgr, tam, rng, true) == DFU_IMG_ERR_HASH);
-	CHECK(mgr.Commit() == false);
-	CHECK(Stored() == (area ? 3U : 0U));
-
-	// Image in order: the signature is checked at the end, then the counter.
-	CHECK(SendImage(mgr, Img("cnt9_badsig.bin"), true) == DFU_IMG_ERR_SIG);
-	CHECK(Stored() == (area ? 3U : 0U));
-	CHECK(SendImage(mgr, Img("cnt1.bin"), true) == DFU_IMG_ERR_SECCNT);
-	CHECK(mgr.Commit() == false);
-	CHECK(Stored() == (area ? 3U : 0U));
-	CHECK(Reboot() == 0);
-
-	// The same counter is taken, a higher one raises the floor before the
-	// image can start.
-	CHECK(Send(mgr, c3b, rng, true) == DFU_IMG_OK);
-	CHECK(Reboot() == HOST_SLOT0);
-	CHECK(Stored() == (area ? 3U : 0U));
-	CHECK(SendImage(mgr, Img("cnt9.bin"), false) == DFU_IMG_OK);
-	CHECK(Stored() == (area ? 9U : 0U));
-	CHECK(Reboot() == 0);
-	CHECK(mgr.Commit());
-	CHECK(Reboot() == HOST_SLOT0);
-	CHECK(Slot0Major() == 4);
-
-	CHECK(g_HostNorViolations == 0);
-}
-
-// The same through slot 1, as an application: it refuses what stage 0 would
-// refuse, and records nothing, only stage 0 does.
-static void TestSecCntSlot1(HostMem Kind)
-{
-	HostFlashInit(Kind);
-	printf("security counter, slot 1 %s\n", HostMemName(Kind));
-
-	DfuStore_t st;
-	CHECK(DfuStoreTgt(&st, HOST_SLOT1, HOST_SLOT1_SIZE));
-
-	DfuMgrCfg_t cfg = {
-		.pStore = &st, .bDirect = false, .bManifestOnly = false,
-		.bAllowDowngrade = true, .pHash = s_Sha, .pBoot = &s_BootCfg,
-	};
-	DfuMgr mgr;
-	bool area = HostLayout().CntSize != 0;
-	CHECK(mgr.Init(cfg));
-
-	std::mt19937 rng(400 + (unsigned)Kind);
-	Split c1 = SplitImg(Img("cnt1.bin")), c3 = SplitImg(Img("cnt3.bin"));
-
-	CHECK(Send(mgr, c3, rng, true) == DFU_IMG_OK);
-	CHECK(Stored() == 0);			// the application records nothing
-	CHECK(Reboot() == HOST_SLOT0);
-	CHECK(Stored() == (area ? 3U : 0U));
-
-	CHECK(mgr.Init(cfg));
-	int ops = g_HostMemOps;
-	CHECK(mgr.BeginManifest(c1.Man.data(), (uint32_t)c1.Man.size()) ==
-		  DFU_IMG_ERR_SECCNT);
-	CHECK(g_HostMemOps == ops);
-
-	// An image already in slot 1, from an earlier session.
-	HostPutSlot1(Img("cnt1.bin"), false);
-	CHECK(mgr.MarkPending() == DFU_IMG_ERR_SECCNT);
-	CHECK(HostPending() != DFU_TRAILER_PENDING);
-	HostPutSlot1(Img("cnt3b.bin"), false);
-	CHECK(mgr.MarkPending() == DFU_IMG_OK);
-	CHECK(HostPending() == DFU_TRAILER_PENDING);
-	CHECK(Stored() == (area ? 3U : 0U));
-
-	// Without keys the application can enforce the persistent counter.
-	DfuMgrCfg_t ncfg = cfg;
-	ncfg.pBoot = nullptr;
-	DfuMgr nm;
-	CHECK(nm.Init(ncfg));
-	CHECK(nm.BeginManifest(c1.Man.data(), (uint32_t)c1.Man.size()) ==
-		  (area ? DFU_IMG_ERR_SECCNT : DFU_IMG_OK));
-
-	if (area == false)
-	{
-		CHECK(Send(nm, c1, rng, true) == DFU_IMG_OK);
-		CHECK(Reboot() == HOST_SLOT0);
-		CHECK(Slot0Major() == 3);
-	}
-
-	CHECK(g_HostNorViolations == 0);
-}
-
 // SPI-like store: different capacity from the linker slot, accessed only
 // through Nvm. Leave a valid pending image in internal slot 1 as a sentinel.
 static void TestExternal(void)
@@ -566,8 +438,8 @@ static void TestExternal(void)
 	HostNvm nvm(HOST_FLASH_BASE + 0x23000, 0x18000);
 	DfuStore_t store;
 	DfuMgr mgr;
-	DfuMgrCfg_t cfg = { &store, false, false, false, s_Sha, &s_BootCfg };
-	std::vector<uint8_t> image = Img("cnt2.bin");
+	DfuMgrCfg_t cfg = { &store, false, false, s_Sha, &s_BootCfg };
+	std::vector<uint8_t> image = Img("release2.bin");
 	DfuLayout_t lay = HostLayout();
 	uint32_t word;
 
@@ -584,7 +456,7 @@ static void TestExternal(void)
 	CHECK(HostPending() == DFU_TRAILER_PENDING && HostDone() == DFU_ERASED_WORD);
 	CHECK(store.Read(&store, store.Size - lay.Unit, &word, sizeof(word)));
 	CHECK(word == DFU_TRAILER_DONE);
-	CHECK(DfuSecCntStored(lay) == (lay.CntSize ? 2U : 0U));
+	CHECK(DfuVersionStored(lay).Major == (lay.VerAreaSize ? 2U : 0U));
 	CHECK(Slot0Major() == 2);
 	CHECK(g_HostNorViolations == 0);
 }
@@ -604,14 +476,14 @@ static void TestTrial(void)
 	HostNvm nvm(HOST_FLASH_BASE + 0x23000, 0x18000);
 	DfuStore_t stage, internal;
 	DfuMgr mgr;
-	DfuMgrCfg_t cfg = { &stage, false, false, false, s_Sha, &s_BootCfg };
+	DfuMgrCfg_t cfg = { &stage, false, false, s_Sha, &s_BootCfg };
 	DfuLayout_t lay = HostLayout();
-	const std::vector<uint8_t> old = Img("cnt2.bin");
-	const std::vector<uint8_t> next = Img("cnt3.bin");
+	const std::vector<uint8_t> old = Img("release2.bin");
+	const std::vector<uint8_t> next = Img("release3.bin");
 
 	CHECK(DfuStoreNvm(&stage, &nvm));
 	CHECK(DfuStoreTgt(&internal, HOST_SLOT1, HOST_SLOT1_SIZE));
-	if (!lay.CntSize)
+	if (!lay.VerAreaSize)
 	{
 		CHECK(BootTrial(stage) == DFU_IMG_ERR_SIZE);
 		return;
@@ -625,7 +497,7 @@ static void TestTrial(void)
 		CHECK(SendImage(mgr, next, true) == DFU_IMG_OK);
 		CHECK(BootTrial(stage) == HOST_SLOT0);
 		CHECK(Slot0Major() == 3);
-		CHECK(DfuSecCntStored(lay) == 2);
+		CHECK(DfuVersionStored(lay).Major == 2);
 		if (confirm)
 		{
 			CHECK(DfuTrialConfirm(internal));
@@ -633,7 +505,7 @@ static void TestTrial(void)
 		}
 		CHECK(BootTrial(stage) == HOST_SLOT0);
 		CHECK(Slot0Major() == (confirm ? 3 : 2));
-		CHECK(DfuSecCntStored(lay) == (confirm ? 3U : 2U));
+		CHECK(DfuVersionStored(lay).Major == (confirm ? 3U : 2U));
 		CHECK(!DfuTrialConfirm(internal));
 		CHECK(BootTrial(stage) == HOST_SLOT0);
 	}
@@ -641,28 +513,28 @@ static void TestTrial(void)
 }
 
 // Exercise every internal NOR write and erase of trial launch, rollback and
-// counter promotion. Each iteration starts with the same durable bytes.
+// version promotion. Each iteration starts with the same durable bytes.
 static void TestTrialCuts(void)
 {
 	HostFlashInit(HOST_MEM_NOR);
 	HostNvm nvm(HOST_FLASH_BASE + 0x23000, 0x18000);
 	DfuStore_t stage, internal;
 	DfuMgr mgr;
-	DfuMgrCfg_t cfg = { &stage, false, false, false, s_Sha, &s_BootCfg };
+	DfuMgrCfg_t cfg = { &stage, false, false, s_Sha, &s_BootCfg };
 	DfuLayout_t lay = HostLayout();
 	std::vector<uint8_t> baseline(HOST_FLASH_SIZE);
 	std::vector<uint8_t> state(HOST_FLASH_SIZE);
 
-	if (!lay.CntSize)
+	if (!lay.VerAreaSize)
 	{
 		return;
 	}
 	CHECK(DfuStoreNvm(&stage, &nvm));
 	CHECK(DfuStoreTgt(&internal, HOST_SLOT1, HOST_SLOT1_SIZE));
-	HostPutSlot1(Img("cnt2.bin"), true);
+	HostPutSlot1(Img("release2.bin"), true);
 	CHECK(Reboot() == HOST_SLOT0);
 	CHECK(mgr.InitExternal(cfg));
-	CHECK(SendImage(mgr, Img("cnt3.bin"), true) == DFU_IMG_OK);
+	CHECK(SendImage(mgr, Img("release3.bin"), true) == DFU_IMG_OK);
 	memcpy(baseline.data(), HostFlash(HOST_FLASH_BASE), baseline.size());
 	for (int phase = 0; phase < 3; phase++)
 	{
@@ -690,7 +562,7 @@ static void TestTrialCuts(void)
 			CHECK(BootTrial(stage) == HOST_SLOT0);
 			CHECK(BootTrial(stage) == HOST_SLOT0);
 			CHECK(Slot0Major() == (phase == 2 ? 3 : 2));
-			CHECK(DfuSecCntStored(lay) == (phase == 2 ? 3U : 2U));
+			CHECK(DfuVersionStored(lay).Major == (phase == 2 ? 3U : 2U));
 			CHECK(g_HostNorViolations == 0);
 		}
 	}
@@ -827,13 +699,13 @@ static void TestGroup(void)
 	HostNvm nvm(HOST_FLASH_BASE + 0x23000, 0x10000);
 	DfuStore_t stage, first, second;
 	DfuMgr mgr;
-	DfuMgrCfg_t cfg = { &stage, false, false, false, s_Sha, &s_BootCfg };
+	DfuMgrCfg_t cfg = { &stage, false, false, s_Sha, &s_BootCfg };
 	DfuGroupTarget_t members[] = { { 2, &first }, { 7, &second } };
 	const std::vector<uint8_t> a = Img("app1.bin");
 	const std::vector<uint8_t> b = Img("app4.bin");
 	std::vector<uint8_t> baseline(HOST_FLASH_SIZE);
 
-	if (!HostLayout().CntSize)
+	if (!HostLayout().VerAreaSize)
 	{
 		return;
 	}
@@ -882,7 +754,7 @@ static void TestCompressed(void)
 	HostFlashInit(HOST_MEM_NOR);
 	DfuStore_t store;
 	DfuMgr mgr;
-	DfuMgrCfg_t cfg = { &store, true, true, false, s_Sha, &s_BootCfg };
+	DfuMgrCfg_t cfg = { &store, true, true, s_Sha, &s_BootCfg };
 	std::vector<uint32_t> workspace(8192);
 	std::vector<uint8_t> expanded(16384);
 	const std::vector<uint8_t> raw = Img("app4.bin");
@@ -917,7 +789,7 @@ static void TestEncrypted(void)
 	HostFlashInit(HOST_MEM_NOR);
 	DfuStore_t store;
 	DfuMgr mgr;
-	DfuMgrCfg_t cfg = { &store, true, true, false, s_Sha, &s_BootCfg };
+	DfuMgrCfg_t cfg = { &store, true, true, s_Sha, &s_BootCfg };
 
 	CHECK(DfuStoreTgt(&store, HOST_SLOT0, HOST_SLOT0_SIZE));
 	CHECK(mgr.Init(cfg));
@@ -985,14 +857,6 @@ int main(int argc, char **argv)
 		TestSlot1(k);
 	}
 
-	for (HostMem k : direct)
-	{
-		TestSecCntDirect(k);
-	}
-	for (HostMem k : slot1)
-	{
-		TestSecCntSlot1(k);
-	}
 
 	CHECK(g_HostNorViolations == 0);
 

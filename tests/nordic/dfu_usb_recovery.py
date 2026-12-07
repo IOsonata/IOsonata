@@ -6,7 +6,7 @@ import pylink
 from serial.tools import list_ports
 
 import dfu_macos_usb
-from dfu_counter_bench import BOOT, read_pc
+from dfu_board_tools import BOOT, read_pc
 from dfu_package_bench import require
 
 

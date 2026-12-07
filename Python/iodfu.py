@@ -8,6 +8,7 @@ from pathlib import Path
 
 from iodfu_host import DfuError, PrepareRelease, ScanBleDevices, SmpUsbTransport
 from iodfu_ble import SmpBleTransport
+from iodfu_sign import SignRelease
 
 
 class ConsoleProgress:
@@ -60,6 +61,14 @@ def main():
     commands = parser.add_subparsers(dest="Command", required=True)
     listing = commands.add_parser("list", help="List USB devices or BLE candidates")
     listing.add_argument("--transport", choices=("usb", "ble"), default="usb")
+    sign = commands.add_parser("sign", help="Sign a firmware release using its version")
+    sign.add_argument("Input", type=Path)
+    sign.add_argument("Output", type=Path)
+    sign.add_argument("--key", type=Path, required=True, help="Product signing private key")
+    sign.add_argument("--version", required=True, help="major.minor.revision[+build]")
+    sign.add_argument("--slot-size", type=lambda v: int(v, 0), required=True)
+    sign.add_argument("--header-size", type=lambda v: int(v, 0), default=0x20)
+    sign.add_argument("--align", type=int, choices=(1, 2, 4, 8, 16, 32), default=4)
     update = commands.add_parser("update", help="Install a signed firmware release")
     update.add_argument("Firmware", type=Path)
     update.add_argument("--key", type=Path, default=os.environ.get("IODFU_VERIFY_KEY"),
@@ -71,6 +80,11 @@ def main():
 
     transport = SmpUsbTransport()
     try:
+        if args.Command == "sign":
+            release = SignRelease(args.Input, args.Output, args.key, args.version,
+                                  args.slot_size, args.header_size, args.align)
+            print(f"Signed firmware: {release.Version} ({release.Path})")
+            return 0
         if args.Command == "list":
             if args.transport == "ble":
                 devices = ScanBleDevices()

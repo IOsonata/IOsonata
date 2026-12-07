@@ -34,7 +34,6 @@ project's board.h:
 	DFU_BOOT_FIFODEPTH	link FIFO depth each way, 256 when not defined
 	DFU_BOOT_ERASE_MS	worst case one erase unit takes, 2000 when not
 					defined, for host timeouts
-	DFU_BOOT_ALLOW_DOWNGRADE	1 to take images older than slot 0
 
 The key is the P-256 public key imgtool prints for the signing key:
 
@@ -42,11 +41,11 @@ The key is the P-256 public key imgtool prints for the signing key:
 	imgtool getpub -k my_p256.pem > dfu_boot_key.c
 
 dfu_boot_key.c goes in the project, next to board.h. Images are then signed
-with the private key, -S being the slot the target uploads to: slot 1 where
+with the private key, --slot-size being the slot the target uploads to: slot 1 where
 the layout has one, less its trailer, else slot 0 plus the header room:
 
-	imgtool sign -k my_p256.pem --header-size 0x20 --pad-header --align 4 \
-		-v 1.0.0 -S <slot size> app.bin app_signed.bin
+	python3 Python/iodfu.py sign --key my_p256.pem --version 1.0.0 \
+		--slot-size <slot size> app.bin app_signed.bin
 
 and sent:
 
@@ -133,10 +132,6 @@ extern "C" const unsigned int ecdsa_pub_key_len;
 #define DFU_BOOT_NO_REC		true
 #else
 #define DFU_BOOT_NO_REC		false
-#endif
-
-#ifndef DFU_BOOT_ALLOW_DOWNGRADE
-#define DFU_BOOT_ALLOW_DOWNGRADE	0
 #endif
 
 #ifndef UART_DEVNO
@@ -449,8 +444,7 @@ int main()
 		.NbKey = 1,
 		.bVerifySlot0 = true,
 		.bAllowNoRec = DFU_BOOT_NO_REC,
-		.bAllowDowngrade = DFU_BOOT_ALLOW_DOWNGRADE != 0,
-	};
+		};
 	DfuLayout_t lay;
 	DfuMgrCfg_t mcfg;
 
@@ -466,7 +460,6 @@ int main()
 		.pStore = &s_Slot0,
 		.bDirect = true,
 		.bManifestOnly = DFU_PROTO == DFU_PROTO_WIRE,
-		.bAllowDowngrade = DFU_BOOT_ALLOW_DOWNGRADE != 0,
 		.pHash = cfg.pHash,
 		.pBoot = &cfg,
 	};

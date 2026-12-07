@@ -57,10 +57,9 @@ extern "C" const char __dfu_slot1_end[] __attribute__((weak));
 extern "C" const char __dfu_rec_start[] __attribute__((weak));
 extern "C" const char __dfu_rec_end[] __attribute__((weak));
 
-// The security counter area, optional: erased units a counter is recorded in,
-// see DfuSecCntRaise. Left out, the layout has no persistent counter.
-extern "C" const char __dfu_cnt_start[] __attribute__((weak));
-extern "C" const char __dfu_cnt_end[] __attribute__((weak));
+// Dedicated version storage, see DfuVersionRaise.
+extern "C" const char __dfu_ver_start[] __attribute__((weak));
+extern "C" const char __dfu_ver_end[] __attribute__((weak));
 
 // The recovery request word: RAM that neither the boot nor the application
 // links anything into, and that their startup code does not clear.
@@ -77,11 +76,11 @@ uint32_t DfuStateUnit(void)
 	return u > DFU_STATE_UNIT_MIN ? u : DFU_STATE_UNIT_MIN;
 }
 
-// A counter partition owns whole erase units. Walk them because sector sizes
+// The persistent version partition owns whole erase units. Walk them because sector sizes
 // can change within one target's flash.
-static bool DfuCntRangeValid(const DfuLayout_t &Lay, uintptr_t End)
+static bool DfuVersionRangeValid(const DfuLayout_t &Lay, uintptr_t End)
 {
-	uintptr_t addr = Lay.Cnt;
+	uintptr_t addr = Lay.VerArea;
 
 	if (addr == 0 && End == 0)
 	{
@@ -123,8 +122,8 @@ bool DfuLayoutGet(DfuLayout_t *pLay)
 	pLay->Rec = (uintptr_t)__dfu_rec_start;
 	pLay->RecSize = (uint32_t)(__dfu_rec_end - __dfu_rec_start);
 	pLay->Unit = DfuStateUnit();
-	pLay->Cnt = (uintptr_t)__dfu_cnt_start;
-	pLay->CntSize = (uint32_t)((uintptr_t)__dfu_cnt_end - pLay->Cnt);
+	pLay->VerArea = (uintptr_t)__dfu_ver_start;
+	pLay->VerAreaSize = (uint32_t)((uintptr_t)__dfu_ver_end - pLay->VerArea);
 
 	if ((uintptr_t)__dfu_slot1_end <= pLay->Slot1)
 	{
@@ -151,7 +150,7 @@ bool DfuLayoutGet(DfuLayout_t *pLay)
 		   (pLay->Slot1Size == 0 ||
 			(pLay->Slot1Size > 2 * DfuTrailerSize(*pLay) &&
 			 (pLay->Slot1 % u) == 0 && (pLay->Slot1Size % u) == 0)) &&
-		   DfuCntRangeValid(*pLay, (uintptr_t)__dfu_cnt_end);
+		   DfuVersionRangeValid(*pLay, (uintptr_t)__dfu_ver_end);
 }
 
 bool DfuMapRead(void *pCtx, uint32_t Off, void *pBuf, uint32_t Len)
@@ -396,37 +395,41 @@ bool DfuRecWrite(const DfuLayout_t &Lay, uint32_t BodyLen)
 		   DfuWriteState(Lay.Rec, Lay.Unit, DFU_REC_MAGIC);
 }
 
-// A security counter unit: magic, counter, counter inverted, ones after.
-static bool DfuCntUnitValid(uintptr_t Addr, uint32_t *pCnt)
+// A complete version uses two words. The complement of each word is
+// programmed in the same state unit; a torn unit cannot represent a different
+// valid version. No allocation or integer wider than 32 bits is needed.
+static bool DfuVersionUnitValid(uintptr_t Addr, DfuImgVer_t *pVer)
 {
 	const volatile uint32_t *w = (const volatile uint32_t *)Addr;
-	uint32_t cnt = w[1];
+	uint32_t a = w[0];
+	uint32_t b = w[1];
 
-	if (w[0] != DFU_CNT_MAGIC || w[2] != ~cnt)
+	if (w[2] != ~a || w[3] != ~b)
 	{
 		return false;
 	}
-	*pCnt = cnt;
+	pVer->Major = a >> 24;
+	pVer->Minor = (a >> 16) & 0xff;
+	pVer->Rev = a & 0xffff;
+	pVer->Build = b;
 
 	return true;
 }
 
-// Highest valid counter of the area, and the first unit that is still erased
-// (0 when none is).
-static uint32_t DfuCntScan(const DfuLayout_t &Lay, uintptr_t *pFree)
+static DfuImgVer_t DfuVersionScan(const DfuLayout_t &Lay, uintptr_t *pFree)
 {
-	uint32_t max = 0;
+	DfuImgVer_t max = {};
 	uintptr_t free = 0;
 
-	for (uintptr_t a = Lay.Cnt; a < Lay.Cnt + Lay.CntSize; a += Lay.Unit)
+	for (uintptr_t a = Lay.VerArea; a < Lay.VerArea + Lay.VerAreaSize; a += Lay.Unit)
 	{
-		uint32_t cnt;
+		DfuImgVer_t ver;
 
-		if (DfuCntUnitValid(a, &cnt))
+		if (DfuVersionUnitValid(a, &ver))
 		{
-			if (cnt > max)
+			if (DfuImgVerCmp(ver, max) > 0)
 			{
-				max = cnt;
+				max = ver;
 			}
 		}
 		else if (free == 0 && DfuIsErased(a, Lay.Unit))
@@ -442,38 +445,38 @@ static uint32_t DfuCntScan(const DfuLayout_t &Lay, uintptr_t *pFree)
 	return max;
 }
 
-uint32_t DfuSecCntStored(const DfuLayout_t &Lay)
+DfuImgVer_t DfuVersionStored(const DfuLayout_t &Lay)
 {
-	if (Lay.CntSize == 0)
-	{
-		return 0;
-	}
-
-	return DfuCntScan(Lay, nullptr);
+	return DfuVersionScan(Lay, nullptr);
 }
 
-int DfuSecCntRaise(const DfuLayout_t &Lay, uint32_t Cnt)
+int DfuVersionRaise(const DfuLayout_t &Lay, const DfuImgVer_t &Ver)
 {
 	uintptr_t free;
-	uint32_t w[3] = { DFU_CNT_MAGIC, Cnt, ~Cnt };
-	uint32_t got;
+	uint32_t a = ((uint32_t)Ver.Major << 24) | ((uint32_t)Ver.Minor << 16) | Ver.Rev;
+	uint32_t w[4] = { a, Ver.Build, ~a, ~Ver.Build };
+	DfuImgVer_t got;
+	int cmp;
 
-	if (Lay.CntSize == 0)
+	if (Lay.VerAreaSize == 0)
 	{
 		return DFU_IMG_OK;
 	}
-	if (DfuCntScan(Lay, &free) >= Cnt)
+	cmp = DfuImgVerCmp(Ver, DfuVersionScan(Lay, &free));
+	if (cmp < 0)
+	{
+		return DFU_IMG_ERR_VERSION;
+	}
+	if (cmp == 0)
 	{
 		return DFU_IMG_OK;
 	}
 	if (free == 0)
 	{
-		return DFU_IMG_ERR_SECCNT;
+		return DFU_IMG_ERR_VERSION;
 	}
-
-	// Read back: a unit that did not take the write is not a recorded counter.
-	if (DfuWriteUnit(free, Lay.Unit, w, 3) == false ||
-		DfuCntUnitValid(free, &got) == false || got != Cnt)
+	if (!DfuWriteUnit(free, Lay.Unit, w, 4) ||
+		!DfuVersionUnitValid(free, &got) || DfuImgVerCmp(got, Ver) != 0)
 	{
 		return DFU_IMG_ERR_READ;
 	}
