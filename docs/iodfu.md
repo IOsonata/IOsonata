@@ -84,6 +84,15 @@ for installation and requests restart. It then reconnects to the selected
 device and checks the running version, hash and image state. A restart
 request alone is not reported as successful installation.
 
+## BLE hardware validation
+
+The maintainer ran IODfu on the IBK-NRF52840 from an Intel iMac using
+smpclient 7.3.0, smp 4.2.0 and bleak 3.0.2. Native BLE discovery, automatic
+selection, signature verification, upload of signed BleOta 1.4.0 (100%),
+staged image verification, restart, reconnection and verification of the
+running image passed. No USB recovery, external BLE adapter or Zephyr
+component was needed for this update.
+
 ## Design state
 
 `DfuTransport` describes the host operations used by `Update`. The
@@ -93,10 +102,9 @@ signature verification on the target remains authoritative. The signed
 image format does not in itself identify all compatible hardware, so a
 product must supply its own trusted key and appropriate release.
 
-USB installation and native BLE discovery are hardware validated. BLE
-installation is implemented and awaits hardware validation. IOsonata
-wire-protocol integration, standalone transport implementations and the
-graphical application are pending.
+USB and native BLE discovery and signed installation are hardware validated
+on IBK-NRF52840. IOsonata wire-protocol integration, standalone transport
+implementations and the graphical application are pending.
 
 Host-only tests use simulated command results:
 

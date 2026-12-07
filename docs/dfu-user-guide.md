@@ -147,8 +147,9 @@ starts S140 and advertises as
 cannot start BLE.
 
 The [IODfu host utility](iodfu.md) provides a single confirmed USB or BLE update
-operation using the same signed release. Native BLE discovery is hardware
-validated; the IODfu BLE installation path awaits hardware validation.
+operation using the same signed release. Both USB and native BLE installation
+have been hardware validated on IBK-NRF52840, including BLE reconnection
+and verification of the running image after restart.
 
 ## Find the BLE device on macOS
 
