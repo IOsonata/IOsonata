@@ -438,7 +438,7 @@ static void TestImg(HostMem Kind, bool bTgt)
 	static DfuMgr dm;
 	DfuMgrCfg_t dcfg = {
 		.pStore = &st, .bDirect = false, .bManifestOnly = false,
-		.bAllowDowngrade = true, .pHash = s_Sha, .pBoot = nullptr,
+		.pHash = s_Sha, .pBoot = nullptr,
 	};
 	DfuSmp mgr;
 	DfuSmpCfg_t cfg = {
@@ -559,7 +559,7 @@ static void TestImg(HostMem Kind, bool bTgt)
 
 	// A rejected upload leaves its bytes in slot 1. A new session must
 	// still refuse an image-state write for that version.
-	dcfg.bAllowDowngrade = false;
+
 	CHECK(dm.Init(dcfg));
 	CHECK(mgr.Init(cfg));
 	CHECK(Upload(mgr, v1, rng, 300, &match) == false);
@@ -573,7 +573,7 @@ static void TestImg(HostMem Kind, bool bTgt)
 	CHECK(Reboot());
 	l = List(mgr);
 	CHECK(l[0].Hash == hp);
-	dcfg.bAllowDowngrade = true;
+
 	CHECK(dm.Init(dcfg));
 	CHECK(mgr.Init(cfg));
 
@@ -626,7 +626,7 @@ static void TestImg(HostMem Kind, bool bTgt)
 
 	// A bad signature passes the server, which does not hold the key; the
 	// boot refuses it and keeps the running image.
-	std::vector<uint8_t> bs = Img("v1_badsig.bin"), hb = ShaTlv(bs);
+	std::vector<uint8_t> bs = Img("v4_badsig.bin"), hb = ShaTlv(bs);
 	CHECK(Upload(mgr, bs, rng, 400, &match) && match);
 	r = SetState(mgr, &hb, false);
 	CHECK(Rc(r) == 0);
@@ -635,7 +635,7 @@ static void TestImg(HostMem Kind, bool bTgt)
 	CHECK(l.size() == 1 && l[0].Hash == hp);
 
 	// Erase, then the list shows no slot 1.
-	CHECK(Upload(mgr, v1, rng, 400, &match) && match);
+	CHECK(Upload(mgr, vp, rng, 400, &match) && match);
 	l = List(mgr);
 	CHECK(l.size() == 2);
 	r = Req(mgr, DFUSMP_OP_WRITE, DFUSMP_GRP_IMG, DFUSMP_IMG_ERASE);
@@ -645,12 +645,13 @@ static void TestImg(HostMem Kind, bool bTgt)
 
 	// The memory busy now and then: retried, nothing lost.
 	slot1.vBusyLeft = bTgt ? 0 : 3;
-	CHECK(Upload(mgr, v2, rng, 600, &match) && match);
-	r = SetState(mgr, &h2, false);
+	std::vector<uint8_t> next = Img("v3.bin"), hn = ShaTlv(next);
+	CHECK(Upload(mgr, next, rng, 600, &match) && match);
+	r = SetState(mgr, &hn, false);
 	CHECK(Rc(r) == 0);
 	CHECK(Reboot());
 	l = List(mgr);
-	CHECK(l.size() == 1 && l[0].Hash == h2 && l[0].Ver == "2.1.3.7");
+	CHECK(l.size() == 1 && l[0].Hash == hn && l[0].Ver == "3.0.0");
 
 	CHECK(g_HostNorViolations == 0);
 	printf("  %s %s: %d writes, %d erases\n", HostMemName(Kind),
@@ -715,7 +716,7 @@ static void TestDirect(HostMem Kind)
 	static DfuMgr dm;
 	DfuMgrCfg_t dcfg = {
 		.pStore = &st, .bDirect = true, .bManifestOnly = false,
-		.bAllowDowngrade = true, .pHash = s_Sha, .pBoot = &s_BootCfg,
+		.pHash = s_Sha, .pBoot = &s_BootCfg,
 	};
 	CHECK(dm.Init(dcfg));
 	DfuSmp mgr;
@@ -777,6 +778,9 @@ static void TestDirect(HostMem Kind)
 	};
 	for (auto &b : bad)
 	{
+		HostFlashInit(Kind);
+		CHECK(dm.Init(dcfg));
+		CHECK(mgr.Init(cfg));
 		std::vector<uint8_t> f = Img(b.pName);
 		uint32_t off = 0;
 		Rsp last;
@@ -842,6 +846,9 @@ static void TestDirect(HostMem Kind)
 	int cuts = 0;
 	for (int n = 0; n < 400; n += 7)
 	{
+		HostFlashInit(Kind);
+		CHECK(dm.Init(dcfg));
+		CHECK(mgr.Init(cfg));
 		CHECK(Upload(mgr, v1, rng, 400, &match) && match);
 		if (CutUpload(mgr, v2, n) == false)
 		{
@@ -867,7 +874,7 @@ static void TestDirect(HostMem Kind)
 	// image is refused once its header is in, before the record is
 	// erased, however the first requests split the header: slot 0 still
 	// starts. nrfutil sends 23 bytes first.
-	dcfg.bAllowDowngrade = false;
+
 	CHECK(dm.Init(dcfg));
 	CHECK(mgr.Init(cfg));
 	const uint32_t firsts[] = { 400, 32, 23, 16, 1 };
@@ -888,7 +895,7 @@ static void TestDirect(HostMem Kind)
 	CHECK(Reboot());
 	l = List(mgr);
 	CHECK(l.size() == 1 && l[0].Hash == h2);
-	dcfg.bAllowDowngrade = true;
+
 	CHECK(dm.Init(dcfg));
 	CHECK(mgr.Init(cfg));
 
@@ -908,7 +915,7 @@ int main(int argc, char **argv)
 	s_BootCfg.pKey = &s_Key;
 	s_BootCfg.NbKey = 1;
 	s_BootCfg.bVerifySlot0 = true;
-	s_BootCfg.bAllowDowngrade = true;
+
 	s_BootCfg.bAllowNoRec = false;
 
 	const HostMem kinds[] = {
@@ -926,7 +933,7 @@ int main(int argc, char **argv)
 			CHECK(DfuStoreTgt(&st, HOST_SLOT1, HOST_SLOT1_SIZE));
 			DfuMgrCfg_t cfg = {
 				.pStore = &st, .bDirect = false, .bManifestOnly = false,
-				.bAllowDowngrade = true, .pHash = s_Sha, .pBoot = nullptr,
+				.pHash = s_Sha, .pBoot = nullptr,
 			};
 			CHECK(dm.Init(cfg) == false);
 		}

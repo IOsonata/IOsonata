@@ -11,10 +11,11 @@ from unittest.mock import AsyncMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Python"))
 
 import iodfu
+from iodfu_sign import SignRelease
 from iodfu_ble import SmpBleTransport
 
 from iodfu_host import (BleDfuDevice, DfuDevice, DfuError, DfuRelease, ParseDevices,
-                        ParseBleDevices, ScanBleDevices, SelectBleDevice,
+                        ParseBleDevices, ScanBleDevices, SelectBleDevice, ReleaseVersion,
                         ParseImageState, PrepareRelease, SelectDevice,
                         SmpUsbTransport, Update)
 
@@ -61,6 +62,35 @@ class DfuHostTest(unittest.TestCase):
         self.Runner = Recorder()
         self.Transport = SmpUsbTransport(self.Runner)
         self.Release = DfuRelease(Path("signed.bin"), "1.3.0", DIGEST)
+
+    def test_complete_version_normalization(self):
+        self.assertEqual(ReleaseVersion("2.1.3.12"), "2.1.3+12")
+        self.assertEqual(ReleaseVersion("2.1.3+0"), "2.1.3")
+        with self.assertRaises(DfuError):
+            ReleaseVersion("256.1.0")
+
+    def test_signing_uses_version_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "firmware.hex"
+            output = Path(directory) / "signed.bin"
+            key = Path(directory) / "key.pem"
+            source.write_bytes(b"test input")
+            key.write_bytes(b"test key")
+            calls = []
+
+            def run(args):
+                calls.append(args)
+                if args[3] == "sign":
+                    Path(args[-1]).write_bytes(b"signed test image")
+                    return ""
+                return f"Image version: 1.2.3+4\nImage digest: {DIGEST}\n"
+
+            release = SignRelease(source, output, key, "1.2.3.4", 0x65FE0, run=run)
+            self.assertEqual(release.Version, "1.2.3+4")
+            self.assertEqual(release.Path, output)
+            self.assertNotIn("--security-counter", calls[0])
+            self.assertEqual(calls[0][calls[0].index("--version") + 1], "1.2.3+4")
+            self.assertEqual(output.read_bytes(), b"signed test image")
 
     def test_discovery_handles_mac_callout(self):
         self.assertEqual(ParseDevices(LISTING), [DEVICE])

@@ -257,45 +257,6 @@ static void TestImages(void)
 	std::vector<uint8_t> vp = Load("v2_prot.bin");
 	CHECK(Check(vp, key1, true, &info) == DFU_IMG_OK);
 	CHECK(info.Hdr.ProtTlvSize != 0);
-	CHECK(info.bSecCnt == false && info.SecCnt == 0);
-
-	// Security counter: read from the protected area, and only from there.
-	CHECK(Check(v1, key1, true, &info) == DFU_IMG_OK);
-	CHECK(info.bSecCnt == false && info.SecCnt == 0);
-	std::vector<uint8_t> vc = Load("cnt9.bin");
-	CHECK(Check(vc, key1, true, &info) == DFU_IMG_OK);
-	CHECK(info.bSecCnt && info.SecCnt == 9);
-	std::vector<uint8_t> vu = Load("v1_unp_cnt.bin");
-	CHECK(Check(vu, key1, true, &info) == DFU_IMG_OK);
-	CHECK(info.bSecCnt == false && info.SecCnt == 0);
-
-	// A changed counter parses, and fails the hash the signature covers.
-	std::vector<uint8_t> vct = Load("cnt9_tamper.bin");
-	CHECK(Check(vct, key1, true, &info) == DFU_IMG_ERR_HASH);
-	CHECK(info.bSecCnt && info.SecCnt == 0x7FFFFFFFUL);
-
-	// A counter TLV that is not 4 bytes or is there twice is malformed.
-	{
-		DfuImgInfo_t i2;
-		std::vector<uint8_t> m = vc;
-		uint32_t p = ((const DfuImgHdr_t *)m.data())->HdrSize +
-					 ((const DfuImgHdr_t *)m.data())->ImgSize;
-		Buf b = { &m };
-
-		// Area: info word, then the TLV: type, length, value.
-		m[p + 6] = 5;
-		CHECK(DfuImgParse(BufRead, &b, (uint32_t)m.size(), &i2) ==
-			  DFU_IMG_ERR_TLV);
-		m[p + 6] = 3;
-		CHECK(DfuImgParse(BufRead, &b, (uint32_t)m.size(), &i2) ==
-			  DFU_IMG_ERR_TLV);
-		m[p + 6] = 4;
-		CHECK(DfuImgParse(BufRead, &b, (uint32_t)m.size(), &i2) == DFU_IMG_OK);
-		m[p + 4] = 0x51;
-		CHECK(DfuImgParse(BufRead, &b, (uint32_t)m.size(), &i2) == DFU_IMG_OK);
-		CHECK(i2.bSecCnt == false);
-	}
-
 	std::vector<uint8_t> vk2 = Load("v2_key2.bin");
 	CHECK(Check(vk2, key1, true) == DFU_IMG_ERR_KEY);
 	CHECK(Check(vk2, key2, true) == DFU_IMG_OK);

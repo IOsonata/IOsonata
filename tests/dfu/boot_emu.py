@@ -4,7 +4,7 @@
 # SoftDevice start) and nRF54L15 (RRAMC, VTOR start). Checks the install from
 # slot 1 and the jump.
 #
-# boot_emu.py 52|52832|54 <boot.elf> <signed app.bin> [scenario [timeout us [expected counter]]]
+# boot_emu.py 52|52832|54 <boot.elf> <signed app.bin> [scenario [timeout us [expected version]]]
 #
 # 52 is the nRF52840.
 #
@@ -223,14 +223,18 @@ else:
 if SCEN == "tamper":
     ok = pc != stop and not installed and done == 0x454E4F44
 if len(sys.argv) > 6:
-    expected = int(sys.argv[6], 0)
+    expected = tuple(int(part) for part in sys.argv[6].replace("+", ".").split("."))
+    if len(expected) == 3:
+        expected += (0,)
     unit = sym.get("__dfu_state_unit", 16)
-    start, end = sym["__dfu_cnt_start"], sym["__dfu_cnt_end"]
-    entries = [struct.unpack("<III", uc.mem_read(addr, 12))
+    start, end = sym["__dfu_ver_start"], sym["__dfu_ver_end"]
+    entries = [struct.unpack("<IIII", uc.mem_read(addr, 16))
                for addr in range(start, end, unit)]
-    highest = max((counter for magic, counter, inv in entries
-                   if magic == 0x544E4353 and counter ^ inv == 0xFFFFFFFF), default=0)
-    print("  persistent counter %d (expected %d)" % (highest, expected))
+    highest = max(((a >> 24, (a >> 16) & 255, a & 65535, b)
+                   for a, b, inv_a, inv_b in entries
+                   if a ^ inv_a == 0xFFFFFFFF and b ^ inv_b == 0xFFFFFFFF),
+                  default=(0, 0, 0, 0))
+    print("  persistent version", highest, "(expected", expected, ")")
     ok = ok and highest == expected
 for e in errors[:5]:
     print("  error:", e)

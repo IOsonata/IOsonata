@@ -107,7 +107,6 @@ SOFTWARE.
 #define DFU_WIRE_STATE_DONE		2
 
 // INFO flags
-#define DFU_WIRE_F_DOWNGRADE	1		//!< Older images taken
 
 /// Op, Seq and Crc around a body.
 #define DFU_WIRE_FRAME_OVH		6

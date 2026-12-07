@@ -91,7 +91,6 @@ DfuMgr::DfuMgr()
 	vCrc = 0;
 	vHdrSize = 0;
 	vTlvLen = 0;
-	vCurCnt = 0;
 }
 
 bool DfuMgr::Init(const DfuMgrCfg_t &Cfg)
@@ -138,42 +137,27 @@ bool DfuMgr::InitStore(const DfuMgrCfg_t &Cfg)
 
 	vCfg = Cfg;
 
-	memset(&vCurVer, 0, sizeof(vCurVer));
+	vCurVer = DfuVersionStored(vLay);
 	res = keys ? DfuSlot0Verify(vLay, *Cfg.pBoot, &info) : DfuSlot0Parse(vLay, &info);
 	if (res == DFU_IMG_ERR_CRYPTO)
 	{
 		return false;
 	}
-	if (res == DFU_IMG_OK)
+	if (res == DFU_IMG_OK && DfuImgVerCmp(info.Hdr.Ver, vCurVer) > 0)
 	{
 		vCurVer = info.Hdr.Ver;
 	}
-	if (res == DFU_IMG_OK && keys)
+	// Before direct recovery can erase the installed record, persist its
+	// authenticated version if it advances the floor.
+	if (res == DFU_IMG_OK && keys && Cfg.bDirect &&
+		DfuVersionRaise(vLay, vCurVer) != DFU_IMG_OK)
 	{
-		if (info.SecCnt > vCurCnt)
-		{
-			vCurCnt = info.SecCnt;
-		}
-		// Provisioned in place: persist the verified floor before recovery
-		// can erase its only record.
-		if (Cfg.bDirect && DfuSecCntRaise(vLay, vCurCnt) != DFU_IMG_OK)
-		{
-			return false;
-		}
+		return false;
 	}
 
 	vbInit = true;
 
 	return true;
-}
-
-int DfuMgr::CheckCounter(uint32_t Counter) const
-{
-	if (Counter < vCurCnt || Counter < DfuSecCntStored(vLay))
-	{
-		return DFU_IMG_ERR_SECCNT;
-	}
-	return DFU_IMG_OK;
 }
 
 int DfuMgr::BeginManifest(const uint8_t *pMan, uint32_t Len)
@@ -243,17 +227,9 @@ int DfuMgr::BeginManifest(const uint8_t *pMan, uint32_t Len)
 		}
 	}
 
-	if (vCfg.bAllowDowngrade == false && DfuImgVerCmp(h.Ver, vCurVer) < 0)
+	if (DfuImgVerCmp(h.Ver, vCurVer) < 0)
 	{
 		return DFU_MGR_ERR_VERSION;
-	}
-
-	// Only refused here. The TLVs are not hashed yet, so the counter is not
-	// recorded until Finish has matched them with the signed digest.
-	res = CheckCounter(info.SecCnt);
-	if (res != DFU_IMG_OK)
-	{
-		return res;
 	}
 
 	res = vWr.Begin(total);
@@ -293,7 +269,7 @@ int DfuMgr::BeginImage(uint32_t Len)
 
 	// In direct mode the writer checks the version from the header before
 	// it erases the record, so an older image leaves slot 0 startable.
-	int res = vWr.Begin(Len, vCfg.bAllowDowngrade ? nullptr : &vCurVer);
+	int res = vWr.Begin(Len, &vCurVer);
 	if (res != DFU_IMG_OK)
 	{
 		return res;
@@ -391,31 +367,24 @@ int DfuMgr::Finish(DfuImgInfo_t *pInfo)
 				return Fail(res);
 			}
 		}
-		if (vCfg.bAllowDowngrade == false &&
-			DfuImgVerCmp(info.Hdr.Ver, vCurVer) < 0)
-		{
-			return Fail(DFU_MGR_ERR_VERSION);
-		}
+	}
+	if (DfuImgVerCmp(info.Hdr.Ver, vCurVer) < 0)
+	{
+		return Fail(DFU_MGR_ERR_VERSION);
 	}
 
-	// The hash covers the protected TLVs, so the counter is the signed one
-	// here. In direct mode it is recorded now, before Commit makes the image
-	// startable; in slot 1 mode stage 0 records it when it installs.
-	res = CheckCounter(info.SecCnt);
-	if (res == DFU_IMG_OK && vCfg.bDirect)
-	{
-		res = DfuSecCntRaise(vLay, info.SecCnt);
-	}
-	if (res != DFU_IMG_OK)
-	{
-		return Fail(res);
-	}
-
-	// Preserve the authenticated value even if the record write is retried.
+	// The signed digest has been verified. Persist the new version before
+	// direct mode commits the record; stage 0 handles staged installations.
 	if (vCfg.bDirect)
 	{
-		vCurCnt = info.SecCnt;
+		res = DfuVersionRaise(vLay, info.Hdr.Ver);
+		if (res != DFU_IMG_OK)
+		{
+			return Fail(res);
+		}
+		vCurVer = info.Hdr.Ver;
 	}
+
 	if (pInfo != nullptr)
 	{
 		*pInfo = info;
@@ -438,14 +407,9 @@ int DfuMgr::MarkPending(void)
 	{
 		return res;
 	}
-	if (vCfg.bAllowDowngrade == false && DfuImgVerCmp(info.Hdr.Ver, vCurVer) < 0)
+	if (DfuImgVerCmp(info.Hdr.Ver, vCurVer) < 0)
 	{
 		return DFU_MGR_ERR_VERSION;
-	}
-	res = CheckCounter(info.SecCnt);
-	if (res != DFU_IMG_OK)
-	{
-		return res;
 	}
 	if (vWr.Commit() == false)
 	{

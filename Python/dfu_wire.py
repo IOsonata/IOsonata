@@ -194,7 +194,7 @@ def info(link):
      vmaj, vmin, vrev, vbuild, devid, bootver) = struct.unpack(
         "<BBBBHHHHIIBBHI8sI", b[:40])
     return {
-        "proto": ver, "state": state, "downgrade": bool(flags & 1),
+        "proto": ver, "state": state,
         "maxbody": maxbody, "writeunit": wunit, "erasems": erasems,
         "manifestmax": manmax, "slotsize": slot, "offset": off,
         "version": "%d.%d.%d+%d" % (vmaj, vmin, vrev, vbuild),

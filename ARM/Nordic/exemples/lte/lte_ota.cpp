@@ -282,7 +282,6 @@ static DfuMgrCfg_t s_MgrCfg(HashEngine *pSha)
 		.pStore = &s_Slot1,
 		.bDirect = false,
 		.bManifestOnly = false,
-		.bAllowDowngrade = false,
 		.pHash = pSha,
 		.pBoot = nullptr,
 	};

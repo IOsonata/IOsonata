@@ -91,7 +91,7 @@ int main(int argc, char **argv)
 	bool ok = DfuStoreTgt(&st, HOST_SLOT1, HOST_SLOT1_SIZE);
 	DfuMgrCfg_t mc = {
 		.pStore = &st, .bDirect = false, .bManifestOnly = false,
-		.bAllowDowngrade = true, .pHash = boot.pHash, .pBoot = nullptr,
+		.pHash = boot.pHash, .pBoot = nullptr,
 	};
 	if (ok == false || wr.Init(mc) == false || http.Init(&wr) == false)
 	{

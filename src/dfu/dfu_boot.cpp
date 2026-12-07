@@ -132,28 +132,17 @@ static int DfuBootInstall(const DfuBootCfg_t &Cfg, const DfuLayout_t &Lay)
 		}
 		if (check == DFU_IMG_OK)
 		{
-			if (Cfg.bAllowDowngrade == false &&
-				DfuImgVerCmp(info.Hdr.Ver, current.Hdr.Ver) < 0)
+			if (DfuImgVerCmp(info.Hdr.Ver, current.Hdr.Ver) < 0)
 			{
 				res = DFU_IMG_ERR_VERSION;
-			}
-			else if (info.SecCnt < current.SecCnt)
-			{
-				res = DFU_IMG_ERR_SECCNT;
 			}
 		}
 	}
 
-	// The counter is its own rule: the downgrade setting does not lift it.
-	// It is recorded once the image is known good, before slot 0 is touched,
-	// so a power loss from here on cannot leave a lower counter acceptable.
-	if (res == DFU_IMG_OK && info.SecCnt < DfuSecCntStored(Lay))
-	{
-		res = DFU_IMG_ERR_SECCNT;
-	}
+	// Persist the authenticated version before changing the installed image.
 	if (res == DFU_IMG_OK)
 	{
-		res = DfuSecCntRaise(Lay, info.SecCnt);
+		res = DfuVersionRaise(Lay, info.Hdr.Ver);
 		if (res == DFU_IMG_ERR_READ)
 		{
 			// The write failed, which retrying may change.
@@ -244,12 +233,13 @@ static int DfuBootStart(const DfuBootCfg_t &Cfg, const DfuLayout_t &lay,
 	DfuImgInfo_t info;
 	int res = DfuSlot0Parse(lay, &info);
 
-	uint32_t stored = DfuSecCntStored(lay);
+	DfuImgVer_t stored = DfuVersionStored(lay);
+	DfuImgVer_t zero = {};
 
 	if (res == DFU_IMG_ERR_MAGIC)
 	{
 		// No record: only a debugger puts an application there that way.
-		if (Cfg.bAllowNoRec && stored == 0 &&
+		if (Cfg.bAllowNoRec && DfuImgVerCmp(stored, zero) == 0 &&
 			DfuTgtEntryValid((const void *)lay.Slot0, lay.Slot0, lay.Slot0Size))
 		{
 			DfuTgtStart(lay.Slot0);
@@ -268,13 +258,12 @@ static int DfuBootStart(const DfuBootCfg_t &Cfg, const DfuLayout_t &lay,
 		return DFU_IMG_ERR_VECTOR;
 	}
 
-	// Every start must meet the counter already recorded in flash.
-	if (info.SecCnt < stored)
+	// Start only a version that meets the recorded minimum.
+	if (DfuImgVerCmp(info.Hdr.Ver, stored) < 0)
 	{
-		return DFU_IMG_ERR_SECCNT;
+		return DFU_IMG_ERR_VERSION;
 	}
-	if (installed == false && (Cfg.bVerifySlot0 || stored != 0 ||
-		(lay.CntSize != 0 && info.SecCnt != 0)))
+	if (installed == false && (Cfg.bVerifySlot0 || lay.VerAreaSize != 0))
 	{
 		res = DfuBootVerify(Cfg, DfuSlot0Read, (void *)&lay, info);
 		if (res != DFU_IMG_OK)
@@ -283,12 +272,11 @@ static int DfuBootStart(const DfuBootCfg_t &Cfg, const DfuLayout_t &lay,
 		}
 	}
 
-	// A verified record whose counter the area does not hold yet: a device
-	// provisioned with the image in place, or one that gained an area later.
-	// Never from an image that was not verified, see DfuSecCntRaise.
-	if (lay.CntSize != 0 && info.SecCnt > stored)
+	// A provisioned image may not yet have a persistent version record.
+	// Record only after signature verification.
+	if (lay.VerAreaSize != 0 && DfuImgVerCmp(info.Hdr.Ver, stored) > 0)
 	{
-		res = DfuSecCntRaise(lay, info.SecCnt);
+		res = DfuVersionRaise(lay, info.Hdr.Ver);
 		if (res != DFU_IMG_OK)
 		{
 			return res;
@@ -436,13 +424,8 @@ static int DfuCandidatePolicy(const DfuBootCfg_t &Cfg, const DfuLayout_t &Lay,
 	{
 		return res;
 	}
-	if (Info.SecCnt < DfuSecCntStored(Lay) ||
-		(res == DFU_IMG_OK && Info.SecCnt < current.SecCnt))
-	{
-		return DFU_IMG_ERR_SECCNT;
-	}
-	if (res == DFU_IMG_OK && !Cfg.bAllowDowngrade &&
-		DfuImgVerCmp(Info.Hdr.Ver, current.Hdr.Ver) < 0)
+	if (DfuImgVerCmp(Info.Hdr.Ver, DfuVersionStored(Lay)) < 0 ||
+		(res == DFU_IMG_OK && DfuImgVerCmp(Info.Hdr.Ver, current.Hdr.Ver) < 0))
 	{
 		return DFU_IMG_ERR_VERSION;
 	}
@@ -490,7 +473,7 @@ int DfuBootRun(const DfuBootCfg_t &Cfg, const DfuStore_t &Stage)
 	}
 	if (res == DFU_IMG_OK)
 	{
-		res = DfuSecCntRaise(lay, info.SecCnt);
+		res = DfuVersionRaise(lay, info.Hdr.Ver);
 	}
 	if (res == DFU_IMG_ERR_READ || res == DFU_IMG_ERR_CRYPTO)
 	{
@@ -536,7 +519,7 @@ static bool DfuTrialLayout(const DfuLayout_t &Lay, DfuTrial &Trial)
 	uintptr_t end = Lay.Slot1 + Lay.Slot1Size;
 	uint32_t sector, next;
 
-	if (Lay.CntSize == 0 || Lay.Slot1Size == 0)
+	if (Lay.VerAreaSize == 0 || Lay.Slot1Size == 0)
 	{
 		return false;
 	}
@@ -612,11 +595,11 @@ static int DfuTrialPrepare(const DfuBootCfg_t &Cfg, const DfuLayout_t &Lay,
 	{
 		return res;
 	}
-	if (old.SecCnt < DfuSecCntStored(Lay) || old.TotalLen > Trial.Backup.Size)
+	if (DfuImgVerCmp(old.Hdr.Ver, DfuVersionStored(Lay)) < 0 || old.TotalLen > Trial.Backup.Size)
 	{
-		return old.TotalLen > Trial.Backup.Size ? DFU_IMG_ERR_SIZE : DFU_IMG_ERR_SECCNT;
+		return old.TotalLen > Trial.Backup.Size ? DFU_IMG_ERR_SIZE : DFU_IMG_ERR_VERSION;
 	}
-	res = DfuSecCntRaise(Lay, old.SecCnt);
+	res = DfuVersionRaise(Lay, old.Hdr.Ver);
 	if (res != DFU_IMG_OK)
 	{
 		return res;
@@ -676,9 +659,9 @@ static int DfuTrialRestore(const DfuBootCfg_t &Cfg, const DfuLayout_t &Lay,
 	{
 		return DFU_IMG_ERR_HASH;
 	}
-	if (old.SecCnt < DfuSecCntStored(Lay))
+	if (DfuImgVerCmp(old.Hdr.Ver, DfuVersionStored(Lay)) < 0)
 	{
-		return DFU_IMG_ERR_SECCNT;
+		return DFU_IMG_ERR_VERSION;
 	}
 	return DfuCopyVerified(Cfg, Lay, DfuMapRead, &Trial.Backup, old);
 }
@@ -712,9 +695,9 @@ int DfuBootTrial(const DfuBootCfg_t &Cfg, const DfuStore_t &Stage)
 		{
 			res = DfuSlot0Verify(lay, Cfg, &info);
 			if (res == DFU_IMG_OK && !memcmp(info.Sha, images->Candidate, sizeof(info.Sha)) &&
-				info.SecCnt >= DfuSecCntStored(lay))
+				DfuImgVerCmp(info.Hdr.Ver, DfuVersionStored(lay)) >= 0)
 			{
-				res = DfuSecCntRaise(lay, info.SecCnt);
+				res = DfuVersionRaise(lay, info.Hdr.Ver);
 				if (res == DFU_IMG_ERR_READ)
 				{
 					return res;
@@ -768,7 +751,7 @@ int DfuBootTrial(const DfuBootCfg_t &Cfg, const DfuStore_t &Stage)
 		return res;
 	}
 	if (res != DFU_IMG_OK || memcmp(info.Sha, images->Candidate, sizeof(info.Sha)) ||
-		info.SecCnt < DfuSecCntStored(lay))
+		DfuImgVerCmp(info.Hdr.Ver, DfuVersionStored(lay)) < 0)
 	{
 		if (active)
 		{
@@ -799,7 +782,7 @@ int DfuBootTrial(const DfuBootCfg_t &Cfg, const DfuStore_t &Stage)
 		return DFU_IMG_ERR_READ;
 	}
 	// Returning into recovery with the candidate installed would allow direct
-	// recovery to persist its counter. Consume a recovery request on revert.
+	// recovery to persist its version. Consume a recovery request on revert.
 	if (DfuRecoveryAsked())
 	{
 		res = DfuTrialRestore(Cfg, lay, trial, *images);
