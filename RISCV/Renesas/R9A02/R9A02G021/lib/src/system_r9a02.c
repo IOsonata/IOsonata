@@ -89,6 +89,8 @@ typedef struct __R9a02_Clock_Plan {
 // ICLK after reset is MOCO / 16. ResetEntry initializes this storage before
 // calling SystemInit, including an application's strong g_McuOsc.
 uint32_t SystemCoreClock = 500000UL;
+// RV32 CLIC target data: MTIMER clocked from ICLK when used by the kernel.
+uint32_t g_Rv32TimerHz = 500000UL;
 uint64_t SystemCoreClockPeriodus = 1ULL;
 
 // Delay factors of idelay.h for the 500 kHz ICLK after reset,
@@ -589,6 +591,7 @@ void SystemCoreClockUpdate(void)
 	if (hz == 0U)
 	{
 		SystemCoreClock = 0U;
+		g_Rv32TimerHz = 0U;
 		SystemCoreClockPeriodus = 0U;
 		// Unknown EXTAL frequency: delays for the fastest ICLK, never short
 		IOsonataRiscvDelaySet(R9A02_ICLK_MAX);
@@ -596,6 +599,7 @@ void SystemCoreClockUpdate(void)
 	}
 
 	SystemCoreClock = hz;
+	g_Rv32TimerHz = hz;
 	SystemCoreClockPeriodus = (hz + 500000UL) / 1000000UL;
 	IOsonataRiscvDelaySet(hz);
 }
@@ -1765,3 +1769,13 @@ bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 	(void)bRetain;
 	return false;
 }
+
+/* RV32 CLIC target data. No scheduler code or kernel references. */
+const uintptr_t g_Rv32SoftIntAddr = R9A02_IMT_BASE + 0xFFCUL;
+const uint32_t g_Rv32SoftIntSetValue = 0U;
+const uint32_t g_Rv32SoftIntClearValue = 1U;
+const uintptr_t g_Rv32MtimeAddr = R9A02_IMT_BASE;
+const uintptr_t g_Rv32MtimecmpAddr = R9A02_IMT_BASE + 8UL;
+const uintptr_t g_Rv32MtimeControlAddr = R9A02_CPU_AUX_BASE;
+const uint32_t g_Rv32MtimeControlValue = R9A02_MACTCR_ENABLE | R9A02_MACTCR_CLOCKSOURCE;
+const uintptr_t g_Rv32ClicBase = R9A02_CLIC_BASE;

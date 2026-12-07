@@ -14,11 +14,11 @@ Serial/JTAG connector is a different path.
 
 ## Build
 
-Place `TaktOS` beside `IOsonata`. Build the matching Debug or Release
-archives first:
+Place `TaktOS` beside `IOsonata`. Build the matching archives first (Debug/Release for IOsonata,
+Debug_imac/Release_imac for TaktOS):
 
 - `IOsonata_ESP32C6`: `RISCV/Espressif/ESP32C/ESP32C6/lib/ioc`
-- `TaktOS_RV32`: `TaktOS/RISCV/rv32/ioc`
+- `TaktOS_RV32_INTMTX`: `TaktOS/RISCV/rv32/intmtx/ioc`
 
 Import this example's `ioc` folder in IOcomposer and select the same
 configuration. Leave the libraries unchecked in Project References.
@@ -35,7 +35,9 @@ managed build or a hardware result.
 
 The maintainer confirmed that the UART PRBS example works on ESP32-C6
 hardware. This result supersedes the earlier assessment that the C6 example
-was blocked. The shared application source remains unchanged.
+was blocked. The shared application source remains unchanged. The maintainer confirmed successful operation again on 2026-12-07 after
+the INTMTX/SYSTIMER architecture refactoring. Receiver statistics, duration
+and build profile were not supplied.
 
 ## UART output
 

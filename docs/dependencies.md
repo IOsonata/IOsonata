@@ -75,7 +75,7 @@ Some devices require vendor algorithms, calibration data or binary components. C
 
 IOsonata does not own the scheduler.
 
-- TaktOS can be installed and built by the library builder.
+- TaktOS can be installed and detected architecture projects built by the library builder. The new nested RV32 projects require manual import/build for now; see [RV32 target data and build selection](../RISCV/README.md).
 - FreeRTOS and ThreadX are application/kernel dependencies.
 - Most targets share one selected MCU library across execution models.
 - nRF91 modem applications require the matching bare-metal or `_TaktOS`

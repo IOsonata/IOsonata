@@ -7,8 +7,9 @@ set -euo pipefail
 #  Purpose: Build IOsonata libraries for selected MCU
 #           and all TaktOS ARM + RISCV libraries
 #  Platform: Linux
-#  Version: v2.4.2
+#  Version: v2.4.3
 #
+#  v2.4.3: Discover RV32 architecture libraries and verify all ISA/ABI builds.
 #  v2.4.2: Skip the TaktOS cm55 and esp32c3 library projects;
 #          those cores are not supported yet.
 #  v2.4.1: Skip the RP2040 and RISC-V nRF54H20 library
@@ -26,7 +27,7 @@ set -euo pipefail
 # CONFIGURATION VARIABLES
 # ---------------------------------------------------------
 
-SCRIPT_VERSION="v2.4.2"
+SCRIPT_VERSION="v2.4.3"
 ROOT="${HOME}/IOcomposer"
 IOCOMPOSER_DIR="/opt/iocomposer"
 ECLIPSE_DIR="$HOME/eclipse"
@@ -292,7 +293,8 @@ fi
 # ---------------------------------------------------------
 # TaktOS library projects live at:
 #   <TaktOS>/ARM/<core>/ioc
-#   <TaktOS>/RISCV/<core>/ioc
+#   <TaktOS>/RISCV/rv32/<architecture>/ioc
+#   <TaktOS>/RISCV/<core>/ioc (legacy)
 # Everything under Benchmark/, KVB/ and test/ is skipped
 # because those relative paths do not match the predicate.
 
@@ -308,14 +310,16 @@ elif [[ ! -d "$TAKTOS_DIR" ]]; then
   echo "   or --no-taktos to silence this warning."
   echo
 else
+  TAKTOS_DIR="${TAKTOS_DIR%/}"
   while IFS= read -r proj_file; do
     proj_root=$(dirname "$proj_file")
     rel="${proj_root#$TAKTOS_DIR/}"
 
-    # Keep only top level ARM/<core>/ioc or RISCV/<core>/ioc
+    # Keep architecture library projects, including legacy layouts.
     if [[ "$rel" =~ ^ARM/[^/]+/ioc$ ]] || \
-       [[ "$rel" =~ ^RISCV/[^/]+/ioc$ ]]; then
-      # TaktOS cm55 and esp32c3 are not supported yet
+       [[ "$rel" =~ ^RISCV/[^/]+/ioc$ ]] || \
+       [[ "$rel" =~ ^RISCV/rv32/[^/]+/ioc$ ]]; then
+      # Preserve the exclusions for legacy unsupported managed projects.
       if [[ "$rel" == "ARM/cm55/ioc" ]] || [[ "$rel" == "RISCV/esp32c3/ioc" ]]; then
         continue
       fi
@@ -438,11 +442,32 @@ build_project() {
 
   # Success Reporting
   echo
-  echo "✅ Library build completed for $proj_family"
-  echo
   echo "Libraries created:"
-  ls -lh "$proj_path/Debug/"$lib_glob 2>/dev/null || echo "  (Debug configuration not found)"
-  ls -lh "$proj_path/Release/"$lib_glob 2>/dev/null || echo "  (Release configuration not found)"
+  if [[ "$proj_family" =~ ^TaktOS/RISCV/rv32/([^/]+)/ioc$ ]]; then
+    local arch_name profile isa archive missing
+    arch_name=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:lower:]' '[:upper:]')
+    missing=0
+    for profile in Debug Release; do
+      for isa in imc imac imafc imafdc; do
+        archive="$proj_path/${profile}_${isa}/libTaktOS_RV32_${arch_name}.a"
+        if [[ -f "$archive" && -s "$archive" ]]; then
+          ls -lh "$archive"
+        else
+          echo "ERROR: Missing RV32 archive: $archive" >&2
+          missing=1
+        fi
+      done
+    done
+    if [[ "$missing" -ne 0 ]]; then
+      echo "Build log: $LOGFILE" >&2
+      return 1
+    fi
+  else
+    ls -lh "$proj_path/Debug/"$lib_glob 2>/dev/null || echo "  (Debug configuration not found)"
+    ls -lh "$proj_path/Release/"$lib_glob 2>/dev/null || echo "  (Release configuration not found)"
+  fi
+  echo
+  echo "✅ Library build completed for $proj_family"
   echo
 
   return 0

@@ -343,6 +343,24 @@ ESP32-C3 uses a native [UART driver](../RISCV/Espressif/src/uart_esp32.cpp)
 with separate clock and interrupt modules. Wi-Fi/Bluetooth hardware on an
 Espressif chip does not imply that an IOsonata radio port is supplied here.
 
+## RV32 TaktOS integration
+
+The scheduler is a separate architecture library; IOsonata remains the
+same MCU library for bare-metal and TaktOS applications. The HAL supplies
+target-specific addresses, clock frequency and vector defaults, not the
+scheduler tick implementation.
+
+| MCU | TaktOS architecture | Release configuration | Integration status |
+| --- | --- | --- | --- |
+| ESP32-C3 | INTMTX / SYSTIMER | Release_imc | Debug/Release compile and link PASS; Release hardware KVB PASS, 12/12; UART PRBS TX with TaktOS operational (2026-12-07) |
+| ESP32-C6 | INTMTX / SYSTIMER | Release_imac | Debug/Release compile and link PASS; Release hardware KVB PASS, 12/12; UART PRBS TX with TaktOS operational (2026-12-07) |
+| R9A02G021 | CLIC / MTIMER | Release_imac | Debug/Release compile and link PASS; hardware validation deferred (defective board) |
+
+See the [RV32 build and target-data guide](../RISCV/README.md). The previous
+C6 KVB hardware pass used the preceding timer integration and is retained
+as historical evidence. These scheduler integration results do not change
+the MCU peripheral validation status in the preceding tables.
+
 ## Hardware validation
 
 This table records the scope of maintainer results, independently of the

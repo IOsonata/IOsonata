@@ -38,9 +38,10 @@
     Build with custom IOcomposer location
 
 .NOTES
-    Version: v2.4.2
+    Version: v2.4.3
     Platform: Windows
 
+    v2.4.3: Discover RV32 architecture libraries and verify all ISA/ABI builds.
     v2.4.2: Skip the TaktOS cm55 and esp32c3 library projects; those cores
             are not supported yet.
     v2.4.1: Skip the RP2040 and RISC-V nRF54H20 library projects; they
@@ -59,7 +60,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$SCRIPT_VERSION = "v2.4.2"
+$SCRIPT_VERSION = "v2.4.3"
 
 # --- Helper: Print Banner ---
 function Show-Banner {
@@ -217,7 +218,8 @@ if ($mcuFamilies.Count -eq 0) {
 # --- Discover TaktOS Projects (lib only: ARM + RISCV) ---
 # TaktOS library projects live at:
 #   <TaktOS>\ARM\<core>\ioc
-#   <TaktOS>\RISCV\<core>\ioc
+#   <TaktOS>\RISCV\rv32\<architecture>\ioc
+#   <TaktOS>\RISCV\<core>\ioc (legacy)
 # Everything under Benchmark\, KVB\ and test\ is skipped because
 # those relative paths do not match the predicate.
 $taktosFamilies = @()
@@ -232,12 +234,13 @@ if ($NoTaktos) {
     Write-Host "   or -NoTaktos to silence this warning." -ForegroundColor Yellow
     Write-Host ""
 } else {
-    Get-ChildItem -Path $TaktosDir -Recurse -Filter ".project" -ErrorAction SilentlyContinue | ForEach-Object {
+    $TaktosDir = (Resolve-Path -LiteralPath $TaktosDir).Path.TrimEnd([char[]]"\/")
+    Get-ChildItem -LiteralPath $TaktosDir -Recurse -Force -File -Filter ".project" -ErrorAction SilentlyContinue | ForEach-Object {
         $projRoot = $_.DirectoryName
-        $rel = $projRoot.Replace("$TaktosDir\", "")
-        # Keep only top level ARM\<core>\ioc or RISCV\<core>\ioc
-        if ($rel -match '^(ARM|RISCV)\\[^\\]+\\ioc$') {
-            # TaktOS cm55 and esp32c3 are not supported yet
+        $rel = $projRoot.Substring($TaktosDir.Length + 1).Replace("/", "\")
+        # Keep architecture library projects, including legacy layouts.
+        if ($rel -match '^(ARM|RISCV)\\[^\\]+\\ioc$|^RISCV\\rv32\\[^\\]+\\ioc$') {
+            # Preserve the exclusions for legacy unsupported managed projects.
             if ($rel -eq "ARM\cm55\ioc" -or $rel -eq "RISCV\esp32c3\ioc") {
                 return
             }
@@ -325,6 +328,8 @@ function Build-Project {
             -vmargs "-Dorg.eclipse.equinox.p2.reconciler.dropins.directory=" `
             2>&1
 
+        $buildExit = $LASTEXITCODE
+
         # Output handling
         $buildOutput | Out-File -FilePath $logFile
         $buildOutput | Write-Host
@@ -332,25 +337,45 @@ function Build-Project {
         # Cleanup Workspace
         Remove-Item -Path $WS -Recurse -Force -ErrorAction SilentlyContinue
 
-        if ($LASTEXITCODE -ne 0) {
+        if ($buildExit -ne 0) {
             Write-Host ""
-            Write-Host "Build failed for $ProjectFamily (exit code $LASTEXITCODE)" -ForegroundColor Red
+            Write-Host "Build failed for $ProjectFamily (exit code $buildExit)" -ForegroundColor Red
             Write-Host "   Log: $logFile"
             return $false
         }
 
         Write-Host ""
-        Write-Host "Build completed for $ProjectFamily" -ForegroundColor Green
-
         # Show produced libraries
         Write-Host "Libraries:" -ForegroundColor White
-        Get-ChildItem "$ProjectPath\Debug\$LibGlob" -ErrorAction SilentlyContinue | ForEach-Object {
-            Write-Host "  $($_.FullName) ($([math]::Round($_.Length/1KB, 1)) KB)"
-        }
-        Get-ChildItem "$ProjectPath\Release\$LibGlob" -ErrorAction SilentlyContinue | ForEach-Object {
-            Write-Host "  $($_.FullName) ($([math]::Round($_.Length/1KB, 1)) KB)"
+        if ($ProjectFamily -match '^TaktOS\\RISCV\\rv32\\([^\\]+)\\ioc$') {
+            $archName = $Matches[1].ToUpperInvariant()
+            $missing = $false
+            foreach ($profile in @("Debug", "Release")) {
+                foreach ($isa in @("imc", "imac", "imafc", "imafdc")) {
+                    $archive = Join-Path $ProjectPath "${profile}_${isa}\libTaktOS_RV32_${archName}.a"
+                    $file = Get-Item -LiteralPath $archive -ErrorAction SilentlyContinue
+                    if ($null -ne $file -and -not $file.PSIsContainer -and $file.Length -gt 0) {
+                        Write-Host "  $($file.FullName) ($([math]::Round($file.Length/1KB, 1)) KB)"
+                    } else {
+                        Write-Host "ERROR: Missing RV32 archive: $archive" -ForegroundColor Red
+                        $missing = $true
+                    }
+                }
+            }
+            if ($missing) {
+                Write-Host "Build log: $logFile"
+                return $false
+            }
+        } else {
+            Get-ChildItem "$ProjectPath\Debug\$LibGlob" -ErrorAction SilentlyContinue | ForEach-Object {
+                Write-Host "  $($_.FullName) ($([math]::Round($_.Length/1KB, 1)) KB)"
+            }
+            Get-ChildItem "$ProjectPath\Release\$LibGlob" -ErrorAction SilentlyContinue | ForEach-Object {
+                Write-Host "  $($_.FullName) ($([math]::Round($_.Length/1KB, 1)) KB)"
+            }
         }
         Write-Host ""
+        Write-Host "Build completed for $ProjectFamily" -ForegroundColor Green
 
         return $true
 

@@ -14,3 +14,5 @@ For signed USB recovery and BLE OTA, see the [Firmware Update User Guide](dfu-us
 For network applications, see [Networking](networking.md) and the
 [MQTT/CoAP examples](network-protocol-examples.md). For audio, see the
 [nRF5340 Audio DK guide](nrf5340-audio-dk.md).
+
+For RISC-V TaktOS architecture/ISA selection, see the [RV32 target and build guide](../RISCV/README.md).

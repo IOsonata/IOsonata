@@ -42,6 +42,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 #include <stdint.h>
+#include <stddef.h>
 
 #include "esp32xx.h"
 #include "esp32xx_intmtx.h"
@@ -73,6 +74,12 @@ void SystemInit(void)
 	__asm volatile("csrw 0x7E1, %0" : : "r"(1U));
 	Esp32CpuClockInit();
 	SystemOscInit();
+
+	// SYSTIMER clock: XTAL source, APB enabled, reset released.
+	ESP32_REG32(ESP32_PCR_BASE + 0x54UL) =
+		(ESP32_REG32(ESP32_PCR_BASE + 0x54UL) | 1UL) & ~2UL;
+	ESP32_REG32(ESP32_PCR_BASE + 0x58UL) =
+		(ESP32_REG32(ESP32_PCR_BASE + 0x58UL) | (1UL << 22)) & ~(1UL << 20);
 
 	vt = (uintptr_t)RISCV_VectorTable;
 	g_Esp32C6VectorBase = vt;
@@ -112,3 +119,17 @@ void SystemInit(void)
 	// input still disabled and mstatus.MIE clear. Drivers enable their inputs.
 	__asm volatile("csrw mie, %0" : : "r"(UINT32_MAX) : "memory");
 }
+
+/* RV32 INTMTX target data: addresses, source IDs and clock rate only. */
+const uintptr_t g_Rv32SoftIntAddr = ESP32_CLINT_M_BASE;
+const uint32_t g_Rv32SoftIntSetValue = 1U;
+const uint32_t g_Rv32SoftIntClearValue = 0U;
+uint32_t g_Rv32TimerHz = 16000000UL;
+const uintptr_t g_Rv32IntmtxBase = ESP32_INTMTX_BASE;
+const uintptr_t g_Rv32IntCtrlBase = ESP32_PLIC_MX_BASE;
+const uint32_t g_Rv32IntmtxSourceCount = ESP32_INTMTX_NUM_SOURCES;
+const uint32_t g_Rv32IntmtxDisabledInput = ESP32_INTMTX_DISABLED_CPU;
+const uint32_t g_Rv32TickSource = 57U;
+const uint32_t g_Rv32SoftSource = UINT32_MAX;
+const uintptr_t g_Rv32SysTimerBase = ESP32_SYSTIMER_BASE;
+const uint32_t g_Rv32DelegationMask = (1U << 3) | (1U << 9);

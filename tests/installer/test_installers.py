@@ -179,6 +179,76 @@ esac
 					for log in logs:
 						Path(log).unlink(missing_ok=True)
 
+	def test_rv32_architecture_discovery(self):
+		expected = {
+			'ARM/cm0/ioc', 'ARM/cm33/ioc', 'RISCV/legacy/ioc',
+			'RISCV/rv32/clint/ioc', 'RISCV/rv32/clic/ioc', 'RISCV/rv32/intmtx/ioc',
+		}
+		excluded = {
+			'ARM/cm55/ioc', 'RISCV/esp32c3/ioc', 'KVB/Targets/ESP32C3/ioc',
+			'RISCV/rv32/test/deeper/ioc', 'Benchmark/RISCV/rv32/clint/ioc',
+		}
+		with tempfile.TemporaryDirectory(prefix='TaktOS checkout ') as directory:
+			root = Path(directory)
+			for rel in expected | excluded:
+				project = root / rel
+				project.mkdir(parents=True)
+				(project / '.project').touch()
+			for platform in ('linux', 'macos'):
+				with self.subTest(platform=platform):
+					source = (INSTALLER / f'build_iosonata_lib_{platform}.sh').read_text()
+					discovery = re.search(r'^taktos_families=\(\).*?^fi$', source, re.M | re.S).group()
+					command = discovery + '\n{ printf "LIB=%s\\n" "${taktos_families[@]}"; }'
+					result = subprocess.run(['bash', '-c', command], text=True, capture_output=True,
+						env=dict(os.environ, TAKTOS_DIR=str(root) + '/', NO_TAKTOS='0'))
+					self.assertEqual(result.returncode, 0, result.stderr)
+					self.assertEqual(set(re.findall(r'^LIB=(.*)$', result.stdout, re.M)), expected)
+			source = (INSTALLER / 'build_iosonata_lib_win.ps1').read_text()
+			predicate = re.search(r"if \(\$rel -match '([^']+)'\) \{\s+# Preserve the exclusions", source).group(1)
+			for rel in expected | excluded:
+				if rel in ('ARM/cm55/ioc', 'RISCV/esp32c3/ioc'):
+					continue  # Explicit legacy exclusions follow the predicate.
+				self.assertEqual(bool(re.match(predicate, rel.replace('/', '\\'))), rel in expected, rel)
+			self.assertIn('foreach ($isa in @("imc", "imac", "imafc", "imafdc"))', source)
+			self.assertIn('foreach ($profile in @("Debug", "Release"))', source)
+			self.assertIn('$file.Length -gt 0', source)
+			self.assertIn('if ($missing)', source)
+
+	def test_rv32_all_archives_required(self):
+		for platform in ('linux', 'macos'):
+			for arch in ('clint', 'clic', 'intmtx'):
+				with self.subTest(platform=platform, arch=arch), tempfile.TemporaryDirectory() as directory:
+					root = Path(directory)
+					for name in ('.project', '.cproject'):
+						(root / name).touch()
+					ide = root / 'ide'
+					ide.write_text('#!/bin/bash\nexit 0\n')
+					ide.chmod(0o755)
+					archives = []
+					for profile in ('Debug', 'Release'):
+						for isa in ('imc', 'imac', 'imafc', 'imafdc'):
+							path = root / f'{profile}_{isa}/libTaktOS_RV32_{arch.upper()}.a'
+							path.parent.mkdir()
+							path.write_bytes(b'!<arch>\n')
+							archives.append(path)
+					source = (INSTALLER / f'build_iosonata_lib_{platform}.sh').read_text()
+					function = re.search(r'^build_project\(\) \{.*?^\}', source, re.M | re.S).group()
+					command = function + f'\nbuild_project "$PROJECT" "TaktOS/RISCV/rv32/{arch}/ioc" "libTaktOS*.a"'
+					for state in ('complete', 'missing', 'empty'):
+						if state == 'missing':
+							archives[-1].unlink()
+						elif state == 'empty':
+							archives[-1].touch()
+						result = subprocess.run(['bash', '-c', command], text=True, capture_output=True,
+							env=dict(os.environ, IDE_BIN=str(ide), IDE_NAME='mock', PROJECT=str(root)))
+						self.assertEqual(result.returncode == 0, state == 'complete', result.stdout + result.stderr)
+						if state == 'complete':
+							for archive in archives:
+								self.assertIn(str(archive), result.stdout)
+						else:
+							self.assertIn(str(archives[-1]), result.stderr)
+							self.assertNotIn('Library build completed', result.stdout)
+
 	def test_installers_sync_sources_before_post_setup_builds(self):
 		for platform in ['macos', 'linux', 'win']:
 			name = f'install_iocdevtools_{platform}.' + ('ps1' if platform == 'win' else 'sh')

@@ -120,8 +120,9 @@ static void CheckSource(uint32_t Source, unsigned Instance)
 	unsigned cpu;
 
 	cpu = Instance == 0 ? 2 : 3;
-#if defined(ESP32C6)
+#if defined(ESP32C3) || defined(ESP32C6)
 	cpu = Instance == 0 ? 2 : 5;
+	assert((ESP32_CPU_INT_ENABLE_REG & (1U << 3)) == 0); // Scheduler input stays free.
 #elif defined(ESP32C61)
 	if (Instance == 2)
 	{

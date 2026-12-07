@@ -9,10 +9,12 @@ matrix register layout) is in the cross-chip files.
 
 ----------------------------------------------------------------------------*/
 #include <stdint.h>
+#include <stddef.h>
 
 #include "esp32xx.h"
 #include "esp32xx_intmtx.h"
 #include "esp32xx_uart.h"   // for ESP32_UART_INTR_SOURCE_UART0 / _UART1
+#include "esp32xx_irq.h"
 
 extern void Esp32SystemInit(void);
 extern void RISCV_VectorTable(void);
@@ -31,6 +33,10 @@ void SystemInit(void)
     Esp32SystemInit();
 	Esp32CpuClockInit();
 	SystemOscInit();
+
+	// SYSTIMER is a CPU/system timer, not an IOsonata TIMG channel.
+	ESP32_REG32(ESP32_SYSTEM_BASE + 0x10UL) |= 1UL << 29;
+	ESP32_REG32(ESP32_SYSTEM_BASE + 0x18UL) &= ~(1UL << 29);
 
     uintptr_t vt = (uintptr_t)RISCV_VectorTable;
     g_Esp32C3VectorBase = vt;
@@ -73,3 +79,17 @@ void SystemInit(void)
     __asm volatile("csrw mtvec, %0" : : "r"(mtvec) : "memory");
     __asm volatile("csrr %0, mtvec" : "=r"(g_Esp32C3MtvecReadback));
 }
+
+/* RV32 INTMTX target data: addresses, source IDs and clock rate only. */
+const uintptr_t g_Rv32SoftIntAddr = 0x600C0028UL;
+const uint32_t g_Rv32SoftIntSetValue = 1U;
+const uint32_t g_Rv32SoftIntClearValue = 0U;
+uint32_t g_Rv32TimerHz = 16000000UL;
+const uintptr_t g_Rv32IntmtxBase = ESP32_INTMTX_BASE;
+const uintptr_t g_Rv32IntCtrlBase = ESP32_INTMTX_BASE + 0x104UL;
+const uint32_t g_Rv32IntmtxSourceCount = ESP32_INTMTX_NUM_SOURCES;
+const uint32_t g_Rv32IntmtxDisabledInput = ESP32_INTMTX_DISABLED_CPU;
+const uint32_t g_Rv32TickSource = 37U;
+const uint32_t g_Rv32SoftSource = 50U;
+const uintptr_t g_Rv32SysTimerBase = ESP32_SYSTIMER_BASE;
+const uint32_t g_Rv32DelegationMask = 0U;

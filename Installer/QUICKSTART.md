@@ -73,7 +73,9 @@ bash ~/IOcomposer/IOsonata/Installer/build_iosonata_lib_linux.sh
 
 Select the MCU library you need. The builder discovers managed projects under
 `lib/ioc` and reports each configuration's result. It also builds supported
-TaktOS library projects; cm55 and esp32c3 are skipped. The macOS builder
+TaktOS library projects, including all eight configurations of each RV32
+architecture library (CLINT, CLIC, INTMTX). Legacy unsupported cm55 and
+esp32c3 projects remain excluded. The macOS builder
 requires TaktOS and builds it before the IOsonata selection menu. Linux and
 Windows accept `--no-taktos` and `-NoTaktos`, respectively, to omit that step.
 A listed MCU project does not establish hardware support for every peripheral;
