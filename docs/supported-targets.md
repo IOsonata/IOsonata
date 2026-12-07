@@ -353,8 +353,8 @@ scheduler tick implementation.
 | MCU | TaktOS architecture | Release configuration | Integration status |
 | --- | --- | --- | --- |
 | ESP32-C3 | INTMTX / SYSTIMER | Release_imc | Debug/Release compile and link PASS; Release hardware KVB PASS, 12/12; UART PRBS TX with TaktOS operational (2026-12-07) |
-| ESP32-C6 | INTMTX / SYSTIMER | Release_imac | Debug/Release compile and link PASS; new KVB hardware run pending |
-| R9A02G021 | CLIC / MTIMER | Release_imac | Debug/Release compile and link PASS; hardware run pending |
+| ESP32-C6 | INTMTX / SYSTIMER | Release_imac | Debug/Release compile and link PASS; Release hardware KVB PASS, 12/12; UART PRBS TX with TaktOS operational (2026-12-07) |
+| R9A02G021 | CLIC / MTIMER | Release_imac | Debug/Release compile and link PASS; hardware validation deferred (defective board) |
 
 See the [RV32 build and target-data guide](../RISCV/README.md). The previous
 C6 KVB hardware pass used the preceding timer integration and is retained

@@ -84,12 +84,14 @@ IOcomposer managed-builder runs or physical hardware tests.
 | QEMU CLINT IMAFC and IMAFDC | 6,146 checks each, zero failures |
 | ESP32-C3 new INTMTX/SYSTIMER Release hardware KVB | PASS, 12/12 (2026-12-07) |
 | ESP32-C3 UART PRBS TX with TaktOS hardware | Operational (maintainer report, 2026-12-07; receiver statistics not supplied) |
-| New C6 INTMTX/SYSTIMER and R9A02 CLIC/MTIMER hardware KVB | Pending |
+| ESP32-C6 new INTMTX/SYSTIMER Release hardware KVB | PASS, 12/12 (2026-12-07) |
+| ESP32-C6 UART PRBS TX with TaktOS hardware | Operational (maintainer report, 2026-12-07; receiver statistics not supplied) |
+| R9A02 CLIC/MTIMER hardware KVB | Deferred: defective board |
 | Hardware FPU validation | Pending |
 
-The previous C6 KVB 12/12 board result uses the old TIMG0 integration;
-it does not validate the new SYSTIMER implementation. The earlier MCU
-peripheral hardware results are unchanged.
+The previous C6 KVB 12/12 board result used the old TIMG0 integration.
+The new C6 Release KVB run validates the SYSTIMER integration separately.
+The earlier MCU peripheral hardware results are unchanged.
 
 ### Hardware test examples
 
