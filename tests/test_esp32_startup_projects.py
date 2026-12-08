@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / 'RISCV/Espressif/ESP32C'
+LVGL = ROOT.parent / 'external/lvgl'
 
 
 class StartupProjects(unittest.TestCase):
@@ -23,7 +24,17 @@ class StartupProjects(unittest.TestCase):
                         match = re.fullmatch(r'PARENT-(\d+)-PROJECT_LOC/(.+)', uri)
                         self.assertIsNotNone(match)
                         path = project.parents[int(match[1]) - 1] / match[2]
-                        self.assertTrue(path.is_file(), path)
+                        kind = link.findtext('type')
+                        self.assertIn(kind, ('1', '2'))
+                        if link.findtext('name') == 'lvgl':
+                            self.assertEqual(kind, '2')
+                            self.assertEqual(path, LVGL / 'src')
+                            if LVGL.exists():
+                                self.assertTrue(path.is_dir(), path)
+                        elif kind == '2':
+                            self.assertTrue(path.is_dir(), path)
+                        else:
+                            self.assertTrue(path.is_file(), path)
                         paths.append(path.resolve())
                     if sub == 'lib':
                         self.assertIn(ROOT / 'RISCV/src/ResetEntry.c', paths)
@@ -47,7 +58,9 @@ class StartupProjects(unittest.TestCase):
                             defs = [x.get('value') for x in options[lang + '.compiler.defs']]
                             self.assertIn(chip, defs)
                             for inc in options[lang + '.compiler.include.paths']:
-                                self.assertTrue((build / inc.get('value').strip('"')).resolve().is_dir())
+                                directory = (build / inc.get('value').strip('"')).resolve()
+                                if directory != LVGL.resolve() or LVGL.exists():
+                                    self.assertTrue(directory.is_dir(), directory)
                             if sub != 'lib':
                                 scripts = list(options[lang + '.linker.scriptfile'])
                                 self.assertEqual(len(scripts), 1)
