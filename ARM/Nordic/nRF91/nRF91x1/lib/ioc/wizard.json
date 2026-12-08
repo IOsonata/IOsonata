@@ -4,6 +4,7 @@
   "cpu": "cortex-m33",
   "fpu": true,
   "fpu_unit": "fpv5spd16",
+  "taktos_hal_config_suffix": "_TaktOS",
   "defines": [
     "__PROGRAM_START"
   ],

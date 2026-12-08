@@ -4,7 +4,7 @@
   "cpu": "cortex-m4",
   "fpu": true,
   "fpu_unit": "fpv4spd16",
-  "defines": [],
+  "defines": ["__SAM4E16E__"],
   "includes": [
     "${iosonata}/ARM/Microchip/SAM4E/include",
     "${iosonata}/ARM/Microchip/include"

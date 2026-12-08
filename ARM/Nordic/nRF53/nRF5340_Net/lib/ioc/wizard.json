@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "mcu": "NRF5340_XXAA_NETWORK",
-  "cpu": "cortex-m33",
+  "cpu": "cortex-m33+nodsp",
   "fpu": false,
   "defines": [
     "__PROGRAM_START"

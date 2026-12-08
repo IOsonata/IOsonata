@@ -2,8 +2,8 @@
   "schema_version": 1,
   "mcu": "NRF52805_XXAA",
   "cpu": "cortex-m4",
-  "fpu": true,
-  "fpu_unit": "fpv4spd16",
+  "fpu": false,
+  "fpu_unit": "none",
   "defines": [],
   "includes": [
     "${iosonata}/ARM/Nordic/include",

@@ -4,6 +4,7 @@
   "cpu": "cortex-m7",
   "fpu": true,
   "fpu_unit": "fpv5d16",
+  "hard_float_config_suffix": "_FPU",
   "defines": [
     "STM32H753xx"
   ],
