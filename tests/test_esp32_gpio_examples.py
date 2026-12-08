@@ -11,10 +11,9 @@ BASE = ROOT / 'RISCV/Espressif/ESP32C'
 
 class GpioExamples(unittest.TestCase):
     def test_generic_projects(self):
+        examples = (('Blinky', 'blinky.c'), ('LedDemo', 'led_demo.cpp'),
+                    ('PulseTrain', 'pulse_train_test.c'))
         for chip in ('ESP32C3', 'ESP32C6'):
-            examples = [('LedDemo', 'led_demo.cpp'), ('PulseTrain', 'pulse_train_test.c')]
-            if chip == 'ESP32C6':
-                examples.append(('Blinky', 'blinky.c'))
             for name, source in examples:
                 with self.subTest(chip=chip, project=name):
                     project = BASE / chip / 'exemples' / name / 'ioc'
