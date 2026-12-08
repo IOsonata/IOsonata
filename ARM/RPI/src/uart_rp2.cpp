@@ -17,7 +17,6 @@ struct RpUart {
 	bool Enabled;
 	int TxInFlight;
 	bool TxPending;
-	int IdleAlarm;
 	alignas(4) uint8_t Rx[CFIFO_MEMSIZE(32)];
 	alignas(4) uint8_t Tx[CFIFO_MEMSIZE(32)];
 };
@@ -76,7 +75,8 @@ static void FinishDmaTx(RpUart *p)
 {
 	unsigned ch = 2 * (p - s_Port);
 
-	WaitTransfer(ch);
+	// The channel completion IRQ or DrainTx has already observed completion.
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
 	RP_REG(DMA_BASE, DMA_INTR_OFFSET) = 1U << ch;
 	CFifoRelease(p->Owner->hTxFifo, p->TxInFlight);
 	p->TxInFlight = 0;
@@ -87,38 +87,28 @@ static void CheckTxEmpty(void *ctx)
 	RpUart *p = (RpUart *)ctx;
 	uint32_t state = DisableInterrupt();
 	UARTDev_t *u = p->Owner;
+	unsigned dev = p - s_Port;
+	uint32_t us;
 	bool notify = false;
 
-	while (u && p->Owner == u && p->TxPending && !CFifoUsed(u->hTxFifo))
+	if (u && p->TxPending && !CFifoUsed(u->hTxFifo))
 	{
-		if (!(RP_REG(p->Base, UART_UARTFR_OFFSET) & UART_UARTFR_BUSY_BITS))
+		if (RP_REG(p->Base, UART_UARTFR_OFFSET) & UART_UARTFR_BUSY_BITS)
 		{
-			p->TxPending = false;
-			notify = true;
-			break;
-		}
-		// PL011 DMA completion precedes the last stop bit. Check BUSY
-		// after a character time without holding the UART interrupt.
-		if (!p->IdleAlarm)
-		{
-			uint32_t us = (10000000U + u->Rate - 1U) / u->Rate;
-
-			RpAlarmAfterUs(&p->IdleAlarm, u->DevIntrf.IntPrio, us, CheckTxEmpty, p);
-		}
-		if (p->IdleAlarm)
-		{
+			us = (10000000U + u->Rate - 1U) / u->Rate;
+			RpAlarmAfterUs(dev, u->DevIntrf.IntPrio, us, CheckTxEmpty, p);
 			EnableInterrupt(state);
 			return;
 		}
-		// All alarms belong to the application. Wait for the remaining bytes.
-		EnableInterrupt(state);
-		while (p->TxPending && p->Owner == u && !CFifoUsed(u->hTxFifo) &&
-		       (RP_REG(p->Base, UART_UARTFR_OFFSET) & UART_UARTFR_BUSY_BITS)) {}
-		state = DisableInterrupt();
+		p->TxPending = false;
+		notify = true;
 	}
-	if (p->IdleAlarm) RpAlarmCancel(p->IdleAlarm);
+	RpAlarmCancel(dev);
 	EnableInterrupt(state);
-	if (notify) u->DevIntrf.EvtCB(&u->DevIntrf, DEVINTRF_EVT_TX_FIFO_EMPTY, nullptr, 0);
+	if (notify && u->DevIntrf.EvtCB)
+	{
+		u->DevIntrf.EvtCB(&u->DevIntrf, DEVINTRF_EVT_TX_FIFO_EMPTY, nullptr, 0);
+	}
 }
 
 extern "C" void RpUartDmaIrq(void)
@@ -344,6 +334,11 @@ static void Enable(DevIntrf_t *i)
 	{
 		return;
 	}
+	if (i->bIntEn && !RpAlarmClockEnable())
+	{
+		SystemHighFreqClockDisable();
+		return;
+	}
 	if (i->bDma)
 	{
 		unsigned dev = p - s_Port;
@@ -374,6 +369,10 @@ static void Disable(DevIntrf_t *i)
 	RP_REG(p->Base, UART_UARTDMACR_OFFSET) = 0;
 	RP_REG(p->Base, UART_UARTCR_OFFSET) = 0;
 	p->Enabled = false;
+	if (i->bIntEn)
+	{
+		SystemLowFreqClockDisable();
+	}
 	SystemHighFreqClockDisable();
 }
 static void Off(DevIntrf_t *i)
@@ -393,14 +392,36 @@ void UARTSetCtrlLineState(UARTDev_t *, uint32_t) {}
 static bool ValidUartPins(const IOPinCfg_t *pins, unsigned dev)
 {
 	unsigned seen = 0;
+	unsigned pin;
+	unsigned port;
+	int function;
+
 	for (unsigned i = 0; i < 2; i++)
 	{
-		unsigned pin = pins[i].PinNo;
-		unsigned port = ((pin >> 2) ^ (pin >> 3)) & 1U;
-		if (!RpPinValid(pins[i].PortNo, pin) || pins[i].PinOp != IOPINOP_FUNC2 ||
-			port != dev || (pin & 2U)) return false;
-		if ((pin & 1U) && pins[i].PinDir == IOPINDIR_INPUT) seen |= 1U;
-		if (!(pin & 1U) && pins[i].PinDir == IOPINDIR_OUTPUT) seen |= 2U;
+		pin = pins[i].PinNo;
+		port = ((pin >> 2) ^ (pin >> 3)) & 1U;
+		function = IOPINOP_FUNC2;
+		if (pin & 2U)
+		{
+#ifdef RP2350
+			// The CTS/RTS pads also carry TX/RX on function 11.
+			function = IOPINOP_FUNC11;
+#else
+			return false;
+#endif
+		}
+		if (!RpPinValid(pins[i].PortNo, pin) || pins[i].PinOp != function || port != dev)
+		{
+			return false;
+		}
+		if ((pin & 1U) && pins[i].PinDir == IOPINDIR_INPUT)
+		{
+			seen |= 1U;
+		}
+		if (!(pin & 1U) && pins[i].PinDir == IOPINDIR_OUTPUT)
+		{
+			seen |= 2U;
+		}
 	}
 	return seen == 3U;
 }

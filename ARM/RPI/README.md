@@ -10,7 +10,7 @@ The post-build step uses `Tools/bin/picotool` under the configured IOcomposer ho
 | Timer device numbers | 0–3 system timer alarms, 4 SysTick | 0–3 TIMER0 alarms, 4–7 TIMER1 alarms, 8 SysTick |
 | UART | UART0 or UART1, polling or interrupt, optional DMA | UART0 or UART1, polling or interrupt, optional DMA |
 
-Alarms on the same timer block share its 1 MHz counter. Each device owns one compare channel and tracks elapsed time independently across Disable and Enable. The alarm can wake core 0 from light sleep. SysTick uses the CPU clock. Set the SysTick reload value again after `SystemPowerModeSet` changes the CPU frequency.
+Alarms on the same timer block share its 1 MHz counter. Each device has a compare channel and tracks elapsed time independently across Disable and Enable. UART0 and UART1 share compares 2 and 3 on the first timer block to check when the final stop bit has left the transmitter. Each compare serves the earlier of the UART check and the application trigger. The alarm can wake core 0 from light sleep. SysTick uses the CPU clock. Set the SysTick reload value again after `SystemPowerModeSet` changes the CPU frequency.
 
 The examples use a 3.3 V USB-to-UART adapter at 1,000,000 baud, 8-N-1. Connect GP0 (header pin 1) to adapter RX, GP1 (pin 2) to adapter TX, and GND (pin 3) to adapter GND. For the button wake test connect a momentary switch from GP15 (pin 20) to GND.
 

@@ -20,16 +20,19 @@ struct RpAlarm {
 	uint32_t Deadline;
 	uint32_t Period;
 	bool Running;
-	union {
-		TimerTrig_t Trigger;
-		struct {
-			void (*Handler)(void *);
-			void *Ctx;
-			int *Handle;
-		} OneShot;
-	};
+	TimerTrig_t Trigger;
 };
 
+// Each UART can have one outstanding stop-bit check on the 1 MHz counter.
+struct RpUartAlarm {
+	void (*Handler)(void *);
+	void *Ctx;
+	uint32_t Deadline;
+	bool Forced;  // INTF was set for a late UART compare.
+};
+
+static const unsigned s_FirstUartAlarm = 2;
+static RpUartAlarm s_UartAlarm[2];
 static RpAlarm s_Alarm[RP_TIMER_COUNT];
 #ifndef __riscv
 static TimerDev_t *s_SysTick;
@@ -89,12 +92,38 @@ static void RpArm(unsigned dev)
 	RpAlarm &a = s_Alarm[dev];
 	uintptr_t base = RpTimerBase(dev);
 	uint32_t mask = 1U << (dev % 4);
+	uint32_t now;
+	uint32_t deadline = a.Deadline;
+	bool active = a.Running && a.Period;
+	RpUartAlarm *uart = nullptr;
+	bool uartFirst = false;
 
-	RP_SET(base, TIMER_INTE_OFFSET) = mask;
-	RP_REG(base, TIMER_ALARM0_OFFSET + 4 * (dev % 4)) = a.Deadline;
-	// A short deadline can pass between reading the counter and arming it.
-	if ((int32_t)(RP_REG(base, TIMER_TIMERAWL_OFFSET) - a.Deadline) >= 0)
+	if (dev >= s_FirstUartAlarm && dev < s_FirstUartAlarm + 2)
 	{
+		uart = &s_UartAlarm[dev - s_FirstUartAlarm];
+		if (uart->Handler)
+		{
+			now = RP_REG(base, TIMER_TIMERAWL_OFFSET);
+			uartFirst = !active || (int32_t)(uart->Deadline - now) < (int32_t)(deadline - now);
+		}
+		if (uartFirst)
+		{
+			deadline = uart->Deadline;
+		}
+		uart->Forced = false;
+	}
+	if (!active && !uartFirst)
+	{
+		return;
+	}
+	RP_SET(base, TIMER_INTE_OFFSET) = mask;
+	RP_REG(base, TIMER_ALARM0_OFFSET + 4 * (dev % 4)) = deadline;
+	if ((int32_t)(RP_REG(base, TIMER_TIMERAWL_OFFSET) - deadline) >= 0)
+	{
+		if (uartFirst)
+		{
+			uart->Forced = true;
+		}
 		RP_SET(base, TIMER_INTF_OFFSET) = mask;
 	}
 }
@@ -144,6 +173,7 @@ static void RpDisable(TimerDev_t *t)
 		a.Base = RpCount(t);
 		RpDisarm(t->DevNo);
 		a.Running = false;
+		RpArm(t->DevNo);
 		if (t->DevNo < TimerGetLowFreqDevCount()) SystemLowFreqClockDisable();
 		else SystemHighFreqClockDisable();
 	}
@@ -189,6 +219,7 @@ static void RpDisableTrigger(TimerDev_t *t, int trigger)
 		uint32_t state = DisableInterrupt();
 		RpDisarm(t->DevNo);
 		s_Alarm[t->DevNo].Period = 0;
+		RpArm(t->DevNo);
 		EnableInterrupt(state);
 	}
 }
@@ -216,47 +247,66 @@ static uint64_t RpTrigger(TimerDev_t *t, int trigger, uint64_t ns, TIMER_TRIG_TY
 	if (a.Running)
 	{
 		a.Deadline = (uint32_t)RpTime(t->DevNo) + a.Period;
-		RpArm(t->DevNo);
 	}
+	RpArm(t->DevNo);
 	EnableInterrupt(state);
 	return ns;
 }
 
-void RpAlarmAfterUs(int *handle, int priority, uint32_t us, void (*handler)(void *), void *ctx)
+bool RpAlarmClockEnable(void)
 {
-	for (int dev = TimerGetLowFreqDevCount() - 1; dev >= 0; dev--)
+	if (!SystemLowFreqClockEnable())
 	{
-		RpAlarm &a = s_Alarm[dev];
-
-		if (a.Owner || a.Running) continue;
-		if (!SystemLowFreqClockEnable()) break;
+		return false;
+	}
 #ifdef RP2350
-		RpReleaseReset(dev < 4 ? RESETS_RESET_TIMER0_BITS : RESETS_RESET_TIMER1_BITS);
+	RpReleaseReset(RESETS_RESET_TIMER0_BITS);
 #else
-		RpReleaseReset(RESETS_RESET_TIMER_BITS);
+	RpReleaseReset(RESETS_RESET_TIMER_BITS);
 #endif
-		RpDisarm(dev);
-		a.Running = true;
-		a.OneShot = {handler, ctx, handle};
-		*handle = dev + 1;
-		a.Deadline = (uint32_t)RpTime(dev) + us;
-		RpEnableIrq(dev, priority);
-		RpArm(dev);
+	return true;
+}
+
+void RpAlarmAfterUs(unsigned uart, int priority, uint32_t us, void (*handler)(void *), void *ctx)
+{
+	unsigned dev = s_FirstUartAlarm + uart;
+	RpUartAlarm &shot = s_UartAlarm[uart];
+	uintptr_t base = RpTimerBase(dev);
+
+	if (shot.Handler)
+	{
 		return;
+	}
+	shot.Handler = handler;
+	shot.Ctx = ctx;
+	shot.Deadline = RP_REG(base, TIMER_TIMERAWL_OFFSET) + us;
+	if (!s_Alarm[dev].Owner)
+	{
+		RpEnableIrq(dev, priority);
+	}
+	// A pending application interrupt will program the next compare on exit.
+	if (!(RP_REG(base, TIMER_INTS_OFFSET) & (1U << dev)))
+	{
+		RpArm(dev);
 	}
 }
 
-void RpAlarmCancel(int handle)
+void RpAlarmCancel(unsigned uart)
 {
-	if (handle <= 0 || handle > TimerGetLowFreqDevCount()) return;
-	RpAlarm &a = s_Alarm[handle - 1];
+	unsigned dev = s_FirstUartAlarm + uart;
+	uintptr_t base = RpTimerBase(dev);
+	RpUartAlarm &shot = s_UartAlarm[uart];
 
-	if (!a.Owner && a.Running)
+	if (shot.Handler)
 	{
-		RpDisarm(handle - 1);
-		*a.OneShot.Handle = 0;
-		a = {};
-		SystemLowFreqClockDisable();
+		shot.Handler = nullptr;
+		if (s_Alarm[dev].Owner && (RP_REG(base, TIMER_INTS_OFFSET) & (1U << dev)))
+		{
+			// Leave a pending application event for its handler.
+			return;
+		}
+		RpDisarm(dev);
+		RpArm(dev);
 	}
 }
 
@@ -264,54 +314,69 @@ extern "C" void RpTimerIrq(void)
 {
 	unsigned dev = RpCurrentIrq();
 	RpAlarm &a = s_Alarm[dev];
-	TimerTrig_t trig;
+	uintptr_t base = RpTimerBase(dev);
+	uint32_t mask = 1U << (dev % 4U);
 	uint32_t state = DisableInterrupt();
 	TimerDev_t *owner = a.Owner;
+	TimerTrig_t trig = {};
+	void (*handler)(void *) = nullptr;
+	void *ctx = nullptr;
+	bool forced;
+	bool trigger;
+	uint32_t now;
 	int32_t late;
 
-	if (!(RP_REG(RpTimerBase(dev), TIMER_INTS_OFFSET) & (1U << (dev % 4U))))
+	if (!(RP_REG(base, TIMER_INTS_OFFSET) & mask))
 	{
 		EnableInterrupt(state);
 		return;
 	}
-	if (!owner && a.Running)
+	now = RP_REG(base, TIMER_TIMERAWL_OFFSET);
+	forced = (RP_REG(base, TIMER_INTF_OFFSET) & mask) != 0;
+	if (dev >= s_FirstUartAlarm && dev < s_FirstUartAlarm + 2)
 	{
-		auto shot = a.OneShot;
+		RpUartAlarm &shot = s_UartAlarm[dev - s_FirstUartAlarm];
 
-		RpAlarmCancel(dev + 1);
-		EnableInterrupt(state);
-		shot.Handler(shot.Ctx);
-		return;
-	}
-	RpDisarm(dev);
-	if (!owner || !a.Period)
-	{
-		EnableInterrupt(state);
-		return;
-	}
-	trig = a.Trigger;
-	if (trig.Type == TIMER_TRIG_TYPE_CONTINUOUS)
-	{
-		late = (int32_t)((uint32_t)RpTime(dev) - a.Deadline);
-		a.Deadline += a.Period;
-		if (late >= (int32_t)a.Period)
+		forced = forced && !shot.Forced;
+		if (shot.Handler && (int32_t)(now - shot.Deadline) >= 0)
 		{
-			a.Deadline += ((uint32_t)late / a.Period) * a.Period;
+			handler = shot.Handler;
+			ctx = shot.Ctx;
+			shot.Handler = nullptr;
 		}
-		RpArm(dev);
 	}
-	else
+	late = (int32_t)(now - a.Deadline);
+	trigger = owner && a.Period && (forced || (a.Running && late >= 0));
+	RpDisarm(dev);
+	if (trigger)
 	{
-		a.Period = 0;
+		trig = a.Trigger;
+		if (trig.Type == TIMER_TRIG_TYPE_CONTINUOUS)
+		{
+			a.Deadline += a.Period;
+			if (late >= (int32_t)a.Period)
+			{
+				a.Deadline += ((uint32_t)late / a.Period) * a.Period;
+			}
+		}
+		else
+		{
+			a.Period = 0;
+		}
 	}
+	RpArm(dev);
 	EnableInterrupt(state);
-	if (trig.Handler)
+	if (trigger && trig.Handler)
 	{
 		trig.Handler(owner, 0, trig.pContext);
 	}
-	if (a.Owner == owner && owner->EvtHandler)
+	if (trigger && a.Owner == owner && owner->EvtHandler)
 	{
 		owner->EvtHandler(owner, TIMER_EVT_TRIGGER(0));
+	}
+	if (handler)
+	{
+		handler(ctx);
 	}
 }
 
@@ -422,6 +487,7 @@ bool TimerInit(TimerDev_t *t, const TimerCfg_t *cfg)
 		t->EnableTrigger = RpTrigger;
 		s_Alarm[dev].Owner = t;
 		RpDisarm(dev);
+		RpArm(dev);
 		RpEnableIrq(dev, cfg->IntPrio);
 		ok = RpEnable(t);
 	}
