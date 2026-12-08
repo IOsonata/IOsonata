@@ -409,12 +409,13 @@ uint32_t SystemPeriphClockGet(int Idx)
 #endif
 }
 
-#if !defined(ESP32C3)
+// APB feeds several devices. A request reports the current bus rate.
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
 	return Freq == 0U ? 0U : SystemPeriphClockGet(Idx);
 }
 
+#if !defined(ESP32C3)
 bool SystemCoreClockSelect(OSC_TYPE ClkSrc, uint32_t OscFreq)
 {
 	(void)ClkSrc;
