@@ -4,6 +4,8 @@
   "cpu": "cortex-m4",
   "fpu": true,
   "fpu_unit": "fpv4spd16",
+  "hard_float_config_suffix": "_FPU",
+  "hard_float_lib_suffix": "_FPU",
   "defines": [
     "STM32L496xx"
   ],

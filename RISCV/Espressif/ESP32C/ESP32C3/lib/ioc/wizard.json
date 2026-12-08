@@ -2,6 +2,7 @@
   "schema_version": 1,
   "mcu": "ESP32C3",
   "cpu": "rv32imc_zicsr",
+  "taktos_arch": "intmtx",
   "fpu": false,
   "fpu_unit": "none",
   "defines": [],

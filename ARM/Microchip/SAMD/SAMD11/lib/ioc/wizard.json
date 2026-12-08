@@ -2,6 +2,7 @@
   "schema_version": 1,
   "mcu": "SAMD11D14AM",
   "cpu": "cortex-m0plus",
+  "optimize_for_size": true,
   "fpu": false,
   "fpu_unit": "none",
   "defines": [

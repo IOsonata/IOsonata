@@ -2,6 +2,7 @@
   "schema_version": 1,
   "mcu": "RP2350",
   "cpu": "cortex-m33",
+  "taktos_arch": "none",
   "fpu": false,
   "fpu_unit": "none",
   "defines": [

@@ -87,14 +87,17 @@ class WizardDescriptorTests(unittest.TestCase):
                 configurations = {c.get("name"): c for c in project.findall(
                     ".//storageModule[@moduleId='cdtBuildSystem']/configuration")}
                 self.assertTrue(configurations)
-                selected = [config for name, config in configurations.items()
-                            if name in ("Debug", "Release")]
-                if not selected:
-                    selected = list(configurations.values())
-                for config in selected:
-                    artifact = config.get("artifactName", "").replace(
-                        "${ProjName}", project_name)
-                    self.assertEqual(data["lib"], artifact)
+                hard = data.get("float_abi", "hard" if data.get("fpu") else "soft") == "hard"
+                suffix = data.get("hard_float_config_suffix", "") if hard else ""
+                name = data["lib"] + (data.get("hard_float_lib_suffix", "") if hard else "")
+                for variant in {suffix, data.get("taktos_hal_config_suffix", suffix)}:
+                    for package in data.get("packages", [""]):
+                        for profile in ("Debug", "Release"):
+                            cfg = profile + variant + package
+                            self.assertIn(cfg, configurations)
+                            artifact = configurations[cfg].get("artifactName", "").replace(
+                                "${ProjName}", project_name)
+                            self.assertEqual(name, artifact, cfg)
 
     def test_local_includes_and_unique_targets(self):
         targets = set()

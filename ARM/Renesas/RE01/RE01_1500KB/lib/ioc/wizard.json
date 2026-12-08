@@ -4,6 +4,7 @@
   "cpu": "cortex-m0plus",
   "fpu": false,
   "fpu_unit": "none",
+  "packages": ["CFB", "CFP", "DBN"],
   "defines": [],
   "includes": [
     "${iosonata}/ARM/Renesas/include",

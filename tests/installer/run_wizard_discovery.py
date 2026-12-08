@@ -6,6 +6,7 @@ from the unmodified plugin JAR in Installer/eclipse_plugin.
 """
 
 from pathlib import Path
+import json
 import os
 import re
 import subprocess
@@ -54,7 +55,8 @@ def main():
         raise SystemExit("No bundled wizard plugin found")
     jar = max(jars, key=lambda p: tuple(int(n) for n in re.findall(
         r"\d+", p.stem)))
-    count = sum(1 for arch in ("ARM", "RISCV")
+    count = sum(max(1, len(json.loads(path.read_text()).get("packages", [])))
+                for arch in ("ARM", "RISCV")
                 for path in (ROOT / arch).glob("**/lib/ioc/wizard.json"))
     with tempfile.TemporaryDirectory(prefix="iosonata-wizard-") as directory:
         work = Path(directory)

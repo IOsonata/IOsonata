@@ -2,6 +2,7 @@
   "schema_version": 1,
   "mcu": "R9A02G021",
   "cpu": "rv32imac_zba_zbb_zbs_zicsr_zifencei",
+  "taktos_arch": "clic",
   "fpu": false,
   "defines": [
     "R9A02G021"
