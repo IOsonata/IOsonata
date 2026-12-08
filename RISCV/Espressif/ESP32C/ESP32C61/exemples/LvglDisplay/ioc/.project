@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <projectDescription>
-	<name>LvglDisplay_ESP32C61</name>
-	<comment>ESP32C61 CoreClockTest</comment>
+	<name>LvglDisplay</name>
+	<comment>LVGL display benchmark and stress example</comment>
 	<projects/>
 	<buildSpec>
 		<buildCommand>

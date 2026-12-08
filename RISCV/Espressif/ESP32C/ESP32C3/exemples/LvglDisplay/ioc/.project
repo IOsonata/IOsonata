@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <projectDescription>
-	<name>LvglDisplay_ESP32C3</name>
+	<name>LvglDisplay</name>
 	<comment></comment>
 	<projects/>
 	<buildSpec>
