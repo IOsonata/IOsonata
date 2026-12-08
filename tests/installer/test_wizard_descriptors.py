@@ -59,6 +59,23 @@ class WizardDescriptorTests(unittest.TestCase):
                     self.assertTrue(linker.is_file(),
                                     f"Missing {name} linker script: {linker}")
 
+    def test_connectivity_archive_profiles(self):
+        for descriptor in descriptors():
+            data = json.loads(descriptor.read_text(encoding="utf-8"))
+            features = data.get("features", {})
+            with self.subTest(mcu=data["mcu"]):
+                if "usb_cdc" in features:
+                    self.assertTrue((descriptor.parents[2] /
+                                     "exemples/UsbCdcLoopback/ioc/.cproject").is_file())
+                if "ble_sdc" in features:
+                    profile = features["ble_sdc"]["hal_config"]
+                    project = ET.parse(descriptor.parent / ".cproject")
+                    configs = {item.get("name") for item in project.iter("configuration")}
+                    for build in ("Debug", "Release"):
+                        self.assertIn(profile.replace("${config}", build), configs)
+                    self.assertIn("softdevice_controller_multirole",
+                                  features["ble_sdc"]["extra_libs"])
+
     def test_library_project_coverage(self):
         projects = sorted(ROOT.glob("ARM/**/lib/ioc/.cproject")) + sorted(
             ROOT.glob("RISCV/**/lib/ioc/.cproject"))

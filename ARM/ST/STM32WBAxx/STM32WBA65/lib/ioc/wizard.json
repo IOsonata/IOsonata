@@ -14,5 +14,30 @@
   ],
   "linker_script": "${iosonata}/ARM/ST/STM32WBAxx/ldscript/gcc_stm32wba65_i.ld",
   "lib_path": "${iosonata}/ARM/ST/STM32WBAxx/STM32WBA65/lib/ioc/${config}",
-  "lib": "IOsonata_STM32WBA65"
+  "lib": "IOsonata_STM32WBA65",
+  "features": {
+    "usb_cdc": {},
+    "ble": {
+      "defines": [
+        "BLE_LL",
+        "IOSONATA_STM32_WBA",
+        "PHY_40nm_3_40_a",
+        "BLE_STACK_BASIC_PLUS=1"
+      ],
+      "extra_lib_paths": [
+        "${external}/stm32-mw-wpan/ble/stack/lib",
+        "${external}/stm32-mw-wpan/link_layer/ll_cmd_lib/lib"
+      ],
+      "extra_libs": [
+        ":stm32wba_ble_stack_full.a",
+        ":LinkLayer_BLE_Basic_Plus_V3_0.a",
+        "IOsonata_STM32WBA65"
+      ],
+      "linker_flags": [
+        "-Wl,-z,noexecstack",
+        "-Wl,--wrap=SMP_L2cap_Data_Handler",
+        "-Wl,--wrap=L2C_Send_Data"
+      ]
+    }
+  }
 }

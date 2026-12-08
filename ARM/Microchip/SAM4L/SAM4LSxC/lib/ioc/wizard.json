@@ -13,5 +13,8 @@
   ],
   "linker_script": "${iosonata}/ARM/Microchip/SAM4L/ldscript/gcc_sam4lx8.ld",
   "lib_path": "${iosonata}/ARM/Microchip/SAM4L/SAM4LSxC/lib/ioc/${config}",
-  "lib": "IOsonata_SAM4LSxC"
+  "lib": "IOsonata_SAM4LSxC",
+  "features": {
+    "usb_cdc": {}
+  }
 }

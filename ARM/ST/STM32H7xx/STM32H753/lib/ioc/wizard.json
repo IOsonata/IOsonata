@@ -14,5 +14,8 @@
   ],
   "linker_script": "${iosonata}/ARM/ST/STM32H7xx/ldscript/gcc_stm32h753xx.ld",
   "lib_path": "${iosonata}/ARM/ST/STM32H7xx/STM32H753/lib/ioc/${config}",
-  "lib": "IOsonata_STM32H753"
+  "lib": "IOsonata_STM32H753",
+  "features": {
+    "usb_cdc": {}
+  }
 }

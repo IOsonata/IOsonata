@@ -13,5 +13,8 @@
   ],
   "linker_script": "${iosonata}/ARM/Renesas/RA4/RA4M1/ldscript/gcc_ra4m1.ld",
   "lib_path": "${iosonata}/ARM/Renesas/RA4/RA4M1/lib/ioc/${config}",
-  "lib": "IOsonata_RA4M1"
+  "lib": "IOsonata_RA4M1",
+  "features": {
+    "usb_cdc": {}
+  }
 }

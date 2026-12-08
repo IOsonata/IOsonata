@@ -54,6 +54,24 @@
         "${external}/nRF5_SDK/components/softdevice/common",
         "${external}/nRF5_SDK/components/softdevice/s132/headers"
       ]
+    },
+    "ble_sdc": {
+      "defines": [
+        "NRFXLIB_SDC",
+        "NRF52",
+        "SPRT_BUFFER_SIZE=256"
+      ],
+      "extra_lib_paths": [
+        "${external}/sdk-nrfxlib/mpsl/lib/nrf52/hard-float",
+        "${external}/sdk-nrfxlib/mpsl/fem/common/lib/nrf52/hard-float",
+        "${external}/sdk-nrfxlib/softdevice_controller/lib/nrf52/hard-float"
+      ],
+      "extra_libs": [
+        "mpsl",
+        "mpsl_fem_common",
+        "softdevice_controller_multirole"
+      ],
+      "hal_config": "${config}_SDC"
     }
   }
 }

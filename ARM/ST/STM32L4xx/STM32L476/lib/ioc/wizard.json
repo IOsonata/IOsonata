@@ -15,5 +15,8 @@
   ],
   "linker_script": "${iosonata}/ARM/ST/STM32L4xx/ldscript/gcc_stm32l476xx.ld",
   "lib_path": "${iosonata}/ARM/ST/STM32L4xx/STM32L476/lib/ioc/${config}",
-  "lib": "IOsonata_STM32L476"
+  "lib": "IOsonata_STM32L476",
+  "features": {
+    "usb_cdc": {}
+  }
 }

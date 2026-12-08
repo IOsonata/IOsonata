@@ -11,5 +11,8 @@
   ],
   "linker_script": "${iosonata}/ARM/NXP/LPC11xx/ldscript/gcc_lpc11u35.ld",
   "lib_path": "${iosonata}/ARM/NXP/LPC11xx/LPC11U35/lib/ioc/${config}",
-  "lib": "IOsonata_LPC11U35"
+  "lib": "IOsonata_LPC11U35",
+  "features": {
+    "usb_cdc": {}
+  }
 }

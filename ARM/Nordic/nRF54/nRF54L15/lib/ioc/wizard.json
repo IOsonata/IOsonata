@@ -33,6 +33,23 @@
         "${external}/sdk-nrf-bm/include",
         "${external}/sdk-nrf-bm/components/softdevice/nrf54l/s145/s145_API/include"
       ]
+    },
+    "ble_sdc": {
+      "defines": [
+        "S145",
+        "NRFXLIB_SDC"
+      ],
+      "extra_lib_paths": [
+        "${external}/sdk-nrfxlib/mpsl/lib/nrf54l/hard-float",
+        "${external}/sdk-nrfxlib/mpsl/fem/common/lib/nrf54l/hard-float",
+        "${external}/sdk-nrfxlib/softdevice_controller/lib/nrf54l/hard-float"
+      ],
+      "extra_libs": [
+        "mpsl",
+        "mpsl_fem_common",
+        "softdevice_controller_multirole"
+      ],
+      "hal_config": "${config}_SDC"
     }
   }
 }

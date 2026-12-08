@@ -14,5 +14,8 @@
   ],
   "linker_script": "${iosonata}/ARM/Microchip/SAMD/SAMD21/ldscript/gcc_samd21j18a.ld",
   "lib_path": "${iosonata}/ARM/Microchip/SAMD/SAMD21/lib/ioc/${config}",
-  "lib": "IOsonata_SAMD21J18A"
+  "lib": "IOsonata_SAMD21J18A",
+  "features": {
+    "usb_cdc": {}
+  }
 }
