@@ -12,12 +12,16 @@ BASE = ROOT / 'RISCV/Espressif/ESP32C'
 class GpioExamples(unittest.TestCase):
     def test_generic_projects(self):
         for chip in ('ESP32C3', 'ESP32C6'):
-            self.assertFalse((BASE / chip / 'exemples/Blinky/ioc/.project').exists())
-            for name, source in (('LedDemo', 'led_demo.cpp'), ('PulseTrain', 'pulse_train_test.c')):
+            examples = [('LedDemo', 'led_demo.cpp'), ('PulseTrain', 'pulse_train_test.c')]
+            if chip == 'ESP32C6':
+                examples.append(('Blinky', 'blinky.c'))
+            for name, source in examples:
                 with self.subTest(chip=chip, project=name):
                     project = BASE / chip / 'exemples' / name / 'ioc'
                     paths = []
-                    for link in ET.parse(project / '.project').findall('.//link'):
+                    description = ET.parse(project / '.project')
+                    self.assertEqual(description.findtext('name'), name)
+                    for link in description.findall('.//link'):
                         uri = link.findtext('locationURI')
                         if uri == 'virtual:/virtual':
                             continue
