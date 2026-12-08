@@ -1552,8 +1552,11 @@ CorePowerTest built in Debug and Release. The register tests requested a
 different APB rate and verified the original divider and rate on both chips.
 RV32 emulation of all four CorePowerTest images verified the WFI and GPIO
 light-sleep paths, nested HF requests and interrupt-mask restoration.
-The emulator substituted the GPIO and RTC/PMU entry calls. Physical sleep
-entry and current draw still require a board run for this revision.
+The emulator substituted the GPIO and RTC/PMU entry calls. Both boards
+subsequently passed the shared APB, Standby wake and resume checks. The
+C6 also restarted twice from System OFF with a pin-wake reset reason.
+Sleep current remains unmeasured. See the
+[December 7 board results](core-clock-power-validation.md#december-7-esp32-c3-and-esp32-c6-hardware-retests).
 
 **Earlier validation**
 
