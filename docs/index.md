@@ -1,5 +1,7 @@
 # IOsonata Documentation
 
+[IOsonata 0.14 release notes](releases/0.14.md)
+
 Start with the [documentation index](README.md),
 [Getting Started](getting-started.md), or the
 [Buzzer User Guide](buzzer.md), or
