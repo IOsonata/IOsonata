@@ -2,6 +2,7 @@
   "schema_version": 1,
   "mcu": "RP2350_RISCV",
   "cpu": "rv32imac_zicsr_zifencei",
+  "taktos_arch": "clint",
   "fpu": false,
   "fpu_unit": "none",
   "defines": [

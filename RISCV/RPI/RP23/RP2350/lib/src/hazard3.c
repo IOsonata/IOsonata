@@ -3,6 +3,9 @@
 #include "hardware/platform_defs.h"
 #include "hardware/regs/intctrl.h"
 #include "hardware/regs/rvcsr.h"
+#include "hardware/regs/sio.h"
+#include "hardware/regs/ticks.h"
+#include "rp2.h"
 #include "riscv_cycle_csr.h"
 
 extern void RpTimerIrq(void) __attribute__((weak));
@@ -12,12 +15,59 @@ extern void RpPinIrq(void) __attribute__((weak));
 
 static unsigned s_CurrentIrq;
 
+// Core 0 uses the standard machine software and timer interrupts. The timer
+// counts the 12 MHz clk_ref divided by 12, independent of the CPU divider.
+// These are the existing RV32 target-data symbols; the HAL has no kernel calls.
+const uintptr_t g_Rv32SoftIntAddr = SIO_BASE + SIO_RISCV_SOFTIRQ_OFFSET;
+const uint32_t g_Rv32SoftIntSetValue = SIO_RISCV_SOFTIRQ_CORE0_SET_BITS;
+const uint32_t g_Rv32SoftIntClearValue = SIO_RISCV_SOFTIRQ_CORE0_CLR_BITS;
+uint32_t g_Rv32TimerHz = 1000000U;
+const uintptr_t g_Rv32MtimeAddr = SIO_BASE + SIO_MTIME_OFFSET;
+const uintptr_t g_Rv32MtimecmpAddr = SIO_BASE + SIO_MTIMECMP_OFFSET;
+const uintptr_t g_Rv32MtimeControlAddr = SIO_BASE + SIO_MTIME_CTRL_OFFSET;
+const uint32_t g_Rv32MtimeControlValue = SIO_MTIME_CTRL_EN_BITS |
+	SIO_MTIME_CTRL_DBGPAUSE_CORE0_BITS;
+
+void RpTrap(void);
+extern void RpVectorTable(void);
+// A kernel replaces the complete entry before any compiler ISR prologue.
+void MSIP_IRQHandler(void) __attribute__((weak, alias("RpTrap"), used));
+void MTIP_IRQHandler(void) __attribute__((weak, alias("RpTrap"), used));
+
+// Keep the fixed-width vector jumps beside the handlers in executable RAM.
+// ResetEntry copies this section before SystemInit installs mtvec. Flash is
+// outside jal range of the RAM-resident kernel context entry on RP2350.
+__asm__(
+	".pushsection .iram.text.vectors,\"ax\",@progbits\n"
+	".option push\n"
+	".option norvc\n"
+	".option norelax\n"
+	".balign 256\n"
+	".global RpVectorTable\n"
+	".type RpVectorTable, @function\n"
+	"RpVectorTable:\n"
+	".rept 3\n"
+	"jal x0, RpTrap\n"
+	".endr\n"
+	"jal x0, MSIP_IRQHandler\n"
+	".rept 3\n"
+	"jal x0, RpTrap\n"
+	".endr\n"
+	"jal x0, MTIP_IRQHandler\n"
+	".rept 8\n"
+	"jal x0, RpTrap\n"
+	".endr\n"
+	".size RpVectorTable, . - RpVectorTable\n"
+	".option pop\n"
+	".popsection\n"
+);
+
 unsigned RpCurrentIrq(void)
 {
 	return s_CurrentIrq;
 }
 
-static void __attribute__((interrupt("machine"), aligned(4))) RpTrap(void)
+void __attribute__((interrupt("machine"), aligned(4), section(".iram.text"), used)) RpTrap(void)
 {
 	uint32_t cause;
 	int32_t next;
@@ -55,7 +105,13 @@ void RpCoreInit(void)
 {
 	uint32_t meie = 1U << 11;
 
-	__asm volatile ("csrw mtvec, %0" :: "r"(RpTrap) : "memory");
+	__asm volatile ("csrci mstatus, 8" ::: "memory");
+	__asm volatile ("csrw mie, zero" ::: "memory");
+	__asm volatile ("csrw mtvec, %0" :: "r"((uintptr_t)RpVectorTable | 1U) : "memory");
+	RP_REG(SIO_BASE, SIO_RISCV_SOFTIRQ_OFFSET) = SIO_RISCV_SOFTIRQ_CORE0_CLR_BITS;
+	RP_REG(TICKS_BASE, TICKS_RISCV_CTRL_OFFSET) = 0U;
+	RP_REG(TICKS_BASE, TICKS_RISCV_CYCLES_OFFSET) = 12U;
+	RP_REG(TICKS_BASE, TICKS_RISCV_CTRL_OFFSET) = TICKS_RISCV_CTRL_ENABLE_BITS;
 	__asm volatile ("csrci mcountinhibit, 1");
 	__asm volatile ("csrw mie, %0" :: "r"(meie) : "memory");
 	__asm volatile ("csrsi mstatus, 8" ::: "memory");

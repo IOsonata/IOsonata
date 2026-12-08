@@ -26,3 +26,46 @@ passed all 32 checks, including three timer wakes and three GP15 wakes.
 UartPrbsTxTest sustained 99,995 bytes/s at 1 Mbaud after synchronization.
 With interrupts and DMA enabled, UART0 loopback reported zero errors across
 26 intervals at 1 Mbaud.
+
+## TaktOS on Hazard3 core 0
+
+The existing `TaktOS_RV32_CLINT` library supplies scheduler context switching
+and the machine timer tick. Select its `Debug_imac` or `Release_imac`
+configuration and match the IOsonata and application build profile.
+The [UART PRBS TaktOS project](RP23/RP2350/exemples/UartPrbsTxTestTaktOS/README.md)
+compiles the shared example unchanged. The RP2350 KVB project is in the
+sibling TaktOS repository under `KVB/Targets/RP2350/`.
+
+IOsonata owns startup and `mtvec`. Its 256-byte-aligned table is copied to
+RAM by the existing ResetEntry. Slots 3 and 7 jump directly to weak
+`MSIP_IRQHandler` and `MTIP_IRQHandler` entries, which the selected kernel
+replaces at link time. Other slots enter the existing HAL dispatcher;
+bare-metal software/timer interrupts retain its unhandled-trap behavior.
+RAM placement keeps every fixed-width vector jump within range of the
+kernel's RAM context entry. No C ISR prologue runs before the kernel entry.
+
+The existing `g_Rv32*` target data describes core 0 SIO software interrupt
+set bit 0 and clear bit 8, MTIME, and the core-local MTIMECMP. The RISCV
+reference tick generator divides the 12 MHz crystal clock by 12. MTIME
+therefore runs at 1 MHz at both CPU speeds; it pauses when core 0 is halted
+for debugging. The core 1 debug pause is not enabled. The scheduler does
+not use any TIMER0/TIMER1 alarm or the external SIO timer IRQ mirror.
+
+This is single-core machine-mode operation with non-nesting ordinary
+peripheral handlers, as required by the CLINT port's MPP ISR detection.
+Do not run a second scheduler or change the reference tick generator while
+TaktOS is running. The managed projects are provided for board validation;
+no TaktOS result on Pico 2 has been recorded yet.
+
+After building, `tests/riscv/check_rp2350_image.py <image.elf>` checks the boot
+block and vector destinations. Add `--taktos` for the UART TaktOS or KVB
+image; it also checks kernel entry selection and the linked target data.
+
+Build validation (2026-12-08): xPack RISC-V GCC 15.2.0 with the Eclipse
+managed builder passed Debug and Release for the complete MCU library,
+bare-metal UART PRBS, UART PRBS with TaktOS, and RP2350 KVB. All six
+application builds produced ELF/BIN/UF2 and passed the linked-image check.
+The linker reports the existing RWX load segment for executable RAM; there
+were no build errors. Release uses the normal library LTO settings; the
+weak machine IRQ aliases are retained explicitly so bare-metal linking
+works under LTO as well as when a kernel overrides them.
