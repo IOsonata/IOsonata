@@ -45,7 +45,7 @@
 							<option id="ilg.gnuarmeclipse.managedbuild.cross.option.arm.target.mcmse.1603293067" name="TrustZone (-mcmse)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.arm.target.mcmse" value="false" valueType="boolean" />
 							<option id="ilg.gnuarmeclipse.managedbuild.cross.option.arm.target.architecture.1143759829" name="Architecture (-march)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.arm.target.architecture" value="ilg.gnuarmeclipse.managedbuild.cross.option.arm.target.arch.none" valueType="enumerated" />
 							<targetPlatform archList="all" binaryParser="org.eclipse.cdt.core.ELF" id="ilg.gnuarmeclipse.managedbuild.cross.targetPlatform.1090092212" isAbstract="false" osList="all" superClass="ilg.gnuarmeclipse.managedbuild.cross.targetPlatform" />
-							<builder buildPath="${workspace_loc:/LvglDisplay_nRF54LM20B}/Benchmark" id="ilg.gnuarmeclipse.managedbuild.cross.builder.820365242" keepEnvironmentInBuildfile="false" managedBuildOn="true" name="Gnu Make Builder" superClass="ilg.gnuarmeclipse.managedbuild.cross.builder" />
+							<builder buildPath="${workspace_loc:/LvglDisplay}/Benchmark" id="ilg.gnuarmeclipse.managedbuild.cross.builder.820365242" keepEnvironmentInBuildfile="false" managedBuildOn="true" name="Gnu Make Builder" superClass="ilg.gnuarmeclipse.managedbuild.cross.builder" />
 							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler.1365096929" name="Cross ARM GNU Assembler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler">
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.assembler.usepreprocessor.357878028" name="Use preprocessor" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.assembler.usepreprocessor" value="true" valueType="boolean" />
 								<inputType id="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler.input.339081350" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler.input" />
@@ -200,7 +200,7 @@
 							<option id="ilg.gnuarmeclipse.managedbuild.cross.option.arm.target.mcmse.983938120" name="TrustZone (-mcmse)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.arm.target.mcmse" value="false" valueType="boolean" />
 							<option id="ilg.gnuarmeclipse.managedbuild.cross.option.arm.target.architecture.555325462" name="Architecture (-march)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.arm.target.architecture" value="ilg.gnuarmeclipse.managedbuild.cross.option.arm.target.arch.none" valueType="enumerated" />
 							<targetPlatform archList="all" binaryParser="org.eclipse.cdt.core.ELF" id="ilg.gnuarmeclipse.managedbuild.cross.targetPlatform.634161015" isAbstract="false" osList="all" superClass="ilg.gnuarmeclipse.managedbuild.cross.targetPlatform" />
-							<builder buildPath="${workspace_loc:/LvglDisplay_nRF54LM20B}/Stress" id="ilg.gnuarmeclipse.managedbuild.cross.builder.1439710329" keepEnvironmentInBuildfile="false" managedBuildOn="true" name="Gnu Make Builder" superClass="ilg.gnuarmeclipse.managedbuild.cross.builder" />
+							<builder buildPath="${workspace_loc:/LvglDisplay}/Stress" id="ilg.gnuarmeclipse.managedbuild.cross.builder.1439710329" keepEnvironmentInBuildfile="false" managedBuildOn="true" name="Gnu Make Builder" superClass="ilg.gnuarmeclipse.managedbuild.cross.builder" />
 							<tool id="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler.1398087440" name="Cross ARM GNU Assembler" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler">
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.assembler.usepreprocessor.391933949" name="Use preprocessor" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.assembler.usepreprocessor" value="true" valueType="boolean" />
 								<inputType id="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler.input.373120631" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.assembler.input" />
@@ -311,7 +311,7 @@
 		</cconfiguration>
 	</storageModule>
 	<storageModule moduleId="cdtBuildSystem" version="4.0.0">
-		<project id="LvglDisplay_nRF54LM20B.ilg.gnuarmeclipse.managedbuild.cross.target.elf.2057543305" name="Executable" projectType="ilg.gnuarmeclipse.managedbuild.cross.target.elf" />
+		<project id="LvglDisplay.ilg.gnuarmeclipse.managedbuild.cross.target.elf.2057543305" name="Executable" projectType="ilg.gnuarmeclipse.managedbuild.cross.target.elf" />
 	</storageModule>
 	<storageModule moduleId="org.eclipse.cdt.core.LanguageSettingsProviders" />
 	<storageModule moduleId="refreshScope" />
