@@ -33,6 +33,23 @@ private timer allocation, DWT runtime delay code, or UART flush workarounds.
    verify the reset-on-wake reason and repeat. Do not treat reset-on-wake
    as an ordinary return from System OFF.
 
+## December 7 ESP32-C3 and ESP32-C6 hardware retests
+
+The maintainer rebuilt CoreClockTest and CorePowerTest on
+`fix_esp32_power_clock_014`. Both boards switched from 160 to 80 MHz and
+restored 160 MHz. The 100 ms delay checks passed at both CPU speeds.
+CoreClockTest reported zero failures on each board.
+
+| Board | PCLK0 requested (MHz) | PCLK0 returned over three cycles | CorePowerTest | System OFF |
+| --- | --- | --- | --- | --- |
+| ESP32-C3 | 80, 40, 20 | 80 MHz for every request | 32 checks, zero failures | No System OFF wake button configured on this board. |
+| ESP32-C6 | 40, 20, 10 | 40 MHz for every request | Two complete runs of 32 checks each, zero failures | Two button wakes restarted the test with pin-wake reset reason `0x00000100`. |
+
+Each complete CorePowerTest run included three timer wakes and three button
+wakes from Standby. CPU and peripheral clock readback, UART rate, and the
+static and stack RAM samples passed after every wake. Sleep current was not
+measured.
+
 ## December 2 hardware retests
 
 | Target | Firmware under test | Result |

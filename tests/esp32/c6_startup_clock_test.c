@@ -53,6 +53,9 @@ int main(void)
 	assert(SystemPeriphClockGet(0) == 40000000U);
 	REG(0x60096120) = 1U << 8;
 	assert(SystemPeriphClockGet(0) == 20000000U);
+	assert(SystemPeriphClockSet(0, 40000000U) == 20000000U);
+	assert(REG(0x60096120) == (1U << 8));
+	assert(SystemPeriphClockSet(1, 40000000U) == 0U);
 	assert(SystemPeriphClockGet(-1) == 0);
 	assert(SystemPeriphClockGet(1) == 0);
 	Esp32PcrSystemInit(160000000U);

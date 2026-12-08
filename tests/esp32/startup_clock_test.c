@@ -54,6 +54,9 @@ int main(void)
 	REG(0x600C0058) = 3;
 	assert(SystemCoreClockGet() == 10000000U);
 	assert(SystemPeriphClockGet(0) == 10000000U);
+	assert(SystemPeriphClockSet(0, 20000000U) == 10000000U);
+	assert(REG(0x600C0058) == 3U);
+	assert(SystemPeriphClockSet(1, 20000000U) == 0U);
 	REG(0x600C0058) = (2U << 10) | 1U;
 	assert(SystemCoreClockGet() == 8750000U);
 	REG(0x600C0058) = 3U << 10;

@@ -20,7 +20,7 @@ boards, cores, speeds and wake modes actually exercised.
 | Target | Remaining migration or validation work |
 | --- | --- |
 | SAM4LC / SAM4LS | The power code still owns the EIC wake-pin configuration. `SystemSleep` acknowledges the EIC flags before WFI. Move wake-pin ownership to the pin driver. SAM4L clock and timer measurements are recorded separately. |
-| ESP32-C3 / C6 | `Esp32ClockBusy` reads UART and timer registers on source selection and on the sleep path. `SystemSleep` falls back to WFI when `Esp32ClockSleepAllowed` refuses light sleep. The application owns device preparation for sleep. |
+| ESP32-C3 / C6 | The application prepares its devices before sleep. An outstanding HF clock request or configured USB clock keeps the HF domain running in WFI. With those clocks released, an armed GPIO can wake the C3 RTC or C6 PMU from light sleep. |
 | RP2040 / RP2350 | Peripheral clock 0 is shared. Frequency requests return the configured rate with the console enabled or disabled. The Pico RP2040 passed the 12 MHz request with the console disabled and PCLK0 at 125 MHz. Both Pico 2 builds (Arm and RISC-V) passed the 3 MHz request with the console disabled and PCLK0 at 150 MHz. |
 | Startup CPU frequency | Variable-speed ports select the closest supported CPU rate for the configured oscillator. Zero and `UINT32_MAX` request maximum speed. Fixed-rate cores retain their single rate. See the [startup regression results](core-clock-power-validation.md#startup-frequency-selection). |
 | nRF52805 / nRF52810 and LPC54605 | These targets link their family clock and power sources but lack the three managed validation projects. LPC54605 also has incomplete peripheral integration in the [supported-target inventory](../supported-targets.md). |
@@ -1513,7 +1513,7 @@ Register references: Espressif ESP-IDF v5.5.1 per-chip clk_tree_ll.h,
 rtc_clk.c, rtc_time.c, timer_group_reg.h, rtc_cntl_reg.h, lp_clkrst_reg.h,
 lp_aon_reg.h, pmu_reg.h, pcr_reg.h and the C6 modem_lpcon_reg.h/reg_base.h.
 
-## ESP32-C3/C6 direct CPU source and APB selection
+## ESP32-C3/C6 direct CPU source and shared APB
 
 `SystemCoreClockSelect()` now selects the 40 MHz crystal directly or RC_FAST
 (nominal 17.5 MHz on C3, 20 MHz on C6). XTAL accepts 40000000 or zero; RC
@@ -1531,35 +1531,34 @@ each RC selection and uses the result in the descriptor, CPU/APB getters and
 IOsonata cycle delays. Calibration failure leaves the prior selection unchanged.
 There is no background drift tracking; ROM timing retains integer-MHz rounding.
 
-`SystemPeriphClockSet(0, rate)` selects the nearest supported APB rate:
+APB is shared. For a nonzero request, `SystemPeriphClockSet(0, rate)`
+returns the configured bus frequency. On C3 the Timer Group derives its
+divider from APB. On C6 it uses its independent 80 MHz PLL source.
 
-- C3 uses the shared CPU/APB divider on XTAL or RC_FAST, with a minimum CPU
-  rate of 1 MHz for the existing delay/ROM timing implementation. While PLL
-  feeds the CPU, APB remains fixed at 80 MHz and the call returns that rate.
-- C6 selects AHB divided by 1, 2 or 4, preserving CPU and AHB dividers. Invalid
-  root/divider configurations are rejected. Other indices and zero return 0.
+CPU source changes update the delay factors and ROM CPU timing. The clock
+code checks oscillator readiness and explicit clock requirements. UART,
+Timer Group and other peripheral state belong to their drivers. Before
+sleep the application completes transfers and arms the intended wake source.
+An HF timer can continue counting in WFI. With no HF or USB clock
+requirement and a prepared GPIO wake source, the port requests light sleep.
 
-A change updates IOsonata cycle delays and ROM CPU timing before restoring the
-caller's interrupt mask. C3 also updates the ROM APB frequency storage word.
-The root mux write/readback runs from instruction RAM. Failed power-enable,
-mux or divider writes leave the prior configuration and descriptor in place.
-The crystal must already be running; the function does not restart an external
-oscillator that another owner has shut down. RC_FAST startup waits 100 us to
-cover the vendor's 50 us minimum despite integer-MHz delay rounding. Calls
-require the current CPU rate to be at least 1 MHz.
+The root mux write and readback run from instruction RAM. Source selection
+requires a running crystal and a CPU rate of at least 1 MHz. RC_FAST startup
+waits 100 us before measurement. Configure the CPU source before starting
+modem or LP-core firmware.
 
-Call before starting modem or LP-core firmware. Enabled peripheral gates are
-checked conservatively; SPI/I2C and other affected peripherals must be released.
-TIMG counters and watchdogs must be stopped. UARTs using XTAL may remain on;
-other UART sources block a change. No watchdog is enabled or fed by these APIs.
-An unchanged APB request does not require stopping its users.
+**0.14 verification.** The C3 and C6 managed libraries, CoreClockTest and
+CorePowerTest built in Debug and Release. The register tests requested a
+different APB rate and verified the original divider and rate on both chips.
+RV32 emulation of all four CorePowerTest images verified the WFI and GPIO
+light-sleep paths, nested HF requests and interrupt-mask restoration.
+The emulator substituted the GPIO and RTC/PMU entry calls. Both boards
+subsequently passed the shared APB, Standby wake and resume checks. The
+C6 also restarted twice from System OFF with a pin-wake reset reason.
+Sleep current remains unmeasured. See the
+[December 7 board results](core-clock-power-validation.md#december-7-esp32-c3-and-esp32-c6-hardware-retests).
 
-C3 Timer Group setup now calculates its divider from the actual APB rate.
-Reinitialize an existing stopped C3 timer after changing APB, before restarting
-it. C6 Timer Groups retain their independent 80 MHz PLL source. These calls do
-not change their counters, alarms or watchdog configuration.
-
-Validation:
+**Earlier validation**
 
 - All 202 C3 and 204 C6 managed-library translation units compile in Debug
   and Release, including a full rebuild after the shared header change.

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Check ESP32-C6 basic vectored INTMTX startup and shared driver selection."""
 from pathlib import Path
+import re
+import subprocess
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -15,8 +17,27 @@ class Esp32c6StartupTests(unittest.TestCase):
         source = (C6 / "lib" / "src" / "Vectors_esp32c6.c").read_text()
         system = (C6 / "lib" / "src" / "system_esp32c6.c").read_text()
         linker = (ESP / "ESP32C" / "ldscript" / "gcc_esp32c6.ld").read_text()
-        self.assertIn(".rept 32", source)
-        self.assertIn("RISCV_TrapHandler", source)
+        expected = ["RISCV_TrapHandler"] * 32
+        expected[3] = "MSIP_IRQHandler"
+        expected[9] = "SYSTIMER_IRQHandler"
+        for chip in (C3, C6):
+            vectors = (chip / "lib/src" / ("Vectors_" + chip.name.lower() + ".c")).read_text()
+            with self.subTest(chip=chip.name):
+                self.assertIn(".option norvc", vectors)
+                self.assertIn(".balign 256", vectors)
+                table = vectors.split('"RISCV_VectorTable:', 1)[1].split('".global RISCV_VectorTableEnd', 1)[0]
+                slots = []
+                repeat = 1
+                for insn in re.findall(r'^\s*"[ \t]*([^"]*?)\\n"', table, re.MULTILINE):
+                    if insn.startswith(".rept "):
+                        repeat = int(insn.split()[1])
+                    elif insn == ".endr":
+                        repeat = 1
+                    else:
+                        jump = re.fullmatch(r"jal\s+x0,\s*(\w+)", insn)
+                        self.assertIsNotNone(jump, insn)
+                        slots.extend([jump[1]] * repeat)
+                self.assertEqual(slots, expected)
         self.assertIn("ESP32C3_INTMTX_MAX_SOURCE           80U", source)
         self.assertIn("ESP32_INTMTX_INTR_STATUS_2_REG", source)
         self.assertIn("source = 64U + bit", source)
@@ -65,15 +86,17 @@ class Esp32c6StartupTests(unittest.TestCase):
                     self.assertEqual(len(flags), 2)
                     self.assertTrue(all("-Wl,--undefined=ResetEntry" in x for x in flags))
 
-    def test_cpu_local_interrupts_reserved_on_c6_only(self):
-        uart = (ESP / "src" / "uart_esp32.cpp").read_text()
-        pins = (ESP / "include" / "esp32xx_intmtx.h").read_text()
-        self.assertIn("#if defined(ESP32C6)\n#define UART1_CPU_INT_LEVEL             5U", uart)
-        self.assertIn("#  if defined(ESP32C6)\n#    define ESP32_GPIO_INTR_CPU_INT_ID      6U", pins)
-        self.assertIn("#    define ESP32_GPIO_INTR_CPU_INT_ID      4U", pins)
-        self.assertIn("#define UART1_CPU_INT_LEVEL             3U", uart)
-        old = (C3 / "lib" / "src" / "Vectors_esp32c3.c").read_text()
-        self.assertIn(".rept 32", old)
+    def test_uart_and_gpio_interrupt_assignments(self):
+        for chip, gpio in (("ESP32C3", 4), ("ESP32C6", 6)):
+            with self.subTest(chip=chip):
+                output = subprocess.check_output([
+                    "c++", "-E", "-dM", "-D" + chip, "-Iinclude", "-IRISCV/include",
+                    "-IRISCV/Espressif/include", str(ESP / "src/uart_esp32.cpp"),
+                ], cwd=ROOT, text=True)
+                for name, number in (("UART0_CPU_INT_LEVEL", 2),
+                                     ("UART1_CPU_INT_LEVEL", 5),
+                                     ("ESP32_GPIO_INTR_CPU_INT_ID", gpio)):
+                    self.assertRegex(output, rf"(?m)^#define {name} {number}U$")
 
 
 if __name__ == "__main__":
