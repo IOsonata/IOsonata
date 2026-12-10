@@ -67,9 +67,6 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../fatfs&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../littlefs&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/Fusion&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_hw_support/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_common/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_timer/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.859491967" name="Language standard" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std" useByScannerDiscovery="true" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.c17" valueType="enumerated"/>
@@ -94,9 +91,6 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../fatfs&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../littlefs&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/Fusion&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_hw_support/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_common/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_timer/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.std.79096986" name="Language standard" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.std" useByScannerDiscovery="true" value="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.std.gnucpp2a" valueType="enumerated"/>
@@ -201,9 +195,6 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../fatfs&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../littlefs&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/Fusion&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_hw_support/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_common/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_timer/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.1671018007" name="Language standard" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std" useByScannerDiscovery="true" value="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.std.c17" valueType="enumerated"/>
@@ -228,9 +219,6 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../fatfs&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../littlefs&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/Fusion&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_hw_support/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_common/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../external/esp-idf/components/esp_timer/include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../micro-ecc&quot;"/>
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.std.716046056" name="Language standard" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.std" useByScannerDiscovery="true" value="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.std.gnucpp2a" valueType="enumerated"/>

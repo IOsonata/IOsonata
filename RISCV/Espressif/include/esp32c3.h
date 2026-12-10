@@ -59,7 +59,7 @@ SOFTWARE.
 #define ESP32C3_UHCI0_BASE                  0x60014000UL
 #define ESP32C3_RMT_BASE                    0x60016000UL    //!< Remote control
 #define ESP32C3_LEDC_BASE                   0x60019000UL    //!< LED PWM controller
-#define ESP32C3_EFUSE_BASE                  0x6001A000UL
+#define ESP32C3_EFUSE_BASE                  0x60008800UL
 #define ESP32C3_TIMG0_BASE                  0x6001F000UL    //!< Timer group 0
 #define ESP32C3_TIMG1_BASE                  0x60020000UL    //!< Timer group 1
 #define ESP32C3_SYSTIMER_BASE               0x60023000UL    //!< System timer
