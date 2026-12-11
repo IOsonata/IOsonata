@@ -40,5 +40,10 @@
 			<type>1</type>
 			<locationURI>PARENT-7-PROJECT_LOC/exemples/timer/timer_test.cpp</locationURI>
 		</link>
+		<link>
+			<name>src/timer_test_usb.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-7-PROJECT_LOC/exemples/timer/timer_test_usb.cpp</locationURI>
+		</link>
 	</linkedResources>
 </projectDescription>

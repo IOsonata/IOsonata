@@ -311,6 +311,11 @@ verified reset-on-wake and backup-register retention.
 | [RP2350 / Pico 2](../ARM/RPI/RP23/RP2350/) | Secure Arm core 0, same API | CoreClockTest passed at 150 and 75 MHz, TimerTest on all nine devices, and CorePowerTest on all 32 checks. UART TX and loopback passed at 1 Mbaud. Blinky passed on GP25. |
 | [RP2350 / Pico 2 RISC-V](../RISCV/RPI/) | Hazard3 core 0, clocks, timer and GPIO wake, delays and UART; CLINT data and weak machine IRQ entries for TaktOS | CoreClockTest passed at both CPU speeds, TimerTest on all eight alarms, and CorePowerTest on all 32 checks. UART TX and loopback passed at 1 Mbaud. Blinky passed on GP25. TaktOS integration awaits board validation. |
 
+RP2040 and both RP2350 cores also have a native full-speed USB device port
+for control, bulk and interrupt transfers. UsbCdcLoopback and TimerTest with
+USB CDC SysLog are available on all three targets. USB board validation is
+pending. See the [USB test instructions](../ARM/RPI/README.md#usb-cdc-on-pico-and-pico-2).
+
 See the [RP2 hardware results](architecture/core-clock-power-validation.md#rp2-hardware-results) for clock calibration, timer accuracy and Standby wake coverage.
 
 The [NXP port notes](../ARM/NXP/README.md) describe the supported baseline.

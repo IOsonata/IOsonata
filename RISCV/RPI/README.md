@@ -6,7 +6,7 @@ projects use xPack riscv-none-elf-gcc and the RP2350 register headers from
 pico-sdk in the sibling external/pico-sdk directory.
 
 Core 0 runs RV32IMAC machine-mode code at 150 MHz or 75 MHz. The machine
-external interrupt handler dispatches GPIO, timer and UART interrupts.
+external interrupt handler dispatches GPIO, timer, UART and USB interrupts.
 Short delays read mcycle and use the current CPU frequency. TIMER0 provides
 four 1 MHz alarms (devices 0 through 3). TIMER1 provides four 4 MHz alarms
 (devices 4 through 7). Both use the 12 MHz crystal reference. Light sleep
@@ -19,6 +19,11 @@ Copy the UF2 to the Pico 2 BOOTSEL drive. The image identifies the RISC-V
 CPU and supplies the reset entry point and stack pointer. Use UART0 at
 1,000,000 baud, 8-N-1, GP0 to adapter RX, GP1 to adapter TX and common
 ground. For CorePowerTest, momentarily ground GP15 at each button prompt.
+
+For logs over the Pico 2 USB connector, build IOsonata_RP2350_RISCV in Release
+and TimerTest in `Release_USB`. Flash its UF2 and open the CDC serial port.
+The shared [USB test instructions](../../ARM/RPI/README.md#usb-cdc-on-pico-and-pico-2)
+also cover the UsbCdcLoopback project.
 
 On Pico 2, CoreClockTest passed at 150 and 75 MHz. TimerTest passed on all
 eight alarms at 150 MHz with their measured setup times. CorePowerTest

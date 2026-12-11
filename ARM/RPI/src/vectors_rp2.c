@@ -8,6 +8,7 @@ extern void ResetEntry(void);
 extern void RpTimerIrq(void);
 extern void RpUartDmaIrq(void);
 extern void RpUartIrq(void);
+extern void RpUsbIrq(void);
 extern void RpPinIrq(void);
 extern void SysTick_Handler(void);
 static void DefaultHandler(void) { for (;;) {} }
@@ -16,6 +17,7 @@ static void DefaultHandler(void) { for (;;) {} }
 #pragma weak RpTimerIrq
 #pragma weak RpUartDmaIrq
 #pragma weak RpUartIrq
+#pragma weak RpUsbIrq
 #pragma weak RpPinIrq
 #pragma weak SysTick_Handler
 __attribute__((section(".vectors"), used))
@@ -27,6 +29,7 @@ Vector_t const __Vectors[16 + NUM_IRQS] = {
 #else
 	[16 + TIMER_IRQ_0 ... 16 + TIMER_IRQ_3] = RpTimerIrq,
 #endif
+	[16 + USBCTRL_IRQ] = RpUsbIrq,
 	[16 + IO_IRQ_BANK0] = RpPinIrq,
 	[16 + DMA_IRQ_0] = RpUartDmaIrq, [16 + DMA_IRQ_1] = RpUartDmaIrq,
 	[16 + UART0_IRQ] = RpUartIrq, [16 + UART1_IRQ] = RpUartIrq,
