@@ -313,8 +313,8 @@ verified reset-on-wake and backup-register retention.
 
 RP2040 and both RP2350 cores also have a native full-speed USB device port
 for control, bulk and interrupt transfers. UsbCdcLoopback and TimerTest with
-USB CDC SysLog are available on all three targets. USB board validation is
-pending. See the [USB test instructions](../ARM/RPI/README.md#usb-cdc-on-pico-and-pico-2).
+USB CDC SysLog are available on all three targets. Pico 2 USB CDC loopback passed 26 PRBS reporting intervals on hardware.
+USB SysLog board validation is pending. See the [USB test instructions](../ARM/RPI/README.md#usb-cdc-on-pico-and-pico-2).
 
 See the [RP2 hardware results](architecture/core-clock-power-validation.md#rp2-hardware-results) for clock calibration, timer accuracy and Standby wake coverage.
 

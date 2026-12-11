@@ -43,6 +43,11 @@ For bidirectional testing, build and flash UsbCdcLoopback in Release. Run
 pyserial installed. Look for `Result         : PASS` with matching TX and RX
 counts. Unplug and reconnect the board, reopen the port and repeat.
 
+On Pico 2, the PRBS loopback test over USB CDC reported zero errors in
+26 consecutive intervals on macOS. The mean reported RX rate was 248,175 B/s
+(range 240,901 to 251,785 B/s). The host used `Python/uartprbs_lb.py` with
+`--baud 1000000` and its default 128-byte transmit window.
+
 The device port targets the bus-powered boards with a 12 MHz crystal and
 uses the dedicated D+ and D- pins. It provides endpoint zero and 15 IN/OUT
 endpoint pairs with 64-byte packets. USB host, isochronous transfers and
