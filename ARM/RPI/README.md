@@ -48,6 +48,10 @@ On Pico 2, the PRBS loopback test over USB CDC reported zero errors in
 (range 240,901 to 251,785 B/s). The host used `Python/uartprbs_lb.py` with
 `--baud 1000000` and its default 128-byte transmit window.
 
+On Pico 2 Hazard3, `Python/usb_cdc_packet_boundary.py --repeat 100` passed
+all 800 cases. Each cycle tested writes of 1, 7, 63, 64, 65, 127, 128 and
+129 bytes. The host sent 58,400 bytes and verified the same bytes on return.
+
 The device port targets the bus-powered boards with a 12 MHz crystal and
 uses the dedicated D+ and D- pins. It provides endpoint zero and 15 IN/OUT
 endpoint pairs with 64-byte packets. USB host, isochronous transfers and
