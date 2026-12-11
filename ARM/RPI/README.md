@@ -51,6 +51,8 @@ On Pico 2, the PRBS loopback test over USB CDC reported zero errors in
 On Pico 2 Hazard3, `Python/usb_cdc_packet_boundary.py --repeat 100` passed
 all 800 cases. Each cycle tested writes of 1, 7, 63, 64, 65, 127, 128 and
 129 bytes. The host sent 58,400 bytes and verified the same bytes on return.
+The reconnect check on macOS reopened `/dev/cu.usbmodem14101` and passed
+another 800 cases with 58,400 bytes echoed.
 
 The device port targets the bus-powered boards with a 12 MHz crystal and
 uses the dedicated D+ and D- pins. It provides endpoint zero and 15 IN/OUT
