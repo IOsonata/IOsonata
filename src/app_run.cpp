@@ -56,6 +56,11 @@ extern "C" void Nrf70TaskletCheckStatus(void) APP_OPTIONAL_SYMBOL;
 extern "C" bool Nrf70TaskletPending(void) APP_OPTIONAL_SYMBOL;
 extern "C" bool Nrf70WorkPending(void) APP_OPTIONAL_SYMBOL;
 
+#if defined(ESP32C3) || defined(ESP32C6)
+extern "C" void Esp32BtWorkerPoll(void) APP_OPTIONAL_SYMBOL;
+extern "C" bool Esp32BtWorkerPending(void) APP_OPTIONAL_SYMBOL;
+#endif
+
 #undef APP_OPTIONAL_SYMBOL
 
 __attribute__((weak)) bool AppCheckStatus(void)
@@ -91,6 +96,9 @@ __attribute__((weak)) bool AppCheckStatus(void)
 	}
 
 	return !AppEvtHandlerPending() &&
+#if defined(ESP32C3) || defined(ESP32C6)
+		(!Esp32BtWorkerPending || !Esp32BtWorkerPending()) &&
+#endif
 		(Nrf70TaskletPending == nullptr || !Nrf70TaskletPending()) &&
 		(Nrf70WorkPending == nullptr || !Nrf70WorkPending());
 }
@@ -99,6 +107,12 @@ void AppRun(void)
 {
 	while (1)
 	{
+#if defined(ESP32C3) || defined(ESP32C6)
+		if (Esp32BtWorkerPoll)
+		{
+			Esp32BtWorkerPoll();
+		}
+#endif
 		if (AppEvtHandlerExec())
 		{
 			continue;

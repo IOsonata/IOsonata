@@ -127,6 +127,8 @@ SECTIONS {
 		/* Espressif radio archives mark code that runs with flash unavailable. */
 		*libphy.a:(.iram1 .iram1.*)
 		*libbtbb.a:(.iram1 .iram1.*)
+		*libbtdm_app.a:(.iram1 .iram1.*)
+		*libble_app.a:(.iram1 .iram1.* .high_perf_code_iram1 .high_perf_code_iram1.*)
 		. = ALIGN(4);
 		PROVIDE(__iram_end__ = .);
 	} > IRAM AT > FLASH

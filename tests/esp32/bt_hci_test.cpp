@@ -13,6 +13,8 @@ static const uint8_t s_Acl[] = { 1, 0x20, 2, 0, 0xA1, 0xA2 };
 static const uint8_t s_Reset[] = { 3, 0x0C, 0 };
 static uint8_t s_Complete[] = { 0x0E, 4, 1, 3, 0x0C, 0 };
 
+static bool s_CommandPending;
+
 void BtHciH4CtlrRxReady(void)
 {
 	s_NotifyCount++;
@@ -60,17 +62,13 @@ extern "C" bool API_vhci_host_check_send_available(void)
 
 extern "C" void API_vhci_host_send_packet(uint8_t *pkt, uint16_t len)
 {
-	uint8_t rsp[1 + sizeof(s_Complete)] = { BT_HCI_H4_PKT_EVT };
-
 	s_InFlight = pkt;
 	s_SubmitCount++;
 	if (pkt[0] == BT_HCI_H4_PKT_CMD)
 	{
 		assert(len == 1 + sizeof(s_Reset));
 		assert(memcmp(pkt + 1, s_Reset, sizeof(s_Reset)) == 0);
-		memcpy(rsp + 1, s_Complete, sizeof(s_Complete));
-		assert(s_Callbacks->recv(rsp, sizeof(rsp)) == 0);
-		s_Callbacks->ready();
+		s_CommandPending = true;
 	}
 }
 
@@ -120,7 +118,8 @@ extern "C" int r_ble_hci_trans_hs_cmd_tx(uint8_t *pkt)
 {
 	assert(pkt == s_Cmd && memcmp(pkt, s_Reset, sizeof(s_Reset)) == 0);
 	s_SubmitCount++;
-	return s_EvtCb(s_Complete, nullptr);
+	s_CommandPending = true;
+	return 0;
 }
 
 extern "C" os_mbuf *r_os_msys_get_pkthdr(uint16_t len, uint16_t space)
@@ -173,6 +172,25 @@ static int ReceiveAcl()
 }
 #endif
 
+// The simulated controller returns Command Complete on its next worker turn.
+extern "C" void Esp32BtWorkerPoll(void)
+{
+#if defined(ESP32C3)
+	uint8_t rsp[1 + sizeof(s_Complete)] = { BT_HCI_H4_PKT_EVT };
+#endif
+	if (s_CommandPending)
+	{
+		s_CommandPending = false;
+#if defined(ESP32C3)
+		memcpy(rsp + 1, s_Complete, sizeof(s_Complete));
+		assert(s_Callbacks->recv(rsp, sizeof(rsp)) == 0);
+		s_Callbacks->ready();
+#else
+		assert(s_EvtCb(s_Complete, nullptr) == 0);
+#endif
+	}
+}
+
 int main()
 {
 	alignas(CFifo_t) static uint8_t pktmem[BT_HCI_H4_PKTMEM_SIZE(2)];
@@ -191,9 +209,9 @@ int main()
 	assert(!Esp32BtHciAttach(pktmem, sizeof(pktmem)));
 	h4->TimeoutMs = 1;
 	assert(BtHciH4Send(h4, BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)));
-	assert(s_NotifyCount == 1 && s_RspCount == 0);
+	assert(s_CommandPending && s_NotifyCount == 0 && s_RspCount == 0);
 	BtHciH4Poll(h4);
-	assert(s_RspCount == 1);
+	assert(!s_CommandPending && s_NotifyCount == 1 && s_RspCount == 1);
 	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, malformed, sizeof(malformed)) != 0);
 	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)) != 0);
 	assert(!BtHciH4Send(h4, BT_HCI_H4_PKT_EVT, s_Complete, sizeof(s_Complete)));

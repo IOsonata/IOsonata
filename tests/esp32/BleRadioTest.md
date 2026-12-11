@@ -3,8 +3,8 @@
 `BleRadioTest` uses the normal IOsonata reset entry, UART and Eclipse managed
 projects. It prints the Espressif controller and PHY versions, runs full RF calibration from
 the chip-specific default table, and initializes the Bluetooth baseband.
-Reset the board between runs. The reported result covers these calls only.
-Advertising, scanning and connections require the controller worker as well.
+It then runs a separate interrupt and worker test on the same boot. Reset the
+board between runs.
 
 ## Install the radio files
 
@@ -31,10 +31,43 @@ copied from another machine. The compiler is the normal xPack RISC-V GCC.
    the same procedure as CoreClockTest. Open UART0 at **1000000 baud, 8N1**
    and reset. The C3 TX pin is GPIO21 and the C6 TX pin is GPIO16.
 
-The expected last line is
-`RF calibration and Bluetooth baseband initialization returned`. A nonzero
-calibration result prints its value before returning. A reset or hang
-after `Starting RF calibration` identifies an earlier bring-up failure.
+A successful run ends with
+
+```text
+RF calibration and Bluetooth baseband initialization returned
+Controller worker IRQ: PASS (3 wakes)
+```
+
+A calibration failure prints the return code and stops before the worker
+test. The worker test routes the chip's FROM_CPU3 software interrupt through
+the interrupt matrix. Each interrupt sends one C3 OSI queue message or posts
+one C6 NPL event. The worker checks the message or event and its own stack
+state after each wake. The test allows 100 ms for each wake and reports
+`Controller worker IRQ: FAIL` on failure. The interrupt source is released
+when the test finishes.
+
+## Bare-metal worker
+
+The controller task has one statically allocated 4096-byte RV32 stack.
+The interrupt handler runs immediately on the interrupted stack. IOsonata
+resumes the worker in foreground context from `AppRun` or during an HCI
+wait. Custom foreground loops can call `Esp32BtWorkerPoll()` with interrupts
+enabled. An indefinite queue wait permits the normal idle instruction. A
+timed wait keeps the main loop awake until SYSTIMER reaches the deadline.
+The port leaves the timer comparators available to the application.
+
+The regression test executes the context switch on RV32 and calls the
+callback registration routines from the installed radio archives. It models
+the privileged interrupt registers and SYSTIMER. With xPack RISC-V GCC and
+QEMU user mode on PATH, run
+
+```sh
+python3 tests/esp32/run_ble_worker.py
+```
+
+The board test uses a diagnostic worker. Starting the vendor link layer
+and receiving an HCI Reset Command Complete from silicon are the next
+bring-up steps.
 
 ## Packet interface
 
