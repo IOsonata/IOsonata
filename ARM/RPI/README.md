@@ -65,6 +65,14 @@ BOOTSEL drive. When the board restarts, open its CDC port (on macOS, the new
 SysLog sends the results over CDC. The expected last line is
 `TimerTest complete: 0 failures`.
 
+On Pico 2 with the RP235xA Arm library, TimerTest sent the complete report
+over USB CDC at 150 MHz and finished with zero failures. The eight 1 MHz
+alarms and the 150 MHz SysTick each fired 10 times in the 105 ms periodic
+test. All counts agreed with the reference to within 1 us over 200 ms.
+The first sDelay(1) took 1,000,222 us. The nine individual timer measurements
+ranged from 1,000,016 to 1,000,032 us. With all eight low-power timers held,
+sDelay(1) took 1,000,002 us.
+
 For bidirectional testing, build and flash UsbCdcLoopback in Release. Run
 `python3 Python/usb_cdc_loopback.py --port <port> --duration 30` with
 pyserial installed. Look for `Result         : PASS` with matching TX and RX
@@ -75,11 +83,15 @@ On Pico 2, the PRBS loopback test over USB CDC reported zero errors in
 (range 240,901 to 251,785 B/s). The host used `Python/uartprbs_lb.py` with
 `--baud 1000000` and its default 128-byte transmit window.
 
-On Pico 2 Hazard3, `Python/usb_cdc_packet_boundary.py --repeat 100` passed
-all 800 cases. Each cycle tested writes of 1, 7, 63, 64, 65, 127, 128 and
-129 bytes. The host sent 58,400 bytes and verified the same bytes on return.
-The reconnect check on macOS reopened `/dev/cu.usbmodem14101` and passed
-another 800 cases with 58,400 bytes echoed.
+On Pico 2, `python3 Python/usb_cdc_packet_boundary.py --port <port> --repeat 100`
+passed all 800 cases on both Cortex-M33 and Hazard3. Each cycle tested writes
+of 1, 7, 63, 64, 65, 127, 128 and 129 bytes. Each run sent 58,400 bytes and
+verified the same bytes on return.
+
+| Core | macOS port | First run | After USB reconnect |
+|---|---|---|---|
+| Cortex-M33 (RP235xA) | `/dev/cu.usbmodem14201` | 800/800 passed | 800/800 passed |
+| Hazard3 | `/dev/cu.usbmodem14101` | 800/800 passed | 800/800 passed |
 
 The device port targets the bus-powered boards with a 12 MHz crystal and
 uses the dedicated D+ and D- pins. It provides endpoint zero and 15 IN/OUT
