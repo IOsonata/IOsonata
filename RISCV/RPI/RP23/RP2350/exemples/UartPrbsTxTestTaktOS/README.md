@@ -24,8 +24,8 @@ interrupts and DMA, and the shared example's 16-byte PRBS buffer mode.
 Use Release libraries and application for throughput measurements.
 
 This integration runs on Hazard3 core 0 only, with non-nesting peripheral
-handlers. It has no SMP support. TaktOS hardware validation is pending;
-the existing bare-metal RP2350 results do not establish scheduler correctness.
+handlers. It has no SMP support. The TaktOS KVB suite passed all 12 tests
+over USB CDC. This UART PRBS example still awaits a hardware run.
 
 Validation (2026-12-08): both managed configurations compile, link and
 produce UF2 with xPack RISC-V GCC 15.2.0. The linked-image check passes for

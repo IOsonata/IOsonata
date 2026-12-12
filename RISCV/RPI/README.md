@@ -63,8 +63,12 @@ not use any TIMER0/TIMER1 alarm or the external SIO timer IRQ mirror.
 This is single-core machine-mode operation with non-nesting ordinary
 peripheral handlers, as required by the CLINT port's MPP ISR detection.
 Do not run a second scheduler or change the reference tick generator while
-TaktOS is running. The managed projects are provided for board validation;
-no TaktOS result on Pico 2 has been recorded yet.
+TaktOS is running.
+
+On Pico 2 Hazard3 at 150 MHz, the TaktOS KVB `Release_USB` suite reported
+12 of 12 tests passed over USB CDC. The TIMER0 alarm 0 probe completed
+64 samples with zero trigger or ISR errors. The UART PRBS TaktOS example
+still awaits a hardware run.
 
 After building, `tests/riscv/check_rp2350_image.py <image.elf>` checks the boot
 block and vector destinations. Add `--taktos` for the UART TaktOS or KVB
