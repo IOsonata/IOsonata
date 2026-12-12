@@ -63,8 +63,10 @@ RAM by the existing ResetEntry. Slots 3 and 7 jump directly to weak
 `MSIP_IRQHandler` and `MTIP_IRQHandler` entries, which the selected kernel
 replaces at link time. Other slots enter the existing HAL dispatcher;
 bare-metal software/timer interrupts retain its unhandled-trap behavior.
-RAM placement keeps every fixed-width vector jump within range of the
-kernel's RAM context entry. No C ISR prologue runs before the kernel entry.
+RAM placement keeps each fixed-width vector jump within range of its
+handler. TaktOS switches threads directly in the software interrupt.
+The timer entry runs the scheduler tick and requests MSIP if needed.
+Neither vector runs a HAL ISR prologue before entering the kernel.
 
 The existing `g_Rv32*` target data describes core 0 SIO software interrupt
 set bit 0 and clear bit 8, MTIME, and the core-local MTIMECMP. The RISCV

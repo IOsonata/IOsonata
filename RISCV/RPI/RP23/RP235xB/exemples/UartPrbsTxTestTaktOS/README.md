@@ -13,7 +13,7 @@ precompiled libraries before the application, matching its profile:
 
 The application links `IOsonata_RP235xB_RISCV` and `TaktOS_RV32_CLINT`.
 IOsonata owns reset, clocks, vectors and peripheral interrupts. Its weak
-MSIP and MTIP vector entries resolve to the kernel's complete context entry.
+MSIP and MTIP vector entries resolve to separate kernel switch and tick handlers.
 The 1 kHz kernel tick uses the SIO machine timer at 1 MHz, independent of
 CPU clock division. TIMER0 and TIMER1 remain available to the HAL.
 

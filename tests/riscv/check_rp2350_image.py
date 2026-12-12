@@ -47,14 +47,16 @@ def main():
 		assert pc + delta == symbols[handler][0], (irq, handler, hex(pc + delta))
 	for handler in ['MSIP_IRQHandler','MTIP_IRQHandler']:
 		if args.taktos:
-			assert symbols[handler][0] == symbols['TaktArchTrapEntry'][0]
 			assert symbols[handler][1] == 'T', (handler, 'kernel entry not selected')
+			assert base <= symbols[handler][0] < symbols['__iram_end__'][0], (handler, 'outside RAM copy')
 		else:
 			# LTO can resolve the weak alias into a global text symbol after
 			# link selection. The destination must still be the HAL entry.
 			assert symbols[handler][0] == symbols['RpTrap'][0]
-			assert 'TaktArchTrapEntry' not in symbols
+			assert 'TaktArchTrapEntry' not in symbols and 'TaktOSStartFirst' not in symbols
 	if args.taktos:
+		entries = {symbols[name][0] for name in ('MSIP_IRQHandler','MTIP_IRQHandler','RpTrap')}
+		assert len(entries) == 3, 'software, timer and peripheral entries must be distinct'
 		for name, expected in {
 			'g_Rv32SoftIntAddr':0xd00001a0, 'g_Rv32SoftIntSetValue':1,
 			'g_Rv32SoftIntClearValue':0x100, 'g_Rv32TimerHz':1000000,
