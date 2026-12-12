@@ -27,6 +27,18 @@ length to the fitted flash. For RP2354A and RP2354B, select
 flash. All four parts have 520 KiB SRAM. The pin count does not indicate
 the flash size. Hardware results below cover RP2040 and RP2350A.
 
+## RP235x Cortex-M33 KVB
+
+Import the matching `TaktOS_RP235xA_ARM_KvbSuite/ioc` or
+`TaktOS_RP235xB_ARM_KvbSuite/ioc` from `TaktOS/KVB/Targets/RP235x/`.
+Rebuild the package library and the soft-float `TaktOS_M33` library in
+`TaktOS/ARM/cm33/ioc`. Use Release libraries for Release_USB.
+
+The RP235x vector table lets a kernel supply PendSV and SysTick. With
+TaktOS running, reserve SysTick (device 8) for the kernel. Bare-metal
+applications still use all nine timer devices. KVB uses TIMER0 alarm 0
+for the interrupt probe.
+
 ## Pico and Pico 2 examples
 
 The post-build step uses `Tools/bin/picotool` under the configured IOcomposer home. Each example writes `<project>.uf2` beside its ELF in Debug and Release. Copy the UF2 to the board's BOOTSEL drive.

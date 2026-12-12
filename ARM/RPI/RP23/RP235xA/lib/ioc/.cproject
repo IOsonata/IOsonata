@@ -76,6 +76,7 @@
 									<listOptionValue builtIn="false" value="PICO_RP2350A=1"/>
 									<listOptionValue builtIn="false" value="__PROGRAM_START"/>
 									<listOptionValue builtIn="false" value="SYSTICK_TIMER_NO_DEFAULT_INIT"/>
+									<listOptionValue builtIn="false" value="SYSTICK_TIMER_SHARED_VECTOR"/>
 									<listOptionValue builtIn="false" value="uECC_ENABLE_VLI_API=1"/>
 								</option>
 							</tool>
@@ -105,6 +106,7 @@
 									<listOptionValue builtIn="false" value="PICO_RP2350A=1"/>
 									<listOptionValue builtIn="false" value="__PROGRAM_START"/>
 									<listOptionValue builtIn="false" value="SYSTICK_TIMER_NO_DEFAULT_INIT"/>
+									<listOptionValue builtIn="false" value="SYSTICK_TIMER_SHARED_VECTOR"/>
 									<listOptionValue builtIn="false" value="uECC_ENABLE_VLI_API=1"/>
 								</option>
 							</tool>
@@ -210,6 +212,7 @@
 									<listOptionValue builtIn="false" value="PICO_RP2350A=1"/>
 									<listOptionValue builtIn="false" value="__PROGRAM_START"/>
 									<listOptionValue builtIn="false" value="SYSTICK_TIMER_NO_DEFAULT_INIT"/>
+									<listOptionValue builtIn="false" value="SYSTICK_TIMER_SHARED_VECTOR"/>
 									<listOptionValue builtIn="false" value="uECC_ENABLE_VLI_API=1"/>
 								</option>
 							</tool>
@@ -239,6 +242,7 @@
 									<listOptionValue builtIn="false" value="PICO_RP2350A=1"/>
 									<listOptionValue builtIn="false" value="__PROGRAM_START"/>
 									<listOptionValue builtIn="false" value="SYSTICK_TIMER_NO_DEFAULT_INIT"/>
+									<listOptionValue builtIn="false" value="SYSTICK_TIMER_SHARED_VECTOR"/>
 									<listOptionValue builtIn="false" value="uECC_ENABLE_VLI_API=1"/>
 								</option>
 							</tool>

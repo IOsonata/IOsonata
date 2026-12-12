@@ -54,8 +54,9 @@ The existing `TaktOS_RV32_CLINT` library supplies scheduler context switching
 and the machine timer tick. Select its `Debug_imac` or `Release_imac`
 configuration and match the IOsonata and application build profile.
 The [UART PRBS TaktOS project](RP23/RP235xA/exemples/UartPrbsTxTestTaktOS/README.md)
-compiles the shared example unchanged. The RP2350 KVB project is in the
-sibling TaktOS repository under `KVB/Targets/RP2350/`.
+compiles the shared example unchanged. In the sibling TaktOS repository,
+import `KVB/Targets/RP235x/TaktOS_RP235xA_RISCV_KvbSuite/ioc` for Pico 2
+or `KVB/Targets/RP235x/TaktOS_RP235xB_RISCV_KvbSuite/ioc` for RP235xB.
 
 IOsonata owns startup and `mtvec`. Its 256-byte-aligned table is copied to
 RAM by the existing ResetEntry. Slots 3 and 7 jump directly to weak

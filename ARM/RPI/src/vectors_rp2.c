@@ -10,8 +10,24 @@ extern void RpUartDmaIrq(void);
 extern void RpUartIrq(void);
 extern void RpUsbIrq(void);
 extern void RpPinIrq(void);
-extern void SysTick_Handler(void);
 static void DefaultHandler(void) { for (;;) {} }
+
+void PendSV_Handler(void) __attribute__((weak, alias("DefaultHandler")));
+#ifdef SYSTICK_TIMER_SHARED_VECTOR
+// A kernel can replace both handlers. The bare-metal timer registers its
+// callback only when the application selects SysTick as a timer.
+void (*g_SysTickTimerIrq)(void);
+__attribute__((weak)) void SysTick_Handler(void)
+{
+	if (g_SysTickTimerIrq)
+	{
+		g_SysTickTimerIrq();
+	}
+}
+#else
+extern void SysTick_Handler(void);
+#pragma weak SysTick_Handler
+#endif
 
 // Weak handlers let an application that only uses GPIO omit UART and timers.
 #pragma weak RpTimerIrq
@@ -19,11 +35,10 @@ static void DefaultHandler(void) { for (;;) {} }
 #pragma weak RpUartIrq
 #pragma weak RpUsbIrq
 #pragma weak RpPinIrq
-#pragma weak SysTick_Handler
 __attribute__((section(".vectors"), used))
 Vector_t const __Vectors[16 + NUM_IRQS] = {
 	[0] = (Vector_t)&__StackTop, [1] = ResetEntry,
-	[2 ... 14] = DefaultHandler, [15] = SysTick_Handler,
+	[2 ... 13] = DefaultHandler, [14] = PendSV_Handler, [15] = SysTick_Handler,
 #ifdef RP2350
 	[16 + TIMER0_IRQ_0 ... 16 + TIMER1_IRQ_3] = RpTimerIrq,
 #else
