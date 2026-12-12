@@ -102,8 +102,7 @@ bool SystemHighFreqClockEnable()
 }
 void SystemHighFreqClockDisable() { --s_HfUsers; }
 uint32_t SystemPeriphClockGet(int) { return 48000000; }
-void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE) {}
-void IOPinDisable(int, int) {}
+#include "../../ARM/RPI/src/iopincfg_rp2.c"
 #ifndef __riscv
 bool SysTickTimerInit(TimerDev_t *, const TimerCfg_t *) { return false; }
 bool SysTickTimerEnabled() { return false; }
@@ -282,24 +281,94 @@ static void CheckRoutes()
 	{
 		for (const Route &rx : s_Routes)
 		{
-			pins[0] = {0, tx.Pin, tx.Op, tx.Dir};
-			pins[1] = {0, rx.Pin, rx.Op, rx.Dir};
-			valid = tx.Dev == rx.Dev && tx.Dir != rx.Dir;
+			pins[0] = {tx.Pin / 32, tx.Pin % 32, tx.Op, tx.Dir};
+			pins[1] = {rx.Pin / 32, rx.Pin % 32, rx.Op, rx.Dir};
+			valid = tx.Dev == rx.Dev && tx.Dir != rx.Dir &&
+				tx.Pin < EXPECTED_GPIOS && rx.Pin < EXPECTED_GPIOS;
 			assert(ValidUartPins(pins, tx.Dev) == valid);
 			if (valid)
 			{
 				pins[0].PinOp = tx.Op == IOPINOP_FUNC2 ? IOPINOP_FUNC11 : IOPINOP_FUNC2;
 				assert(!ValidUartPins(pins, tx.Dev));
 				pins[0].PinOp = tx.Op;
-				pins[0].PortNo = 1;
+				pins[0].PortNo = 2;
 				assert(!ValidUartPins(pins, tx.Dev));
 			}
 		}
 	}
 }
 
+static void PinEvent(int index, void *ctx)
+{
+	*(int *)ctx = index;
+}
+
+static void CheckGpio()
+{
+	int event = -1;
+	uint32_t bit = 1U << 15;
+
+	static_assert(NUM_BANK0_GPIOS == EXPECTED_GPIOS);
+	for (int gpio = 0; gpio < 64; gpio++)
+	{
+		assert(RpPinValid(gpio / 32, gpio % 32) == (gpio < EXPECTED_GPIOS));
+	}
+	assert(!RpPinValid(0, -1));
+	assert(!RpPinValid(0, 32));
+	assert(!RpPinValid(-1, 0));
+	assert(!RpPinValid(2, 0));
+	s_Reg.clear();
+	IOPinSet(1, 16);
+	IOPinDisable(2, 0);
+	IOPinWritePort(2, UINT32_MAX);
+	assert(s_Reg.empty());
+	s_Reg[SIO_BASE + SIO_GPIO_IN_OFFSET] = UINT32_MAX;
+	assert(IOPinEnableInterrupt(0, 1, 0, 15, IOPINSENSE_TOGGLE, PinEvent, &event));
+#if EXPECTED_GPIOS == 48
+	assert(IOPinReadPort(0) == UINT32_MAX);
+	IOPinSet(0, 31);
+	assert(s_Reg[SIO_BASE + SIO_GPIO_OUT_SET_OFFSET] == (1U << 31));
+	s_Reg[SIO_BASE + SIO_GPIO_HI_IN_OFFSET] = 0xffff8000U;
+	assert(IOPinReadPort(1) == bit);
+	assert(IOPinRead(1, 15) && !IOPinRead(1, 16));
+	IOPinConfig(1, 15, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_PULLUP, IOPINTYPE_OPENDRAIN);
+	assert(s_Reg[PADS_BANK0_BASE + PADS_BANK0_GPIO47_OFFSET] & PADS_BANK0_GPIO0_PUE_BITS);
+	assert(s_Reg[SIO_BASE + SIO_GPIO_HI_OE_SET_OFFSET] == bit);
+	IOPinSet(1, 15);
+	assert(s_Reg[SIO_BASE + SIO_GPIO_HI_OUT_SET_OFFSET] == bit);
+	assert(s_Reg[SIO_BASE + SIO_GPIO_HI_OE_CLR_OFFSET] == bit);
+	IOPinSet(0, 15);
+	assert(!s_Reg[SIO_BASE + SIO_GPIO_OE_CLR_OFFSET]);
+	IOPinToggle(1, 15);
+	assert(s_Reg[SIO_BASE + SIO_GPIO_HI_OE_XOR_OFFSET] == bit);
+	s_Reg[SIO_BASE + SIO_GPIO_HI_OUT_OFFSET] = 0x40000001U;
+	IOPinWritePort(1, UINT32_MAX);
+	assert(s_Reg[SIO_BASE + SIO_GPIO_HI_OUT_XOR_OFFSET] == 0xfffeU);
+	assert(s_Reg[SIO_BASE + SIO_GPIO_HI_OE_CLR_OFFSET] == bit);
+	assert(IOPinEnableInterrupt(1, 1, 1, 15, IOPINSENSE_TOGGLE, PinEvent, &event));
+	assert(!IOPinEnableInterrupt(2, 1, 1, 15, IOPINSENSE_TOGGLE, PinEvent, &event));
+	assert(s_Reg[IO_BANK0_BASE + IO_BANK0_PROC0_INTE5_OFFSET] == (12U << 28));
+	s_Reg[IO_BANK0_BASE + IO_BANK0_PROC0_INTS5_OFFSET] = 8U << 28;
+	RpPinIrq();
+	assert(event == 1);
+	IOPinDisableInterrupt(1);
+	assert(!s_Reg[IO_BANK0_BASE + IO_BANK0_PROC0_INTE5_OFFSET]);
+	IOPinDisable(1, 15);
+	assert(s_Reg[IO_BANK0_BASE + IO_BANK0_GPIO47_CTRL_OFFSET] == 31U);
+#else
+	assert(IOPinReadPort(0) == 0x3fffffff);
+	assert(!IOPinReadPort(1));
+	assert(!IOPinEnableInterrupt(1, 1, 1, 15, IOPINSENSE_TOGGLE, PinEvent, &event));
+	IOPinSet(0, 15);
+	assert(s_Reg[SIO_BASE + SIO_GPIO_OUT_SET_OFFSET] == bit);
+#endif
+	IOPinDisableInterrupt(0);
+	s_Reg.clear();
+}
+
 int main()
 {
+	CheckGpio();
 	CheckRoutes();
 	CheckCompletion();
 }

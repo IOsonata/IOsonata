@@ -1,6 +1,33 @@
-# Raspberry Pi Pico and Pico 2
+# Raspberry Pi RP2040 and RP235x
 
-Import the library and example projects from the matching MCU directory in IOcomposer. The libraries use the register headers from pico-sdk 2.2.0 in the sibling `external/pico-sdk` directory. Both targets run on Arm core 0. Pico 2 boots a Secure Arm image from these projects. The [Hazard3 projects](../../RISCV/RPI/) build RISC-V firmware for the same board.
+Import the library and example projects from the matching MCU directory in IOcomposer. The libraries use the register headers from pico-sdk 2.2.0 in the sibling `external/pico-sdk` directory. The Arm projects run on Arm core 0. Pico 2 boots a Secure Arm image from these projects. The [Hazard3 projects](../../RISCV/RPI/) build RISC-V firmware for the same board.
+
+## RP23 targets
+
+Choose the library and example under the same MCU directory. Import its
+`lib/ioc` and `exemples/<name>/ioc` projects. Reimport old Pico 2 projects
+from RP235xA after updating. Debug uses the Debug archive. Release,
+Release_USB, Benchmark and Stress use Release.
+
+| Target | Parts | Arm library | IOsonata pins |
+|---|---|---|---|
+| [RP235xA](RP23/RP235xA/) | RP2350A (Pico 2), RP2354A | `IOsonata_RP235xA` | Port 0 pins 0-29 |
+| [RP235xB](RP23/RP235xB/) | RP2350B, RP2354B | `IOsonata_RP235xB` | Port 0 pins 0-31, port 1 pins 0-15 (GP32-GP47) |
+
+The projects set the Pico SDK package definition for the selected target.
+For example, GP47 is port 1 pin 15. The B examples assume a 12 MHz crystal,
+an LED on GP25, UART0 on GP0/GP1 and a wake button on GP15. Check the
+wiring in each example's `src/board.h` against the board schematic.
+Pico header numbers below apply only to Pico boards.
+
+Both packages share [Arm linker scripts](RP23/ldscript/). The default
+`gcc_rp2350.ld` assumes 4 MiB of external flash as on Pico 2. Match the
+length to the fitted flash. For RP2354A and RP2354B, select
+`gcc_rp2354.ld` in the application linker settings for the 2 MiB in-package
+flash. All four parts have 520 KiB SRAM. The pin count does not indicate
+the flash size. Hardware results below cover RP2040 and RP2350A.
+
+## Pico and Pico 2 examples
 
 The post-build step uses `Tools/bin/picotool` under the configured IOcomposer home. Each example writes `<project>.uf2` beside its ELF in Debug and Release. Copy the UF2 to the board's BOOTSEL drive.
 

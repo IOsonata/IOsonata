@@ -1,7 +1,19 @@
-# RP2350 Hazard3 on Pico 2
+# RP235x Hazard3
 
-Import the IOsonata_RP2350_RISCV library and the desired example from
-RP23/RP2350 into IOcomposer. Build both in the same configuration. The
+Import the matching `lib/ioc` and `exemples/<name>/ioc` projects into IOcomposer.
+
+| Target | Parts | Library |
+|---|---|---|
+| [RP235xA](RP23/RP235xA/) | RP2350A (Pico 2), RP2354A | `IOsonata_RP235xA_RISCV` |
+| [RP235xB](RP23/RP235xB/) | RP2350B, RP2354B | `IOsonata_RP235xB_RISCV` |
+
+The [package pin numbering and wiring](../../ARM/RPI/README.md#rp23-targets)
+are shared with Arm. Use the [RISC-V linker scripts](RP23/ldscript/).
+The examples default to `gcc_rp2350_riscv.ld` for 4 MiB external flash.
+Select `gcc_rp2354_riscv.ld` in the application linker settings for the
+2 MiB in-package flash on RP2354A/B. Both use 520 KiB SRAM.
+
+Build both projects in the same configuration for Debug or Release. The
 projects use xPack riscv-none-elf-gcc and the RP2350 register headers from
 pico-sdk in the sibling external/pico-sdk directory.
 
@@ -10,7 +22,7 @@ external interrupt handler dispatches GPIO, timer, UART and USB interrupts.
 Short delays read mcycle and use the current CPU frequency. TIMER0 provides
 four 1 MHz alarms (devices 0 through 3). TIMER1 provides four 4 MHz alarms
 (devices 4 through 7). Both use the 12 MHz crystal reference. Light sleep
-uses WFI with timer or GPIO wake. System OFF is unsupported. Both UART examples use the shared RP2 interrupt and DMA driver. UART0 and UART1 share TIMER0 compares 2 and 3 with application triggers to check for the final stop bit after TX. All eight timer devices remain available. On GP0-GP29, select the function for each TX and RX pad in the pin map. For example, UART0 uses function 2 on GP0/GP1 or function 11 on GP2/GP3.
+uses WFI with timer or GPIO wake. System OFF is unsupported. Both UART examples use the shared RP2 interrupt and DMA driver. UART0 and UART1 share TIMER0 compares 2 and 3 with application triggers to check for the final stop bit after TX. All eight timer devices remain available. Select the function for each TX and RX pad in the pin map. For example, UART0 uses function 2 on GP0/GP1 or function 11 on GP2/GP3. On B, GP32/GP33 use port 1 pins 0/1 for UART0 function 2.
 
 The post-build step uses `Tools/bin/picotool` under the configured IOcomposer home. Each example writes
 `<project>.uf2` beside its ELF and BIN in Debug and Release.
@@ -20,7 +32,7 @@ CPU and supplies the reset entry point and stack pointer. Use UART0 at
 1,000,000 baud, 8-N-1, GP0 to adapter RX, GP1 to adapter TX and common
 ground. For CorePowerTest, momentarily ground GP15 at each button prompt.
 
-For logs over the Pico 2 USB connector, build IOsonata_RP2350_RISCV in Release
+For logs over the Pico 2 USB connector, build IOsonata_RP235xA_RISCV in Release
 and TimerTest in `Release_USB`. Flash its UF2 and open the CDC serial port.
 The shared [USB test instructions](../../ARM/RPI/README.md#usb-cdc-on-pico-and-pico-2)
 also cover the UsbCdcLoopback project.
@@ -41,7 +53,7 @@ With interrupts and DMA enabled, UART0 loopback reported zero errors across
 The existing `TaktOS_RV32_CLINT` library supplies scheduler context switching
 and the machine timer tick. Select its `Debug_imac` or `Release_imac`
 configuration and match the IOsonata and application build profile.
-The [UART PRBS TaktOS project](RP23/RP2350/exemples/UartPrbsTxTestTaktOS/README.md)
+The [UART PRBS TaktOS project](RP23/RP235xA/exemples/UartPrbsTxTestTaktOS/README.md)
 compiles the shared example unchanged. The RP2350 KVB project is in the
 sibling TaktOS repository under `KVB/Targets/RP2350/`.
 

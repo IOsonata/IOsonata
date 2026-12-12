@@ -398,7 +398,8 @@ static bool ValidUartPins(const IOPinCfg_t *pins, unsigned dev)
 
 	for (unsigned i = 0; i < 2; i++)
 	{
-		pin = pins[i].PinNo;
+		if (!RpPinValid(pins[i].PortNo, pins[i].PinNo)) return false;
+		pin = RpPinNumber(pins[i].PortNo, pins[i].PinNo);
 		port = ((pin >> 2) ^ (pin >> 3)) & 1U;
 		function = IOPINOP_FUNC2;
 		if (pin & 2U)
@@ -410,7 +411,7 @@ static bool ValidUartPins(const IOPinCfg_t *pins, unsigned dev)
 			return false;
 #endif
 		}
-		if (!RpPinValid(pins[i].PortNo, pin) || pins[i].PinOp != function || port != dev)
+		if (pins[i].PinOp != function || port != dev)
 		{
 			return false;
 		}
