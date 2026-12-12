@@ -22,7 +22,8 @@ Connect the breakout's CLK to SCK, SDI/DIN to MOSI, TFT CS to CS and D/C to DC. 
 | nRF9160 DK | [nRF9160](../ARM/Nordic/nRF91/nRF9160/exemples/LvglDisplay/ioc) | SPIM3 | P0.13 | P0.12 | P0.11 | P0.10 | P0.14 | P0.06 |
 | nRF9161 DK | [nRF91x1](../ARM/Nordic/nRF91/nRF91x1/exemples/LvglDisplay/ioc) | SPIM3 | P0.13 | P0.12 | P0.11 | P0.10 | P0.14 | P0.08 |
 | Raspberry Pi Pico | [RP2040](../ARM/RPI/RP20/RP2040/exemples/LvglDisplay/ioc) | Software | GP18 | GP16 | GP19 | GP17 | GP20 | GP15 |
-| Raspberry Pi Pico 2 | [RP2350 Arm](../ARM/RPI/RP23/RP2350/exemples/LvglDisplay/ioc) | Software | GP18 | GP16 | GP19 | GP17 | GP20 | GP15 |
+| Raspberry Pi Pico 2 | [RP235xA Arm](../ARM/RPI/RP23/RP235xA/exemples/LvglDisplay/ioc) | Software | GP18 | GP16 | GP19 | GP17 | GP20 | GP15 |
+| RP2350B / RP2354B | [RP235xB Arm](../ARM/RPI/RP23/RP235xB/exemples/LvglDisplay/ioc) | Software | GP18 | GP16 | GP19 | GP17 | GP20 | GP15 |
 | EK-RE01 1500KB (CFB), PMOD1 | [RE01_1500KB](../ARM/Renesas/RE01/RE01_1500KB/exemples/LvglDisplay/ioc) | SPI1 | P607 | P608 | P609 | P610 | P606 | P410 |
 | NUCLEO-H753ZI | [STM32H753](../ARM/ST/STM32H7xx/STM32H753/exemples/LvglDisplay/ioc) | SPI1 | PA5 | PA6 | PB5 | PD14 | PD15 | — |
 | STM32L496 SPI1 pin map | [STM32L496](../ARM/ST/STM32L4xx/STM32L496/exemples/LvglDisplay/ioc) | SPI1 | PA5 | PA6 | PA7 | PA4 | PB0 | — |
@@ -33,7 +34,8 @@ Connect the breakout's CLK to SCK, SDI/DIN to MOSI, TFT CS to CS and D/C to DC. 
 | ESP32-C5 SPI2 | [ESP32C5](../RISCV/Espressif/ESP32C/ESP32C5/exemples/LvglDisplay/ioc) | SPI2 | GPIO6 | GPIO7 | GPIO2 | GPIO3 | GPIO4 | — |
 | ESP32-C6 SPI2 | [ESP32C6](../RISCV/Espressif/ESP32C/ESP32C6/exemples/LvglDisplay/ioc) | SPI2 | GPIO6 | GPIO7 | GPIO2 | GPIO3 | GPIO4 | — |
 | ESP32-C61 SPI2 | [ESP32C61](../RISCV/Espressif/ESP32C/ESP32C61/exemples/LvglDisplay/ioc) | SPI2 | GPIO6 | GPIO7 | GPIO2 | GPIO3 | GPIO4 | — |
-| Raspberry Pi Pico 2 | [RP2350 RISC-V](../RISCV/RPI/RP23/RP2350/exemples/LvglDisplay/ioc) | Software | GP18 | GP16 | GP19 | GP17 | GP20 | GP15 |
+| Raspberry Pi Pico 2 | [RP235xA RISC-V](../RISCV/RPI/RP23/RP235xA/exemples/LvglDisplay/ioc) | Software | GP18 | GP16 | GP19 | GP17 | GP20 | GP15 |
+| RP2350B / RP2354B | [RP235xB RISC-V](../RISCV/RPI/RP23/RP235xB/exemples/LvglDisplay/ioc) | Software | GP18 | GP16 | GP19 | GP17 | GP20 | GP15 |
 
 The hardware SPI projects request 8 MHz. The Pico, Pico 2 and nRF7120 projects use IOsonata's GPIO-based SPI implementation and request 500 kHz. GPIO overhead reduces the effective wire rate. Frame rates measured on those three boards include software SPI transfer time.
 

@@ -10,7 +10,7 @@ assets it uses. A firmware image that never calls LVGL can link the same archive
 | Nordic | nRF52840, nRF5340 application core, nRF54L15, nRF54LM20A, nRF54LM20B, nRF7120x, nRF9160, nRF91x1 |
 | STM32 | STM32H753, STM32L496, STM32L4S9, STM32WBA65 |
 | Renesas | RE01 1500KB |
-| Raspberry Pi | RP2040, RP2350 Arm and RP2350 RISC-V |
+| Raspberry Pi | RP2040, RP235xA and RP235xB (Arm and RISC-V) |
 | Espressif | ESP32-C2, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-C61 |
 | NXP | LPC54628 with the evaluation board's external SDRAM |
 

@@ -19,10 +19,11 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-// One-shot on a free 1 MHz alarm. Zero means all alarms are in use.
-// The caller masks interrupts while updating its alarm handle.
-void RpAlarmAfterUs(int *handle, int priority, uint32_t us, void (*handler)(void *), void *ctx);
-void RpAlarmCancel(int handle);
+// UART0 and UART1 share TIMER0 compares 2 and 3 with the application timers.
+bool RpAlarmClockEnable(void);
+// The caller masks interrupts when scheduling or cancelling its check.
+void RpAlarmAfterUs(unsigned uart, int priority, uint32_t us, void (*handler)(void *), void *ctx);
+void RpAlarmCancel(unsigned uart);
 #ifdef __cplusplus
 }
 #endif

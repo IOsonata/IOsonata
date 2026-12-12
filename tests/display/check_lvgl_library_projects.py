@@ -12,8 +12,8 @@ LVGL = ROOT.parent / "external/lvgl"
 TARGETS = {
     "ARM": ("nRF5340_App", "nRF54L15", "nRF54LM20A", "nRF54LM20B", "nRF7120x",
             "nRF9160", "nRF91x1", "STM32H753", "STM32L496", "STM32L4S9",
-            "STM32WBA65", "RE01_1500KB", "RP2040", "RP2350"),
-    "RISCV": ("ESP32C2", "ESP32C3", "ESP32C5", "ESP32C6", "ESP32C61", "RP2350"),
+            "STM32WBA65", "RE01_1500KB", "RP2040", "RP235xA", "RP235xB"),
+    "RISCV": ("ESP32C2", "ESP32C3", "ESP32C5", "ESP32C6", "ESP32C61", "RP235xA", "RP235xB"),
 }
 
 
@@ -33,7 +33,9 @@ def main():
             links = {link.findtext("name"): link.findtext("locationURI")
                      for link in ET.parse(project / ".project").findall(".//linkedResources/link")}
             assert linked_path(project, links["lvgl"]) == LVGL / "src", project
-            assert linked_path(project, links["src/lvgl_init.c"]) == ROOT / "src/display/lvgl_init.c", project
+            init, = [uri for name, uri in links.items()
+                     if name in ("src/lvgl_init.c", "src/display/lvgl_init.c")]
+            assert linked_path(project, init) == ROOT / "src/display/lvgl_init.c", project
             assert not any("/lvgl/demos/" in uri for uri in links.values()), project
             settings = project / ".cproject"
             assert b"<?fileVersion 4.0.0?>" in settings.read_bytes(), settings

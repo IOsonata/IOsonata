@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Check RP23 library selection, linked sources and flash layouts."""
+import json
+from pathlib import Path
+import re
+from urllib.parse import unquote
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def project_links(project, name):
+    description = ET.parse(project / '.project')
+    assert description.findtext('name') == name, project
+    links = set()
+    for uri in description.findall('.//locationURI'):
+        m = re.fullmatch(r'PARENT-(\d+)-PROJECT_LOC/(.+)', unquote(uri.text))
+        if not m:
+            continue
+        path = project.parents[int(m[1]) - 1] / m[2]
+        if path.is_relative_to(ROOT):
+            assert path.exists(), path
+            links.add(path)
+    return links
+
+
+def configurations(project, flag, library=None, script=None):
+    names = set()
+    for cfg in ET.parse(project / '.cproject').findall('.//configuration[@artifactName]'):
+        name = cfg.get('name')
+        names.add(name)
+        values = [v.get('value').strip('"') for v in cfg.findall('.//listOptionValue')]
+        assert values.count(flag) == values.count('RP2350') > 0, (project, name)
+        if library:
+            profile = 'Debug' if name == 'Debug' else 'Release'
+            assert {v for v in values if v.startswith('IOsonata_')} == {library}, project
+            assert {v for v in values if v.startswith('../../../../lib/ioc/')} == {
+                '../../../../lib/ioc/' + profile}, (project, name)
+            assert {v for v in values if v.endswith('.ld')} == {
+                '../../../../../ldscript/' + script}, (project, name)
+    assert names, project
+    return names
+
+
+def check(arch):
+    family = ROOT / arch / 'RPI/RP23'
+    suffix = '_RISCV' if arch == 'RISCV' else ''
+    script = 'gcc_rp2350' + suffix.lower() + '.ld'
+    for part, size in [('2350', 4), ('2354', 2)]:
+        layout = (family / 'ldscript' / script.replace('2350', part)).read_text()
+        assert f'ORIGIN = 0x10000000, LENGTH = {size}M' in layout
+        assert 'ORIGIN = 0x20000000, LENGTH = 520K' in layout
+    projects = {}
+    for package in 'AB':
+        target = family / ('RP235x' + package)
+        lib = target / 'lib/ioc'
+        name = 'IOsonata_' + target.name + suffix
+        flag = 'PICO_RP2350A=' + str(int(package == 'A'))
+        wizard = json.loads((lib / 'wizard.json').read_text())
+        assert wizard['mcu'] == target.name.upper() + suffix
+        assert wizard['lib'] == name and flag in wizard['defines']
+        assert wizard['lib_path'] == '${iosonata}/' + str(lib.relative_to(ROOT)) + '/${config}'
+        assert wizard['linker_script'] == '${iosonata}/' + str(family.relative_to(ROOT) / 'ldscript' / script)
+        links = project_links(lib, name)
+        assert family / 'src/image_def.S' in links
+        if arch == 'RISCV':
+            assert family / 'src/hazard3.c' in links
+        assert configurations(lib, flag) == {'Debug', 'Release'}
+        projects[package] = {'lib': links}
+        for app in (target / 'exemples').glob('*/ioc'):
+            example = app.parent.name
+            sources = project_links(app, example)
+            assert app.parent / 'src/board.h' in sources
+            profiles = configurations(app, flag, name, script)
+            projects[package][example] = (profiles, sources - {app.parent / 'src/board.h'})
+    assert projects['A'] == projects['B'], arch
+    assert 'TimerTest' in projects['A'] and 'Release_USB' in projects['A']['TimerTest'][0]
+    print(arch, 'RP235xA/B libraries and', len(projects['A']) - 1, 'example pairs PASS')
+
+
+if __name__ == '__main__':
+    for architecture in ('ARM', 'RISCV'):
+        check(architecture)

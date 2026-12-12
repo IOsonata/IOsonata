@@ -92,6 +92,11 @@ SOFTWARE.
 #define TIMER_TEST_TRIG_MS		10U
 #define TIMER_TEST_TRIG_CNT		10U
 
+#ifdef TIMER_TEST_USB_CDC
+#include "syslog.h"
+bool TimerTestUsbInit(void);
+void TimerTestUsbProcess(void);
+#else
 static const IOPinCfg_t s_UartPins[] = {
 	{UART_RX_PORT, UART_RX_PIN, UART_RX_PINOP, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL},
 	{UART_TX_PORT, UART_TX_PIN, UART_TX_PINOP, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL},
@@ -113,6 +118,8 @@ static const UARTCfg_t s_UartCfg = {
 	.bDMAMode = TIMER_TEST_UART_DMA,
 };
 
+#endif
+
 static const TimerCfg_t s_TimerCfg = {
 	.DevNo = 0,
 	.ClkSrc = TIMER_CLKSRC_DEFAULT,
@@ -122,7 +129,7 @@ static const TimerCfg_t s_TimerCfg = {
 	.bTickInt = false,
 };
 
-#if !defined(TIMER_TEST_SEMIHOST) || defined(NDEBUG)
+#if !defined(TIMER_TEST_USB_CDC) && (!defined(TIMER_TEST_SEMIHOST) || defined(NDEBUG))
 static UARTDev_t s_Uart;
 static DevIntrf_t *s_pOut;		// Where TimerTestPrint sends the text
 #endif
@@ -136,6 +143,17 @@ static unsigned s_Failures;
 static const char *s_DelayFailure;
 #endif
 
+#ifdef TIMER_TEST_USB_CDC
+static void TimerTestPrint(const char *pFormat, ...)
+{
+	va_list args;
+
+	TimerTestUsbProcess();
+	va_start(args, pFormat);
+	SysLogVPrintf(SysLogGet(), pFormat, args);
+	va_end(args);
+}
+#else
 // As UARTprintf: the rest is sent again until 5 calls take nothing
 static void TimerTestWrite(char *pText, unsigned Length)
 {
@@ -242,6 +260,8 @@ static void TimerTestPrint(const char *pFormat, ...)
 	va_end(args);
 	TimerTestWrite(line, used);
 }
+
+#endif
 
 #ifdef TIMER_TEST_COMPACT
 #define TimerTestResult(Name, Passed) TimerTestCheck(__LINE__, (Passed))
@@ -751,7 +771,12 @@ int main(void)
 	int i;
 #endif
 
-#if !defined(TIMER_TEST_SEMIHOST) || defined(NDEBUG)
+#ifdef TIMER_TEST_USB_CDC
+	if (!TimerTestUsbInit())
+	{
+		return 1;
+	}
+#elif !defined(TIMER_TEST_SEMIHOST) || defined(NDEBUG)
 	if (!UARTInit(&s_Uart, &s_UartCfg))
 	{
 		return 1;
@@ -799,6 +824,9 @@ int main(void)
 
 	while (1)
 	{
+#ifdef TIMER_TEST_USB_CDC
+		TimerTestUsbProcess();
+#endif
 		__WFI();
 	}
 }
