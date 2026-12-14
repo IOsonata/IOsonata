@@ -58,6 +58,7 @@ TEST_NAMES := \
 	bt_hci_uart_test \
 	bt_hci_h4_ctlr_test \
 	bt_app_esp32c3_test \
+	bt_bond_esp32c6_test \
 	bt_app_esp32c6_central_test \
 	bt_app_esp32c6_test \
 	bt_hci_esp32c3_test \
@@ -256,6 +257,18 @@ bt_app_esp32c6_test_EXTRA := $(bt_hci_esp32c6_test_EXTRA) $(CRC_OBJ)
 bt_app_esp32c6_central_test_CPPFLAGS := $(bt_app_esp32c6_test_CPPFLAGS) -DTEST_CENTRAL
 bt_app_esp32c6_central_test_SOURCES := $(bt_app_esp32c6_test_SOURCES) $(ROOT)/src/bluetooth/bt_scan_hci.cpp
 bt_app_esp32c6_central_test_EXTRA := $(bt_app_esp32c6_test_EXTRA)
+
+bt_bond_esp32c6_test_CPPFLAGS := $(bt_app_esp32c6_test_CPPFLAGS) -DTEST_SECURITY -fno-rtti -fno-exceptions -I$(ROOT)/micro-ecc -DuECC_ENABLE_VLI_API=1
+bt_bond_esp32c6_test_SOURCES := $(bt_app_esp32c6_test_SOURCES) ../../esp32/bt_bond_test.cpp \
+	$(ROOT)/src/crypto/crypto_uecc.cpp \
+	$(ROOT)/src/crypto/crypto_aes_modes.cpp \
+	$(ROOT)/src/crypto/crypto_aes_soft.cpp \
+	$(ROOT)/src/storage/nvm.cpp \
+	$(ROOT)/src/bluetooth/bt_sec_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_smp_bond_nvm.cpp \
+	$(ROOT)/src/bluetooth/bt_pds.cpp
+bt_bond_esp32c6_test_DEPS := $(ESP_BT_DIR)/src/nvm_esp32c6.cpp
+bt_bond_esp32c6_test_EXTRA := $(bt_app_esp32c6_test_EXTRA) $(BUILD_DIR)/uECC.o
 
 bt_hci_h4_ipc_test_CPPFLAGS := -I$(ROOT)/tests/dfu/hostport
 bt_hci_h4_ipc_test_SOURCES := \
@@ -573,6 +586,10 @@ $(CFIFO_OBJ): $(ROOT)/src/cfifo.c $(HEADERS)
 $(CRC_OBJ): $(ROOT)/src/crc.c $(HEADERS)
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) -c $< -o $@
+
+$(BUILD_DIR)/uECC.o: $(ROOT)/micro-ecc/uECC.c $(wildcard $(ROOT)/micro-ecc/*.h $(ROOT)/micro-ecc/*.inc)
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DuECC_ENABLE_VLI_API=1 $(SANITIZERS) -c $< -o $@
 
 define BUILD_TEST
 $(BUILD_DIR)/$(1): $$($(1)_SOURCES) $$($(1)_EXTRA) $$($(1)_DEPS) $(HEADERS)

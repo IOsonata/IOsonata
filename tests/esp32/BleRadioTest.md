@@ -17,8 +17,9 @@ rearming a timeout invalidates any queued expiry.
 On C6, BleAdvertiser passed discovery after a power cycle and its data
 counter advanced. UartBleDemo passed simultaneous connections from two
 centrals, notifications to both, independent writes and reconnection of
-either central while the other stayed connected. C6 operation as a central
-still needs board validation. Pairing and controller sleep are untested.
+either central while the other stayed connected. The C6 central demo received device names
+and RSSI on the board. Central connection, pairing, persistent bonding and
+controller sleep still need board validation.
 
 ## Generic C6 examples
 
@@ -57,6 +58,43 @@ configuration in the example. The managed projects under
    for the same bytes. Send a different string back to check notifications.
 5. Power cycle the peripheral. Check that the C6 scans again, reconnects,
    discovers the service and transfers data both ways without a C6 reset.
+
+## C6 security and bonding with one phone
+
+Build the C6 library and `BleSecurityDemo/ioc` in the same configuration.
+This project links the generic `exemples/bluetooth/ble_security_demo.cpp`.
+Its board header selects LE Secure Connections with numeric comparison.
+The UART console supplies the display and the yes/no input.
+
+Only this project reserves physical flash offsets `0x1FC000..0x1FFFFF`.
+The linker limits the load image to the space below this allocation.
+The direct-boot image maps NVM0 at `0x421FC000`. Use a board with at least
+2 MiB of flash and keep these four sectors free of other data. The generic
+record store can erase them. The C6 interface uses unencrypted flash and
+refuses initialization when flash encryption is active. Bond keys are
+stored in plaintext. Use test devices and test credentials.
+
+1. Open UART0 at 1000000 baud, 8N1. Reset the C6 and check for
+   `BLE security demo`. Forget any old pairing for this board on the phone.
+2. Connect to `BLESec`. Compare the six digits shown on the phone and the
+   terminal. Enter `y` on the terminal and confirm on the phone only if
+   both values match. Enter `n` to reject a mismatch.
+3. Expect `BLE link secured`. Enable UART notifications, write a short
+   string without response and check UART0. Type another string on UART0
+   and check the notification.
+4. Disconnect, reconnect and repeat the transfer. Power cycle the C6
+   without reflashing or removing the phone's bond. Reopen the serial
+   terminal if needed. Reconnect and check for `BLE link secured` without
+   another numeric comparison. Verify both transfer directions again.
+5. To test rejection, start with an unpaired phone and answer `n`.
+   Check that the protected UART service remains inaccessible.
+
+The host test `bt_bond_esp32c6_test` runs the generic security startup
+and C6 HCI transport with simulated controller commands and flash ROM calls.
+It injects a test bond, exercises record collection and remount, and checks
+the key reply and secured callback on reconnect. It does not perform
+over-the-air pairing. Flash operations run from SRAM with interrupts masked
+during the ROM call. Verify radio continuity during a sector erase on hardware.
 
 ## C6 clock ownership
 

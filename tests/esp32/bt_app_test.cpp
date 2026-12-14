@@ -80,7 +80,16 @@ static bool s_Data;
 static bool s_Advertising;
 static BtEvtQueHandler_t s_Pending;
 static void *s_QueueCtx;
-static uint8_t s_Reply[14] = { BT_HCI_EVT_COMMAND_COMPLETE, 4, 1 };
+static uint8_t s_Reply[22] = { BT_HCI_EVT_COMMAND_COMPLETE, 4, 1 };
+
+#if defined(TEST_SECURITY)
+static bool s_SecurityRequest;
+static bool s_KeySent;
+static unsigned s_Secured;
+void TestFlash();
+void TestBond();
+void EncryptBlock(const uint8_t *pParam, uint8_t *pReply);
+#endif
 
 static void Command(const uint8_t *pkt)
 {
@@ -104,6 +113,29 @@ static void Command(const uint8_t *pkt)
 			s_Reply[8] = 4;
 			s_Buffers = true;
 			break;
+#if defined(TEST_SECURITY)
+		case BT_HCI_CMD_CTLR_LONGTERM_KEY_REQUEST_REPLY:
+			assert(pkt[2] == 18 && !pkt[3] && !pkt[4]);
+			for (int i = 5; i < 21; i++)
+			{
+				assert(pkt[i] == 128);
+			}
+			s_KeySent = true;
+			s_Reply[1] += 2;
+			s_Reply[6] = 0;
+			s_Reply[7] = 0;
+			break;
+		case BT_HCI_CMD_CTLR_ENCRYPT:
+			assert(pkt[2] == 32);
+			EncryptBlock(pkt + 3, s_Reply + 6);
+			s_Reply[1] += 16;
+			break;
+		case BT_HCI_CMD_CTLR_RAND:
+			memset(s_Reply + 6, 0x35, 8);
+			s_Reply[1] += 8;
+			break;
+		case BT_HCI_CMD_VS_ISYST_CRYPTO_SUPPORTED:
+#endif
 		case BT_HCI_CMD_VS_ISYST_READ_STATIC_ADDR:
 		case BT_HCI_CMD_CTLR_READ_MAX_DATA_LEN:
 			s_Reply[5] = BT_HCI_ERR_UNKNOWN_COMMAND;
@@ -294,6 +326,14 @@ extern "C" int r_ble_hci_trans_hs_acl_tx(os_mbuf *pBuf)
 	assert(pBuf->Data[13] == 0 && pBuf->Data[14] == 0x28);
 	s_Discoveries++;
 #else
+#if defined(TEST_SECURITY)
+	if (pBuf->Data[6] == 6)
+	{
+		assert(pBuf->Data[8] == 0x0b && (pBuf->Data[9] & 0x0d) == 0x0d);
+		s_SecurityRequest = true;
+		return 0;
+	}
+#endif
 	// ATT Read By Type response, one handle and the GAP device name
 	assert(pBuf->Data[0] == 1 && pBuf->Data[6] == 4);
 	assert(pBuf->Data[8] == 9 && pBuf->Data[9] == 10);
@@ -343,7 +383,7 @@ void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE)
 	assert(false);
 }
 
-static void Dispatch()
+void Dispatch()
 {
 	BtEvtQueHandler_t handler;
 
@@ -442,6 +482,36 @@ static void Disconnect(uint8_t Handle)
 	assert(!s_Connected[Handle] && s_Advertising);
 }
 
+#if defined(TEST_SECURITY)
+void BtAppEvtSecured(uint16_t Handle)
+{
+	assert(Handle == 0);
+	s_Secured++;
+}
+
+static void Reconnect()
+{
+	uint8_t request[15] = { 0x3e, 13, 5 };
+	uint8_t encrypted[] = { 8, 4, 0, 0, 0, 1 };
+	BtConnSec_t sec = {};
+
+	Connect(0);
+	assert(!s_Secured);
+	assert(!s_Event(request, s_CtlrCtx));
+	Dispatch();
+	assert(s_KeySent && !s_Secured);
+	assert(!s_Event(encrypted, s_CtlrCtx));
+	Dispatch();
+	assert(BtGapConnSecGet(0, &sec));
+	assert(sec.Level == BT_GAP_SEC_LEVEL_LESC_AUTH && sec.KeySize == 16);
+	assert(sec.Flags & BT_GAP_SEC_FLAG_BONDED);
+	assert(s_Secured == 1);
+	assert(!s_Event(encrypted, s_CtlrCtx));
+	Dispatch();
+	assert(s_Secured == 1);
+	Disconnect(0);
+}
+#else
 static void TestLink()
 {
 	static const uint8_t readName[] = {
@@ -471,11 +541,17 @@ static void TestLink()
 	}
 }
 #endif
+#endif
 
 int main()
 {
 	static BtAppCfg_t cfg = {};
 
+#if defined(TEST_SECURITY)
+	TestFlash();
+	cfg.SecType = BTGAP_SECTYPE_LESC_MITM;
+	cfg.SecExchg = BTAPP_SECEXCHG_DISPLAY | BTAPP_SECEXCHG_YESNO;
+#endif
 	cfg.pDevName = "IOsonata";
 	cfg.AdvInterval = 100;
 	cfg.ConnLedPort = -1;
@@ -506,6 +582,12 @@ int main()
 #if defined(TEST_CENTRAL)
 	assert(!s_Advertising && !s_Pending);
 	TestCentral();
+#elif defined(TEST_SECURITY)
+	Connect(0);
+	assert(s_SecurityRequest);
+	TestBond();
+	Disconnect(0);
+	Reconnect();
 #elif defined(ESP32C3)
 	assert(s_Advertising);
 	Dispatch();

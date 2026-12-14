@@ -37,6 +37,8 @@ SOFTWARE.
 ----------------------------------------------------------------------------*/
 #include <string.h>
 #include "bluetooth/bt_app.h"
+#include "bluetooth/bt_smp.h"
+#include "bluetooth/bt_gatt.h"
 #include "bluetooth/bt_hci_ctlr.h"
 #include "coredev/interrupt.h"
 #include "esp32xx.h"
@@ -182,6 +184,8 @@ static esp_bt_controller_config_t s_Cfg = {
 
 static volatile int s_Status;
 static bool s_Started;
+static uint32_t s_LastTick;
+static uint32_t s_ElapsedMs;
 static bool s_PhyEnabled;
 static bool s_RamEnabled;
 static int32_t s_PoolSize;
@@ -621,9 +625,32 @@ static uint32_t Random(void)
 	return word;
 }
 
+// The modem counter rolls over before a 32-bit millisecond counter.
+// Keep the sub-millisecond ticks across reads and the counter wrap.
 static uint32_t Milliseconds(void)
 {
-	return r_hal_timer_read() / ((uint32_t)s_Cfg.rtc_freq / 1000U);
+	uintptr_t state = DisableInterrupt();
+	uint32_t rate = (uint32_t)s_Cfg.rtc_freq / 1000U;
+	uint32_t ticks = r_hal_timer_read();
+	uint32_t elapsed = (ticks - s_LastTick) / rate;
+	uint32_t now;
+
+	s_LastTick += elapsed * rate;
+	s_ElapsedMs += elapsed;
+	now = s_ElapsedMs;
+	EnableInterrupt(state);
+
+	return now;
+}
+
+uint32_t BtSmpMsTick(void)
+{
+	return s_Started ? Milliseconds() : 0;
+}
+
+uint32_t BtGattMsTick(void)
+{
+	return BtSmpMsTick();
 }
 
 static uint32_t Identity(uint32_t Value)

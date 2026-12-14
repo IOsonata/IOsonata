@@ -638,6 +638,11 @@ void BtAppInitUserData()
 	(void)BtAppSecInit();
 }
 
+void BtAppEvtSecured(uint16_t ConnHdl)
+{
+	SysLogPrintf(SysLogGet(), "BLE link secured (hdl=%u)\r\n", (unsigned)ConnHdl);
+}
+
 void BtAppEvtConnected(uint16_t ConnHdl)
 {
 	(void)ConnHdl;

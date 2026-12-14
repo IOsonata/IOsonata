@@ -27,7 +27,8 @@ MEMORY
   RAM  (RW)  : ORIGIN = 0x40810000, LENGTH = 0x5E610
 
   /* External Flash -- XIP-mapped via cache */
-  FLASH (RX) : ORIGIN = 0x42000000, LENGTH = 0x400000
+  /* A project can reserve the end of its flash before loading this script. */
+  FLASH (RX) : ORIGIN = 0x42000000, LENGTH = DEFINED(__start_nvm0) ? (__start_nvm0 - 0x42000000) : 0x400000
 }
 
 /* Direct Boot: flash offset 0 contains the ROM magic; entry follows it. */
