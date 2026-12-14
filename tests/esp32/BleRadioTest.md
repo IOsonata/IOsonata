@@ -135,7 +135,9 @@ refuses initialization when flash encryption is active. Bond keys are
 stored in plaintext. Use test devices and test credentials.
 
 1. Open UART0 at 1000000 baud, 8N1. Reset the C6 and check for
-   `BLE security demo`. Forget any old pairing for this board on the phone.
+   `BLE security demo`, followed by `PDS: store mounted` and `PDS: load done`.
+   A failure before mounting identifies the crypto provider or SMP self-test.
+   Forget any old pairing for this board on the phone.
 2. Connect to `BLESec`. Compare the six digits shown on the phone and the
    terminal. Enter `y` on the terminal and confirm on the phone only if
    both values match. Enter `n` to reject a mismatch.
@@ -173,7 +175,7 @@ revisions. This leaves the MCU RTC and LF oscillator selection unchanged.
 ## C6 controller memory
 
 The C6 controller uses the existing `g_BtHciCtlrMemPool` descriptor.
-Its fixed block layout requires 27072 bytes aligned on eight bytes in
+Its fixed block layout requires 27120 bytes aligned on eight bytes in
 modem-accessible SRAM. `BtHciCtlrMemPoolSizeNeeded()` reports the size.
 A larger application pool grants the modem only the bytes used by the controller.
 
@@ -183,6 +185,14 @@ direct boot with the reset access policy, System Core assigns the modem
 pool through HP_APM region 1. The grant excludes executable code, allocator
 metadata and the application stack. Region 0 and the access filters remain
 enabled. See ESP32-C6 Technical Reference Manual, chapter 16.
+
+Controller 898f73c uses CPU stack buffers for LE Encrypt and address
+resolution. The C6 managed BLE projects bind `r_ble_hw_encrypt_block`
+through GNU ld `--wrap` in both configurations. The port copies the key
+and input into a dedicated 48-byte area in the controller pool, calls the
+archive AES routine, copies back the result on success and wipes the area.
+The CPU stack remains outside the modem grant. Refresh existing IOcomposer
+projects and clean both builds after updating the linker settings.
 
 The port leaves an already unrestricted path alone. If REE0 or region 1
 is occupied by an incompatible configuration, initialization fails with

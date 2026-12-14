@@ -258,7 +258,7 @@ int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
 }
 int32_t BtHciCtlrMemPoolSizeNeeded(void)
 {
-	return 27072;
+	return 27120;
 }
 
 void Esp32C6OsiAbort(void)

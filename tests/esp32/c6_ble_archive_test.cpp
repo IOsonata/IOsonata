@@ -219,6 +219,32 @@ static bool Command(const uint8_t *pCmd, uint8_t Expected)
 		   s_Reply[3] == pCmd[0] && s_Reply[4] == pCmd[1] && s_Reply[5] == Expected;
 }
 
+// Model AES completion only. The archive must program both DMA addresses
+// inside the controller pool even though LE Encrypt uses a stack buffer.
+static bool TestEncryptDma(void)
+{
+	uint8_t cmd[35] = { 0x17, 0x20, 32 };
+	uint8_t *block = g_BtHciCtlrMemPool.pMem + offsetof(BtRadioMem_t, AesBlock);
+	unsigned i;
+
+	memset(cmd + 3, 0x5a, 32);
+	REG32(0x600A94C4U) = 1;
+	if (!Command(cmd, 0) || s_Reply[1] != 20 ||
+		REG32(0x600A9420U) != (uintptr_t)(block + 16) ||
+		REG32(0x600A9424U) != (uintptr_t)(block + 32))
+	{
+		return false;
+	}
+	for (i = 0; i < sizeof(BtRadioMem_t::AesBlock); i++)
+	{
+		if (block[i])
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 static void Count(Event_t *pEvt)
 {
 	s_Runs++;
@@ -402,6 +428,10 @@ static int Test(void)
 		(!s_Reply[6] && !s_Reply[7]) || !Command(vendor, 1))
 	{
 		return 2;
+	}
+	if (!TestEncryptDma())
+	{
+		return 26;
 	}
 	if (!Command(address, 0) || s_Reply[1] != 10 ||
 		memcmp(s_Reply + 6, expected, sizeof(expected)))

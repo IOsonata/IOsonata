@@ -81,7 +81,7 @@
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker.esp32c6.uartbledemo.45" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker" name="GNU RISC-V Cross C Linker">
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections.esp32c6.uartbledemo.46" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections" valueType="boolean" value="true" />
-								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c6.uartbledemo.47" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c6.uartbledemo.47" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf,--wrap=r_ble_hw_encrypt_block" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile.esp32c6.uartbledemo.48" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.ld&quot;" />
@@ -104,7 +104,7 @@
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker.esp32c6.uartbledemo.53" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker" name="GNU RISC-V Cross C++ Linker">
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections.esp32c6.uartbledemo.54" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections" valueType="boolean" value="true" />
-								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c6.uartbledemo.55" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c6.uartbledemo.55" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf,--wrap=r_ble_hw_encrypt_block" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile.esp32c6.uartbledemo.56" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.ld&quot;" />
@@ -223,7 +223,7 @@
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker.esp32c6.uartbledemo.110" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker" name="GNU RISC-V Cross C Linker">
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections.esp32c6.uartbledemo.111" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections" valueType="boolean" value="true" />
-								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c6.uartbledemo.112" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c6.uartbledemo.112" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf,--wrap=r_ble_hw_encrypt_block" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile.esp32c6.uartbledemo.113" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.ld&quot;" />
@@ -246,7 +246,7 @@
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker.esp32c6.uartbledemo.118" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker" name="GNU RISC-V Cross C++ Linker">
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections.esp32c6.uartbledemo.119" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections" valueType="boolean" value="true" />
-								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c6.uartbledemo.120" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c6.uartbledemo.120" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf,--wrap=r_ble_hw_encrypt_block" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile.esp32c6.uartbledemo.121" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.ld&quot;" />

@@ -48,6 +48,8 @@ void Esp32BtPhyAddress(uint8_t *pAddr);
 
 extern "C" {
 struct os_mbuf;
+int __real_r_ble_hw_encrypt_block(uint8_t *pBlock);
+int __wrap_r_ble_hw_encrypt_block(uint8_t *pBlock);
 extern void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *evt_arg,
 								   int (*acl)(struct os_mbuf *, void *), void *acl_arg);
 extern uint8_t *r_ble_hci_trans_buf_alloc(int type);

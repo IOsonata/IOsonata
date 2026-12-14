@@ -34,8 +34,9 @@ const BtHciCtlrMemPool_t g_BtHciCtlrMemPool = { s_Mem + OFFSET, SIZE };
                 "-I", str(ROOT / "RISCV/Espressif/include"),
                 "-I", str(ROOT / "RISCV/include"), "-mno-relax", "-nostdlib", "-static",
                 "-Wl,--section-start=.bss=0x40810000,-u,g_Registers",
-                "-Wl,--section-start=.mmio=0x60000000,--gc-sections,--no-relax,-e,_start",
-                str(HERE / "c6_ble_archive_test.cpp"), *pool, str(ARCHIVE),
+                "-Wl,--section-start=.mmio=0x60000000,--gc-sections,--no-relax,--wrap=r_ble_hw_encrypt_block,-e,_start",
+                str(HERE / "c6_ble_archive_test.cpp"), str(ROOT / "src/crypto/crypto_p256.cpp"),
+                *pool, str(ARCHIVE),
                 "-lc", "-lgcc", "-lnosys", "-o", str(image),
             ], check=True)
             subprocess.run(["qemu-riscv32", str(image)], check=True, timeout=10)

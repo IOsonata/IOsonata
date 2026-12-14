@@ -41,6 +41,7 @@ SOFTWARE.
 #include "bluetooth/bt_gatt.h"
 #include "bluetooth/bt_hci_ctlr.h"
 #include "coredev/interrupt.h"
+#include "crypto/icrypto.h"
 #include "esp32xx.h"
 #include "coredev/system_core_clock.h"
 #include "system_modem_esp32c6.h"
@@ -147,6 +148,7 @@ typedef struct {
 	uint64_t Block1536x1[1536 * 1 / 8];
 	uint64_t Block2112x1[2112 * 1 / 8];
 	uint64_t Block2560x1[2560 * 1 / 8];
+	uint64_t AesBlock[48 / 8];
 } BtRadioMem_t;
 
 static esp_bt_controller_config_t s_Cfg = {
@@ -309,6 +311,34 @@ static uint32_t Enter(void)
 static void Leave(uint32_t State)
 {
 	EnableInterrupt(State);
+}
+
+// Controller 898f73c passes key, plaintext and ciphertext in consecutive
+// 16-byte fields. LE Encrypt and address resolution use stack buffers.
+// Keep modem DMA inside the same static window as the radio packets.
+int __wrap_r_ble_hw_encrypt_block(uint8_t *pBlock)
+{
+	uint32_t state;
+	uint8_t *block;
+	int res;
+
+	if (!s_RamEnabled || !pBlock)
+	{
+		return -1;
+	}
+
+	state = Enter();
+	block = g_BtHciCtlrMemPool.pMem + offsetof(BtRadioMem_t, AesBlock);
+	memcpy(block, pBlock, 32);
+	res = __real_r_ble_hw_encrypt_block(block);
+	if (res == 0)
+	{
+		memcpy(pBlock + 32, block + 32, 16);
+	}
+	CryptoSecureWipe(block, sizeof(BtRadioMem_t::AesBlock));
+	Leave(state);
+
+	return res;
 }
 
 static void *Reserve(size_t Size)
