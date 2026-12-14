@@ -60,7 +60,7 @@ static int (*s_Acl)(os_mbuf *, void *);
 static uint8_t s_Cmd[258];
 static int (*s_Event)(uint8_t *, void *);
 
-static bool s_Connected;
+static bool s_Connected[2];
 static unsigned s_Reads;
 static void *s_CtlrCtx;
 #endif
@@ -167,14 +167,14 @@ void BtAppInitUserServices(void)
 
 void BtAppEvtConnected(uint16_t Handle)
 {
-	assert(Handle == 1 && !s_Connected);
-	s_Connected = true;
+	assert(Handle < 2 && !s_Connected[Handle]);
+	s_Connected[Handle] = true;
 }
 
 void BtAppEvtDisconnected(uint16_t Handle)
 {
-	assert(Handle == 1 && s_Connected);
-	s_Connected = false;
+	assert(Handle < 2 && s_Connected[Handle]);
+	s_Connected[Handle] = false;
 }
 
 int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
@@ -300,15 +300,40 @@ static void Dispatch()
 }
 
 #if defined(ESP32C6)
-static void TestLink()
+static void Connect(uint8_t Handle)
 {
 	static uint8_t connected[] = {
 		0x3e, 19, 1, 0, 1, 0, 1, 0, 1, 2, 3, 4, 5, 6, 24, 0, 0, 0, 144, 1, 0
 	};
+	static uint8_t terminated[] = { 0x3e, 6, 0x12, 0, 0, 0, 0, 1 };
+
+	assert(s_Advertising);
+	s_Advertising = false;
+	connected[4] = Handle;
+	connected[8] = Handle;
+	terminated[5] = Handle;
+	assert(!s_Event(connected, s_CtlrCtx));
+	Dispatch();
+	assert(s_Connected[Handle]);
+	assert(!s_Event(terminated, s_CtlrCtx));
+	Dispatch();
+}
+
+static void Disconnect(uint8_t Handle)
+{
+	static uint8_t disconnected[] = { 5, 4, 0, 1, 0, 0x13 };
+
+	disconnected[3] = Handle;
+	assert(!s_Event(disconnected, s_CtlrCtx));
+	Dispatch();
+	assert(!s_Connected[Handle] && s_Advertising);
+}
+
+static void TestLink()
+{
 	static const uint8_t readName[] = {
 		1, 0x20, 11, 0, 7, 0, 4, 0, 8, 1, 0, 0xff, 0xff, 0, 0x2a
 	};
-	static uint8_t disconnected[] = { 5, 4, 0, 1, 0, 0x13 };
 	os_mbuf rx = {};
 	unsigned i;
 
@@ -316,16 +341,20 @@ static void TestLink()
 	memcpy(rx.Data, readName, rx.Len);
 	for (i = 0; i < 3; i++)
 	{
-		s_Advertising = false;
-		assert(!s_Event(connected, s_CtlrCtx));
-		Dispatch();
-		assert(s_Connected);
+		Connect(1);
+		assert(s_Advertising);
+		Connect(0);
+		assert(!s_Advertising);
+		Disconnect(1);
+		assert(s_Connected[0]);
+		Connect(1);
+		assert(!s_Advertising);
+		Disconnect(0);
+		assert(s_Connected[1]);
 		assert(!s_Acl(&rx, s_CtlrCtx));
 		Dispatch();
 		assert(s_Reads == i + 1);
-		assert(!s_Event(disconnected, s_CtlrCtx));
-		Dispatch();
-		assert(!s_Connected && s_Advertising);
+		Disconnect(1);
 	}
 }
 #endif

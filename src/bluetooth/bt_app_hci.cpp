@@ -379,6 +379,40 @@ void BtAppEvtHandler(BtHciDevice_t * const pDev, uint32_t Evt)
 	(void)Evt;
 }
 
+// Only incoming connections use the peripheral role limit. Both roles
+// share the peer pool, so the next central also needs a free slot.
+static bool BtAppCanAcceptCentral(void)
+{
+	uint16_t count = BtPeerCount();
+	int centrals = 0;
+	bool freeSlot = false;
+	const BtDevice_t *pPeer;
+
+	if (!(s_BtAppData.Role & BTAPP_ROLE_PERIPHERAL) || s_pBtAppCfg == nullptr)
+	{
+		return false;
+	}
+
+	for (uint16_t i = 0; i < count; i++)
+	{
+		pPeer = BtPeerSlot(i);
+		if (pPeer == nullptr)
+		{
+			continue;
+		}
+		if (pPeer->Conn.Hdl == BT_CONN_HDL_INVALID)
+		{
+			freeSlot = true;
+		}
+		else if (pPeer->Conn.Role == BT_CONN_ROLE_PERIPHERAL)
+		{
+			centrals++;
+		}
+	}
+
+	return freeSlot && centrals < s_pBtAppCfg->CentralDevMax;
+}
+
 void BtAppConnected(uint16_t ConnHdl, uint8_t Role, uint8_t PeerAddrType, uint8_t PeerAddr[6])
 {
 	// The own address the peer saw when it made this link. Peripheral role
@@ -388,6 +422,8 @@ void BtAppConnected(uint16_t ConnHdl, uint8_t Role, uint8_t PeerAddrType, uint8_
 	// f5/f6/c1 with the stamped value.
 	uint8_t ownType = 0;
 	uint8_t ownAddr[6];
+	BtDevice_t *pPeer;
+
 	if (Role == BT_CONN_ROLE_PERIPHERAL)
 	{
 		BtAdvOwnAddrGet(&ownType, ownAddr);
@@ -400,12 +436,16 @@ void BtAppConnected(uint16_t ConnHdl, uint8_t Role, uint8_t PeerAddrType, uint8_
 	// Allocate and populate the peer record in one step. BtPeerConnected
 	// allocs (or reuses) the slot for ConnHdl and fills Role/PeerAddr.
 	// The state machine in bt_attrsp.cpp looks the peer up by ConnHdl.
-	BtDevice_t *pPeer = BtPeerConnected(ConnHdl, Role, PeerAddrType, PeerAddr,
-										ownType, ownAddr);
+	pPeer = BtPeerConnected(ConnHdl, Role, PeerAddrType, PeerAddr, ownType, ownAddr);
 	if (pPeer != NULL)
 	{
 		pPeer->pHciDev = (BtHciDevice_t*) &s_BtHciDev;
 		s_BtHciDev.pBtDev = (void*) pPeer;
+
+		if (Role == BT_CONN_ROLE_PERIPHERAL && BtAppCanAcceptCentral())
+		{
+			BtAdvStart();
+		}
 	}
 
 	// If a secure SecType was configured, the link is secured by the security
@@ -489,20 +529,19 @@ static void BtAppHciDiscoveryRetry(void)
 
 void BtAppDisconnected(uint16_t ConnHdl, uint8_t Reason)
 {
+	BtDevice_t *pPeer = BtPeerFindByHdl(ConnHdl);
+	bool peripheral = pPeer != nullptr && pPeer->Conn.Role == BT_CONN_ROLE_PERIPHERAL;
+
 	(void)Reason;
 
 	DEBUG_PRINTF("BtAppDisconnected: ConnHdl= %d (0x%x); Reason = %d (0x%x)\r\n",
 			ConnHdl, ConnHdl, Reason, Reason);
 
-	BtDevice_t *pPeer = BtPeerFindByHdl(ConnHdl);
 	BtPeerFree(pPeer);
-
-	bool bConnected = BtConnected();
-
 	BtAppEvtDisconnected(ConnHdl);
 
-	if (bConnected == false &&
-		(s_BtAppData.Role & (BTAPP_ROLE_PERIPHERAL | BTAPP_ROLE_BROADCASTER)))
+	if ((peripheral && BtAppCanAcceptCentral()) ||
+		(!BtConnected() && (s_BtAppData.Role & (BTAPP_ROLE_PERIPHERAL | BTAPP_ROLE_BROADCASTER))))
 	{
 		BtAdvStart();
 	}

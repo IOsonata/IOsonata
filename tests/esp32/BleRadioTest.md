@@ -34,8 +34,13 @@ configuration in the example. The managed projects under
    bytes on UART0. Send a different string to UART0 and check the notification.
    Check the clock request log for zero failures. GPIO6 indicates connection
    and the GPIO9 button toggles the UART.
-3. Repeat after disconnecting. With a second central, check that advertising
-   continues after the first connection and the second central can connect.
+3. Keep the first central connected. Start a fresh scan on a second central,
+   connect to `UARTDemo` and enable notifications. Advertising should stop
+   with both links active. Check that each central can write to UART0 and
+   both receive the same string sent from UART0.
+4. Disconnect one central. Check that the other still receives notifications
+   and that the disconnected central can scan and reconnect. Repeat with
+   the roles reversed.
 
 ## C6 clock ownership
 
