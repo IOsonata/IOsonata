@@ -141,6 +141,17 @@ own the peer database. Other vendor-host ports may provide their own storage
 adapter. Continue processing deferred work before expecting a saved bond to
 survive reset.
 
+For selective deletion, SMP resolves the connected peer to a bond slot.
+The connection handle is never a record ID. The table clears that slot
+and calls `BtSmpBondSave(slot, nullptr, 0)`. A custom persistence hook must
+interpret this as a request to delete only that slot.
+
+The NVM adapter queues the changed slot through the same pending mask
+used for saves. At dispatch it snapshots the current slot. An empty slot
+calls `BtBondStoreDelete`; a reused slot writes the replacement bond.
+A failed operation retains the pending bit for retry. The local identity
+uses a separate record and does not participate in a peer deletion.
+
 ## Events and scheduling
 
 Interrupt-facing code does what needs immediate service in the interrupt

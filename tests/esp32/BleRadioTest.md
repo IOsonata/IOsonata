@@ -183,6 +183,27 @@ This checks peer-side removal and replacement. It does not delete a single
 bond from the C6. Flash operations run from SRAM with interrupts masked
 during the ROM call. Check radio continuity during a sector erase separately.
 
+### Forget one peer on the C6
+
+This test removes one real bond. Use two test peers with known bonds.
+Keep the UART terminal open at 1000000 baud, 8N1.
+
+1. Connect the phone first and the PC second. Note the handle in each
+   `BLE link secured` line. Keep both connected.
+2. On the local UART, send Ctrl-] (byte `0x1D`). At the prompt, type the
+   PC's decimal handle and press Enter. Esc cancels. The console reserves
+   this control byte at the start of a UART input block. Do not send the
+   command through a GATT write.
+3. Expect `Bond removal requested` for that handle. Wait for
+   `Bond store: deleted slot` before reset. The slot number can differ
+   from the connection handle. Both current links remain encrypted.
+4. Reset the C6. Check that the local identity is restored and the number
+   of restored slots has decreased by one. Reconnect the phone. Its link
+   should secure without a new comparison.
+5. The PC's old key should no longer restore encryption. If the PC keeps
+   trying the stale key, forget the device on the PC. Pair again and
+   verify the new comparison. Reset and verify both peers reconnect.
+
 ### C6 bond storage host test
 
 Run from the repository root with micro-ecc installed.
@@ -195,7 +216,9 @@ tests/bluetooth/host/build/bt_bond_esp32c6_test
 The test uses the C6 HCI transport and `NvmRecord` with simulated controller
 and flash ROM calls. It keeps one bond unchanged while updating the other
 128 times, remounts the store and verifies both LTK replies with the handles
-reversed. It checks one secured callback per link, clears both bonds through
+reversed. It deletes one peer with a pending CCCD save, fails the first
+flash write and checks the retry after remount. It verifies the retained
+peer, local identity and slot reuse. It also clears both bonds through
 `BtSmpBondClearAll()` and remounts again. Saving one replacement bond must
 leave the other peer absent. The test injects keys and does not perform
 over-the-air pairing.

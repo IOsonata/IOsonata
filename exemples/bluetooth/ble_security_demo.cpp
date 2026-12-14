@@ -3,8 +3,8 @@
 
 @brief	BLE security association-model demo over UART/BLE
 
-This application demo shows UART Rx/Tx over BLE custom service using EHAL library.
-For evaluating power consumption of the UART, the button 1 is used to enable/disable it.
+The UART confirmation console accepts Ctrl-] followed by the decimal link
+handle and Enter to forget one connected peer. Esc cancels the command.
 The IOsonata Bluetooth library handles pairing, bonding and key storage.
 Only application-specific user interaction is supplied through BtSmp callbacks.
 
@@ -274,7 +274,10 @@ Timer g_Timer;
 
 // Pending stays set through queue refusal until the callback runs.
 static volatile bool s_bUartRxPending = false;
-static volatile bool s_bUartRxTimeout = false;
+#ifdef BLE_SECURITY_UART_CONFIRM
+static bool s_DeletePrompt;
+static int s_DeleteHandle;
+#endif
 
 void UartRxChedHandler(uint32_t Evt, void *pCtx);
 
@@ -374,6 +377,10 @@ void BtAppInitUserServices()
 #if defined(BLE_SECURITY_BUTTON_CONFIRM) || defined(BLE_SECURITY_UART_CONFIRM)
 void BtAppEvtDisconnected(uint16_t ConnHdl)
 {
+#ifdef BLE_SECURITY_UART_CONFIRM
+	// A later connection can reuse this handle.
+	s_DeletePrompt = false;
+#endif
 	if (s_PairAwaiting && s_PairConn == ConnHdl)
 	{
 		s_PairAwaiting = false;
@@ -387,6 +394,9 @@ int BtAppPairConfirm(uint16_t ConnHdl, uint32_t Number)
 	{
 		return 0;
 	}
+#ifdef BLE_SECURITY_UART_CONFIRM
+	s_DeletePrompt = false;
+#endif
 	s_PairConn = ConnHdl;
 #ifdef BLE_STATUS_DISPLAY
 	s_PairNumber = Number;
@@ -639,6 +649,62 @@ void BtAppEvtConnected(uint16_t ConnHdl)
 	}
 }
 
+#ifdef BLE_SECURITY_UART_CONFIRM
+static bool BondDeleteInput(const uint8_t *pData, int Len)
+{
+	int i = 0;
+
+	if (!s_DeletePrompt)
+	{
+		if (Len == 0 || pData[0] != 0x1d)
+		{
+			return false;
+		}
+		s_DeletePrompt = true;
+		s_DeleteHandle = -1;
+		i++;
+		SysLogPrintf(SysLogGet(), "Forget bond: enter decimal handle or Esc to cancel\r\n");
+	}
+
+	for (; i < Len; i++)
+	{
+		uint8_t c = pData[i];
+
+		if (c >= '0' && c <= '9')
+		{
+			if (s_DeleteHandle < 0)
+			{
+				s_DeleteHandle = 0;
+			}
+			s_DeleteHandle = s_DeleteHandle * 10 + c - '0';
+			if (s_DeleteHandle < 0xffff)
+			{
+				continue;
+			}
+		}
+
+		s_DeletePrompt = false;
+		if ((c == '\r' || c == '\n') && s_DeleteHandle >= 0)
+		{
+			if (BtSmpBondDelete((uint16_t)s_DeleteHandle))
+			{
+				SysLogPrintf(SysLogGet(), "Bond removal requested (hdl=%d)\r\n", s_DeleteHandle);
+			}
+			else
+			{
+				SysLogPrintf(SysLogGet(), "No connected bond (hdl=%d)\r\n", s_DeleteHandle);
+			}
+		}
+		else
+		{
+			SysLogPrintf(SysLogGet(), "Bond removal cancelled\r\n");
+		}
+		break;
+	}
+	return true;
+}
+#endif
+
 void UartRxChedHandler(uint32_t Evt, void *pCtx)
 {
 	(void)Evt;
@@ -667,6 +733,11 @@ void UartRxChedHandler(uint32_t Evt, void *pCtx)
 		s_UartRxBuffLen = 0;
 		return;
 	}
+	if (BondDeleteInput(s_UartRxBuff, s_UartRxBuffLen))
+	{
+		s_UartRxBuffLen = 0;
+		return;
+	}
 #endif
 	if (s_UartRxBuffLen > 0 &&
 		BtAppNotify(&g_UartChars[0], s_UartRxBuff, (uint16_t)s_UartRxBuffLen))
@@ -680,7 +751,6 @@ int UartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, int B
 	switch (EvtId)
 	{
 		case DEVINTRF_EVT_RX_TIMEOUT:
-			s_bUartRxTimeout = true;
 			UartRxQue();
 			break;
 		case DEVINTRF_EVT_RX_DATA:
@@ -726,6 +796,9 @@ int main()
 #endif
 
 	SysLogPrintf(SysLogGet(), "BLE security demo\r\n");
+#ifdef BLE_SECURITY_UART_CONFIRM
+	SysLogPrintf(SysLogGet(), "Ctrl-] to forget a connected peer\r\n");
+#endif
 
 	//g_Uart.Disable();
 

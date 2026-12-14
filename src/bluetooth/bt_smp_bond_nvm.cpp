@@ -249,36 +249,48 @@ static void BondSaveHandler(uint32_t Evt, void *pCtx)
 			}
 
 			uint32_t bit = 1UL << slot;
+			uint32_t id = BT_SMP_BOND_KEY_BASE + (uint32_t)slot;
+			size_t len;
+			ssize_t result;
+
 			if ((s_PendMask.fetch_and(~bit, std::memory_order_acq_rel) & bit) == 0)
 			{
 				continue;
 			}
 
-			size_t len = BtSmpBondSerialize(slot, rec, sizeof(rec));
+			// A queued save, delete or retry always uses the current slot.
+			// A newly paired peer can already have reused a deleted slot.
+			len = BtSmpBondSerialize(slot, rec, sizeof(rec));
 			if (len == 0)
 			{
-				BOND_PRINTF("Bond store: save slot %d refused by the bond table\r\n", slot);
-				continue;
+				result = BtBondStoreDelete(id);
+			}
+			else
+			{
+				result = BtBondStoreWrite(id, rec, len);
+				BtSmpBondPersistComplete(slot, rec, len, result == (ssize_t)len);
 			}
 
-			ssize_t w = BtBondStoreWrite(BT_SMP_BOND_KEY_BASE + (uint32_t)slot,
-							 rec, len);
-			bool committed = w == (ssize_t)len;
-			BtSmpBondPersistComplete(slot, rec, len, committed);
-
-			if (!committed)
+			if (result != (ssize_t)len)
 			{
 				s_PendMask.fetch_or(bit, std::memory_order_release);
 				s_PendFailCnt++;
 				failed = true;
-				BOND_PRINTF("Bond store: save slot %d len %u failed %d, still marked, "
-						"%lu so far\r\n", slot, (unsigned)len, (int)w,
-						(unsigned long)s_PendFailCnt);
+				BOND_PRINTF("Bond store: %s slot %d failed %d, retry pending (%lu)\r\n",
+							len ? "save" : "delete", slot, (int)result,
+							(unsigned long)s_PendFailCnt);
 				break;
 			}
 
-			BOND_PRINTF("Bond store: save slot %d len %u -> %d\r\n", slot,
-					(unsigned)len, (int)w);
+			if (len == 0)
+			{
+				BOND_PRINTF("Bond store: deleted slot %d\r\n", slot);
+			}
+			else
+			{
+				BOND_PRINTF("Bond store: save slot %d len %u -> %d\r\n", slot,
+							(unsigned)len, (int)result);
+			}
 		}
 	}
 
@@ -296,10 +308,14 @@ static void BondSaveHandler(uint32_t Evt, void *pCtx)
 
 void BtSmpBondSave(int Slot, const void *pBond, size_t Len)
 {
-	(void)pBond;
-	(void)Len;
+	// The pending mask represents a change, including deletion. Read the
+	// actual slot in the queued handler so a later change takes precedence.
+	if ((pBond == nullptr && Len != 0) || (pBond != nullptr && !BtSmpBondRecordSizeValid(Len)))
+	{
+		return;
+	}
 
-	if (Slot < 0 || Slot >= BT_SMP_BOND_PEND_MAX)
+	if (Slot < 0 || Slot >= BtSmpBondSlotCount() || Slot >= BT_SMP_BOND_PEND_MAX)
 	{
 		s_PendDropCnt++;
 		BOND_PRINTF("Bond store: save slot %d dropped, past the %d that can be "

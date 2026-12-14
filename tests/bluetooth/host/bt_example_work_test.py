@@ -138,6 +138,44 @@ int main() {
 '''.replace('Handler', handler)
 	cases.append((name + '_syslog', code, []))
 
+# The security console consumes only a local Ctrl-] command. A disconnect
+# cancels the selection before its handle can be reused.
+security = source('exemples/bluetooth/ble_security_demo.cpp')
+code = r'''
+static bool s_DeletePrompt, s_PairAwaiting;
+static int s_DeleteHandle, s_PairDecision;
+static unsigned calls;
+static uint16_t s_PairConn, last;
+static void *SysLogGet() { return nullptr; }
+static void SysLogPrintf(void *, const char *, ...) {}
+static bool BtSmpBondDelete(uint16_t h) {
+	++calls;
+	last = h;
+	return h == 1;
+}
+'''
+code += function(security, 'BondDeleteInput')
+code += function(security, 'BtAppEvtDisconnected')
+code += r'''
+static bool Feed(const char *s) {
+	return BondDeleteInput((const uint8_t *)s, strlen(s));
+}
+int main() {
+	assert(!Feed("hello") && !Feed("1\r"));
+	assert(Feed("\x1d") && Feed("1") && !calls);
+	assert(Feed("\r") && calls == 1 && last == 1);
+	assert(Feed("\x1d" "0\n") && calls == 2 && last == 0);
+	assert(Feed("\x1d" "12\x1b") && !s_DeletePrompt);
+	assert(Feed("\x1d" "65535\r") && !s_DeletePrompt);
+	assert(Feed("\x1d" "1x\r") && !s_DeletePrompt);
+	assert(Feed("\x1d\r") && !s_DeletePrompt);
+	assert(Feed("\x1d" "1"));
+	BtAppEvtDisconnected(1);
+	assert(!Feed("\r") && !s_DeletePrompt && calls == 2);
+}
+'''
+cases.append(('security_bond_delete', code, ['-DBLE_SECURITY_UART_CONFIRM']))
+
 # The default bridge must forward even binary writes without clock or log work.
 code = r'''
 struct BtGattChar_t {};

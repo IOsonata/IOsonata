@@ -50,6 +50,7 @@ SOFTWARE.
 #include "bluetooth/bt_smp.h"
 #include "bluetooth/bt_peer.h"
 #include "bluetooth/bt_dev.h"
+#include "bluetooth/bt_gap.h"
 
 #ifndef BT_SMP_BOND_MAX
 #define BT_SMP_BOND_MAX		8
@@ -326,6 +327,11 @@ size_t BtSmpBondSerialize(int Slot, void *pBuff, size_t BuffLen)
 	record.Length = (uint16_t)sizeof(record);
 
 	uint32_t state = BtSmpBondTableEnter();
+	if (!s_pBtSmpBondTable[Slot].bValid)
+	{
+		BtSmpBondTableExit(state);
+		return 0;
+	}
 	memcpy(&record.Bond, &s_pBtSmpBondTable[Slot], sizeof(record.Bond));
 	uint32_t durable = s_pBtSmpSignState[Slot].DurableHigh.load();
 	uint32_t pending = s_pBtSmpSignState[Slot].PendingHigh.load();
@@ -1380,6 +1386,33 @@ static bool BtSmpSignVerifyImpl(uint16_t ConnHdl, const uint8_t *pMsg, size_t Ms
 		BtSmpBondPersist(slot);
 	}
 
+	return true;
+}
+
+bool BtSmpBondDelete(uint16_t ConnHdl)
+{
+	BtDevice_t *pPeer = BtPeerFindByHdl(ConnHdl);
+	uint32_t state;
+	int slot;
+
+	if (pPeer == nullptr)
+	{
+		return false;
+	}
+
+	slot = BtSmpBondFindByAddr(pPeer->Conn.PeerAddrType, pPeer->Conn.PeerAddr);
+	if (slot < 0)
+	{
+		return false;
+	}
+
+	state = BtSmpBondTableEnter();
+	CryptoSecureWipe(&s_pBtSmpBondTable[slot], sizeof(BtSmpBond_t));
+	BtSmpSignStateReset(slot, 0U, 0U);
+	pPeer->Conn.Sec.Flags &= ~BT_GAP_SEC_FLAG_BONDED;
+	BtSmpBondTableExit(state);
+
+	BtSmpBondSave(slot, nullptr, 0);
 	return true;
 }
 

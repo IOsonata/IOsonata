@@ -307,6 +307,10 @@ void TestResolvedIdentityLookup()
 	BT_CHECK(s_Test, BtSmpBondKeysLookup(kConnHdl, 0, 0, &restored));
 	BT_CHECK(s_Test, std::memcmp(restored.Ltk, s_Keys.Ltk,
 								sizeof(restored.Ltk)) == 0);
+	BT_CHECK(s_Test, BtSmpBondDelete(kConnHdl));
+	BT_CHECK(s_Test, !BtSmpBondKeysLookup(kConnHdl, 0, 0, &restored));
+	BT_CHECK(s_Test, s_LastSlot == 0 && s_LastRecordLen == 0);
+	BT_CHECK(s_Test, !BtSmpBondDelete(kConnHdl));
 }
 
 void TestRepeatedAttemptBackoff()
