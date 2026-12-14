@@ -12,6 +12,32 @@
 #include "crypto/crypto_uecc.h"
 #include "syslog.h"
 
+#if defined(ESP32C3)
+struct vhci_host_callback {
+	void (*ready)(void);
+	int (*recv)(uint8_t *, uint16_t);
+};
+
+static const vhci_host_callback *s_Callbacks;
+static const uint8_t *s_InFlight;
+#else
+struct os_mbuf {
+	uint16_t len;
+	uint8_t first[4];
+	uint8_t rest[BT_HCI_CTLR_MTU_MAX];
+};
+
+static int (*s_EvtCb)(uint8_t *, void *);
+static int (*s_AclCb)(os_mbuf *, void *);
+static uint8_t s_Cmd[258];
+static os_mbuf s_Buf;
+static unsigned s_FreedEvt;
+static unsigned s_FreedAcl;
+static bool s_AppendError;
+static bool s_Aborted;
+static void *s_CtlrCtx;
+#endif
+
 static unsigned s_RxCount;
 static unsigned s_RspCount;
 static unsigned s_NotifyCount;
@@ -24,22 +50,28 @@ static uint8_t s_Complete[] = { 0x0E, 4, 1, 3, 0x0C, 0 };
 static BtHciDevice_t s_Hci;
 static BtHciCtlrDev_t s_Ctlr;
 static BtEvtQueHandler_t s_Queued;
+static void *s_QueueCtx;
 static bool s_Ready;
 static bool s_Full;
 
 static void Respond(void);
 static int ReceiveAcl(void);
 
+#if defined(ESP32C3)
 BtHciDevice_t *BtAppHciDevice(void)
 {
 	return &s_Hci;
 }
+#endif
 
-bool BtEvtQue(uint32_t, void *, BtEvtQueHandler_t handler)
+bool BtEvtQue(uint32_t, void *pCtx, BtEvtQueHandler_t handler)
 {
 	if (s_Full || s_Queued)
+	{
 		return false;
+	}
 	s_Queued = handler;
+	s_QueueCtx = pCtx;
 	++s_NotifyCount;
 	return true;
 }
@@ -50,7 +82,7 @@ static void Dispatch(void)
 
 	assert(handler);
 	s_Queued = nullptr;
-	handler(0, nullptr);
+	handler(0, s_QueueCtx);
 }
 
 static void Receive(BtHciCtlrDev_t *dev, bool event, uint8_t *pkt)
@@ -67,21 +99,31 @@ static void Receive(BtHciCtlrDev_t *dev, bool event, uint8_t *pkt)
 	++s_RxCount;
 }
 
-CryptoUecc *CryptoUeccCreate(void *, size_t, RngEngine *) { return nullptr; }
-RngEngine *BtCryptoCtlrRng(void) { return nullptr; }
-SysLog_t *SysLogGet(void) { return nullptr; }
-int SysLogPrintf(SysLog_t * const, const char *, ...) { return 0; }
+CryptoUecc *CryptoUeccCreate(void *, size_t, RngEngine *)
+{
+	return nullptr;
+}
+
+RngEngine *BtCryptoCtlrRng(void)
+{
+	return nullptr;
+}
+
+SysLog_t *SysLogGet(void)
+{
+	return nullptr;
+}
+
+int SysLogPrintf(SysLog_t * const, const char *, ...)
+{
+	return 0;
+}
 
 #if defined(ESP32C3)
-extern "C" bool btdm_controller_is_enabled(void) { return s_Ready; }
-
-struct vhci_host_callback {
-	void (*ready)(void);
-	int (*recv)(uint8_t *, uint16_t);
-};
-
-static const vhci_host_callback *s_Callbacks;
-static const uint8_t *s_InFlight;
+extern "C" bool btdm_controller_is_enabled(void)
+{
+	return s_Ready;
+}
 
 extern "C" int API_vhci_host_register_callback(const vhci_host_callback *cb)
 {
@@ -124,25 +166,25 @@ extern "C" int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8
 	assert(links == 0 && buffers == 4 && len == 251 && power == 0);
 	return s_Ready ? 0 : -11;
 }
-extern "C" void Esp32C6OsiCheckStatus(void) {}
-
-struct os_mbuf {
-	uint16_t len;
-	uint8_t first[4];
-	uint8_t rest[BT_HCI_CTLR_MTU_MAX];
-};
-
-static int (*s_EvtCb)(uint8_t *, void *);
-static int (*s_AclCb)(os_mbuf *, void *);
-static uint8_t s_Cmd[258];
-static os_mbuf s_Buf;
-static unsigned s_FreedEvt;
-static unsigned s_FreedAcl;
-static bool s_AppendError;
-
-extern "C" void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *,
-									  int (*acl)(os_mbuf *, void *), void *)
+int32_t BtHciCtlrMemPoolSizeNeeded(void)
 {
+	return 27072;
+}
+
+extern "C" void Esp32C6OsiAbort(void)
+{
+	s_Aborted = true;
+}
+
+extern "C" void Esp32C6OsiCheckStatus(void)
+{
+}
+
+extern "C" void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *pEvtCtx,
+									  int (*acl)(os_mbuf *, void *), void *pAclCtx)
+{
+	assert(pEvtCtx && pEvtCtx == pAclCtx);
+	s_CtlrCtx = pEvtCtx;
 	assert(s_Ready);
 	s_EvtCb = evt;
 	s_AclCb = acl;
@@ -214,7 +256,7 @@ static int ReceiveAcl()
 	buf.len = sizeof(s_Acl);
 	memcpy(buf.first, s_Acl, 4);
 	memcpy(buf.rest, s_Acl + 4, sizeof(s_Acl) - 4);
-	return s_AclCb(&buf, nullptr);
+	return s_AclCb(&buf, s_CtlrCtx);
 }
 #endif
 
@@ -229,7 +271,7 @@ static void Respond(void)
 	assert(s_Callbacks->recv(rsp, sizeof(rsp)) == 0);
 	s_Callbacks->ready();
 #else
-	assert(s_EvtCb(s_Complete, nullptr) == 0);
+	assert(s_EvtCb(s_Complete, s_CtlrCtx) == 0);
 #endif
 }
 
@@ -281,8 +323,13 @@ int main()
 	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_INIT);
 	assert(BtHciCtlrErrorValueGet() == -1);
-	s_Refuse = false;
+#else
+	s_Refuse = true;
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(s_Aborted && !s_Ctlr.Send && !s_Ctlr.SendCommand);
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_ENABLE);
 #endif
+	s_Refuse = false;
 	assert(BtHciCtlrEnable(&s_Ctlr, &cfg));
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_NONE);
 	assert(s_SubmitCount == 1 && s_NotifyCount == initial && s_RspCount == 1);
@@ -297,7 +344,9 @@ int main()
 
 	s_Full = true;
 	for (i = 0; i < depth; i++)
+	{
 		assert(ReceiveAcl() == 0);
+	}
 	assert(ReceiveAcl() != 0);
 	assert(!s_Queued && !s_RxCount);
 	s_Full = false;
@@ -307,7 +356,9 @@ int main()
 	Dispatch();
 	assert(s_RxCount == burst);
 	while (s_Queued)
+	{
 		Dispatch();
+	}
 	assert(s_RxCount == depth);
 	assert(ReceiveAcl() == 0);
 	Dispatch();

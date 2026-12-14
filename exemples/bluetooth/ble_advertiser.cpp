@@ -64,12 +64,11 @@ McuOsc_t g_McuOsc = MCU_OSC;
 static const IOPinCfg_t s_Leds[] = LED_PINS_MAP;
 static const int s_NbLeds = sizeof(s_Leds) / sizeof(IOPinCfg_t);
 
-#define UARTFIFOSIZE			CFIFO_MEMSIZE(256)
-
-alignas(4) static uint8_t s_UartRxFifo[UARTFIFOSIZE];
-alignas(4) static uint8_t s_UartTxFifo[UARTFIFOSIZE];
-
 #ifdef UART_PINS
+#ifndef UART_DMA_MODE
+#define UART_DMA_MODE true
+#endif
+
 static const IOPinCfg_t s_UartPins[] = UART_PINS;
 
 // UART configuration data
@@ -86,11 +85,11 @@ static const UARTCfg_t s_UartCfg = {
 	.IntPrio = 6,
 	.EvtCB = nullptr,
 	.bFifoBlocking = true,
-	.RxMemSize = 0,//UARTFIFOSIZE,
-	.pRxMem = NULL,//s_UartRxFifo,
-	.TxMemSize = 0,//UARTFIFOSIZE,//FIFOSIZE,
-	.pTxMem = NULL,//s_UartTxFifo,//g_TxBuff,
-	.bDMAMode = true,
+	.RxMemSize = 0,
+	.pRxMem = NULL,
+	.TxMemSize = 0,
+	.pTxMem = NULL,
+	.bDMAMode = UART_DMA_MODE,
 };
 
 UART g_Uart;
@@ -129,6 +128,8 @@ const BtAppCfg_t s_BtAppCfg = {
 	.SrManDataLen = 0,
 	.AdvInterval = APP_ADV_INTERVAL_MSEC,   // Advertising interval in msec
 	.AdvTimeout = APP_ADV_TIMEOUT_MSEC,		// Advertising timeout in msec (not available yet with SDC implementation
+	.ConnLedPort = -1,
+	.ConnLedPin = -1,
 	.TxPower = 0,							// Tx power in dbm
 };
 
@@ -192,6 +193,10 @@ void BtAppAdvTimeoutHandler()
 
 int main()
 {
+	int i;
+#ifdef UART_PINS
+	bool uartReady;
+#endif
 
 #ifdef CORE_PINS
 	if (!IOPinCoreCfg(s_CorePins, sizeof(s_CorePins) / sizeof(s_CorePins[0])))
@@ -203,20 +208,17 @@ int main()
 	// Configure Leds
 	IOPinCfg(s_Leds, s_NbLeds);
 
-	IOPinToggle(0,4);
-
 #ifdef UART_PINS
-	bool res = g_Uart.Init(s_UartCfg);
-
-	g_Uart.printf("BleAdvertiser\n\r");
-
-	// Enable SysLog output through the UART so library DEBUG_PRINTF appears.
-	SysLogInit(SysLogGet(), &s_SysLogCfg, (DevIntrf_t *)g_Uart, 0,
-			   nullptr, 0);
+	uartReady = g_Uart.Init(s_UartCfg);
+	if (uartReady)
+	{
+		g_Uart.printf("BleAdvertiser\r\n");
+		SysLogInit(SysLogGet(), &s_SysLogCfg, (DevIntrf_t *)g_Uart, 0, nullptr, 0);
+	}
 #endif
 
 	// Clear all leds
-	for (int i = 0; i < s_NbLeds; i++)
+	for (i = 0; i < s_NbLeds; i++)
 	{
 		IOPinClear(s_Leds[i].PortNo, s_Leds[i].PinNo);
 	}
@@ -226,7 +228,10 @@ int main()
 	if (BtAppInit(&s_BtAppCfg) == false)
 	{
 #ifdef UART_PINS
-		g_Uart.printf("BleAdvertiser: Bluetooth initialization failed\r\n");
+		if (uartReady)
+		{
+			g_Uart.printf("BleAdvertiser: Bluetooth initialization failed\r\n");
+		}
 #endif
 		return 1;
 	}

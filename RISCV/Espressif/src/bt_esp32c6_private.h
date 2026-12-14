@@ -6,6 +6,9 @@
 extern "C" {
 #endif
 
+#define ESP32_BT_POOL_ERROR		(-18)
+
+void Esp32C6OsiAbort(void);
 int Esp32C6OsiInit(uint8_t Links, uint8_t Buffers, uint16_t DataLen, int8_t Power);
 void Esp32C6OsiCheckStatus(void);
 

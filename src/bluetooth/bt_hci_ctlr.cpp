@@ -54,11 +54,14 @@ alignas(4) static uint8_t s_BtHciCtlrRxFifoMem[BTHCICTLR_FIFO_MEM_SIZE];
 static size_t BtHciCtlrReceive(BtHciCtlrDev_t * const pDev, uint16_t Hdl, void * const pData, size_t Len)
 {
 	BtHciCtlrPkt_t *p = (BtHciCtlrPkt_t*)CFifoPut(pDev->hRxFifo);
+	size_t cap;
+	size_t l;
+
 	if (p)
 	{
 		// Data capacity is the element size less the packet header.
-		size_t cap = pDev->PacketSize - BTHCICTLR_PKTHDR_LEN;
-		size_t l = min(Len, cap);
+		cap = pDev->PacketSize - BTHCICTLR_PKTHDR_LEN;
+		l = min(Len, cap);
 
 		p->Len = l;
 		p->ValHdl = Hdl;
@@ -108,15 +111,21 @@ static void BtHciCtlrIntrfPowerOff(DevIntrf_t * const) {}
 // Create the RX fifo in the given memory and bind the receive entry to it.
 static bool BtHciCtlrRxFifoSet(BtHciCtlrDev_t * const pDev, uint8_t *pMem, uint32_t MemSize)
 {
-	size_t stride = BTHCICTLR_PKT_STRIDE(pDev->PacketSize);
+	// The public packet size includes the trailing padding of Data[1].
+	// Only retain that byte when needed to align the next packet.
+	size_t payload = pDev->PacketSize - BTHCICTLR_PKTHDR_LEN;
+	size_t stride = offsetof(BtHciCtlrPkt_t, Data) + payload;
+	size_t alignment = alignof(BtHciCtlrPkt_t);
+
+	stride = (stride + alignment - 1U) & ~(alignment - 1U);
 
 	// CFifo stores its header directly in the supplied block and therefore
 	// requires word-aligned memory. It also accepts a block too small for one
 	// element by returning a FIFO with MaxIdxCnt == 0, so enforce one complete
 	// controller packet here before initialization.
 	if (((uintptr_t)pMem & (alignof(CFifo_t) - 1U)) != 0 ||
-		stride < pDev->PacketSize || stride > UINT32_MAX - sizeof(CFifo_t) ||
-		MemSize < CFIFO_TOTAL_MEMSIZE(1, stride))
+		pDev->PacketSize > UINT32_MAX - sizeof(CFifo_t) ||
+		MemSize < CFIFO_TOTAL_MEMSIZE(1, pDev->PacketSize))
 	{
 		return false;
 	}
@@ -213,6 +222,8 @@ bool BtHciCtlrInit(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 
 size_t BtHciCtlrSendCommand(BtHciCtlrDev_t * const pDev, uint16_t OpCode, const void *pParam, uint8_t ParamLen)
 {
+	uint8_t buf[BTHCICTLR_CMD_HDR_LEN + BTHCICTLR_CMD_PARAM_MAX];
+
 	if (pDev == nullptr || pDev->SendCommand == nullptr)
 	{
 		return 0;
@@ -225,8 +236,6 @@ size_t BtHciCtlrSendCommand(BtHciCtlrDev_t * const pDev, uint16_t OpCode, const 
 
 	// Standard HCI command packet: opcode little endian, parameter total
 	// length, then the parameters.
-	uint8_t buf[BTHCICTLR_CMD_HDR_LEN + BTHCICTLR_CMD_PARAM_MAX];
-
 	buf[0] = (uint8_t)(OpCode & 0xFF);
 	buf[1] = (uint8_t)((OpCode >> 8) & 0xFF);
 	buf[2] = ParamLen;

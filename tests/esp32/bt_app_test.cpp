@@ -14,12 +14,34 @@
 #include "coredev/iopincfg.h"
 #include "syslog.h"
 
+#if defined(ESP32C3)
+struct Callbacks {
+	void (*Ready)(void);
+	int (*Receive)(uint8_t *, uint16_t);
+};
+static const Callbacks *s_Callbacks;
+#else
+struct os_mbuf {
+	uint8_t Data[32];
+	uint16_t Len;
+};
+static os_mbuf s_Tx;
+static int (*s_Acl)(os_mbuf *, void *);
+static uint8_t s_Cmd[258];
+static int (*s_Event)(uint8_t *, void *);
+
+static bool s_Connected;
+static unsigned s_Reads;
+static void *s_CtlrCtx;
+#endif
+
 static bool s_Ready;
 static bool s_Reset;
 static bool s_Buffers;
 static bool s_Data;
 static bool s_Advertising;
 static BtEvtQueHandler_t s_Pending;
+static void *s_QueueCtx;
 static uint8_t s_Reply[14] = { BT_HCI_EVT_COMMAND_COMPLETE, 4, 1 };
 
 static void Command(const uint8_t *pkt)
@@ -53,7 +75,8 @@ static void Command(const uint8_t *pkt)
 			memcpy(s_Reply + 6, "ABCDEF", 6);
 			break;
 		case BT_HCI_CMD_CTLR_SET_EXT_ADV_PARAM:
-			#if defined(ESP32C6)
+
+#if defined(ESP32C6)
 			assert(pkt[4] == 0x13 && pkt[5] == 0);
 #endif
 			++s_Reply[1];
@@ -79,14 +102,16 @@ static void Command(const uint8_t *pkt)
 }
 
 #if defined(ESP32C3)
-struct Callbacks {
-	void (*Ready)(void);
-	int (*Receive)(uint8_t *, uint16_t);
-};
-static const Callbacks *s_Callbacks;
+extern "C" bool btdm_controller_is_enabled(void)
+{
+	return s_Ready;
+}
 
-extern "C" bool btdm_controller_is_enabled(void) { return s_Ready; }
-extern "C" bool API_vhci_host_check_send_available(void) { return true; }
+extern "C" bool API_vhci_host_check_send_available(void)
+{
+	return true;
+}
+
 extern "C" int API_vhci_host_register_callback(const Callbacks *cb)
 {
 	assert(s_Ready);
@@ -105,9 +130,6 @@ extern "C" void API_vhci_host_send_packet(uint8_t *pkt, uint16_t len)
 	s_Callbacks->Ready();
 }
 #else
-static bool s_Connected;
-static unsigned s_Reads;
-
 void BtAppInitUserServices(void)
 {
 	assert(BtAppConnInit());
@@ -125,24 +147,30 @@ void BtAppEvtDisconnected(uint16_t Handle)
 	s_Connected = false;
 }
 
-struct os_mbuf {
-	uint8_t Data[32];
-	uint16_t Len;
-};
-static os_mbuf s_Tx;
-static int (*s_Acl)(os_mbuf *, void *);
-static uint8_t s_Cmd[258];
-static int (*s_Event)(uint8_t *, void *);
-
 extern "C" int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
 {
 	assert(links == 2 && buffers == 10 && len == 251 && power == 0);
 	return s_Ready ? 0 : -11;
 }
-extern "C" void Esp32C6OsiCheckStatus(void) {}
-extern "C" void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *,
-	int (*acl)(os_mbuf *, void *), void *)
+int32_t BtHciCtlrMemPoolSizeNeeded(void)
 {
+	return 27072;
+}
+
+extern "C" void Esp32C6OsiAbort(void)
+{
+	assert(false);
+}
+
+extern "C" void Esp32C6OsiCheckStatus(void)
+{
+}
+
+extern "C" void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *pEvtCtx,
+	int (*acl)(os_mbuf *, void *), void *pAclCtx)
+{
+	assert(pEvtCtx && pEvtCtx == pAclCtx);
+	s_CtlrCtx = pEvtCtx;
 	assert(s_Ready);
 	s_Event = evt;
 	s_Acl = acl;
@@ -157,10 +185,14 @@ extern "C" uint8_t *r_ble_hci_trans_buf_alloc(int type)
 extern "C" int r_ble_hci_trans_hs_cmd_tx(uint8_t *pkt)
 {
 	Command(pkt);
-	return s_Event(s_Reply, nullptr);
+	return s_Event(s_Reply, s_CtlrCtx);
 }
 
-extern "C" void r_ble_hci_trans_buf_free(uint8_t *pkt) { assert(pkt); }
+extern "C" void r_ble_hci_trans_buf_free(uint8_t *pkt)
+{
+	assert(pkt);
+}
+
 extern "C" os_mbuf *r_os_msys_get_pkthdr(uint16_t Len, uint16_t Space)
 {
 	assert(Len <= sizeof(s_Tx.Data) && Space == 4);
@@ -183,26 +215,46 @@ extern "C" int r_ble_hci_trans_hs_acl_tx(os_mbuf *pBuf)
 	s_Reads++;
 	return 0;
 }
-extern "C" uint16_t r_os_mbuf_len(const os_mbuf *buf) { return buf->Len; }
+extern "C" uint16_t r_os_mbuf_len(const os_mbuf *buf)
+{
+	return buf->Len;
+}
+
 extern "C" int r_os_mbuf_copydata(const os_mbuf *buf, int off, int len, void *dst)
 {
 	assert(off == 0 && len == buf->Len);
 	memcpy(dst, buf->Data, len);
 	return 0;
 }
-extern "C" int r_os_mbuf_free_chain(os_mbuf *) { return 0; }
+extern "C" int r_os_mbuf_free_chain(os_mbuf *)
+{
+	return 0;
+}
+
 #endif
 
-bool BtEvtQue(uint32_t, void *, BtEvtQueHandler_t handler)
+bool BtEvtQue(uint32_t, void *pCtx, BtEvtQueHandler_t handler)
 {
 	assert(!s_Pending);
 	s_Pending = handler;
+	s_QueueCtx = pCtx;
 	return true;
 }
 
-SysLog_t *SysLogGet(void) { return nullptr; }
-int SysLogPrintf(SysLog_t * const, const char *, ...) { return 0; }
-void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE) { assert(false); }
+SysLog_t *SysLogGet(void)
+{
+	return nullptr;
+}
+
+int SysLogPrintf(SysLog_t * const, const char *, ...)
+{
+	return 0;
+}
+
+void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE)
+{
+	assert(false);
+}
 
 static void Dispatch()
 {
@@ -213,7 +265,7 @@ static void Dispatch()
 	{
 		handler = s_Pending;
 		s_Pending = nullptr;
-		handler(0, nullptr);
+		handler(0, s_QueueCtx);
 	}
 }
 
@@ -235,13 +287,13 @@ static void TestLink()
 	for (i = 0; i < 3; i++)
 	{
 		s_Advertising = false;
-		assert(!s_Event(connected, nullptr));
+		assert(!s_Event(connected, s_CtlrCtx));
 		Dispatch();
 		assert(s_Connected);
-		assert(!s_Acl(&rx, nullptr));
+		assert(!s_Acl(&rx, s_CtlrCtx));
 		Dispatch();
 		assert(s_Reads == i + 1);
-		assert(!s_Event(disconnected, nullptr));
+		assert(!s_Event(disconnected, s_CtlrCtx));
 		Dispatch();
 		assert(!s_Connected && s_Advertising);
 	}

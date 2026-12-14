@@ -9,8 +9,7 @@ The C3 test remains a broadcaster and C3 cold boot is deferred.
 The ESP32-C6 port uses controller 898f73c for one advertising set and
 up to two peripheral links. The application selects the role and link count.
 The controller initializes the PHY and HCI callbacks at startup.
-The C6 MAC and RTC
-interrupt handlers use CPU inputs 16 and 17. The controller's existing
+The C6 MAC and RTC interrupt handlers use CPU inputs 16 and 17. The controller's existing
 alarm queue handles connection timeouts. On expiry, the interrupt posts
 the event through `BtEvtQue()` for foreground processing. Stopping or
 rearming a timeout invalidates any queued expiry.
@@ -26,7 +25,9 @@ configuration in the example. The managed projects under
 `RISCV/Espressif/ESP32C/ESP32C6/exemples` link the shared applications in
 `exemples/bluetooth`. Use UART0 at 1000000 baud, 8N1, TX GPIO16 and RX GPIO17.
 
-1. Run `BleAdvertiser`. Refresh the scanner and check for `Advertising`
+1. Run `BleAdvertiser`. The C6 board selects interrupt mode with
+   `UART_DMA_MODE` set to false. Expect `BleAdvertiser` on UART0. The console
+   is optional. Refresh the scanner and check for `Advertising`
    before and after a power cycle. The four LED outputs use GPIO6, 7, 10 and 11.
 2. Run `UartBleDemo` and connect to `UARTDemo`. Enable notifications on the
    UART service. Write a short string without response and check the same
@@ -48,10 +49,14 @@ The controller requests 100000 Hz with
 remains APB. Clock 1 is the modem timer. The C6 clock backend selects
 40 MHz divided by 400 on revision 0.0 and 500 kHz divided by 5 on later
 revisions. This leaves the MCU RTC and LF oscillator selection unchanged.
-The test prints `Controller init modem timer 100000 Hz` from register
-readback through `SystemPeriphClockGet()`.
+
 
 ## C6 controller memory
+
+The C6 controller uses the existing `g_BtHciCtlrMemPool` descriptor.
+Its fixed block layout requires 27072 bytes aligned on eight bytes in
+modem-accessible SRAM. `BtHciCtlrMemPoolSizeNeeded()` reports the size.
+A larger application pool grants the modem only the bytes used by the controller.
 
 The MAC fetches the schedule and packet buffers directly from SRAM. On a
 direct boot with the reset access policy, System Core assigns the modem
@@ -117,7 +122,7 @@ If initialization fails, record the complete UART output. For C6 error
 | Value | C6 startup stage |
 | --- | --- |
 | -2, -3 | Controller block pool or event storage exhausted |
-| -4, -5 | Event queue full or interrupt installation failed |
+| -5 | Interrupt installation failed |
 | -6 | Controller timeout slots exhausted |
 | -7 | Three identical RNG words before controller initialization |
 | -8 | HF clock request failed |
@@ -131,6 +136,9 @@ If initialization fails, record the complete UART output. For C6 error
 | Other | Return value from the PHY or controller |
 
 On C3, a disabled controller still reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.
+
+A failed HCI Reset releases the interrupt routes, modem memory grant and PHY
+request acquired for startup. Reset the chip before retrying a partial start.
 
 ## Controller interface
 

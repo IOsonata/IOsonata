@@ -2,6 +2,7 @@
 /* ESP32-C6, controller 898f73c. Private OS interface for the Espressif controller archive. */
 #include <string.h>
 #include "bluetooth/bt_app.h"
+#include "bluetooth/bt_hci_ctlr.h"
 #include "coredev/interrupt.h"
 #include "esp32xx.h"
 #include "coredev/system_core_clock.h"
@@ -16,7 +17,6 @@
 typedef struct ble_npl_event Event_t;
 typedef struct ble_npl_eventq Queue_t;
 typedef struct ble_npl_callout Callout_t;
-struct os_mbuf;
 
 extern int esp_register_ext_funcs(Esp32BtExt_t *);
 extern int esp_register_npl_funcs(Esp32BtNpl_t *);
@@ -44,6 +44,71 @@ extern uint32_t r_hal_timer_read(void);
 
 #define BT_MAC_SOURCE 4
 #define BT_RTC_SOURCE 7
+
+/* Fixed block counts cover the pinned one-set configuration, including
+ * advertising records released and reused between enable commands. */
+typedef struct {
+	uint8_t *pData;
+	uint16_t Size;
+	uint16_t Count;
+	uint32_t Busy;
+	uint32_t Offset;
+} BtPool_t;
+
+typedef struct {
+	Event_t *pEvent;
+	ble_npl_event_fn *Handler;
+	void *pArg;
+	uint32_t Ticket;
+	bool Pending;
+} LlEvent_t;
+
+typedef struct {
+	Esp32BtHandler_t Handler;
+	void *pArg;
+	int Source;
+	int Cpu;
+} BtIrq_t;
+
+/* Controller 898f73c keeps its alarms on the same queue as radio wakeup.
+ * Timer 5 is the archive's modem timer. System Core owns its clock. */
+typedef struct {
+	void *pTimer;
+	void (*Handler)(void *);
+	void *pArg;
+	uint32_t Expiry;
+	uint32_t Reserved;
+	void *pNext;
+	void *pPrev;
+} LlAlarm_t;
+
+_Static_assert(sizeof(LlAlarm_t) == 28, "C6 controller timer ABI");
+extern int r_hal_timer_set_cb(int Id, LlAlarm_t *pAlarm, void (*Handler)(void *), void *pArg);
+extern int r_hal_timer_start_at(LlAlarm_t *pAlarm, uint32_t Expiry);
+extern int r_hal_timer_stop(LlAlarm_t *pAlarm);
+
+typedef struct {
+	Callout_t *pOwner;
+	Queue_t *pQue;
+	Event_t Event;
+	LlAlarm_t Alarm;
+	bool Active;
+} LlCallout_t;
+
+/* One contiguous DMA window. Keep allocator metadata outside it. */
+typedef struct {
+	uint64_t Block16x32[16 * 32 / 8];
+	uint64_t Block32x32[32 * 32 / 8];
+	uint64_t Block32x24[32 * 24 / 8];
+	uint64_t Block64x32[64 * 32 / 8];
+	uint64_t Block128x32[128 * 32 / 8];
+	uint64_t Block320x24[320 * 24 / 8];
+	uint64_t Block640x4[640 * 4 / 8];
+	uint64_t Block1088x2[1088 * 2 / 8];
+	uint64_t Block1536x1[1536 * 1 / 8];
+	uint64_t Block2112x1[2112 * 1 / 8];
+	uint64_t Block2560x1[2560 * 1 / 8];
+} BtRadioMem_t;
 
 static esp_bt_controller_config_t s_Cfg = {
 	.config_version = 0x20250606,
@@ -80,42 +145,16 @@ static esp_bt_controller_config_t s_Cfg = {
 
 static volatile int s_Status;
 static bool s_Started;
+static bool s_PhyEnabled;
+static bool s_RamEnabled;
+static int32_t s_PoolSize;
 
-static uint32_t Enter(void)
-{
-	return DisableInterrupt();
-}
+static BtRadioMem_t s_RadioRam;
+__attribute__((weak)) const BtHciCtlrMemPool_t g_BtHciCtlrMemPool = {
+	(uint8_t *)&s_RadioRam, sizeof(s_RadioRam)
+};
 
-static void Leave(uint32_t State)
-{
-	EnableInterrupt(State);
-}
-
-/* Fixed block counts cover the pinned one-set configuration, including
- * advertising records released and reused between enable commands. */
-typedef struct {
-	uint8_t *pData;
-	uint16_t Size;
-	uint16_t Count;
-	uint32_t Busy;
-} BtPool_t;
-
-/* One contiguous DMA window. Keep allocator metadata outside it. */
-static struct {
-	uint64_t Block16x32[16 * 32 / 8];
-	uint64_t Block32x32[32 * 32 / 8];
-	uint64_t Block32x24[32 * 24 / 8];
-	uint64_t Block64x32[64 * 32 / 8];
-	uint64_t Block128x32[128 * 32 / 8];
-	uint64_t Block320x24[320 * 24 / 8];
-	uint64_t Block640x4[640 * 4 / 8];
-	uint64_t Block1088x2[1088 * 2 / 8];
-	uint64_t Block1536x1[1536 * 1 / 8];
-	uint64_t Block2112x1[2112 * 1 / 8];
-	uint64_t Block2560x1[2560 * 1 / 8];
-} s_RadioRam;
-
-#define BT_POOL(Size, Count) { (uint8_t *)s_RadioRam.Block##Size##x##Count, Size, Count, 0 }
+#define BT_POOL(Size, Count) { NULL, Size, Count, 0, offsetof(BtRadioMem_t, Block##Size##x##Count) }
 
 static BtPool_t s_Pool[] = {
 	BT_POOL(16, 32),
@@ -130,6 +169,104 @@ static BtPool_t s_Pool[] = {
 	BT_POOL(2112, 1),
 	BT_POOL(2560, 1),
 };
+
+static LlEvent_t s_Event[32];
+static uint32_t s_Ticket;
+static volatile bool s_Retry;
+
+static BtIrq_t s_Mac = { NULL, NULL, BT_MAC_SOURCE, 16 };
+static BtIrq_t s_Rtc = { NULL, NULL, BT_RTC_SOURCE, 17 };
+
+/* Link layer, scanner and up to two peripheral connections. */
+static LlCallout_t s_Callouts[16];
+
+static uint32_t Enter(void);
+static void Leave(uint32_t State);
+static void *Reserve(size_t Size);
+static void Release(void *pData);
+static void EventInit(Event_t *pEvt, ble_npl_event_fn *Handler, void *pArg);
+static void EventDelete(Event_t *pEvt);
+static void EventReset(Event_t *pEvt);
+static void EventRemove(Queue_t *pQue, Event_t *pEvt);
+static void EventDispatch(uint32_t Ticket, void *pCtx);
+static void EventPut(Queue_t *pQue, Event_t *pEvt);
+static bool EventQueued(Event_t *pEvt);
+static void *EventArg(Event_t *pEvt);
+static void EventSetArg(Event_t *pEvt, void *pArg);
+static void QueueInit(Queue_t *pQue);
+static bool QueueEmpty(Queue_t *pQue);
+static Event_t *QueueGet(Queue_t *pQue, uint32_t Wait);
+static void MacIrq(void);
+static void RtcIrq(void);
+static int InstallIrq(int Source, int Flags, Esp32BtHandler_t Handler, void *pArg, void **ppHandle);
+static void DisableIrq(BtIrq_t *p);
+static int FreeIrq(void **ppHandle);
+static uint32_t Random(void);
+static uint32_t Milliseconds(void);
+static uint32_t Identity(uint32_t Value);
+static void CalloutExpired(void *pArg);
+static void CalloutStop(Callout_t *pCall);
+static void CalloutDelete(Callout_t *pCall);
+static int CalloutInit(Callout_t *pCall, Queue_t *pQue, ble_npl_event_fn *Handler, void *pArg);
+static int CalloutStart(Callout_t *pCall, uint32_t Ticks);
+static bool CalloutActive(Callout_t *pCall);
+static void ResetModem(uint8_t Options, uint8_t Start);
+static void CoexStatus(uint32_t Type, uint32_t Status);
+static void ControllerAssert(uint32_t Line, const char *pFile, uint32_t A, uint32_t B);
+static int StartLinkLayer(void *pEntry, const char *pName, uint32_t Stack, void *pArg,
+						  uint32_t Priority, void *pHandle, uint32_t Cpu);
+static int ControllerInit(void);
+
+static Esp32BtExt_t s_Ext = {
+	.ext_version = 0x20250415,
+	._esp_intr_alloc = InstallIrq,
+	._esp_intr_free = FreeIrq,
+	._malloc = Reserve,
+	._free = Release,
+	._task_create = StartLinkLayer,
+	._osi_assert = ControllerAssert,
+	._os_random = Random,
+	._esp_reset_modem = ResetModem,
+	.magic = 0xA5A5A5A5,
+};
+
+static Esp32BtNpl_t s_Npl = {
+	.p_ble_npl_eventq_init = QueueInit,
+	.p_ble_npl_eventq_get = QueueGet,
+	.p_ble_npl_eventq_put = EventPut,
+	.p_ble_npl_eventq_put_to_front = EventPut,
+	.p_ble_npl_eventq_remove = EventRemove,
+	.p_ble_npl_eventq_is_empty = QueueEmpty,
+	.p_ble_npl_event_init = EventInit,
+	.p_ble_npl_event_reset = EventReset,
+	.p_ble_npl_event_deinit = EventDelete,
+	.p_ble_npl_event_is_queued = EventQueued,
+	.p_ble_npl_event_get_arg = EventArg,
+	.p_ble_npl_event_set_arg = EventSetArg,
+	.p_ble_npl_callout_init = CalloutInit,
+	.p_ble_npl_callout_reset = CalloutStart,
+	.p_ble_npl_callout_stop = CalloutStop,
+	.p_ble_npl_callout_deinit = CalloutDelete,
+	.p_ble_npl_callout_mem_reset = CalloutDelete,
+	.p_ble_npl_callout_is_active = CalloutActive,
+	.p_ble_npl_time_get = Milliseconds,
+	.p_ble_npl_time_ms_to_ticks32 = Identity,
+	.p_ble_npl_time_ticks_to_ms32 = Identity,
+	.p_ble_npl_hw_enter_critical = Enter,
+	.p_ble_npl_hw_exit_critical = Leave,
+};
+
+static Esp32BtCoex_t s_Coex = { 0xFADEBEAD, 0x10006, NULL, NULL, CoexStatus, CoexStatus };
+
+static uint32_t Enter(void)
+{
+	return DisableInterrupt();
+}
+
+static void Leave(uint32_t State)
+{
+	EnableInterrupt(State);
+}
 
 static void *Reserve(size_t Size)
 {
@@ -187,18 +324,6 @@ static void Release(void *pData)
 	}
 	Leave(state);
 }
-
-typedef struct {
-	Event_t *pEvent;
-	ble_npl_event_fn *Handler;
-	void *pArg;
-	uint32_t Ticket;
-	bool Pending;
-} LlEvent_t;
-
-static LlEvent_t s_Event[32];
-static uint32_t s_Ticket;
-static volatile bool s_Retry;
 
 static void EventInit(Event_t *pEvt, ble_npl_event_fn *Handler, void *pArg)
 {
@@ -293,7 +418,8 @@ static void EventPut(Queue_t *pQue, Event_t *pEvt)
 	state = Enter();
 	if (!p->Ticket)
 	{
-		if (++s_Ticket == 0)
+		s_Ticket++;
+		if (s_Ticket == 0)
 		{
 			s_Ticket++;
 		}
@@ -393,16 +519,6 @@ static Event_t *QueueGet(Queue_t *pQue, uint32_t Wait)
 	return NULL;
 }
 
-typedef struct {
-	Esp32BtHandler_t Handler;
-	void *pArg;
-	int Source;
-	int Cpu;
-} BtIrq_t;
-
-static BtIrq_t s_Mac = { NULL, NULL, BT_MAC_SOURCE, 16 };
-static BtIrq_t s_Rtc = { NULL, NULL, BT_RTC_SOURCE, 17 };
-
 static void MacIrq(void)
 {
 	s_Mac.Handler(s_Mac.pArg);
@@ -477,34 +593,6 @@ static uint32_t Identity(uint32_t Value)
 {
 	return Value;
 }
-
-/* Controller 898f73c keeps its alarms on the same queue as radio wakeup.
- * Timer 5 is the archive's modem timer. System Core owns its clock. */
-typedef struct {
-	void *pTimer;
-	void (*Handler)(void *);
-	void *pArg;
-	uint32_t Expiry;
-	uint32_t Reserved;
-	void *pNext;
-	void *pPrev;
-} LlAlarm_t;
-
-_Static_assert(sizeof(LlAlarm_t) == 28, "C6 controller timer ABI");
-extern int r_hal_timer_set_cb(int Id, LlAlarm_t *pAlarm, void (*Handler)(void *), void *pArg);
-extern int r_hal_timer_start_at(LlAlarm_t *pAlarm, uint32_t Expiry);
-extern int r_hal_timer_stop(LlAlarm_t *pAlarm);
-
-typedef struct {
-	Callout_t *pOwner;
-	Queue_t *pQue;
-	Event_t Event;
-	LlAlarm_t Alarm;
-	bool Active;
-} LlCallout_t;
-
-/* Link layer, scanner and up to two peripheral connections. */
-static LlCallout_t s_Callouts[16];
 
 static void CalloutExpired(void *pArg)
 {
@@ -647,58 +735,33 @@ static int StartLinkLayer(void *pEntry, const char *pName, uint32_t Stack, void 
 	return 0;
 }
 
-static Esp32BtExt_t s_Ext = {
-	.ext_version = 0x20250415,
-	._esp_intr_alloc = InstallIrq,
-	._esp_intr_free = FreeIrq,
-	._malloc = Reserve,
-	._free = Release,
-	._task_create = StartLinkLayer,
-	._osi_assert = ControllerAssert,
-	._os_random = Random,
-	._esp_reset_modem = ResetModem,
-	.magic = 0xA5A5A5A5,
-};
-
-static Esp32BtNpl_t s_Npl = {
-	.p_ble_npl_eventq_init = QueueInit,
-	.p_ble_npl_eventq_get = QueueGet,
-	.p_ble_npl_eventq_put = EventPut,
-	.p_ble_npl_eventq_put_to_front = EventPut,
-	.p_ble_npl_eventq_remove = EventRemove,
-	.p_ble_npl_eventq_is_empty = QueueEmpty,
-	.p_ble_npl_event_init = EventInit,
-	.p_ble_npl_event_reset = EventReset,
-	.p_ble_npl_event_deinit = EventDelete,
-	.p_ble_npl_event_is_queued = EventQueued,
-	.p_ble_npl_event_get_arg = EventArg,
-	.p_ble_npl_event_set_arg = EventSetArg,
-	.p_ble_npl_callout_init = CalloutInit,
-	.p_ble_npl_callout_reset = CalloutStart,
-	.p_ble_npl_callout_stop = CalloutStop,
-	.p_ble_npl_callout_deinit = CalloutDelete,
-	.p_ble_npl_callout_mem_reset = CalloutDelete,
-	.p_ble_npl_callout_is_active = CalloutActive,
-	.p_ble_npl_time_get = Milliseconds,
-	.p_ble_npl_time_ms_to_ticks32 = Identity,
-	.p_ble_npl_time_ticks_to_ms32 = Identity,
-	.p_ble_npl_hw_enter_critical = Enter,
-	.p_ble_npl_hw_exit_critical = Leave,
-};
-
-static Esp32BtCoex_t s_Coex = { 0xFADEBEAD, 0x10006, NULL, NULL, CoexStatus, CoexStatus };
+int32_t BtHciCtlrMemPoolSizeNeeded(void)
+{
+	return s_PoolSize;
+}
 
 static int ControllerInit(void)
 {
 	const uint32_t timerHz = 100000U;
 	uint8_t addr[6];
 	uint32_t sample;
-	int res = Esp32BtPhyInit();
+	uint8_t *mem = g_BtHciCtlrMemPool.pMem;
+	unsigned i;
+	int res;
+
+	s_PoolSize = sizeof(BtRadioMem_t);
+	if (!mem || ((uintptr_t)mem & 7U) || g_BtHciCtlrMemPool.Size < sizeof(BtRadioMem_t))
+	{
+		return ESP32_BT_POOL_ERROR;
+	}
+
+	res = Esp32BtPhyInit();
 
 	if (res)
 	{
 		return res;
 	}
+	s_PhyEnabled = true;
 	/* The controller retries indefinitely if the RNG is stopped. */
 	sample = Random();
 	if (sample == Random() && sample == Random())
@@ -715,9 +778,14 @@ static int ControllerInit(void)
 	{
 		return -9;
 	}
-	if (!Esp32C6ModemRamEnable((uintptr_t)&s_RadioRam, sizeof(s_RadioRam)))
+	if (!Esp32C6ModemRamEnable((uintptr_t)mem, sizeof(BtRadioMem_t)))
 	{
 		return -16;
+	}
+	s_RamEnabled = true;
+	for (i = 0; i < sizeof(s_Pool) / sizeof(s_Pool[0]); i++)
+	{
+		s_Pool[i].pData = mem + s_Pool[i].Offset;
 	}
 	if (esp_register_ext_funcs(&s_Ext) || esp_register_npl_funcs(&s_Npl) ||
 		ble_osi_coex_funcs_register(&s_Coex) || esp_ble_register_bb_funcs())
@@ -750,6 +818,39 @@ static int ControllerInit(void)
 	return 0;
 }
 
+// The archive cannot be restarted after partial initialization.
+// Release only the resources acquired by this attempt.
+void Esp32C6OsiAbort(void)
+{
+	unsigned i;
+	uint32_t state = Enter();
+
+	DisableIrq(&s_Mac);
+	DisableIrq(&s_Rtc);
+	for (i = 0; i < sizeof(s_Event) / sizeof(s_Event[0]); i++)
+	{
+		s_Event[i].Ticket = 0;
+		s_Event[i].Pending = false;
+	}
+	s_Retry = false;
+	s_Started = false;
+	if (!s_Status)
+	{
+		s_Status = -17;
+	}
+	Leave(state);
+	if (s_RamEnabled)
+	{
+		Esp32C6ModemRamDisable();
+		s_RamEnabled = false;
+	}
+	if (s_PhyEnabled)
+	{
+		Esp32BtPhyDisable();
+		s_PhyEnabled = false;
+	}
+}
+
 int Esp32C6OsiInit(uint8_t Links, uint8_t Buffers, uint16_t DataLen, int8_t Power)
 {
 	int res;
@@ -763,14 +864,11 @@ int Esp32C6OsiInit(uint8_t Links, uint8_t Buffers, uint16_t DataLen, int8_t Powe
 		res = ControllerInit();
 		if (res || s_Status)
 		{
-			DisableIrq(&s_Mac);
-			DisableIrq(&s_Rtc);
-			Esp32C6ModemRamDisable();
-			Esp32BtPhyDisable();
 			if (!s_Status)
 			{
 				s_Status = res;
 			}
+			Esp32C6OsiAbort();
 		}
 	}
 	return s_Status;

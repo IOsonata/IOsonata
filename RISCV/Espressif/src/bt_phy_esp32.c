@@ -27,7 +27,7 @@ extern void bt_bb_v2_init_cmplx(int print_version);
 extern char *get_phy_version_str(void);
 
 static Esp32PhyCalibration_t s_Calibration __attribute__((aligned(4)));
-static bool s_Ready;
+static unsigned s_PhyUsers;
 
 #if defined(ESP32C3)
 
@@ -78,9 +78,13 @@ void Esp32BtPhyAddress(uint8_t *pAddr)
 
 void Esp32BtPhyDisable(void)
 {
-	if (s_Ready)
+	if (!s_PhyUsers)
 	{
-		s_Ready = false;
+		return;
+	}
+	s_PhyUsers--;
+	if (s_PhyUsers == 0)
+	{
 		Esp32C6ModemClockDisable();
 		SystemHighFreqClockDisable();
 	}
@@ -100,8 +104,11 @@ int Esp32BtPhyInit(void)
 	uint32_t hi;
 	int status;
 
-	if (s_Ready)
+	if (s_PhyUsers)
 	{
+#if defined(ESP32C6)
+		s_PhyUsers++;
+#endif
 		return 0;
 	}
 	lo = EFUSE_MAC_LOW;
@@ -140,6 +147,6 @@ int Esp32BtPhyInit(void)
 	}
 
 	bt_bb_v2_init_cmplx(0);
-	s_Ready = true;
+	s_PhyUsers = 1;
 	return 0;
 }

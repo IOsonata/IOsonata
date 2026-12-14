@@ -61,6 +61,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 // *** ESP32C6 UART console
 #define UART_DEVNO          0
+#define UART_DMA_MODE       false
 
 #define UART_RX_PORT        0
 #define UART_RX_PIN         17

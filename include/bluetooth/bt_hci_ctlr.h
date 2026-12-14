@@ -35,7 +35,6 @@ SOFTWARE.
 #ifndef __BT_HCI_CTLR_H__
 #define __BT_HCI_CTLR_H__
 
-#include <stddef.h>
 #include "device_intrf.h"
 #include "cfifo.h"
 #include "bluetooth/bt_hcievt.h"
@@ -114,10 +113,8 @@ typedef struct __Bt_Hci_Ctlr_Packet {
 /**
  * Calculate require mem
  */
-#define BTHCICTLR_PKTHDR_LEN								offsetof(BtHciCtlrPkt_t, Data)
-// Each FIFO slot must start on a uint16_t boundary.
-#define BTHCICTLR_PKT_STRIDE(size)							(((size) + 1U) & ~(size_t)1U)
-#define BTHCICTLR_PKT_CFIFO_TOTAL_MEMSIZE(npk, pksize)		CFIFO_TOTAL_MEMSIZE(npk, BTHCICTLR_PKT_STRIDE((pksize) + BTHCICTLR_PKTHDR_LEN))
+#define BTHCICTLR_PKTHDR_LEN								(sizeof(BtHciCtlrPkt_t) - 1)
+#define BTHCICTLR_PKT_CFIFO_TOTAL_MEMSIZE(npk, pksize)		CFIFO_TOTAL_MEMSIZE(npk, pksize + BTHCICTLR_PKTHDR_LEN)
 
 #define BTHCICTLR_CMD_HDR_LEN								3		// HCI command header: opcode (2) plus parameter length (1)
 #define BTHCICTLR_CMD_PARAM_MAX								255		// Max HCI command parameter length

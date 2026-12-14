@@ -8,7 +8,7 @@
 #define IRQ_PRIO_LOW 2
 #define DisableInterrupt() 0
 #define EnableInterrupt(State) ((void)(State))
-#define Esp32DisableSourceIrq(Source, Cpu) ((void)0)
+#define Esp32DisableSourceIrq(Source, Cpu) (s_IrqMask &= ~(1U << (Source)))
 
 volatile uint8_t g_Registers[0x100000] __attribute__((section(".mmio")));
 static uint32_t s_IrqMask;
@@ -18,6 +18,18 @@ static bool s_Full;
 static uint32_t s_Id;
 static void *s_Ctx;
 static void (*s_Handler)(uint32_t, void *);
+
+/* Model the C6 byte source, leaving the production random callback in
+ * place. A raw word read would never vary the upper access address bits. */
+static bool s_Frozen = true;
+
+static bool s_HfAvailable;
+static unsigned s_HfUsers;
+static int s_CalStatus;
+
+static unsigned s_Received;
+static unsigned s_Runs;
+static uint8_t s_Reply[12];
 
 static bool Esp32EnableSourceIrq(int Source, int Cpu, int Priority, void (*Handler)(void))
 {
@@ -45,20 +57,12 @@ static bool BtEvtQue(uint32_t Id, void *pCtx, void (*Handler)(uint32_t, void *))
 	return true;
 }
 
-/* Model the C6 byte source, leaving the production random callback in
- * place. A raw word read would never vary the upper access address bits. */
-static bool s_Frozen = true;
-
 static void usDelay(uint32_t Us);
 
 #define RISCV_CYCLE_CSR "0x7E2"
 #define IOsonataRiscvDelaySet(Hz) ((void)(Hz))
 #include "../../RISCV/Espressif/src/system_esp32_pcr.c"
 #include "../../RISCV/Espressif/src/bt_phy_esp32.c"
-
-static bool s_HfAvailable;
-static unsigned s_HfUsers;
-static int s_CalStatus;
 
 bool SystemHighFreqClockEnable(void)
 {
@@ -75,9 +79,18 @@ void SystemHighFreqClockDisable(void)
 	s_HfUsers--;
 }
 
-void phy_init_param_set(uint8_t Mode) {}
-void phy_bbpll_en_usb(bool Enable) {}
-void bt_bb_v2_init_cmplx(int Print) {}
+void phy_init_param_set(uint8_t Mode)
+{
+}
+
+void phy_bbpll_en_usb(bool Enable)
+{
+}
+
+void bt_bb_v2_init_cmplx(int Print)
+{
+}
+
 int register_chipv7_phy(const uint8_t *pInit, Esp32PhyCalibration_t *pCal, int Mode)
 {
 	return (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS) == MODEM_CAL_CLOCKS ? s_CalStatus : -1;
@@ -96,30 +109,64 @@ static void usDelay(uint32_t Us)
 	}
 }
 
-int bt_bb_set_corr_thresh_le(void) { return 0; }
-int bt_bb_set_le_tx_on_delay(void) { return 0; }
-int bt_bb_set_max_gain(void) { return 0; }
-int bt_bb_set_rx_sense(void) { return 0; }
-int bt_bb_tx_cca_fifo_count(void) { return 0; }
-int bt_bb_tx_cca_fifo_empty(void) { return 0; }
-int bt_bb_tx_cca_fifo_read(void) { return 0; }
-int bt_bb_tx_cca_fifo_reset(void) { return 0; }
-int bt_bb_tx_cca_period(void) { return 0; }
-int bt_bb_tx_cca_set(void) { return 0; }
+int bt_bb_set_corr_thresh_le(void)
+{
+	return 0;
+}
 
-extern void r_ble_hci_trans_cfg_hs(int (*)(uint8_t *, void *), void *,
-								  int (*)(struct os_mbuf *, void *), void *);
-extern uint8_t *r_ble_hci_trans_buf_alloc(int);
-extern void r_ble_hci_trans_buf_free(uint8_t *);
-extern int r_ble_hci_trans_hs_cmd_tx(uint8_t *);
+int bt_bb_set_le_tx_on_delay(void)
+{
+	return 0;
+}
 
-static unsigned s_Received;
-static unsigned s_Runs;
-static uint8_t s_Reply[12];
+int bt_bb_set_max_gain(void)
+{
+	return 0;
+}
+
+int bt_bb_set_rx_sense(void)
+{
+	return 0;
+}
+
+int bt_bb_tx_cca_fifo_count(void)
+{
+	return 0;
+}
+
+int bt_bb_tx_cca_fifo_empty(void)
+{
+	return 0;
+}
+
+int bt_bb_tx_cca_fifo_read(void)
+{
+	return 0;
+}
+
+int bt_bb_tx_cca_fifo_reset(void)
+{
+	return 0;
+}
+
+int bt_bb_tx_cca_period(void)
+{
+	return 0;
+}
+
+int bt_bb_tx_cca_set(void)
+{
+	return 0;
+}
 
 static int Receive(uint8_t *pEvt, void *pArg)
 {
 	unsigned len = pEvt[1] + 2;
+	if (pArg != s_Reply)
+	{
+		r_ble_hci_trans_buf_free(pEvt);
+		return -1;
+	}
 
 	memcpy(s_Reply, pEvt, len < sizeof(s_Reply) ? len : sizeof(s_Reply));
 	s_Received++;
@@ -226,15 +273,16 @@ static bool TestCallout(void)
 static int Test(void)
 {
 	static const uint8_t reset[] = { 3, 12, 0 };
+	static const uint8_t buffers[] = { 2, 32, 0 };
 	static const uint8_t vendor[] = { 0xF3, 0xFF, 0 };
 	static const uint8_t address[] = { 9, 16, 0 };
 	static const uint8_t expected[] = { 0x46, 0x33, 0x22, 0x11, 0xAB, 0x02 };
 	static uint8_t params[] = {
-		0x36, 0x20, 25, 0, 16, 0, 160, 0, 0, 240, 0, 0, 7,
+		0x36, 0x20, 25, 0, 16, 0, 80, 0, 0, 160, 0, 0, 7,
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0
 	};
 	static const uint8_t data[] = { 0x37, 0x20, 7, 0, 3, 1, 3, 2, 1, 6 };
-	static const uint8_t enable[] = { 0x39, 0x20, 6, 1, 1, 0, 0, 0, 0 };
+	static uint8_t enable[] = { 0x39, 0x20, 6, 1, 1, 0, 100, 0, 0 };
 	static const uint8_t disable[] = { 0x39, 0x20, 6, 0, 1, 0, 0, 0, 0 };
 	Event_t evt = { 0 };
 	uint32_t old;
@@ -251,6 +299,19 @@ static int Test(void)
 	REG32(ESP32_EFUSE_BASE + 0x44) = 0x11223344;
 	REG32(ESP32_EFUSE_BASE + 0x48) = 0x02AB;
 	PCR_SYSCLK_CONF_REG = (1U << 16) | (2U << 8);
+	if (BtHciCtlrMemPoolSizeNeeded() != 0)
+	{
+		return 22;
+	}
+	if (g_BtHciCtlrMemPool.Size < sizeof(BtRadioMem_t) || ((uintptr_t)g_BtHciCtlrMemPool.pMem & 7U))
+	{
+		if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != ESP32_BT_POOL_ERROR ||
+			BtHciCtlrMemPoolSizeNeeded() != sizeof(BtRadioMem_t) || s_IrqMask || s_HfUsers)
+		{
+			return 23;
+		}
+		return 0;
+	}
 	if (Esp32BtPhyInit() != -8 || s_HfUsers || MODEM_LP_CLOCK)
 	{
 		return 14;
@@ -262,7 +323,14 @@ static int Test(void)
 		return 12;
 	}
 	s_CalStatus = 1;
-	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -7 || s_IrqMask || s_HfUsers || MODEM_LP_CLOCK)
+	// A failed controller start must preserve a pre-existing PHY request.
+	if (Esp32BtPhyInit() || Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -7 ||
+		s_IrqMask || s_HfUsers != 1 || !MODEM_LP_CLOCK)
+	{
+		return 24;
+	}
+	Esp32BtPhyDisable();
+	if (s_HfUsers || MODEM_LP_CLOCK)
 	{
 		return 10;
 	}
@@ -293,13 +361,14 @@ static int Test(void)
 	}
 	if (REG32(0x600990C4U) != 15 || REG32(0x60099000U) != 3 ||
 		REG32(0x60098010U) != 1 || REG32(0x60099018U) != 6 ||
-		REG32(0x60099010U) != (uintptr_t)&s_RadioRam ||
-		REG32(0x60099014U) != (uintptr_t)&s_RadioRam + sizeof(s_RadioRam) - 1U)
+		REG32(0x60099010U) != (uintptr_t)g_BtHciCtlrMemPool.pMem ||
+		REG32(0x60099014U) != (uintptr_t)g_BtHciCtlrMemPool.pMem + sizeof(BtRadioMem_t) - 1U)
 	{
 		return 17;
 	}
-	r_ble_hci_trans_cfg_hs(Receive, NULL, NULL, NULL);
-	if (!Command(reset, 0) || !Command(vendor, 1))
+	r_ble_hci_trans_cfg_hs(Receive, s_Reply, NULL, NULL);
+	if (!Command(reset, 0) || !Command(buffers, 0) || !s_Reply[8] ||
+		(!s_Reply[6] && !s_Reply[7]) || !Command(vendor, 1))
 	{
 		return 2;
 	}
@@ -318,6 +387,7 @@ static int Test(void)
 		{
 			/* Switch from broadcaster to connectable legacy advertising. */
 			params[4] = 0x13;
+			enable[6] = 0;
 			if (!Command(params, 0) || !Command(data, 0))
 			{
 				return 18;
@@ -389,7 +459,19 @@ static int Test(void)
 		return 6;
 	}
 	s_Handler(s_Id, s_Ctx);
-	return s_Runs == 1 && !EventQueued(&evt) ? 0 : 7;
+	if (s_Runs != 1 || EventQueued(&evt))
+	{
+		return 7;
+	}
+	EventPut(NULL, &evt);
+	Esp32C6OsiAbort();
+	s_Handler(s_Id, s_Ctx);
+	if (s_Runs != 1 || s_HfUsers || s_IrqMask || s_RamEnabled || s_Started ||
+		REG32(0x60099000U) != 1 || REG32(0x60098010U) != 3)
+	{
+		return 25;
+	}
+	return 0;
 }
 
 void _start(void)
