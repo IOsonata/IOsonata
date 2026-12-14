@@ -39,6 +39,25 @@ TaktOS running, reserve SysTick (device 8) for the kernel. Bare-metal
 applications still use all nine timer devices. KVB uses TIMER0 alarm 0
 for the interrupt probe.
 
+## Flash storage
+
+**NvmDemo erases the last two 4 KiB sectors on each boot.** The Pico
+layout assumes 2 MiB flash and Pico 2 assumes 4 MiB. The RP2350B projects
+use the same 4 MiB layout. Check the actual capacity before running on
+another board. Set FLASH, NVM1 and the flash end together if the layout
+changes. The RP2354 scripts leave NVM1 undefined, so the demo stops
+before erasing anything.
+
+Build the matching library and `exemples/NvmDemo/ioc` in Release.
+Use UART0 on GP0/GP1 at 1000000 baud, 8N1. The [shared demo](../../exemples/storage/nvm_demo.cpp)
+writes 128 bytes across the boundary at `0x101FF000` on Pico or
+`0x103FF000` on Pico 2. Check for PASS, then power cycle without
+reprogramming. The first read must find all 128 bytes before the next
+erase. The three-second reports repeat saved results.
+
+Use core 0 with core 1 parked in ROM. Keep DMA off flash during
+programming and erasing. Interrupts are masked during each ROM operation.
+
 ## Pico and Pico 2 examples
 
 The post-build step uses `Tools/bin/picotool` under the configured IOcomposer home. Each example writes `<project>.uf2` beside its ELF in Debug and Release. Copy the UF2 to the board's BOOTSEL drive.
@@ -47,6 +66,7 @@ The post-build step uses `Tools/bin/picotool` under the configured IOcomposer ho
 |---|---|---|
 | CPU, performance / low power | 125 / 62.5 MHz | 150 / 75 MHz |
 | Timer device numbers | 0–3 system timer alarms, 4 SysTick | 0–3 TIMER0 alarms, 4–7 TIMER1 alarms, 8 SysTick |
+| NVM1 | 8 KiB at `0x101FE000` | 8 KiB at `0x103FE000` |
 | Native USB device | Full-speed control, bulk and interrupt endpoints; CDC, HID, MSC, custom bulk and composite | Same controller port on Cortex-M33 and Hazard3 |
 | UART | UART0 or UART1, polling or interrupt, optional DMA | UART0 or UART1, polling or interrupt, optional DMA |
 

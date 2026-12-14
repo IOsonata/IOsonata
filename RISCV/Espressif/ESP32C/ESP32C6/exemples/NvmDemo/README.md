@@ -5,7 +5,7 @@ It uses unencrypted direct-boot flash and the C6 library. No BLE stack is requir
 
 **Each run erases and rewrites NVM1.** Use this layout only on boards with
 flash offsets `0x1FA000` through `0x1FBFFF` reserved for this test.
-The [project linker script](src/nvm.ld) maps these two sectors at
+The [C6 linker script](../../../ldscript/gcc_esp32c6.ld) maps these two sectors at
 `0x421FA000`. The adjacent bond store starts at offset `0x1FC000` and
 is outside the test device.
 

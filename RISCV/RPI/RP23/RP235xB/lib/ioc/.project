@@ -1950,5 +1950,45 @@
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/ARM/RPI/src/uart_rp2.cpp</locationURI>
 		</link>
+		<link>
+			<name>include/storage/nvm.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm.h</locationURI>
+		</link>
+		<link>
+			<name>include/storage/nvm_region.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm_region.h</locationURI>
+		</link>
+		<link>
+			<name>include/storage/nvm_mcu_intrf.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm_mcu_intrf.h</locationURI>
+		</link>
+		<link>
+			<name>include/storage/diskio_nvm.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/storage/diskio_nvm.h</locationURI>
+		</link>
+		<link>
+			<name>src/storage/nvm.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/storage/nvm_region.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm_region.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/storage/diskio_nvm.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/storage/diskio_nvm.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/nvm_rp2.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/ARM/RPI/src/nvm_rp2.cpp</locationURI>
+		</link>
 	</linkedResources>
 </projectDescription>

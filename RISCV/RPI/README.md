@@ -7,6 +7,9 @@ Import the matching `lib/ioc` and `exemples/<name>/ioc` projects into IOcomposer
 | [RP235xA](RP23/RP235xA/) | RP2350A (Pico 2), RP2354A | `IOsonata_RP235xA_RISCV` |
 | [RP235xB](RP23/RP235xB/) | RP2350B, RP2354B | `IOsonata_RP235xB_RISCV` |
 
+The shared [NvmDemo test and flash layout](../../ARM/RPI/README.md#flash-storage)
+apply to Hazard3 as well. The test erases NVM1 on each boot.
+
 The [package pin numbering and wiring](../../ARM/RPI/README.md#rp23-targets)
 are shared with Arm. Use the [RISC-V linker scripts](RP23/ldscript/).
 The examples default to `gcc_rp2350_riscv.ld` for 4 MiB external flash.

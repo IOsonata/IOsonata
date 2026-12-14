@@ -7,6 +7,7 @@ MEMORY
 REGION_ALIAS("IRAM", RAM)
 RESET_VECTOR = ORIGIN(FLASH);
 __global_pointer$ = ORIGIN(RAM) + 0x800;
+__rp_flash_end = 0x10000000 + 2M;
 EXTERN(ResetEntry RpImageDef)
 SEARCH_DIR("../../../../../../../ldscript")
 INCLUDE gcc_riscv_flash.ld

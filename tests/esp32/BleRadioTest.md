@@ -126,8 +126,8 @@ This project links the generic `exemples/bluetooth/ble_security_demo.cpp`.
 Its board header selects LE Secure Connections with numeric comparison.
 The UART console supplies the display and the yes/no input.
 
-Only this project reserves physical flash offsets `0x1FC000..0x1FFFFF`.
-The linker limits the load image to the space below this allocation.
+The standard C6 linker script reserves NVM0 at flash offsets `0x1FC000..0x1FFFFF`.
+The load image ends before NVM1 at offset `0x1FA000`.
 The direct-boot image maps NVM0 at `0x421FC000`. Use a board with at least
 2 MiB of flash and keep these four sectors free of other data. The generic
 record store can erase them. The C6 interface uses unencrypted flash and

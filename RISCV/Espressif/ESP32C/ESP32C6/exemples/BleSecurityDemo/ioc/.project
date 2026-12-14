@@ -37,10 +37,5 @@
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/src/board.h</locationURI>
 		</link>
-		<link>
-			<name>src/nvm.ld</name>
-			<type>1</type>
-			<locationURI>PARENT-1-PROJECT_LOC/src/nvm.ld</locationURI>
-		</link>
 	</linkedResources>
 </projectDescription>

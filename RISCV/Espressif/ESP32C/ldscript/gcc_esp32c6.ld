@@ -15,11 +15,6 @@ SEARCH_DIR("../../../../../../IOsonata/RISCV/ldscript")
 SEARCH_DIR("../../../../../../../IOsonata/RISCV/ldscript")
 GROUP( -lstdc++ -lgcc -lc)
 
-/* The first reserved sector limits the complete direct-boot load image. */
-__c6_flash_end = 0x42400000;
-__c6_nvm0 = DEFINED(__start_nvm0) ? __start_nvm0 : __c6_flash_end;
-__c6_nvm1 = DEFINED(__start_nvm1) ? __start_nvm1 : __c6_flash_end;
-
 MEMORY
 {
 	RTC (RW) : ORIGIN = 0x50000000, LENGTH = 0x4000
@@ -32,8 +27,9 @@ MEMORY
   RAM  (RW)  : ORIGIN = 0x40810000, LENGTH = 0x5E610
 
   /* External Flash -- XIP-mapped via cache */
-  /* A project can reserve the end of its flash before loading this script. */
-  FLASH (RX) : ORIGIN = 0x42000000, LENGTH = MIN(__c6_nvm0, __c6_nvm1) - 0x42000000
+  FLASH (RX) : ORIGIN = 0x42000000, LENGTH = 0x1FA000
+  NVM1 (RW) : ORIGIN = 0x421FA000, LENGTH = 8K
+  NVM0 (RW) : ORIGIN = 0x421FC000, LENGTH = 16K
 }
 
 /* Direct Boot: flash offset 0 contains the ROM magic; entry follows it. */
@@ -47,6 +43,22 @@ SECTIONS
 		LONG(0xaedb041d);
 		LONG(0xaedb041d);
 	} > FLASH
+
+	nvm1 (NOLOAD) :
+	{
+		__start_nvm1 = .;
+		KEEP(*(nvm1))
+		. = ORIGIN(NVM1) + LENGTH(NVM1);
+		__stop_nvm1 = .;
+	} > NVM1
+
+	nvm0 (NOLOAD) :
+	{
+		__start_nvm0 = .;
+		KEEP(*(nvm0))
+		. = ORIGIN(NVM0) + LENGTH(NVM0);
+		__stop_nvm0 = .;
+	} > NVM0
 }
 
 /* Common sections keep .iram.text.vectors first and aligned to 256 bytes,
@@ -81,16 +93,3 @@ PROVIDE(esp_rom_spiflash_write = 0x4000014c);
 PROVIDE(esp_rom_spiflash_erase_sector = 0x40000144);
 
 ASSERT(__StackTop <= 0x4086E610, "ESP32-C6 stack overlaps reserved upper SRAM")
-
-__c6_stop0 = DEFINED(__stop_nvm0) ? __stop_nvm0 : __c6_flash_end;
-ASSERT(DEFINED(__start_nvm0) == DEFINED(__stop_nvm0), "Incomplete NVM0 bounds")
-ASSERT(!DEFINED(__start_nvm0) || (__c6_nvm0 > ORIGIN(FLASH) &&
-       __c6_nvm0 < __c6_stop0 && __c6_stop0 <= __c6_flash_end &&
-       ((__c6_nvm0 | __c6_stop0) & 0xfff) == 0), "Invalid NVM0 range")
-
-__c6_stop1 = DEFINED(__stop_nvm1) ? __stop_nvm1 : __c6_flash_end;
-ASSERT(DEFINED(__start_nvm1) == DEFINED(__stop_nvm1), "Incomplete NVM1 bounds")
-ASSERT(!DEFINED(__start_nvm1) || (__c6_nvm1 > ORIGIN(FLASH) &&
-       __c6_nvm1 < __c6_stop1 && __c6_stop1 <= __c6_flash_end &&
-       ((__c6_nvm1 | __c6_stop1) & 0xfff) == 0), "Invalid NVM1 range")
-ASSERT(__c6_stop0 <= __c6_nvm1 || __c6_stop1 <= __c6_nvm0, "Overlapping NVM regions")
