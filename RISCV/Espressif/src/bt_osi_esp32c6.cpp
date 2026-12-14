@@ -175,7 +175,9 @@ static esp_bt_controller_config_t s_Cfg = {
 	.ble_scan_classify_filter_enable = 1,
 	.csa2_select = 1,
 	.scan_backoff_upperlimitmax = 256,
-	.ble_chan_ass_en = 1,
+	// Controller 898f73c can lose the last link when stopping the channel
+	// assessment timer. The next LE Extended Create Connection returns 0x09.
+	.ble_chan_ass_en = 0,
 	.vhci_enabled = 1,
 	.adv_rsv_cnt = 1,
 	.conn_rsv_cnt = 1,

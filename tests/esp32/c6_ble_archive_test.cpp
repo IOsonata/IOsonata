@@ -384,6 +384,7 @@ static int Test(void)
 	REG32(0x60099000U) = 1;
 	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) || Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) || s_IrqMask != 0x90 ||
 		s_HfUsers != 1 || s_Cfg.rtc_freq != 100000U || s_Cfg.cpu_freq_mhz != 160 ||
+		s_Cfg.ble_chan_ass_en != 0 ||
 		s_Cfg.nimble_max_connections != TEST_LINKS || s_Cfg.ble_acl_buf_count != 10 ||
 		s_Cfg.ble_acl_buf_size != 255 || s_Cfg.main_xtal_freq != 40 || (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS))
 	{

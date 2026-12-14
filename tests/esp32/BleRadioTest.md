@@ -56,8 +56,16 @@ configuration in the example. The managed projects under
    `Found target 'UARTDemo'`, `BtAppEvtConnected` and `UART service discovered`.
 4. Send a short string from the C6 terminal. Check the peripheral terminal
    for the same bytes. Send a different string back to check notifications.
-5. Power cycle the peripheral. Check that the C6 scans again, reconnects,
-   discovers the service and transfers data both ways without a C6 reset.
+5. Reset only the peripheral while connected. Allow the previous link to
+   time out. Check that the C6 scans again, reconnects, discovers the UART
+   service and transfers data both ways. Repeat five times without resetting
+   the C6. A repeated HCI status of `0x09` means the controller has no free
+   connection slot.
+
+Controller 898f73c can lose the last connection slot when it stops the
+channel assessment timer. The C6 port disables automatic channel assessment
+for this revision. Channel selection algorithm #2 remains enabled. The
+central demo still uses a single link.
 
 If either direction is silent, send `stats` followed by Enter on the C6
 terminal after discovery and again after transferring a short string each

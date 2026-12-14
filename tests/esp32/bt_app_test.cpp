@@ -445,8 +445,10 @@ static void TestCentral()
 	scan.Param.Duration = 100;
 	assert(BtAppScanInit(&scan));
 	BtAppScan();
-	for (i = 0; i < 2; i++)
+	// Reuse the only link after repeated supervision timeouts and a clean disconnect.
+	for (i = 0; i < 6; i++)
 	{
+		disconnected[5] = i == 4 ? 0x13 : 0x08;
 		assert(s_Scanning && !s_Advertising);
 		assert(!s_Event(report, s_CtlrCtx));
 		Dispatch();
