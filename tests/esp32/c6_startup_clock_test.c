@@ -23,11 +23,41 @@ void Esp32RomClockUpdate(uint32_t CpuMHz)
 	s_RomUpdates++;
 }
 
+static void TestModemRam(void)
+{
+	const uintptr_t start = 0x40812000U;
+	const uint32_t size = 0x6000U;
+
+	REG(0x600990C4U) = 15U;
+	REG(0x60099000U) = 1U;
+	REG(0x60099008U) = UINT32_MAX;
+	REG(0x60099014U) = UINT32_MAX;
+	REG(0x60098010U) = 3U;
+	assert(!Esp32C6ModemRamEnable(start, 0));
+	assert(!Esp32C6ModemRamEnable(start, UINT32_MAX));
+	assert(!Esp32C6ModemRamEnable(0x40808000U, size));
+	REG(0x6009804CU) = 1U;
+	assert(!Esp32C6ModemRamEnable(start, size));
+	assert(REG(0x60098010U) == 3U && REG(0x60099000U) == 1U);
+	REG(0x6009804CU) = 3U;
+	assert(Esp32C6ModemRamEnable(start, size));
+	assert(Esp32C6ModemRamEnable(start, size));
+	assert(!Esp32C6ModemRamEnable(start, size + 1U));
+	assert(REG(0x60098010U) == 1U && REG(0x60099000U) == 3U);
+	assert(REG(0x60099010U) == start && REG(0x60099014U) == start + size - 1U);
+	assert(REG(0x60099018U) == 6U && REG(0x6009900CU) == 0U);
+	Esp32C6ModemRamDisable();
+	assert(REG(0x60098010U) == 3U && REG(0x60099000U) == 1U);
+	assert(REG(0x60099010U) == 0U && REG(0x60099014U) == UINT32_MAX);
+	assert(REG(0x60099018U) == 0U && REG(0x600990C4U) == 15U);
+}
+
 int main(void)
 {
 	void *mem = mmap((void *)0x60000000, 0xC0000, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
 	assert(mem != MAP_FAILED);
+	TestModemRam();
 	REG(0x60096110) = 2U << 8;
 	REG(0x60096118) = 0;
 	SystemCoreClockUpdate();

@@ -33,6 +33,20 @@ revisions. This leaves the MCU RTC and LF oscillator selection unchanged.
 The test prints `Controller init modem timer 100000 Hz` from register
 readback through `SystemPeriphClockGet()`.
 
+## C6 controller memory
+
+The MAC fetches the schedule and packet buffers directly from SRAM. On a
+direct boot with the reset access policy, System Core assigns the modem
+(master 4) to REE0 and grants read and write access to the static controller
+pool through HP_APM region 1. The grant excludes executable code, allocator
+metadata and the application stack. Region 0 and the access filters remain
+enabled. See ESP32-C6 Technical Reference Manual, chapter 16.
+
+The port leaves an already unrestricted path alone. If REE0 or region 1
+is occupied by an incompatible configuration, initialization fails with
+`-16`. On a failed controller start the port releases its own grant.
+Power cycle after programming to check the direct-boot settings.
+
 ## Install the radio files
 
 From the IOsonata repository, run:
@@ -121,6 +135,7 @@ If initialization fails, record the complete UART output. For C6 error
 | -12, -13 | Controller event brokers or packet pools |
 | -14 | Bluetooth address or HCI enable |
 | -15 | Link layer or interrupt startup |
+| -16 | Modem SRAM access unavailable or register readback failed |
 | Other | Return value from the PHY or controller |
 
 On C3, a disabled controller still reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.
@@ -165,12 +180,14 @@ python3 tests/esp32/run_c6_ble_archive.py
 ```
 
 The first test checks both C6 modem timer sources, APB isolation and clock
-restoration. The second runs the installed controller archive with simulated registers, interrupts
+restoration. It also checks the modem SRAM bounds, rejection of a busy
+access mode and release of the memory grant. The second runs the installed controller archive with simulated registers, interrupts
 and baseband functions. It tests a stopped RNG and a changing low byte through
 the production random callback. It checks startup, Reset Command
 Complete, an unsupported vendor command, extended advertising parameters
 and data, ten enable/disable cycles, pool reuse and event cancellation.
-Each cycle models completion of the three advertising descriptors before
+Each cycle checks the addresses of all three advertising descriptors
+against the configured SRAM range and models their completion before
 raising the schedule-end interrupt. It also injects a separate MAC status
 bit and verifies acknowledgement by the handler installed for source 4.
 It cannot test radio timing, actual interrupt delivery or transmitted packets.

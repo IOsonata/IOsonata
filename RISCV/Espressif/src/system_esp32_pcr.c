@@ -445,6 +445,90 @@ uint32_t SystemCoreClockGet(void)
 #define MODEM_LP_TIMER_EN (1U << 3)
 #define MODEM_LP_TIMER_XTAL (1U << 2)
 
+/* C6 TRM chapter 16. The modem (master 4) fetches descriptors and packet
+ * buffers through HP_APM M1. Direct boot leaves the default deny region
+ * enabled. Reserve REE0 and region 1 for the modem's static SRAM only. */
+#define MODEM_MASTER_MODE MODEM_REG(ESP32_TEE_BASE + 0x10U)
+#define HP_APM_FILTER MODEM_REG(ESP32_HP_APM_BASE)
+#define HP_APM_REGION_START MODEM_REG(ESP32_HP_APM_BASE + 0x10U)
+#define HP_APM_REGION_END MODEM_REG(ESP32_HP_APM_BASE + 0x14U)
+#define HP_APM_REGION_ATTR MODEM_REG(ESP32_HP_APM_BASE + 0x18U)
+#define HP_APM_PATHS MODEM_REG(ESP32_HP_APM_BASE + 0xC4U)
+#define HP_APM_REGION1 (1U << 1)
+#define HP_APM_REE0_RW 6U
+#define MODEM_REE0 1U
+#define MODEM_REE2 3U
+
+static bool s_ModemRam;
+
+void Esp32C6ModemRamDisable(void)
+{
+	if (s_ModemRam)
+	{
+		HP_APM_FILTER &= ~HP_APM_REGION1;
+		MODEM_MASTER_MODE = MODEM_REE2;
+		HP_APM_REGION_ATTR = 0;
+		HP_APM_REGION_START = 0;
+		HP_APM_REGION_END = UINT32_MAX;
+		s_ModemRam = false;
+	}
+}
+
+bool Esp32C6ModemRamEnable(uintptr_t Start, uint32_t Size)
+{
+	uint32_t end;
+	unsigned i;
+
+	if (!Size || Start < 0x40810000U || Start >= 0x40880000U || Size > 0x40880000U - Start)
+	{
+		return false;
+	}
+	end = Start + Size - 1U;
+	/* A previous boot stage may already permit modem DMA. */
+	if (!(HP_APM_PATHS & (1U << 1)) || MODEM_MASTER_MODE == 0)
+	{
+		return true;
+	}
+	if (MODEM_MASTER_MODE == MODEM_REE0 && (HP_APM_FILTER & HP_APM_REGION1) &&
+		HP_APM_REGION_START == Start && HP_APM_REGION_END == end &&
+		HP_APM_REGION_ATTR == HP_APM_REE0_RW)
+	{
+		return true;
+	}
+	/* Never repurpose another user's region or grant access to a master
+	 * already using REE0. Only configure the reset policy. */
+	if (MODEM_MASTER_MODE != MODEM_REE2 || HP_APM_FILTER != 1U ||
+		MODEM_REG(ESP32_HP_APM_BASE + 0x0CU) || HP_APM_REGION_ATTR ||
+		HP_APM_REGION_START || HP_APM_REGION_END != UINT32_MAX)
+	{
+		return false;
+	}
+	for (i = 0; i < 26; i++)
+	{
+		/* ESP32-C6 soc/apm_defs.h, APM_MASTER_MASK_ALL. */
+		if ((0x03CD007FU & (1U << i)) && MODEM_REG(ESP32_TEE_BASE + 4U * i) == MODEM_REE0)
+		{
+			return false;
+		}
+	}
+	HP_APM_REGION_START = Start;
+	HP_APM_REGION_END = end;
+	HP_APM_REGION_ATTR = HP_APM_REE0_RW;
+	s_ModemRam = true;
+	if (HP_APM_REGION_START == Start && HP_APM_REGION_END == end &&
+		HP_APM_REGION_ATTR == HP_APM_REE0_RW)
+	{
+		MODEM_MASTER_MODE = MODEM_REE0;
+		HP_APM_FILTER |= HP_APM_REGION1;
+		if (MODEM_MASTER_MODE == MODEM_REE0 && (HP_APM_FILTER & HP_APM_REGION1))
+		{
+			return true;
+		}
+	}
+	Esp32C6ModemRamDisable();
+	return false;
+}
+
 uint32_t Esp32C6Revision(void)
 {
 	uint32_t rev = MODEM_REG(ESP32_EFUSE_BASE + 0x50U);

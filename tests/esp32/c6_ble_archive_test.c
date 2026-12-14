@@ -153,7 +153,10 @@ static bool CompleteSchedule(void)
 			return false;
 		}
 		entry = (uint32_t *)(0x40800000U | offset);
-		if (!(entry[10] & 0x2000U))
+		/* Check the entire descriptor before touching simulated DMA data. */
+		if ((uintptr_t)entry < REG32(0x60099010U) ||
+			(uintptr_t)entry + 55U > REG32(0x60099014U) ||
+			!(entry[10] & 0x2000U))
 		{
 			return false;
 		}
@@ -186,6 +189,12 @@ static int Test(void)
 	unsigned j;
 	int i;
 
+	/* C6 direct boot. M1 filters non-CPU accesses to HP SRAM. */
+	REG32(0x60098010U) = 3;
+	REG32(0x60099000U) = 1;
+	REG32(0x60099008U) = UINT32_MAX;
+	REG32(0x60099014U) = UINT32_MAX;
+	REG32(0x600990C4U) = 15;
 	REG32(ESP32_EFUSE_BASE + 0x44) = 0x11223344;
 	REG32(ESP32_EFUSE_BASE + 0x48) = 0x02AB;
 	PCR_SYSCLK_CONF_REG = (1U << 16) | (2U << 8);
@@ -213,11 +222,27 @@ static int Test(void)
 	}
 	s_Status = 0;
 	PCR_SYSCLK_CONF_REG = (1U << 16) | (2U << 8);
+	/* An existing region must survive a rejected cold start. */
+	REG32(0x60099000U) = 3;
+	if (Esp32BtLlInit() != -16 || s_HfUsers || s_IrqMask ||
+		REG32(0x60099000U) != 3 || REG32(0x60098010U) != 3)
+	{
+		return 16;
+	}
+	s_Status = 0;
+	REG32(0x60099000U) = 1;
 	if (Esp32BtLlInit() || Esp32BtLlInit() || s_IrqMask != 0x90 ||
 		s_HfUsers != 1 || s_Cfg.rtc_freq != 100000U || s_Cfg.cpu_freq_mhz != 160 ||
 		s_Cfg.main_xtal_freq != 40 || (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS))
 	{
 		return 1;
+	}
+	if (REG32(0x600990C4U) != 15 || REG32(0x60099000U) != 3 ||
+		REG32(0x60098010U) != 1 || REG32(0x60099018U) != 6 ||
+		REG32(0x60099010U) != (uintptr_t)&s_RadioRam ||
+		REG32(0x60099014U) != (uintptr_t)&s_RadioRam + sizeof(s_RadioRam) - 1U)
+	{
+		return 17;
 	}
 	r_ble_hci_trans_cfg_hs(Receive, NULL, NULL, NULL);
 	if (!Command(reset, 0) || !Command(vendor, 1))

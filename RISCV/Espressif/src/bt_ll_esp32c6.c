@@ -102,7 +102,22 @@ typedef struct {
 	uint32_t Busy;
 } BtPool_t;
 
-#define BT_POOL(Size, Count) { (uint8_t *)(uint64_t[(Count) * (Size) / 8]){ 0 }, Size, Count, 0 }
+/* One contiguous DMA window. Keep allocator metadata outside it. */
+static struct {
+	uint64_t Block16x32[16 * 32 / 8];
+	uint64_t Block32x32[32 * 32 / 8];
+	uint64_t Block32x24[32 * 24 / 8];
+	uint64_t Block64x32[64 * 32 / 8];
+	uint64_t Block128x32[128 * 32 / 8];
+	uint64_t Block320x24[320 * 24 / 8];
+	uint64_t Block640x4[640 * 4 / 8];
+	uint64_t Block1088x2[1088 * 2 / 8];
+	uint64_t Block1536x1[1536 * 1 / 8];
+	uint64_t Block2112x1[2112 * 1 / 8];
+	uint64_t Block2560x1[2560 * 1 / 8];
+} s_RadioRam;
+
+#define BT_POOL(Size, Count) { (uint8_t *)s_RadioRam.Block##Size##x##Count, Size, Count, 0 }
 
 static BtPool_t s_Pool[] = {
 	BT_POOL(16, 32),
@@ -554,6 +569,10 @@ static int ControllerInit(void)
 	{
 		return -9;
 	}
+	if (!Esp32C6ModemRamEnable((uintptr_t)&s_RadioRam, sizeof(s_RadioRam)))
+	{
+		return -16;
+	}
 	if (esp_register_ext_funcs(&s_Ext) || esp_register_npl_funcs(&s_Npl) ||
 		ble_osi_coex_funcs_register(&s_Coex) || esp_ble_register_bb_funcs())
 	{
@@ -596,6 +615,7 @@ int Esp32BtLlInit(void)
 		{
 			DisableIrq(&s_Mac);
 			DisableIrq(&s_Rtc);
+			Esp32C6ModemRamDisable();
 			Esp32BtPhyDisable();
 			if (!s_Status)
 			{
