@@ -202,6 +202,7 @@ int main()
 	alignas(4) uint8_t readback[sizeof(pattern)];
 	unsigned i;
 	int count;
+	const char *pInitial;
 
 	if (!s_Uart.Init(s_UartCfg))
 	{
@@ -271,12 +272,14 @@ int main()
 	}
 	if (memcmp(pattern, readback, sizeof(pattern)) == 0)
 	{
-		printf("Before writing: found all 128 bytes of the test pattern in memory.\r\n");
+		pInitial = "Before writing: found all 128 bytes of the test pattern in memory.\r\n";
 	}
 	else
 	{
-		printf("Before writing: the test pattern is absent or incomplete.\r\n");
+		pInitial = "Before writing: the test pattern is absent or incomplete.\r\n";
 	}
+
+	printf("%s", pInitial);
 
 	if (cfg.EraseSize)
 	{
@@ -308,6 +311,13 @@ int main()
 	printf("To check retention, power the board off and on. Look for the test pattern before writing.\r\n");
 	while (true)
 	{
+#ifdef NVM_DEMO_REPORT_INTERVAL_MS
+		// A USB serial adapter may reconnect after the startup messages.
+		msDelay(NVM_DEMO_REPORT_INTERVAL_MS);
+		printf("%s", pInitial);
+		printf("PASS: all %u bytes read back exactly as written.\r\n", (unsigned)sizeof(pattern));
+#else
 		msDelay(1000);
+#endif
 	}
 }
