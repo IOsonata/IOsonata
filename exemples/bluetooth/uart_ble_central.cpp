@@ -184,10 +184,13 @@ McuOsc_t g_McuOsc = MCUOSC;
 // BLE
 #define BLEFIFOSIZE				CFIFO_MEMSIZE(PACKET_SIZE)
 
-// Target BLE peripheral device, which requires 2 pieces of info
-//  - Name : the advertising name of the device
-//  - MAC address of the device
-#define TARGET_BRIDGE_DEV_NAME	"BlePrbs_SDC"	//!< Name of BLE peripheral device to be scanned
+#ifndef TARGET_BRIDGE_DEV_NAME
+#define TARGET_BRIDGE_DEV_NAME	"BlePrbs_SDC"
+#endif
+
+#ifndef UART_DMA_MODE
+#define UART_DMA_MODE			true
+#endif
 
 // Diagnostic only; the bridge forwards without checking by default.
 // Enable only when receiving the PRBS test stream. Ordinary UART payloads
@@ -294,13 +297,13 @@ UARTCfg_t g_UartCfg = {
 	.pRxMem = s_UartRxFifo,
 	.TxMemSize = sizeof(s_UartTxFifo),
 	.pTxMem = s_UartTxFifo,
-	.bDMAMode = true,
+	.bDMAMode = UART_DMA_MODE,
 };
 
 // UART object instance
 UART g_Uart;
 
-static const BtGapScanCfg_t s_ScanParams = {
+static BtGapScanCfg_t s_ScanParams = {
 	.Type = BTSCAN_TYPE_ACTIVE,
 	.Param = {
 		.OwnAddrType = BTADDR_TYPE_RAND,
@@ -491,9 +494,16 @@ void BtAppEvtDisconnected(uint16_t ConnHdl)
 	BtAppScan();
 }
 
+void BtAppEvtConnectFailed(void)
+{
+	g_Uart.printf("Connection failed, restarting scan\r\n");
+	BtAppScan();
+}
+
 bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvLen, uint8_t *pAdvData)
 {
 	char name[32] = {0};
+	BtGapPeerAddr_t add = {};
 	size_t l = BtAdvDataGetDevName(pAdvData, AdvLen, name, sizeof(name));
 
 	if (l > 0)
@@ -509,12 +519,16 @@ bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvL
 		if (strcmp(name, TARGET_BRIDGE_DEV_NAME) == 0)
 		{
 			g_Uart.printf("Found target '%s'. Stop Scan\r\n", TARGET_BRIDGE_DEV_NAME);
-			BtGapScanStop();
+			BtAppScanStop();
 
-			BtGapPeerAddr_t add = {.Type = AddrType};
+			add.Type = AddrType;
 			memcpy(add.Addr, Addr, 6);
 
-			BtGapConnect(&add, &s_ConnParams);
+			if (!BtGapConnect(&add, &s_ConnParams))
+			{
+				g_Uart.printf("Connection request refused, restarting scan\r\n");
+				BtAppScan();
+			}
 			return false; // stop scan reporting
 		}
 	}
@@ -1281,8 +1295,11 @@ int main()
 #endif
 	UartBleOobInit();
 
-	// Register the non-GATT service and its characteristics
-	BtAppScanInit((BtGapScanCfg_t*)&s_ScanParams);
+	if (!BtAppScanInit(&s_ScanParams))
+	{
+		g_Uart.printf("BtAppScanInit failed\r\n");
+		return 1;
+	}
 
 	BtAppScan();
 

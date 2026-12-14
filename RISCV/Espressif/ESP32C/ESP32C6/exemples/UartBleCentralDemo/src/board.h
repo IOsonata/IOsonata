@@ -1,0 +1,71 @@
+/**-------------------------------------------------------------------------
+@file	board.h
+
+@brief	ESP32-C6 pin assignments for UartBleCentralDemo.
+
+UART0 uses GPIO16 for TX and GPIO17 for RX. Use a 3.3 V UART adapter
+with a common ground. GPIO6 drives the connection LED.
+
+@author	Hoang Nguyen Hoan
+@date	May 2026
+
+@license
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission to use, copy, modify, and distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright
+notice and this permission notice appear in all copies, and none of the
+names : I-SYST or its contributors may be used to endorse or
+promote products derived from this software without specific prior written
+permission.
+
+For info or contributing contact : hnhoan at i-syst dot com
+
+THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND ANY
+EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+----------------------------------------------------------------------------*/
+
+#ifndef __BOARD_H__
+#define __BOARD_H__
+
+
+#include "coredev/iopincfg.h"
+#include "esp32xx_uart.h"
+
+// *** ESP32C6 UART console
+#define TARGET_BRIDGE_DEV_NAME	"UARTDemo"
+#define UART_DMA_MODE			false
+#define UART_DEVNO          0
+
+#define UART_RX_PORT        0
+#define UART_RX_PIN         17
+#define UART_RX_PINOP       ESP32_PINOP_U0RXD
+
+#define UART_TX_PORT        0
+#define UART_TX_PIN         16
+#define UART_TX_PINOP       ESP32_PINOP_U0TXD
+
+#define UART_CTS_PORT       -1
+#define UART_CTS_PIN        -1
+#define UART_CTS_PINOP      IOPINOP_GPIO
+
+#define UART_RTS_PORT       -1
+#define UART_RTS_PIN        -1
+#define UART_RTS_PINOP      IOPINOP_GPIO
+
+#define CONNECT_LED_PORT 0
+#define CONNECT_LED_PIN 6
+#define CONNECT_LED_LOGIC 1
+#define LED_PINS { { 0, 6, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL } }
+
+#endif

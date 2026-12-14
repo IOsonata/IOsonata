@@ -214,7 +214,7 @@ static volatile bool s_Retry;
 static BtIrq_t s_Mac = { NULL, NULL, BT_MAC_SOURCE, 16 };
 static BtIrq_t s_Rtc = { NULL, NULL, BT_RTC_SOURCE, 17 };
 
-/* Link layer, scanner and up to two peripheral connections. */
+/* Link layer, scanner and up to two connections across both roles. */
 static LlCallout_t s_Callouts[16];
 
 static uint32_t Enter(void);

@@ -46,6 +46,9 @@ SOFTWARE.
 #define ESP32_BT_MAX_BUFFERS	10
 #define ESP32_BT_MAX_DATA_LEN	251
 
+// Only applications that use the generic scan module resolve this reference.
+extern "C" __attribute__((weak)) void (* const g_pBtHciCtlrCentralSupport)(void);
+
 static BtHciCtlrDev_t *s_pBtHciCtlr;
 static bool s_Peripheral;
 static bool s_Link;
@@ -259,7 +262,7 @@ uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void
 
 bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
-	uint8_t links;
+	uint16_t links;
 	uint8_t buffers;
 	int status;
 
@@ -268,7 +271,8 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		return false;
 	}
 	BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_NONE, 0);
-	if (!pCfg->Role || (pCfg->Role & ~(BT_GAP_ROLE_BROADCASTER | BT_GAP_ROLE_PERIPHERAL)))
+	if (!pCfg->Role || (pCfg->Role & ~(BT_GAP_ROLE_BROADCASTER | BT_GAP_ROLE_PERIPHERAL |
+									 BT_GAP_ROLE_OBSERVER | BT_GAP_ROLE_CENTRAL)))
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CENTRAL_SUPPORT, pCfg->Role);
 		return false;
@@ -279,8 +283,34 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_PERIPHERAL_SUPPORT, pCfg->Role);
 		return false;
 	}
+	if (pCfg->Role & (BT_GAP_ROLE_CENTRAL | BT_GAP_ROLE_OBSERVER))
+	{
+		if (&g_pBtHciCtlrCentralSupport == nullptr)
+		{
+			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CENTRAL_SUPPORT, pCfg->Role);
+			return false;
+		}
+		g_pBtHciCtlrCentralSupport();
+	}
+
+	// BtGapConnect starts link support on demand. Reserve the controller
+	// memory for outgoing connections before scanning starts.
+	if (pCfg->Role & BT_GAP_ROLE_CENTRAL)
+	{
+		if (!pCfg->PeriphDevMax)
+		{
+			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, 0);
+			return false;
+		}
+		links += pCfg->PeriphDevMax;
+	}
+	else if (pCfg->PeriphDevMax)
+	{
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, pCfg->PeriphDevMax);
+		return false;
+	}
 	buffers = pCfg->TxPktCount > pCfg->RxPktCount ? pCfg->TxPktCount : pCfg->RxPktCount;
-	if (links > ESP32_BT_MAX_LINKS || pCfg->PeriphDevMax ||
+	if (links > ESP32_BT_MAX_LINKS ||
 		pCfg->PeriodicAdvCount || pCfg->PeriodicSyncCount || pCfg->PawrAdvCount || pCfg->PawrSyncCount ||
 		buffers > ESP32_BT_MAX_BUFFERS || pCfg->MaxDataLen > ESP32_BT_MAX_DATA_LEN)
 	{
@@ -292,7 +322,7 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MEM_POOL, pDev->PacketSize);
 		return false;
 	}
-	status = Esp32C6OsiInit(links, buffers ? buffers : 4,
+	status = Esp32C6OsiInit((uint8_t)links, buffers ? buffers : 4,
 							 pCfg->MaxDataLen ? pCfg->MaxDataLen : ESP32_BT_MAX_DATA_LEN, pCfg->TxPower);
 	if (status == ESP32_BT_POOL_ERROR)
 	{
@@ -331,11 +361,6 @@ void BtHciCtlrPeripheralSupport(void)
 void BtHciCtlrLinkSupport(void)
 {
 	s_Link = true;
-}
-
-// Unsupported role requests are diagnosed in BtHciCtlrStart.
-void BtHciCtlrCentralSupport(void)
-{
 }
 
 void BtHciCtlrPeriodicAdvSupport(void)

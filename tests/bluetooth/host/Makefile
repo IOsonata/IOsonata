@@ -58,6 +58,7 @@ TEST_NAMES := \
 	bt_hci_uart_test \
 	bt_hci_h4_ctlr_test \
 	bt_app_esp32c3_test \
+	bt_app_esp32c6_central_test \
 	bt_app_esp32c6_test \
 	bt_hci_esp32c3_test \
 	bt_hci_esp32c6_test \
@@ -252,6 +253,9 @@ bt_app_esp32c3_test_EXTRA := $(bt_hci_esp32c3_test_EXTRA) $(CRC_OBJ)
 bt_app_esp32c6_test_CPPFLAGS := $(bt_hci_esp32c6_test_CPPFLAGS)
 bt_app_esp32c6_test_SOURCES := $(ESP_BT_APP_SOURCES) $(ESP_BT_C6)
 bt_app_esp32c6_test_EXTRA := $(bt_hci_esp32c6_test_EXTRA) $(CRC_OBJ)
+bt_app_esp32c6_central_test_CPPFLAGS := $(bt_app_esp32c6_test_CPPFLAGS) -DTEST_CENTRAL
+bt_app_esp32c6_central_test_SOURCES := $(bt_app_esp32c6_test_SOURCES) $(ROOT)/src/bluetooth/bt_scan_hci.cpp
+bt_app_esp32c6_central_test_EXTRA := $(bt_app_esp32c6_test_EXTRA)
 
 bt_hci_h4_ipc_test_CPPFLAGS := -I$(ROOT)/tests/dfu/hostport
 bt_hci_h4_ipc_test_SOURCES := \

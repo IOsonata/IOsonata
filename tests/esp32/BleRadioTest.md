@@ -7,16 +7,18 @@ projects. On C6, `BtAppInit()` starts a connectable peripheral named
 The C3 test remains a broadcaster and C3 cold boot is deferred.
 
 The ESP32-C6 port uses controller 898f73c for one advertising set and
-up to two peripheral links. The application selects the role and link count.
+up to two links shared between peripheral and central roles. The application selects the role and link count.
 The controller initializes the PHY and HCI callbacks at startup.
 The C6 MAC and RTC interrupt handlers use CPU inputs 16 and 17. The controller's existing
 alarm queue handles connection timeouts. On expiry, the interrupt posts
 the event through `BtEvtQue()` for foreground processing. Stopping or
 rearming a timeout invalidates any queued expiry.
 
-The previous C6 broadcaster passed over-the-air discovery and discovery
-after a power cycle. The peripheral test below requires board validation.
-Pairing, scanning and controller sleep are outside this test.
+On C6, BleAdvertiser passed discovery after a power cycle and its data
+counter advanced. UartBleDemo passed simultaneous connections from two
+centrals, notifications to both, independent writes and reconnection of
+either central while the other stayed connected. C6 operation as a central
+still needs board validation. Pairing and controller sleep are untested.
 
 ## Generic C6 examples
 
@@ -41,6 +43,20 @@ configuration in the example. The managed projects under
 4. Disconnect one central. Check that the other still receives notifications
    and that the disconnected central can scan and reconnect. Repeat with
    the roles reversed.
+
+## C6 central test
+
+1. Run the generic UartBleDemo on a second board. Verify that it advertises
+   as `UARTDemo` and has a free connection slot.
+2. Build the ESP32C6 library and `UartBleCentralDemo/ioc` in the same
+   configuration. The project links `exemples/bluetooth/uart_ble_central.cpp`.
+   Its board header selects `UARTDemo` and interrupt-driven UART0.
+3. Open UART0 at 1000000 baud, 8N1. Reset the C6. Expect `UART BLE Central Demo`,
+   `Found target 'UARTDemo'`, `BtAppEvtConnected` and `UART service discovered`.
+4. Send a short string from the C6 terminal. Check the peripheral terminal
+   for the same bytes. Send a different string back to check notifications.
+5. Power cycle the peripheral. Check that the C6 scans again, reconnects,
+   discovers the service and transfers data both ways without a C6 reset.
 
 ## C6 clock ownership
 
