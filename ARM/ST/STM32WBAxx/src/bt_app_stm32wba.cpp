@@ -1497,7 +1497,7 @@ static_assert(CFG_BLE_NUM_STATE_MACHINES >= CFG_BLE_NUM_LINK &&
 			  "The WBA controller supports 1 to 20 state machines and needs one per link.");
 
 // The stack's NVM cache: bonds and GATT server state, preloaded from the
-// PDS before init and persisted through BLEPLAT_NvmStore. In 64 bit words,
+// NvmRecord before init and persisted through BLEPLAT_NvmStore. In 64 bit words,
 // 1..1024 per blestack.h.
 
 // Host event FIFO, in 16-bit words. Allow a burst of eight full-size

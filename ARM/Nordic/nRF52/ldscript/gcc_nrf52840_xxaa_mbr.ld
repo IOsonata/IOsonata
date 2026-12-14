@@ -1,4 +1,4 @@
-/* NVM0: 8 KB Bluetooth PDS; NVM1: 4 KB user storage.
+/* NVM0: 8 KB Bluetooth bonds; NVM1: 4 KB user storage.
  * MBR + Nordic DFU: both regions precede the bootloader.
  * Flash reservations are page-aligned (nRF52 4 KB erase pages).
  */

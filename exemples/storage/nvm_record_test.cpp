@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
-@example	pds_test.cpp
+@example	nvm_record_test.cpp
 
-@brief	Host test for the bt_pds record store over a real Nvm.
+@brief	Host test for the generic NVM record store over a real Nvm.
 
 		The store runs on the same Nvm driver a target uses, over a mock
 		memory controller interface (DEVINTRF_TYPE_MEMCTRL) rather than a
@@ -26,9 +26,9 @@
 Build and run on the host:
 
   g++ -std=gnu++23 -O1 -I include -I include/storage -I Linux/include \
-	  exemples/bluetooth/pds_test.cpp src/bluetooth/bt_pds.cpp \
-	  src/storage/nvm.cpp src/device.cpp src/device_intrf.cpp -o pds_test
-  ./pds_test
+	  exemples/storage/nvm_record_test.cpp src/storage/nvm_record.cpp \
+	  src/storage/nvm.cpp src/device.cpp src/device_intrf.cpp -o nvm_record_test
+  ./nvm_record_test
 
 		Like nvm_test.cpp this needs a do nothing iopinctrl.h on the include
 		path, because nvm.cpp includes that per target header for the write
@@ -73,7 +73,7 @@ SOFTWARE.
 #include "device_intrf.h"
 #include "coredev/spi.h"
 #include "storage/nvm.h"
-#include "bluetooth/bt_pds.h"
+#include "storage/nvm_record.h"
 
 // ---------------------------------------------------------------------------
 // Test bookkeeping
@@ -104,12 +104,12 @@ static void MemStopTx(DevIntrf_t *);
 static void MockPowerOff(DevIntrf_t *);
 static void *MockGetHandle(DevIntrf_t *);
 
-#define PDS_SECTOR_SIZE		4096U
-#define PDS_MAX_SECTORS		4U
-#define PDS_MAX_REGION		(PDS_MAX_SECTORS * PDS_SECTOR_SIZE)
-#define PDS_PAGE_SIZE		64U
+#define NVM_RECORD_SECTOR_SIZE		4096U
+#define TEST_MAX_SECTORS		4U
+#define NVM_RECORD_MAX_REGION		(TEST_MAX_SECTORS * NVM_RECORD_SECTOR_SIZE)
+#define NVM_RECORD_PAGE_SIZE		64U
 
-static uint8_t s_Mem[PDS_MAX_REGION];
+static uint8_t s_Mem[NVM_RECORD_MAX_REGION];
 static uint32_t s_RegionSize;
 
 // What the controller takes. Nothing derives this; it is the part talking.
@@ -119,6 +119,7 @@ static uint32_t s_WriteGran;
 // page chunk is one, an erase of a unit is one. The address phase is not a
 // programming operation and is not counted.
 static uint32_t s_OpCount;
+static uint32_t s_Erases[TEST_MAX_SECTORS];
 
 // Power loss. -1 disables it; otherwise the operation this many away lands
 // only s_CutKeep bytes and everything after it fails until the next boot.
@@ -178,20 +179,21 @@ public:
 
 static MemCtrlIntrf s_Bus;
 static Nvm s_Nvm;
+static NvmRecord s_Record;
 
 typedef std::map<uint32_t, std::vector<uint8_t> > Model_t;
 
-#define PDS_REC_MAGIC		0x53445042UL	// "BPDS"
-#define PDS_SECTOR_MAGIC	0x32534450UL	// "PDS2"
-#define PDS_SECTOR_HDR		24U
-#define PDS_REC_HDR			16U
+#define NVM_RECORD_MAGIC		0x53445042UL	// "BPDS"
+#define NVM_RECORD_SECTOR_MAGIC	0x32534450UL	// "PDS2"
+#define NVM_RECORD_SECTOR_HDR		24U
+#define NVM_RECORD_HDR			16U
 
 // How much of a torn programming operation is left behind. A programming
 // operation here is a whole page chunk, so the interesting sizes run past one
 // write unit: half a unit tears a unit in the middle, and a whole chunk is
 // the operation that finished and lost power before its result was read.
-#define BT_PDS_TEAR_POINTS	5U
-#define BT_PDS_TEARS(g)		{ 0U, (g) / 2U, (g), (g) * 2U, PDS_PAGE_SIZE }
+#define NVM_RECORD_TEAR_POINTS	5U
+#define NVM_RECORD_TEARS(g)		{ 0U, (g) / 2U, (g), (g) * 2U, NVM_RECORD_PAGE_SIZE }
 
 // The write that was in flight when the power went. Its record may be whole
 // on the medium or not, and the store never said which, so the id it names is
@@ -242,6 +244,7 @@ static void MediumWipe(uint32_t RegionSize, uint32_t Gran)
 	s_RegionSize = RegionSize;
 	s_WriteGran = Gran;
 	s_OpCount = 0;
+	memset(s_Erases, 0, sizeof(s_Erases));
 	s_CutCountdown = -1;
 	s_CutKeep = 0;
 	s_Dead = false;
@@ -258,6 +261,8 @@ static void MediumArmCut(uint32_t OpIndex, uint32_t Keep)
 
 static void MediumPowerUp(void)
 {
+	// A reset also releases the interface interrupted during a transfer.
+	atomic_flag_clear(&s_Bus.vDev.bBusy);
 	s_CutCountdown = -1;
 	s_Dead = false;
 }
@@ -290,18 +295,19 @@ extern "C" int NvmMcuErase(uintptr_t Addr)
 	{
 		return -EIO;
 	}
-	if ((Addr % PDS_SECTOR_SIZE) != 0U || Addr + PDS_SECTOR_SIZE > s_RegionSize)
+	if ((Addr % NVM_RECORD_SECTOR_SIZE) != 0U || Addr + NVM_RECORD_SECTOR_SIZE > s_RegionSize)
 	{
 		s_AlignFault++;
 
 		return -EINVAL;
 	}
-	if (s_EraseFailSector >= 0 && Addr == (uintptr_t)s_EraseFailSector * PDS_SECTOR_SIZE)
+	if (s_EraseFailSector >= 0 && Addr == (uintptr_t)s_EraseFailSector * NVM_RECORD_SECTOR_SIZE)
 	{
 		return -EIO;
 	}
 
-	memset(&s_Mem[Addr], 0xFF, MediumTake(PDS_SECTOR_SIZE));
+	s_Erases[Addr / NVM_RECORD_SECTOR_SIZE]++;
+	memset(&s_Mem[Addr], 0xFF, MediumTake(NVM_RECORD_SECTOR_SIZE));
 
 	return s_Dead ? -EIO : 0;
 }
@@ -430,8 +436,8 @@ static NvmCfg_t MemCfg(uint32_t Gran)
 
 	memset(&cfg, 0, sizeof(cfg));
 	cfg.TotalSize = s_RegionSize;
-	cfg.EraseSize = PDS_SECTOR_SIZE;
-	cfg.PageSize = PDS_PAGE_SIZE;
+	cfg.EraseSize = NVM_RECORD_SECTOR_SIZE;
+	cfg.PageSize = NVM_RECORD_PAGE_SIZE;
 	cfg.WriteGran = Gran;
 	cfg.AddrSize = 4;
 	cfg.WrProtPin = { -1, -1, 0, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL };
@@ -469,7 +475,7 @@ static int Boot(uint32_t Gran)
 		return -EIO;
 	}
 
-	return BtPdsInit(&s_Nvm);
+	return s_Record.Init(&s_Nvm);
 }
 
 // ---------------------------------------------------------------------------
@@ -491,12 +497,12 @@ static std::vector<uint8_t> MakeVal(uint32_t Seed, uint32_t Len)
 
 static bool ModelMatches(const Model_t &Model, const char *pWhat)
 {
-	uint8_t buf[BT_PDS_RECORD_DATA_MAX];
+	uint8_t buf[NVM_RECORD_DATA_MAX];
 	bool ok = true;
 
 	for (Model_t::const_iterator it = Model.begin(); it != Model.end(); ++it)
 	{
-		ssize_t n = BtPdsRead(it->first, buf, sizeof(buf));
+		ssize_t n = s_Record.Read(it->first, buf, sizeof(buf));
 
 		if (n != (ssize_t)it->second.size() ||
 			memcmp(buf, it->second.data(), it->second.size()) != 0)
@@ -533,12 +539,12 @@ static uint32_t PadTo(uint32_t x, uint32_t u)
 // Offset of the Nth record in sector 0, or 0 when there is no such record.
 static uint32_t FindRecord(uint32_t Nth, uint32_t Gran)
 {
-	uint32_t off = PadTo(PDS_SECTOR_HDR, Gran);
+	uint32_t off = PadTo(NVM_RECORD_SECTOR_HDR, Gran);
 	uint32_t seen = 0;
 
-	while (off + PDS_REC_HDR <= PDS_SECTOR_SIZE)
+	while (off + NVM_RECORD_HDR <= NVM_RECORD_SECTOR_SIZE)
 	{
-		if (MemWord(off) != PDS_REC_MAGIC)
+		if (MemWord(off) != NVM_RECORD_MAGIC)
 		{
 			return 0;
 		}
@@ -553,7 +559,7 @@ static uint32_t FindRecord(uint32_t Nth, uint32_t Gran)
 
 		uint32_t dataLen = len == 0xFFFFU ? 0U : len;
 
-		off += PadTo(PDS_REC_HDR + dataLen, Gran);
+		off += PadTo(NVM_RECORD_HDR + dataLen, Gran);
 		seen++;
 	}
 
@@ -569,37 +575,37 @@ static void TestLayout(uint32_t Gran)
 {
 	printf("--- layout, unit %u\n", Gran);
 
-	MediumWipe(2U * PDS_SECTOR_SIZE, Gran);
+	MediumWipe(2U * NVM_RECORD_SECTOR_SIZE, Gran);
 	if (Mounted(Boot(Gran), "layout") == false)
 	{
 		return;
 	}
 
-	CHECK(MemWord(0) == PDS_SECTOR_MAGIC, "layout: sector header at the base");
+	CHECK(MemWord(0) == NVM_RECORD_SECTOR_MAGIC, "layout: sector header at the base");
 
 	std::vector<uint8_t> a = MakeVal(1, 4);
 	std::vector<uint8_t> b = MakeVal(2, 4);
 
-	CHECK(BtPdsWrite(0x11, a.data(), a.size()) == (ssize_t)a.size(),
+	CHECK(s_Record.Write(0x11, a.data(), a.size()) == (ssize_t)a.size(),
 		  "layout: first write");
 
 	uint32_t first = FindRecord(0, Gran);
 
-	CHECK(first == PadTo(PDS_SECTOR_HDR, Gran),
+	CHECK(first == PadTo(NVM_RECORD_SECTOR_HDR, Gran),
 		  "layout: first record at %u, sector header padded to the unit",
-		  (unsigned)PadTo(PDS_SECTOR_HDR, Gran));
+		  (unsigned)PadTo(NVM_RECORD_SECTOR_HDR, Gran));
 
-	CHECK(BtPdsWrite(0x22, b.data(), b.size()) == (ssize_t)b.size(),
+	CHECK(s_Record.Write(0x22, b.data(), b.size()) == (ssize_t)b.size(),
 		  "layout: second write");
 
 	uint32_t second = FindRecord(1, Gran);
 
-	CHECK(second == first + PadTo(PDS_REC_HDR + 4U, Gran),
+	CHECK(second == first + PadTo(NVM_RECORD_HDR + 4U, Gran),
 		  "layout: record stride is the header plus data padded once, got %u",
 		  (unsigned)(second - first));
 
 	// The bytes between the header and the first record are never programmed.
-	for (uint32_t i = PDS_SECTOR_HDR; i < first; i++)
+	for (uint32_t i = NVM_RECORD_SECTOR_HDR; i < first; i++)
 	{
 		CHECK(s_Mem[i] == 0xFFU, "layout: padding byte %u left erased",
 			  (unsigned)i);
@@ -618,48 +624,48 @@ static void TestBasics(uint32_t Gran)
 {
 	printf("--- semantics, unit %u\n", Gran);
 
-	MediumWipe(2U * PDS_SECTOR_SIZE, Gran);
+	MediumWipe(2U * NVM_RECORD_SECTOR_SIZE, Gran);
 	if (Mounted(Boot(Gran), "basics") == false)
 	{
 		return;
 	}
 
-	uint8_t buf[BT_PDS_RECORD_DATA_MAX];
+	uint8_t buf[NVM_RECORD_DATA_MAX];
 
-	CHECK(BtPdsRead(0x10, buf, sizeof(buf)) == -ENOENT, "basics: absent id");
+	CHECK(s_Record.Read(0x10, buf, sizeof(buf)) == -ENOENT, "basics: absent id");
 
 	std::vector<uint8_t> v1 = MakeVal(7, 40);
 
-	CHECK(BtPdsWrite(0x10, v1.data(), v1.size()) == (ssize_t)v1.size(),
+	CHECK(s_Record.Write(0x10, v1.data(), v1.size()) == (ssize_t)v1.size(),
 		  "basics: write");
-	CHECK(BtPdsRead(0x10, buf, sizeof(buf)) == (ssize_t)v1.size() &&
+	CHECK(s_Record.Read(0x10, buf, sizeof(buf)) == (ssize_t)v1.size() &&
 		  memcmp(buf, v1.data(), v1.size()) == 0, "basics: read back");
 
 	// A short destination still reports the stored length.
-	CHECK(BtPdsRead(0x10, buf, 8) == (ssize_t)v1.size(),
+	CHECK(s_Record.Read(0x10, buf, 8) == (ssize_t)v1.size(),
 		  "basics: truncated read reports the full length");
 
 	std::vector<uint8_t> v2 = MakeVal(9, 100);
 
-	CHECK(BtPdsWrite(0x10, v2.data(), v2.size()) == (ssize_t)v2.size(),
+	CHECK(s_Record.Write(0x10, v2.data(), v2.size()) == (ssize_t)v2.size(),
 		  "basics: update");
-	CHECK(BtPdsRead(0x10, buf, sizeof(buf)) == (ssize_t)v2.size() &&
+	CHECK(s_Record.Read(0x10, buf, sizeof(buf)) == (ssize_t)v2.size() &&
 		  memcmp(buf, v2.data(), v2.size()) == 0, "basics: update read back");
 
-	CHECK(BtPdsDelete(0x10) == 0, "basics: delete");
-	CHECK(BtPdsRead(0x10, buf, sizeof(buf)) == -ENOENT, "basics: deleted id");
-	CHECK(BtPdsDelete(0x10) == 0, "basics: deleting an absent id succeeds");
+	CHECK(s_Record.Delete(0x10) == 0, "basics: delete");
+	CHECK(s_Record.Read(0x10, buf, sizeof(buf)) == -ENOENT, "basics: deleted id");
+	CHECK(s_Record.Delete(0x10) == 0, "basics: deleting an absent id succeeds");
 
 	// Zero length is a value, not a delete.
-	CHECK(BtPdsWrite(0x11, nullptr, 0) == 0, "basics: zero length write");
-	CHECK(BtPdsRead(0x11, buf, sizeof(buf)) == 0,
+	CHECK(s_Record.Write(0x11, nullptr, 0) == 0, "basics: zero length write");
+	CHECK(s_Record.Read(0x11, buf, sizeof(buf)) == 0,
 		  "basics: zero length is present");
 
-	std::vector<uint8_t> big = MakeVal(3, BT_PDS_RECORD_DATA_MAX + 1U);
+	std::vector<uint8_t> big = MakeVal(3, NVM_RECORD_DATA_MAX + 1U);
 
-	CHECK(BtPdsWrite(0x12, big.data(), big.size()) < 0,
+	CHECK(s_Record.Write(0x12, big.data(), big.size()) < 0,
 		  "basics: oversize refused");
-	CHECK(BtPdsWrite(0xFFFFFFFEUL, v1.data(), v1.size()) < 0,
+	CHECK(s_Record.Write(0xFFFFFFFEUL, v1.data(), v1.size()) < 0,
 		  "basics: reserved id refused");
 
 	// Everything survives a mount.
@@ -667,9 +673,9 @@ static void TestBasics(uint32_t Gran)
 	{
 		return;
 	}
-	CHECK(BtPdsRead(0x10, buf, sizeof(buf)) == -ENOENT,
+	CHECK(s_Record.Read(0x10, buf, sizeof(buf)) == -ENOENT,
 		  "basics: delete survived the remount");
-	CHECK(BtPdsRead(0x11, buf, sizeof(buf)) == 0,
+	CHECK(s_Record.Read(0x11, buf, sizeof(buf)) == 0,
 		  "basics: zero length survived the remount");
 
 	CHECK(s_AlignFault == 0, "basics: %u programs the controller refused",
@@ -683,19 +689,19 @@ static void TestMountRefuses(void)
 {
 	printf("--- mount checks\n");
 
-	MediumWipe(2U * PDS_SECTOR_SIZE, 4U);
+	MediumWipe(2U * NVM_RECORD_SECTOR_SIZE, 4U);
 
 	NvmCfg_t cfg = MemCfg(32U);
 
 	CHECK(s_Nvm.Init(cfg, &s_Bus), "refuse: memory init at unit 32");
-	CHECK(BtPdsInit(&s_Nvm) == -EINVAL,
-		  "refuse: a unit past BT_PDS_MAX_WRITE_GRAN");
+	CHECK(s_Record.Init(&s_Nvm) == -EINVAL,
+		  "refuse: a unit past NVM_RECORD_MAX_WRITE_GRAN");
 
 	// One sector leaves nothing to collect into.
-	MediumWipe(PDS_SECTOR_SIZE, 4U);
+	MediumWipe(NVM_RECORD_SECTOR_SIZE, 4U);
 	cfg = MemCfg(4U);
 	CHECK(s_Nvm.Init(cfg, &s_Bus), "refuse: memory init at one sector");
-	CHECK(BtPdsInit(&s_Nvm) == -EINVAL, "refuse: a region of one sector");
+	CHECK(s_Record.Init(&s_Nvm) == -EINVAL, "refuse: a region of one sector");
 }
 
 // ---------------------------------------------------------------------------
@@ -705,7 +711,7 @@ static void TestChurn(uint32_t Gran)
 {
 	printf("--- churn, unit %u\n", Gran);
 
-	MediumWipe(PDS_MAX_REGION, Gran);
+	MediumWipe(NVM_RECORD_MAX_REGION, Gran);
 	if (Mounted(Boot(Gran), "churn") == false)
 	{
 		return;
@@ -728,13 +734,13 @@ static void TestChurn(uint32_t Gran)
 
 		if ((i % 17U) == 16U)
 		{
-			ok = BtPdsDelete(id) == 0;
+			ok = s_Record.Delete(id) == 0;
 			model.erase(id);
 			continue;
 		}
 
 		std::vector<uint8_t> v = MakeVal(i, len);
-		ssize_t w = BtPdsWrite(id, v.data(), v.size());
+		ssize_t w = s_Record.Write(id, v.data(), v.size());
 
 		if (w != (ssize_t)v.size())
 		{
@@ -753,7 +759,7 @@ static void TestChurn(uint32_t Gran)
 	Step("operations", rounds, rounds);
 
 	CHECK(ok, "churn: %u operations over %u sectors", (unsigned)rounds,
-		  PDS_MAX_SECTORS);
+		  TEST_MAX_SECTORS);
 	if (Mounted(Boot(Gran), "churn final mount") == false)
 	{
 		return;
@@ -767,20 +773,20 @@ static void TestFill(uint32_t Gran)
 {
 	printf("--- fill, unit %u\n", Gran);
 
-	MediumWipe(2U * PDS_SECTOR_SIZE, Gran);
+	MediumWipe(2U * NVM_RECORD_SECTOR_SIZE, Gran);
 	if (Mounted(Boot(Gran), "fill") == false)
 	{
 		return;
 	}
 
 	Model_t model;
-	std::vector<uint8_t> v = MakeVal(5, BT_PDS_RECORD_DATA_MAX);
+	std::vector<uint8_t> v = MakeVal(5, NVM_RECORD_DATA_MAX);
 	uint32_t id = 0x200U;
 	ssize_t w = 0;
 
 	while (id < 0x300U)
 	{
-		w = BtPdsWrite(id, v.data(), v.size());
+		w = s_Record.Write(id, v.data(), v.size());
 		if (w < 0)
 		{
 			break;
@@ -799,7 +805,7 @@ static void TestFill(uint32_t Gran)
 	Model_t::iterator it = model.begin();
 	std::vector<uint8_t> u = MakeVal(6, 16);
 
-	CHECK(BtPdsWrite(it->first, u.data(), u.size()) == (ssize_t)u.size(),
+	CHECK(s_Record.Write(it->first, u.data(), u.size()) == (ssize_t)u.size(),
 		  "fill: update at capacity");
 	it->second = u;
 
@@ -831,7 +837,7 @@ static uint32_t RunSequence(uint32_t Count, Model_t &Model, Pending_t &Pend)
 		uint32_t len = 16U + (i % 7U) * 24U;
 		std::vector<uint8_t> v = MakeVal(i + 1U, len);
 
-		if (BtPdsWrite(id, v.data(), v.size()) != (ssize_t)len)
+		if (s_Record.Write(id, v.data(), v.size()) != (ssize_t)len)
 		{
 			// The medium can take the last unit of a record and lose power
 			// before the result is read, so a refused write is not a write
@@ -852,11 +858,11 @@ static uint32_t RunSequence(uint32_t Count, Model_t &Model, Pending_t &Pend)
 // which may read back as either the acknowledged value or the new one.
 static bool ModelMatchesPend(const Model_t &Model, const Pending_t &Pend)
 {
-	uint8_t buf[BT_PDS_RECORD_DATA_MAX];
+	uint8_t buf[NVM_RECORD_DATA_MAX];
 
 	for (Model_t::const_iterator it = Model.begin(); it != Model.end(); ++it)
 	{
-		ssize_t n = BtPdsRead(it->first, buf, sizeof(buf));
+		ssize_t n = s_Record.Read(it->first, buf, sizeof(buf));
 
 		if (n == (ssize_t)it->second.size() &&
 			memcmp(buf, it->second.data(), it->second.size()) == 0)
@@ -889,10 +895,10 @@ static void TestCutSweep(uint32_t Gran)
 	printf("--- power cut sweep, unit %u\n", Gran);
 
 	const uint32_t seqLen = 40U;
-	const uint32_t keeps[BT_PDS_TEAR_POINTS] = BT_PDS_TEARS(Gran);
+	const uint32_t keeps[NVM_RECORD_TEAR_POINTS] = NVM_RECORD_TEARS(Gran);
 
 	// One clean run says how many programming operations there are to walk.
-	MediumWipe(PDS_MAX_REGION, Gran);
+	MediumWipe(NVM_RECORD_MAX_REGION, Gran);
 	if (Mounted(Boot(Gran), "cut reference") == false)
 	{
 		return;
@@ -912,9 +918,9 @@ static void TestCutSweep(uint32_t Gran)
 	{
 		Step("cut points", at, ops);
 
-		for (uint32_t k = 0; k < BT_PDS_TEAR_POINTS && ok; k++)
+		for (uint32_t k = 0; k < NVM_RECORD_TEAR_POINTS && ok; k++)
 		{
-			MediumWipe(PDS_MAX_REGION, Gran);
+			MediumWipe(NVM_RECORD_MAX_REGION, Gran);
 			if (Boot(Gran) != 0)
 			{
 				printf("FAIL cut: mount before the cut at %u\n", (unsigned)at);
@@ -948,7 +954,7 @@ static void TestCutSweep(uint32_t Gran)
 			// The store has to be usable again, not merely readable.
 			std::vector<uint8_t> v = MakeVal(99, 32);
 
-			if (BtPdsWrite(0x400U, v.data(), v.size()) != (ssize_t)v.size())
+			if (s_Record.Write(0x400U, v.data(), v.size()) != (ssize_t)v.size())
 			{
 				printf("FAIL cut: at %u keep %u left the store unwritable\n",
 					   (unsigned)at, (unsigned)keeps[k]);
@@ -970,9 +976,9 @@ static void TestClearCutSweep(uint32_t Gran)
 	printf("--- clear cut sweep, unit %u\n", Gran);
 
 	const uint32_t seqLen = 12U;
-	const uint32_t keeps[BT_PDS_TEAR_POINTS] = BT_PDS_TEARS(Gran);
+	const uint32_t keeps[NVM_RECORD_TEAR_POINTS] = NVM_RECORD_TEARS(Gran);
 
-	MediumWipe(PDS_MAX_REGION, Gran);
+	MediumWipe(NVM_RECORD_MAX_REGION, Gran);
 	if (Mounted(Boot(Gran), "clear reference") == false)
 	{
 		return;
@@ -986,7 +992,7 @@ static void TestClearCutSweep(uint32_t Gran)
 
 	uint32_t before = s_OpCount;
 
-	CHECK(BtPdsClear() == 0, "clear: a clean clear succeeds");
+	CHECK(s_Record.Clear() == 0, "clear: a clean clear succeeds");
 
 	uint32_t ops = s_OpCount - before;
 	uint32_t cuts = 0;
@@ -996,9 +1002,9 @@ static void TestClearCutSweep(uint32_t Gran)
 	{
 		Step("cut points", at, ops);
 
-		for (uint32_t k = 0; k < BT_PDS_TEAR_POINTS && ok; k++)
+		for (uint32_t k = 0; k < NVM_RECORD_TEAR_POINTS && ok; k++)
 		{
-			MediumWipe(PDS_MAX_REGION, Gran);
+			MediumWipe(NVM_RECORD_MAX_REGION, Gran);
 
 			Model_t model;
 			Pending_t setupPend;
@@ -1012,7 +1018,7 @@ static void TestClearCutSweep(uint32_t Gran)
 			}
 
 			MediumArmCut(at, keeps[k]);
-			BtPdsClear();
+			s_Record.Clear();
 
 			if (Boot(Gran) != 0)
 			{
@@ -1024,12 +1030,12 @@ static void TestClearCutSweep(uint32_t Gran)
 			cuts++;
 
 			// All of them or none of them, never a part of the set.
-			uint8_t buf[BT_PDS_RECORD_DATA_MAX];
+			uint8_t buf[NVM_RECORD_DATA_MAX];
 			uint32_t found = 0;
 
 			for (Model_t::iterator it = model.begin(); it != model.end(); ++it)
 			{
-				ssize_t n = BtPdsRead(it->first, buf, sizeof(buf));
+				ssize_t n = s_Record.Read(it->first, buf, sizeof(buf));
 
 				if (n == (ssize_t)it->second.size() &&
 					memcmp(buf, it->second.data(), it->second.size()) == 0)
@@ -1081,7 +1087,7 @@ static void TestSequenceWidth(void)
 	const uint32_t rounds = 70000U;
 	const uint32_t ids[2] = { 0x500U, 0x501U };
 
-	MediumWipe(PDS_MAX_REGION, gran);
+	MediumWipe(NVM_RECORD_MAX_REGION, gran);
 	if (Mounted(Boot(gran), "sequence") == false)
 	{
 		return;
@@ -1100,7 +1106,7 @@ static void TestSequenceWidth(void)
 		uint32_t k = i & 1U;
 		std::vector<uint8_t> v = MakeVal(i + 1U, 32U);
 
-		if (BtPdsWrite(ids[k], v.data(), v.size()) != (ssize_t)v.size())
+		if (s_Record.Write(ids[k], v.data(), v.size()) != (ssize_t)v.size())
 		{
 			printf("FAIL sequence: write %u refused\n", (unsigned)i);
 			ok = false;
@@ -1153,7 +1159,7 @@ static void TestClearEraseFails(uint32_t Gran)
 		const char *pName = variant == 0 ? "erase still failing" :
 							variant == 1 ? "power cut in the retry" : "erase back";
 
-		MediumWipe(2U * PDS_SECTOR_SIZE, Gran);
+		MediumWipe(2U * NVM_RECORD_SECTOR_SIZE, Gran);
 		if (!Mounted(Boot(Gran), "clear erase fails: setup"))
 		{
 			return;
@@ -1161,25 +1167,26 @@ static void TestClearEraseFails(uint32_t Gran)
 
 		// Fill sector 0 so the live data moves to sector 1 and sector 0 is
 		// the erased spare the clear commits on.
-		std::vector<uint8_t> v = MakeVal(95, BT_PDS_RECORD_DATA_MAX);
+		std::vector<uint8_t> v = MakeVal(95, NVM_RECORD_DATA_MAX);
 
 		for (int i = 0; i < 200; i++)
 		{
-			(void)BtPdsWrite(0x95, v.data(), v.size());
-			if (MemWord(0) == 0xFFFFFFFFU && MemWord(PDS_SECTOR_SIZE) == PDS_SECTOR_MAGIC)
+			v[0]++;
+			(void)s_Record.Write(0x95, v.data(), v.size());
+			if (MemWord(0) == 0xFFFFFFFFU && MemWord(NVM_RECORD_SECTOR_SIZE) == NVM_RECORD_SECTOR_MAGIC)
 			{
 				break;
 			}
 		}
-		CHECK(MemWord(0) == 0xFFFFFFFFU && MemWord(PDS_SECTOR_SIZE) == PDS_SECTOR_MAGIC,
+		CHECK(MemWord(0) == 0xFFFFFFFFU && MemWord(NVM_RECORD_SECTOR_SIZE) == NVM_RECORD_SECTOR_MAGIC,
 			  "clear erase fails (%s): data in sector 1, sector 0 erased", pName);
 		CHECK(Boot(Gran) == 0, "clear erase fails (%s): remount", pName);
 
-		uint8_t buf[BT_PDS_RECORD_DATA_MAX];
+		uint8_t buf[NVM_RECORD_DATA_MAX];
 
 		s_EraseFailSector = 1;
-		CHECK(BtPdsClear() != 0, "clear erase fails (%s): the clear reports the failure", pName);
-		CHECK(BtPdsRead(0x95, buf, sizeof(buf)) == -ENOENT,
+		CHECK(s_Record.Clear() != 0, "clear erase fails (%s): the clear reports the failure", pName);
+		CHECK(s_Record.Read(0x95, buf, sizeof(buf)) == -ENOENT,
 			  "clear erase fails (%s): cleared id gone at once", pName);
 
 		if (variant == 1)
@@ -1192,7 +1199,7 @@ static void TestClearEraseFails(uint32_t Gran)
 			s_EraseFailSector = -1;
 		}
 
-		int retry = BtPdsClear();
+		int retry = s_Record.Clear();
 
 		if (variant == 2)
 		{
@@ -1200,7 +1207,7 @@ static void TestClearEraseFails(uint32_t Gran)
 
 			std::vector<uint8_t> w = MakeVal(96, 16);
 
-			CHECK(BtPdsWrite(0x96, w.data(), w.size()) == (ssize_t)w.size(),
+			CHECK(s_Record.Write(0x96, w.data(), w.size()) == (ssize_t)w.size(),
 				  "clear erase fails (%s): write after the retry", pName);
 		}
 
@@ -1208,11 +1215,11 @@ static void TestClearEraseFails(uint32_t Gran)
 		int b = Boot(Gran);
 
 		CHECK(b == 0, "clear erase fails (%s): mount after the retry, %d", pName, b);
-		CHECK(BtPdsRead(0x95, buf, sizeof(buf)) == -ENOENT,
+		CHECK(s_Record.Read(0x95, buf, sizeof(buf)) == -ENOENT,
 			  "clear erase fails (%s): cleared id still gone after reset", pName);
 		if (variant == 2)
 		{
-			CHECK(BtPdsRead(0x96, buf, sizeof(buf)) == 16,
+			CHECK(s_Record.Read(0x96, buf, sizeof(buf)) == 16,
 				  "clear erase fails (%s): the write after the clear kept", pName);
 		}
 	}
@@ -1238,7 +1245,7 @@ static uint32_t ErasedMask(void)
 
 	for (uint32_t s = 0; s < NS_SECTORS; s++)
 	{
-		if (MemWord(s * PDS_SECTOR_SIZE) == 0xFFFFFFFFU)
+		if (MemWord(s * NVM_RECORD_SECTOR_SIZE) == 0xFFFFFFFFU)
 		{
 			mask |= 1U << s;
 		}
@@ -1257,7 +1264,7 @@ static int NoSpareSetup(uint32_t Gran, int Trigger, int FailSector, int LandFail
 						Model_t &Model, std::vector<uint8_t> &Old,
 						std::vector<uint8_t> &New)
 {
-	MediumWipe(NS_SECTORS * PDS_SECTOR_SIZE, Gran);
+	MediumWipe(NS_SECTORS * NVM_RECORD_SECTOR_SIZE, Gran);
 	if (Boot(Gran) != 0)
 	{
 		return -1;
@@ -1268,7 +1275,7 @@ static int NoSpareSetup(uint32_t Gran, int Trigger, int FailSector, int LandFail
 	{
 		std::vector<uint8_t> v = MakeVal(s_NsId[i], s_NsLen[i]);
 
-		if (BtPdsWrite(s_NsId[i], v.data(), v.size()) != (ssize_t)v.size())
+		if (s_Record.Write(s_NsId[i], v.data(), v.size()) != (ssize_t)v.size())
 		{
 			return -1;
 		}
@@ -1278,18 +1285,18 @@ static int NoSpareSetup(uint32_t Gran, int Trigger, int FailSector, int LandFail
 	for (int i = 0; i < 400; i++)
 	{
 		uint32_t before = ErasedMask();
-		std::vector<uint8_t> v = MakeVal(0x100U + (uint32_t)i, BT_PDS_RECORD_DATA_MAX);
+		std::vector<uint8_t> v = MakeVal(0x100U + (uint32_t)i, NVM_RECORD_DATA_MAX);
 
 		if (i == Trigger)
 		{
 			s_EraseFailSector = FailSector;
 			s_LandFailCountdown = LandFail;
 			New = v;
-			(void)BtPdsWrite(NS_CHURN_ID, v.data(), v.size());
+			(void)s_Record.Write(NS_CHURN_ID, v.data(), v.size());
 
 			return i;
 		}
-		if (BtPdsWrite(NS_CHURN_ID, v.data(), v.size()) != (ssize_t)v.size())
+		if (s_Record.Write(NS_CHURN_ID, v.data(), v.size()) != (ssize_t)v.size())
 		{
 			return -1;
 		}
@@ -1318,7 +1325,7 @@ static void TestClearNoSpare(uint32_t Gran)
 		return;
 	}
 
-	const uint32_t keeps[BT_PDS_TEAR_POINTS] = BT_PDS_TEARS(Gran);
+	const uint32_t keeps[NVM_RECORD_TEAR_POINTS] = NVM_RECORD_TEARS(Gran);
 	uint32_t noSpare = 0;
 	uint32_t refused = 0;
 	uint32_t committed = 0;
@@ -1334,7 +1341,7 @@ static void TestClearNoSpare(uint32_t Gran)
 			{
 				for (int at = -1; at < 5 && ok; at++)
 				{
-					uint32_t tears = at < 0 ? 1U : BT_PDS_TEAR_POINTS;
+					uint32_t tears = at < 0 ? 1U : NVM_RECORD_TEAR_POINTS;
 
 					for (uint32_t k = 0; k < tears && ok; k++)
 					{
@@ -1364,7 +1371,7 @@ static void TestClearNoSpare(uint32_t Gran)
 							MediumArmCut((uint32_t)at, keeps[k]);
 						}
 
-						int c = BtPdsClear();
+						int c = s_Record.Clear();
 
 						s_EraseFailSector = -1;
 						if (Boot(Gran) != 0)
@@ -1375,13 +1382,13 @@ static void TestClearNoSpare(uint32_t Gran)
 							break;
 						}
 
-						uint8_t buf[BT_PDS_RECORD_DATA_MAX];
+						uint8_t buf[NVM_RECORD_DATA_MAX];
 						uint32_t found = 0;
 						uint32_t gone = 0;
 
 						for (Model_t::iterator it = model.begin(); it != model.end(); ++it)
 						{
-							ssize_t n = BtPdsRead(it->first, buf, sizeof(buf));
+							ssize_t n = s_Record.Read(it->first, buf, sizeof(buf));
 
 							if (n == (ssize_t)it->second.size() &&
 								memcmp(buf, it->second.data(), it->second.size()) == 0)
@@ -1394,8 +1401,8 @@ static void TestClearNoSpare(uint32_t Gran)
 							}
 						}
 
-						ssize_t n = BtPdsRead(NS_CHURN_ID, buf, sizeof(buf));
-						bool churnKept = n == BT_PDS_RECORD_DATA_MAX &&
+						ssize_t n = s_Record.Read(NS_CHURN_ID, buf, sizeof(buf));
+						bool churnKept = n == NVM_RECORD_DATA_MAX &&
 							(memcmp(buf, oldVal.data(), n) == 0 ||
 							 memcmp(buf, newVal.data(), n) == 0);
 						bool allKept = found == model.size() && churnKept;
@@ -1434,10 +1441,10 @@ static void TestClearNoSpare(uint32_t Gran)
 						// then succeeds.
 						if (ok && allKept)
 						{
-							int again = BtPdsClear();
+							int again = s_Record.Clear();
 
 							if (again != 0 || Boot(Gran) != 0 ||
-								BtPdsRead(NS_CHURN_ID, buf, sizeof(buf)) != -ENOENT)
+								s_Record.Read(NS_CHURN_ID, buf, sizeof(buf)) != -ENOENT)
 							{
 								printf("FAIL no spare: persist %d fail %d land %d at %d keep %u: "
 									   "clear after the remount %d\n",
@@ -1471,7 +1478,7 @@ static void TestTornEraseHeader(uint32_t Gran)
 {
 	printf("--- erase cut after the header\n");
 
-	MediumWipe(2U * PDS_SECTOR_SIZE, Gran);
+	MediumWipe(2U * NVM_RECORD_SECTOR_SIZE, Gran);
 	if (!Mounted(Boot(Gran), "torn erase: setup"))
 	{
 		return;
@@ -1480,13 +1487,13 @@ static void TestTornEraseHeader(uint32_t Gran)
 	std::vector<uint8_t> v = MakeVal(98, 64);
 	uint8_t buf[64];
 
-	CHECK(BtPdsWrite(0x98, v.data(), v.size()) == 64, "torn erase: value");
-	CHECK(MemWord(0) == PDS_SECTOR_MAGIC, "torn erase: value in sector 0");
+	CHECK(s_Record.Write(0x98, v.data(), v.size()) == 64, "torn erase: value");
+	CHECK(MemWord(0) == NVM_RECORD_SECTOR_MAGIC, "torn erase: value in sector 0");
 
-	std::vector<uint8_t> old(&s_Mem[0], &s_Mem[PDS_SECTOR_SIZE]);
+	std::vector<uint8_t> old(&s_Mem[0], &s_Mem[NVM_RECORD_SECTOR_SIZE]);
 
-	CHECK(BtPdsClear() == 0, "torn erase: clear");
-	CHECK(MemWord(PDS_SECTOR_SIZE) == PDS_SECTOR_MAGIC, "torn erase: clear committed in sector 1");
+	CHECK(s_Record.Clear() == 0, "torn erase: clear");
+	CHECK(MemWord(NVM_RECORD_SECTOR_SIZE) == NVM_RECORD_SECTOR_MAGIC, "torn erase: clear committed in sector 1");
 
 	// Sector 0 as the cut erase left it: the 24 byte header and its padding
 	// erased, the records still there.
@@ -1494,19 +1501,19 @@ static void TestTornEraseHeader(uint32_t Gran)
 	memset(&s_Mem[0], 0xFF, PadTo(24U, Gran));
 
 	CHECK(Boot(Gran) == 0, "torn erase: mount");
-	CHECK(BtPdsRead(0x98, buf, sizeof(buf)) == -ENOENT, "torn erase: cleared value gone after the mount");
+	CHECK(s_Record.Read(0x98, buf, sizeof(buf)) == -ENOENT, "torn erase: cleared value gone after the mount");
 
 	bool erased = true;
 
-	for (uint32_t i = 0; i < PDS_SECTOR_SIZE; i++)
+	for (uint32_t i = 0; i < NVM_RECORD_SECTOR_SIZE; i++)
 	{
 		erased = erased && s_Mem[i] == 0xFFU;
 	}
 	CHECK(erased, "torn erase: the mount erased the sector");
 
-	CHECK(BtPdsClear() == 0, "torn erase: second clear");
+	CHECK(s_Record.Clear() == 0, "torn erase: second clear");
 	CHECK(Boot(Gran) == 0, "torn erase: mount after the second clear");
-	CHECK(BtPdsRead(0x98, buf, sizeof(buf)) == -ENOENT, "torn erase: cleared value still gone");
+	CHECK(s_Record.Read(0x98, buf, sizeof(buf)) == -ENOENT, "torn erase: cleared value still gone");
 }
 
 // ---------------------------------------------------------------------------
@@ -1517,7 +1524,7 @@ static void TestWriteLandsButFails(uint32_t Gran)
 {
 	printf("--- write that lands but reports a failure\n");
 
-	MediumWipe(PDS_MAX_REGION, Gran);
+	MediumWipe(NVM_RECORD_MAX_REGION, Gran);
 	if (!Mounted(Boot(Gran), "lands but fails: setup"))
 	{
 		return;
@@ -1528,14 +1535,14 @@ static void TestWriteLandsButFails(uint32_t Gran)
 	std::vector<uint8_t> v2 = MakeVal(3, 40);
 	uint8_t buf[64];
 
-	CHECK(BtPdsWrite(0x97, v0.data(), v0.size()) == 40, "lands but fails: first write");
+	CHECK(s_Record.Write(0x97, v0.data(), v0.size()) == 40, "lands but fails: first write");
 	s_LandFailCountdown = 0;
-	CHECK(BtPdsWrite(0x97, v1.data(), v1.size()) < 0, "lands but fails: the write reports the failure");
-	CHECK(BtPdsWrite(0x97, v2.data(), v2.size()) == 40, "lands but fails: next write");
-	CHECK(BtPdsRead(0x97, buf, sizeof(buf)) == 40 && memcmp(buf, v2.data(), 40) == 0,
+	CHECK(s_Record.Write(0x97, v1.data(), v1.size()) < 0, "lands but fails: the write reports the failure");
+	CHECK(s_Record.Write(0x97, v2.data(), v2.size()) == 40, "lands but fails: next write");
+	CHECK(s_Record.Read(0x97, buf, sizeof(buf)) == 40 && memcmp(buf, v2.data(), 40) == 0,
 		  "lands but fails: read gives the acknowledged write");
 	CHECK(Boot(Gran) == 0, "lands but fails: remount");
-	CHECK(BtPdsRead(0x97, buf, sizeof(buf)) == 40 && memcmp(buf, v2.data(), 40) == 0,
+	CHECK(s_Record.Read(0x97, buf, sizeof(buf)) == 40 && memcmp(buf, v2.data(), 40) == 0,
 		  "lands but fails: after reset the read gives the acknowledged write");
 }
 
@@ -1547,7 +1554,7 @@ static void TestFailedMountNoStore(uint32_t Gran)
 {
 	printf("--- failed mount\n");
 
-	MediumWipe(2U * PDS_SECTOR_SIZE, Gran);
+	MediumWipe(2U * NVM_RECORD_SECTOR_SIZE, Gran);
 	if (!Mounted(Boot(Gran), "failed mount: setup"))
 	{
 		return;
@@ -1556,19 +1563,167 @@ static void TestFailedMountNoStore(uint32_t Gran)
 	std::vector<uint8_t> v = MakeVal(91, 64);
 	uint8_t buf[64];
 
-	CHECK(BtPdsWrite(0x91, v.data(), v.size()) == 64, "failed mount: value");
+	CHECK(s_Record.Write(0x91, v.data(), v.size()) == 64, "failed mount: value");
 
-	memset(&s_Mem[PDS_SECTOR_SIZE], 0x00, 16);
+	memset(&s_Mem[NVM_RECORD_SECTOR_SIZE], 0x00, 16);
 	s_EraseFailSector = 1;
 	CHECK(Boot(Gran) != 0, "failed mount: mount fails when the damaged sector cannot be erased");
-	CHECK(BtPdsWrite(0x92, v.data(), 16) == -EINVAL, "failed mount: write refused");
-	CHECK(BtPdsRead(0x91, buf, sizeof(buf)) == -EINVAL, "failed mount: read refused");
-	CHECK(BtPdsClear() == -EINVAL, "failed mount: clear refused");
+	CHECK(s_Record.Write(0x92, v.data(), 16) == -EINVAL, "failed mount: write refused");
+	CHECK(s_Record.Read(0x91, buf, sizeof(buf)) == -EINVAL, "failed mount: read refused");
+	CHECK(s_Record.Clear() == -EINVAL, "failed mount: clear refused");
 
 	s_EraseFailSector = -1;
 	CHECK(Boot(Gran) == 0, "failed mount: mount once the erase works");
-	CHECK(BtPdsRead(0x91, buf, sizeof(buf)) == 64 && memcmp(buf, v.data(), 64) == 0,
+	CHECK(s_Record.Read(0x91, buf, sizeof(buf)) == 64 && memcmp(buf, v.data(), 64) == 0,
 		  "failed mount: the value is kept");
+}
+
+static void TestRotationRecovery()
+{
+	uint8_t data[NVM_RECORD_DATA_MAX] = {};
+	uint8_t buf[NVM_RECORD_DATA_MAX];
+	uint8_t before[NVM_RECORD_MAX_REGION];
+	uint32_t ops;
+	uint32_t steps;
+
+	MediumWipe(NVM_RECORD_MAX_REGION, 4);
+	if (!Mounted(Boot(4), "rotation"))
+	{
+		return;
+	}
+
+	for (unsigned i = 0; i < 57; i++)
+	{
+		data[0] = i;
+		CHECK(s_Record.Write(i < 19 ? i : 42, data, sizeof(data)) == sizeof(data),
+			  "fill three sectors");
+	}
+	memcpy(before, s_Mem, sizeof(before));
+	ops = s_OpCount;
+	data[0] = 57;
+	CHECK(s_Record.Write(42, data, sizeof(data)) == sizeof(data), "rotate");
+	steps = s_OpCount - ops;
+	CHECK(s_Erases[0] == 1 && s_Erases[1] == 1, "both sector moves occurred");
+
+	for (uint32_t cut = 0; cut < steps; cut++)
+	{
+		memcpy(s_Mem, before, sizeof(before));
+		CHECK(Boot(4) == 0, "start rotation");
+		MediumArmCut(cut, 2);
+		data[0] = 57;
+		(void)s_Record.Write(42, data, sizeof(data));
+		CHECK(Boot(4) == 0, "recover rotation at %u", cut);
+		CHECK(s_Record.Read(42, buf, sizeof(buf)) == sizeof(buf) &&
+			  (buf[0] == 56 || buf[0] == 57), "hot value at %u", cut);
+		for (unsigned id = 0; id < 19; id++)
+		{
+			data[0] = id;
+			CHECK(s_Record.Read(id, buf, sizeof(buf)) == sizeof(buf) &&
+				  memcmp(buf, data, sizeof(buf)) == 0, "cold value at %u", cut);
+		}
+		data[0] = 58;
+		CHECK(s_Record.Write(42, data, sizeof(data)) == sizeof(data),
+			  "write after recovery at %u", cut);
+	}
+
+	ops = s_OpCount;
+	s_Dead = true;
+	CHECK(s_Record.Read(42, buf, sizeof(buf)) == -EIO, "report read failure");
+	s_Dead = false;
+	CHECK(s_Record.Clear() == -EIO, "inhibit erase after failed read");
+	s_Dead = true;
+	CHECK(s_Record.Init(&s_Nvm) == -EIO, "reject unreadable medium");
+	CHECK(Boot(4) == 0 && s_OpCount == ops, "remount without erasing");
+	CHECK(s_Record.Read(42, buf, sizeof(buf)) == sizeof(buf) && buf[0] == 58,
+		  "last value survives read fault");
+}
+
+static void TestWear(uint32_t Gran)
+{
+	uint8_t data[NVM_RECORD_DATA_MAX] = {};
+	uint8_t buf[NVM_RECORD_DATA_MAX];
+	uint32_t ops;
+	uint32_t minCount;
+	uint32_t maxCount;
+
+	MediumWipe(NVM_RECORD_MAX_REGION, Gran);
+	if (!Mounted(Boot(Gran), "wear"))
+	{
+		return;
+	}
+
+	// Pack the first sector with unchanged records. Only the last ID
+	// changes after that. A collector minimizing copy cost skips sector 0.
+	for (unsigned id = 0; id < 19; id++)
+	{
+		data[0] = id;
+		CHECK(s_Record.Write(id, data, sizeof(data)) == sizeof(data), "cold write");
+	}
+	ops = s_OpCount;
+	CHECK(s_Record.Write(18, data, sizeof(data)) == sizeof(data), "repeat write");
+	CHECK(s_OpCount == ops, "identical data left the medium alone");
+
+	for (unsigned i = 0; i < 800; i++)
+	{
+		memcpy(data, &i, sizeof(i));
+		CHECK(s_Record.Write(42, data, sizeof(data)) == sizeof(data), "hot write");
+		if (i % 37 == 0)
+		{
+			CHECK(Boot(Gran) == 0, "remount during wear test");
+		}
+	}
+	CHECK(Boot(Gran) == 0, "remount after wear test");
+	CHECK(s_Record.Read(42, buf, sizeof(buf)) == sizeof(buf) &&
+		  memcmp(data, buf, sizeof(buf)) == 0, "latest hot record");
+	memset(data, 0, sizeof(data));
+	for (unsigned id = 0; id < 19; id++)
+	{
+		data[0] = id;
+		CHECK(s_Record.Read(id, buf, sizeof(buf)) == sizeof(buf) &&
+			  memcmp(data, buf, sizeof(buf)) == 0, "cold record %u", id);
+	}
+
+	minCount = s_Erases[0];
+	maxCount = minCount;
+	printf("Erase counts, unit %u", Gran);
+	for (unsigned i = 0; i < TEST_MAX_SECTORS; i++)
+	{
+		printf(" %u", s_Erases[i]);
+		if (minCount > s_Erases[i])
+		{
+			minCount = s_Erases[i];
+		}
+		if (maxCount < s_Erases[i])
+		{
+			maxCount = s_Erases[i];
+		}
+	}
+	printf("\n");
+	CHECK(minCount > 0 && maxCount - minCount <= 1, "erase distribution");
+}
+
+static void TestInstances()
+{
+	Nvm first;
+	Nvm second;
+	NvmRecord a;
+	NvmRecord b;
+	NvmCfg_t cfg;
+	uint8_t value = 1;
+
+	MediumWipe(NVM_RECORD_MAX_REGION, 4);
+	cfg = MemCfg(4);
+	cfg.TotalSize /= 2;
+	CHECK(first.Init(cfg, &s_Bus) && a.Init(&first) == 0, "mount first store");
+	cfg.BaseAddr = cfg.TotalSize;
+	CHECK(second.Init(cfg, &s_Bus) && b.Init(&second) == 0, "mount second store");
+	CHECK(a.Write(1, &value, 1) == 1, "write first store");
+	value = 2;
+	CHECK(b.Write(1, &value, 1) == 1, "write second store");
+	CHECK(a.Read(1, &value, 1) == 1 && value == 1, "first store isolated");
+	CHECK(a.Clear() == 0, "clear first store");
+	CHECK(b.Init(&second) == 0 && b.Read(1, &value, 1) == 1 && value == 2,
+		  "second store retained");
 }
 
 static void RunAll(uint32_t Gran)
@@ -1590,6 +1745,10 @@ static void RunAll(uint32_t Gran)
 
 int main(void)
 {
+	TestInstances();
+	TestRotationRecovery();
+	TestWear(4);
+	TestWear(16);
 	TestMountRefuses();
 
 	RunAll(4U);

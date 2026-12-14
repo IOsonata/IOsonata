@@ -51,7 +51,7 @@ cases = []
 # delivery probes, retaining their production signature and pending reset.
 for name, items in [
 	('usb_cdc_ble_central', [('UsbToBle', 'UsbToBleEvt'), ('BleToUsb', 'BleToUsbEvt')]),
-	('uart_ble', [('UartRx', 'UartRxChedHandler'), ('SysLogFlush', 'SysLogFlushEvt')]),
+	('uart_ble', [('UartRx', 'UartRxChedHandler')]),
 	('uart_ble_bridge', [('UartRx', 'UartRxChedHandler')]),
 	('uart_ble_central', [('UartRx', 'UartRxSchedHandler'), ('BleTx', 'BleTxSchedHandler')]),
 	('ble_test_dut', [('DutUart', 'DutUartHandler'), ('DutBle', 'DutBleHandler')]),
@@ -105,6 +105,38 @@ static void Drain() {
 				 'Drain(); assert(clockCalls == 1 && !s_bClockCheckPending);\n')
 	code += 'assert(AppCheckStatus()); }\n'
 	cases.append((name + '_retry', code, ['-DUART_BLE_CLOCK_TEST=1'] if name == 'uart_ble' else []))
+
+# Shared UART handlers must keep RX work separate from SysLog TX completion.
+for name, handler in [('uart_ble', 'UartEvthandler'),
+					  ('ble_security_demo', 'UartEvthandler'),
+					  ('uart_ble_central', 'nRFUartEvthandler'),
+					  ('ble_test_dut', 'UartEvtHandler')]:
+	code = r'''
+#include "device_intrf.h"
+static DevIntrf_t uart;
+static uint8_t data[8];
+static unsigned rx, tx;
+static bool s_bUartRxTimeout;
+static void UartRxQue() { ++rx; }
+#define DutUartQue UartRxQue
+static int SysLogDevIntrfEvent(DevIntrf_t *dev, DEVINTRF_EVT evt, uint8_t *buf, int len) {
+	assert(dev == &uart && evt == DEVINTRF_EVT_TX_READY);
+	assert(buf == data && len == sizeof(data));
+	++tx;
+	return 3;
+}
+'''
+	code += function(source('exemples/bluetooth/' + name + '.cpp'), handler)
+	code += r'''
+int main() {
+	assert(Handler(&uart, DEVINTRF_EVT_TX_READY, data, sizeof(data)) == 3);
+	assert(tx == 1 && !rx);
+	assert(Handler(&uart, DEVINTRF_EVT_RX_DATA, data, sizeof(data)) == 0);
+	assert(Handler(&uart, DEVINTRF_EVT_RX_TIMEOUT, data, sizeof(data)) == 0);
+	assert(tx == 1 && rx == 2);
+}
+'''.replace('Handler', handler)
+	cases.append((name + '_syslog', code, []))
 
 # The default bridge must forward even binary writes without clock or log work.
 code = r'''

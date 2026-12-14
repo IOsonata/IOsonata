@@ -65,6 +65,7 @@ SOFTWARE.
 #if defined(USB_LOG_UART_DEVNO)
 #include "coredev/uart.h"
 #include "syslog.h"
+#include "coredev/interrupt.h"
 
 static const IOPinCfg_t s_LogPins[] = USB_LOG_UART_PINS;
 alignas(4) static uint8_t s_LogTx[CFIFO_MEMSIZE(2048)];
@@ -187,9 +188,6 @@ static int s_Offset;
 bool AppCheckStatus(void)
 {
 	UsbCheckStatus();
-#if defined(USB_LOG_UART_DEVNO)
-	SysLogFlush(SysLogGet());
-#endif
 	if (!g_Cdc.IsPortOpen())
 	{
 #ifndef BYTE_MODE
@@ -241,7 +239,7 @@ int main()
 		SysLogPrintf(SysLogGet(), "USB initialization failed\r\n");
 		while (true)
 		{
-			SysLogFlush(SysLogGet());
+			__WFI();
 		}
 #endif
 		return -1;

@@ -104,7 +104,7 @@ class Nrf52NvmLayoutTests(unittest.TestCase):
             with self.subTest(part=part):
                 self.assertEqual(names, ["Release"])
 
-    def test_small_s112_dfu_releases_reserve_pds_and_user_data(self):
+    def test_small_s112_dfu_releases_reserve_nvm_record_and_user_data(self):
         for part in ("nrf52805_xxaa", "nrf52810_xxaa"):
             layout = (DIR / ("gcc_" + part + "_s112_dfu_layout.ld")).read_text(
                 encoding="utf-8"

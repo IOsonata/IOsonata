@@ -93,15 +93,15 @@ SOFTWARE.
 #define TIMER_TEST_TRIG_MS		10U
 #define TIMER_TEST_TRIG_CNT		10U
 
-#ifdef TIMER_TEST_USB_CDC
 #include "syslog.h"
+
+#ifdef TIMER_TEST_USB_CDC
 #include "app_evt_handler.h"
 #include "usb/usbd_cdc.h"
 
 static UsbdCdc s_Cdc;
 alignas(4) static uint8_t s_Rx[USB_INTRF_RXMEM_SIZE(2, USB_CTRLR_PKT_LEN_MAX(0, BULK))];
 alignas(4) static uint8_t s_Tx[CFIFO_MEMSIZE(1024)];
-alignas(4) static uint8_t s_Log[SYSLOG_MEMSIZE(16, 128)];
 alignas(4) static uint8_t s_Events[APPEVT_HANDLER_QUE_MEMSIZE(16)];
 
 static const UsbdCdcCfg_t s_CdcCfg = {
@@ -129,12 +129,8 @@ static const UsbCfg_t s_UsbCfg = {
 	.MaxPower = 100,
 };
 
-static const SysLogCfg_t s_LogCfg = {
-	.pMem = s_Log,
-	.MemSize = sizeof(s_Log),
-	.RecordLen = 128,
-	.bBlocking = true,
-};
+#elif defined(TIMER_TEST_SEMIHOST) && !defined(NDEBUG)
+static Semihost s_Semihost;
 #else
 static const IOPinCfg_t s_UartPins[] = {
 	{UART_RX_PORT, UART_RX_PIN, UART_RX_PINOP, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL},
@@ -159,6 +155,14 @@ static const UARTCfg_t s_UartCfg = {
 
 #endif
 
+alignas(4) static uint8_t s_Log[SYSLOG_MEMSIZE(4, 128)];
+static const SysLogCfg_t s_LogCfg = {
+	.pMem = s_Log,
+	.MemSize = sizeof(s_Log),
+	.RecordLen = 128,
+	.bBlocking = true,
+};
+
 static const TimerCfg_t s_TimerCfg = {
 	.DevNo = 0,
 	.ClkSrc = TIMER_CLKSRC_DEFAULT,
@@ -170,7 +174,6 @@ static const TimerCfg_t s_TimerCfg = {
 
 #if !defined(TIMER_TEST_USB_CDC) && (!defined(TIMER_TEST_SEMIHOST) || defined(NDEBUG))
 static UARTDev_t s_Uart;
-static DevIntrf_t *s_pOut;		// Where TimerTestPrint sends the text
 #endif
 static TimerDev_t s_Timer;		// Timer under test
 static TimerDev_t s_Other;		// Another Timer object for the same DevNo
@@ -187,129 +190,22 @@ static bool UsbConsoleProcess(void)
 {
 	UsbCheckStatus();
 	AppEvtHandlerExec();
-	SysLogFlush(SysLogGet());
 	return s_Cdc.IsPortOpen();
 }
+
+#endif
 
 static void TimerTestPrint(const char *pFormat, ...)
 {
 	va_list args;
 
+#ifdef TIMER_TEST_USB_CDC
 	UsbConsoleProcess();
+#endif
 	va_start(args, pFormat);
 	SysLogVPrintf(SysLogGet(), pFormat, args);
 	va_end(args);
 }
-#else
-// As UARTprintf: the rest is sent again until 5 calls take nothing
-static void TimerTestWrite(char *pText, unsigned Length)
-{
-#if defined(TIMER_TEST_SEMIHOST) && !defined(NDEBUG)
-	pText[Length] = 0;
-	(void)SemihostCall(SEMIHOST_SYS_WRITE0, pText);
-#else
-	int accepted;
-	int retries;
-
-	retries = 5;
-	while (Length != 0U && retries > 0)
-	{
-		accepted = DeviceIntrfTx(s_pOut, 0, (const uint8_t *)pText, (int)Length);
-		if (accepted > 0)
-		{
-			pText += accepted;
-			Length -= (unsigned)accepted;
-		}
-		else
-		{
-			retries--;
-		}
-	}
-#endif
-}
-
-// %s, %d, %u, %ld and %lu, without the C library formatter
-static void TimerTestPrint(const char *pFormat, ...)
-{
-	va_list args;
-	const char *pString;
-	char line[97];
-	char digits[11];
-	unsigned used;
-	unsigned count;
-	unsigned long value;
-	long signedValue;
-	bool lng;
-	bool neg;
-	char ch;
-
-	used = 0U;
-	va_start(args, pFormat);
-	while (*pFormat != 0)
-	{
-		if (used > sizeof(line) - sizeof(digits) - 1U)
-		{
-			TimerTestWrite(line, used);
-			used = 0U;
-		}
-		ch = *pFormat++;
-		if (ch != '%')
-		{
-			line[used++] = ch;
-			continue;
-		}
-		lng = *pFormat == 'l';
-		if (lng)
-		{
-			pFormat++;
-		}
-		ch = *pFormat++;
-		if (ch == 's')
-		{
-			pString = va_arg(args, const char *);
-			while (*pString != 0)
-			{
-				if (used == sizeof(line) - 1U)
-				{
-					TimerTestWrite(line, used);
-					used = 0U;
-				}
-				line[used++] = *pString++;
-			}
-			continue;
-		}
-		neg = false;
-		if (ch == 'd')
-		{
-			signedValue = lng ? va_arg(args, long) : (long)va_arg(args, int);
-			neg = signedValue < 0;
-			value = neg ? 0UL - (unsigned long)signedValue : (unsigned long)signedValue;
-		}
-		else
-		{
-			value = lng ? va_arg(args, unsigned long) : (unsigned long)va_arg(args, unsigned);
-		}
-		count = sizeof(digits);
-		do
-		{
-			digits[--count] = (char)('0' + value % 10U);
-			value /= 10U;
-		} while (value != 0U);
-		if (neg)
-		{
-			digits[--count] = '-';
-		}
-		while (count < sizeof(digits))
-		{
-			line[used++] = digits[count++];
-		}
-	}
-	va_end(args);
-	TimerTestWrite(line, used);
-}
-
-#endif
-
 #ifdef TIMER_TEST_COMPACT
 #define TimerTestResult(Name, Passed) TimerTestCheck(__LINE__, (Passed))
 static void TimerTestCheck(unsigned Line, bool Passed)
@@ -809,6 +705,7 @@ static void TimerTestLfCalibrate(void)
 
 int main(void)
 {
+	DevIntrf_t *pOut;
 #if defined(TIMER_TEST_FIRST_CALL_REF_DEVNO) && !defined(TIMER_TEST_DEVNO)
 	TimerCfg_t cfg = s_TimerCfg;
 	bool ready;
@@ -821,7 +718,7 @@ int main(void)
 #ifdef TIMER_TEST_USB_CDC
 	if (!AppEvtHandlerInit(s_Events, sizeof(s_Events)) ||
 		!UsbInit(&s_UsbCfg) || !s_Cdc.Init(s_CdcCfg) ||
-		!SysLogInitNoTimer(SysLogGet(), &s_LogCfg, s_Cdc, 0, 0) || !UsbEnable(0))
+		!UsbEnable(0))
 	{
 		return 1;
 	}
@@ -829,13 +726,24 @@ int main(void)
 	{
 		// Wait for the host to assert DTR before starting the test.
 	}
-#elif !defined(TIMER_TEST_SEMIHOST) || defined(NDEBUG)
+	pOut = s_Cdc;
+#elif defined(TIMER_TEST_SEMIHOST) && !defined(NDEBUG)
+	if (!s_Semihost.Init())
+	{
+		return 1;
+	}
+	pOut = s_Semihost;
+#else
 	if (!UARTInit(&s_Uart, &s_UartCfg))
 	{
 		return 1;
 	}
-	s_pOut = &s_Uart.DevIntrf;
+	pOut = &s_Uart.DevIntrf;
 #endif
+	if (!SysLogInitNoTimer(SysLogGet(), &s_LogCfg, pOut, 0, 0))
+	{
+		return 1;
+	}
 	TimerTestPrint("TimerTest\r\nCPU %lu Hz, %d low power and %d high frequency timers\r\n",
 		(unsigned long)SystemCoreClockGet(), TimerGetLowFreqDevCount(),
 		TimerGetHighFreqDevCount());

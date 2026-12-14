@@ -106,7 +106,6 @@ McuOsc_t g_McuOsc = MCU_OSC;
 // UART trace
 //-----------------------------------------------------------------------------
 
-int UartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, int BufferLen);
 void SmpValueWriteCallback(BtGattChar_t *pChar, uint8_t *pData, int Offset, int Len);
 
 #define UARTFIFOSIZE		CFIFO_MEMSIZE(256)
@@ -126,7 +125,7 @@ static const UARTCfg_t s_UartCfg = {
 	.FlowControl = UART_FLWCTRL_NONE,
 	.bIntMode = true,
 	.IntPrio = 6,
-	.EvtCB = UartEvthandler,
+	.EvtCB = nullptr,
 	.bFifoBlocking = true,
 	.RxMemSize = UARTFIFOSIZE,
 	.pRxMem = s_UartRxFifo,
@@ -209,27 +208,6 @@ static const SysLogCfg_t s_SysLogCfg = {
 	.bBlocking = false
 };
 
-int UartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, int BufferLen)
-{
-	(void)pDev;
-	(void)EvtId;
-	(void)pBuffer;
-	(void)BufferLen;
-
-	return 0;
-}
-
-// Hex dump helper for keys.
-static void TraceHex(const char *pLabel, const uint8_t *pData, size_t Len)
-{
-	g_Uart.printf("%s", pLabel);
-	for (size_t i = 0; i < Len; i++)
-	{
-		g_Uart.printf("%02x", pData[i]);
-	}
-	g_Uart.printf("\r\n");
-}
-
 //-----------------------------------------------------------------------------
 // GATT service (one writable/readable value char so the central has a reason
 // to connect; pairing is driven by the central, not by reads here).
@@ -255,11 +233,11 @@ extern "C" bool BtSmpBondLtkLookup(uint16_t ConnHdl, uint64_t Rand,
 		s_SmpBondKeys.bSc && Ediv == 0 && Rand == 0)
 	{
 		memcpy(Ltk, s_SmpBondKeys.Ltk, 16);
-		g_Uart.printf("SMP bond lookup: found SC LTK\r\n");
+		SysLogPrintf(SysLogGet(), "SMP bond lookup: found SC LTK\r\n");
 		return true;
 	}
 
-	g_Uart.printf("SMP bond lookup: no key (ediv=%u rand=%llu)\r\n",
+	SysLogPrintf(SysLogGet(), "SMP bond lookup: no key (ediv=%u rand=%llu)\r\n",
 				  (unsigned)Ediv, (unsigned long long)Rand);
 	return false;
 }
@@ -289,36 +267,47 @@ void BtAppInitUserServices()
 	// discovery returns data rather than an empty value.
 	BtGattCharSetValue(&g_SmpChars[0], s_ValueData, PACKET_SIZE);
 
-	g_Uart.printf("service added\r\n");
+	SysLogPrintf(SysLogGet(), "service added\r\n");
+}
+
+static void FormatHex(const uint8_t *pData, int Len, char *pText)
+{
+	static const char digits[] = "0123456789abcdef";
+
+	for (int i = 0; i < Len; i++)
+	{
+		*pText++ = digits[pData[i] >> 4];
+		*pText++ = digits[pData[i] & 15];
+	}
+	*pText = 0;
 }
 
 // Echo every write back to the central as a notification (if subscribed), so
 // read/write/notify can all be exercised against the encrypted link.
 void SmpValueWriteCallback(BtGattChar_t *pChar, uint8_t *pData, int Offset, int Len)
 {
-	(void)Offset;
-
+	char text[2 * PACKET_SIZE + 1];
 	int l = Len > PACKET_SIZE ? PACKET_SIZE : Len;
-	memcpy(s_ValueData, pData, l);
 
-	g_Uart.printf("GATT write %d bytes: ", l);
-	for (int i = 0; i < l; i++) g_Uart.printf("%02x", s_ValueData[i]);
-	g_Uart.printf("\r\n");
+	(void)Offset;
+	memcpy(s_ValueData, pData, l);
+	FormatHex(s_ValueData, l, text);
+	SysLogPrintf(SysLogGet(), "GATT write %d bytes: %s\r\n", l, text);
 
 	if (isBtGattCharNotifyEnabled(pChar))
 	{
 		bool sent = BtAppNotify(pChar, s_ValueData, (uint16_t)l);
-		g_Uart.printf("GATT notify echo: %s\r\n", sent ? "sent" : "failed");
+		SysLogPrintf(SysLogGet(), "GATT notify echo: %s\r\n", sent ? "sent" : "failed");
 	}
 	else
 	{
-		g_Uart.printf("GATT notify not enabled by central\r\n");
+		SysLogPrintf(SysLogGet(), "GATT notify not enabled by central\r\n");
 	}
 }
 
 void BtAppEvtConnected(uint16_t ConnHdl)
 {
-	g_Uart.printf("CONNECTED hdl=%d - requesting security\r\n", ConnHdl);
+	SysLogPrintf(SysLogGet(), "CONNECTED hdl=%d - requesting security\r\n", ConnHdl);
 	// Peripheral-initiated security: prompt the central to encrypt with an
 	// existing bond or start pairing. Without this a central has no signal to
 	// secure the link.
@@ -327,7 +316,7 @@ void BtAppEvtConnected(uint16_t ConnHdl)
 
 void BtAppEvtDisconnected(uint16_t ConnHdl)
 {
-	g_Uart.printf("DISCONNECTED hdl=%d\r\n", ConnHdl);
+	SysLogPrintf(SysLogGet(), "DISCONNECTED hdl=%d\r\n", ConnHdl);
 }
 
 void BtAppPeriphEvtHandler(uint32_t Evt, void * const pCtx)
@@ -341,28 +330,25 @@ void BtSmpPairingComplete(uint16_t ConnHdl, bool Success, const BtSmpKeys_t *pKe
 {
 	if (!Success || pKeys == nullptr)
 	{
-		g_Uart.printf("\r\n*** PAIRING FAILED on hdl=%d ***\r\n", ConnHdl);
+		SysLogPrintf(SysLogGet(), "\r\n*** PAIRING FAILED on hdl=%d ***\r\n", ConnHdl);
 		return;
 	}
 
 	memcpy(&s_SmpBondKeys, pKeys, sizeof(s_SmpBondKeys));
 	s_SmpBondValid = true;
 
-	g_Uart.printf("\r\n*** PAIRING COMPLETE on hdl=%d ***\r\n", ConnHdl);
-	g_Uart.printf("  mode      : %s\r\n", pKeys->bSc ? "LE Secure Connections" : "Legacy");
-	g_Uart.printf("  MITM auth : %s\r\n", pKeys->bAuthenticated ? "yes" : "no (Just Works)");
-	g_Uart.printf("  key size  : %d bytes\r\n", pKeys->EncKeySize);
-	TraceHex("  LTK       : ", pKeys->Ltk, 16);
+	SysLogPrintf(SysLogGet(), "\r\n*** PAIRING COMPLETE on hdl=%d ***\r\n", ConnHdl);
+	SysLogPrintf(SysLogGet(), "  mode      : %s\r\n", pKeys->bSc ? "LE Secure Connections" : "Legacy");
+	SysLogPrintf(SysLogGet(), "  MITM auth : %s\r\n", pKeys->bAuthenticated ? "yes" : "no (Just Works)");
+	SysLogPrintf(SysLogGet(), "  key size  : %d bytes\r\n", pKeys->EncKeySize);
 	if (pKeys->bValid)
 	{
-		TraceHex("  peer IRK  : ", pKeys->Irk, 16);
-		TraceHex("  peer CSRK : ", pKeys->Csrk, 16);
-		g_Uart.printf("  peer ID   : type=%d addr=", pKeys->IdAddrType);
-		for (int i = 5; i >= 0; i--) g_Uart.printf("%02x", pKeys->IdAddr[i]);
-		g_Uart.printf("\r\n");
+		SysLogPrintf(SysLogGet(), "  peer ID   : type=%d addr=%02x%02x%02x%02x%02x%02x\r\n",
+					pKeys->IdAddrType, pKeys->IdAddr[5], pKeys->IdAddr[4],
+					pKeys->IdAddr[3], pKeys->IdAddr[2], pKeys->IdAddr[1], pKeys->IdAddr[0]);
 	}
-	g_Uart.printf("  bond      : saved in RAM for reconnect\r\n");
-	g_Uart.printf("  link is now encrypted\r\n\r\n");
+	SysLogPrintf(SysLogGet(), "  bond      : saved in RAM for reconnect\r\n");
+	SysLogPrintf(SysLogGet(), "  link is now encrypted\r\n\r\n");
 }
 
 //-----------------------------------------------------------------------------
@@ -387,9 +373,9 @@ int main()
 {
 	HardwareInit();
 
-	g_Uart.printf("\r\n=== IOsonata SMP test peripheral ===\r\n");
-	g_Uart.printf("device name : %s\r\n", DEVICE_NAME);
-	g_Uart.printf("sec type    : Just Works + bonding (responder)\r\n");
+	SysLogPrintf(SysLogGet(), "\r\n=== IOsonata SMP test peripheral ===\r\n");
+	SysLogPrintf(SysLogGet(), "device name : %s\r\n", DEVICE_NAME);
+	SysLogPrintf(SysLogGet(), "sec type    : Just Works + bonding (responder)\r\n");
 
 	BtAppInit(&s_BleAppCfg);
 
@@ -412,12 +398,14 @@ int main()
 		uint8_t out[16];
 		BtSmpCryptoAes128(nullptr, k, pt, out);
 		bool ok = (memcmp(out, expect, 16) == 0);
-		g_Uart.printf("AES self-test: %s\r\n", ok ? "PASS" : "FAIL");
+		SysLogPrintf(SysLogGet(), "AES self-test: %s\r\n", ok ? "PASS" : "FAIL");
 		if (!ok)
 		{
-			g_Uart.printf("  got    : ");
-			for (int i = 0; i < 16; i++) g_Uart.printf("%02x", out[i]);
-			g_Uart.printf("\r\n  expect : 69c4e0d86a7b0430d8cdb78070b4c55a\r\n");
+			char text[2 * sizeof(out) + 1];
+
+			FormatHex(out, sizeof(out), text);
+			SysLogPrintf(SysLogGet(), "  got    : %s\r\n", text);
+			SysLogPrintf(SysLogGet(), "  expect : 69c4e0d86a7b0430d8cdb78070b4c55a\r\n");
 		}
 	}
 	// ---------------------------------------------------------------------
@@ -427,18 +415,18 @@ int main()
 	// this target and SC pairing cannot work.
 	{
 		int r = BtSmpCryptoSelfTest();
-		g_Uart.printf("ECDH self-test: %s (rc=%d)\r\n", r == 0 ? "PASS" : "FAIL", r);
+		SysLogPrintf(SysLogGet(), "ECDH self-test: %s (rc=%d)\r\n", r == 0 ? "PASS" : "FAIL", r);
 	}
 	// ---------------------------------------------------------------------
 
 	// --- f4 self-test: SmpF4 against the BLE spec worked example -----------
 	{
 		int r = BtSmpF4SelfTest();
-		g_Uart.printf("f4 self-test: %s (rc=%d)\r\n", r == 0 ? "PASS" : "FAIL", r);
+		SysLogPrintf(SysLogGet(), "f4 self-test: %s (rc=%d)\r\n", r == 0 ? "PASS" : "FAIL", r);
 	}
 	// ---------------------------------------------------------------------
 
-	g_Uart.printf("advertising - connect from nRF Connect and tap Bond\r\n");
+	SysLogPrintf(SysLogGet(), "advertising - connect from nRF Connect and tap Bond\r\n");
 
 	AppRun();
 

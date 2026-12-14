@@ -118,7 +118,7 @@ static const UARTCfg_t s_UartCfg = {
 };
 
 UART g_Uart;
-#define OUT(...)				g_Uart.printf(__VA_ARGS__)
+#define OUT(...)				SysLogPrintf(SysLogGet(), __VA_ARGS__)
 #else
 #define OUT(...)
 #endif
@@ -315,12 +315,11 @@ int main()
 	}
 
 #ifdef UART_PINS
-	g_Uart.Init(s_UartCfg);
-	g_Uart.printf("BlePeriodicSync\r\n");
-
-	// Route the stack DEBUG_PRINTF to the same UART.
-	SysLogInit(SysLogGet(), &s_SysLogCfg, (DevIntrf_t *)g_Uart, 0,
-			   nullptr, 0);
+	if (g_Uart.Init(s_UartCfg) &&
+		SysLogInitNoTimer(SysLogGet(), &s_SysLogCfg, g_Uart, 0, 0))
+	{
+		SysLogPrintf(SysLogGet(), "BlePeriodicSync\r\n");
+	}
 #endif
 
 	if (BtAppInit(&s_BtAppCfg) == false)

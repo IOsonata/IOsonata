@@ -87,11 +87,13 @@ static void *s_QueueCtx;
 static uint8_t s_Reply[22] = { BT_HCI_EVT_COMMAND_COMPLETE, 4, 1 };
 
 #if defined(TEST_SECURITY)
-static bool s_SecurityRequest;
-static bool s_KeySent;
-static unsigned s_Secured;
+static bool s_SecurityRequest[2];
+static bool s_KeySent[2];
+static unsigned s_Secured[2];
+static uint8_t s_ExpectedKey[2];
 void TestFlash();
 void TestBond();
+void TestBondClear();
 void EncryptBlock(const uint8_t *pParam, uint8_t *pReply);
 #endif
 
@@ -119,14 +121,15 @@ static void Command(const uint8_t *pkt)
 			break;
 #if defined(TEST_SECURITY)
 		case BT_HCI_CMD_CTLR_LONGTERM_KEY_REQUEST_REPLY:
-			assert(pkt[2] == 18 && !pkt[3] && !pkt[4]);
+			assert(pkt[2] == 18 && pkt[3] < 2 && !pkt[4]);
+			assert(!s_KeySent[pkt[3]] && s_ExpectedKey[pkt[3]]);
 			for (int i = 5; i < 21; i++)
 			{
-				assert(pkt[i] == 128);
+				assert(pkt[i] == s_ExpectedKey[pkt[3]]);
 			}
-			s_KeySent = true;
+			s_KeySent[pkt[3]] = true;
 			s_Reply[1] += 2;
-			s_Reply[6] = 0;
+			s_Reply[6] = pkt[3];
 			s_Reply[7] = 0;
 			break;
 		case BT_HCI_CMD_CTLR_ENCRYPT:
@@ -337,7 +340,8 @@ extern "C" int r_ble_hci_trans_hs_acl_tx(os_mbuf *pBuf)
 	if (pBuf->Data[6] == 6)
 	{
 		assert(pBuf->Data[8] == 0x0b && (pBuf->Data[9] & 0x0d) == 0x0d);
-		s_SecurityRequest = true;
+		assert(pBuf->Data[0] < 2);
+		s_SecurityRequest[pBuf->Data[0]] = true;
 		return 0;
 	}
 #endif
@@ -506,7 +510,7 @@ static void TestCentral()
 	}
 }
 #elif defined(ESP32C6)
-static void Connect(uint8_t Handle)
+static void Connect(uint8_t Handle, uint8_t Peer)
 {
 	static uint8_t connected[] = {
 		0x3e, 19, 1, 0, 1, 0, 1, 0, 1, 2, 3, 4, 5, 6, 24, 0, 0, 0, 144, 1, 0
@@ -516,7 +520,7 @@ static void Connect(uint8_t Handle)
 	assert(s_Advertising);
 	s_Advertising = false;
 	connected[4] = Handle;
-	connected[8] = Handle;
+	connected[8] = Peer;
 	terminated[5] = Handle;
 	assert(!s_Event(connected, s_CtlrCtx));
 	Dispatch();
@@ -538,31 +542,32 @@ static void Disconnect(uint8_t Handle)
 #if defined(TEST_SECURITY)
 void BtAppEvtSecured(uint16_t Handle)
 {
-	assert(Handle == 0);
-	s_Secured++;
+	assert(Handle < 2);
+	s_Secured[Handle]++;
 }
 
-static void Reconnect()
+static void Reconnect(uint8_t Handle, uint8_t Peer, uint8_t Key)
 {
-	uint8_t request[15] = { 0x3e, 13, 5 };
-	uint8_t encrypted[] = { 8, 4, 0, 0, 0, 1 };
+	uint8_t request[15] = { 0x3e, 13, 5, Handle };
+	uint8_t encrypted[] = { 8, 4, 0, Handle, 0, 1 };
 	BtConnSec_t sec = {};
 
-	Connect(0);
-	assert(!s_Secured);
+	s_SecurityRequest[Handle] = false;
+	s_ExpectedKey[Handle] = Key;
+	Connect(Handle, Peer);
+	assert(s_SecurityRequest[Handle] && !s_Secured[Handle]);
 	assert(!s_Event(request, s_CtlrCtx));
 	Dispatch();
-	assert(s_KeySent && !s_Secured);
+	assert(s_KeySent[Handle] && !s_Secured[Handle]);
 	assert(!s_Event(encrypted, s_CtlrCtx));
 	Dispatch();
-	assert(BtGapConnSecGet(0, &sec));
+	assert(BtGapConnSecGet(Handle, &sec));
 	assert(sec.Level == BT_GAP_SEC_LEVEL_LESC_AUTH && sec.KeySize == 16);
 	assert(sec.Flags & BT_GAP_SEC_FLAG_BONDED);
-	assert(s_Secured == 1);
+	assert(s_Secured[Handle] == 1);
 	assert(!s_Event(encrypted, s_CtlrCtx));
 	Dispatch();
-	assert(s_Secured == 1);
-	Disconnect(0);
+	assert(s_Secured[Handle] == 1);
 }
 #else
 static void TestLink()
@@ -577,13 +582,13 @@ static void TestLink()
 	memcpy(rx.Data, readName, rx.Len);
 	for (i = 0; i < 3; i++)
 	{
-		Connect(1);
+		Connect(1, 1);
 		assert(s_Advertising);
-		Connect(0);
+		Connect(0, 0);
 		assert(!s_Advertising);
 		Disconnect(1);
 		assert(s_Connected[0]);
-		Connect(1);
+		Connect(1, 1);
 		assert(!s_Advertising);
 		Disconnect(0);
 		assert(s_Connected[1]);
@@ -636,11 +641,19 @@ int main()
 	assert(!s_Advertising && !s_Pending);
 	TestCentral();
 #elif defined(TEST_SECURITY)
-	Connect(0);
-	assert(s_SecurityRequest);
+	Connect(0, 0);
+	Connect(1, 1);
+	assert(s_SecurityRequest[0] && s_SecurityRequest[1]);
 	TestBond();
 	Disconnect(0);
-	Reconnect();
+	Disconnect(1);
+
+	// Reverse the handles to check that key selection follows peer identity.
+	Reconnect(0, 1, 0xa5);
+	Reconnect(1, 0, 128);
+	TestBondClear();
+	Disconnect(0);
+	Disconnect(1);
 #elif defined(ESP32C3)
 	assert(s_Advertising);
 	Dispatch();

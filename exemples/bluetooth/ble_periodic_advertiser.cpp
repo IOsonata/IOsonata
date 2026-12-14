@@ -376,12 +376,11 @@ int main()
 	}
 
 #ifdef UART_PINS
-	g_Uart.Init(s_UartCfg);
-	g_Uart.printf("BlePeriodicAdvertiser\r\n");
-
-	// Enable SysLog output through the UART so library DEBUG_PRINTF appears.
-	SysLogInit(SysLogGet(), &s_SysLogCfg, (DevIntrf_t *)g_Uart, 0,
-			   nullptr, 0);
+	if (g_Uart.Init(s_UartCfg) &&
+		SysLogInitNoTimer(SysLogGet(), &s_SysLogCfg, g_Uart, 0, 0))
+	{
+		SysLogPrintf(SysLogGet(), "BlePeriodicAdvertiser\r\n");
+	}
 #endif
 
 	// Build the advertising set. This configures an extended, non-connectable
@@ -394,7 +393,7 @@ int main()
 		// stage names the step (1 MPSL init, 2 controller init, 3 cfg set,
 		// 4 mem pool, 5 arbiter, 6 controller enable), value is its code or the
 		// resource tag / size that step reported.
-		g_Uart.printf("BtAppInit failed: stage=%d value=%d\r\n",
+		SysLogPrintf(SysLogGet(), "BtAppInit failed: stage=%d value=%d\r\n",
 			(int)BtHciCtlrErrorGet(), (int)BtHciCtlrErrorValueGet());
 #endif
 		while (1);
@@ -406,13 +405,13 @@ int main()
 	if (PeriodicTrainInit() == false)
 	{
 #ifdef UART_PINS
-		g_Uart.printf("Periodic train init failed\r\n");
+		SysLogPrintf(SysLogGet(), "Periodic train init failed\r\n");
 #endif
 	}
 	else
 	{
 #ifdef UART_PINS
-		g_Uart.printf("Periodic train running\r\n");
+		SysLogPrintf(SysLogGet(), "Periodic train running\r\n");
 #endif
 	}
 

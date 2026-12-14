@@ -306,11 +306,11 @@ UARTCfg_t g_UartCfg = {
 // UART object instance
 UART g_Uart;
 
-alignas(4) static uint8_t s_LogMem[SYSLOG_MEMSIZE(4, 96)];
+alignas(4) static uint8_t s_LogMem[SYSLOG_MEMSIZE(8, 160)];
 static const SysLogCfg_t s_LogCfg = {
 	.pMem = s_LogMem,
 	.MemSize = sizeof(s_LogMem),
-	.RecordLen = 96,
+	.RecordLen = 160,
 	.bBlocking = false
 };
 
@@ -432,19 +432,19 @@ static void StartPeerDiscovery(uint16_t ConnHdl)
 	BtDevice_t *pPeer = BtPeerFindByHdl(ConnHdl);
 	if (pPeer)
 	{
-		g_Uart.printf("Starting discovery: handle=%u\r\n", ConnHdl);
+		SysLogPrintf(SysLogGet(), "Starting discovery: handle=%u\r\n", ConnHdl);
 		if (BtAppDiscoverDevice(pPeer) == false)
 		{
-			g_Uart.printf("Discovery start failed: handle=%u\r\n", ConnHdl);
+			SysLogPrintf(SysLogGet(), "Discovery start failed: handle=%u\r\n", ConnHdl);
 		}
 		else
 		{
-			g_Uart.printf("Discovery request accepted\r\n");
+			SysLogPrintf(SysLogGet(), "Discovery request accepted\r\n");
 		}
 	}
 	else
 	{
-		g_Uart.printf("BtPeerFindByHdl failed for ConnHdl=%u\r\n", ConnHdl);
+		SysLogPrintf(SysLogGet(), "BtPeerFindByHdl failed for ConnHdl=%u\r\n", ConnHdl);
 	}
 }
 
@@ -456,25 +456,25 @@ void BtAppEvtConnected(uint16_t ConnHdl)
 #endif
 	g_ConnectedDev.Conn.Hdl = ConnHdl;
 	s_bConnecting = false;
-	g_Uart.printf("[%lu ms] BtAppEvtConnected ConnHdl = %d (0x%x)\r\n",
+	SysLogPrintf(SysLogGet(), "[%lu ms] BtAppEvtConnected ConnHdl = %d (0x%x)\r\n",
 				(unsigned long)BtGattMsTick(), ConnHdl, ConnHdl);
 
 	// An accepted request starts negotiation. The stats command reads the PHY.
 	if (!BtGapSetPhy(ConnHdl, CENTRAL_PHY, CENTRAL_PHY, 0))
 	{
-		g_Uart.printf("Central PHY request refused; retaining current PHY\r\n");
+		SysLogPrintf(SysLogGet(), "Central PHY request refused; retaining current PHY\r\n");
 	}
 
 	if (!BtGapSetDataLength(ConnHdl, 251, 2120))
 	{
-		g_Uart.printf("Central data-length request refused\r\n");
+		SysLogPrintf(SysLogGet(), "Central data-length request refused\r\n");
 	}
 
 #if BLE_SC_METHOD != BLE_SC_NONE
 	// Secure mode: the stack starts pairing now. Do not touch the peer GATT
 	// server yet; its characteristics may be encryption gated. Discovery runs
 	// from BtAppEvtSecured() once the link is encrypted.
-	g_Uart.printf("Securing link...\r\n");
+	SysLogPrintf(SysLogGet(), "Securing link...\r\n");
 #else
 	// Open mode: no pairing. Discover the peer GATT server immediately.
 	StartPeerDiscovery(ConnHdl);
@@ -487,7 +487,7 @@ void BtAppEvtSecured(uint16_t ConnHdl)
 	// Link is now encrypted: freshly paired, or re-encrypted from a stored
 	// bond on reconnect. Protected characteristics are accessible now, so
 	// discovery and the later notify-enable run from here.
-	g_Uart.printf("Link secured. Starting discovery\r\n");
+	SysLogPrintf(SysLogGet(), "Link secured. Starting discovery\r\n");
 	StartPeerDiscovery(ConnHdl);
 }
 #endif
@@ -495,7 +495,7 @@ void BtAppEvtSecured(uint16_t ConnHdl)
 void BtAppEvtDisconnected(uint16_t ConnHdl)
 {
 	s_StreamActive = false;
-	g_Uart.printf("[%lu ms] BtAppEvtDisconnected ConnHdl = %d (0x%x) \r\n",
+	SysLogPrintf(SysLogGet(), "[%lu ms] BtAppEvtDisconnected ConnHdl = %d (0x%x) \r\n",
 				(unsigned long)BtGattMsTick(), ConnHdl, ConnHdl);
 
 	s_CccdState = CCCD_IDLE;
@@ -517,7 +517,7 @@ void BtAppEvtConnectFailed(void)
 	{
 		return;
 	}
-	g_Uart.printf("Connection failed, restarting scan\r\n");
+	SysLogPrintf(SysLogGet(), "Connection failed, restarting scan\r\n");
 	BtAppScan();
 }
 
@@ -544,12 +544,12 @@ bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvL
 		}
 		name[l] = 0;
 
-		g_Uart.printf("%s, RSSI=%d\r\n", name, Rssi);
+		SysLogPrintf(SysLogGet(), "%s, RSSI=%d\r\n", name, Rssi);
 
 		if (strcmp(name, TARGET_BRIDGE_DEV_NAME) == 0)
 		{
 			s_bConnecting = true;
-			g_Uart.printf("[%lu ms] Found target '%s'. Stop Scan\r\n",
+			SysLogPrintf(SysLogGet(), "[%lu ms] Found target '%s'. Stop Scan\r\n",
 						(unsigned long)BtGattMsTick(), TARGET_BRIDGE_DEV_NAME);
 			BtAppScanStop();
 
@@ -559,7 +559,7 @@ bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvL
 			if (!BtGapConnect(&add, &s_ConnParams))
 			{
 				s_bConnecting = false;
-				g_Uart.printf("Connection request refused, restarting scan\r\n");
+				SysLogPrintf(SysLogGet(), "Connection request refused, restarting scan\r\n");
 				BtAppScan();
 			}
 			return false; // stop scan reporting
@@ -667,7 +667,7 @@ void BtDeviceDiscovered(BtDevice_t *pDev)
 	int sidx = BtDeviceFindService(pDev, BLUEIO_UUID_UART_SERVICE);
 	if (sidx < 0)
 	{
-		g_Uart.printf("BlueIO UART service not found\r\n");
+		SysLogPrintf(SysLogGet(), "BlueIO UART service not found\r\n");
 		return;
 	}
 
@@ -675,14 +675,14 @@ void BtDeviceDiscovered(BtDevice_t *pDev)
 	int txidx = BtDeviceFindCharacteristic(pDev, sidx, BLUEIO_UUID_UART_TX_CHAR);
 	if (rxidx < 0 || txidx < 0)
 	{
-		g_Uart.printf("BlueIO UART chars not found (rx=%d tx=%d)\r\n", rxidx, txidx);
+		SysLogPrintf(SysLogGet(), "BlueIO UART chars not found (rx=%d tx=%d)\r\n", rxidx, txidx);
 		return;
 	}
 
 	g_BleRxCharHdl = pDev->pServices[sidx].characteristics[rxidx].characteristic.handle_value;
 	g_BleTxCharHdl = pDev->pServices[sidx].characteristics[txidx].characteristic.handle_value;
 
-	g_Uart.printf("[%lu ms] UART service discovered: RX=0x%04X TX=0x%04X\r\n",
+	SysLogPrintf(SysLogGet(), "[%lu ms] UART service discovered: RX=0x%04X TX=0x%04X\r\n",
 				(unsigned long)BtGattMsTick(), g_BleRxCharHdl, g_BleTxCharHdl);
 
 	// Enable notify on the RX characteristic (peripheral -> central stream).
@@ -691,7 +691,7 @@ void BtDeviceDiscovered(BtDevice_t *pDev)
 	uint16_t rxCccd = pDev->pServices[sidx].characteristics[rxidx].cccd_handle;
 	if (rxCccd == BT_ATT_HANDLE_INVALID)
 	{
-		g_Uart.printf("RX CCCD not found\r\n");
+		SysLogPrintf(SysLogGet(), "RX CCCD not found\r\n");
 		return;
 	}
 
@@ -700,7 +700,7 @@ void BtDeviceDiscovered(BtDevice_t *pDev)
 	if (!BtAppEnableNotify(pDev->Conn.Hdl, rxCccd))
 	{
 		s_CccdState = CCCD_REFUSED;
-		g_Uart.printf("BtAppEnableNotify failed\r\n");
+		SysLogPrintf(SysLogGet(), "BtAppEnableNotify failed\r\n");
 	}
 
 	BleTxQue();
@@ -742,8 +742,8 @@ void BleTxSchedHandler(uint32_t Evt, void *pCtx)
 #if BLE_SC_METHOD != BLE_SC_NONE
 void BtSmpNumericComparison(uint16_t ConnHdl, uint32_t Value)
 {
-	g_Uart.printf("\r\nSMP numeric comparison: %06u\r\n", (unsigned)Value);
-	g_Uart.printf("Do both devices show this value? type y or n\r\n");
+	SysLogPrintf(SysLogGet(), "\r\nSMP numeric comparison: %06u\r\n", (unsigned)Value);
+	SysLogPrintf(SysLogGet(), "Do both devices show this value? type y or n\r\n");
 	s_PairConnHdl = ConnHdl;
 	s_PairInput = PAIR_INPUT_NUMERIC;
 }
@@ -751,12 +751,12 @@ void BtSmpNumericComparison(uint16_t ConnHdl, uint32_t Value)
 void BtSmpPasskeyDisplay(uint16_t ConnHdl, uint32_t Passkey)
 {
 	(void)ConnHdl;
-	g_Uart.printf("\r\nSMP passkey (enter this on the peer): %06u\r\n", (unsigned)Passkey);
+	SysLogPrintf(SysLogGet(), "\r\nSMP passkey (enter this on the peer): %06u\r\n", (unsigned)Passkey);
 }
 
 void BtSmpPasskeyRequest(uint16_t ConnHdl)
 {
-	g_Uart.printf("\r\nSMP passkey entry: type the 6 digits shown on the peer\r\n");
+	SysLogPrintf(SysLogGet(), "\r\nSMP passkey entry: type the 6 digits shown on the peer\r\n");
 	s_PairConnHdl = ConnHdl;
 	s_PairDigits = 0;
 	s_PairPasskey = 0;
@@ -777,14 +777,14 @@ static bool PairInputPoll(void)
 			if (c == 'y' || c == 'Y')
 			{
 				s_PairInput = PAIR_INPUT_NONE;
-				g_Uart.printf("match\r\n");
+				SysLogPrintf(SysLogGet(), "match\r\n");
 				BtSmpNumericComparisonReply(s_PairConnHdl, true);
 				return true;
 			}
 			if (c == 'n' || c == 'N')
 			{
 				s_PairInput = PAIR_INPUT_NONE;
-				g_Uart.printf("no match\r\n");
+				SysLogPrintf(SysLogGet(), "no match\r\n");
 				BtSmpNumericComparisonReply(s_PairConnHdl, false);
 				return true;
 			}
@@ -799,7 +799,7 @@ static bool PairInputPoll(void)
 				if (s_PairDigits == 6)
 				{
 					s_PairInput = PAIR_INPUT_NONE;
-					g_Uart.printf("\r\n");
+					SysLogPrintf(SysLogGet(), "\r\n");
 					BtSmpPasskeyReply(s_PairConnHdl, s_PairPasskey);
 					return true;
 				}
@@ -807,7 +807,7 @@ static bool PairInputPoll(void)
 			else if (c == 0x1b)
 			{
 				s_PairInput = PAIR_INPUT_NONE;
-				g_Uart.printf("\r\ncancelled\r\n");
+				SysLogPrintf(SysLogGet(), "\r\ncancelled\r\n");
 				BtSmpPasskeyReply(s_PairConnHdl, BT_SMP_PASSKEY_INVALID);
 				return true;
 			}
@@ -829,7 +829,7 @@ static void UartBleSecPrint(void)
 {
 	const UartBleSecMethod_t *m = &s_SecMethods[s_SecMethodIdx];
 
-	g_Uart.printf("SEC method=%s iocaps=%d authreq=0x%02x desc=%s\r\n",
+	SysLogPrintf(SysLogGet(), "SEC method=%s iocaps=%d authreq=0x%02x desc=%s\r\n",
 				  m->pName, m->IoCaps, m->AuthReq, m->pDesc);
 }
 
@@ -914,30 +914,29 @@ static int UartBleHexDecode(const uint8_t *pText, int Len, uint8_t *pOut, int Ma
 	return (high < 0) ? out : -1;
 }
 
-static void UartBlePrintHex(const uint8_t *pData, int Len)
-{
-	for (int i = 0; i < Len; i++)
-	{
-		g_Uart.printf("%02X", pData[i]);
-	}
-}
-
 static void UartBleOobPrintLocal(void)
 {
+	static const char digits[] = "0123456789ABCDEF";
 	uint8_t r[16];
 	uint8_t c[16];
+	char text[2 * (sizeof(r) + sizeof(c)) + 1];
+	char *p = text;
 
 	if (BtSmpOobLocalDataGen(nullptr, r, c) != 0)
 	{
-		g_Uart.printf("OOB local data generation failed\r\n");
+		SysLogPrintf(SysLogGet(), "OOB local data generation failed\r\n");
 		return;
 	}
 
-	g_Uart.printf("OOB local data. Paste this line on peer:\r\n");
-	g_Uart.printf("oob peer ");
-	UartBlePrintHex(r, sizeof(r));
-	UartBlePrintHex(c, sizeof(c));
-	g_Uart.printf("\r\n");
+	for (unsigned i = 0; i < sizeof(r) + sizeof(c); i++)
+	{
+		uint8_t value = i < sizeof(r) ? r[i] : c[i - sizeof(r)];
+
+		*p++ = digits[value >> 4];
+		*p++ = digits[value & 15];
+	}
+	*p = 0;
+	SysLogPrintf(SysLogGet(), "OOB local data. Paste this line on peer:\r\noob peer %s\r\n", text);
 }
 
 static bool UartBleOobSetPeer(const uint8_t *pText, int Len)
@@ -949,7 +948,7 @@ static bool UartBleOobSetPeer(const uint8_t *pText, int Len)
 	{
 		BtSmpOobPeerDataSet(&raw[0], &raw[16]);
 		s_UartBlePeerOobValid = true;
-		g_Uart.printf("OOB peer data loaded\r\n");
+		SysLogPrintf(SysLogGet(), "OOB peer data loaded\r\n");
 		return true;
 	}
 
@@ -957,11 +956,11 @@ static bool UartBleOobSetPeer(const uint8_t *pText, int Len)
 	{
 		BtSmpOobPeerDataSet(&raw[7], &raw[23]);
 		s_UartBlePeerOobValid = true;
-		g_Uart.printf("OOB peer data loaded\r\n");
+		SysLogPrintf(SysLogGet(), "OOB peer data loaded\r\n");
 		return true;
 	}
 
-	g_Uart.printf("OOB peer format: oob peer <r+c hex> or <addrtype+addr+r+c hex>\r\n");
+	SysLogPrintf(SysLogGet(), "OOB peer format: oob peer <r+c hex> or <addrtype+addr+r+c hex>\r\n");
 	return false;
 }
 
@@ -977,7 +976,7 @@ static void UartBleOobInit(void)
 		UartBleOobPrintLocal();
 	}
 
-	g_Uart.printf("Commands: sec [method], oob, oob peer <hex>\r\n");
+	SysLogPrintf(SysLogGet(), "Commands: sec [method], oob, oob peer <hex>\r\n");
 }
 
 // "sec" prints the current method, "sec <name>" selects one for the next
@@ -1028,12 +1027,12 @@ static bool UartBleSecTryCommand(const uint8_t *pData, int Len)
 		}
 	}
 
-	g_Uart.printf("SEC unknown, one of:");
+	SysLogPrintf(SysLogGet(), "SEC unknown, one of:");
 	for (int i = 0; i < UART_BLE_SEC_METHOD_CNT; i++)
 	{
-		g_Uart.printf(" %s", s_SecMethods[i].pName);
+		SysLogPrintf(SysLogGet(), " %s", s_SecMethods[i].pName);
 	}
-	g_Uart.printf("\r\n");
+	SysLogPrintf(SysLogGet(), "\r\n");
 
 	return true;
 }
@@ -1074,7 +1073,7 @@ static bool UartBleOobTryCommand(const uint8_t *pData, int Len)
 		return true;
 	}
 
-	g_Uart.printf("Commands: oob, oob peer <hex>\r\n");
+	SysLogPrintf(SysLogGet(), "Commands: oob, oob peer <hex>\r\n");
 	return true;
 }
 #else
@@ -1125,23 +1124,18 @@ static void UartBlePrintStats(void)
 	elapsedMs = notifications ? BtGattMsTick() - firstRxMs : 0;
 	peer = BtPeerFindByHdl(g_ConnectedDev.Conn.Hdl);
 	mtu = peer != nullptr ? peer->Conn.MaxMtu : 0;
-	// UARTprintf formats at most 79 characters per call. Keep each part
-	// within that limit, including maximum-width counter values.
-	g_Uart.printf("\r\nBLE: notifications=%lu bytes=%lu ",
-		(unsigned long)notifications, (unsigned long)received);
-	g_Uart.printf("elapsed_ms=%lu len_min=%u len_max=%u mtu=%u ",
-		(unsigned long)elapsedMs, minLen, maxLen, mtu);
-	g_Uart.printf("prbs_check=%u prbs_breaks=%lu\r\n",
-		(unsigned)CENTRAL_PRBS_CHECK, (unsigned long)prbsBreaks);
+	SysLogPrintf(SysLogGet(), "\r\nBLE: notifications=%lu bytes=%lu elapsed_ms=%lu "
+		"len_min=%u len_max=%u mtu=%u prbs_check=%u prbs_breaks=%lu\r\n",
+		(unsigned long)notifications, (unsigned long)received, (unsigned long)elapsedMs,
+		minLen, maxLen, mtu, (unsigned)CENTRAL_PRBS_CHECK, (unsigned long)prbsBreaks);
 	if (BtGapReadPhy(g_ConnectedDev.Conn.Hdl, &txPhy, &rxPhy))
 	{
-		g_Uart.printf("BLE PHY tx=%u rx=%u\r\n", txPhy, rxPhy);
+		SysLogPrintf(SysLogGet(), "BLE PHY tx=%u rx=%u\r\n", txPhy, rxPhy);
 	}
-	g_Uart.printf("\r\nStream: ble_rx=%lu uart_accepted=%lu ",
-		(unsigned long)received, (unsigned long)accepted);
-	g_Uart.printf("uart_refused=%lu\r\n", (unsigned long)dropped);
-	g_Uart.printf("RX CCCD=0x%04X request=%s\r\n", (unsigned)s_RxCccd, states[s_CccdState]);
-	g_Uart.printf("TX: submitted=%lu retries=%lu queued=%d\r\n",
+	SysLogPrintf(SysLogGet(), "\r\nStream: ble_rx=%lu uart_accepted=%lu uart_refused=%lu\r\n",
+		(unsigned long)received, (unsigned long)accepted, (unsigned long)dropped);
+	SysLogPrintf(SysLogGet(), "RX CCCD=0x%04X request=%s\r\n", (unsigned)s_RxCccd, states[s_CccdState]);
+	SysLogPrintf(SysLogGet(), "TX: submitted=%lu retries=%lu queued=%d\r\n",
 		(unsigned long)s_WriteBytes, (unsigned long)s_WriteRetries, CFifoUsed(g_UartRx2BleFifo));
 }
 
@@ -1287,13 +1281,11 @@ void HardwareInit()
 		IOPinSet(s_Leds[i].PortNo, s_Leds[i].PinNo);
 	}
 
-	// Retarget printf to uart if semihosting is not used
-	//UARTRetargetEnable(g_Uart, STDOUT_FILENO);
 #ifdef DEBUG_PRINT
-	g_Uart.printf("UART BLE Central Demo\r\n");
-	g_Uart.printf("security    : %s\r\n", BLE_SC_NAME);
+	SysLogPrintf(SysLogGet(), "UART BLE Central Demo\r\n");
+	SysLogPrintf(SysLogGet(), "security    : %s\r\n", BLE_SC_NAME);
 	msDelay(10);
-	g_Uart.printf("UART Configuration: Baudrate %d, FLow Control (%s), Parity (%s)\r\n",
+	SysLogPrintf(SysLogGet(), "UART Configuration: Baudrate %d, FLow Control (%s), Parity (%s)\r\n",
 			g_UartCfg.Rate,
 			(g_UartCfg.FlowControl == UART_FLWCTRL_NONE) ? "No" : "Yes",
 			(g_UartCfg.Parity == UART_PARITY_NONE) ? "No" : "Yes");
@@ -1302,19 +1294,6 @@ void HardwareInit()
 	// Init CFIFO instance
 	g_UartRx2BleFifo = CFifoInit(g_UartRx2BleBuff, BLEFIFOSIZE, 1, true);
 }
-
-//
-// Print a greeting message on standard output and exit.
-//
-// On embedded platforms this might require semi-hosting or similar.
-//
-// For example, for toolchains derived from GNU Tools for Embedded,
-// to enable semi-hosting, the following was added to the linker:
-//
-// --specs=rdimon.specs -Wl,--start-group -lgcc -lc -lm -lrdimon -Wl,--end-group
-//
-// Adjust it for other toolchains.
-//
 
 void BtAppInitUserData()
 {
@@ -1335,7 +1314,7 @@ int main()
 
 	if (!BtAppInit(&s_BleAppCfg))
 	{
-		g_Uart.printf("BtAppInit failed\r\n");
+		SysLogPrintf(SysLogGet(), "BtAppInit failed\r\n");
 		while (true)
 		{
 			__NOP();
@@ -1351,11 +1330,11 @@ int main()
 
 	if (!BtAppScanInit(&s_ScanParams))
 	{
-		g_Uart.printf("BtAppScanInit failed\r\n");
+		SysLogPrintf(SysLogGet(), "BtAppScanInit failed\r\n");
 		return 1;
 	}
 
-	g_Uart.printf("Requested scan interval=%u ms window=%u ms supervision=%u ms\r\n",
+	SysLogPrintf(SysLogGet(), "Requested scan interval=%u ms window=%u ms supervision=%u ms\r\n",
 				  (unsigned)s_ScanParams.Param.Interval, (unsigned)s_ScanParams.Param.Duration,
 				  (unsigned)s_ConnParams.Timeout);
 	BtAppScan();

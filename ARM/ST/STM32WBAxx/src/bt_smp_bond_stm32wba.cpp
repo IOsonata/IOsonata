@@ -10,16 +10,16 @@
 		flush it through BLEPLAT_NvmStore. The cache is an opaque blob to
 		IOsonata, and the restore preloads it before BleStack_Init.
 
-		The cache is larger than one bt_pds record, so the image goes down
+		The cache is larger than one bt_bond_store record, so the image goes down
 		as chunk records in two banks. A save writes the inactive bank and
 		then commits a manifest selecting it. Until that manifest commits,
-		the previous bank remains intact, including across PDS garbage
+		the previous bank remains intact, including across NvmRecord garbage
 		collection. An interrupted update restores the committed image.
 
 		Layering:
 		    ST stack NVM cache  --BLEPLAT_NvmStore-->  THIS FILE
-		      -> bt_pds.cpp (KV over a region)
-		        -> Nvm over the WBA flash (bt_pds_stm32wba.cpp)
+		      -> bt_bond_store.cpp (KV over a region)
+		        -> Nvm over the WBA flash (bt_bond_store_stm32wba.cpp)
 
 		Bond deletion: BtSmpBondClearAll wipes the generic bond table, which
 		the ST host does not fill, and calls BtSmpBondErase. The port's
@@ -62,7 +62,7 @@ SOFTWARE.
 
 #include "crc.h"
 #include "syslog.h"
-#include "bluetooth/bt_pds.h"
+#include "bluetooth/bt_bond_store.h"
 
 // Store trace, unconditional as in the other bond stores: a release build is
 // where a bond has to survive a reset. Errors are always printed.
@@ -74,7 +74,7 @@ SOFTWARE.
 #define BOND_PRINTF(...)
 #endif
 
-extern "C" int BtPdsWbaInit(void);
+extern "C" int BtBondStoreWbaInit(void);
 
 // The manifest remains at the original key. Bank 0 keeps the legacy chunk
 // keys; bank 1 is separate. A bank covers even the largest uint16_t word count.
@@ -83,7 +83,7 @@ extern "C" int BtPdsWbaInit(void);
 #define BT_WBA_BANK_STRIDE		0x1000u
 
 // One chunk fills a record.
-#define BT_WBA_CHUNK_SIZE		BT_PDS_RECORD_DATA_MAX
+#define BT_WBA_CHUNK_SIZE		BT_BOND_STORE_RECORD_DATA_MAX
 
 // The manifest, written after every chunk of the image it names. Length
 // zero is a stored empty image, distinct from no manifest at all.
@@ -101,12 +101,12 @@ static uint32_t BondChunkKey(uint32_t Bank, uint32_t Index)
 	return BT_WBA_NVM_KEY_BASE + Bank * BT_WBA_BANK_STRIDE + 1U + Index;
 }
 
-// PDS commits each record independently. An interrupted manifest append leaves
+// NvmRecord commits each record independently. An interrupted manifest append leaves
 // the previous manifest readable. The old eight-byte format selects bank 0.
 static int BondManifestRead(BtWbaNvmManifest_t *pManifest)
 {
 	memset(pManifest, 0, sizeof(*pManifest));
-	ssize_t n = BtPdsRead(BT_WBA_NVM_KEY_BASE, pManifest, sizeof(*pManifest));
+	ssize_t n = BtBondStoreRead(BT_WBA_NVM_KEY_BASE, pManifest, sizeof(*pManifest));
 	if (n < 0)
 	{
 		return (int)n;
@@ -119,7 +119,7 @@ static int BondManifestRead(BtWbaNvmManifest_t *pManifest)
 	return 0;
 }
 
-static bool s_PdsReady;
+static bool s_BondStoreReady;
 
 /* The stack's NVM cache, captured when the application registers it. The
  * store call reports a portion pointer and a valid word count that always
@@ -129,19 +129,19 @@ static bool s_PdsReady;
 static uint64_t *s_pCache;
 static uint16_t s_CacheMaxWords;
 
-static int PdsEnsureReady(void)
+static int BondStoreEnsureReady(void)
 {
-	if (s_PdsReady)
+	if (s_BondStoreReady)
 	{
 		return 0;
 	}
 
-	int r = BtPdsWbaInit();
+	int r = BtBondStoreWbaInit();
 	if (r != 0)
 	{
 		return r;
 	}
-	s_PdsReady = true;
+	s_BondStoreReady = true;
 
 	return 0;
 }
@@ -231,16 +231,16 @@ static void BondEraseFailed(int Err)
 			Err, (unsigned)s_RetryInterval);
 }
 
-// Erase the stored image. BtPdsClear commits the clear before it erases, so a
+// Erase the stored image. BtBondStoreClear commits the clear before it erases, so a
 // power loss cannot bring the deleted image back. No region (-ENODEV) holds
 // nothing to delete.
 static int BondStoreErase(void)
 {
-	int r = PdsEnsureReady();
+	int r = BondStoreEnsureReady();
 
 	if (r == 0)
 	{
-		r = BtPdsClear();
+		r = BtBondStoreClear();
 	}
 
 	return r == -ENODEV ? 0 : r;
@@ -257,7 +257,7 @@ static int BondTrimBank(uint32_t Bank, uint32_t Keep)
 
 	while (end < BT_WBA_BANK_STRIDE - 1U)
 	{
-		result = BtPdsRead(BondChunkKey(Bank, end), &value, sizeof(value));
+		result = BtBondStoreRead(BondChunkKey(Bank, end), &value, sizeof(value));
 		if (result == -ENOENT)
 		{
 			break;
@@ -271,7 +271,7 @@ static int BondTrimBank(uint32_t Bank, uint32_t Keep)
 	while (end > Keep)
 	{
 		end--;
-		status = BtPdsDelete(BondChunkKey(Bank, end));
+		status = BtBondStoreDelete(BondChunkKey(Bank, end));
 		if (status != 0)
 		{
 			return status;
@@ -317,7 +317,7 @@ extern "C" void BtSmpBondWbaFlush(void)
 	{
 		return;
 	}
-	int r = PdsEnsureReady();
+	int r = BondStoreEnsureReady();
 	if (r != 0)
 	{
 		BondStoreFailed(r);
@@ -349,7 +349,7 @@ extern "C" void BtSmpBondWbaFlush(void)
 	{
 		size_t n = len - off < BT_WBA_CHUNK_SIZE ? len - off : BT_WBA_CHUNK_SIZE;
 
-		ssize_t wr = BtPdsWrite(BondChunkKey(bank, idx), img + off, n);
+		ssize_t wr = BtBondStoreWrite(BondChunkKey(bank, idx), img + off, n);
 		if (wr != (ssize_t)n)
 		{
 			SysLogPrintf(SysLogGet(), "WBA bond: chunk %lu save failed\r\n",
@@ -367,7 +367,7 @@ extern "C" void BtSmpBondWbaFlush(void)
 	man.Len = (uint32_t)len;
 	man.Crc = crc32_ieee((uint8_t *)img, (int)len);
 
-	ssize_t result = BtPdsWrite(BT_WBA_NVM_KEY_BASE, &man, sizeof(man));
+	ssize_t result = BtBondStoreWrite(BT_WBA_NVM_KEY_BASE, &man, sizeof(man));
 	if (result != (ssize_t)sizeof(man))
 	{
 		SysLogPrintf(SysLogGet(), "WBA bond: manifest save failed (%ld)\r\n",
@@ -405,7 +405,7 @@ extern "C" size_t BtSmpBondWbaRestore(void *pCacheBuf, size_t Capacity)
 		return 0;
 	}
 	memset(pCacheBuf, 0, Capacity);
-	if (PdsEnsureReady() != 0)
+	if (BondStoreEnsureReady() != 0)
 	{
 		return 0;
 	}
@@ -429,7 +429,7 @@ extern "C" size_t BtSmpBondWbaRestore(void *pCacheBuf, size_t Capacity)
 		size_t n = man.Len - off < BT_WBA_CHUNK_SIZE ?
 				   man.Len - off : BT_WBA_CHUNK_SIZE;
 
-		if (BtPdsRead(BondChunkKey(man.Bank, idx), img, n) != (ssize_t)n)
+		if (BtBondStoreRead(BondChunkKey(man.Bank, idx), img, n) != (ssize_t)n)
 		{
 			memset(pCacheBuf, 0, Capacity);
 			return 0;
@@ -509,7 +509,7 @@ extern "C" uint16_t BtSmpBondWbaCacheInit(uint64_t *pCache, uint16_t MaxWords)
 	}
 
 	// A smaller firmware cache must not silently discard existing bonds.
-	if (PdsEnsureReady() == 0 && BondManifestRead(&manifest) == 0 &&
+	if (BondStoreEnsureReady() == 0 && BondManifestRead(&manifest) == 0 &&
 		manifest.Len > (size_t)MaxWords * sizeof(uint64_t))
 	{
 		SysLogPrintf(SysLogGet(), "WBA bond: stored image exceeds configured cache\r\n");
@@ -534,6 +534,6 @@ extern "C" uint16_t BtSmpBondWbaCacheInit(uint64_t *pCache, uint16_t MaxWords)
 
 extern "C" int BtSmpBondWbaInit(void)
 {
-	return PdsEnsureReady();
+	return BondStoreEnsureReady();
 }
 

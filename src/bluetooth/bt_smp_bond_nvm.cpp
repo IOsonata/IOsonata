@@ -5,7 +5,7 @@
 
 		The generic SMP bond table keeps bonds in RAM and calls the weak
 		BtSmpBondSave / BtSmpBondLoad / BtSmpBondErase hooks. This file
-		provides strong overrides backed by the generic transactional PDS.
+		provides strong overrides backed by the generic transactional NvmRecord.
 
 @author	Hoang Nguyen Hoan
 @date	Jun 09, 2026
@@ -19,7 +19,7 @@
 #include <atomic>
 
 #include "bluetooth/bt_smp.h"
-#include "bluetooth/bt_pds.h"
+#include "bluetooth/bt_bond_store.h"
 #include "crypto/icrypto.h"
 #include "storage/nvm.h"
 #include "storage/nvm_mcu_intrf.h"
@@ -41,8 +41,8 @@ extern "C" void BtSmpBondPersistComplete(int Slot, const void *pBond,
 #define BT_SMP_BOND_KEY_BASE	0x42440000u
 #define BT_SMP_LOCALID_KEY		(BT_SMP_BOND_KEY_BASE + 0x100u)
 
-static bool s_PdsReady;
-static bool s_PdsArmed;
+static bool s_BondStoreReady;
+static bool s_BondStoreArmed;
 
 #ifndef BT_SMP_BOND_REGION_NO
 #define BT_SMP_BOND_REGION_NO		0
@@ -51,22 +51,22 @@ static bool s_PdsArmed;
 static NvmMcuIntrf s_BondIntrf;
 static Nvm s_BondMem;
 
-static int PdsEnsureReady(void)
+static int BondStoreEnsureReady(void)
 {
-	if (s_PdsArmed == false)
+	if (s_BondStoreArmed == false)
 	{
 		return -EPERM;
 	}
-	if (s_PdsReady)
+	if (s_BondStoreReady)
 	{
 		return 0;
 	}
 
-	BOND_PRINTF("PDS: mount, store on Nvm (not fstorage/fds)\r\n");
+	BOND_PRINTF("Bond store: mounting NVM records\r\n");
 
 	if (s_BondIntrf.Init() == false)
 	{
-		BOND_PRINTF("PDS: memory interface init failed\r\n");
+		BOND_PRINTF("Bond store: memory interface init failed\r\n");
 		return -EIO;
 	}
 
@@ -74,57 +74,57 @@ static int PdsEnsureReady(void)
 
 	if (NvmMcuCfgInit(cfg, BT_SMP_BOND_REGION_NO) == false)
 	{
-		BOND_PRINTF("PDS: invalid or absent reserved NVM%d region\r\n",
+		BOND_PRINTF("Bond store: invalid or absent reserved NVM%d region\r\n",
 					BT_SMP_BOND_REGION_NO);
 
 		return -ENODEV;
 	}
 
-	BOND_PRINTF("PDS: linker NVM%d at %08lX size %08lX\r\n",
+	BOND_PRINTF("Bond store: linker NVM%d at %08lX size %08lX\r\n",
 				BT_SMP_BOND_REGION_NO, (unsigned long)cfg.BaseAddr,
 				(unsigned long)cfg.TotalSize);
 
-	BOND_PRINTF("PDS: dev %lu bytes, erase %lu, sect %lu, page %lu, wr %lu, addr %lu\r\n",
+	BOND_PRINTF("Bond store: dev %lu bytes, erase %lu, sect %lu, page %lu, wr %lu, addr %lu\r\n",
 				(unsigned long)cfg.TotalSize, (unsigned long)cfg.EraseSize,
 				(unsigned long)cfg.SectorSize, (unsigned long)cfg.PageSize,
 				(unsigned long)cfg.WriteGran, (unsigned long)cfg.AddrSize);
 
 	if (s_BondMem.Init(cfg, &s_BondIntrf, 0, 0) == false)
 	{
-		BOND_PRINTF("PDS: Nvm init failed\r\n");
+		BOND_PRINTF("Bond store: Nvm init failed\r\n");
 		return -EIO;
 	}
 
-	BOND_PRINTF("PDS: Nvm ok, size %lu, sector %lu, wr %lu\r\n",
+	BOND_PRINTF("Bond store: Nvm ok, size %lu, sector %lu, wr %lu\r\n",
 				(unsigned long)s_BondMem.Size(),
 				(unsigned long)s_BondMem.LogicalSectorSize(),
 				(unsigned long)s_BondMem.WriteGran());
 
 	uint32_t first = 0;
 	int rd = s_BondMem.Read(0, &first, sizeof(first));
-	BOND_PRINTF("PDS: raw [0] = %08lX (read %d)\r\n",
+	BOND_PRINTF("Bond store: raw [0] = %08lX (read %d)\r\n",
 				(unsigned long)first, rd);
 
-	int r = BtPdsInit(&s_BondMem);
+	int r = BtBondStoreInit(&s_BondMem);
 	if (r != 0)
 	{
-		BOND_PRINTF("PDS: store mount failed %d\r\n", r);
+		BOND_PRINTF("Bond store: mount failed %d\r\n", r);
 		return r;
 	}
 
 	size_t rsz = BtSmpBondRecordSize();
-	if (rsz > BT_PDS_RECORD_DATA_MAX)
+	if (rsz > BT_BOND_STORE_RECORD_DATA_MAX)
 	{
-		BOND_PRINTF("PDS: bond record %u exceeds BT_PDS_RECORD_DATA_MAX %u, "
+		BOND_PRINTF("Bond store: bond record %u exceeds BT_BOND_STORE_RECORD_DATA_MAX %u, "
 					"nothing will persist\r\n",
-					(unsigned)rsz, (unsigned)BT_PDS_RECORD_DATA_MAX);
+					(unsigned)rsz, (unsigned)BT_BOND_STORE_RECORD_DATA_MAX);
 		return -EINVAL;
 	}
 
-	BOND_PRINTF("PDS: store mounted, bond record %u of max %u\r\n",
-				(unsigned)rsz, (unsigned)BT_PDS_RECORD_DATA_MAX);
+	BOND_PRINTF("Bond store: mounted, bond record %u of max %u\r\n",
+				(unsigned)rsz, (unsigned)BT_BOND_STORE_RECORD_DATA_MAX);
 
-	s_PdsReady = true;
+	s_BondStoreReady = true;
 	return 0;
 }
 
@@ -176,7 +176,7 @@ static void BondSaveSchedule(void)
 	}
 }
 
-// Declared in bt_pds.h. Called by the security module of the port once per
+// Declared in bt_bond_store.h. Called by the security module of the port once per
 // second. A save that could not be queued is scheduled again on the next call;
 // a storage failure waits BT_SMP_BOND_RETRY_IDLE_CYCLES calls first.
 void BtSmpBondNvmPoll(void)
@@ -207,20 +207,20 @@ static void BondSaveHandler(uint32_t Evt, void *pCtx)
 
 	s_SaveHandlerQueued.store(false, std::memory_order_release);
 
-	int r = PdsEnsureReady();
+	int r = BondStoreEnsureReady();
 	if (r != 0)
 	{
 		uint32_t left = s_PendMask.load(std::memory_order_acquire);
 		if (left != 0)
 		{
-			BOND_PRINTF("PDS: save mask %08lX held, store not ready %d\r\n",
+			BOND_PRINTF("Bond store: save mask %08lX held, store not ready %d\r\n",
 						(unsigned long)left, r);
 		}
 		BondSaveDeferRetry();
 		return;
 	}
 
-	uint8_t rec[BT_PDS_RECORD_DATA_MAX];
+	uint8_t rec[BT_BOND_STORE_RECORD_DATA_MAX];
 	bool failed = false;
 
 	if (s_LocalIdPend.exchange(false, std::memory_order_acq_rel))
@@ -228,12 +228,12 @@ static void BondSaveHandler(uint32_t Evt, void *pCtx)
 		size_t len = BtSmpLocalIdSerialize(rec, sizeof(rec));
 		if (len != 0)
 		{
-			ssize_t w = BtPdsWrite(BT_SMP_LOCALID_KEY, rec, len);
+			ssize_t w = BtBondStoreWrite(BT_SMP_LOCALID_KEY, rec, len);
 			if (w != (ssize_t)len)
 			{
 				s_LocalIdPend.store(true, std::memory_order_release);
 				failed = true;
-				BOND_PRINTF("PDS: local id save len %u failed %d, still marked\r\n",
+				BOND_PRINTF("Bond store: local id save len %u failed %d, still marked\r\n",
 							(unsigned)len, (int)w);
 			}
 		}
@@ -257,11 +257,11 @@ static void BondSaveHandler(uint32_t Evt, void *pCtx)
 			size_t len = BtSmpBondSerialize(slot, rec, sizeof(rec));
 			if (len == 0)
 			{
-				BOND_PRINTF("PDS: save slot %d refused by the bond table\r\n", slot);
+				BOND_PRINTF("Bond store: save slot %d refused by the bond table\r\n", slot);
 				continue;
 			}
 
-			ssize_t w = BtPdsWrite(BT_SMP_BOND_KEY_BASE + (uint32_t)slot,
+			ssize_t w = BtBondStoreWrite(BT_SMP_BOND_KEY_BASE + (uint32_t)slot,
 							 rec, len);
 			bool committed = w == (ssize_t)len;
 			BtSmpBondPersistComplete(slot, rec, len, committed);
@@ -271,13 +271,13 @@ static void BondSaveHandler(uint32_t Evt, void *pCtx)
 				s_PendMask.fetch_or(bit, std::memory_order_release);
 				s_PendFailCnt++;
 				failed = true;
-				BOND_PRINTF("PDS: save slot %d len %u failed %d, still marked, "
+				BOND_PRINTF("Bond store: save slot %d len %u failed %d, still marked, "
 						"%lu so far\r\n", slot, (unsigned)len, (int)w,
 						(unsigned long)s_PendFailCnt);
 				break;
 			}
 
-			BOND_PRINTF("PDS: save slot %d len %u -> %d\r\n", slot,
+			BOND_PRINTF("Bond store: save slot %d len %u -> %d\r\n", slot,
 					(unsigned)len, (int)w);
 		}
 	}
@@ -302,7 +302,7 @@ void BtSmpBondSave(int Slot, const void *pBond, size_t Len)
 	if (Slot < 0 || Slot >= BT_SMP_BOND_PEND_MAX)
 	{
 		s_PendDropCnt++;
-		BOND_PRINTF("PDS: save slot %d dropped, past the %d that can be "
+		BOND_PRINTF("Bond store: save slot %d dropped, past the %d that can be "
 					"marked, %lu so far\r\n", Slot, BT_SMP_BOND_PEND_MAX,
 					(unsigned long)s_PendDropCnt);
 		return;
@@ -328,14 +328,14 @@ void BtSmpBondLoad(void)
 
 	// BtSmpInit calls the load hook before the HCI security checks.
 	// BtSmpBondNvmInit calls it again after mounting the reserved region.
-	if (!s_PdsArmed)
+	if (!s_BondStoreArmed)
 	{
 		return;
 	}
-	r = PdsEnsureReady();
+	r = BondStoreEnsureReady();
 	if (r != 0)
 	{
-		BOND_PRINTF("PDS: load skipped, store not ready %d\r\n", r);
+		BOND_PRINTF("Bond store: load skipped, store not ready %d\r\n", r);
 		return;
 	}
 
@@ -343,7 +343,7 @@ void BtSmpBondLoad(void)
 	size_t rsz = BtSmpBondRecordSize();
 	if (rsz == 0 || rsz > 256)
 	{
-		BOND_PRINTF("PDS: load refused, record size %u\r\n", (unsigned)rsz);
+		BOND_PRINTF("Bond store: load refused, record size %u\r\n", (unsigned)rsz);
 		return;
 	}
 
@@ -351,7 +351,7 @@ void BtSmpBondLoad(void)
 	int found = 0;
 	for (int s = 0; s < slots; s++)
 	{
-		ssize_t n = BtPdsRead(BT_SMP_BOND_KEY_BASE + (uint32_t)s, blob, rsz);
+		ssize_t n = BtBondStoreRead(BT_SMP_BOND_KEY_BASE + (uint32_t)s, blob, rsz);
 		if (n > 0 && BtSmpBondRecordSizeValid((size_t)n))
 		{
 			BtSmpBondRestore(s, blob, (size_t)n);
@@ -359,65 +359,65 @@ void BtSmpBondLoad(void)
 		}
 		else if (n != -ENOENT)
 		{
-			BOND_PRINTF("PDS: load slot %d -> %d (want %u)\r\n", s,
+			BOND_PRINTF("Bond store: load slot %d -> %d (want %u)\r\n", s,
 						(int)n, (unsigned)rsz);
 		}
 	}
 
 	size_t isz = BtSmpLocalIdRecordSize();
-	ssize_t n = BtPdsRead(BT_SMP_LOCALID_KEY, blob, isz);
+	ssize_t n = BtBondStoreRead(BT_SMP_LOCALID_KEY, blob, isz);
 	if (n == (ssize_t)isz)
 	{
 		if (BtSmpLocalIdRestore(blob, isz))
 		{
-			BOND_PRINTF("PDS: local identity restored\r\n");
+			BOND_PRINTF("Bond store: local identity restored\r\n");
 		}
 		else
 		{
-			BOND_PRINTF("PDS: local identity record rejected\r\n");
+			BOND_PRINTF("Bond store: local identity record rejected\r\n");
 		}
 	}
 	else if (n != -ENOENT)
 	{
-		BOND_PRINTF("PDS: local identity load -> %d (want %u)\r\n",
+		BOND_PRINTF("Bond store: local identity load -> %d (want %u)\r\n",
 					(int)n, (unsigned)isz);
 	}
 
-	BOND_PRINTF("PDS: load done, %d of %d slots restored\r\n", found, slots);
+	BOND_PRINTF("Bond store: load done, %d of %d slots restored\r\n", found, slots);
 }
 
 void BtSmpBondErase(void)
 {
-	if (PdsEnsureReady() != 0)
+	if (BondStoreEnsureReady() != 0)
 	{
 		return;
 	}
 
-	int r = BtPdsClear();
+	int r = BtBondStoreClear();
 	if (r != 0)
 	{
-		BOND_PRINTF("PDS: clear failed %d, the stored bonds may or may not "
+		BOND_PRINTF("Bond store: clear failed %d, the stored bonds may or may not "
 					"be gone\r\n", r);
 	}
 }
 
 int BtSmpBondNvmInit(void)
 {
-	BOND_PRINTF("PDS: BtSmpBondNvmInit, arming the store\r\n");
+	BOND_PRINTF("Bond store: BtSmpBondNvmInit, arming the store\r\n");
 
 	if (BtSmpBondSlotCount() > BT_SMP_BOND_PEND_MAX)
 	{
-		BOND_PRINTF("PDS: %d bond slots, only %d can be marked, refusing\r\n",
+		BOND_PRINTF("Bond store: %d bond slots, only %d can be marked, refusing\r\n",
 					BtSmpBondSlotCount(), BT_SMP_BOND_PEND_MAX);
 		return -ENOTSUP;
 	}
 
-	s_PdsArmed = true;
+	s_BondStoreArmed = true;
 
-	int r = PdsEnsureReady();
+	int r = BondStoreEnsureReady();
 	if (r != 0)
 	{
-		BOND_PRINTF("PDS: init failed %d, bonds will not survive a reset\r\n", r);
+		BOND_PRINTF("Bond store: init failed %d, bonds will not survive a reset\r\n", r);
 		return r;
 	}
 

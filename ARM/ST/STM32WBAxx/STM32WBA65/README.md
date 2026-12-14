@@ -637,7 +637,7 @@ are refused. The static-random address is derived from the configured public
 identity, so existing bonds made while the port ignored that selection may need
 to be paired again.
 
-The default ST bond cache is 384 64-bit words (3072 bytes). PDS initialization
+The default ST bond cache is 384 64-bit words (3072 bytes). NvmRecord initialization
 checks that two images and record/collection overhead fit an erase sector.
 Shorter saves remove unused chunks from the inactive bank in descending order,
 so interrupted deletion leaves a contiguous prefix. A stored image larger than
@@ -770,7 +770,7 @@ The Debug and Release configurations of `lib/ioc` include everything the ST
 Bluetooth stack needs, so an application project links the library and the two
 ST prebuilt archives and holds only its own sources:
 
-- the adapter sources `bt_{app,adv,scan,gap,gatt,smp_bond,pds}_stm32wba.cpp` and
+- the adapter sources `bt_{app,adv,scan,gap,gatt,smp_bond,bond_store}_stm32wba.cpp` and
   `bt_wba_platform.cpp`. The configurations exclude the HCI versions
   `bt_{adv,gap,gatt,scan}_hci.cpp`, which define the same functions;
 - `nvm_stm32.cpp` for the bond storage;
@@ -865,8 +865,8 @@ reported remain unvalidated. Use UartBleDemo for an open connection.
 Hardware validated on October 18, 2026:
 
 - Fresh Numeric Comparison pairing succeeded and encryption was enabled.
-- PDS saved 88 bytes with CRC `89681f20`.
-- After reset, PDS restored 88 bytes with the same CRC.
+- NvmRecord saved 88 bytes with CRC `89681f20`.
+- After reset, NvmRecord restored 88 bytes with the same CRC.
 - Peer lookup returned status `0x00`; encryption and pairing completed with
   status `0x00`, without another Numeric Comparison prompt.
 - The initial prompt appeared 197 ms after the security request

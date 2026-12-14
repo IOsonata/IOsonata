@@ -212,8 +212,11 @@ int main()
 	uartReady = g_Uart.Init(s_UartCfg);
 	if (uartReady)
 	{
-		g_Uart.printf("BleAdvertiser\r\n");
-		SysLogInit(SysLogGet(), &s_SysLogCfg, (DevIntrf_t *)g_Uart, 0, nullptr, 0);
+		uartReady = SysLogInitNoTimer(SysLogGet(), &s_SysLogCfg, g_Uart, 0, 0);
+		if (uartReady)
+		{
+			SysLogPrintf(SysLogGet(), "BleAdvertiser\r\n");
+		}
 	}
 #endif
 
@@ -230,7 +233,7 @@ int main()
 #ifdef UART_PINS
 		if (uartReady)
 		{
-			g_Uart.printf("BleAdvertiser: Bluetooth initialization failed\r\n");
+			SysLogPrintf(SysLogGet(), "BleAdvertiser: Bluetooth initialization failed\r\n");
 		}
 #endif
 		return 1;

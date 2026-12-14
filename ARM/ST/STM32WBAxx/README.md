@@ -22,7 +22,7 @@ The detailed build dependencies, examples and validation status are in
 - `include/stm32wbaxx.h` and `include/system_stm32wbaxx.h`:
   device selection and system declarations. `include/stm32wba65xx.h` supplies
   the ST device register map and IRQ definitions.
-- `src/bt_{app,adv,scan,gap,gatt,smp_bond,pds}_stm32wba.cpp` and
+- `src/bt_{app,adv,scan,gap,gatt,smp_bond,bond_store}_stm32wba.cpp` and
   `include/bt_wba_event_router.h`, `include/bt_wba_stack.h`: ST BLE middleware
   integration, compile checked against STM32CubeWBA 1.11.0, see
   `STM32WBA65/README.md`.

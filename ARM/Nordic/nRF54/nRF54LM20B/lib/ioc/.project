@@ -721,9 +721,9 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_padv.h</locationURI>
 		</link>
 		<link>
-			<name>include/bluetooth/bt_pds.h</name>
+			<name>include/bluetooth/bt_bond_store.h</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_pds.h</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_bond_store.h</locationURI>
 		</link>
 		<link>
 			<name>include/bluetooth/bt_peer.h</name>
@@ -1326,6 +1326,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm.h</locationURI>
 		</link>
 		<link>
+			<name>include/storage/nvm_record.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm_record.h</locationURI>
+		</link>
+		<link>
 			<name>include/storage/nvm_mcu_intrf.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm_mcu_intrf.h</locationURI>
@@ -1586,9 +1591,9 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_padv_hci.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/bluetooth/bt_pds.cpp</name>
+			<name>src/bluetooth/bt_bond_store.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_pds.cpp</locationURI>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_bond_store.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/bluetooth/bt_peer.cpp</name>
@@ -2284,6 +2289,11 @@
 			<name>src/storage/nvm.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/storage/nvm_record.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm_record.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/storage/nvm_nrfx.cpp</name>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Power-cut tests of the WBA bond adapter with the production PDS.
+"""Power-cut tests of the WBA bond adapter with the production NvmRecord.
 
 The Nvm model uses two 8 KB sectors and 16-byte programming units, as on
 WBA65. Cut every program unit and erase operation, remount, and check that
@@ -28,12 +28,14 @@ public:
 '''
 TEST = r'''
 #include <array>
+#include <algorithm>
 #include <vector>
 #include <cassert>
 #include <cstring>
 #include <cstdio>
 #include "storage/nvm.h"
-#include "src/bluetooth/bt_pds.cpp"
+#include "src/storage/nvm_record.cpp"
+#include "src/bluetooth/bt_bond_store.cpp"
 #include "ARM/ST/STM32WBAxx/src/bt_smp_bond_stm32wba.cpp"
 
 struct PowerCut {};
@@ -97,15 +99,15 @@ int Nvm::Erase(uint64_t Off, uint32_t Len)
 	return 0;
 }
 
-extern "C" int BtPdsWbaInit(void)
+extern "C" int BtBondStoreWbaInit(void)
 {
-	return BtPdsInit(&medium);
+	return BtBondStoreInit(&medium);
 }
 
 static size_t Boot()
 {
 	budget = -1;
-	s_PdsReady = false;
+	s_BondStoreReady = false;
 	s_bStorePending = false;
 	s_RetryWait = 0;
 	s_RetryInterval = 0;
@@ -192,13 +194,16 @@ int main()
 	puts("PASS both bank directions, every program boundary and torn unit");
 
 	// Force the next save through the production sector garbage collector.
-	uint8_t filler[BT_PDS_RECORD_DATA_MAX] = {};
-	while (s_Sectors[s_ActiveSector].Head + 208 <= SectorEnd(s_ActiveSector))
+	uint8_t filler[BT_BOND_STORE_RECORD_DATA_MAX] = {};
+	while (std::all_of(flash.begin() + 8192 - 224, flash.begin() + 8192,
+					  [](uint8_t b) { return b == 0xFF; }))
 	{
-		assert(BtPdsWrite(0x1234, filler, sizeof(filler)) == sizeof(filler));
+		filler[0]++;
+		assert(BtBondStoreWrite(0x1234, filler, sizeof(filler)) == sizeof(filler));
 	}
+	second = Image(512, 0xA2);
 	CutEveryWrite(first, second, true);
-	puts("PASS power loss during PDS garbage collection and source erase");
+	puts("PASS power loss during NvmRecord garbage collection and source erase");
 	CutEveryWrite(second, {}, false);
 	CutEveryWrite({}, first, false);
 	puts("PASS empty-image commit does not resurrect deleted bonds");
@@ -213,12 +218,12 @@ int main()
 		{
 			len = BT_WBA_CHUNK_SIZE;
 		}
-		assert(BtPdsWrite(BT_WBA_NVM_KEY_BASE + 1 + off / BT_WBA_CHUNK_SIZE,
+		assert(BtBondStoreWrite(BT_WBA_NVM_KEY_BASE + 1 + off / BT_WBA_CHUNK_SIZE,
 			first.data() + off, len) == len);
 	}
 	uint32_t legacy[2] = {(uint32_t)first.size(),
 		crc32_ieee(first.data(), (int)first.size())};
-	assert(BtPdsWrite(BT_WBA_NVM_KEY_BASE, legacy, sizeof(legacy)) == sizeof(legacy));
+	assert(BtBondStoreWrite(BT_WBA_NVM_KEY_BASE, legacy, sizeof(legacy)) == sizeof(legacy));
 	CutEveryWrite(first, second, false);
 	puts("PASS legacy migration retains the old image until commit");
 
@@ -229,15 +234,16 @@ int main()
 	Save(maximum);
 	assert(!s_bStorePending && Matches(Boot(), maximum));
 	CutEveryWrite(maximum, Image(3072, 0x55), false);
+	maximum = Image(3072, 0x66);
 	CutEveryWrite(Image(3072, 0x55), maximum, true);
 	CutEveryWrite(maximum, first, false);
 	Save(first);
 	assert(!s_bStorePending && Matches(Boot(), first));
-	assert(BtPdsRead(BondChunkKey(0, 2), filler, sizeof(filler)) == -ENOENT);
-	assert(BtPdsRead(BondChunkKey(1, 2), filler, sizeof(filler)) == -ENOENT);
+	assert(BtBondStoreRead(BondChunkKey(0, 2), filler, sizeof(filler)) == -ENOENT);
+	assert(BtBondStoreRead(BondChunkKey(1, 2), filler, sizeof(filler)) == -ENOENT);
 	puts("PASS default maximum, repeated saves and surplus chunk deletion");
 
-	// Two full 4 KB banks do not fit the live set of a two-sector PDS.
+	// Two full 4 KB banks do not fit the live set of a two-sector NvmRecord.
 	// Exhaustion must preserve the last committed bond, including after retry.
 	flash.fill(0xFF);
 	assert(Boot() == 0);

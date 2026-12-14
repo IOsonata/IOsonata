@@ -419,9 +419,14 @@
               <FilePath>..\..\..\..\..\..\src\bluetooth\bt_smp_bond_nvm.cpp</FilePath>
             </File>
             <File>
-              <FileName>bt_pds.cpp</FileName>
+              <FileName>bt_bond_store.cpp</FileName>
               <FileType>8</FileType>
-              <FilePath>..\..\..\..\..\..\src\bluetooth\bt_pds.cpp</FilePath>
+              <FilePath>..\..\..\..\..\..\src\bluetooth\bt_bond_store.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>nvm_record.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\..\..\..\..\..\src\storage\nvm_record.cpp</FilePath>
             </File>
             <File>
               <FileName>bt_app_nrf52.cpp</FileName>
@@ -1634,9 +1639,14 @@
               <FilePath>..\..\..\..\..\..\src\bluetooth\bt_smp_bond_nvm.cpp</FilePath>
             </File>
             <File>
-              <FileName>bt_pds.cpp</FileName>
+              <FileName>bt_bond_store.cpp</FileName>
               <FileType>8</FileType>
-              <FilePath>..\..\..\..\..\..\src\bluetooth\bt_pds.cpp</FilePath>
+              <FilePath>..\..\..\..\..\..\src\bluetooth\bt_bond_store.cpp</FilePath>
+            </File>
+            <File>
+              <FileName>nvm_record.cpp</FileName>
+              <FileType>8</FileType>
+              <FilePath>..\..\..\..\..\..\src\storage\nvm_record.cpp</FilePath>
             </File>
             <File>
               <FileName>bt_app_nrf52.cpp</FileName>

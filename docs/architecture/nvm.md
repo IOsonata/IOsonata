@@ -13,6 +13,11 @@ another behavioral subclass.
 ```mermaid
 flowchart TD
     Consumer["Application or storage consumer"] --> Nvm["Nvm: addressed memory operations"]
+    Settings["Application settings"] --> Records["NvmRecord for settings"]
+    Bonds["BLE bond adapter"] --> PeerRecords["NvmRecord for bonds"]
+    Records --> Nvm
+    PeerRecords --> BondMem["Nvm for bond region"]
+    BondMem --> Internal
     Fs["Filesystem"] --> Disk["NvmDiskIO: sector adapter"]
     Disk --> Nvm
     Nvm --> Bus["SPI, I2C, QSPI or OSPI"]
@@ -29,6 +34,7 @@ reference to an NVM device; it is not a new memory technology. This follows
 |---|---|
 | Application / linker | Region allocation, objects, buffers, interface setup and callback wiring |
 | `Nvm` | Region-relative addressing, range/alignment checks, page splitting, medium readiness and operation result |
+| `NvmRecord` | Record IDs and versions, CRC checks, sector rotation and recovery within one assigned region |
 | `DeviceIntrf` | Transfer serialization, command/data movement and transport completion |
 | `NvmMcuIntrf` port | Internal controller access, staged transfer data and supported arbitration routes |
 | Stack arbiter | When an internal-memory operation may run alongside radio activity |
@@ -169,6 +175,21 @@ when an arbiter is registered; they do not implement deferred arbitration.
 A generic declaration is not evidence that every target implements it.
 Review the actual port and stack integration before enabling a new operating
 mode. No new hardware qualification is implied by these source descriptions.
+
+## Record access
+
+[`NvmRecord`](../../include/storage/nvm_record.h) is the record API for
+`Nvm`. It holds a reference to a caller-owned `Nvm` and uses that device
+for every read, write, erase and synchronization operation. The caller
+assigns an exclusive region and serializes calls to the record instance.
+Each instance has its own sector state. Raw `Nvm` devices allocate none of it.
+
+The application or BLE adapter assigns IDs and defines the payload layout.
+`NvmRecord` selects the latest valid value for each ID, suppresses unchanged
+writes and moves live records before reclaiming sectors. The memory driver
+handles page boundaries and the MCU interface arbitrates flash access with
+the radio. See [NVM records](../nvm-user-guide.md#nvm-records) for sizing
+and examples.
 
 ## Block adapter semantics
 

@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
-@file	bt_pds_stm32wba.cpp
+@file	bt_bond_store_stm32wba.cpp
 
-@brief	Mount the bt_pds record store on the STM32WBA on chip flash.
+@brief	Mount the bt_bond_store record store on the STM32WBA on chip flash.
 
 		The store runs on the same Nvm driver every other target uses, over
 		the WBA memory controller interface (nvm_stm32wba.cpp). Where the
@@ -14,7 +14,7 @@
 
 		Layering:
 		    BLEPLAT_NvmStore / restore (bt_smp_bond_stm32wba.cpp)
-		      -> bt_pds.cpp (log structured KV over a region)
+		      -> bt_bond_store.cpp (log structured KV over a region)
 		        -> Nvm (src/storage/nvm.cpp)
 		          -> NvmMcuIntrf (nvm_stm32wba.cpp, the WBA flash controller)
 
@@ -53,103 +53,103 @@ SOFTWARE.
 #include "storage/nvm.h"
 #include "storage/nvm_mcu_intrf.h"
 #include "storage/nvm_region.h"
-#include "bluetooth/bt_pds.h"
+#include "bluetooth/bt_bond_store.h"
 #include "bt_wba_bond.h"
 
 // Store trace, unconditional for the same reason the Nordic stores' is: a
 // release build is where bond data has to survive a reset, and a mount that
 // silently did not happen looks exactly like data that was written and not
 // found again.
-#define BT_PDS_WBA_TRACE
+#define BT_BOND_STORE_WBA_TRACE
 
-#ifdef BT_PDS_WBA_TRACE
+#ifdef BT_BOND_STORE_WBA_TRACE
 #include "syslog.h"
-#define PDS_PRINTF(...)			SysLogPrintf(SysLogGet(), __VA_ARGS__)
+#define BOND_STORE_PRINTF(...)			SysLogPrintf(SysLogGet(), __VA_ARGS__)
 #else
-#define PDS_PRINTF(...)
+#define BOND_STORE_PRINTF(...)
 #endif
 
 // Which linker region holds the store.
-#ifndef BT_PDS_WBA_REGION_NO
-#define BT_PDS_WBA_REGION_NO	0
+#ifndef BT_BOND_STORE_WBA_REGION_NO
+#define BT_BOND_STORE_WBA_REGION_NO	0
 #endif
 
-static NvmMcuIntrf s_PdsIntrf;
-static Nvm s_PdsMem;
-static bool s_bPdsMounted;
+static NvmMcuIntrf s_BondStoreIntrf;
+static Nvm s_BondStoreMem;
+static bool s_bBondStoreMounted;
 
 // Bring up the memory and mount the store on it. Safe to call more than
 // once; the first caller does the work.
-extern "C" int BtPdsWbaInit(void)
+extern "C" int BtBondStoreWbaInit(void)
 {
 	uint64_t chunks;
 	uint64_t unit;
 	uint64_t record;
-	if (s_bPdsMounted)
+	if (s_bBondStoreMounted)
 	{
 		return 0;
 	}
 
 	NvmCfg_t cfg = {};
 
-	if (NvmMcuCfgInit(cfg, BT_PDS_WBA_REGION_NO) == false)
+	if (NvmMcuCfgInit(cfg, BT_BOND_STORE_WBA_REGION_NO) == false)
 	{
-		PDS_PRINTF("PDS: invalid or absent reserved NVM%d region\r\n",
-				BT_PDS_WBA_REGION_NO);
+		BOND_STORE_PRINTF("Bond store: invalid or absent reserved NVM%d region\r\n",
+				BT_BOND_STORE_WBA_REGION_NO);
 
 		return -ENODEV;
 	}
 
-	PDS_PRINTF("PDS: linker NVM%d at %08lX size %08lX\r\n",
-			   BT_PDS_WBA_REGION_NO, (unsigned long)cfg.BaseAddr,
+	BOND_STORE_PRINTF("Bond store: linker NVM%d at %08lX size %08lX\r\n",
+			   BT_BOND_STORE_WBA_REGION_NO, (unsigned long)cfg.BaseAddr,
 			   (unsigned long)cfg.TotalSize);
 
-	if (s_PdsIntrf.Init() == false)
+	if (s_BondStoreIntrf.Init() == false)
 	{
-		PDS_PRINTF("PDS: memory interface init failed\r\n");
+		BOND_STORE_PRINTF("Bond store: memory interface init failed\r\n");
 
 		return -EIO;
 	}
 
-	if (s_PdsMem.Init(cfg, &s_PdsIntrf, 0, 0) == false)
+	if (s_BondStoreMem.Init(cfg, &s_BondStoreIntrf, 0, 0) == false)
 	{
-		PDS_PRINTF("PDS: Nvm init failed\r\n");
+		BOND_STORE_PRINTF("Bond store: Nvm init failed\r\n");
 
 		return -EIO;
 	}
 
-	PDS_PRINTF("PDS: Nvm ok, size %lu, sector %lu, wr %lu\r\n",
-			   (unsigned long)s_PdsMem.Size(),
-			   (unsigned long)s_PdsMem.LogicalSectorSize(),
-			   (unsigned long)s_PdsMem.WriteGran());
+	BOND_STORE_PRINTF("Bond store: Nvm ok, size %lu, sector %lu, wr %lu\r\n",
+			   (unsigned long)s_BondStoreMem.Size(),
+			   (unsigned long)s_BondStoreMem.LogicalSectorSize(),
+			   (unsigned long)s_BondStoreMem.WriteGran());
 
-	// Conservative PDS budget: 32-byte record headers, full final chunks,
+	// Conservative NvmRecord budget: 32-byte record headers, full final chunks,
 	// and four additional records for manifest, sector/GC markers and append.
 	chunks = ((uint64_t)CFG_BLE_NVM_MAX_SIZE * sizeof(uint64_t) +
-		BT_PDS_RECORD_DATA_MAX - 1U) / BT_PDS_RECORD_DATA_MAX;
-	unit = s_PdsMem.WriteGran();
+		BT_BOND_STORE_RECORD_DATA_MAX - 1U) / BT_BOND_STORE_RECORD_DATA_MAX;
+	unit = s_BondStoreMem.WriteGran();
 	if (unit == 0)
 	{
 		return -EINVAL;
 	}
-	record = ((BT_PDS_RECORD_DATA_MAX + 32U + unit - 1U) / unit) * unit;
-	if ((2U * chunks + 4U) * record > s_PdsMem.LogicalSectorSize())
+	record = ((BT_BOND_STORE_RECORD_DATA_MAX + 32U + unit - 1U) / unit) * unit;
+	if ((2U * chunks + 4U) * record > s_BondStoreMem.LogicalSectorSize())
 	{
-		PDS_PRINTF("PDS: WBA bond cache exceeds the erase-sector budget\r\n");
+		BOND_STORE_PRINTF("Bond store: WBA bond cache exceeds the erase-sector budget\r\n");
 		return -ENOMEM;
 	}
 
-	int r = BtPdsInit(&s_PdsMem);
+	int r = BtBondStoreInit(&s_BondStoreMem);
 	if (r != 0)
 	{
-		PDS_PRINTF("PDS: store mount failed %d\r\n", r);
+		BOND_STORE_PRINTF("Bond store: mount failed %d\r\n", r);
 
 		return r;
 	}
 
-	PDS_PRINTF("PDS: store mounted\r\n");
+	BOND_STORE_PRINTF("Bond store: mounted\r\n");
 
-	s_bPdsMounted = true;
+	s_bBondStoreMounted = true;
 
 	return 0;
 }

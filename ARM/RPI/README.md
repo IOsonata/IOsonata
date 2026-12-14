@@ -59,7 +59,7 @@ For Pico and Pico 2 build the library in Release. Choose the console in
 * `Release_USB` uses the board's USB connector. Copy the UF2 to the BOOTSEL
   drive, then open the CDC port with DTR enabled. On macOS use the new
   `/dev/cu.usbmodem*` port. The first open starts the test. Reopening
-  the terminal repeats the result without erasing or writing again.
+  the terminal does not repeat the test or its output.
 * `Release` uses UART0 on GP0/GP1 at 1000000 baud, 8N1.
 
 The [shared demo](../../exemples/storage/nvm_demo.cpp)
@@ -67,10 +67,37 @@ writes 128 bytes across the boundary at `0x101FF000` on Pico or
 `0x103FF000` on Pico 2. Check for PASS, then power cycle without
 reprogramming. The first read must find all 128 bytes before the next
 erase. After a power cycle, reopen the CDC port to start the USB test again.
-UART repeats saved results every three seconds.
+SysLog reports once per boot. For UART, open the terminal before reset
+and keep it open through the power cycle.
 
 Use core 0 with core 1 parked in ROM. Keep DMA off flash during
 programming and erasing. Interrupts are masked during each ROM operation.
+
+### Pico 2 record storage test
+
+Build the RP235xA library and [NvmRecordDemo](RP23/RP235xA/exemples/NvmRecordDemo/ioc/)
+in `Release`. Copy `NvmRecordDemo.uf2` to the BOOTSEL drive.
+Use the same USB CDC procedure on Arm or Hazard3. This configuration uses
+the 4 MiB flash layout and replaces the raw test pattern in NVM1. See the
+[NvmRecord test procedure](../../docs/nvm-user-guide.md#nvmrecord-hardware-test).
+
+### Pico 2 NvmRecord hardware results
+
+On December 14, 2026, both Pico 2 builds passed the record test over USB CDC
+before the rename to `NvmRecordDemo`,
+using the 8 KiB NVM1 region at `0x103FE000`.
+
+| Firmware | 48 updates with sector collection | Original and latest records after power cycle | Deleted ID absent after power cycle |
+|---|---|---|---|
+| Arm Cortex-M33 | PASS | Both 168-byte values verified | PASS |
+| RISC-V Hazard3 | PASS | Both 168-byte values verified | PASS |
+
+Hazard3 first read the records left by the Arm run. NvmDemo then erased
+both sectors and wrote its raw test pattern. Hazard3 ran all 48 updates
+from that starting point and verified its own records after power cycling.
+
+This test exercises collection and retention. The four-sector host test
+measures erase distribution separately.
 
 ### Pico 2 NVM hardware results
 

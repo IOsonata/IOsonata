@@ -48,3 +48,17 @@ $(C6_NVM_TEST): $(C6_NVM_SOURCES) ../esp32/nvm_flash_model.h $(ROOT)/RISCV/Espre
 	$(CXX) -std=gnu++2b -O1 -DESP32C6 -I$(ROOT)/include \
 		-I$(ROOT)/RISCV/Espressif/include -I$(ROOT)/tests/dfu/hostport \
 		$(C6_NVM_SOURCES) -o $@
+
+NVM_RECORD_TEST := $(BUILD_DIR)/nvm_record_test
+NVM_RECORD_SOURCES := $(ROOT)/exemples/storage/nvm_record_test.cpp \
+	$(ROOT)/src/storage/nvm_record.cpp \
+	$(ROOT)/src/storage/nvm.cpp $(ROOT)/src/device.cpp $(ROOT)/src/device_intrf.cpp
+
+.PHONY: test-nvm-record
+test-nvm-record: $(NVM_RECORD_TEST)
+	$(NVM_RECORD_TEST)
+
+$(NVM_RECORD_TEST): $(NVM_RECORD_SOURCES) $(ROOT)/include/storage/nvm_record.h
+	mkdir -p $(BUILD_DIR)
+	$(CXX) -std=gnu++23 -O2 -I$(ROOT)/include -I$(ROOT)/include/storage \
+		-I$(HOST_INC) -I$(ROOT)/tests/dfu/hostport $(NVM_RECORD_SOURCES) -o $@

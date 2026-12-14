@@ -17,7 +17,6 @@ is outside the test device.
    `Before writing: found all 128 bytes of the test pattern in memory.`
    followed by another PASS. The pattern spans the sector boundary.
 
-After a successful run the C6 repeats the initial read result and the
-write verification every five seconds. If the USB serial adapter reconnects
-late, reopen the terminal without resetting the board. The repeated messages
-use the saved result from this boot. Resetting starts another erase and write.
+SysLog reports once per boot. Open the terminal before reset and keep the
+adapter powered during the power cycle. Each reset starts another erase
+and write, so capture the first boot after power returns to check retention.

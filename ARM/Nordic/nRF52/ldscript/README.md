@@ -20,11 +20,11 @@ Keep this distinction for other upstream SDK comparison examples.
 
 The standard layout reserves **two separate linker NVM regions**:
 
-- `NVM0`: 0x2000 bytes (8 KB), dedicated to Bluetooth PDS. This is
-  two independently erasable nRF52 flash pages, required by PDS for
+- `NVM0`: 0x2000 bytes (8 KB), dedicated to Bluetooth bonds. This is
+  two independently erasable nRF52 flash pages, required by NvmRecord for
   transactional garbage collection.
 - `NVM1`: 0x1000 bytes (4 KB), reserved for user application data.
-  It is not part of PDS garbage collection.
+  It is not part of NvmRecord garbage collection.
 
 With **no DFU**, there is no MBR reservation and NVM occupies the last
 12 KB of the device flash:
@@ -96,14 +96,14 @@ the application linker script alone does not install a bootloader.
 
 The change from a single 12 KB NVM0 to 8 KB NVM0 + 4 KB NVM1
 **changes the format/ownership of the third flash page**, even when
-the starting address does not move. Existing PDS logs may have live bond
+the starting address does not move. Existing NvmRecord logs may have live bond
 records in that page; simply flashing new firmware may lose those bonds.
-The new NVM1 page may contain old PDS records and must not be treated
+The new NVM1 page may contain old NVM records and must not be treated
 as initialized application storage.
 
 An OTA upgrade cannot be described as persistent-data-preserving until
 an on-device migration has been designed, implemented, and tested against
-old 12 KB PDS images. For a clean installation, explicitly erase all three
+old 12 KB NvmRecord images. For a clean installation, explicitly erase all three
 pages before first use and re-pair Bluetooth devices. Do not erase them
 automatically at every boot or during ordinary application updates.
 
@@ -121,7 +121,7 @@ must be recompiled and checked for overflow before deployment.
 
 The UsbMscFlashDisk Debug build uses `gcc_nrf52840_xxaa_nvm832k.ld`.
 The first 192 KiB is application flash; NVM1 occupies the remaining
-832 KiB at 0x30000-0xFFFFF. This USB-only example needs no NVM0 PDS
+832 KiB at 0x30000-0xFFFFF. This USB-only example needs no NVM0 bond
 region. Linking rejects firmware exceeding the application flash allocation.
 
 The `Release` build still uses 256 KiB at 0xC0000-0xFFFFF.

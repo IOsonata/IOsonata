@@ -53,7 +53,7 @@ SOFTWARE.
 #include "bluetooth/bt_smp.h"
 #include "bluetooth/bt_hci.h"
 #include "bluetooth/bt_hci_ctlr.h"	// BtHciCtlrKeyAgreeEngine
-#include "bluetooth/bt_pds.h"		// BtSmpBondNvmInit (bond persistence on an Nvm)
+#include "bluetooth/bt_bond_store.h"		// BtSmpBondNvmInit (bond persistence on an Nvm)
 
 BTGAP_SECTYPE BtAppSecConfigGet(uint8_t *pExchg);
 bool BtAppSecIsStarted(void);
@@ -309,14 +309,14 @@ bool BtAppSecInit(void)
 	// not call it - persistence follows from the configured SecType.
 	if (s_SecType != BTGAP_SECTYPE_NONE)
 	{
-		// Bonds are stored through bt_pds on Nvm, not through a vendor peer
+		// Bonds are stored through bt_bond_store on Nvm, not through a vendor peer
 		// manager. Printed so a persistence problem is not chased in the
 		// wrong layer.
-		STORE_PRINTF("STORE: bt_pds -> Nvm (HCI host)\r\n");
+		STORE_PRINTF("STORE: bt_bond_store -> Nvm (HCI host)\r\n");
 		int storeRes = BtSmpBondNvmInit();
 		if (storeRes < 0)
 		{
-			STORE_PRINTF("STORE: bt_pds init failed: %d\r\n", storeRes);
+			STORE_PRINTF("STORE: bt_bond_store init failed: %d\r\n", storeRes);
 			return false;
 		}
 		s_bBtSecBondStore = true;

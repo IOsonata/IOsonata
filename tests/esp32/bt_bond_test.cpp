@@ -33,13 +33,16 @@ SOFTWARE.
 ----------------------------------------------------------------------------*/
 #include <cassert>
 #include "bluetooth/bt_app.h"
-#include "bluetooth/bt_pds.h"
+#include "bluetooth/bt_bond_store.h"
 #include "bluetooth/bt_peer.h"
 #include "bluetooth/bt_smp.h"
 #include "crypto/crypto_softaes.h"
 #include "nvm_flash_model.h"
 
 static CryptoSoftAes s_Aes;
+static NvmMcuIntrf s_BondIntrf;
+static Nvm s_BondMem;
+static uint8_t s_Image[sizeof(s_Flash)];
 
 void Dispatch();
 
@@ -109,27 +112,30 @@ void TestFlash()
 
 void TestBond()
 {
-	static uint8_t image[sizeof(s_Flash)];
-	NvmMcuIntrf intrf;
 	NvmCfg_t cfg = {};
-	Nvm mem;
 	BtSmpKeys_t keys = {};
 	BtSmpKeys_t restored = {};
 	uint8_t irk[16] = { 1 };
 	uint8_t addr[6] = { 0, 2, 3, 4, 5, 6 };
 	unsigned i;
 
-	assert(intrf.Init());
+	assert(s_BondIntrf.Init());
 	assert(NvmMcuCfgInit(cfg, 0));
-	assert(mem.Init(cfg, &intrf, 0, 0));
+	assert(s_BondMem.Init(cfg, &s_BondIntrf, 0, 0));
 	assert(BtSmpLocalIrkSet(irk));
 	Dispatch();
-	assert(!BtSmpBonded(0));
+	assert(!BtSmpBonded(0) && !BtSmpBonded(1));
 	keys.bValid = true;
 	keys.bSc = true;
 	keys.bAuthenticated = true;
 	keys.EncKeySize = 16;
 	memcpy(keys.IdAddr, addr, sizeof(addr));
+	// Leave one peer unchanged as the other peer rotates through the store.
+	keys.IdAddr[0] = 1;
+	memset(keys.Ltk, 0xa5, sizeof(keys.Ltk));
+	assert(BtSmpBondAdd(1, &keys));
+	Dispatch();
+	keys.IdAddr[0] = 0;
 	for (i = 0; i < 128; i++)
 	{
 		memset(keys.Ltk, i + 1, sizeof(keys.Ltk));
@@ -137,18 +143,52 @@ void TestBond()
 		Dispatch();
 	}
 	assert(s_Erases > 1);
-	memcpy(image, s_Flash, sizeof(image));
+	assert(BtSmpBondKeysLookup(1, 0, 0, &restored));
+	assert(restored.Ltk[0] == 0xa5);
+	memcpy(s_Image, s_Flash, sizeof(s_Image));
 	irk[0] = 2;
 	assert(BtSmpLocalIrkSet(irk));
 	Dispatch();
 	BtSmpBondClearAll();
-	assert(!BtSmpBonded(0));
-	memcpy(s_Flash, image, sizeof(image));
-	assert(BtPdsInit(&mem) >= 0);
+	assert(!BtSmpBonded(0) && !BtSmpBonded(1));
+	memcpy(s_Flash, s_Image, sizeof(s_Image));
+	assert(BtBondStoreInit(&s_BondMem) == 0);
 	BtSmpBondLoad();
 	assert(BtSmpLocalIrkGet(irk) && irk[0] == 1);
 	assert(BtSmpBondKeysLookup(0, 0, 0, &restored));
 	assert(restored.bSc && restored.bAuthenticated && restored.EncKeySize == 16);
 	assert(!memcmp(keys.Ltk, restored.Ltk, sizeof(keys.Ltk)));
+	assert(BtSmpBondKeysLookup(1, 0, 0, &restored));
+	assert(restored.Ltk[0] == 0xa5);
+	assert(!s_Suspended);
+}
+
+void TestBondClear()
+{
+	BtSmpKeys_t keys = {};
+	BtSmpKeys_t replacement = {};
+
+	assert(BtSmpBondKeysLookup(1, 0, 0, &replacement));
+
+	assert(BtSmpBonded(0) && BtSmpBonded(1));
+	BtSmpBondClearAll();
+	assert(!BtSmpBonded(0) && !BtSmpBonded(1));
+	assert(BtBondStoreInit(&s_BondMem) == 0);
+	BtSmpBondLoad();
+	assert(!BtSmpBondKeysLookup(0, 0, 0, &keys));
+	assert(!BtSmpBondKeysLookup(1, 0, 0, &keys));
+
+	// Save a replacement for just one peer and reload with an empty RAM table.
+	memset(replacement.Ltk, 0x37, sizeof(replacement.Ltk));
+	assert(BtSmpBondAdd(1, &replacement));
+	Dispatch();
+	memcpy(s_Image, s_Flash, sizeof(s_Image));
+	BtSmpBondClearAll();
+	memcpy(s_Flash, s_Image, sizeof(s_Image));
+	assert(BtBondStoreInit(&s_BondMem) == 0);
+	BtSmpBondLoad();
+	assert(!BtSmpBondKeysLookup(0, 0, 0, &keys));
+	assert(BtSmpBondKeysLookup(1, 0, 0, &keys));
+	assert(!memcmp(keys.Ltk, replacement.Ltk, sizeof(keys.Ltk)));
 	assert(!s_Suspended);
 }

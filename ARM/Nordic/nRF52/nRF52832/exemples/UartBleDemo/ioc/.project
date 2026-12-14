@@ -41,9 +41,9 @@
 			<locationURI>PARENT-7-PROJECT_LOC/exemples/bluetooth/ble_nvm_test.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/pds_test.cpp</name>
+			<name>src/nvm_record_test.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/exemples/bluetooth/pds_test.cpp</locationURI>
+			<locationURI>PARENT-7-PROJECT_LOC/exemples/storage/nvm_record_test.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/uart_ble.cpp</name>

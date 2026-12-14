@@ -1,48 +1,19 @@
 /**-------------------------------------------------------------------------
-@file	bt_pds.h
+@file	bt_bond_store.h
 
-@brief	Persistent Data Store for Bluetooth peer data.
-
-		A small, id-keyed, variable-length record store over a fixed NVM region.
-		The region is divided into erase sectors. Records are appended inside
-		sectors, and one erased sector is retained for garbage collection.
-
-		Garbage collection is transactional at sector level. Live records are
-		copied to the spare sector one at a time, a completion marker is committed,
-		and only then is the source sector erased. BtPdsInit resumes an interrupted
-		copy or erase. No heap or live-record staging array is used.
-
-		The store is platform independent. It runs on an Nvm instance, so the
-		same store serves MCU internal memory, serial flash, EEPROM and FRAM,
-		and the arbitration a live radio needs stays inside the memory driver.
-		The current on-medium format requires 4-byte write granularity.
-
-		Operations are synchronous: when a call returns successfully, the medium
-		contains the committed result.
+@brief	Bluetooth bond storage.
 
 @author	Hoang Nguyen Hoan
 @date	Jul 2026
 
 @license MIT, (c) 2016-2026 I-SYST inc.
 ----------------------------------------------------------------------------*/
-#ifndef __BT_PDS_H__
-#define __BT_PDS_H__
+#ifndef __BT_BOND_STORE_H__
+#define __BT_BOND_STORE_H__
 
-#include <stdint.h>
-#include <stddef.h>
-#include <sys/types.h>
+#include "storage/nvm_record.h"
 
-// Largest value a record may hold. It has to cover the largest thing any
-// consumer stores: the SMP bond record (BtSmpBondRecordSize(), 136 bytes at
-// the time of writing) is the biggest one today, and it grows whenever a field
-// is added to BtSmpBond_t. A value below that makes every save fail with
-// -EINVAL and nothing is persisted.
-//
-// It sizes six stack buffers in the implementation, so raising it costs stack
-// in the scan and garbage collection paths rather than medium space.
-#ifndef BT_PDS_RECORD_DATA_MAX
-#define BT_PDS_RECORD_DATA_MAX		192
-#endif
+#define BT_BOND_STORE_RECORD_DATA_MAX		NVM_RECORD_DATA_MAX
 
 #ifdef __cplusplus
 
@@ -58,7 +29,7 @@ class Nvm;
  *
  * The memory supplies the geometry, so the region is set once where it is
  * initialised. Its write unit must be a power of two from 4 up to
- * BT_PDS_MAX_WRITE_GRAN and must divide the sector, its region must hold at
+ * 16 and must divide the sector, its region must hold at
  * least two whole sectors, and the sector size is the erase and garbage
  * collection unit. Either completion mode works; each write and erase is
  * drained before the store moves on.
@@ -68,7 +39,7 @@ class Nvm;
  *
  * @return 0 on success, negative errno on failure.
  */
-int BtPdsInit(Nvm *pMem);
+int BtBondStoreInit(Nvm *pMem);
 
 extern "C" {
 #endif
@@ -81,7 +52,7 @@ extern "C" {
  *
  * @return Stored length, -ENOENT when absent/deleted, or negative errno.
  */
-ssize_t BtPdsRead(uint32_t Id, void *pBuf, size_t Len);
+ssize_t BtBondStoreRead(uint32_t Id, void *pBuf, size_t Len);
 
 /**
  * @brief Append a new value for Id.
@@ -92,7 +63,7 @@ ssize_t BtPdsRead(uint32_t Id, void *pBuf, size_t Len);
  * @return Len on success or negative errno. -ENOMEM means the live set plus
  * the requested record cannot fit while retaining a spare sector.
  */
-ssize_t BtPdsWrite(uint32_t Id, const void *pData, size_t Len);
+ssize_t BtBondStoreWrite(uint32_t Id, const void *pData, size_t Len);
 
 /**
  * @brief Delete Id by appending a tombstone.
@@ -101,7 +72,7 @@ ssize_t BtPdsWrite(uint32_t Id, const void *pData, size_t Len);
  *
  * @return 0 on success or negative errno.
  */
-int BtPdsDelete(uint32_t Id);
+int BtBondStoreDelete(uint32_t Id);
 
 /**
  * @brief Erase all records and create a new empty active sector.
@@ -115,7 +86,7 @@ int BtPdsDelete(uint32_t Id);
  * refused or interrupted erase leaves; the store is unchanged and a remount
  * normally restores the spare sector.
  */
-int BtPdsClear(void);
+int BtBondStoreClear(void);
 
 /**
  * @brief Persist SMP bonds through this store.
@@ -157,4 +128,4 @@ void BtSmpBondNvmCheckStatus(void);
 }
 #endif
 
-#endif // __BT_PDS_H__
+#endif // __BT_BOND_STORE_H__

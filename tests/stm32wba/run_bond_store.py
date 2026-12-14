@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""WBA bond adapter failure tests with an in-memory PDS and the real CRC.
+"""WBA bond adapter failure tests with an in-memory NvmRecord and the real CRC.
 
-Compiles the complete port adapter. PDS failures are injected at mount,
+Compiles the complete port adapter. NvmRecord failures are injected at mount,
 chunk and manifest writes, including the retry back-off, the retry limit and
 a missing NVM region. This does not test flash or radio scheduling.
 """
@@ -29,13 +29,13 @@ static bool requestDuringWrite;
 static uint64_t cache[64];
 static uint64_t restored[64];
 
-extern "C" int BtPdsWbaInit(void)
+extern "C" int BtBondStoreWbaInit(void)
 {
 	mountCalls++;
 	return mountResult;
 }
 
-extern "C" ssize_t BtPdsWrite(uint32_t Id, const void *pData, size_t Len)
+extern "C" ssize_t BtBondStoreWrite(uint32_t Id, const void *pData, size_t Len)
 {
 	writes++;
 	if (writes == failWrite)
@@ -52,7 +52,7 @@ extern "C" ssize_t BtPdsWrite(uint32_t Id, const void *pData, size_t Len)
 	return Len;
 }
 
-extern "C" ssize_t BtPdsRead(uint32_t Id, void *pData, size_t Len)
+extern "C" ssize_t BtBondStoreRead(uint32_t Id, void *pData, size_t Len)
 {
 	auto it = records.find(Id);
 	if (it == records.end())
@@ -63,7 +63,7 @@ extern "C" ssize_t BtPdsRead(uint32_t Id, void *pData, size_t Len)
 	return it->second.size();
 }
 
-extern "C" int BtPdsDelete(uint32_t Id)
+extern "C" int BtBondStoreDelete(uint32_t Id)
 {
 	if (records.find(Id) != records.end())
 	{
@@ -78,8 +78,8 @@ extern "C" int BtPdsDelete(uint32_t Id)
 }
 
 // The bond deletion erases the store; tests/stm32wba/run_bond_flash.py covers
-// it over the real PDS and flash driver.
-extern "C" int BtPdsClear(void)
+// it over the real NvmRecord and flash driver.
+extern "C" int BtBondStoreClear(void)
 {
 	records.clear();
 	return 0;
@@ -91,7 +91,7 @@ static void Reset()
 	mountResult = 0;
 	writes = failWrite = 0;
 	requestDuringWrite = false;
-	s_PdsReady = false;
+	s_BondStoreReady = false;
 	s_bStorePending = false;
 	s_bErasePending = false;
 	s_RetryWait = 0;
@@ -119,7 +119,7 @@ static void CheckRestored(size_t Len, const void *pExpected = cache)
 int main()
 {
 	Reset();
-	s_PdsReady = false;
+	s_BondStoreReady = false;
 	mountResult = -EIO;
 	BLEPLAT_NvmStore(cache + 2, 39);
 	BtSmpBondWbaFlush();
@@ -208,14 +208,14 @@ int main()
 	puts("PASS invalid store requests refused");
 
 	BtWbaNvmManifest_t man = { 7, 0, 0 };
-	BtPdsWrite(BT_WBA_NVM_KEY_BASE, &man, sizeof(man));
+	BtBondStoreWrite(BT_WBA_NVM_KEY_BASE, &man, sizeof(man));
 	CheckRestored(0);
 	puts("PASS non-word image length refused");
 
 	// A save that keeps failing is tried after 1, 2, 4 .. 64 polls, then
 	// dropped. Flush calls from the idle loop between polls do not try it.
 	Reset();
-	s_PdsReady = false;
+	s_BondStoreReady = false;
 	mountResult = -EIO;
 	mountCalls = 0;
 	BLEPLAT_NvmStore(cache, 39);
@@ -251,7 +251,7 @@ int main()
 
 	// No NVM region: dropped at once, never retried.
 	Reset();
-	s_PdsReady = false;
+	s_BondStoreReady = false;
 	mountResult = -ENODEV;
 	mountCalls = 0;
 	BLEPLAT_NvmStore(cache, 39);

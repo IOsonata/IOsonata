@@ -57,9 +57,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define UART_BLE_CLOCK_TEST		0
 #endif
 
-#if UART_BLE_CLOCK_TEST
 #include "syslog.h"
-#endif
 
 #ifdef CORE_PINS
 static const IOPinCoreCfg_t s_CorePins[] = CORE_PINS;
@@ -238,11 +236,10 @@ void UartRxChedHandler(uint32_t Evt, void *pCtx);
 static uint8_t s_UartRxBuff[PACKET_SIZE];
 static int s_UartRxBuffLen = 0;
 
-#if UART_BLE_CLOCK_TEST
 // SysLog store. With the UART attached at init, each record goes out as it
-// is logged. 16 records of 128 bytes, non blocking, so a burst the UART
+// is logged. 4 records of 128 bytes, non blocking, so a burst the UART
 // cannot keep up with drops the oldest lines rather than the newest.
-alignas(4) static uint8_t s_SysLogMem[SYSLOG_MEMSIZE(16, 128)];
+alignas(4) static uint8_t s_SysLogMem[SYSLOG_MEMSIZE(4, 128)];
 
 static const SysLogCfg_t s_SysLogCfg = {
 	.pMem = s_SysLogMem,
@@ -251,9 +248,7 @@ static const SysLogCfg_t s_SysLogCfg = {
 	.bBlocking = false
 };
 
-static volatile bool s_bSysLogFlushPending = false;
-static void SysLogFlushEvt(uint32_t Evt, void *pCtx);
-
+#if UART_BLE_CLOCK_TEST
 static uint32_t s_ClockCheckCount;
 static uint32_t s_ClockCheckFailures;
 static uint32_t s_ClockGATTWrites;
@@ -274,18 +269,6 @@ static void UartRxQue(void)
 }
 
 #if UART_BLE_CLOCK_TEST
-static void SysLogFlushQue(void)
-{
-	uint32_t state = DisableInterrupt();
-
-	if (s_bSysLogFlushPending == false)
-	{
-		s_bSysLogFlushPending = true;
-		(void)AppEvtHandlerQue(0, nullptr, SysLogFlushEvt);
-	}
-	EnableInterrupt(state);
-}
-
 // Exercise the shared oscillator while BLE writes are being processed.
 // Queue the requests so a GATT callback does not wait for crystal startup.
 static void ClockCheckEvt(uint32_t Evt, void *pCtx)
@@ -372,13 +355,10 @@ void HardwareInit()
 {
 	g_bUartState = g_Uart.Init(g_UartCfg);
 
-#if UART_BLE_CLOCK_TEST
-	// Route SysLog to the same UART so the SMP/ATT stack traces (SMP_TRACE,
-	// DEBUG_PRINTF) appear here alongside the application output. Without this
-	// the stack pairs/runs silently and no trace is seen.
-	SysLogInit(SysLogGet(), &s_SysLogCfg, (DevIntrf_t *)g_Uart, 0,
-			   nullptr, 0);
-#endif
+	if (g_bUartState)
+	{
+		SysLogInitNoTimer(SysLogGet(), &s_SysLogCfg, g_Uart, 0, 0);
+	}
 
 	IOPinCfg(s_LedPins, s_NbLedPins);
 
@@ -442,22 +422,8 @@ void UartRxChedHandler(uint32_t Evt, void *pCtx)
 	}
 }
 
-#if UART_BLE_CLOCK_TEST
-static void SysLogFlushEvt(uint32_t Evt, void *pCtx)
-{
-	(void)Evt;
-	(void)pCtx;
-	s_bSysLogFlushPending = false;
-	(void)SysLogFlush(SysLogGet());
-}
-#endif
-
 int UartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, int BufferLen)
 {
-	(void)pDev;
-	(void)pBuffer;
-	(void)BufferLen;
-
 	switch (EvtId)
 	{
 		case DEVINTRF_EVT_RX_TIMEOUT:
@@ -465,32 +431,13 @@ int UartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, int B
 			UartRxQue();
 			break;
 		case DEVINTRF_EVT_TX_READY:
-#if UART_BLE_CLOCK_TEST
-			if (CFifoPeek(SysLogGet()->hFifo) != nullptr)
-			{
-				SysLogFlushQue();
-			}
-#endif
-			break;
+			return SysLogDevIntrfEvent(pDev, EvtId, pBuffer, BufferLen);
 		case DEVINTRF_EVT_STATECHG:
 			break;
 	}
 
 	return 0;
 }
-
-//
-// Print a greeting message on standard output and exit.
-//
-// On embedded platforms this might require semi-hosting or similar.
-//
-// For example, for toolchains derived from GNU Tools for Embedded,
-// to enable semi-hosting, the following was added to the linker:
-//
-// --specs=rdimon.specs -Wl,--start-group -lgcc -lc -lm -lrdimon -Wl,--end-group
-//
-// Adjust it for other toolchains.
-//
 
 int main()
 {
@@ -504,13 +451,13 @@ int main()
 
 	HardwareInit();
 
-	g_Uart.printf("UART over BLE\r\n");
+	SysLogPrintf(SysLogGet(), "UART over BLE\r\n");
 
 	//g_Uart.Disable();
 
 	if (!BtAppInit(&s_BleAppCfg))
 	{
-		g_Uart.printf("BtAppInit failed\r\n");
+		SysLogPrintf(SysLogGet(), "BtAppInit failed\r\n");
 		while (true)
 		{
 			__NOP();
@@ -521,7 +468,7 @@ int main()
 
 	// AppRun is not expected to return. Keep embedded startup from falling
 	// through newlib exit if it ever does.
-	g_Uart.printf("AppRun returned\r\n");
+	SysLogPrintf(SysLogGet(), "AppRun returned\r\n");
 	while (true)
 	{
 		__NOP();
@@ -545,10 +492,6 @@ bool AppCheckStatus(void)
 			(void)AppEvtHandlerQue(0, nullptr, UartRxChedHandler);
 		}
 #if UART_BLE_CLOCK_TEST
-		if (s_bSysLogFlushPending)
-		{
-			(void)AppEvtHandlerQue(0, nullptr, SysLogFlushEvt);
-		}
 		if (s_bClockCheckPending && !s_bClockCheckQueued)
 		{
 			s_bClockCheckQueued = AppEvtHandlerQue(0U, nullptr, ClockCheckEvt);
@@ -557,7 +500,6 @@ bool AppCheckStatus(void)
 	}
 	idle = s_bUartRxPending == false &&
 #if UART_BLE_CLOCK_TEST
-		s_bSysLogFlushPending == false &&
 		!s_bClockCheckPending &&
 #endif
 		AppEvtHandlerPending() == false;

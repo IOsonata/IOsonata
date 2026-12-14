@@ -1,4 +1,4 @@
-/* NVM1: 832 KB user storage, a USB MSC flash disk. No NVM0, no Bluetooth PDS.
+/* NVM1: 832 KB user storage, a USB MSC flash disk. No NVM0, no Bluetooth bonds.
  * MBR + Nordic USB DFU: the region ends where the bootloader starts.
  * Flash reservations are page-aligned (nRF52 4 KB erase pages).
  */

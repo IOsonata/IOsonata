@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
-@file	bt_pds.cpp
+@file	nvm_record.cpp
 
-@brief	Persistent Data Store for the Bluetooth peer manager.
+@brief	Persistent records over Nvm.
 
 		Log-structured, id-keyed record store over a fixed NVM region divided
 		into sectors. One sector is kept erased for sector-at-a-time garbage
@@ -10,7 +10,7 @@
 		Garbage collection copies only the globally newest records from one
 		victim sector into the erased destination sector. The victim is erased
 		only after a completion marker is committed. If power is lost during the
-		copy or erase, BtPdsInit resumes or safely discards the interrupted
+		copy or erase, NvmRecord::Init resumes or safely discards the interrupted
 		operation before the store accepts new writes. Until the completion
 		marker commits, the victim still owns every record, so an unusable
 		destination is simply erased and the collection retried later.
@@ -18,7 +18,7 @@
 		Format 3. Record sequence numbers are 32 bit and never wrap within the
 		endurance of any supported medium, so newest-record selection is a plain
 		compare. Record and sector headers are protected by CRC16. Each sector
-		header records a clear epoch: BtPdsClear commits by writing one sector
+		header records a clear epoch: NvmRecord::Clear commits by writing one sector
 		header under the next epoch, and sectors under an older epoch are
 		ignored and erased at the next init.
 
@@ -35,116 +35,51 @@
 #include <limits.h>
 
 #include "storage/nvm.h"
-#include "bluetooth/bt_pds.h"
+#include "storage/nvm_record.h"
 
-#define BT_PDS_REC_MAGIC			0x53445042UL	// "BPDS"
-#define BT_PDS_SECTOR_MAGIC		0x32534450UL	// "PDS2"
-#define BT_PDS_TOMBSTONE			0xFFFFU
-#define BT_PDS_FORMAT_VERSION		3U
-#define BT_PDS_NO_SECTOR			0xFFFFU
-#define BT_PDS_CTRL_GC_DONE_ID		0xFFFFFFFEUL
-#define BT_PDS_ERASED_U32			0xFFFFFFFFUL
-
-#ifndef BT_PDS_MAX_SECTORS
-#define BT_PDS_MAX_SECTORS			16U
-#endif
+#define NVM_RECORD_MAGIC			0x53445042UL	// "BPDS"
+#define NVM_RECORD_SECTOR_MAGIC		0x32534450UL	// "PDS2"
+#define NVM_RECORD_TOMBSTONE			0xFFFFU
+#define NVM_RECORD_FORMAT_VERSION		3U
+#define NVM_RECORD_NO_SECTOR			0xFFFFU
+#define NVM_RECORD_CTRL_GC_DONE_ID		0xFFFFFFFEUL
+#define NVM_RECORD_ERASED_U32			0xFFFFFFFFUL
 
 // Widest write unit the store is built for. The staging buffers below are
-// sized at compile time, so this is what BtPdsInit will accept. 16 covers the
+// sized at compile time, so this is what NvmRecord::Init will accept. 16 covers the
 // 128 bit quad word programming on STM32WBA; raise it for a part that
 // programs wider.
-#ifndef BT_PDS_MAX_WRITE_GRAN
-#define BT_PDS_MAX_WRITE_GRAN		16U
+#ifndef NVM_RECORD_MAX_WRITE_GRAN
+#define NVM_RECORD_MAX_WRITE_GRAN		16U
 #endif
 
 // Round x up to a multiple of u. u must be a power of two.
-#define BT_PDS_PAD_TO(x, u)			((((x) + (u) - 1U)) & ~((u) - 1U))
+#define NVM_RECORD_PAD_TO(x, u)			((((x) + (u) - 1U)) & ~((u) - 1U))
 
-#pragma pack(push, 4)
-typedef struct __Bt_Pds_Sector_Hdr {
-	uint32_t	Magic;
-	uint32_t	Generation;
-	uint32_t	SourceGeneration;
-	uint32_t	Epoch;
-	uint16_t	SourceSector;
-	uint16_t	Version;
-	uint16_t	Crc;
-	uint8_t		Rsvd[2];
-} BtPdsSectorHdr_t;
 
-typedef struct __Bt_Pds_Rec_Hdr {
-	uint32_t	Magic;
-	uint32_t	Id;
-	uint32_t	Seq;
-	uint16_t	Len;
-	uint16_t	Crc;
-} BtPdsRecHdr_t;
-#pragma pack(pop)
-
-static_assert(sizeof(BtPdsSectorHdr_t) == 24, "sector header layout");
-static_assert(sizeof(BtPdsRecHdr_t) == 16, "record header layout");
-
-#define BT_PDS_SECTOR_HDR_SIZE	((uint32_t)sizeof(BtPdsSectorHdr_t))
-#define BT_PDS_REC_HDR_SIZE		((uint32_t)sizeof(BtPdsRecHdr_t))
-
-typedef struct __Bt_Pds_Sector_Info {
-	bool		Valid;
-	bool		Erased;
-	bool		Writable;
-	bool		GcDone;
-	uint32_t	Generation;
-	uint32_t	SourceGeneration;
-	uint16_t	SourceSector;
-	uint32_t	Head;
-} BtPdsSectorInfo_t;
-
-typedef struct __Bt_Pds_Latest {
-	bool		Found;
-	bool		Tombstone;
-	uint32_t	Seq;
-	uint16_t	Len;
-	uint16_t	Sector;
-	uint32_t	Off;
-} BtPdsLatest_t;
-
-static Nvm *s_pMem;
-
-// Cached from the memory at mount. The sector size is in nearly every offset
-// calculation here, and reading it back through a virtual call each time buys
-// nothing.
-static uint32_t s_SectorSize;
-
-// The write unit of the medium, read once at mount. A part that programs 128
-// bit quad words takes neither a shorter write nor an unaligned one, so every
-// record and the sector header are padded up to this.
-static uint32_t s_WriteGran;
-
-// The sector header padded to the write unit. This is what the header costs
-// on the medium and where the first record of the sector starts.
-static uint32_t s_SectorHdrSize;
+#define NVM_RECORD_SECTOR_HDR_SIZE	((uint32_t)sizeof(NvmRecordSectorHdr_t))
+#define NVM_RECORD_HDR_SIZE		((uint32_t)sizeof(NvmRecordHdr_t))
 
 // Chunk used to write the erased pattern on a medium that has no erase.
-#ifndef BT_PDS_FILL_CHUNK
-#define BT_PDS_FILL_CHUNK		64
+#ifndef NVM_RECORD_FILL_CHUNK
+#define NVM_RECORD_FILL_CHUNK		64
 #endif
 
-// A read that fails is tried again before it is believed. On a memory with
-// ECC, a word left half programmed or half erased by a power cut fails every
-// time, while a passing bus error does not; the callers treat a read that
-// still fails as damaged data.
-#ifndef BT_PDS_READ_TRIES
-#define BT_PDS_READ_TRIES		3
+// After persistent I/O failure the scan cannot establish which sector owns
+// the latest value. Inhibit programming and erasing until a new mount.
+#ifndef NVM_RECORD_READ_TRIES
+#define NVM_RECORD_READ_TRIES		3
 #endif
 
 // The store works in whole results: a transfer either moved everything asked
 // for or it failed. Nvm reports the byte count, so fold that here once.
-static int MemRead(uint32_t Off, void *pBuf, uint32_t Len)
+int NvmRecord::MemRead(uint32_t Off, void *pBuf, uint32_t Len)
 {
 	int r = -EIO;
 
-	for (int i = 0; i < BT_PDS_READ_TRIES; i++)
+	for (int i = 0; i < NVM_RECORD_READ_TRIES; i++)
 	{
-		r = s_pMem->Read(Off, pBuf, Len);
+		r = vpMem->Read(Off, pBuf, Len);
 		r = r < 0 ? r : (r == (int)Len ? 0 : -EIO);
 		if (r == 0)
 		{
@@ -152,12 +87,19 @@ static int MemRead(uint32_t Off, void *pBuf, uint32_t Len)
 		}
 	}
 
+	vbReadFailed = true;
 	return r;
 }
 
-static int MemWrite(uint32_t Off, const void *pData, uint32_t Len)
+int NvmRecord::MemWrite(uint32_t Off, const void *pData, uint32_t Len)
 {
-	int r = s_pMem->Write(Off, pData, Len);
+	int r;
+
+	if (vbReadFailed)
+	{
+		return -EIO;
+	}
+	r = vpMem->Write(Off, pData, Len);
 	if (r < 0)
 	{
 		return r;
@@ -169,26 +111,26 @@ static int MemWrite(uint32_t Off, const void *pData, uint32_t Len)
 
 	// The data has to be on the medium before the store moves on. Sync drains
 	// an interrupt driven memory and returns at once on a polling one.
-	return s_pMem->Sync();
+	return vpMem->Sync();
 }
 
 // One sector. A medium with no erase, RRAM, FRAM or EEPROM, gets the erased
 // pattern written over it: Nvm answers such an erase as a no op success,
 // which is right for a driver preparing a write, but the store reads the
 // erased pattern to find free space so the sector has to hold it.
-static int MemErase(uint32_t Off)
+int NvmRecord::MemErase(uint32_t Off)
 {
-	if (s_pMem->EraseSize() != 0)
+	if (vpMem->EraseSize() != 0)
 	{
-		int r = s_pMem->Erase(Off, s_SectorSize);
+		int r = vpMem->Erase(Off, vSectorSize);
 
-		return r < 0 ? r : s_pMem->Sync();
+		return r < 0 ? r : vpMem->Sync();
 	}
 
-	alignas(BT_PDS_MAX_WRITE_GRAN) uint8_t ones[BT_PDS_FILL_CHUNK];
+	alignas(NVM_RECORD_MAX_WRITE_GRAN) uint8_t ones[NVM_RECORD_FILL_CHUNK];
 	memset(ones, 0xFF, sizeof(ones));
 
-	uint32_t left = s_SectorSize;
+	uint32_t left = vSectorSize;
 	while (left > 0)
 	{
 		uint32_t n = left < sizeof(ones) ? left : (uint32_t)sizeof(ones);
@@ -205,36 +147,27 @@ static int MemErase(uint32_t Off)
 
 	return 0;
 }
-static BtPdsSectorInfo_t s_Sectors[BT_PDS_MAX_SECTORS];
-static uint16_t s_SectorCount;
-static uint16_t s_ActiveSector;
-static uint32_t s_NextSeq;
-static uint32_t s_NextGeneration;
-static uint32_t s_Epoch;
-static bool s_SeqFound;
-static uint32_t s_MaxSeq;
-
-static inline uint32_t UnitPad(uint32_t x)
+uint32_t NvmRecord::UnitPad(uint32_t x)
 {
-	return BT_PDS_PAD_TO(x, s_WriteGran);
+	return NVM_RECORD_PAD_TO(x, vWriteGran);
 }
 
-static inline uint32_t SectorBase(uint16_t Sector)
+uint32_t NvmRecord::SectorBase(uint16_t Sector)
 {
-	return (uint32_t)Sector * s_SectorSize;
+	return (uint32_t)Sector * vSectorSize;
 }
 
-static inline uint32_t SectorEnd(uint16_t Sector)
+uint32_t NvmRecord::SectorEnd(uint16_t Sector)
 {
-	return SectorBase(Sector) + s_SectorSize;
+	return SectorBase(Sector) + vSectorSize;
 }
 
-static inline uint32_t SectorDataStart(uint16_t Sector)
+uint32_t NvmRecord::SectorDataStart(uint16_t Sector)
 {
-	return SectorBase(Sector) + s_SectorHdrSize;
+	return SectorBase(Sector) + vSectorHdrSize;
 }
 
-static uint16_t Crc16(const void *pData, uint32_t Len, uint16_t Seed)
+uint16_t NvmRecord::Crc16(const void *pData, uint32_t Len, uint16_t Seed)
 {
 	// CRC16-CCITT, polynomial 0x1021.
 	const uint8_t *p = (const uint8_t *)pData;
@@ -253,7 +186,7 @@ static uint16_t Crc16(const void *pData, uint32_t Len, uint16_t Seed)
 	return crc;
 }
 
-static uint16_t SectorHdrCrc(const BtPdsSectorHdr_t *pHdr)
+uint16_t NvmRecord::SectorHdrCrc(const NvmRecordSectorHdr_t *pHdr)
 {
 	uint16_t crc = Crc16(&pHdr->Generation, sizeof(pHdr->Generation), 0xFFFFU);
 	crc = Crc16(&pHdr->SourceGeneration, sizeof(pHdr->SourceGeneration), crc);
@@ -263,28 +196,28 @@ static uint16_t SectorHdrCrc(const BtPdsSectorHdr_t *pHdr)
 	return crc;
 }
 
-static uint16_t RecCrc(const BtPdsRecHdr_t *pHdr, const void *pData)
+uint16_t NvmRecord::RecCrc(const NvmRecordHdr_t *pHdr, const void *pData)
 {
 	uint16_t crc = Crc16(&pHdr->Id, sizeof(pHdr->Id), 0xFFFFU);
 	crc = Crc16(&pHdr->Len, sizeof(pHdr->Len), crc);
 	crc = Crc16(&pHdr->Seq, sizeof(pHdr->Seq), crc);
-	if (pHdr->Len != BT_PDS_TOMBSTONE && pHdr->Len > 0U)
+	if (pHdr->Len != NVM_RECORD_TOMBSTONE && pHdr->Len > 0U)
 	{
 		crc = Crc16(pData, pHdr->Len, crc);
 	}
 	return crc;
 }
 
-static uint32_t RecSize(uint16_t Len)
+uint32_t NvmRecord::RecSize(uint16_t Len)
 {
-	uint32_t dataLen = Len == BT_PDS_TOMBSTONE ? 0U : Len;
+	uint32_t dataLen = Len == NVM_RECORD_TOMBSTONE ? 0U : Len;
 
 	// The header and the data go down in one write, so the whole record is
 	// padded once. The data does not start on a unit boundary of its own.
-	return UnitPad(BT_PDS_REC_HDR_SIZE + dataLen);
+	return UnitPad(NVM_RECORD_HDR_SIZE + dataLen);
 }
 
-static bool IsErased(const void *pData, uint32_t Len)
+bool NvmRecord::IsErased(const void *pData, uint32_t Len)
 {
 	const uint8_t *p = (const uint8_t *)pData;
 
@@ -298,42 +231,42 @@ static bool IsErased(const void *pData, uint32_t Len)
 	return true;
 }
 
-static bool ReadSectorHdr(uint16_t Sector, BtPdsSectorHdr_t *pHdr)
+bool NvmRecord::ReadSectorHdr(uint16_t Sector, NvmRecordSectorHdr_t *pHdr)
 {
 	if (MemRead(SectorBase(Sector), pHdr, sizeof(*pHdr)) != 0)
 	{
 		return false;
 	}
 
-	return pHdr->Magic == BT_PDS_SECTOR_MAGIC &&
-		pHdr->Version == BT_PDS_FORMAT_VERSION &&
-		(pHdr->SourceSector == BT_PDS_NO_SECTOR ||
-		 pHdr->SourceSector < s_SectorCount) &&
+	return pHdr->Magic == NVM_RECORD_SECTOR_MAGIC &&
+		pHdr->Version == NVM_RECORD_FORMAT_VERSION &&
+		(pHdr->SourceSector == NVM_RECORD_NO_SECTOR ||
+		 pHdr->SourceSector < vSectorCount) &&
 		SectorHdrCrc(pHdr) == pHdr->Crc;
 }
 
-static bool ReadRecord(uint16_t Sector, uint32_t Off, BtPdsRecHdr_t *pHdr,
+bool NvmRecord::ReadRecord(uint16_t Sector, uint32_t Off, NvmRecordHdr_t *pHdr,
 					   uint8_t *pData)
 {
 	uint32_t end = SectorEnd(Sector);
 
 	if (Off < SectorDataStart(Sector) ||
-		Off + BT_PDS_REC_HDR_SIZE > end ||
-		MemRead(Off, pHdr, BT_PDS_REC_HDR_SIZE) != 0 ||
-		pHdr->Magic != BT_PDS_REC_MAGIC)
+		Off + NVM_RECORD_HDR_SIZE > end ||
+		MemRead(Off, pHdr, NVM_RECORD_HDR_SIZE) != 0 ||
+		pHdr->Magic != NVM_RECORD_MAGIC)
 	{
 		return false;
 	}
 
-	uint16_t dataLen = pHdr->Len == BT_PDS_TOMBSTONE ? 0U : pHdr->Len;
-	if (dataLen > BT_PDS_RECORD_DATA_MAX ||
+	uint16_t dataLen = pHdr->Len == NVM_RECORD_TOMBSTONE ? 0U : pHdr->Len;
+	if (dataLen > NVM_RECORD_DATA_MAX ||
 		Off + RecSize(pHdr->Len) > end)
 	{
 		return false;
 	}
 
 	if (dataLen > 0U &&
-		MemRead(Off + BT_PDS_REC_HDR_SIZE, pData, dataLen) != 0)
+		MemRead(Off + NVM_RECORD_HDR_SIZE, pData, dataLen) != 0)
 	{
 		return false;
 	}
@@ -341,20 +274,20 @@ static bool ReadRecord(uint16_t Sector, uint32_t Off, BtPdsRecHdr_t *pHdr,
 	return RecCrc(pHdr, pData) == pHdr->Crc;
 }
 
-static void SectorInfoReset(uint16_t Sector)
+void NvmRecord::SectorInfoReset(uint16_t Sector)
 {
-	memset(&s_Sectors[Sector], 0, sizeof(s_Sectors[Sector]));
-	s_Sectors[Sector].Erased = true;
-	s_Sectors[Sector].Writable = true;
-	s_Sectors[Sector].SourceSector = BT_PDS_NO_SECTOR;
-	s_Sectors[Sector].Head = SectorBase(Sector);
+	memset(&vSectors[Sector], 0, sizeof(vSectors[Sector]));
+	vSectors[Sector].Erased = true;
+	vSectors[Sector].Writable = true;
+	vSectors[Sector].SourceSector = NVM_RECORD_NO_SECTOR;
+	vSectors[Sector].Head = SectorBase(Sector);
 }
 
 // Whether everything after the sector header reads erased
-static bool SectorBodyErased(uint16_t Sector)
+bool NvmRecord::SectorBodyErased(uint16_t Sector)
 {
 	uint8_t buf[64];
-	uint32_t off = SectorBase(Sector) + sizeof(BtPdsSectorHdr_t);
+	uint32_t off = SectorBase(Sector) + sizeof(NvmRecordSectorHdr_t);
 
 	while (off < SectorEnd(Sector))
 	{
@@ -373,19 +306,21 @@ static bool SectorBodyErased(uint16_t Sector)
 	return true;
 }
 
-static int ScanSector(uint16_t Sector)
+int NvmRecord::ScanSector(uint16_t Sector)
 {
-	BtPdsSectorHdr_t sectorHdr;
-	BtPdsSectorInfo_t *pInfo = &s_Sectors[Sector];
+	NvmRecordSectorHdr_t sectorHdr;
+	NvmRecordSectorInfo_t *pInfo = &vSectors[Sector];
 
 	memset(pInfo, 0, sizeof(*pInfo));
-	pInfo->SourceSector = BT_PDS_NO_SECTOR;
+	pInfo->SourceSector = NVM_RECORD_NO_SECTOR;
 	pInfo->Head = SectorBase(Sector);
 
-	// A header that cannot be read is damaged, from a power cut while it was
-	// written or while the sector was erased. Like a header that fails its
-	// check, the sector then holds nothing the store needs and init erases it.
-	bool readable = MemRead(SectorBase(Sector), &sectorHdr, sizeof(sectorHdr)) == 0;
+	bool readable = true;
+
+	if (MemRead(SectorBase(Sector), &sectorHdr, sizeof(sectorHdr)) != 0)
+	{
+		return -EIO;
+	}
 
 	// An erase cut by a power loss can leave the header erased and older
 	// records after it. Taken as erased, the sector would get a new header
@@ -411,9 +346,9 @@ static int ScanSector(uint16_t Sector)
 		return 0;
 	}
 
-	if (sectorHdr.Epoch != s_Epoch)
+	if (sectorHdr.Epoch != vEpoch)
 	{
-		// Sector under an earlier epoch: cleared by BtPdsClear but not yet
+		// Sector under an earlier epoch: cleared by NvmRecord::Clear but not yet
 		// erased. Its records are ignored and it is erased at init.
 		pInfo->Valid = false;
 		pInfo->Erased = false;
@@ -431,27 +366,23 @@ static int ScanSector(uint16_t Sector)
 	pInfo->Head = SectorDataStart(Sector);
 
 	uint32_t off = pInfo->Head;
-	uint8_t data[BT_PDS_RECORD_DATA_MAX];
+	uint8_t data[NVM_RECORD_DATA_MAX];
 
-	while (off + BT_PDS_REC_HDR_SIZE <= SectorEnd(Sector))
+	while (off + NVM_RECORD_HDR_SIZE <= SectorEnd(Sector))
 	{
 		uint32_t word;
 		if (MemRead(off, &word, sizeof(word)) != 0)
 		{
-			// A slot that cannot be read is a damaged record, handled as the
-			// partial record below.
-			pInfo->Writable = false;
-			pInfo->Head = SectorEnd(Sector);
-			return 0;
+			return -EIO;
 		}
 
-		if (word == BT_PDS_ERASED_U32)
+		if (word == NVM_RECORD_ERASED_U32)
 		{
 			pInfo->Head = off;
 			return 0;
 		}
 
-		BtPdsRecHdr_t hdr;
+		NvmRecordHdr_t hdr;
 		if (!ReadRecord(Sector, off, &hdr, data))
 		{
 			// Never append over a partial record on one-way programmable media.
@@ -460,15 +391,15 @@ static int ScanSector(uint16_t Sector)
 			return 0;
 		}
 
-		if (hdr.Id == BT_PDS_CTRL_GC_DONE_ID && hdr.Len == 0U)
+		if (hdr.Id == NVM_RECORD_CTRL_GC_DONE_ID && hdr.Len == 0U)
 		{
 			pInfo->GcDone = true;
 		}
 
-		if (!s_SeqFound || hdr.Seq > s_MaxSeq)
+		if (!vSeqFound || hdr.Seq > vMaxSeq)
 		{
-			s_SeqFound = true;
-			s_MaxSeq = hdr.Seq;
+			vSeqFound = true;
+			vMaxSeq = hdr.Seq;
 		}
 
 		off += RecSize(hdr.Len);
@@ -480,9 +411,9 @@ static int ScanSector(uint16_t Sector)
 	return 0;
 }
 
-static int EraseSector(uint16_t Sector)
+int NvmRecord::EraseSector(uint16_t Sector)
 {
-	if (MemErase(SectorBase(Sector)) != 0)
+	if (vbReadFailed || MemErase(SectorBase(Sector)) != 0)
 	{
 		return -EIO;
 	}
@@ -490,36 +421,36 @@ static int EraseSector(uint16_t Sector)
 	return 0;
 }
 
-static int WriteSectorHdr(uint16_t Sector, uint16_t SourceSector,
+int NvmRecord::WriteSectorHdr(uint16_t Sector, uint16_t SourceSector,
 						  uint32_t SourceGeneration)
 {
-	BtPdsSectorHdr_t hdr;
+	NvmRecordSectorHdr_t hdr;
 	memset(&hdr, 0xFF, sizeof(hdr));
 
-	hdr.Magic = BT_PDS_SECTOR_MAGIC;
-	hdr.Generation = s_NextGeneration++;
+	hdr.Magic = NVM_RECORD_SECTOR_MAGIC;
+	hdr.Generation = vNextGeneration++;
 	hdr.SourceGeneration = SourceGeneration;
-	hdr.Epoch = s_Epoch;
+	hdr.Epoch = vEpoch;
 	hdr.SourceSector = SourceSector;
-	hdr.Version = BT_PDS_FORMAT_VERSION;
+	hdr.Version = NVM_RECORD_FORMAT_VERSION;
 	hdr.Rsvd[0] = hdr.Rsvd[1] = 0U;
 	hdr.Crc = SectorHdrCrc(&hdr);
 
 	// The header is 24 bytes and the medium may take nothing narrower than
 	// its write unit, so it goes down padded with the erased pattern.
-	alignas(BT_PDS_MAX_WRITE_GRAN) uint8_t buf[
-		BT_PDS_PAD_TO(sizeof(BtPdsSectorHdr_t), BT_PDS_MAX_WRITE_GRAN)];
+	alignas(NVM_RECORD_MAX_WRITE_GRAN) uint8_t buf[
+		NVM_RECORD_PAD_TO(sizeof(NvmRecordSectorHdr_t), NVM_RECORD_MAX_WRITE_GRAN)];
 
 	memset(buf, 0xFF, sizeof(buf));
 	memcpy(buf, &hdr, sizeof(hdr));
 
-	if (MemWrite(SectorBase(Sector), buf, s_SectorHdrSize) != 0)
+	if (MemWrite(SectorBase(Sector), buf, vSectorHdrSize) != 0)
 	{
 		// The header may have been part written. Left marked erased,
 		// FindErasedSector hands it out again, and a second header over a
 		// torn one cannot be read back on a medium that only clears bits.
 		// Not usable until it has been erased.
-		BtPdsSectorInfo_t *pBad = &s_Sectors[Sector];
+		NvmRecordSectorInfo_t *pBad = &vSectors[Sector];
 
 		memset(pBad, 0, sizeof(*pBad));
 		pBad->Head = SectorEnd(Sector);
@@ -527,7 +458,7 @@ static int WriteSectorHdr(uint16_t Sector, uint16_t SourceSector,
 		return -EIO;
 	}
 
-	BtPdsSectorInfo_t *pInfo = &s_Sectors[Sector];
+	NvmRecordSectorInfo_t *pInfo = &vSectors[Sector];
 	memset(pInfo, 0, sizeof(*pInfo));
 	pInfo->Valid = true;
 	pInfo->Erased = false;
@@ -539,11 +470,11 @@ static int WriteSectorHdr(uint16_t Sector, uint16_t SourceSector,
 	return 0;
 }
 
-static int AppendToSector(uint16_t Sector, uint32_t Id, uint16_t Len,
+int NvmRecord::AppendToSector(uint16_t Sector, uint32_t Id, uint16_t Len,
 						  const void *pData)
 {
-	BtPdsSectorInfo_t *pInfo = &s_Sectors[Sector];
-	uint16_t dataLen = Len == BT_PDS_TOMBSTONE ? 0U : Len;
+	NvmRecordSectorInfo_t *pInfo = &vSectors[Sector];
+	uint16_t dataLen = Len == NVM_RECORD_TOMBSTONE ? 0U : Len;
 	uint32_t total = RecSize(Len);
 
 	if (!pInfo->Valid || !pInfo->Writable ||
@@ -556,22 +487,22 @@ static int AppendToSector(uint16_t Sector, uint32_t Id, uint16_t Len,
 	// an error may still have reached the medium; the next record must not
 	// carry the same number, or the newest of the two would depend on which
 	// sector a scan reads first.
-	BtPdsRecHdr_t hdr;
+	NvmRecordHdr_t hdr;
 	memset(&hdr, 0, sizeof(hdr));
-	hdr.Magic = BT_PDS_REC_MAGIC;
+	hdr.Magic = NVM_RECORD_MAGIC;
 	hdr.Id = Id;
 	hdr.Len = Len;
-	hdr.Seq = s_NextSeq++;
+	hdr.Seq = vNextSeq++;
 	hdr.Crc = RecCrc(&hdr, pData);
 
-	alignas(BT_PDS_MAX_WRITE_GRAN) uint8_t rec[
-		BT_PDS_PAD_TO(BT_PDS_REC_HDR_SIZE + BT_PDS_RECORD_DATA_MAX,
-					  BT_PDS_MAX_WRITE_GRAN)];
+	alignas(NVM_RECORD_MAX_WRITE_GRAN) uint8_t rec[
+		NVM_RECORD_PAD_TO(NVM_RECORD_HDR_SIZE + NVM_RECORD_DATA_MAX,
+					  NVM_RECORD_MAX_WRITE_GRAN)];
 	memset(rec, 0xFF, sizeof(rec));
 	memcpy(rec, &hdr, sizeof(hdr));
 	if (dataLen > 0U && pData != nullptr)
 	{
-		memcpy(rec + BT_PDS_REC_HDR_SIZE, pData, dataLen);
+		memcpy(rec + NVM_RECORD_HDR_SIZE, pData, dataLen);
 	}
 
 	if (MemWrite(pInfo->Head, rec, total) != 0)
@@ -584,34 +515,34 @@ static int AppendToSector(uint16_t Sector, uint32_t Id, uint16_t Len,
 	return 0;
 }
 
-static bool FindLatest(uint32_t Id, BtPdsLatest_t *pLatest)
+bool NvmRecord::FindLatest(uint32_t Id, NvmRecordLatest_t *pLatest)
 {
-	BtPdsLatest_t latest;
+	NvmRecordLatest_t latest;
 	memset(&latest, 0, sizeof(latest));
-	uint8_t data[BT_PDS_RECORD_DATA_MAX];
+	uint8_t data[NVM_RECORD_DATA_MAX];
 
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		if (!s_Sectors[sector].Valid)
+		if (!vSectors[sector].Valid)
 		{
 			continue;
 		}
 
 		uint32_t off = SectorDataStart(sector);
-		while (off < s_Sectors[sector].Head &&
-			   off + BT_PDS_REC_HDR_SIZE <= SectorEnd(sector))
+		while (off < vSectors[sector].Head &&
+			   off + NVM_RECORD_HDR_SIZE <= SectorEnd(sector))
 		{
-			BtPdsRecHdr_t hdr;
+			NvmRecordHdr_t hdr;
 			if (!ReadRecord(sector, off, &hdr, data))
 			{
 				break;
 			}
 
-			if (hdr.Id == Id && hdr.Id != BT_PDS_CTRL_GC_DONE_ID &&
+			if (hdr.Id == Id && hdr.Id != NVM_RECORD_CTRL_GC_DONE_ID &&
 				(!latest.Found || hdr.Seq > latest.Seq))
 			{
 				latest.Found = true;
-				latest.Tombstone = hdr.Len == BT_PDS_TOMBSTONE;
+				latest.Tombstone = hdr.Len == NVM_RECORD_TOMBSTONE;
 				latest.Seq = hdr.Seq;
 				latest.Len = hdr.Len;
 				latest.Sector = sector;
@@ -628,27 +559,27 @@ static bool FindLatest(uint32_t Id, BtPdsLatest_t *pLatest)
 	return latest.Found;
 }
 
-static bool HasRecordOutsideSector(uint32_t Id, uint16_t ExcludedSector)
+bool NvmRecord::HasRecordOutsideSector(uint32_t Id, uint16_t ExcludedSector)
 {
-	uint8_t data[BT_PDS_RECORD_DATA_MAX];
+	uint8_t data[NVM_RECORD_DATA_MAX];
 
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		if (sector == ExcludedSector || !s_Sectors[sector].Valid)
+		if (sector == ExcludedSector || !vSectors[sector].Valid)
 		{
 			continue;
 		}
 
 		uint32_t off = SectorDataStart(sector);
-		while (off < s_Sectors[sector].Head &&
-			   off + BT_PDS_REC_HDR_SIZE <= SectorEnd(sector))
+		while (off < vSectors[sector].Head &&
+			   off + NVM_RECORD_HDR_SIZE <= SectorEnd(sector))
 		{
-			BtPdsRecHdr_t hdr;
+			NvmRecordHdr_t hdr;
 			if (!ReadRecord(sector, off, &hdr, data))
 			{
 				break;
 			}
-			if (hdr.Id == Id && hdr.Id != BT_PDS_CTRL_GC_DONE_ID)
+			if (hdr.Id == Id && hdr.Id != NVM_RECORD_CTRL_GC_DONE_ID)
 			{
 				return true;
 			}
@@ -658,27 +589,27 @@ static bool HasRecordOutsideSector(uint32_t Id, uint16_t ExcludedSector)
 	return false;
 }
 
-static uint32_t SectorCopyBytes(uint16_t Victim)
+uint32_t NvmRecord::SectorCopyBytes(uint16_t Victim)
 {
 	uint32_t bytes = 0U;
-	uint8_t data[BT_PDS_RECORD_DATA_MAX];
+	uint8_t data[NVM_RECORD_DATA_MAX];
 	uint32_t off = SectorDataStart(Victim);
 
-	while (off < s_Sectors[Victim].Head &&
-		   off + BT_PDS_REC_HDR_SIZE <= SectorEnd(Victim))
+	while (off < vSectors[Victim].Head &&
+		   off + NVM_RECORD_HDR_SIZE <= SectorEnd(Victim))
 	{
-		BtPdsRecHdr_t hdr;
+		NvmRecordHdr_t hdr;
 		if (!ReadRecord(Victim, off, &hdr, data))
 		{
 			break;
 		}
 
-		if (hdr.Id != BT_PDS_CTRL_GC_DONE_ID)
+		if (hdr.Id != NVM_RECORD_CTRL_GC_DONE_ID)
 		{
-			BtPdsLatest_t latest;
+			NvmRecordLatest_t latest;
 			if (FindLatest(hdr.Id, &latest) &&
 				latest.Sector == Victim && latest.Off == off &&
-				(hdr.Len != BT_PDS_TOMBSTONE ||
+				(hdr.Len != NVM_RECORD_TOMBSTONE ||
 				 HasRecordOutsideSector(hdr.Id, Victim)))
 			{
 				bytes += RecSize(hdr.Len);
@@ -689,15 +620,15 @@ static uint32_t SectorCopyBytes(uint16_t Victim)
 	return bytes;
 }
 
-static int CopyLatestFromSector(uint16_t Victim, uint16_t Destination)
+int NvmRecord::CopyLatestFromSector(uint16_t Victim, uint16_t Destination)
 {
-	uint8_t data[BT_PDS_RECORD_DATA_MAX];
+	uint8_t data[NVM_RECORD_DATA_MAX];
 	uint32_t off = SectorDataStart(Victim);
 
-	while (off < s_Sectors[Victim].Head &&
-		   off + BT_PDS_REC_HDR_SIZE <= SectorEnd(Victim))
+	while (off < vSectors[Victim].Head &&
+		   off + NVM_RECORD_HDR_SIZE <= SectorEnd(Victim))
 	{
-		BtPdsRecHdr_t hdr;
+		NvmRecordHdr_t hdr;
 		if (!ReadRecord(Victim, off, &hdr, data))
 		{
 			// An unreadable record ends the sector log, exactly as it does
@@ -708,16 +639,16 @@ static int CopyLatestFromSector(uint16_t Victim, uint16_t Destination)
 		}
 
 		uint32_t next = off + RecSize(hdr.Len);
-		if (hdr.Id != BT_PDS_CTRL_GC_DONE_ID)
+		if (hdr.Id != NVM_RECORD_CTRL_GC_DONE_ID)
 		{
-			BtPdsLatest_t latest;
+			NvmRecordLatest_t latest;
 			if (FindLatest(hdr.Id, &latest) &&
 				latest.Sector == Victim && latest.Off == off &&
-				(hdr.Len != BT_PDS_TOMBSTONE ||
+				(hdr.Len != NVM_RECORD_TOMBSTONE ||
 				 HasRecordOutsideSector(hdr.Id, Victim)))
 			{
 				const void *pData =
-					hdr.Len == BT_PDS_TOMBSTONE ? nullptr : data;
+					hdr.Len == NVM_RECORD_TOMBSTONE ? nullptr : data;
 				int result = AppendToSector(Destination, hdr.Id, hdr.Len, pData);
 				if (result != 0)
 				{
@@ -730,14 +661,14 @@ static int CopyLatestFromSector(uint16_t Victim, uint16_t Destination)
 	return 0;
 }
 
-static int CompleteGc(uint16_t Destination)
+int NvmRecord::CompleteGc(uint16_t Destination)
 {
-	BtPdsSectorInfo_t *pDest = &s_Sectors[Destination];
+	NvmRecordSectorInfo_t *pDest = &vSectors[Destination];
 	uint16_t source = pDest->SourceSector;
 
-	if (source == BT_PDS_NO_SECTOR || source >= s_SectorCount ||
-		!s_Sectors[source].Valid ||
-		s_Sectors[source].Generation != pDest->SourceGeneration)
+	if (source == NVM_RECORD_NO_SECTOR || source >= vSectorCount ||
+		!vSectors[source].Valid ||
+		vSectors[source].Generation != pDest->SourceGeneration)
 	{
 		return 0;
 	}
@@ -756,7 +687,7 @@ static int CompleteGc(uint16_t Destination)
 			result = CopyLatestFromSector(source, Destination);
 			if (result == 0)
 			{
-				result = AppendToSector(Destination, BT_PDS_CTRL_GC_DONE_ID,
+				result = AppendToSector(Destination, NVM_RECORD_CTRL_GC_DONE_ID,
 										0U, nullptr);
 			}
 		}
@@ -777,36 +708,36 @@ static int CompleteGc(uint16_t Destination)
 	return EraseSector(source);
 }
 
-static int ScanAll(void)
+int NvmRecord::ScanAll(void)
 {
-	s_SeqFound = false;
-	s_MaxSeq = 0U;
-	s_NextGeneration = 1U;
-	s_Epoch = 0U;
+	vSeqFound = false;
+	vMaxSeq = 0U;
+	vNextGeneration = 1U;
+	vEpoch = 0U;
 
 	// The current epoch is the highest one present on the medium. Sectors
-	// under an earlier epoch were cleared by BtPdsClear before power was
+	// under an earlier epoch were cleared by NvmRecord::Clear before power was
 	// lost and must stay invisible.
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		BtPdsSectorHdr_t hdr;
-		if (ReadSectorHdr(sector, &hdr) && hdr.Epoch > s_Epoch)
+		NvmRecordSectorHdr_t hdr;
+		if (ReadSectorHdr(sector, &hdr) && hdr.Epoch > vEpoch)
 		{
-			s_Epoch = hdr.Epoch;
+			vEpoch = hdr.Epoch;
 		}
 	}
 
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
 		int result = ScanSector(sector);
 		if (result != 0)
 		{
 			return result;
 		}
-		if (s_Sectors[sector].Valid &&
-			s_Sectors[sector].Generation >= s_NextGeneration)
+		if (vSectors[sector].Valid &&
+			vSectors[sector].Generation >= vNextGeneration)
 		{
-			s_NextGeneration = s_Sectors[sector].Generation + 1U;
+			vNextGeneration = vSectors[sector].Generation + 1U;
 		}
 	}
 
@@ -814,19 +745,19 @@ static int ScanAll(void)
 	// newest record use the full width. Narrowing it here restarted the
 	// counter low after 65535 records, and a record written afterwards then
 	// lost to an older one in FindLatest.
-	s_NextSeq = s_SeqFound ? s_MaxSeq + 1U : 0U;
-	return 0;
+	vNextSeq = vSeqFound ? vMaxSeq + 1U : 0U;
+	return vbReadFailed ? -EIO : 0;
 }
 
-static int RecoverGc(void)
+int NvmRecord::RecoverGc(void)
 {
 	// Only one GC can be active because normal operation keeps one erased
 	// sector. Completed historical headers are ignored when their source sector
 	// has already been erased or reused with a different generation.
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		if (s_Sectors[sector].Valid &&
-			s_Sectors[sector].SourceSector != BT_PDS_NO_SECTOR)
+		if (vSectors[sector].Valid &&
+			vSectors[sector].SourceSector != NVM_RECORD_NO_SECTOR)
 		{
 			int result = CompleteGc(sector);
 			if (result != 0 && result != -EAGAIN)
@@ -838,24 +769,28 @@ static int RecoverGc(void)
 	return ScanAll();
 }
 
-static uint16_t FindErasedSector(void)
+uint16_t NvmRecord::FindErasedSector(void)
 {
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	uint16_t first = vActiveSector == NVM_RECORD_NO_SECTOR ? 0U : vActiveSector + 1U;
+	uint16_t sector;
+
+	for (uint16_t i = 0; i < vSectorCount; i++)
 	{
-		if (s_Sectors[sector].Erased)
+		sector = (first + i) % vSectorCount;
+		if (vSectors[sector].Erased)
 		{
 			return sector;
 		}
 	}
-	return BT_PDS_NO_SECTOR;
+	return NVM_RECORD_NO_SECTOR;
 }
 
-static uint16_t ErasedSectorCount(void)
+uint16_t NvmRecord::ErasedSectorCount(void)
 {
 	uint16_t count = 0U;
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		if (s_Sectors[sector].Erased)
+		if (vSectors[sector].Erased)
 		{
 			count++;
 		}
@@ -863,56 +798,56 @@ static uint16_t ErasedSectorCount(void)
 	return count;
 }
 
-static void SelectActiveSector(void)
+void NvmRecord::SelectActiveSector(void)
 {
-	s_ActiveSector = BT_PDS_NO_SECTOR;
+	vActiveSector = NVM_RECORD_NO_SECTOR;
 	uint32_t newestGeneration = 0U;
 
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		if (s_Sectors[sector].Valid &&
-			(s_ActiveSector == BT_PDS_NO_SECTOR ||
-			 s_Sectors[sector].Generation > newestGeneration))
+		if (vSectors[sector].Valid &&
+			(vActiveSector == NVM_RECORD_NO_SECTOR ||
+			 vSectors[sector].Generation > newestGeneration))
 		{
-			s_ActiveSector = sector;
-			newestGeneration = s_Sectors[sector].Generation;
+			vActiveSector = sector;
+			newestGeneration = vSectors[sector].Generation;
 		}
 	}
 }
 
-static int StartSector(uint16_t Sector)
+int NvmRecord::StartSector(uint16_t Sector)
 {
-	if (Sector == BT_PDS_NO_SECTOR)
+	if (Sector == NVM_RECORD_NO_SECTOR)
 	{
 		return -ENOMEM;
 	}
-	int result = WriteSectorHdr(Sector, BT_PDS_NO_SECTOR, 0U);
+	int result = WriteSectorHdr(Sector, NVM_RECORD_NO_SECTOR, 0U);
 	if (result == 0)
 	{
-		s_ActiveSector = Sector;
+		vActiveSector = Sector;
 	}
 	return result;
 }
 
 // Finds an erased sector, erasing one only if that loses no record. Used by
-// the collection for its destination and by BtPdsClear for its commit sector.
+// the collection for its destination and by NvmRecord::Clear for its commit sector.
 // Returns 0 with *pSector set, the erase error, or -ENOMEM with nothing
 // changed when every sector still owns a newest record.
-static int ReclaimSector(uint16_t *pSector)
+int NvmRecord::ReclaimSector(uint16_t *pSector)
 {
 	*pSector = FindErasedSector();
-	if (*pSector != BT_PDS_NO_SECTOR)
+	if (*pSector != NVM_RECORD_NO_SECTOR)
 	{
 		return 0;
 	}
 
 	// A sector with no valid header under this epoch, such as one left
 	// unusable by a failed header write or one a committed clear did not get
-	// to erase, holds nothing to keep: BtPdsInit erases the same sectors at
+	// to erase, holds nothing to keep: NvmRecord::Init erases the same sectors at
 	// mount. Erase it now rather than waiting for a reset.
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		if (!s_Sectors[sector].Valid && !s_Sectors[sector].Erased)
+		if (!vSectors[sector].Valid && !vSectors[sector].Erased)
 		{
 			int result = EraseSector(sector);
 			if (result == 0)
@@ -926,9 +861,9 @@ static int ReclaimSector(uint16_t *pSector)
 	// Expected only after an interrupted or refused erase, such as the
 	// source of a collection that could not be erased. A sector owning no
 	// globally newest record can be reclaimed without copying.
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		if (s_Sectors[sector].Valid && SectorCopyBytes(sector) == 0U)
+		if (vSectors[sector].Valid && SectorCopyBytes(sector) == 0U)
 		{
 			int result = EraseSector(sector);
 			if (result == 0)
@@ -942,71 +877,108 @@ static int ReclaimSector(uint16_t *pSector)
 	return -ENOMEM;
 }
 
-static int GarbageCollect(uint32_t Need)
+int NvmRecord::Relocate(uint16_t Source, uint16_t Destination)
 {
+	int result = WriteSectorHdr(Destination, Source, vSectors[Source].Generation);
+
+	if (result == 0)
+	{
+		result = CompleteGc(Destination);
+		if (result == 0)
+		{
+			vActiveSector = Destination;
+		}
+	}
+
+	return result == -EAGAIN ? -EIO : result;
+}
+
+// Generation order survives a remount. Select the oldest sector that can
+// take the pending record after collection. A sector full of unchanged data
+// would never qualify. Move at most one such sector through the spare first,
+// then use its erased source for the pending collection. Each move commits
+// independently so recovery never has two copies in progress.
+int NvmRecord::GarbageCollect(uint32_t Need)
+{
+	uint32_t capacity = vSectorSize - vSectorHdrSize;
+	uint32_t doneSize = RecSize(0U);
+	uint32_t copyBytes;
 	uint16_t destination;
+	uint16_t oldest = NVM_RECORD_NO_SECTOR;
+	uint16_t victim = NVM_RECORD_NO_SECTOR;
 	int result = ReclaimSector(&destination);
+
 	if (result != 0)
 	{
 		return result;
 	}
 
-	uint32_t capacity = s_SectorSize - s_SectorHdrSize;
-	uint32_t doneSize = RecSize(0U);
-	uint16_t victim = BT_PDS_NO_SECTOR;
-	uint32_t bestBytes = UINT_MAX;
-
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		if (!s_Sectors[sector].Valid || sector == destination)
+		if (!vSectors[sector].Valid || sector == destination)
 		{
 			continue;
 		}
 
-		uint32_t copyBytes = SectorCopyBytes(sector);
+		copyBytes = SectorCopyBytes(sector);
+		if (copyBytes + doneSize > capacity)
+		{
+			continue;
+		}
+
+		if (oldest == NVM_RECORD_NO_SECTOR ||
+			vSectors[sector].Generation < vSectors[oldest].Generation)
+		{
+			oldest = sector;
+		}
+
 		if (copyBytes + doneSize + Need <= capacity &&
-			copyBytes < bestBytes)
+			(victim == NVM_RECORD_NO_SECTOR ||
+			 vSectors[sector].Generation < vSectors[victim].Generation))
 		{
 			victim = sector;
-			bestBytes = copyBytes;
 		}
 	}
 
-	if (victim == BT_PDS_NO_SECTOR)
+	if (vbReadFailed)
+	{
+		return -EIO;
+	}
+
+	if (victim == NVM_RECORD_NO_SECTOR)
 	{
 		return -ENOMEM;
 	}
 
-	result = WriteSectorHdr(destination, victim,
-							s_Sectors[victim].Generation);
-	if (result != 0)
+	if (oldest != victim && vpMem->EraseSize() != 0U)
 	{
-		return result;
+		result = Relocate(oldest, destination);
+		if (result != 0)
+		{
+			return result;
+		}
+		destination = oldest;
 	}
 
-	result = CompleteGc(destination);
-	if (result != 0)
-	{
-		// -EAGAIN reports an aborted copy. The destination was erased and the
-		// store stays consistent, but the requested write did not happen.
-		return result == -EAGAIN ? -EIO : result;
-	}
-
-	s_ActiveSector = destination;
-	return 0;
+	return Relocate(victim, destination);
 }
 
-static int EnsureSpace(uint32_t Need)
+int NvmRecord::EnsureSpace(uint32_t Need)
 {
-	if (Need > s_SectorSize - s_SectorHdrSize)
+	// A fresh log must leave room for the completion marker when all its
+	// values are still live. A collected log already contains that marker.
+	uint32_t reserve = RecSize(0U);
+
+	if (Need + reserve > vSectorSize - vSectorHdrSize)
 	{
 		return -ENOMEM;
 	}
 
-	if (s_ActiveSector != BT_PDS_NO_SECTOR &&
-		s_Sectors[s_ActiveSector].Valid &&
-		s_Sectors[s_ActiveSector].Writable &&
-		s_Sectors[s_ActiveSector].Head + Need <= SectorEnd(s_ActiveSector))
+	if (vActiveSector != NVM_RECORD_NO_SECTOR &&
+		vSectors[vActiveSector].Valid &&
+		vSectors[vActiveSector].Writable &&
+		Need + (vSectors[vActiveSector].GcDone ? 0U : reserve) <=
+			SectorEnd(vActiveSector) - vSectors[vActiveSector].Head)
 	{
 		return 0;
 	}
@@ -1021,9 +993,9 @@ static int EnsureSpace(uint32_t Need)
 	return GarbageCollect(Need);
 }
 
-static int FormatStore(void)
+int NvmRecord::FormatStore(void)
 {
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
 		int result = EraseSector(sector);
 		if (result != 0)
@@ -1032,13 +1004,13 @@ static int FormatStore(void)
 		}
 	}
 
-	s_NextSeq = 0U;
-	s_NextGeneration = 1U;
-	s_Epoch = 0U;
+	vNextSeq = 0U;
+	vNextGeneration = 1U;
+	vEpoch = 0U;
 	return StartSector(0U);
 }
 
-static int PdsMount(Nvm *pMem)
+int NvmRecord::Mount(Nvm *pMem)
 {
 	if (pMem == nullptr)
 	{
@@ -1054,19 +1026,20 @@ static int PdsMount(Nvm *pMem)
 	// whole, and no wider than the staging buffers were built for. It also
 	// has to divide the chunk used to write the erased pattern over a medium
 	// that has no erase, or the last chunk of a sector would be short.
-	if (writeGran < 4U || writeGran > BT_PDS_MAX_WRITE_GRAN ||
+	if (writeGran < 4U || writeGran > NVM_RECORD_MAX_WRITE_GRAN ||
 		(writeGran & (writeGran - 1U)) != 0U ||
-		(BT_PDS_FILL_CHUNK % writeGran) != 0U)
+		(NVM_RECORD_FILL_CHUNK % writeGran) != 0U)
 	{
 		return -EINVAL;
 	}
 
-	uint32_t sectorHdrSize = BT_PDS_PAD_TO(BT_PDS_SECTOR_HDR_SIZE, writeGran);
+	uint32_t sectorHdrSize = NVM_RECORD_PAD_TO(NVM_RECORD_SECTOR_HDR_SIZE, writeGran);
 
 	// The sector has to be a whole number of write units, otherwise the last
 	// record in it would end past the sector.
 	if (sectorSize <= sectorHdrSize ||
 		(sectorSize % writeGran) != 0U ||
+		regionSize > UINT32_MAX ||
 		regionSize < (uint64_t)sectorSize * 2U ||
 		(regionSize % sectorSize) != 0U)
 	{
@@ -1074,30 +1047,29 @@ static int PdsMount(Nvm *pMem)
 	}
 
 	uint64_t sectorCount = regionSize / sectorSize;
-	if (sectorCount > BT_PDS_MAX_SECTORS)
+	if (sectorCount > NVM_RECORD_MAX_SECTORS)
 	{
 		return -EINVAL;
 	}
 
-	s_pMem = pMem;
-	s_WriteGran = writeGran;
-	s_SectorHdrSize = sectorHdrSize;
-	s_SectorSize = sectorSize;
-	s_SectorCount = (uint16_t)sectorCount;
-	s_ActiveSector = BT_PDS_NO_SECTOR;
+	vpMem = pMem;
+	vWriteGran = writeGran;
+	vSectorHdrSize = sectorHdrSize;
+	vSectorSize = sectorSize;
+	vSectorCount = (uint16_t)sectorCount;
+	vActiveSector = NVM_RECORD_NO_SECTOR;
 
 	// Development format 1 began directly with a record and had no
 	// recoverable sector transaction; it is detected here and cleared once.
 	// Development format 2 sectors fail header validation (layout and
 	// version changed) and are erased by the sweep below. Neither can be
 	// upgraded in place while preserving the power loss guarantee.
-	uint32_t firstWord = BT_PDS_ERASED_U32;
+	uint32_t firstWord = NVM_RECORD_ERASED_U32;
 	if (MemRead(0U, &firstWord, sizeof(firstWord)) != 0)
 	{
-		// Unreadable is not the old format; the sector scan sorts it out
-		firstWord = BT_PDS_ERASED_U32;
+		return -EIO;
 	}
-	if (firstWord == BT_PDS_REC_MAGIC)
+	if (firstWord == NVM_RECORD_MAGIC)
 	{
 		return FormatStore();
 	}
@@ -1110,11 +1082,11 @@ static int PdsMount(Nvm *pMem)
 
 	// A partial sector header contains no committed records and its source
 	// sector still owns the data, so the partial destination can be erased
-	// safely. Sectors under an earlier epoch were cleared by BtPdsClear and
+	// safely. Sectors under an earlier epoch were cleared by NvmRecord::Clear and
 	// are erased here as well.
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		if (!s_Sectors[sector].Valid && !s_Sectors[sector].Erased)
+		if (!vSectors[sector].Valid && !vSectors[sector].Erased)
 		{
 			result = EraseSector(sector);
 			if (result != 0)
@@ -1131,7 +1103,7 @@ static int PdsMount(Nvm *pMem)
 	}
 
 	SelectActiveSector();
-	if (s_ActiveSector == BT_PDS_NO_SECTOR)
+	if (vActiveSector == NVM_RECORD_NO_SECTOR)
 	{
 		return StartSector(FindErasedSector());
 	}
@@ -1143,27 +1115,35 @@ static int PdsMount(Nvm *pMem)
 // its records were read, and a store still usable after that could take
 // such a sector as holding nothing: the next write could collect and erase
 // it with the data still in it.
-int BtPdsInit(Nvm *pMem)
+int NvmRecord::Init(Nvm *pMem)
 {
-	int result = PdsMount(pMem);
+	int result;
+
+	vbReadFailed = false;
+	result = Mount(pMem);
 
 	if (result != 0)
 	{
-		s_pMem = nullptr;
+		vpMem = nullptr;
 	}
 
 	return result;
 }
 
-ssize_t BtPdsRead(uint32_t Id, void *pBuf, size_t Len)
+ssize_t NvmRecord::Read(uint32_t Id, void *pBuf, size_t Len)
 {
-	if (s_pMem == nullptr || Id == BT_PDS_CTRL_GC_DONE_ID)
+	if (vpMem == nullptr || Id == NVM_RECORD_CTRL_GC_DONE_ID)
 	{
 		return -EINVAL;
 	}
 
-	BtPdsLatest_t latest;
-	if (!FindLatest(Id, &latest) || latest.Tombstone)
+	NvmRecordLatest_t latest;
+	FindLatest(Id, &latest);
+	if (vbReadFailed)
+	{
+		return -EIO;
+	}
+	if (!latest.Found || latest.Tombstone)
 	{
 		return -ENOENT;
 	}
@@ -1172,7 +1152,7 @@ ssize_t BtPdsRead(uint32_t Id, void *pBuf, size_t Len)
 	if (copyLen > 0U)
 	{
 		if (pBuf == nullptr ||
-			MemRead(latest.Off + BT_PDS_REC_HDR_SIZE,
+			MemRead(latest.Off + NVM_RECORD_HDR_SIZE,
 						 pBuf, copyLen) != 0)
 		{
 			return -EIO;
@@ -1181,53 +1161,77 @@ ssize_t BtPdsRead(uint32_t Id, void *pBuf, size_t Len)
 	return (ssize_t)latest.Len;
 }
 
-ssize_t BtPdsWrite(uint32_t Id, const void *pData, size_t Len)
+ssize_t NvmRecord::Write(uint32_t Id, const void *pData, size_t Len)
 {
-	if (s_pMem == nullptr || Id == BT_PDS_CTRL_GC_DONE_ID ||
-		Len > BT_PDS_RECORD_DATA_MAX ||
+	uint8_t previous[NVM_RECORD_DATA_MAX];
+	ssize_t length;
+	uint32_t need;
+	int result;
+
+	if (vpMem == nullptr || Id == NVM_RECORD_CTRL_GC_DONE_ID ||
+		Len > NVM_RECORD_DATA_MAX ||
 		(Len > 0U && pData == nullptr))
 	{
 		return -EINVAL;
 	}
 
-	uint32_t need = RecSize((uint16_t)Len);
-	int result = EnsureSpace(need);
+	length = Read(Id, previous, Len);
+	if (length < 0 && length != -ENOENT)
+	{
+		return length;
+	}
+	if (length == (ssize_t)Len && (Len == 0U || memcmp(previous, pData, Len) == 0))
+	{
+		return length;
+	}
+
+	need = RecSize((uint16_t)Len);
+	result = EnsureSpace(need);
 	if (result != 0)
 	{
 		return result;
 	}
 
-	result = AppendToSector(s_ActiveSector, Id, (uint16_t)Len, pData);
+	result = AppendToSector(vActiveSector, Id, (uint16_t)Len, pData);
 	return result == 0 ? (ssize_t)Len : result;
 }
 
-int BtPdsDelete(uint32_t Id)
+int NvmRecord::Delete(uint32_t Id)
 {
-	if (s_pMem == nullptr || Id == BT_PDS_CTRL_GC_DONE_ID)
+	if (vpMem == nullptr || Id == NVM_RECORD_CTRL_GC_DONE_ID)
 	{
 		return -EINVAL;
 	}
 
-	BtPdsLatest_t latest;
-	if (!FindLatest(Id, &latest) || latest.Tombstone)
+	NvmRecordLatest_t latest;
+	FindLatest(Id, &latest);
+	if (vbReadFailed)
+	{
+		return -EIO;
+	}
+	if (!latest.Found || latest.Tombstone)
 	{
 		return 0;
 	}
 
-	int result = EnsureSpace(RecSize(BT_PDS_TOMBSTONE));
+	int result = EnsureSpace(RecSize(NVM_RECORD_TOMBSTONE));
 	if (result != 0)
 	{
 		return result;
 	}
 
-	return AppendToSector(s_ActiveSector, Id, BT_PDS_TOMBSTONE, nullptr);
+	return AppendToSector(vActiveSector, Id, NVM_RECORD_TOMBSTONE, nullptr);
 }
 
-int BtPdsClear(void)
+int NvmRecord::Clear(void)
 {
-	if (s_pMem == nullptr)
+	if (vpMem == nullptr)
 	{
 		return -EINVAL;
+	}
+	if (vbReadFailed)
+	{
+		return -EIO;
 	}
 
 	// The clear commits on an erased sector. Without one, a sector is erased
@@ -1255,14 +1259,14 @@ int BtPdsClear(void)
 	// with the store still under the old epoch, and the next sector header
 	// written for any reason would carry the new one and discard every
 	// sector that had not been cleared.
-	uint32_t prev = s_Epoch;
+	uint32_t prev = vEpoch;
 
-	s_Epoch = prev + 1U;
+	vEpoch = prev + 1U;
 
 	result = StartSector(spare);
 	if (result != 0)
 	{
-		s_Epoch = prev;
+		vEpoch = prev;
 
 		return result;
 	}
@@ -1272,18 +1276,18 @@ int BtPdsClear(void)
 	// too, before the erasing starts. Left valid, an erase that fails would
 	// return an error with the old records still readable until the next
 	// reboot made them disappear, so the same medium answered two ways.
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
 		if (sector != spare)
 		{
-			s_Sectors[sector].Valid = false;
-			s_Sectors[sector].Writable = false;
+			vSectors[sector].Valid = false;
+			vSectors[sector].Writable = false;
 		}
 	}
 
-	for (uint16_t sector = 0; sector < s_SectorCount; sector++)
+	for (uint16_t sector = 0; sector < vSectorCount; sector++)
 	{
-		if (sector != spare && !s_Sectors[sector].Erased)
+		if (sector != spare && !vSectors[sector].Erased)
 		{
 			result = EraseSector(sector);
 			if (result != 0)

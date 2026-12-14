@@ -18,6 +18,7 @@ The generic `Nvm`, `DeviceIntrf`, and `NvmDiskIO` APIs are unchanged.
 | Internal memory | [nvm_demo.cpp](../exemples/storage/nvm_demo.cpp), medium 0 | MCU library, reserved region, controller interface |
 | Serial NOR | Same demo, medium 1 | SPI pins, chip select, geometry and commands |
 | I2C EEPROM | Same demo, medium 2 | I2C address, geometry and write delay |
+| Records by ID | [NvmRecordDemo](../exemples/storage/nvm_record_demo.cpp) | [Dedicated NVM region and record sizes](#nvm-records) |
 | Block storage | [nvm_diskio_test.cpp](../exemples/storage/nvm_diskio_test.cpp) | NvmDiskIO sector geometry and cache |
 | USB disk on internal memory | [usb_msc_flashdisk.cpp](../exemples/usb/usb_msc_flashdisk.cpp) | Linker region, NvmDiskIO and UsbdMsc |
 | littlefs integration | [nvm_littlefs_test.cpp](../exemples/storage/nvm_littlefs_test.cpp) | External littlefs, block callbacks and buffers |
@@ -371,9 +372,119 @@ power-loss validation or production error-handling template.
 `FlashDiskIO` remains available for existing applications; adding this
 guide does not migrate them automatically to `NvmDiskIO`.
 
+## NVM records
+
+Use [NvmRecord](../include/storage/nvm_record.h) for small records identified by a 32-bit
+ID. Give each store exclusive use of an initialized `Nvm` region. The caller
+owns the memory object and serializes access. The store needs no heap and
+performs all reads, writes, synchronization and erases through `Nvm`.
+
+```cpp
+#include "storage/nvm_record.h"
+
+static NvmRecord s_Settings;
+
+int SettingsInit(Nvm *pMem)
+{
+	return s_Settings.Init(pMem);
+}
+
+int SaveRate(uint32_t Rate)
+{
+	ssize_t n = s_Settings.Write(1, &Rate, sizeof(Rate));
+
+	return n < 0 ? (int)n : 0;
+}
+```
+
+`Read` returns the stored length even if the buffer is smaller. Check that
+length before using the value. Missing or deleted IDs return `-ENOENT`.
+`Delete` removes one ID. `Clear` commits a new empty store and erases the
+previous sectors. A persistent read error inhibits changes until a successful
+`Init`. Mount only a dedicated region. Initialization can erase damaged
+sectors and obsolete development formats.
+
+The defaults allow 2 to 16 whole sectors, 4, 8 or 16 byte programming units,
+and values up to 192 bytes. ID `0xFFFFFFFE` is reserved. Budget one spare
+sector and space in each sector for the aligned 24-byte sector header,
+a 16-byte collection marker and a 16-byte header per record. Round each
+record up to a programming unit. Records cannot cross a sector boundary.
+Keep room for an update before its previous value becomes obsolete.
+
+### Wear leveling and recovery
+
+Writing the same value to an existing ID leaves the medium unchanged.
+`NvmRecord` appends changed values and rotates the spare sector. It uses
+sector generations to select the oldest sector that can accommodate the
+update after collection. If necessary, it first moves long-lived values to
+the spare so their sector can return to use.
+
+During collection, `NvmRecord` copies the latest records and commits a
+completion marker before erasing the source. On startup, `Init` checks the
+marker to recover an interrupted collection. The application does not need
+to track erase counts or move records itself.
+
+### Using records in a project
+
+The MCU library supplies [nvm_record.cpp](../src/storage/nvm_record.cpp).
+Include `storage/nvm_record.h` and keep the initialized `Nvm` object alive
+for as long as its `NvmRecord` instance is in use. Raw byte access through
+`Nvm` needs no record instance.
+
+On the ESP32-C6, `BleSecurityDemo` stores bonds in NVM0. `NvmRecordDemo`
+uses NVM1. The two demos can run in succession without sharing records.
+**NvmDemo erases NVM1**, so running it removes the record demo's test data.
+
+Run `make -C tests/storage test-nvm-record` for the host tests. The four-sector
+model checks erase distribution, recovery during relocation, isolation
+between stores and retention across remounts.
+
+### NvmRecord hardware test
+
+Import the target library and its `exemples/NvmRecordDemo/ioc` project in IOcomposer.
+Build both in `Release`. The [generic NvmRecordDemo](../exemples/storage/nvm_record_demo.cpp)
+uses `NvmRecord::Write`, `Read` and `Delete` to manage records by ID.
+`NvmDemo` demonstrates raw reads, writes and erases in the same region.
+Running either example can replace the other example's data.
+Use only boards with the following 8 KiB NVM1 test region reserved.
+The first run replaces the raw NvmDemo pattern.
+
+| Board | NVM1 base | Console |
+|---|---|---|
+| Pico 2, Arm or Hazard3 | `0x103FE000` | USB CDC with DTR enabled |
+| ESP32-C6, direct boot | `0x421FA000` | UART0 at 1000000 baud, 8N1 |
+
+NvmRecordDemo prints one report per boot through SysLog. For a debugger console,
+enable `NVM_RECORD_DEMO_SEMIHOST` in the project's `board.h` and enable semihosting
+in the debugger before starting the target. Leave it disabled for standalone
+tests. RISC-V cannot detect a missing debugger.
+
+1. Flash without a full chip erase. On Pico 2, open USB CDC to start the test.
+   On ESP32-C6, open UART before reset so the terminal captures startup.
+2. On the first run, look for `Starting 48 updates`. The demo keeps ID 1
+   unchanged, writes and deletes ID 3, then updates ID 2. The updates
+   exceed the capacity of one sector twice. After remounting, the demo
+   verifies both 168-byte values and checks that ID 3 is absent.
+3. Check for `PASS: verified both 168-byte records and the deleted ID.`
+4. Power off and back on without flashing. Reopen the terminal. Expect
+   `Checking saved NVM records without updating them.` and the same PASS.
+   If the demo starts 48 updates again, retention is unconfirmed.
+
+To repeat the write test, run the raw
+NvmDemo once in `Release_USB` on Pico 2 or `Release` on ESP32-C6, then
+flash NvmRecordDemo again. The raw test erases both scratch sectors.
+
+The [Pico 2 hardware results](../ARM/RPI/README.md#pico-2-nvmrecord-hardware-results)
+cover the full update and retention sequence on Arm and Hazard3.
+[ESP32-C6](../RISCV/Espressif/ESP32C/ESP32C6/exemples/NvmRecordDemo/README.md#hardware-result) also passed the 48 updates
+and the power-cycle check on NVM1. A subsequent read-only run verified both
+168-byte values and confirmed that the deleted ID remained absent.
+See the [C6 bond restoration test](../tests/esp32/BleRadioTest.md#c6-security-hardware-results)
+for the separate NVM0 results.
+
 ## Bond storage, DFU and shared consumers
 
-Bluetooth's optional PDS bond storage and DFU storage can use NVM. Keep their
+Bluetooth's optional NvmRecord bond storage and DFU storage can use NVM. Keep their
 regions disjoint from application files and any USB MSC volume. Reserve space
 in the linker/partition layout; do not let each consumer choose the same
 apparently unused top-of-memory range independently.

@@ -131,6 +131,26 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm.cpp</locationURI>
 		</link>
 		<link>
+			<name>include/storage</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>include/storage/nvm_record.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm_record.h</locationURI>
+		</link>
+		<link>
+			<name>src/storage</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/storage/nvm_record.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm_record.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/nvm_region.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm_region.cpp</locationURI>

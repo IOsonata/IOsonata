@@ -77,7 +77,7 @@ Changing pins or oscillator selection changes the data supplied by the applicati
 The standard linker script also remains the same for boards using the same MCU. It changes only when an application deliberately reserves memory for something such as:
 
 - DFU or a bootloader
-- NVM/PDS partitions
+- NVM partitions
 - secure and non-secure images
 - a user-defined flash or RAM partition
 

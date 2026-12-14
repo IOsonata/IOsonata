@@ -5,15 +5,15 @@
 
 Runs on the instruction set emulator of run_bond_flash.py, which models the
 STM32WBA flash controller with write protection. The firmware links the real
-bond store (bt_smp_bond_stm32wba.cpp), the real PDS store (bt_pds.cpp,
-bt_pds_stm32wba.cpp) and the real flash driver (nvm_stm32.cpp), and plays
+bond store (bt_smp_bond_stm32wba.cpp), the real NvmRecord store (bt_bond_store.cpp,
+bt_bond_store_stm32wba.cpp) and the real flash driver (nvm_stm32.cpp), and plays
 the part of the ST stack: it registers a cache, asks for saves through
 BLEPLAT_NvmStore and calls the one-second poll.
 
 The emulator sets g_BondFwBoot before each boot and keeps the flash between
 boots, so a boot is a reset. BondFwProtect asks the emulator to refuse writes
 to the bond store region: -1 off, 0 from now on, n from the n-th next
-BtPdsWrite call. Printed lines go to the emulator through BondFwConsole, and
+BtBondStoreWrite call. Printed lines go to the emulator through BondFwConsole, and
 the emulator checks the retry times against the poll count. The vector table
 is the WBA65 one (vectors_stm32wba65.c), so an NMI the emulator raises for a
 flash double ECC error runs the port's NMI_Handler; BondFwNmiTrap is where
@@ -65,12 +65,12 @@ SOFTWARE.
 #include "syslog.h"
 #include "coredev/spi.h"
 #include "coredev/iopincfg.h"
-#include "bluetooth/bt_pds.h"
+#include "bluetooth/bt_bond_store.h"
 #include "storage/nvm.h"
 #include "storage/nvm_mcu_intrf.h"
 #include "storage/nvm_region.h"
 
-// Image of the stack's NVM cache: 39 words, 312 bytes, two PDS chunks
+// Image of the stack's NVM cache: 39 words, 312 bytes, two NvmRecord chunks
 #define BOND_FW_WORDS		39U
 #define BOND_FW_CACHE_WORDS	80U
 
@@ -381,10 +381,10 @@ void *__dso_handle = nullptr;
 uint32_t SystemMicroSecLoopCnt = 65536UL;	// 1 loop per us, 16 fraction bits
 
 // Power cut sweep. Prepare: the old image, and filler records so that the
-// next save runs the PDS garbage collection when asked for.
+// next save runs the NvmRecord garbage collection when asked for.
 static void BootCutPrepare(void)
 {
-	static const uint8_t filler[BT_PDS_RECORD_DATA_MAX] = {};
+	static const uint8_t filler[BT_BOND_STORE_RECORD_DATA_MAX] = {};
 
 	Check(BtSmpBondWbaCacheInit(s_Cache, BOND_FW_CACHE_WORDS) == 0, "cut sweep: erased store");
 	if (g_BondFwArg[5])
@@ -395,7 +395,7 @@ static void BootCutPrepare(void)
 	Check(StoredIs(g_BondFwArg[0], g_BondFwArg[1]), "cut sweep: old image stored");
 	for (uint32_t i = 0; i < g_BondFwArg[4]; i++)
 	{
-		if (BtPdsWrite(0x1234U, filler, sizeof(filler)) != (ssize_t)sizeof(filler))
+		if (BtBondStoreWrite(0x1234U, filler, sizeof(filler)) != (ssize_t)sizeof(filler))
 		{
 			Check(false, "cut sweep: filler record");
 			break;

@@ -23,12 +23,12 @@ A programmer's full-chip erase still clears it.
 After rebuilding and flashing, check for:
 
 ```text
-PDS: linker NVM0 at 000FD000 size 00003000
-PDS: store mounted, bond record ...
+Bond store: linker NVM0 at 000FD000 size 00003000
+Bond store: mounted, bond record ...
 ```
 
 An empty store is normal on the first boot. Pair with the device, wait for
-the successful PDS save message, then reset without erasing flash and
+the successful NvmRecord save message, then reset without erasing flash and
 reconnect. The boot log should report restored bond slots and the peer
 should reconnect using its stored bond.
 

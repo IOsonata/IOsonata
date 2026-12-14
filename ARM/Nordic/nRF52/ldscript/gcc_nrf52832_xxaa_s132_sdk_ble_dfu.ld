@@ -1,5 +1,5 @@
 /* Nordic SDK BLE DFU with SoftDevice.
- * SDK NRF_DFU_APP_DATA_AREA_SIZE = 12288 bytes: NVM0 (8 KB PDS)
+ * SDK NRF_DFU_APP_DATA_AREA_SIZE = 12288 bytes: NVM0 (8 KB for bonds)
  * and NVM1 (4 KB user) immediately below SDK bootloader at 0x77000.
  * Do not use this layout with the separate IOsonata stage-0 DFU implementation.
  */

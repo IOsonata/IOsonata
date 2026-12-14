@@ -519,25 +519,6 @@ static const IOPinCfg_t s_UartPins[] = {
 	{UART_TX_PORT, UART_TX_PIN, UART_TX_PINOP, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL},
 };
 
-// The UART callback runs in interrupt context. Only signal that more console
-// TX space is available; AppCheckStatus drains SysLog from the main context.
-static volatile bool s_bLogTxReady = false;
-
-static int GatewayUartEvt(DevIntrf_t * const pDev, DEVINTRF_EVT EvtId,
-                          uint8_t *pBuffer, int BufferLen)
-{
-	(void)pDev;
-	(void)pBuffer;
-	(void)BufferLen;
-
-	if (EvtId == DEVINTRF_EVT_TX_READY)
-	{
-		s_bLogTxReady = true;
-	}
-
-	return 0;
-}
-
 static const UARTCfg_t s_UartCfg = {
 	.DevNo = UART_DEVNO,
 	.pIOPinMap = s_UartPins,
@@ -549,7 +530,7 @@ static const UARTCfg_t s_UartCfg = {
 	.FlowControl = UART_FLWCTRL_NONE,
 	.bIntMode = true,
 	.IntPrio = IRQ_PRIO_LOW,
-	.EvtCB = GatewayUartEvt,
+	.EvtCB = nullptr,
 	.bFifoBlocking = true,
 	.RxMemSize = 0,
 	.pRxMem = nullptr,
@@ -874,12 +855,6 @@ static void LteUdpTimerTrig(TimerDev_t * const pTimer, int TrigNo, void * const 
 // Retry timer events rejected by the shared BLE/LTE application queue.
 bool AppCheckStatus(void)
 {
-	if (s_bLogTxReady)
-	{
-		s_bLogTxReady = false;
-		(void)SysLogFlush(SysLogGet());
-	}
-
 	// Issue scan and connection commands only outside HCI event callbacks.
 	if (s_GattScanRestartPending)
 	{
@@ -933,7 +908,7 @@ bool AppCheckStatus(void)
         s_bSendQueued = true;
     }
 
-    return !s_bLogTxReady && !s_bSendPending && !s_bRxPending &&
+    return !s_bSendPending && !s_bRxPending &&
            !AppEvtHandlerPending();
 }
 

@@ -460,7 +460,7 @@ bool BtAppSecInit(void)
 	BtLescOobPeerHandlerSet(BtAppOobPeerDataHandler);
 	BtAppSecStarted();
 
-	DEBUG_PRINTF("STORE: bt_pds -> Nvm (SoftDevice, no peer_manager/fds)\r\n");
+	DEBUG_PRINTF("STORE: bt_bond_store -> Nvm (SoftDevice, no peer_manager/fds)\r\n");
 #ifdef NRF_SD_BLE_API_VERSION
 	DEBUG_PRINTF("SEC: SoftDevice API v%d\r\n", (int)NRF_SD_BLE_API_VERSION);
 #endif

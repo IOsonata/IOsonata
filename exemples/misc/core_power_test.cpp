@@ -92,7 +92,6 @@ static const TimerCfg_t s_TimerCfg = {
 };
 #endif
 
-#if !CORE_POWER_TEST_POLLING_CONSOLE
 // Use a bounded default suitable for MCUs with only a few KB of SRAM.
 // Larger boards may increase the queue without changing the shared test.
 // Blocking SysLog keeps a record pending until the sink accepts it.
@@ -109,7 +108,6 @@ static const SysLogCfg_t s_LogCfg = {
 	.RecordLen = CORE_POWER_TEST_LOG_RECORD_LEN,
 	.bBlocking = true,
 };
-#endif
 
 static UARTDev_t s_Uart;
 #if defined(WAKE_BUT_PIN)
@@ -131,72 +129,15 @@ static volatile uint32_t * const s_DropRam = (volatile uint32_t *)POWER_DEMO_RAM
 #endif
 #endif
 
-#if CORE_POWER_TEST_POLLING_CONSOLE
-static void PowerTestText(const char *pText)
-{
-	uint8_t c;
-
-	while (*pText)
-	{
-		c = (uint8_t)*pText++;
-		while (UARTTx(&s_Uart, &c, 1) != 1)
-		{
-		}
-		// In polling mode each write services TX. Allow one 8N1 frame
-		// before submitting the next byte so none remain queued at sleep.
-		usDelay((10000000UL + UART_BAUDRATE - 1U) / UART_BAUDRATE);
-	}
-}
-
-static void PowerTestHex(uint32_t Value)
-{
-	char digits[9];
-	int i;
-
-	digits[8] = 0;
-	for (i = 7; i >= 0; i--)
-	{
-		digits[i] = "0123456789abcdef"[Value & 15U];
-		Value >>= 4;
-	}
-	PowerTestText(digits);
-}
-
-static void PowerTestStatus(const char *pName, const char *pStatus)
-{
-	PowerTestText(pName);
-	PowerTestText(pStatus);
-}
-
-static void PowerTestValue(const char *pName, uint32_t Value)
-{
-	PowerTestText(pName);
-	PowerTestHex(Value);
-	PowerTestText("\r\n");
-}
-
-static void PowerTestPair(const char *pName, uint32_t First, const char *pMiddle,
-                          uint32_t Second, const char *pEnd)
-{
-	PowerTestText(pName);
-	PowerTestHex(First);
-	PowerTestText(pMiddle);
-	PowerTestHex(Second);
-	PowerTestText(pEnd);
-}
-#else
 #define PowerTestText(text) SysLogPrintf(SysLogGet(), text)
 #define PowerTestStatus(name, status) SysLogPrintf(SysLogGet(), "%s%s", name, status)
 #define PowerTestValue(name, value) SysLogPrintf(SysLogGet(), name "%08x\r\n", (unsigned)(value))
 #define PowerTestPair(name, first, middle, second, end) \
 	SysLogPrintf(SysLogGet(), name "%08x" middle "%08x" end, (unsigned)(first), (unsigned)(second))
-#endif
 
 static void PowerTestFlush(void)
 {
-#if !CORE_POWER_TEST_POLLING_CONSOLE
 	(void)SysLogFlush(SysLogGet());
-#endif
 	// Leave interrupts enabled while the UART finishes transmitting.
 	msDelay(100);
 }
@@ -564,12 +505,10 @@ int main(void)
 	{
 		return 1;
 	}
-#if !CORE_POWER_TEST_POLLING_CONSOLE
 	if (!SysLogInitNoTimer(SysLogGet(), &s_LogCfg, &s_Uart.DevIntrf, 0, 0))
 	{
 		return 1;
 	}
-#endif
 	PowerTestText("CorePowerTest\r\n");
 	s_Checks = 0U;
 	s_Failures = 0U;

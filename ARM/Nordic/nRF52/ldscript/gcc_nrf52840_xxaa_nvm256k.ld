@@ -1,4 +1,4 @@
-/* NVM0: 8 KB Bluetooth PDS; NVM1: 256 KB user storage, a USB MSC flash disk.
+/* NVM0: 8 KB Bluetooth bonds; NVM1: 256 KB user storage, a USB MSC flash disk.
  * No MBR/DFU: storage occupies the top 264 KB of flash.
  * Flash reservations are page-aligned (nRF52 4 KB erase pages).
  */

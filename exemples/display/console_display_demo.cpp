@@ -219,22 +219,6 @@ bool HardwareInit()
 }
 #endif
 
-//
-// Print a greeting message on standard output and exit.
-//
-// On embedded platforms this might require semi-hosting or similar.
-//
-// For example, for toolchains derived from GNU Tools for Embedded,
-// to enable semi-hosting, the following was added to the linker:
-//
-// `--specs=rdimon.specs -Wl,--start-group -lgcc -lc -lc -lm -lrdimon -Wl,--end-group`
-//
-// Adjust it for other toolchains.
-//
-// If functionality is not required, to only pass the build, use
-// `--specs=nosys.specs`.
-//
-
 int main()
 {
 #ifdef DISPLAY_SYSLOG_ENABLE
@@ -262,15 +246,7 @@ int main()
 	uint32_t count = 0;
 	while (1)
 	{
-#ifdef CONSOLE_SYSLOG_UART
-		for (int i = 0; i < 200; i++)
-		{
-			SysLogGetInstance()->Flush();
-			DemoDisplayWait(10);
-		}
-#else
 		DemoDisplayWait(2000);
-#endif
 		SysLogGetInstance()->Printf("Count %lu\r\n", (unsigned long)++count);
 	}
 #else

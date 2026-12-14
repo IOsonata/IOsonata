@@ -71,7 +71,7 @@ static const IOPinCfg_t s_UsbPins[] = USB_PINS;
 // Expose 512-byte logical sectors backed by a physical flash erase page.
 #define MSC_SECTOR_BUFF_SIZE	512U
 #define MSC_ERASE_WORK_SIZE	4096U
-// Linker-reserved USB disk region (NVM1); NVM0, if present, is PDS.
+// Linker-reserved USB disk region (NVM1); NVM0, if present, is NvmRecord.
 #define MSC_NVM_REGION		1
 #define MSC_STR_INTERFACE	4U
 

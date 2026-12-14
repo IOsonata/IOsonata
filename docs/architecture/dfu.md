@@ -225,7 +225,7 @@ and application scripts both stop their RAM at `__dfu_flag`.
 | R9A02G021 | 0x0, 36 KB | 88 KB | none | wire |
 
 The nRF52805/nRF52810 S112 DFU application slots are limited to 40 KB to reserve
-8 KB PDS NVM0 at 0x23000 and 4 KB application NVM1 at 0x25000, before
+8 KB bond region NVM0 at 0x23000 and 4 KB application NVM1 at 0x25000, before
 the DFU record at 0x26000. Their DFU bootloader is Release-only; validate
 Release application size against the reduced slot.
 

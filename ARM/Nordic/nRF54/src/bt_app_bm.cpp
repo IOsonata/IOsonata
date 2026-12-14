@@ -1257,7 +1257,7 @@ bool BtAppStackInit(const BtAppCfg_t *pCfg)
 
 // ---------------------------------------------------------------------------
 // Secure Connections: S145 owns on-air SMP; IOsonata owns security policy,
-// bond identity/state and PDS persistence.
+// bond identity/state and NvmRecord persistence.
 // ---------------------------------------------------------------------------
 
 bool BtAppSecInit(void)
@@ -1342,7 +1342,7 @@ bool BtAppSecInit(void)
 
 	BtLescOobPeerHandlerSet(BtAppOobPeerDataHandler);
 	s_BtAppData.bSecInit = true;
-	DEBUG_PRINTF("STORE: bt_pds -> Nvm (S145, no peer_manager)\r\n");
+	DEBUG_PRINTF("STORE: bt_bond_store -> Nvm (S145, no peer_manager)\r\n");
 	return true;
 }
 

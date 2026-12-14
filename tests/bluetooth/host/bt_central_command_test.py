@@ -19,19 +19,12 @@ code = r'''
 #define BLE_SC_NONE 0
 #define CENTRAL_PRBS_CHECK 1
 #define PACKET_SIZE 128
-#define UART_DEVNO 0
 #define BT_ATT_HANDLE_INVALID 0xffff
 static uint32_t s_WriteBytes;
 static uint32_t s_WriteRetries;
 static uint16_t s_RxCccd = BT_ATT_HANDLE_INVALID;
 enum { CCCD_IDLE, CCCD_SENT, CCCD_ACK, CCCD_ERROR, CCCD_REFUSED };
 static volatile unsigned s_CccdState = CCCD_IDLE;
-
-struct UARTDev_t
-{
-	unsigned TxDropCnt;
-	hCFifo_t hTxFifo;
-} uart;
 
 enum DEVINTRF_EVT
 {
@@ -98,27 +91,49 @@ struct
 		return count;
 	}
 
-	void printf(const char *format, ...)
-	{
-		va_list args;
-		char buffer[80];
-		int length;
 
-		va_start(args, format);
-		length = vsnprintf(buffer, sizeof(buffer), format, args);
-		va_end(args);
-		assert(length >= 0 && length < int(sizeof(buffer)));
-
-		if (strstr(format, "BLE:"))
-		{
-			++bleReports;
-		}
-		if (strstr(format, "Stream:"))
-		{
-			++streamReports;
-		}
-	}
 } g_Uart;
+
+static unsigned oobReports;
+static int BtSmpOobLocalDataGen(void *, uint8_t *r, uint8_t *c)
+{
+	for (unsigned i = 0; i < 16; i++)
+	{
+		r[i] = i;
+		c[i] = i + 16;
+	}
+	return 0;
+}
+
+static void *SysLogGet() { return nullptr; }
+static void SysLogPrintf(void *, const char *format, ...)
+{
+	va_list args;
+	char buffer[160];
+	int length;
+
+	va_start(args, format);
+	length = vsnprintf(buffer, sizeof(buffer), format, args);
+	va_end(args);
+	assert(length >= 0 && length < int(sizeof(buffer)));
+
+	if (strstr(buffer, "oob peer "))
+	{
+		assert(strstr(buffer, "oob peer 000102030405060708090A0B0C0D0E0F"
+			"101112131415161718191A1B1C1D1E1F\r\n"));
+		++oobReports;
+	}
+	if (strstr(format, "BLE:"))
+	{
+		assert(strstr(buffer, "prbs_breaks=4294967295\r\n"));
+		++bleReports;
+	}
+	if (strstr(format, "Stream:"))
+	{
+		assert(strstr(buffer, "uart_refused=4294967295\r\n"));
+		++streamReports;
+	}
+}
 
 static unsigned DisableInterrupt()
 {
@@ -146,11 +161,6 @@ static BtDevice_t *BtPeerFindByHdl(uint16_t)
 	return &peer;
 }
 
-static const UARTDev_t *UARTGetInstance(int)
-{
-	return &uart;
-}
-
 static bool UartBleSecTryCommand(const uint8_t *, int)
 {
 	return false;
@@ -172,7 +182,8 @@ static void UartRxQue()
 }
 
 '''
-for signature in [r'^void BtAppEvtWriteCompleted\(', r'^static void UartBlePrintStats\(',
+for signature in [r'^static void UartBleOobPrintLocal\(',
+                  r'^void BtAppEvtWriteCompleted\(', r'^static void UartBlePrintStats\(',
                   r'^void UartRxSchedHandler\([^;]+\)(?=\n\{)',
                   r'^int nRFUartEvthandler\([^;]+\)(?=\n\{)']:
     code += extract_function(source, signature) + '\n'
@@ -180,12 +191,13 @@ code += r'''
 int main()
 {
 	alignas(8) uint8_t mem[CFIFO_MEMSIZE(512)];
-	alignas(8) uint8_t forward[CFIFO_MEMSIZE(512)];
 	const char *command = "stats\n";
 	const char *p;
 	char prefix[6];
 	unsigned split;
 
+	UartBleOobPrintLocal();
+	assert(oobReports == 1);
 	nRFUartEvthandler(&intrf, DEVINTRF_EVT_TX_READY, nullptr, 0);
 	assert(flushes == 1 && !rxQueued);
 	s_CccdState = CCCD_SENT;
@@ -207,10 +219,8 @@ int main()
 	s_BleNotifyMaxLen = UINT16_MAX;
 	s_BleFirstRxMs = 1;
 	peer.Conn.MaxMtu = UINT16_MAX;
-	uart.TxDropCnt = UINT32_MAX;
 
 	g_UartRx2BleFifo = CFifoInit(mem, sizeof(mem), 1, true);
-	uart.hTxFifo = CFifoInit(forward, sizeof(forward), 1, true);
 	// Every split of the command, with an empty read between fragments.
 	for (split = 1; split <= 5; ++split)
 	{

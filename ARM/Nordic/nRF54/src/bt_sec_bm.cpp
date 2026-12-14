@@ -9,7 +9,7 @@ security_manager, id_manager, FDS or auth_status_tracker state is used here.
 
 The SoftDevice keyset points into fixed per-link storage. On successful
 bonding the resulting keys are converted to BtSmpKeys_t and committed through
-the generic IOsonata bond table/PDS path. Repeated-attempt policy is the same
+the generic IOsonata bond table/NvmRecord path. Repeated-attempt policy is the same
 identity-scoped policy used by the generic SMP host.
 
 @author	Hoang Nguyen Hoan
@@ -31,7 +31,7 @@ identity-scoped policy used by the generic SMP host.
 #include "bluetooth/bt_gap.h"
 #include "bluetooth/bt_gatt.h"
 #include "bluetooth/bt_peer.h"
-#include "bluetooth/bt_pds.h"
+#include "bluetooth/bt_bond_store.h"
 #include "bluetooth/bt_smp.h"
 #include "crypto/icrypto.h"
 

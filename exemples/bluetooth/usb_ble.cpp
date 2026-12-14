@@ -833,10 +833,7 @@ static int CdcEvtHandler(DevIntrf_t * const pDev, DEVINTRF_EVT EvtId,
 			break;
 
 		case DEVINTRF_EVT_TX_FIFO_EMPTY:
-			if (CFifoPeek(SysLogGet()->hFifo) != nullptr)
-			{
-				SysLogFlushQue();
-			}
+			SysLogFlushQue();
 			break;
 
 		case DEVINTRF_EVT_STATECHG:

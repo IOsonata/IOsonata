@@ -1824,10 +1824,10 @@ static void DutUartHandler(uint32_t Evt, void *pCtx)
 static int UartEvtHandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId,
 	uint8_t *pBuffer, int BufferLen)
 {
-	(void)pDev;
-	(void)pBuffer;
-	(void)BufferLen;
-
+	if (EvtId == DEVINTRF_EVT_TX_READY)
+	{
+		return SysLogDevIntrfEvent(pDev, EvtId, pBuffer, BufferLen);
+	}
 	if (EvtId == DEVINTRF_EVT_RX_DATA || EvtId == DEVINTRF_EVT_RX_TIMEOUT)
 	{
 		DutUartQue();

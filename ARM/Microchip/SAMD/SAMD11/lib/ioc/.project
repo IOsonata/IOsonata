@@ -1236,6 +1236,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm.h</locationURI>
 		</link>
 		<link>
+			<name>include/storage/nvm_record.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm_record.h</locationURI>
+		</link>
+		<link>
 			<name>include/storage/nvm_mcu_intrf.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm_mcu_intrf.h</locationURI>
@@ -1934,6 +1939,11 @@
 			<name>src/storage/nvm.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/storage/nvm_record.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm_record.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/storage/nvm_region.cpp</name>

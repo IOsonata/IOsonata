@@ -1525,7 +1525,7 @@ const static TimerCfg_t s_BtAppNrf52TimerCfg = {
 static TimerDev_t s_BtAppNrf52Timer;
 
 // Security is optional. Weak references keep the direct SoftDevice security
-// adapter and its PDS bond store out of open-link applications.
+// adapter and its NvmRecord bond store out of open-link applications.
 extern void BtSecSdPoll(void) __attribute__((weak));
 extern void BtSecSdCheckStatus(void) __attribute__((weak));
 

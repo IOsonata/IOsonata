@@ -54,7 +54,6 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #ifndef __BOARD_H__
 #define __BOARD_H__
-#define NVM_DEMO_UART_RETARGET
 
 #include "coredev/interrupt.h"
 #include "coredev/iopincfg.h"
@@ -93,7 +92,6 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define UART_INT_MODE true
 #define UART_DMA_MODE false
 
-#define NVM_DEMO_REPORT_INTERVAL_MS	5000
 #define NVM_DEMO_MEDIUM		0
 #define NVM_DEMO_REGION_NO	1
 #define NVM_DEMO_UART_DEVNO	UART_DEVNO

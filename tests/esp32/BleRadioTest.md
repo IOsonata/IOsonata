@@ -17,9 +17,10 @@ rearming a timeout invalidates any queued expiry.
 On C6, BleAdvertiser passed discovery after a power cycle and its data
 counter advanced. UartBleDemo passed simultaneous connections from two
 centrals, notifications to both, independent writes and reconnection of
-either central while the other stayed connected. The C6 central demo received device names
-and RSSI on the board. Central connection, pairing, persistent bonding and
-controller sleep still need board validation.
+either central while the other stayed connected. The C6 central demo connected to the nRF54L15 UART
+peripheral and rediscovered its service after seven link timeouts.
+BleSecurityDemo restored saved bonds and secured two simultaneous links.
+Controller sleep still needs board validation.
 
 ## Generic C6 examples
 
@@ -135,8 +136,7 @@ refuses initialization when flash encryption is active. Bond keys are
 stored in plaintext. Use test devices and test credentials.
 
 1. Open UART0 at 1000000 baud, 8N1. Reset the C6 and check for
-   `BLE security demo`, followed by `PDS: store mounted` and `PDS: load done`.
-   A failure before mounting identifies the crypto provider or SMP self-test.
+   `BLE security demo`, followed by `Bond store: mounted` and `Bond store: load done`.
    Forget any old pairing for this board on the phone.
 2. Connect to `BLESec`. Compare the six digits shown on the phone and the
    terminal. Enter `y` on the terminal and confirm on the phone only if
@@ -161,12 +161,44 @@ The phone and PC then reconnected on separate handles with encryption
 enabled. The PC reported security mode 1, level 4. These tests did not
 verify selective deletion on the C6 or reuse of a specific storage slot.
 
-The host test `bt_bond_esp32c6_test` runs the generic security startup
-and C6 HCI transport with simulated controller commands and flash ROM calls.
-It injects a test bond, exercises record collection and remount, and checks
-the key reply and secured callback on reconnect. It does not perform
-over-the-air pairing. Flash operations run from SRAM with interrupts masked
-during the ROM call. Verify radio continuity during a sector erase on hardware.
+With `NvmRecord`, BleSecurityDemo mounted the 16 KiB NVM0 region at
+`0x421FC000`, restored the local identity and loaded three of eight bond
+slots. Two previously bonded peers connected on handles 0 and 1. Both
+received an LTK reply, reported `SMP EncChange status=0 enabled=1` and
+reached `BLE link secured` without a new numeric comparison. The third
+stored bond was not exercised.
+
+### Two-peer test procedure
+
+1. Rebuild the C6 library and BleSecurityDemo. Program the application
+   without erasing NVM0. Keep existing phone and PC bonds if available.
+2. Connect both peers. For a new peer, accept only matching numeric
+   comparisons. Check for a secured link on each handle.
+3. Power cycle the C6. Reconnect in reverse order. Each peer should secure
+   its link without another comparison. Verify UART traffic on both links.
+4. Remove the bond on the PC only. Pair the PC again, power cycle the C6
+   and check that both peers reconnect without another comparison.
+
+This checks peer-side removal and replacement. It does not delete a single
+bond from the C6. Flash operations run from SRAM with interrupts masked
+during the ROM call. Check radio continuity during a sector erase separately.
+
+### C6 bond storage host test
+
+Run from the repository root with micro-ecc installed.
+
+```sh
+make -C tests/bluetooth/host build/bt_bond_esp32c6_test
+tests/bluetooth/host/build/bt_bond_esp32c6_test
+```
+
+The test uses the C6 HCI transport and `NvmRecord` with simulated controller
+and flash ROM calls. It keeps one bond unchanged while updating the other
+128 times, remounts the store and verifies both LTK replies with the handles
+reversed. It checks one secured callback per link, clears both bonds through
+`BtSmpBondClearAll()` and remounts again. Saving one replacement bond must
+leave the other peer absent. The test injects keys and does not perform
+over-the-air pairing.
 
 ## C6 clock ownership
 

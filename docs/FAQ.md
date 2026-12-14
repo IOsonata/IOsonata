@@ -223,7 +223,7 @@ No. The application owns `main()`, board configuration, memory layout and execut
 
 ## Does a different linker script require rebuilding IOsonata?
 
-No. An application may use a different memory layout for a bootloader, DFU region, NVM/PDS area, secure/non-secure partition or another deliberate flash/RAM reservation. That changes the final application link, not the IOsonata library.
+No. An application may use a different memory layout for a bootloader, DFU region, NVM area, secure/non-secure partition or another deliberate flash/RAM reservation. That changes the final application link, not the IOsonata library.
 
 ## Does IOsonata need a CI/CD build matrix for every product?
 

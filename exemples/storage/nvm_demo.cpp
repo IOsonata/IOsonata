@@ -3,8 +3,9 @@
 
 @brief	Test erase, program, readback and persistence on the selected NVM.
 
-Use UART by default. Define NVM_DEMO_USB_CDC to send SysLog over USB CDC.
-The first terminal open starts the test. Later opens repeat saved results.
+SysLog uses UART by default, NVM_DEMO_USB_CDC for USB CDC or
+NVM_DEMO_SEMIHOST for semihosting.
+The first USB terminal open starts the test. SysLog reports once per boot.
 
 @author	Hoang Nguyen Hoan
 @date	July 23, 2026
@@ -34,22 +35,20 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
-#include <stdio.h>
 #include <string.h>
 
-#ifndef NVM_DEMO_USB_CDC
-#include "coredev/uart.h"
-#include "stddev.h"
-#endif
 #include "storage/nvm.h"
-#include "idelay.h"
 #include "board.h"
 
-#ifdef NVM_DEMO_USB_CDC
 #include "coredev/interrupt.h"
 #include "syslog.h"
+#if defined(NVM_DEMO_SEMIHOST)
+#include "semihost_intrf.h"
+#elif defined(NVM_DEMO_USB_CDC)
 #include "app_evt_handler.h"
 #include "usb/usbd_cdc.h"
+#else
+#include "coredev/uart.h"
 #endif
 
 #ifndef NVM_DEMO_MEDIUM
@@ -86,11 +85,21 @@ McuOsc_t g_McuOsc = MCU_OSC;
 #define NVM_DEMO_TOP_RESERVE_PAGES 3
 #endif
 
-#ifdef NVM_DEMO_USB_CDC
-static UsbdCdc s_Cdc;
+alignas(4) static uint8_t s_Log[SYSLOG_MEMSIZE(16, 128)];
+
+static const SysLogCfg_t s_LogCfg = {
+	.pMem = s_Log,
+	.MemSize = sizeof(s_Log),
+	.RecordLen = 128,
+	.bBlocking = true,
+};
+
+#if defined(NVM_DEMO_SEMIHOST)
+static Semihost s_Console;
+#elif defined(NVM_DEMO_USB_CDC)
+static UsbdCdc s_Console;
 alignas(4) static uint8_t s_Rx[USB_INTRF_RXMEM_SIZE(2, USB_CTRLR_PKT_LEN_MAX(0, BULK))];
 alignas(4) static uint8_t s_Tx[CFIFO_MEMSIZE(1024)];
-alignas(4) static uint8_t s_Log[SYSLOG_MEMSIZE(16, 128)];
 alignas(4) static uint8_t s_Events[APPEVT_HANDLER_QUE_MEMSIZE(16)];
 
 static const UsbdCdcCfg_t s_CdcCfg = {
@@ -118,16 +127,7 @@ static const UsbCfg_t s_UsbCfg = {
 	.MaxPower = 100,
 };
 
-static const SysLogCfg_t s_LogCfg = {
-	.pMem = s_Log,
-	.MemSize = sizeof(s_Log),
-	.RecordLen = 128,
-	.bBlocking = true,
-};
-
-#define NvmPrint(...) SysLogPrintf(SysLogGet(), __VA_ARGS__)
 #else
-#define NvmPrint printf
 static const IOPinCfg_t s_UartPins[] = UART_PINS;
 
 #define UART_TXFIFO_MEMSIZE			CFIFO_MEMSIZE(2048)
@@ -153,7 +153,7 @@ static const UARTCfg_t s_UartCfg = {
 	.bDMAMode = NVM_DEMO_UART_DMA,
 };
 
-static UART s_Uart;
+static UART s_Console;
 #endif
 
 #if NVM_DEMO_MEDIUM == 0
@@ -248,18 +248,9 @@ static Nvm s_Nvm;
 static const unsigned s_PatternSize = 128;
 static const char s_Pass[] = "PASS: all %u bytes read back exactly as written.\r\n";
 
-#ifdef NVM_DEMO_USB_CDC
-static bool UsbConsoleProcess(void)
+static int NvmTest(void)
 {
-	UsbCheckStatus();
-	AppEvtHandlerExec();
-	SysLogFlush(SysLogGet());
-	return s_Cdc.IsPortOpen();
-}
-#endif
-
-static int NvmTest(const char *&pInitial)
-{
+	const char *pInitial;
 	NvmCfg_t cfg = {};
 	uint32_t unit;
 	uint64_t reserved;
@@ -273,7 +264,7 @@ static int NvmTest(const char *&pInitial)
 #if NVM_DEMO_MEDIUM == 0
 	if (!NvmMcuCfgInit(cfg, NVM_DEMO_REGION_NO))
 	{
-		NvmPrint("Cannot configure reserved NVM region %d\r\n", NVM_DEMO_REGION_NO);
+		SysLogPrintf(SysLogGet(), "Cannot configure reserved NVM region %d\r\n", NVM_DEMO_REGION_NO);
 		return 1;
 	}
 	if (!s_MemIntrf.Init())
@@ -285,7 +276,7 @@ static int NvmTest(const char *&pInitial)
 	if (!s_MemIntrf.Init(s_I2cCfg))
 #endif
 	{
-		NvmPrint("Memory interface init failed\r\n");
+		SysLogPrintf(SysLogGet(), "Memory interface init failed\r\n");
 		return 1;
 	}
 
@@ -297,19 +288,19 @@ static int NvmTest(const char *&pInitial)
 #endif
 	if (unit < sizeof(pattern) || cfg.TotalSize < reserved)
 	{
-		NvmPrint("Test region too small\r\n");
+		SysLogPrintf(SysLogGet(), "Test region too small\r\n");
 		return 1;
 	}
 	start = cfg.TotalSize - reserved;
 	if (!s_Nvm.Init(cfg, &s_MemIntrf, start, 2ULL * unit))
 	{
-		NvmPrint("NVM init failed\r\n");
+		SysLogPrintf(SysLogGet(), "NVM init failed\r\n");
 		return 1;
 	}
-	NvmPrint("NVM demo: write 128 bytes and check that every byte reads back correctly\r\nTest region 0x%08lX, %lu bytes\r\n",
+	SysLogPrintf(SysLogGet(), "NVM demo: write 128 bytes and check that every byte reads back correctly\r\nTest region 0x%08lX, %lu bytes\r\n",
 		   (unsigned long)(cfg.BaseAddr + start), (unsigned long)(2 * unit));
 #if NVM_DEMO_MEDIUM == 1
-	NvmPrint("Read 0x%02X, dummy %u, program 0x%02X\r\n",
+	SysLogPrintf(SysLogGet(), "Read 0x%02X, dummy %u, program 0x%02X\r\n",
 		   cfg.RdCmd.Cmd ? cfg.RdCmd.Cmd : FLASH_CMD_READ, cfg.RdCmd.DummyCycle,
 		   cfg.WrCmd.Cmd ? cfg.WrCmd.Cmd : FLASH_CMD_WRITE);
 #endif
@@ -324,7 +315,7 @@ static int NvmTest(const char *&pInitial)
 	count = s_Nvm.Read(offset, readback, sizeof(readback));
 	if (count != sizeof(readback))
 	{
-		NvmPrint("Initial read failed (%d)\r\n", count);
+		SysLogPrintf(SysLogGet(), "Initial read failed (%d)\r\n", count);
 		return 1;
 	}
 	if (memcmp(pattern, readback, sizeof(pattern)) == 0)
@@ -336,104 +327,75 @@ static int NvmTest(const char *&pInitial)
 		pInitial = "Before writing: the test pattern is absent or incomplete.\r\n";
 	}
 
-	NvmPrint("%s", pInitial);
+	SysLogPrintf(SysLogGet(), "%s", pInitial);
 
 	if (cfg.EraseSize)
 	{
-		NvmPrint("Erasing 2 sectors at 0x%08lX...\r\n", (unsigned long)(cfg.BaseAddr + start));
+		SysLogPrintf(SysLogGet(), "Erasing 2 sectors at 0x%08lX...\r\n", (unsigned long)(cfg.BaseAddr + start));
 		if (s_Nvm.Erase(0, 2 * unit) != 0)
 		{
-			NvmPrint("Erase failed\r\n");
+			SysLogPrintf(SysLogGet(), "Erase failed\r\n");
 			return 1;
 		}
 	}
 
-	NvmPrint("Writing %u bytes (0x00 through 0x7F) at 0x%08lX across the boundary at 0x%08lX\r\n",
+	SysLogPrintf(SysLogGet(), "Writing %u bytes (0x00 through 0x7F) at 0x%08lX across the boundary at 0x%08lX\r\n",
 		   (unsigned)sizeof(pattern), (unsigned long)(cfg.BaseAddr + start + offset),
 		   (unsigned long)(cfg.BaseAddr + start + unit));
 	count = s_Nvm.Write(offset, pattern, sizeof(pattern));
 	if (count != sizeof(pattern))
 	{
-		NvmPrint("Pattern write failed (%d)\r\n", count);
+		SysLogPrintf(SysLogGet(), "Pattern write failed (%d)\r\n", count);
 		return 1;
 	}
 	count = s_Nvm.Read(offset, readback, sizeof(readback));
 	if (count != sizeof(readback) || memcmp(pattern, readback, sizeof(pattern)) != 0)
 	{
-		NvmPrint("Pattern readback failed (%d)\r\n", count);
+		SysLogPrintf(SysLogGet(), "Pattern readback failed (%d)\r\n", count);
 		return 1;
 	}
 
-	NvmPrint(s_Pass, s_PatternSize);
-	NvmPrint("To check retention, power the board off and on. Look for the test pattern before writing.\r\n");
+	SysLogPrintf(SysLogGet(), s_Pass, s_PatternSize);
+	SysLogPrintf(SysLogGet(), "To check retention, power the board off and on. Look for the test pattern before writing.\r\n");
 	return 0;
 }
 
 int main()
 {
-	const char *pInitial = nullptr;
-	int result;
-#ifdef NVM_DEMO_USB_CDC
-	bool open = true;
-	bool current;
-
-	if (!AppEvtHandlerInit(s_Events, sizeof(s_Events)) ||
-		!UsbInit(&s_UsbCfg) || !s_Cdc.Init(s_CdcCfg) ||
-		!SysLogInitNoTimer(SysLogGet(), &s_LogCfg, s_Cdc, 0, 0) || !UsbEnable(0))
+#if defined(NVM_DEMO_SEMIHOST)
+	if (!s_Console.Init())
 	{
 		return 1;
 	}
-	while (!UsbConsoleProcess())
+#elif defined(NVM_DEMO_USB_CDC)
+	if (!AppEvtHandlerInit(s_Events, sizeof(s_Events)) ||
+		!UsbInit(&s_UsbCfg) || !s_Console.Init(s_CdcCfg) || !UsbEnable(0))
 	{
-		// Wait for the host to assert DTR before starting the test.
+		return 1;
+	}
+	while (!s_Console.IsPortOpen())
+	{
+		UsbCheckStatus();
+		AppEvtHandlerExec();
 	}
 #else
-	if (!s_Uart.Init(s_UartCfg))
+	if (!s_Console.Init(s_UartCfg))
 	{
 		return 1;
 	}
-#if defined(NDEBUG) || defined(NVM_DEMO_UART_RETARGET)
-	UARTRetargetEnable(s_Uart, STDOUT_FILENO);
 #endif
-	setvbuf(stdout, NULL, _IONBF, 0);
-
-#endif
-	result = NvmTest(pInitial);
-#ifndef NVM_DEMO_USB_CDC
-	if (result != 0)
+	if (!SysLogInitNoTimer(SysLogGet(), &s_LogCfg, s_Console, 0, 0))
 	{
-		return result;
+		return 1;
 	}
-#endif
+
+	NvmTest();
 	while (true)
 	{
-#ifdef NVM_DEMO_USB_CDC
-		// Only replay saved results when DTR rises again.
-		current = UsbConsoleProcess();
-		if (current && !open)
-		{
-			if (pInitial)
-			{
-				NvmPrint("%s", pInitial);
-			}
-			if (result)
-			{
-				NvmPrint("NVM test failed.\r\n");
-			}
-			else
-			{
-				NvmPrint(s_Pass, s_PatternSize);
-			}
-		}
-		open = current;
-		__WFI();
-#elif defined(NVM_DEMO_REPORT_INTERVAL_MS)
-		// A USB serial adapter may reconnect after the startup messages.
-		msDelay(NVM_DEMO_REPORT_INTERVAL_MS);
-		NvmPrint("%s", pInitial);
-		NvmPrint(s_Pass, s_PatternSize);
-#else
-		msDelay(1000);
+#if defined(NVM_DEMO_USB_CDC) && !defined(NVM_DEMO_SEMIHOST)
+		UsbCheckStatus();
+		AppEvtHandlerExec();
 #endif
+		__WFI();
 	}
 }

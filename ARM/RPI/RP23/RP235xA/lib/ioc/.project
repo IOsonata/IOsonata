@@ -201,6 +201,11 @@
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
+			<name>include/semihost_intrf.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/semihost_intrf.h</locationURI>
+		</link>
+		<link>
 			<name>include/syslog.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/syslog.h</locationURI>
@@ -1931,6 +1936,16 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/sdelay.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/semihost_intrf.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/semihost_intrf.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/semihost_arm.c</name>
+			<type>1</type>
+			<locationURI>PARENT-5-PROJECT_LOC/src/semihost_arm.c</locationURI>
+		</link>
+		<link>
 			<name>src/syslog.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/syslog.cpp</locationURI>
@@ -1961,6 +1976,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm.h</locationURI>
 		</link>
 		<link>
+			<name>include/storage/nvm_record.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm_record.h</locationURI>
+		</link>
+		<link>
 			<name>include/storage/nvm_region.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/storage/nvm_region.h</locationURI>
@@ -1979,6 +1999,11 @@
 			<name>src/storage/nvm.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/storage/nvm_record.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm_record.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/storage/nvm_region.cpp</name>

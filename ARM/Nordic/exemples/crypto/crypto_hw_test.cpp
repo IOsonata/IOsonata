@@ -151,7 +151,7 @@ int main()
 	SysLogInit(SysLogGet(), &s_SysLogCfg, (DevIntrf_t *)s_Uart, 0, nullptr, 0);
 	InstallBlkDev(&s_LogStdDev, STDOUT_FILENO);
 
-	printf("Crypto hardware tests\r\n");
+	SysLogPrintf(SysLogGet(), "Crypto hardware tests\r\n");
 
 	bool res = RngTest();
 
@@ -159,8 +159,8 @@ int main()
 	res = Cc3xxEcdhTest() && res;
 #endif
 
-	printf("\r\nCrypto hardware tests %s\r\n", res ? "PASS" : "FAIL");
 	fflush(stdout);
+	SysLogPrintf(SysLogGet(), "\r\nCrypto hardware tests %s\r\n", res ? "PASS" : "FAIL");
 
 	while (1)
 	{

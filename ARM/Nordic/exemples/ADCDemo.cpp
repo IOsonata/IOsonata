@@ -73,7 +73,6 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #endif
 
 
-int nRFUartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, int BufferLen);
 void ADVEventHandler(Device *pDevObj, DEV_EVT Evt);
 
 typedef enum __ADC_Pins {
@@ -111,7 +110,7 @@ static const UARTCfg_t s_UartCfg = {
 	UART_FLWCTRL_NONE,
 	true,
 	1, 					// use APP_IRQ_PRIORITY_LOW with Softdevice
-	nRFUartEvthandler,
+	nullptr,
 	true,				// fifo blocking mode
 	0,
 	NULL,
@@ -243,32 +242,10 @@ void ADVEventHandler(Device *pAdcDev, DEV_EVT Evt)
 	}
 }
 
-int nRFUartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, int BufferLen)
-{
-	int cnt = 0;
-	uint8_t buff[20];
-
-	switch (EvtId)
-	{
-		case DEVINTRF_EVT_RX_TIMEOUT:
-		case DEVINTRF_EVT_RX_DATA:
-
-			break;
-		case DEVINTRF_EVT_TX_READY:
-			break;
-		case DEVINTRF_EVT_STATECHG:
-			break;
-	}
-
-	return cnt;
-}
-
 void HardwareInit()
 {
 	g_Uart.Init(s_UartCfg);
 	SysLogInit(SysLogGet(), &s_SysLogCfg, (DevIntrf_t *)g_Uart, 0, nullptr, 0);
-//	UARTRetargetEnable(g_Uart, STDIN_FILENO);
-//	UARTRetargetEnable(g_Uart, STDOUT_FILENO);
 
 	SysLogPrintf(SysLogGet(), "Init ADC\r\n");
 	IOPinDisable(AIN0_PORT, AIN0_PIN);//AIN0
@@ -280,18 +257,6 @@ void HardwareInit()
 	g_Adc.Init(s_AdcCfg);
 	g_Adc.OpenChannel(s_ChanCfg, s_NbChan);
 }
-//
-// Print a greeting message on standard output and exit.
-//
-// On embedded platforms this might require semi-hosting or similar.
-//
-// For example, for toolchains derived from GNU Tools for Embedded,
-// to enable semi-hosting, the following was added to the linker:
-//
-// --specs=rdimon.specs -Wl,--start-group -lgcc -lc -lm -lrdimon -Wl,--end-group
-//
-// Adjust it for other toolchains.
-//
 
 int main()
 {

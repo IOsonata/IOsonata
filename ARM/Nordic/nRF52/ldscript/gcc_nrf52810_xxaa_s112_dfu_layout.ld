@@ -8,7 +8,7 @@
  *   0x000000 - 0x000FFF  MBR
  *   0x001000 - 0x018FFF  S112                   96 KB
  *   0x019000 - 0x022FFF  slot 0, application    40 KB
- *   0x023000 - 0x024FFF  NVM0, PDS              8 KB
+ *   0x023000 - 0x024FFF  NVM0, bonds            8 KB
  *   0x025000 - 0x025FFF  NVM1, user data        4 KB
  *   0x026000 - 0x026FFF  record of slot 0        4 KB
  *   0x027000 - 0x02FFFF  stage 0 boot           36 KB, UICR.NRFFW[0]

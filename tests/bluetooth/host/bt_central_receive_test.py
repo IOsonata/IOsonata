@@ -34,9 +34,7 @@ struct
 	unsigned calls = 0;
 	int result = 1;
 
-	void printf(const char *, ...)
-	{
-	}
+
 
 	int Tx(uint8_t *data, uint32_t length)
 	{
@@ -65,6 +63,11 @@ struct
 		return accepted;
 	}
 } g_Uart;
+
+static void *SysLogGet() { return nullptr; }
+static void SysLogPrintf(void *, const char *, ...)
+{
+}
 static volatile bool s_StreamActive;
 #define TARGET_BRIDGE_DEV_NAME "UARTDemo"
 #define BT_CONN_HDL_INVALID 0xffff

@@ -206,7 +206,7 @@ Call `BtAppSecInit()` from `BtAppInitUserData()` and check its result.
 The security policy is declarative. Configure `BtAppCfg_t.SecType` and
 `BtAppCfg_t.SecExchg`, then call `BtAppSecInit()` from
 `BtAppInitUserData()`. The library owns pairing, cryptography, SMP replies,
-key distribution, bonding and PDS persistence. The application must not
+key distribution, bonding and NvmRecord persistence. The application must not
 implement an SMP state machine or manually drive protocol transactions.
 
 | Required user interaction | Application hook |
@@ -240,14 +240,19 @@ but protected characteristic access must be denied. Signed-write policies are
 unsupported on Nordic S132/S140 SoftDevice and must not be substituted with
 an encryption-only policy.
 
-A successful pairing does not alone prove that a bond survives reset.
-IOsonata uses one portable bond table and persistence format for the generic
-SMP host and the Nordic SoftDevice ports. The
-[bt_smp_bond_nvm.cpp](../src/bluetooth/bt_smp_bond_nvm.cpp) adapter stores that
-table through PDS on an `Nvm`; the selected linker script must reserve the
-configured NVM region and the port calls `BtSmpBondNvmInit()` when security is
-enabled. Nordic SoftDevice builds do not use Peer Manager, FDS or
-`auth_status_tracker` for Bluetooth security persistence.
+### Persistent bonds
+
+The generic SMP host and Nordic SoftDevice ports use the IOsonata bond
+table. BLE owns peer identities, keys and the serialized bond format.
+The [bond adapter](../src/bluetooth/bt_smp_bond_nvm.cpp) queues saves and
+restores the table at startup. The [bond store](../src/bluetooth/bt_bond_store.cpp)
+uses a dedicated [`NvmRecord`](nvm-user-guide.md#nvm-records) instance for
+wear leveling and recovery.
+
+Reserve the bond region in the linker script. The port calls
+`BtSmpBondNvmInit()` when security is enabled. Keep processing queued events
+until pending saves complete before resetting the device. Nordic SoftDevice
+builds use IOsonata for bond persistence without Peer Manager or FDS.
 
 Validate reconnect both before and after power cycling, and exercise storage
 failure and bond deletion. Keep bond storage separate from firmware and any

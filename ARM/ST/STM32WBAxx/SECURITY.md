@@ -42,7 +42,7 @@ flush is retained for the next attempt.
 
 Bond images use two banks of chunk keys. A save writes the inactive bank,
 then commits one manifest record selecting that bank. Until the manifest
-commits, restore reads the previous complete image. PDS protects individual
+commits, restore reads the previous complete image. NvmRecord protects individual
 records and retains both banks during garbage collection. The legacy
 eight-byte manifest remains readable as bank 0; the first update writes
 bank 1 before replacing it with the twelve-byte manifest.
@@ -51,7 +51,7 @@ An interrupted update restores either the old or new complete image.
 Corrupt committed data still clears the cache: restore does not fall back
 to an older bank, which could restore deliberately deleted bonds.
 
-Both banks and their record overhead must fit in the PDS live set. The
+Both banks and their record overhead must fit in the NvmRecord live set. The
 existing 16 KB NVM0 region has two 8 KB sectors, one reserved for garbage
 collection. It cannot retain two full 4 KB cache images plus overhead.
 If space runs out, the save fails with bounded retries and preserves the
@@ -61,7 +61,7 @@ space. No linker partition or NVM1 allocation has changed.
 Power-loss recovery has been tested by simulation, including torn programming
 and erases, garbage collection, bank switching, empty-image commits and legacy
 migration. Store exhaustion retains the committed image. These tests exercise
-production PDS, Nvm and flash-driver paths against models; they do not measure
+production NvmRecord, Nvm and flash-driver paths against models; they do not measure
 physical interruption behavior on a DK1.
 
 ## Flash ECC and deletion
@@ -74,7 +74,7 @@ RM0515 byte offset. Corrected-error handling and cache invalidation prevent a
 masked double error from being accepted without a validated read. With bank
 swap, uncertain corrected-error attribution causes a retry or read failure.
 
-PDS commits a clear before reclaiming the erased data. If no sector can be
+NvmRecord commits a clear before reclaiming the erased data. If no sector can be
 reclaimed safely, clear returns -ENOMEM. The bond adapter keeps retrying a
 failed deletion; a reset before the clear commits can restore the previous
 bonds because the pending deletion request is held in RAM.
@@ -100,7 +100,7 @@ Use the pinned emulator environment described in the target README.
 Previously recorded software results include 486 bond power-loss cuts per
 optimization mode, 330 flash-driver save cuts and 18 deletion cuts. The flash
 sweep includes torn-word ECC NMIs, bank swap, refused programs, corrected-error
-masking and enabled-cache cases. PDS regression checks also cover failed mount,
+masking and enabled-cache cases. NvmRecord regression checks also cover failed mount,
 failed clear/collection, cut erases and writes that reach flash but report a
 failure. These results are simulation evidence, separate from hardware pairing
 and reconnect results.

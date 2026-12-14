@@ -117,7 +117,7 @@ A board variant using the same MCU does not require another IOsonata build.
 The linker script changes only when the application deliberately changes its memory map, for example:
 
 - bootloader or DFU reservation;
-- NVM/PDS region;
+- NVM region;
 - secure/non-secure image partition;
 - custom flash or RAM region.
 

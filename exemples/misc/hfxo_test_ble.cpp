@@ -43,13 +43,24 @@ SOFTWARE.
 #include "bluetooth/bt_app.h"
 #include "app_evt_handler.h"
 
+#include "syslog.h"
+#include "semihost_intrf.h"
+
+#define HFXO_PRINT(...) SysLogPrintf(SysLogGet(), __VA_ARGS__)
+
+alignas(4) static uint8_t s_SysLogMem[SYSLOG_MEMSIZE(16, 128)];
+
+static const SysLogCfg_t s_SysLogCfg = {
+	.pMem = s_SysLogMem,
+	.MemSize = sizeof(s_SysLogMem),
+	.RecordLen = 128,
+	.bBlocking = true,
+};
+
 #ifdef NDEBUG
 #include "coredev/uart.h"
-#include "syslog.h"
 #include "idelay.h"
 #include "board.h"
-#else
-#include <stdio.h>
 #endif
 
 static const BtAppCfg_t s_BtCfg = {
@@ -63,7 +74,6 @@ static const BtAppCfg_t s_BtCfg = {
 };
 
 #ifdef NDEBUG
-#define HFXO_PRINT(...) SysLogPrintf(SysLogGet(), __VA_ARGS__)
 
 static int HfxoUartEvent(DevIntrf_t *pDev, DEVINTRF_EVT Event,
 	uint8_t *pBuffer, int BufferLen);
@@ -94,26 +104,15 @@ static const UARTCfg_t s_UartCfg = {
 };
 
 static UART s_Uart;
-alignas(4) static uint8_t s_SysLogMem[SYSLOG_MEMSIZE(16, 128)];
-
-static const SysLogCfg_t s_SysLogCfg = {
-	.pMem = s_SysLogMem,
-	.MemSize = sizeof(s_SysLogMem),
-	.RecordLen = 128,
-	.bBlocking = true,
-};
 
 // ENDTX is handled by the UART driver interrupt. Wake the foreground
 // drain when DMA completes, without polling UARTE registers.
 static int HfxoUartEvent(DevIntrf_t *pDev, DEVINTRF_EVT Event, uint8_t *pBuffer,
 	int BufferLen)
 {
-	(void)pDev;
-	(void)pBuffer;
-	(void)BufferLen;
-
 	if (Event == DEVINTRF_EVT_TX_READY)
 	{
+		(void)SysLogDevIntrfEvent(pDev, Event, pBuffer, BufferLen);
 		__SEV();
 	}
 	return 0;
@@ -122,7 +121,7 @@ static int HfxoUartEvent(DevIntrf_t *pDev, DEVINTRF_EVT Event, uint8_t *pBuffer,
 static void HfxoConsoleInit(void)
 {
 	s_Uart.Init(s_UartCfg);
-	SysLogInit(SysLogGet(), &s_SysLogCfg, (DevIntrf_t *)s_Uart, 0, nullptr, 0);
+	SysLogInitNoTimer(SysLogGet(), &s_SysLogCfg, s_Uart, 0, 0);
 }
 
 static void HfxoConsoleDrain(void)
@@ -135,10 +134,14 @@ static void HfxoConsoleDrain(void)
 
 }
 #else
-#define HFXO_PRINT(...) printf(__VA_ARGS__)
+static Semihost s_Semihost;
 
 static void HfxoConsoleInit(void)
 {
+	if (s_Semihost.Init())
+	{
+		SysLogInitNoTimer(SysLogGet(), &s_SysLogCfg, s_Semihost, 0, 0);
+	}
 }
 
 static void HfxoConsoleDrain(void)

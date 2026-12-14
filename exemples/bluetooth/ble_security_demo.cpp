@@ -275,10 +275,8 @@ Timer g_Timer;
 // Pending stays set through queue refusal until the callback runs.
 static volatile bool s_bUartRxPending = false;
 static volatile bool s_bUartRxTimeout = false;
-static volatile bool s_bSysLogFlushPending = false;
 
 void UartRxChedHandler(uint32_t Evt, void *pCtx);
-static void SysLogFlushEvt(uint32_t Evt, void *pCtx);
 
 static uint8_t s_UartRxBuff[PACKET_SIZE];
 static int s_UartRxBuffLen = 0;
@@ -353,18 +351,6 @@ static void UartRxQue(void)
 	{
 		s_bUartRxPending = true;
 		(void)AppEvtHandlerQue(0, nullptr, UartRxChedHandler);
-	}
-	EnableInterrupt(state);
-}
-
-static void SysLogFlushQue(void)
-{
-	uint32_t state = DisableInterrupt();
-
-	if (s_bSysLogFlushPending == false)
-	{
-		s_bSysLogFlushPending = true;
-		(void)AppEvtHandlerQue(0, nullptr, SysLogFlushEvt);
 	}
 	EnableInterrupt(state);
 }
@@ -689,19 +675,8 @@ void UartRxChedHandler(uint32_t Evt, void *pCtx)
 	}
 }
 
-static void SysLogFlushEvt(uint32_t Evt, void *pCtx)
-{
-	(void)Evt;
-	(void)pCtx;
-	s_bSysLogFlushPending = false;
-	(void)SysLogFlush(SysLogGet());
-}
-
 int UartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, int BufferLen)
 {
-	int cnt = 0;
-	uint8_t buff[20];
-
 	switch (EvtId)
 	{
 		case DEVINTRF_EVT_RX_TIMEOUT:
@@ -712,32 +687,15 @@ int UartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, int B
 			UartRxQue();
 			break;
 		case DEVINTRF_EVT_TX_READY:
-			if (CFifoPeek(SysLogGet()->hFifo) != nullptr)
-			{
-				SysLogFlushQue();
-			}
-			break;
+			return SysLogDevIntrfEvent(pDev, EvtId, pBuffer, BufferLen);
 		case DEVINTRF_EVT_STATECHG:
 			break;
 		default:
 			break;
 	}
 
-	return cnt;
+	return 0;
 }
-
-//
-// Print a greeting message on standard output and exit.
-//
-// On embedded platforms this might require semi-hosting or similar.
-//
-// For example, for toolchains derived from GNU Tools for Embedded,
-// to enable semi-hosting, the following was added to the linker:
-//
-// --specs=rdimon.specs -Wl,--start-group -lgcc -lc -lm -lrdimon -Wl,--end-group
-//
-// Adjust it for other toolchains.
-//
 
 int main()
 {
@@ -837,13 +795,8 @@ bool AppCheckStatus(void)
 		{
 			(void)AppEvtHandlerQue(0, nullptr, UartRxChedHandler);
 		}
-		if (s_bSysLogFlushPending)
-		{
-			(void)AppEvtHandlerQue(0, nullptr, SysLogFlushEvt);
-		}
 	}
 	const bool idle = s_bUartRxPending == false &&
-					  s_bSysLogFlushPending == false &&
 					  AppEvtHandlerPending() == false;
 	EnableInterrupt(state);
 	return idle;

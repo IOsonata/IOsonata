@@ -14,6 +14,13 @@ for the 4 MiB Pico 2. The test erases NVM1 once per run.
 [Pico 2 hardware results](../../ARM/RPI/README.md#pico-2-nvm-hardware-results)
 confirm that Hazard3 read all 128 bytes after a power cycle before erasing NVM1.
 
+For record storage on Pico 2, build the RP235xA library and
+[NvmRecordDemo](RP23/RP235xA/exemples/NvmRecordDemo/ioc/) in `Release`. The
+[NvmRecord test](../../docs/nvm-user-guide.md#nvmrecord-hardware-test) uses USB CDC
+and replaces the raw NvmDemo pattern in NVM1. The
+[Pico 2 NvmRecord results](../../ARM/RPI/README.md#pico-2-nvmrecord-hardware-results)
+cover reading Arm records and retaining records written by Hazard3.
+
 The [package pin numbering and wiring](../../ARM/RPI/README.md#rp23-targets)
 are shared with Arm. Use the [RISC-V linker scripts](RP23/ldscript/).
 The examples default to `gcc_rp2350_riscv.ld` for 4 MiB external flash.

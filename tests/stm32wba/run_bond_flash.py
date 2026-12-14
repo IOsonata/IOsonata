@@ -7,8 +7,8 @@ Needs arm-none-eabi-g++, and the python packages unicorn and pyelftools.
 Without them the test prints NOT RUN.
 
 bond_flash_fw.cpp is built for the Cortex-M33 with the real bond store
-(ARM/ST/STM32WBAxx/src/bt_smp_bond_stm32wba.cpp), the real PDS store
-(src/bluetooth/bt_pds.cpp, ARM/ST/STM32WBAxx/src/bt_pds_stm32wba.cpp), the
+(ARM/ST/STM32WBAxx/src/bt_smp_bond_stm32wba.cpp), the real NvmRecord store
+(src/bluetooth/bt_bond_store.cpp, ARM/ST/STM32WBAxx/src/bt_bond_store_stm32wba.cpp), the
 real flash driver (ARM/ST/src/nvm_stm32.cpp) and the NVM region and Nvm
 code, and run in unicorn. The flash controller is a model written from the
 reference manual and the ST HAL (stm32wbaxx_hal_flash.c):
@@ -54,7 +54,7 @@ that wait is active. The initial save still runs from the application loop.
 A second image is linked without the bond store region and checks that a missing
 region is reported and never retried. A read error that passes, two failed
 reads of the header of the sector holding the image, must leave the sector
-and the image in place: PDS tries a read three times before it takes the
+and the image in place: NvmRecord tries a read three times before it takes the
 data as damaged.
 
 Bond deletion, the four boots of BtSmpBondErase on a store of its own: the
@@ -66,7 +66,7 @@ until it succeeds, and the next save is stored.
 
 With --powercut it also cuts the power at every program and erase of one
 save, whole or left half done, for a bank switch in each direction and for
-a save that runs the PDS garbage collection, then boots: the restore must
+a save that runs the NvmRecord garbage collection, then boots: the restore must
 give the old or the new image and the store must take the next save. A
 half done cut leaves a damaged quad word, so the next boot takes the flash
 ECC NMI, which must not stop it. The sweep runs about 15 minutes. It also
@@ -188,8 +188,9 @@ def build(tmp, with_region):
     rc.run([*cxx, '-Werror', '-c', HERE / 'bond_flash_fw.cpp', '-o', fw])
     srcs = [
         ROOT / 'ARM/ST/STM32WBAxx/src/bt_smp_bond_stm32wba.cpp',
-        ROOT / 'ARM/ST/STM32WBAxx/src/bt_pds_stm32wba.cpp',
-        ROOT / 'src/bluetooth/bt_pds.cpp',
+        ROOT / 'ARM/ST/STM32WBAxx/src/bt_bond_store_stm32wba.cpp',
+        ROOT / 'src/storage/nvm_record.cpp',
+        ROOT / 'src/bluetooth/bt_bond_store.cpp',
         ROOT / 'ARM/ST/src/nvm_stm32.cpp',
         ROOT / 'src/storage/nvm.cpp',
         ROOT / 'src/storage/nvm_region.cpp',
@@ -321,7 +322,7 @@ class Flash:
         self.key = 0
         self.qw = []			# words of the quad word being written: (addr, value)
         self.prot = False		# bond store region refuses writes and erases
-        self.arm = 0			# BtPdsWrite calls left before prot turns on, 0 none
+        self.arm = 0			# BtBondStoreWrite calls left before prot turns on, 0 none
         self.viol = []
         self.stats = {'programs': 0, 'erases': 0, 'wrperr': 0, 'progerr': 0}
 
@@ -661,7 +662,7 @@ def run_boot(elf_path, boot, mem, torn=None, cut=None, tear=False, args=None, tr
         flash.prot = mode == 0
         flash.arm = mode if mode > 0 else 0
 
-    def on_pds_write(uc, addr, size, user):
+    def on_bond_store_write(uc, addr, size, user):
         if flash.arm:
             flash.arm -= 1
             if flash.arm == 0:
@@ -678,7 +679,7 @@ def run_boot(elf_path, boot, mem, torn=None, cut=None, tear=False, args=None, tr
         uc.emu_stop()
 
     for name, cb in (('BondFwConsole', on_console), ('BondFwProtect', on_protect), ('BondFwDone', on_done),
-                     ('BtPdsWrite', on_pds_write), ('BtSmpBondWbaPoll', on_poll), ('BtPdsWbaInit', on_init)):
+                     ('BtBondStoreWrite', on_bond_store_write), ('BtSmpBondWbaPoll', on_poll), ('BtBondStoreWbaInit', on_init)):
         if name not in syms:
             raise SystemExit(f'FAIL symbol {name} not in the firmware')
         a = syms[name] & ~1
@@ -883,7 +884,7 @@ def powercut(elf, errors):
     cases = [
         ('first bank switch, 312 to 512 bytes', [11, 39, 12, 64, 0, 0]),
         ('switch back to bank 0, 512 to 312 bytes', [13, 64, 14, 39, 0, 1]),
-        ('save through PDS garbage collection', [15, 39, 16, 64, None, 0]),
+        ('save through NvmRecord garbage collection', [15, 39, 16, 64, None, 0]),
     ]
     total = 0
     damaged = 0
@@ -1126,7 +1127,7 @@ def driver_runs(elf, errors):
                   f'{st["nmis"]} NMI, {fl.icache_inv} cache invalidations')
 
     # The same weak flash fetch through a whole mount. A read refused on
-    # every attempt makes PDS take the sector header as damaged and erase the
+    # every attempt makes NvmRecord take the sector header as damaged and erase the
     # sector holding the image; the word copy from RAM keeps every fetch out
     # of the window, so the store mounts and the image comes back.
     n = len(errors)
@@ -1276,7 +1277,7 @@ def main():
 
         # A read error that passes: the first quad word of the store, the
         # header of the sector holding the image, fails twice at boot, fewer
-        # times than PDS tries a read. The sector is kept and the image comes
+        # times than NvmRecord tries a read. The sector is kept and the image comes
         # back; a store that took one failed read as damage would erase it.
         args = [21, 39, 22, 64, 0, 0]
         mem = bytearray(b'\xff' * NVM_MAP)

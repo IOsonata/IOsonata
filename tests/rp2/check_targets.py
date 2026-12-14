@@ -27,7 +27,7 @@ def project_links(project, name):
 def configurations(project, flag, library=None, script=None):
     names = set()
     xml = ET.parse(project / '.cproject')
-    if project.parent.name == 'NvmDemo':
+    if project.parent.name in ('NvmDemo', 'NvmRecordDemo'):
         configs = xml.findall('.//cconfiguration')
         by_id = {cfg.get('id'): cfg for cfg in configs}
         assert len(configs) == len(by_id), project
@@ -92,9 +92,13 @@ def check(arch):
             if example == 'NvmDemo':
                 assert profiles == {'Debug', 'Release', 'Release_USB', 'Release_RP2354'}
                 assert sources == {app.parent / 'src/board.h', ROOT / 'exemples/storage/nvm_demo.cpp'}
+            if example == 'NvmRecordDemo':
+                assert profiles == {'Debug', 'Release', 'Release_RP2354'}
+                assert sources == {app.parent / 'src/board.h', ROOT / 'exemples/storage/nvm_record_demo.cpp'}
             if example == 'TimerTest':
                 assert sources == {app.parent / 'src/board.h', ROOT / 'exemples/timer/timer_test.cpp'}
             projects[package][example] = (profiles, sources - {app.parent / 'src/board.h'})
+    assert 'NvmRecordDemo' in projects['A']
     assert projects['A'] == projects['B'], arch
     assert 'TimerTest' in projects['A'] and 'Release_USB' in projects['A']['TimerTest'][0]
     print(arch, 'RP235xA/B libraries and', len(projects['A']) - 1, 'example pairs PASS')
