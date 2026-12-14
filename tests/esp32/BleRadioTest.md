@@ -55,13 +55,30 @@ For example, a successful start prints
 
 ```text
 HCI 2039 enable 0 tx 0 status 0
-HCI 2039 enable 1 access address ready tx 0 status 0
+HCI 2039 enable 1 access address ready ticks 128
+adv start first event insert result 0 adv returned 0 tx 0 status 0
 BtAppInit returned success
 ```
 
-The test prints `ready` when the controller finishes generating the access
-address. The status comes from Command Complete. A value of -1 means the
-test saw no matching response before the transmit call returned.
+The tick count is the change in the BLE counter during access address
+generation. It varies between runs. The test reports only the first
+scheduling attempt to limit the effect of UART output on radio timing.
+
+| Last text | What the test observed |
+| --- | --- |
+| `ready ticks` | Access address generation returned. Check for a counter stuck at zero. |
+| `adv start` | The controller entered advertising setup. |
+| `first event` | The controller reached radio timing setup for the first event. |
+| `insert` | The controller submitted the event to the radio scheduler. |
+| `result` | The scheduler returned the printed value. |
+| `adv returned` | Link-layer advertising setup returned. |
+| `status` | Command Complete status, or -1 if no matching response arrived during submission. |
+
+If the CPU enters the unhandled trap handler, the test attempts a single
+UART report with mcause, mepc, mtval and any controller assertion line and
+caller address. Include the complete line and the Debug or Release build
+configuration. The UART cannot drain buffered output while interrupts are
+masked. Keep the matching ELF for address lookup.
 
 The line `RF calibration and Bluetooth baseband initialization returned`
 reports PHY progress. On C6, look for `BtAppInit returned success`.
@@ -130,4 +147,6 @@ and baseband functions. It tests a stopped RNG and a changing low byte through
 the production random callback. It checks startup, Reset Command
 Complete, an unsupported vendor command, extended advertising parameters
 and data, ten enable/disable cycles, pool reuse and event cancellation.
+Each cycle injects one MAC status bit, calls the handler installed for
+source 4 and verifies the corresponding interrupt acknowledgement.
 It cannot test radio timing, actual interrupt delivery or transmitted packets.

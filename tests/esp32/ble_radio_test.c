@@ -52,10 +52,100 @@ extern int __real_r_ble_controller_init(void *pCfg);
 extern int __real_r_ble_controller_enable(int Mode);
 extern int __real_r_ble_hci_trans_hs_cmd_tx(uint8_t *pCmd);
 extern uint32_t __real_r_ble_ll_utils_calc_access_addr(void);
+extern uint32_t r_ble_lll_timer_current_tick_get(void);
+extern int __real_r_ble_lll_adv_start(void *pAdv);
+extern uint32_t __real_r_ble_lll_rfmgmt_enable_now(void);
+extern int __real_r_ble_lll_sched_insert_forcibly(void *pEntry, uint32_t Flags);
+extern void __real_r_ll_assert(uint32_t Line, const char *pFile, uint32_t A, uint32_t B);
 extern int __real_Esp32BtHciReceive(uint8_t Type, const uint8_t *pData, uint16_t Len);
 
 static volatile int s_AdvStatus;
 static bool s_Enabling;
+static bool s_FirstEvent;
+static bool s_FirstInsert;
+static volatile uint32_t s_AssertLine;
+static volatile uintptr_t s_AssertCaller;
+static volatile bool s_UartReady;
+
+/* The C6 vectors call this weak handler only for an unhandled trap.
+ * Give the board the same terminal behavior after one fault report. */
+void DEF_IRQHandler(void)
+{
+	uint32_t cause;
+	uint32_t pc;
+	uint32_t value;
+
+	__asm__ volatile("csrr %0, mcause" : "=r"(cause));
+	__asm__ volatile("csrr %0, mepc" : "=r"(pc));
+	__asm__ volatile("csrr %0, mtval" : "=r"(value));
+	if (s_UartReady)
+	{
+		s_UartReady = false;
+		UARTprintf(&s_Uart, "\r\nTrap %08x pc %08x value %08x assert %u caller %08x\r\n",
+			(unsigned)cause, (unsigned)pc, (unsigned)value,
+			(unsigned)s_AssertLine, (unsigned)s_AssertCaller);
+	}
+	for (;;)
+	{
+		__asm__ volatile("nop");
+	}
+}
+
+void __wrap_r_ll_assert(uint32_t Line, const char *pFile, uint32_t A, uint32_t B)
+{
+	s_AssertLine = Line;
+	s_AssertCaller = (uintptr_t)__builtin_return_address(0);
+	__real_r_ll_assert(Line, pFile, A, B);
+}
+
+int __wrap_r_ble_lll_adv_start(void *pAdv)
+{
+	int res;
+
+	if (s_Enabling)
+	{
+		UARTprintf(&s_Uart, "adv start ");
+	}
+	res = __real_r_ble_lll_adv_start(pAdv);
+	if (s_Enabling)
+	{
+		UARTprintf(&s_Uart, "adv returned %d ", res);
+	}
+	return res;
+}
+
+/* Use short, one-time markers before the radio deadlines. Repeated
+ * scheduling attempts must not continuously fill the UART FIFO. */
+uint32_t __wrap_r_ble_lll_rfmgmt_enable_now(void)
+{
+	static uint8_t marker[] = "first event ";
+
+	if (s_FirstEvent)
+	{
+		s_FirstEvent = false;
+		UARTTx(&s_Uart, marker, sizeof(marker) - 1);
+	}
+	return __real_r_ble_lll_rfmgmt_enable_now();
+}
+
+int __wrap_r_ble_lll_sched_insert_forcibly(void *pEntry, uint32_t Flags)
+{
+	static uint8_t marker[] = "insert ";
+	bool first = s_FirstInsert;
+	int res;
+
+	if (first)
+	{
+		s_FirstInsert = false;
+		UARTTx(&s_Uart, marker, sizeof(marker) - 1);
+	}
+	res = __real_r_ble_lll_sched_insert_forcibly(pEntry, Flags);
+	if (first)
+	{
+		UARTprintf(&s_Uart, "result %d ", res);
+	}
+	return res;
+}
 
 int __wrap_Esp32BtHciReceive(uint8_t Type, const uint8_t *pData, uint16_t Len)
 {
@@ -70,15 +160,18 @@ int __wrap_Esp32BtHciReceive(uint8_t Type, const uint8_t *pData, uint16_t Len)
 uint32_t __wrap_r_ble_ll_utils_calc_access_addr(void)
 {
 	uint32_t addr;
+	uint32_t start = 0;
 
 	if (s_Enabling)
 	{
 		UARTprintf(&s_Uart, "access address ");
+		start = r_ble_lll_timer_current_tick_get();
 	}
 	addr = __real_r_ble_ll_utils_calc_access_addr();
 	if (s_Enabling)
 	{
-		UARTprintf(&s_Uart, "ready ");
+		UARTprintf(&s_Uart, "ready ticks %u\r\n",
+			(unsigned)(r_ble_lll_timer_current_tick_get() - start));
 	}
 	return addr;
 }
@@ -113,10 +206,14 @@ int __wrap_r_ble_hci_trans_hs_cmd_tx(uint8_t *pCmd)
 	{
 		s_AdvStatus = -1;
 		s_Enabling = pCmd[3] != 0;
+		s_FirstEvent = s_Enabling;
+		s_FirstInsert = s_Enabling;
 		UARTprintf(&s_Uart, "enable %u ", (unsigned)pCmd[3]);
 	}
 	res = __real_r_ble_hci_trans_hs_cmd_tx(pCmd);
 	s_Enabling = false;
+	s_FirstEvent = false;
+	s_FirstInsert = false;
 	if (opcode == BT_HCI_CMD_CTLR_SET_EXT_ADV_ENABLE)
 	{
 		UARTprintf(&s_Uart, "tx %d status %d\r\n", res, s_AdvStatus);
@@ -138,6 +235,9 @@ int main(void)
 		return 1;
 	}
 
+#if defined(ESP32C6)
+	s_UartReady = true;
+#endif
 	UARTprintf(&s_Uart, "BleRadioTest\r\nController %s\r\n", ControllerVersion());
 	UARTprintf(&s_Uart, "PHY %s\r\nStarting RF calibration\r\n", Esp32BtPhyVersion());
 	status = Esp32BtPhyInit();

@@ -14,12 +14,17 @@
 
 volatile uint8_t g_Registers[0x100000] __attribute__((section(".mmio")));
 static uint32_t s_IrqMask;
+static void (*s_MacHandler)(void);
 static uint32_t s_Id;
 static void *s_Ctx;
 static void (*s_Handler)(uint32_t, void *);
 
 static bool Esp32EnableSourceIrq(int Source, int Cpu, int Priority, void (*Handler)(void))
 {
+	if (Source == 4)
+	{
+		s_MacHandler = Handler;
+	}
 	s_IrqMask |= 1U << Source;
 	return true;
 }
@@ -36,6 +41,10 @@ static bool BtEvtQue(uint32_t Id, void *pCtx, void (*Handler)(uint32_t, void *))
  * place. A raw word read would never vary the upper access address bits. */
 static bool s_Frozen = true;
 
+static void usDelay(uint32_t Us);
+
+#include "../../RISCV/Espressif/src/bt_ll_esp32c6.c"
+
 static void usDelay(uint32_t Us)
 {
 	static uint8_t sample;
@@ -43,10 +52,9 @@ static void usDelay(uint32_t Us)
 	if (!s_Frozen && Us >= 16 && (g_Registers[ESP32_LPPERI_BASE - 0x60000000U + 3] & 1))
 	{
 		g_Registers[ESP32_LPPERI_BASE - 0x60000000U + 8] = ++sample;
+		REG32(0x600A1924U) += Us;
 	}
 }
-
-#include "../../RISCV/Espressif/src/bt_ll_esp32c6.c"
 
 int bt_bb_set_corr_thresh_le(void) { return 0; }
 int bt_bb_set_le_tx_on_delay(void) { return 0; }
@@ -145,7 +153,22 @@ static int Test(void)
 	}
 	for (i = 0; i < 10; i++)
 	{
-		if (!Command(enable, 0) || !Command(disable, 0))
+		if (!Command(enable, 0) || !s_MacHandler)
+		{
+			return 4;
+		}
+		/* Drive one MAC interrupt through the installed source handler.
+		 * RAM has no write-one-to-clear behavior. Check the acknowledge
+		 * write, then clear the simulated status ourselves. */
+		REG32(0x600A1308U) = 0;
+		REG32(0x600A130CU) = 1U << 21;
+		s_MacHandler();
+		if (!(REG32(0x600A1308U) & (1U << 21)))
+		{
+			return 11;
+		}
+		REG32(0x600A130CU) = 0;
+		if (!Command(disable, 0))
 		{
 			return 4;
 		}
