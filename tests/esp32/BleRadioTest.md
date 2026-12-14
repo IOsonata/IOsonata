@@ -126,6 +126,19 @@ This project links the generic `exemples/bluetooth/ble_security_demo.cpp`.
 Its board header selects LE Secure Connections with numeric comparison.
 The UART console supplies the display and the yes/no input.
 
+If the startup banner went by before the terminal opened, type `stats`
+and press Enter on UART0. Use 1000000 baud, 8N1, no flow control.
+This command works before connecting and after pairing. During numeric
+comparison the terminal is reserved for the pairing decision.
+Before notifications are enabled, the console discards non-command input.
+A partial `stats` prefix waits for the next character.
+`restored` counts valid bonds at security startup. `current` counts valid
+bonds now, including any new pairing. Neither count proves that a connected
+peer used a stored key. Check for encryption without a new pairing prompt.
+When testing retention, preserve the phone bond and the four flash sectors.
+The command can report a failed BLE initialization if the UART and event
+loop are running. It cannot report a failure before UART initialization.
+
 Only this project reserves physical flash offsets `0x1FC000..0x1FFFFF`.
 The linker limits the load image to the space below this allocation.
 The direct-boot image maps NVM0 at `0x421FC000`. Use a board with at least

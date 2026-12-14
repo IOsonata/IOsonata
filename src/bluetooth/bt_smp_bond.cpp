@@ -291,6 +291,26 @@ __attribute__((weak)) void BtSmpBondErase(void)
 {
 }
 
+int BtSmpBondCount(void)
+{
+	int count = 0;
+	uint32_t state = BtSmpBondTableEnter();
+
+	if (s_pBtSmpBondTable != nullptr)
+	{
+		for (int i = 0; i < BT_SMP_BOND_MAX; i++)
+		{
+			if (s_pBtSmpBondTable[i].bValid)
+			{
+				count++;
+			}
+		}
+	}
+	BtSmpBondTableExit(state);
+
+	return count;
+}
+
 int BtSmpBondSlotCount(void)
 {
 	return BT_SMP_BOND_MAX;
