@@ -207,7 +207,7 @@ int main()
 	{
 		return 1;
 	}
-#ifdef NDEBUG
+#if defined(NDEBUG) || defined(NVM_DEMO_UART_RETARGET)
 	UARTRetargetEnable(s_Uart, STDOUT_FILENO);
 #endif
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -215,7 +215,7 @@ int main()
 #if NVM_DEMO_MEDIUM == 0
 	if (!NvmMcuCfgInit(cfg, NVM_DEMO_REGION_NO))
 	{
-		printf("Missing reserved NVM region %d\r\n", NVM_DEMO_REGION_NO);
+		printf("Cannot configure reserved NVM region %d\r\n", NVM_DEMO_REGION_NO);
 		return 1;
 	}
 	if (!s_MemIntrf.Init())

@@ -35,32 +35,11 @@ SOFTWARE.
 #include <string.h>
 #include "coredev/interrupt.h"
 #include "storage/nvm_mcu_intrf.h"
+#include "nvm_esp32c6.h"
 
 #define NVM_BASE		0x42000000UL
 #define NVM_ERASE_SIZE	4096U
 #define NVM_PAGE_SIZE	256U
-
-// ESP32-C6 ROM ABI, ESP-IDF v5.5.1 esp_rom_spiflash.h. The first
-// member of rom_spiflash_legacy_data is the SPI flash descriptor.
-typedef struct {
-	uint32_t DeviceId;
-	uint32_t ChipSize;
-	uint32_t BlockSize;
-	uint32_t SectorSize;
-	uint32_t PageSize;
-	uint32_t StatusMask;
-} Esp32FlashInfo_t;
-
-extern "C" {
-extern const Esp32FlashInfo_t *rom_spiflash_legacy_data;
-bool ets_efuse_cache_encryption_enabled(void);
-uint32_t Cache_Suspend_ICache(void);
-void Cache_Resume_ICache(uint32_t State);
-void Cache_Invalidate_ICache_All(void);
-int esp_rom_spiflash_read(uint32_t Offset, uint32_t *pData, int32_t Len);
-int esp_rom_spiflash_write(uint32_t Offset, const uint32_t *pData, int32_t Len);
-int esp_rom_spiflash_erase_sector(uint32_t Sector);
-}
 
 static NvmDevIntrf_t s_NvmDev;
 static NvmMcuIntrfStat_t s_Stat;
@@ -79,7 +58,8 @@ uint64_t NvmMcuCeiling(void)
 {
 	const Esp32FlashInfo_t *pInfo = rom_spiflash_legacy_data;
 
-	if (!pInfo || pInfo->SectorSize != NVM_ERASE_SIZE ||
+	if (!pInfo || !pInfo->ChipSize || pInfo->ChipSize % NVM_ERASE_SIZE ||
+		pInfo->SectorSize != NVM_ERASE_SIZE ||
 		pInfo->PageSize != NVM_PAGE_SIZE || ets_efuse_cache_encryption_enabled())
 	{
 		return 0;
@@ -154,6 +134,31 @@ static bool Available(void)
 	return true;
 }
 
+// Read back the whole sector. A protected sector can ignore a command.
+static int BlankCheck(uintptr_t Addr)
+{
+	uint32_t words[NVM_INTRF_XFER_SIZE / 4];
+	uint32_t off;
+	unsigned i;
+
+	for (off = 0; off < NVM_ERASE_SIZE; off += sizeof(words))
+	{
+		if (FlashTransfer(Addr - NVM_BASE + off, words, sizeof(words), false))
+		{
+			return -EIO;
+		}
+		for (i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+		{
+			if (words[i] != UINT32_MAX)
+			{
+				return 0;
+			}
+		}
+	}
+
+	return 1;
+}
+
 int NvmMcuErase(uintptr_t Addr)
 {
 	int res;
@@ -166,8 +171,17 @@ int NvmMcuErase(uintptr_t Addr)
 	{
 		return -EBUSY;
 	}
-	res = FlashTransfer(Addr - NVM_BASE, nullptr, 0, true);
+	res = BlankCheck(Addr);
+	if (res < 0)
+	{
+		return res;
+	}
 	if (res)
+	{
+		s_Stat.Skipped++;
+		return 0;
+	}
+	if (FlashTransfer(Addr - NVM_BASE, nullptr, 0, true) || BlankCheck(Addr) != 1)
 	{
 		return -EIO;
 	}
@@ -175,6 +189,11 @@ int NvmMcuErase(uintptr_t Addr)
 	s_Stat.Direct++;
 
 	return 0;
+}
+
+static uint32_t NvmMcuWriteChunkSize(void)
+{
+	return NVM_INTRF_XFER_SIZE;
 }
 
 bool NvmMcuCfgInit(NvmCfg_t &Cfg, uintptr_t BaseAddr, size_t Size)
@@ -191,7 +210,8 @@ bool NvmMcuCfgInit(NvmCfg_t &Cfg, uintptr_t BaseAddr, size_t Size)
 	Cfg.TotalSize = Size;
 	Cfg.EraseSize = NVM_ERASE_SIZE;
 	Cfg.SectorSize = NVM_ERASE_SIZE;
-	Cfg.PageSize = NVM_INTRF_XFER_SIZE;
+	Cfg.PageSize = NVM_PAGE_SIZE;
+	Cfg.GetWriteChunkSize = NvmMcuWriteChunkSize;
 	Cfg.WriteGran = 4;
 	Cfg.AddrSize = 4;
 	Cfg.RdCmd = { 0x03, 0 };
@@ -204,7 +224,9 @@ bool NvmMcuCfgInit(NvmCfg_t &Cfg, uintptr_t BaseAddr, size_t Size)
 static uintptr_t FrameAddr(void)
 {
 	uintptr_t addr = 0;
-	for (int i = 1; i < NVM_INTRF_FRAME_SIZE; i++)
+	int i;
+
+	for (i = 1; i < NVM_INTRF_FRAME_SIZE; i++)
 	{
 		addr = (addr << 8) | s_NvmDev.Hdr[i];
 	}
@@ -215,7 +237,9 @@ static uintptr_t FrameAddr(void)
 static void FrameAdvance(uint32_t Len)
 {
 	uintptr_t addr = FrameAddr() + Len;
-	for (int i = NVM_INTRF_FRAME_SIZE - 1; i > 0; i--)
+	int i;
+
+	for (i = NVM_INTRF_FRAME_SIZE - 1; i > 0; i--)
 	{
 		s_NvmDev.Hdr[i] = (uint8_t)addr;
 		addr >>= 8;
@@ -238,7 +262,9 @@ static bool NvmStartRx(DevIntrf_t *, uint32_t)
 
 static int NvmTxData(DevIntrf_t *, const uint8_t *pData, int Len)
 {
-	alignas(4) uint32_t words[NVM_INTRF_XFER_SIZE / 4];
+	uint32_t words[NVM_INTRF_XFER_SIZE / 4];
+	uint32_t check[NVM_INTRF_XFER_SIZE / 4];
+	int i;
 	uintptr_t addr;
 	int n = 0;
 	int count;
@@ -265,11 +291,25 @@ static int NvmTxData(DevIntrf_t *, const uint8_t *pData, int Len)
 		return n;
 	}
 
-	// The source may be unaligned or in the flash being programmed.
+	// Check the whole transfer before programming. A zero bit cannot
+	// become a one without an explicit erase by the caller.
+	if (FlashTransfer(addr - NVM_BASE, check, count, false))
+	{
+		return n;
+	}
+	// The ROM requires aligned SRAM even for a flash-backed source.
 	memcpy(words, pData + n, count);
+	for (i = 0; i < count / 4; i++)
+	{
+		if ((words[i] & check[i]) != words[i])
+		{
+			return n;
+		}
+	}
+
 	if (FlashTransfer(addr - NVM_BASE, words, count, true) ||
-		FlashTransfer(addr - NVM_BASE, words, count, false) ||
-		memcmp(words, pData + n, count))
+		FlashTransfer(addr - NVM_BASE, check, count, false) ||
+		memcmp(words, check, count))
 	{
 		return n;
 	}

@@ -15,6 +15,11 @@ SEARCH_DIR("../../../../../../IOsonata/RISCV/ldscript")
 SEARCH_DIR("../../../../../../../IOsonata/RISCV/ldscript")
 GROUP( -lstdc++ -lgcc -lc)
 
+/* The first reserved sector limits the complete direct-boot load image. */
+__c6_flash_end = 0x42400000;
+__c6_nvm0 = DEFINED(__start_nvm0) ? __start_nvm0 : __c6_flash_end;
+__c6_nvm1 = DEFINED(__start_nvm1) ? __start_nvm1 : __c6_flash_end;
+
 MEMORY
 {
 	RTC (RW) : ORIGIN = 0x50000000, LENGTH = 0x4000
@@ -28,7 +33,7 @@ MEMORY
 
   /* External Flash -- XIP-mapped via cache */
   /* A project can reserve the end of its flash before loading this script. */
-  FLASH (RX) : ORIGIN = 0x42000000, LENGTH = DEFINED(__start_nvm0) ? (__start_nvm0 - 0x42000000) : 0x400000
+  FLASH (RX) : ORIGIN = 0x42000000, LENGTH = MIN(__c6_nvm0, __c6_nvm1) - 0x42000000
 }
 
 /* Direct Boot: flash offset 0 contains the ROM magic; entry follows it. */
@@ -64,4 +69,28 @@ PROVIDE(Esp32RomClockUpdate = 0x40000048);
 PROVIDE(Esp32RomCacheSuspend = 0x40000698);
 PROVIDE(Esp32RomCacheResume = 0x4000069c);
 
+/* ESP-IDF v5.5.1 esp32c6.rom.ld. Standalone storage projects need
+ * no radio archives. A supplied ROM map takes precedence. */
+PROVIDE(rom_spiflash_legacy_data = 0x4087ffec);
+PROVIDE(ets_efuse_cache_encryption_enabled = 0x40000830);
+PROVIDE(Cache_Suspend_ICache = 0x40000698);
+PROVIDE(Cache_Resume_ICache = 0x4000069c);
+PROVIDE(Cache_Invalidate_ICache_All = 0x4000064c);
+PROVIDE(esp_rom_spiflash_read = 0x40000150);
+PROVIDE(esp_rom_spiflash_write = 0x4000014c);
+PROVIDE(esp_rom_spiflash_erase_sector = 0x40000144);
+
 ASSERT(__StackTop <= 0x4086E610, "ESP32-C6 stack overlaps reserved upper SRAM")
+
+__c6_stop0 = DEFINED(__stop_nvm0) ? __stop_nvm0 : __c6_flash_end;
+ASSERT(DEFINED(__start_nvm0) == DEFINED(__stop_nvm0), "Incomplete NVM0 bounds")
+ASSERT(!DEFINED(__start_nvm0) || (__c6_nvm0 > ORIGIN(FLASH) &&
+       __c6_nvm0 < __c6_stop0 && __c6_stop0 <= __c6_flash_end &&
+       ((__c6_nvm0 | __c6_stop0) & 0xfff) == 0), "Invalid NVM0 range")
+
+__c6_stop1 = DEFINED(__stop_nvm1) ? __stop_nvm1 : __c6_flash_end;
+ASSERT(DEFINED(__start_nvm1) == DEFINED(__stop_nvm1), "Incomplete NVM1 bounds")
+ASSERT(!DEFINED(__start_nvm1) || (__c6_nvm1 > ORIGIN(FLASH) &&
+       __c6_nvm1 < __c6_stop1 && __c6_stop1 <= __c6_flash_end &&
+       ((__c6_nvm1 | __c6_stop1) & 0xfff) == 0), "Invalid NVM1 range")
+ASSERT(__c6_stop0 <= __c6_nvm1 || __c6_stop1 <= __c6_nvm0, "Overlapping NVM regions")

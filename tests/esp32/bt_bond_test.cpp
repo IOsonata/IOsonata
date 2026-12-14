@@ -37,87 +37,9 @@ SOFTWARE.
 #include "bluetooth/bt_peer.h"
 #include "bluetooth/bt_smp.h"
 #include "crypto/crypto_softaes.h"
-#include "../../RISCV/Espressif/src/nvm_esp32c6.cpp"
+#include "nvm_flash_model.h"
 
-static const uint32_t s_Offset = 0x1fc000;
-static uint8_t s_Flash[16384];
-static Esp32FlashInfo_t s_Info = { 0, 0x200000, 65536, 4096, 256, 0 };
-const Esp32FlashInfo_t *rom_spiflash_legacy_data = &s_Info;
-static bool s_Encrypted;
-static bool s_Suspended;
-static bool s_Fail;
-static unsigned s_Erases;
 static CryptoSoftAes s_Aes;
-
-uintptr_t NvmRegionAddr(int Region)
-{
-	return Region == 0 ? NVM_BASE + s_Offset : 0;
-}
-
-size_t NvmRegionSize(int Region)
-{
-	return Region == 0 ? sizeof(s_Flash) : 0;
-}
-
-bool ets_efuse_cache_encryption_enabled(void)
-{
-	return s_Encrypted;
-}
-
-uint32_t Cache_Suspend_ICache(void)
-{
-	assert(!s_Suspended);
-	s_Suspended = true;
-	return 42;
-}
-
-void Cache_Resume_ICache(uint32_t State)
-{
-	assert(s_Suspended && State == 42);
-	s_Suspended = false;
-}
-
-void Cache_Invalidate_ICache_All(void)
-{
-	assert(s_Suspended);
-}
-
-static uint8_t *Flash(uint32_t Offset, int Len)
-{
-	assert(s_Suspended && Offset >= s_Offset && Len > 0);
-	assert(!(Offset & 3) && !(Len & 3) && Offset + Len <= s_Offset + sizeof(s_Flash));
-	return s_Flash + (Offset - s_Offset);
-}
-
-int esp_rom_spiflash_read(uint32_t Offset, uint32_t *pData, int32_t Len)
-{
-	memcpy(pData, Flash(Offset, Len), Len);
-	return 0;
-}
-
-int esp_rom_spiflash_write(uint32_t Offset, const uint32_t *pData, int32_t Len)
-{
-	uint8_t *p = Flash(Offset, Len);
-	int i;
-
-	assert((Offset % 256) + Len <= 256);
-	if (s_Fail)
-	{
-		return 1;
-	}
-	for (i = 0; i < Len; i++)
-	{
-		p[i] &= ((const uint8_t *)pData)[i];
-	}
-	return 0;
-}
-
-int esp_rom_spiflash_erase_sector(uint32_t Sector)
-{
-	memset(Flash(Sector * 4096, 4096), 0xff, 4096);
-	s_Erases++;
-	return 0;
-}
 
 void Dispatch();
 

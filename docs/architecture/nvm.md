@@ -119,6 +119,16 @@ RRAM paths and integrates direct, SoftDevice and MPSL-timeslot operation as
 supported by the selected build. Geometry comes from the target; RRAM's
 no-erase behavior must not be replaced with a flash assumption.
 
+[ESP32-C6](../../RISCV/Espressif/src/nvm_esp32c6.cpp) accepts whole sectors
+within linker-declared NVM0 or NVM1, including for explicit subranges.
+The project supplies its bounds before the common linker script. The image
+must end before the first reserved sector. The port checks the ROM flash
+geometry and rejects encrypted flash. Each synchronous ROM command runs
+from IRAM with interrupts masked and the instruction cache suspended.
+The generic Nvm layer splits 256-byte pages into transfers of up to 64 bytes
+and handles deferred completion. An erase can delay interrupts for a full
+sector operation. Radio coexistence during erase needs hardware validation.
+
 Only the Nordic MPSL route uses an NVM timeslot operation descriptor.
 `NvmTimeslotOp_t` is private to
 [the Nordic controller sources](../../ARM/Nordic/src/nvm_timeslot_op.h);

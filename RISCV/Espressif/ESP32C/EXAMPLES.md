@@ -6,6 +6,7 @@ the same Debug or Release configuration. Use Release for throughput tests.
 
 | Example | Purpose | Targets |
 | --- | --- | --- |
+| [NvmDemo](ESP32C6/exemples/NvmDemo/) | Destructive two-sector flash test and power-cycle readback | C6 |
 | UartLoopback | Binary echo and full-duplex traffic | C2/C3/C5/C6/C61 |
 | UartPrbsTxTest | Continuous PRBS transmission | C2/C3/C5/C6/C61 |
 | UartPrbsTxTestTaktOS | Continuous PRBS transmission from a TaktOS thread | C6 |
