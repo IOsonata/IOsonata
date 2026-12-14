@@ -732,6 +732,11 @@ void BtHciProcessLeEvent(BtHciDevice_t * const pDev, BtHciLeEvtPacket_t *pLeEvtP
 
 				// Successful termination follows connection-complete, which already
 				// retired the set before the application could restart it.
+				if (p->Status != BT_HCI_SUCCESS)
+				{
+					SysLogPrintf(SysLogGet(), "HCI adv terminated set=%u status=%u\r\n",
+								 (unsigned)p->AdvHdl, (unsigned)p->Status);
+				}
 				if (p->Status != BT_HCI_SUCCESS && p->AdvHdl == 0 &&
 					BtAdvHciStopped != nullptr)
 				{
@@ -1223,8 +1228,8 @@ void BtHciProcessEvent(BtHciDevice_t *pDev, BtHciEvtPacket_t *pEvtPkt)
 				}
 
 				BtHciEvtDisconComplete_t *p = (BtHciEvtDisconComplete_t*)pEvtPkt->Data;
-				SysLogPrintf(SysLogGet(), "HCI disconnect hdl=%d reason=0x%02x\r\n",
-							 p->ConnHdl, p->Reason);
+				SysLogPrintf(SysLogGet(), "HCI disconnect hdl=%d reason=0x%02x status=%d\r\n",
+							 p->ConnHdl, p->Reason, p->Status);
 				DEBUG_PRINTF("BtHciProcessEvent: Disconnected, Status = %d (0x%x) \r\n",
 						p->Status, p->Status);
 
