@@ -14,6 +14,7 @@ volatile uint8_t g_Registers[0x100000] __attribute__((section(".mmio")));
 static uint32_t s_IrqMask;
 static void (*s_MacHandler)(void);
 static void (*s_RtcHandler)(void);
+static bool s_Full;
 static uint32_t s_Id;
 static void *s_Ctx;
 static void (*s_Handler)(uint32_t, void *);
@@ -34,6 +35,10 @@ static bool Esp32EnableSourceIrq(int Source, int Cpu, int Priority, void (*Handl
 
 static bool BtEvtQue(uint32_t Id, void *pCtx, void (*Handler)(uint32_t, void *))
 {
+	if (s_Full)
+	{
+		return false;
+	}
 	s_Id = Id;
 	s_Ctx = pCtx;
 	s_Handler = Handler;
@@ -78,7 +83,7 @@ int register_chipv7_phy(const uint8_t *pInit, Esp32PhyCalibration_t *pCal, int M
 	return (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS) == MODEM_CAL_CLOCKS ? s_CalStatus : -1;
 }
 
-#include "../../RISCV/Espressif/src/bt_ll_esp32c6.c"
+#include "../../RISCV/Espressif/src/bt_osi_esp32c6.c"
 
 static void usDelay(uint32_t Us)
 {
@@ -257,14 +262,14 @@ static int Test(void)
 		return 12;
 	}
 	s_CalStatus = 1;
-	if (Esp32BtLlInit() != -7 || s_IrqMask || s_HfUsers || MODEM_LP_CLOCK)
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -7 || s_IrqMask || s_HfUsers || MODEM_LP_CLOCK)
 	{
 		return 10;
 	}
 	s_Status = 0;
 	s_Frozen = false;
 	PCR_SYSCLK_CONF_REG = 3U << 16;
-	if (Esp32BtLlInit() != -9 || s_IrqMask || s_HfUsers || MODEM_LP_TIMER || MODEM_LP_CLOCK)
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -9 || s_IrqMask || s_HfUsers || MODEM_LP_TIMER || MODEM_LP_CLOCK)
 	{
 		return 15;
 	}
@@ -272,16 +277,17 @@ static int Test(void)
 	PCR_SYSCLK_CONF_REG = (1U << 16) | (2U << 8);
 	/* An existing region must survive a rejected cold start. */
 	REG32(0x60099000U) = 3;
-	if (Esp32BtLlInit() != -16 || s_HfUsers || s_IrqMask ||
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -16 || s_HfUsers || s_IrqMask ||
 		REG32(0x60099000U) != 3 || REG32(0x60098010U) != 3)
 	{
 		return 16;
 	}
 	s_Status = 0;
 	REG32(0x60099000U) = 1;
-	if (Esp32BtLlInit() || Esp32BtLlInit() || s_IrqMask != 0x90 ||
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) || Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) || s_IrqMask != 0x90 ||
 		s_HfUsers != 1 || s_Cfg.rtc_freq != 100000U || s_Cfg.cpu_freq_mhz != 160 ||
-		s_Cfg.main_xtal_freq != 40 || (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS))
+		s_Cfg.nimble_max_connections != TEST_LINKS || s_Cfg.ble_acl_buf_count != 10 ||
+		s_Cfg.ble_acl_buf_size != 255 || s_Cfg.main_xtal_freq != 40 || (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS))
 	{
 		return 1;
 	}
@@ -354,6 +360,20 @@ static int Test(void)
 		return 19;
 	}
 	EventInit(&evt, Count, NULL);
+	s_Full = true;
+	old = s_Id;
+	EventPut(NULL, &evt);
+	Esp32C6OsiCheckStatus();
+	if (!EventQueued(&evt) || old != s_Id || s_Status)
+	{
+		return 20;
+	}
+	s_Full = false;
+	Esp32C6OsiCheckStatus();
+	if (s_Id == old || !EventQueued(&evt))
+	{
+		return 21;
+	}
 	EventPut(NULL, &evt);
 	old = s_Id;
 	EventPut(NULL, &evt);

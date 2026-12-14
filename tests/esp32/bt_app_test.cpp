@@ -5,11 +5,13 @@
 #include <cstring>
 #include "bluetooth/bt_app.h"
 #include "bluetooth/bt_hci.h"
+#if defined(ESP32C3)
+#include "esp32_bt_hci.h"
 #include "bluetooth/bt_hci_h4.h"
+#endif
 #include "bluetooth/bt_hcievt.h"
 #include "bluetooth/bt_hci_ctlr.h"
 #include "coredev/iopincfg.h"
-#include "esp32_bt_hci.h"
 #include "syslog.h"
 
 static bool s_Ready;
@@ -125,17 +127,25 @@ void BtAppEvtDisconnected(uint16_t Handle)
 
 struct os_mbuf {
 	uint8_t Data[32];
+	uint16_t Len;
 };
 static os_mbuf s_Tx;
+static int (*s_Acl)(os_mbuf *, void *);
 static uint8_t s_Cmd[258];
 static int (*s_Event)(uint8_t *, void *);
 
-extern "C" int Esp32BtLlInit(void) { return s_Ready ? 0 : -11; }
+extern "C" int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
+{
+	assert(links == 2 && buffers == 10 && len == 251 && power == 0);
+	return s_Ready ? 0 : -11;
+}
+extern "C" void Esp32C6OsiCheckStatus(void) {}
 extern "C" void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *,
-	int (*)(os_mbuf *, void *), void *)
+	int (*acl)(os_mbuf *, void *), void *)
 {
 	assert(s_Ready);
 	s_Event = evt;
+	s_Acl = acl;
 }
 
 extern "C" uint8_t *r_ble_hci_trans_buf_alloc(int type)
@@ -150,7 +160,7 @@ extern "C" int r_ble_hci_trans_hs_cmd_tx(uint8_t *pkt)
 	return s_Event(s_Reply, nullptr);
 }
 
-extern "C" void r_ble_hci_trans_buf_free(uint8_t *pkt) { assert(pkt == s_Reply); }
+extern "C" void r_ble_hci_trans_buf_free(uint8_t *pkt) { assert(pkt); }
 extern "C" os_mbuf *r_os_msys_get_pkthdr(uint16_t Len, uint16_t Space)
 {
 	assert(Len <= sizeof(s_Tx.Data) && Space == 4);
@@ -173,9 +183,14 @@ extern "C" int r_ble_hci_trans_hs_acl_tx(os_mbuf *pBuf)
 	s_Reads++;
 	return 0;
 }
-extern "C" uint16_t r_os_mbuf_len(const os_mbuf *) { assert(false); }
-extern "C" int r_os_mbuf_copydata(const os_mbuf *, int, int, void *) { assert(false); }
-extern "C" int r_os_mbuf_free_chain(os_mbuf *) { assert(false); }
+extern "C" uint16_t r_os_mbuf_len(const os_mbuf *buf) { return buf->Len; }
+extern "C" int r_os_mbuf_copydata(const os_mbuf *buf, int off, int len, void *dst)
+{
+	assert(off == 0 && len == buf->Len);
+	memcpy(dst, buf->Data, len);
+	return 0;
+}
+extern "C" int r_os_mbuf_free_chain(os_mbuf *) { return 0; }
 #endif
 
 bool BtEvtQue(uint32_t, void *, BtEvtQueHandler_t handler)
@@ -205,25 +220,28 @@ static void Dispatch()
 #if defined(ESP32C6)
 static void TestLink()
 {
-	static const uint8_t connected[] = {
+	static uint8_t connected[] = {
 		0x3e, 19, 1, 0, 1, 0, 1, 0, 1, 2, 3, 4, 5, 6, 24, 0, 0, 0, 144, 1, 0
 	};
 	static const uint8_t readName[] = {
 		1, 0x20, 11, 0, 7, 0, 4, 0, 8, 1, 0, 0xff, 0xff, 0, 0x2a
 	};
-	static const uint8_t disconnected[] = { 5, 4, 0, 1, 0, 0x13 };
+	static uint8_t disconnected[] = { 5, 4, 0, 1, 0, 0x13 };
+	os_mbuf rx = {};
 	unsigned i;
 
+	rx.Len = sizeof(readName);
+	memcpy(rx.Data, readName, rx.Len);
 	for (i = 0; i < 3; i++)
 	{
 		s_Advertising = false;
-		assert(!Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, connected, sizeof(connected)));
+		assert(!s_Event(connected, nullptr));
 		Dispatch();
 		assert(s_Connected);
-		assert(!Esp32BtHciReceive(BT_HCI_H4_PKT_ACL, readName, sizeof(readName)));
+		assert(!s_Acl(&rx, nullptr));
 		Dispatch();
 		assert(s_Reads == i + 1);
-		assert(!Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, disconnected, sizeof(disconnected)));
+		assert(!s_Event(disconnected, nullptr));
 		Dispatch();
 		assert(!s_Connected && s_Advertising);
 	}
@@ -236,7 +254,7 @@ int main()
 
 #if defined(ESP32C6)
 	cfg.Role = BTAPP_ROLE_PERIPHERAL;
-	cfg.CentralDevMax = 1;
+	cfg.CentralDevMax = 2;
 	cfg.ConnIntervalMin = 15;
 	cfg.ConnIntervalMax = 30;
 #else
@@ -250,9 +268,11 @@ int main()
 	assert(!s_Reset && !s_Pending);
 	s_Ready = true;
 	assert(BtAppInit(&cfg));
-	assert(s_Advertising && s_Pending);
+	assert(s_Advertising);
+#if defined(ESP32C3)
 	Dispatch();
-#if defined(ESP32C6)
+#else
+	assert(!s_Pending);
 	TestLink();
 #endif
 	return 0;

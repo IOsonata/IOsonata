@@ -19,19 +19,20 @@ def main():
             path.parent.mkdir(exist_ok=True)
             path.touch()
         image = work / "controller"
-        subprocess.run([
-            "riscv-none-elf-gcc", "-std=gnu11", "-march=rv32imc_zicsr",
-            "-mabi=ilp32", "-Os", "-ffunction-sections", "-fdata-sections",
-            "-DESP32C6", "-I", str(work), "-I", str(ROOT / "include"),
-            "-I", str(ROOT / "RISCV/Espressif/include"),
-            "-I", str(ROOT / "RISCV/include"), "-mno-relax", "-nostdlib", "-static",
-            "-Wl,--section-start=.bss=0x40810000,-u,g_Registers",
-            "-Wl,--section-start=.mmio=0x60000000,--gc-sections,--no-relax,-e,_start",
-            str(HERE / "c6_ble_archive_test.c"), str(ARCHIVE),
-            "-lc", "-lgcc", "-lnosys", "-o", str(image),
-        ], check=True)
-        subprocess.run(["qemu-riscv32", str(image)], check=True, timeout=10)
-        print("ESP32-C6 controller archive: PASS")
+        for links in range(3):
+            subprocess.run([
+                "riscv-none-elf-gcc", "-std=gnu11", "-march=rv32imc_zicsr",
+                "-mabi=ilp32", "-Os", "-ffunction-sections", "-fdata-sections",
+                "-DESP32C6", f"-DTEST_LINKS={links}", "-I", str(work), "-I", str(ROOT / "include"),
+                "-I", str(ROOT / "RISCV/Espressif/include"),
+                "-I", str(ROOT / "RISCV/include"), "-mno-relax", "-nostdlib", "-static",
+                "-Wl,--section-start=.bss=0x40810000,-u,g_Registers",
+                "-Wl,--section-start=.mmio=0x60000000,--gc-sections,--no-relax,-e,_start",
+                str(HERE / "c6_ble_archive_test.c"), str(ARCHIVE),
+                "-lc", "-lgcc", "-lnosys", "-o", str(image),
+            ], check=True)
+            subprocess.run(["qemu-riscv32", str(image)], check=True, timeout=10)
+            print(f"ESP32-C6 controller archive ({links} links): PASS")
 
 
 if __name__ == "__main__":

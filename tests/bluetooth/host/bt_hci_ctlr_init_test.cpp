@@ -19,9 +19,9 @@ int s_Checks = 0;
 	} \
 } while (0)
 
-constexpr size_t kPayloadSize = 64;
+constexpr size_t kPayloadSize = 65;
 constexpr size_t kPacketSize = kPayloadSize + BTHCICTLR_PKTHDR_LEN;
-constexpr size_t kFifoSize = CFIFO_TOTAL_MEMSIZE(2, kPacketSize);
+constexpr size_t kFifoSize = BTHCICTLR_PKT_CFIFO_TOTAL_MEMSIZE(2, kPayloadSize);
 
 void TestDefaultFifo()
 {
@@ -65,7 +65,7 @@ void TestCustomFifo()
 	CHECK(BtHciCtlrInit(&dev, &cfg));
 	CHECK(dev.hRxFifo == reinterpret_cast<hCFifo_t>(fifoMem.data()));
 	CHECK(dev.PacketSize == kPacketSize);
-	CHECK(CFifoBlockSize(dev.hRxFifo) == kPacketSize);
+	CHECK(CFifoBlockSize(dev.hRxFifo) == BTHCICTLR_PKT_STRIDE(kPacketSize));
 	CHECK(CFifoAvail(dev.hRxFifo) == 2);
 
 	const uint8_t payload[] = { 0x11, 0x22, 0x33, 0x44 };
@@ -100,7 +100,7 @@ void TestInvalidCustomFifo()
 	// One byte short of a single complete packet, so the FIFO cannot hold even
 	// one element. kFifoSize holds two packets, so kFifoSize - 1 still holds
 	// one and would be accepted; size against the one-packet minimum instead.
-	alignas(CFifo_t) std::array<uint8_t, CFIFO_TOTAL_MEMSIZE(1, kPacketSize) - 1> shortMem = {};
+	alignas(CFifo_t) std::array<uint8_t, BTHCICTLR_PKT_CFIFO_TOTAL_MEMSIZE(1, kPayloadSize) - 1> shortMem = {};
 	BtHciCtlrDev_t tooSmall = {};
 	cfg.pRxFifoMem = shortMem.data();
 	cfg.RxFifoMemSize = static_cast<int>(shortMem.size());

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* ESP32-C6, controller 898f73c. HCI broadcaster and single peripheral link. */
+/* ESP32-C6, controller 898f73c. Private OS interface for the Espressif controller archive. */
 #include <string.h>
 #include "bluetooth/bt_app.h"
 #include "coredev/interrupt.h"
@@ -10,7 +10,8 @@
 #include "esp32_bt_phy.h"
 #include "idelay.h"
 #include "rng_esp32c6.h"
-#include "bt_ll_esp32c6.h"
+#include "bt_osi_esp32c6.h"
+#include "bt_esp32c6_private.h"
 
 typedef struct ble_npl_event Event_t;
 typedef struct ble_npl_eventq Queue_t;
@@ -63,10 +64,7 @@ static esp_bt_controller_config_t s_Cfg = {
 	.ble_scan_rsp_data_max_len = 255,
 	.ble_ll_cfg_num_hci_cmd_pkts = 1,
 	.ble_ll_ctrl_proc_timeout_ms = 40000,
-	.nimble_max_connections = 1,
 	.ble_whitelist_size = 4,
-	.ble_acl_buf_size = 255,
-	.ble_acl_buf_count = 4,
 	.ble_hci_evt_buf_size = 257,
 	.ble_multi_adv_instances = 1,
 	.ble_ext_adv_max_size = 255,
@@ -195,10 +193,12 @@ typedef struct {
 	ble_npl_event_fn *Handler;
 	void *pArg;
 	uint32_t Ticket;
+	bool Pending;
 } LlEvent_t;
 
 static LlEvent_t s_Event[32];
 static uint32_t s_Ticket;
+static volatile bool s_Retry;
 
 static void EventInit(Event_t *pEvt, ble_npl_event_fn *Handler, void *pArg)
 {
@@ -220,7 +220,7 @@ static void EventInit(Event_t *pEvt, ble_npl_event_fn *Handler, void *pArg)
 	pEvt->event = slot;
 	if (slot)
 	{
-		*slot = (LlEvent_t){ pEvt, Handler, pArg, 0 };
+		*slot = (LlEvent_t){ pEvt, Handler, pArg, 0, false };
 	}
 	else
 	{
@@ -235,6 +235,7 @@ static void EventDelete(Event_t *pEvt)
 	if (p)
 	{
 		p->Ticket = 0;
+		p->Pending = false;
 		p->pEvent = NULL;
 		pEvt->event = NULL;
 	}
@@ -247,6 +248,7 @@ static void EventReset(Event_t *pEvt)
 	if (p)
 	{
 		p->Ticket = 0;
+		p->Pending = false;
 	}
 }
 
@@ -264,6 +266,7 @@ static void EventDispatch(uint32_t Ticket, void *pCtx)
 	if (run)
 	{
 		p->Ticket = 0;
+		p->Pending = false;
 	}
 	Leave(state);
 	if (run)
@@ -277,8 +280,7 @@ static void EventPut(Queue_t *pQue, Event_t *pEvt)
 	LlEvent_t *p = pEvt->event;
 	uint32_t state;
 
-	/* Only the foreground HCI write posts this event. The generic H4
-	 * command waits for its response even before AppRun starts. */
+	/* Commands complete synchronously, including the initial HCI Reset. */
 	if (!p)
 	{
 		return;
@@ -296,13 +298,45 @@ static void EventPut(Queue_t *pQue, Event_t *pEvt)
 			s_Ticket++;
 		}
 		p->Ticket = s_Ticket;
-		if (!BtEvtQue(p->Ticket, p, EventDispatch))
-		{
-			p->Ticket = 0;
-			s_Status = -4;
-		}
+		p->Pending = s_Retry || !BtEvtQue(p->Ticket, p, EventDispatch);
+		s_Retry = p->Pending;
 	}
 	Leave(state);
+}
+
+/* Retry in ticket order after the application has drained the queue. */
+void Esp32C6OsiCheckStatus(void)
+{
+	uint32_t state;
+	unsigned i;
+	LlEvent_t *p;
+
+	while (s_Retry)
+	{
+		state = Enter();
+		p = NULL;
+		for (i = 0; i < sizeof(s_Event) / sizeof(s_Event[0]); i++)
+		{
+			if (s_Event[i].Pending && (!p || (int32_t)(s_Event[i].Ticket - p->Ticket) < 0))
+			{
+				p = &s_Event[i];
+			}
+		}
+		if (p)
+		{
+			p->Pending = !BtEvtQue(p->Ticket, p, EventDispatch);
+			if (p->Pending)
+			{
+				Leave(state);
+				return;
+			}
+		}
+		else
+		{
+			s_Retry = false;
+		}
+		Leave(state);
+	}
 }
 
 static bool EventQueued(Event_t *pEvt)
@@ -352,6 +386,7 @@ static Event_t *QueueGet(Queue_t *pQue, uint32_t Wait)
 		if (s_Event[i].Ticket)
 		{
 			s_Event[i].Ticket = 0;
+			s_Event[i].Pending = false;
 			return s_Event[i].pEvent;
 		}
 	}
@@ -468,8 +503,8 @@ typedef struct {
 	bool Active;
 } LlCallout_t;
 
-/* Link layer, scanner and one peripheral connection. */
-static LlCallout_t s_Callouts[12];
+/* Link layer, scanner and up to two peripheral connections. */
+static LlCallout_t s_Callouts[16];
 
 static void CalloutExpired(void *pArg)
 {
@@ -715,12 +750,16 @@ static int ControllerInit(void)
 	return 0;
 }
 
-int Esp32BtLlInit(void)
+int Esp32C6OsiInit(uint8_t Links, uint8_t Buffers, uint16_t DataLen, int8_t Power)
 {
 	int res;
 
 	if (!s_Started && !s_Status)
 	{
+		s_Cfg.nimble_max_connections = Links;
+		s_Cfg.ble_acl_buf_count = Buffers;
+		s_Cfg.ble_acl_buf_size = DataLen + 4U;
+		s_Cfg.ble_ll_tx_pwr_dbm = Power;
 		res = ControllerInit();
 		if (res || s_Status)
 		{

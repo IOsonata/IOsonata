@@ -5,10 +5,12 @@
 #include "bluetooth/bt_hci.h"
 #include "bluetooth/bt_hcievt.h"
 #include "bluetooth/bt_hci_ctlr.h"
+#if defined(ESP32C3)
+#include "esp32_bt_hci.h"
 #include "bluetooth/bt_hci_h4_ctlr.h"
+#endif
 #include "crypto/crypto_uecc.h"
 #include "syslog.h"
-#include "esp32_bt_hci.h"
 
 static unsigned s_RxCount;
 static unsigned s_RspCount;
@@ -117,12 +119,17 @@ static int ReceiveAcl()
 }
 
 #else
-extern "C" int Esp32BtLlInit(void) { return s_Ready ? 0 : -11; }
+extern "C" int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
+{
+	assert(links == 0 && buffers == 4 && len == 251 && power == 0);
+	return s_Ready ? 0 : -11;
+}
+extern "C" void Esp32C6OsiCheckStatus(void) {}
 
 struct os_mbuf {
 	uint16_t len;
 	uint8_t first[4];
-	uint8_t rest[BT_HCI_H4_PKT_MAXLEN];
+	uint8_t rest[BT_HCI_CTLR_MTU_MAX];
 };
 
 static int (*s_EvtCb)(uint8_t *, void *);
@@ -211,7 +218,7 @@ static int ReceiveAcl()
 }
 #endif
 
-// Only the vendor side is simulated. The real H4 command wait must
+// Only the vendor side is simulated. The host must
 // consume Command Complete before the application starts running events.
 static void Respond(void)
 {
@@ -228,16 +235,38 @@ static void Respond(void)
 
 int main()
 {
-	alignas(CFifo_t) static uint8_t pktmem[BT_HCI_H4_PKTMEM_SIZE(2)];
 	BtHciCtlrCfg_t cfg = {};
+#if defined(ESP32C3)
+	alignas(CFifo_t) static uint8_t pktmem[BT_HCI_H4_PKTMEM_SIZE(2)];
 	uint8_t malformed[] = { 0x0E, 4, 1 };
 	const int depth = BT_HCI_H4_CTLR_PKT_COUNT;
+	const unsigned initial = 1;
+	const unsigned burst = BT_HCI_H4_CTLR_RX_BURST;
+#else
+	const unsigned initial = 0;
+	const unsigned burst = 4;
+	const unsigned depth = 4;
+#endif
 	unsigned i;
 
 	cfg.RxHandler = Receive;
 	s_Hci.Command = BtHciCtlrCommand;
+#if defined(ESP32C3)
 	assert(!BtHciCtlrH4Open(pktmem, 0));
 	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, s_Complete, sizeof(s_Complete)) != 0);
+#else
+	cfg.Role = BT_GAP_ROLE_CENTRAL;
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CENTRAL_SUPPORT);
+	cfg.Role = BT_GAP_ROLE_PERIPHERAL;
+	cfg.CentralDevMax = 3;
+	BtHciCtlrPeripheralSupport();
+	BtHciCtlrLinkSupport();
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CFG_SET);
+	cfg.Role = BT_GAP_ROLE_BROADCASTER;
+	cfg.CentralDevMax = 1;
+#endif
 	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
 	assert(!s_SubmitCount);
 #if defined(ESP32C3)
@@ -256,13 +285,15 @@ int main()
 #endif
 	assert(BtHciCtlrEnable(&s_Ctlr, &cfg));
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_NONE);
-	assert(!BtHciCtlrH4Open(pktmem, sizeof(pktmem)));
-	assert(s_SubmitCount == 1 && s_NotifyCount == 1 && s_RspCount == 1);
+	assert(s_SubmitCount == 1 && s_NotifyCount == initial && s_RspCount == 1);
 	assert(s_Hci.CmdCredit == 1);
+#if defined(ESP32C3)
+	assert(!BtHciCtlrH4Open(pktmem, sizeof(pktmem)));
 	Dispatch();
 	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, malformed, sizeof(malformed)) != 0);
 	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)) != 0);
-	assert(s_NotifyCount == 1);
+#endif
+	assert(s_NotifyCount == initial);
 
 	s_Full = true;
 	for (i = 0; i < depth; i++)
@@ -272,9 +303,9 @@ int main()
 	s_Full = false;
 	BtHciCtlrCheckStatus();
 	BtHciCtlrCheckStatus();
-	assert(s_NotifyCount == 2);
+	assert(s_NotifyCount == initial + 1);
 	Dispatch();
-	assert(s_RxCount == BT_HCI_H4_CTLR_RX_BURST);
+	assert(s_RxCount == burst);
 	while (s_Queued)
 		Dispatch();
 	assert(s_RxCount == depth);

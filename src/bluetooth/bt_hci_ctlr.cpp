@@ -108,17 +108,20 @@ static void BtHciCtlrIntrfPowerOff(DevIntrf_t * const) {}
 // Create the RX fifo in the given memory and bind the receive entry to it.
 static bool BtHciCtlrRxFifoSet(BtHciCtlrDev_t * const pDev, uint8_t *pMem, uint32_t MemSize)
 {
+	size_t stride = BTHCICTLR_PKT_STRIDE(pDev->PacketSize);
+
 	// CFifo stores its header directly in the supplied block and therefore
 	// requires word-aligned memory. It also accepts a block too small for one
 	// element by returning a FIFO with MaxIdxCnt == 0, so enforce one complete
 	// controller packet here before initialization.
 	if (((uintptr_t)pMem & (alignof(CFifo_t) - 1U)) != 0 ||
-		MemSize < CFIFO_TOTAL_MEMSIZE(1, pDev->PacketSize))
+		stride < pDev->PacketSize || stride > UINT32_MAX - sizeof(CFifo_t) ||
+		MemSize < CFIFO_TOTAL_MEMSIZE(1, stride))
 	{
 		return false;
 	}
 
-	pDev->hRxFifo = CFifoInit(pMem, MemSize, (uint32_t)pDev->PacketSize, true);
+	pDev->hRxFifo = CFifoInit(pMem, MemSize, (uint32_t)stride, true);
 	if (pDev->hRxFifo == nullptr)
 	{
 		return false;

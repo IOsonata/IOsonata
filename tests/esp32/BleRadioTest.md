@@ -6,11 +6,10 @@ projects. On C6, `BtAppInit()` starts a connectable peripheral named
 `BtAppInitUserServices()` to use the standard GAP and GATT services.
 The C3 test remains a broadcaster and C3 cold boot is deferred.
 
-The C6 port targets one advertising set and one peripheral connection
-with controller 898f73c. The C6 H4 transport starts the PHY and link
-layer. The controller's request to start its link layer performs one-time
-PHY and HCI setup inline. The port never enters the vendor task loop.
-The generic H4 command path runs synchronously. The C6 MAC and RTC
+The ESP32-C6 port uses controller 898f73c for one advertising set and
+up to two peripheral links. The application selects the role and link count.
+The controller initializes the PHY and HCI callbacks at startup.
+The C6 MAC and RTC
 interrupt handlers use CPU inputs 16 and 17. The controller's existing
 alarm queue handles connection timeouts. On expiry, the interrupt posts
 the event through `BtEvtQue()` for foreground processing. Stopping or
@@ -19,6 +18,23 @@ rearming a timeout invalidates any queued expiry.
 The previous C6 broadcaster passed over-the-air discovery and discovery
 after a power cycle. The peripheral test below requires board validation.
 Pairing, scanning and controller sleep are outside this test.
+
+## Generic C6 examples
+
+Build the ESP32C6 library and select the matching Debug or Release
+configuration in the example. The managed projects under
+`RISCV/Espressif/ESP32C/ESP32C6/exemples` link the shared applications in
+`exemples/bluetooth`. Use UART0 at 1000000 baud, 8N1, TX GPIO16 and RX GPIO17.
+
+1. Run `BleAdvertiser`. Refresh the scanner and check for `Advertising`
+   before and after a power cycle. The four LED outputs use GPIO6, 7, 10 and 11.
+2. Run `UartBleDemo` and connect to `UARTDemo`. Enable notifications on the
+   UART service. Write a short string without response and check the same
+   bytes on UART0. Send a different string to UART0 and check the notification.
+   Check the clock request log for zero failures. GPIO6 indicates connection
+   and the GPIO9 button toggles the UART.
+3. Repeat after disconnecting. With a second central, check that advertising
+   continues after the first connection and the second central can connect.
 
 ## C6 clock ownership
 
@@ -118,13 +134,13 @@ On C3, a disabled controller still reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.
 
 ## Controller interface
 
-The ESP32 libraries select the same `bt_app_hci.cpp` and
-`bt_hci_h4_ctlr.cpp` as the UART and IPC controller ports.
-`BtHciCtlrH4Open()` connects the H4 packet interface to C3 VHCI or C6
-command and ACL buffers. The generic H4 controller issues HCI Reset and
-waits for Command Complete before the application event loop starts.
-Received events and ACL packets use `BtEvtQue()`. If the queue was full,
-`BtAppCheckStatus()` calls `BtHciCtlrCheckStatus()` to retry delivery.
+Both targets use the generic host in `bt_app_hci.cpp`. C3 uses H4 over VHCI.
+On C6, `BtHciCtlrStart()` configures the controller archive from
+`BtHciCtlrCfg_t`. Command responses go directly to the host receive handler,
+including Reset before the application event loop starts. Other events and
+ACL packets use the generic controller FIFO. If `BtEvtQue()` refuses work,
+`BtHciCtlrCheckStatus()` retries pending controller events and FIFO delivery.
+The private Espressif OS interface supplies the archive callbacks.
 
 ## Host tests
 
@@ -162,7 +178,8 @@ and baseband functions. It tests a stopped RNG and a changing low byte through
 the production random callback. It checks startup, Reset Command
 Complete, an unsupported vendor command, extended advertising parameters
 and data, five broadcaster and five connectable enable/disable cycles,
-pool reuse and event cancellation. It also drives the RTC interrupt
+pool reuse, event cancellation and retry after queue refusal. It repeats
+the tests with zero, one and two configured links. It also drives the RTC interrupt
 through the installed controller handler and checks rearming, cancellation,
 slot reuse and deferred dispatch.
 Each cycle checks the addresses of all three advertising descriptors
