@@ -139,6 +139,16 @@ struct BtGattChar_t {} g_UartChars[1];
 static bool s_bUartRxPending, enabled, busy;
 static uint8_t s_UartRxBuff[20], data[49], sent[49];
 static int s_UartRxBuffLen, offset, total;
+#define UART_RX_LED_PORT 2
+#define UART_RX_LED_PIN 1
+#define BLE_NOTIFY_LED_PORT 2
+#define BLE_NOTIFY_LED_PIN 2
+static int rxSignals, txSignals;
+static void IOPinToggle(int port, int pin) {
+	assert(port == 2 && (pin == 1 || pin == 2));
+	if (pin == 1) ++rxSignals;
+	else ++txSignals;
+}
 static void UartRxQue() { s_bUartRxPending = true; }
 struct {
 	int Rx(uint8_t *dst, int size) {
@@ -165,13 +175,16 @@ int main() {
 	for (unsigned i = 0; i < sizeof(data); ++i) data[i] = i;
 	UartRxChedHandler(0, nullptr);
 	assert(!s_bUartRxPending && !total && offset == 20);
+	assert(rxSignals == 1 && txSignals == 0);
 	enabled = true;
 	UartNotifyEnabled(g_UartChars, true, 0);
 	assert(s_bUartRxPending);
 	UartRxChedHandler(0, nullptr);
 	assert(total == 20 && s_bUartRxPending);
+	assert(rxSignals == 1 && txSignals == 0);
 	UartRxChedHandler(0, nullptr);
 	assert(!s_bUartRxPending && offset == 40 && total == 20);
+	assert(rxSignals == 2 && txSignals == 0);
 	for (int i = 0; i < 3; ++i) {
 		busy = false;
 		UartNotifyComplete(g_UartChars, 0);
@@ -179,6 +192,7 @@ int main() {
 		UartRxChedHandler(0, nullptr);
 	}
 	assert(total == sizeof(data) && !memcmp(sent, data, sizeof(data)));
+	assert(rxSignals == 3 && txSignals == 3);
 	assert(!s_bUartRxPending);
 }
 '''

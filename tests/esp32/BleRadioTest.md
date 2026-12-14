@@ -72,7 +72,20 @@ Only the peripheral can confirm receipt. Counters accumulate until reset.
 
 ### Check the peripheral independently
 
-If the C6 reports `request=ack` but no notifications, leave it connected.
+On the IBK-NRF54L15, start with just one connected and subscribed client.
+LED3 indicates the connection. Send one `Z` without a line ending from
+the IBK terminal at 1000000 baud, 8N1, no flow control. Watch for a
+change in each LED. Two quick toggles can look like no change.
+
+- LED1 toggles when the demo reads a new packet from the UART. If it
+  stays unchanged on a fresh start, check the input on P0.00 and try
+  sending `12345678` in one burst to fill an eight-byte DMA buffer.
+- LED2 toggles on a BLE notification transmit completion. If only LED1
+  changes, check the subscription and read the characteristic below.
+  If both change, check the client's notification count. A transmit
+  completion alone does not confirm delivery to the client application.
+
+For a comparison with two clients, leave the C6 connected after `request=ack`.
 With a free second slot on the IBK-NRF54L15 running UartBleDemo, connect
 a phone to `UARTDemo`. In nRF Connect, select the BlueIO UART RX
 characteristic (UUID starting with `00000102`, Read and Notify).

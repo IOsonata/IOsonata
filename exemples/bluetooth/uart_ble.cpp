@@ -412,6 +412,9 @@ static void UartNotifyComplete(BtGattChar_t *pChar, int CharIdx)
 {
 	(void)pChar;
 	(void)CharIdx;
+#if defined(BLE_NOTIFY_LED_PORT) && defined(BLE_NOTIFY_LED_PIN)
+	IOPinToggle(BLE_NOTIFY_LED_PORT, BLE_NOTIFY_LED_PIN);
+#endif
 	UartRxQue();
 }
 
@@ -423,6 +426,12 @@ void UartRxChedHandler(uint32_t Evt, void *pCtx)
 	if (s_UartRxBuffLen <= 0)
 	{
 		s_UartRxBuffLen = g_Uart.Rx(s_UartRxBuff, sizeof(s_UartRxBuff));
+#if defined(UART_RX_LED_PORT) && defined(UART_RX_LED_PIN)
+		if (s_UartRxBuffLen > 0)
+		{
+			IOPinToggle(UART_RX_LED_PORT, UART_RX_LED_PIN);
+		}
+#endif
 	}
 	if (s_UartRxBuffLen > 0 &&
 		BtAppNotify(&g_UartChars[0], s_UartRxBuff, (uint16_t)s_UartRxBuffLen))
