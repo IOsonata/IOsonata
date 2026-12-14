@@ -119,14 +119,19 @@ stability. Connections must be checked with a connectable BLE example.
 
 ## Shared clock requests during BLE writes
 
-The shared `exemples/bluetooth/uart_ble.cpp` example now queues a
-balanced two-request HF clock test each time a client writes the BLE
-UART characteristic. The request check executes on the application
-event queue, not inside the GATT callback. Every 32 completed checks,
-the example logs:
+The default `UartBleDemo` forwards BLE writes to the UART without clock
+checks or diagnostic text. For this test only, define `UART_BLE_CLOCK_TEST=1`
+in the application's C++ preprocessor settings or in its `src/board.h`.
+The diagnostic shares the UART with the payload. Remove the definition
+and rebuild before testing data integrity.
+
+The first write prints `BLE GATT write received`. The application queues
+two balanced HF clock requests. Writes arriving while a check is pending
+share that check. The UART reports the first completed check, every eighth
+check and any failure.
 
 ```text
-BLE clock requests: 32 checks, 0 failures
+BLE clock requests: 8 checks, 0 failures
 ```
 
 The nRF52832 `UartBleDemo` board description selects 32.768 kHz LFRC

@@ -104,7 +104,85 @@ static void Drain() {
 		code += ('Fill(); s_bClockCheckPending = true; s_bClockCheckQueued = false;\n'
 				 'Drain(); assert(clockCalls == 1 && !s_bClockCheckPending);\n')
 	code += 'assert(AppCheckStatus()); }\n'
-	cases.append((name + '_retry', code, []))
+	cases.append((name + '_retry', code, ['-DUART_BLE_CLOCK_TEST=1'] if name == 'uart_ble' else []))
+
+# The default bridge must forward even binary writes without clock or log work.
+code = r'''
+struct BtGattChar_t {};
+static uint8_t received[64];
+static unsigned count;
+struct {
+	void Tx(uint8_t *data, int len) {
+		assert(count + len <= sizeof(received));
+		memcpy(received + count, data, len);
+		count += len;
+	}
+} g_Uart;
+'''
+code += function(source('exemples/bluetooth/uart_ble.cpp'), 'UartTxSrvcCallback')
+code += r'''
+int main() {
+	uint8_t data[] = {'h', 'e', 'l', 'l', 'o', 0, 0xff, '\r', '\n'};
+	for (auto &byte : data) UartTxSrvcCallback(nullptr, &byte, 0, 1);
+	UartTxSrvcCallback(nullptr, data, 0, sizeof(data));
+	assert(count == 2 * sizeof(data));
+	assert(!memcmp(received, data, sizeof(data)));
+	assert(!memcmp(received + sizeof(data), data, sizeof(data)));
+}
+'''
+cases.append(('uart_ble_payload', code, []))
+
+# A short burst before subscription and a full BLE TX queue both retain data.
+peripheral = source('exemples/bluetooth/uart_ble.cpp')
+code = r'''
+struct BtGattChar_t {} g_UartChars[1];
+static bool s_bUartRxPending, enabled, busy;
+static uint8_t s_UartRxBuff[20], data[49], sent[49];
+static int s_UartRxBuffLen, offset, total;
+static void UartRxQue() { s_bUartRxPending = true; }
+struct {
+	int Rx(uint8_t *dst, int size) {
+		int n = sizeof(data) - offset;
+		if (n > size) n = size;
+		memcpy(dst, data + offset, n);
+		offset += n;
+		return n;
+	}
+} g_Uart;
+static int BtAppNotify(BtGattChar_t *ch, uint8_t *buf, uint16_t len) {
+	assert(ch == g_UartChars && len && len <= 20);
+	if (!enabled || busy) return 0;
+	memcpy(sent + total, buf, len);
+	total += len;
+	busy = true;
+	return 1;
+}
+'''
+for name in ['UartNotifyEnabled', 'UartNotifyComplete', 'UartRxChedHandler']:
+	code += function(peripheral, name)
+code += r'''
+int main() {
+	for (unsigned i = 0; i < sizeof(data); ++i) data[i] = i;
+	UartRxChedHandler(0, nullptr);
+	assert(!s_bUartRxPending && !total && offset == 20);
+	enabled = true;
+	UartNotifyEnabled(g_UartChars, true, 0);
+	assert(s_bUartRxPending);
+	UartRxChedHandler(0, nullptr);
+	assert(total == 20 && s_bUartRxPending);
+	UartRxChedHandler(0, nullptr);
+	assert(!s_bUartRxPending && offset == 40 && total == 20);
+	for (int i = 0; i < 3; ++i) {
+		busy = false;
+		UartNotifyComplete(g_UartChars, 0);
+		assert(s_bUartRxPending);
+		UartRxChedHandler(0, nullptr);
+	}
+	assert(total == sizeof(data) && !memcmp(sent, data, sizeof(data)));
+	assert(!s_bUartRxPending);
+}
+'''
+cases.append(('uart_ble_notify_retry', code, []))
 
 usb = source('exemples/bluetooth/usb_cdc_ble_central.cpp')
 taktos = source('exemples/bluetooth/usb_cdc_ble_central_taktos.cpp')

@@ -21,7 +21,7 @@ class UartRxSourceChecks(unittest.TestCase):
         self.assertNotIn("NRFX_UARTE_TASKS_STARTRX", errors)
 
     def test_dma_end_owns_rearm(self):
-        complete = self.source.split("static void nRFUARTRxDmaEnd(", 1)[1]
+        complete = self.source.split("static bool nRFUARTRxDmaEnd(", 1)[1]
         complete = complete.split("static void nRFUARTPollRx(", 1)[0]
         self.assertIn("NRFX_UARTE_EVENTS_ENDRX", complete)
         self.assertIn("NRFX_UARTE_TASKS_STARTRX", complete)

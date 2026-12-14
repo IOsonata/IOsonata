@@ -48,9 +48,18 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "iopinctrl.h"
 #include "app_evt_handler.h"
 #include "coredev/interrupt.h"
-#include "syslog.h"
 
 #include "board.h"
+
+// Enable only for the connected clock test in exemples/misc/hfxo_test_ble.md.
+// Its log shares the UART with the data stream.
+#ifndef UART_BLE_CLOCK_TEST
+#define UART_BLE_CLOCK_TEST		0
+#endif
+
+#if UART_BLE_CLOCK_TEST
+#include "syslog.h"
+#endif
 
 #ifdef CORE_PINS
 static const IOPinCoreCfg_t s_CorePins[] = CORE_PINS;
@@ -88,6 +97,8 @@ static const IOPinCoreCfg_t s_CorePins[] = CORE_PINS;
 #define BLE_UART_UUID_RX_CHAR		BLUEIO_UUID_UART_RX_CHAR		//!< Command control characteristic
 
 void UartTxSrvcCallback(BtGattChar_t *pChar, uint8_t *pData, int Offset, int Len);
+static void UartNotifyEnabled(BtGattChar_t *pChar, bool Enable, uint16_t ConnHdl);
+static void UartNotifyComplete(BtGattChar_t *pChar, int CharIdx);
 
 #ifdef MCU_OSC
 McuOsc_t g_McuOsc = MCU_OSC;
@@ -115,7 +126,9 @@ BtGattChar_t g_UartChars[] = {
 	// Read + Notify (server-pushed value, peer can also subscribe)
 	BT_CHAR(BLE_UART_UUID_RX_CHAR, PACKET_SIZE,
 			BT_GATT_CHAR_PROP_READ | BT_GATT_CHAR_PROP_NOTIFY,
-			s_RxCharDescString),
+			s_RxCharDescString,
+			.SetNotifCB = UartNotifyEnabled,
+			.TxCompleteCB = UartNotifyComplete),
 	// Write Without Response (command sink, callback consumes)
 	BT_CHAR(BLE_UART_UUID_TX_CHAR, PACKET_SIZE,
 			BT_GATT_CHAR_PROP_WRITE_WORESP,
@@ -217,6 +230,15 @@ const UARTCfg_t g_UartCfg = {
 /// UART object instance
 UART g_Uart;
 
+// Pending stays set through queue refusal until the callback runs.
+static volatile bool s_bUartRxPending = false;
+
+void UartRxChedHandler(uint32_t Evt, void *pCtx);
+
+static uint8_t s_UartRxBuff[PACKET_SIZE];
+static int s_UartRxBuffLen = 0;
+
+#if UART_BLE_CLOCK_TEST
 // SysLog store. With the UART attached at init, each record goes out as it
 // is logged. 16 records of 128 bytes, non blocking, so a burst the UART
 // cannot keep up with drops the oldest lines rather than the newest.
@@ -229,22 +251,15 @@ static const SysLogCfg_t s_SysLogCfg = {
 	.bBlocking = false
 };
 
-// Pending stays set through queue refusal until the callback runs.
-static volatile bool s_bUartRxPending = false;
-static volatile bool s_bUartRxTimeout = false;
 static volatile bool s_bSysLogFlushPending = false;
-
-void UartRxChedHandler(uint32_t Evt, void *pCtx);
 static void SysLogFlushEvt(uint32_t Evt, void *pCtx);
 
-static uint8_t s_UartRxBuff[PACKET_SIZE];
-static int s_UartRxBuffLen = 0;
 static uint32_t s_ClockCheckCount;
 static uint32_t s_ClockCheckFailures;
 static uint32_t s_ClockGATTWrites;
 static volatile bool s_bClockCheckPending;
 static bool s_bClockCheckQueued;
-
+#endif
 
 static void UartRxQue(void)
 {
@@ -258,6 +273,7 @@ static void UartRxQue(void)
 	EnableInterrupt(state);
 }
 
+#if UART_BLE_CLOCK_TEST
 static void SysLogFlushQue(void)
 {
 	uint32_t state = DisableInterrupt();
@@ -303,12 +319,14 @@ static void ClockCheckEvt(uint32_t Evt, void *pCtx)
 			(unsigned)s_ClockCheckCount, (unsigned)s_ClockCheckFailures);
 	}
 }
+#endif
 
 void UartTxSrvcCallback(BtGattChar_t *pChar, uint8_t *pData, int Offset, int Len)
 {
 	(void)pChar;
 	(void)Offset;
 	g_Uart.Tx(pData, Len);
+#if UART_BLE_CLOCK_TEST
 	s_ClockGATTWrites++;
 	if (s_ClockGATTWrites == 1U)
 	{
@@ -319,6 +337,7 @@ void UartTxSrvcCallback(BtGattChar_t *pChar, uint8_t *pData, int Offset, int Len
 		s_bClockCheckPending = true;
 		s_bClockCheckQueued = AppEvtHandlerQue(0U, nullptr, ClockCheckEvt);
 	}
+#endif
 }
 
 void BtAppPeriphEvtHandler(uint32_t Evt, void * const pCtx)
@@ -353,11 +372,13 @@ void HardwareInit()
 {
 	g_bUartState = g_Uart.Init(g_UartCfg);
 
+#if UART_BLE_CLOCK_TEST
 	// Route SysLog to the same UART so the SMP/ATT stack traces (SMP_TRACE,
 	// DEBUG_PRINTF) appear here alongside the application output. Without this
 	// the stack pairs/runs silently and no trace is seen.
 	SysLogInit(SysLogGet(), &s_SysLogCfg, (DevIntrf_t *)g_Uart, 0,
 			   nullptr, 0);
+#endif
 
 	IOPinCfg(s_LedPins, s_NbLedPins);
 
@@ -376,14 +397,22 @@ void BtAppInitUserData()
 {
 }
 
-void BtAppEvtConnected(uint16_t ConnHdl)
+// A link can be up before the peer enables notifications.
+static void UartNotifyEnabled(BtGattChar_t *pChar, bool Enable, uint16_t ConnHdl)
 {
+	(void)pChar;
 	(void)ConnHdl;
-	// Retry a frame held while the BLE link had no notification recipient.
-	if (s_UartRxBuffLen > 0)
+	if (Enable)
 	{
 		UartRxQue();
 	}
+}
+
+static void UartNotifyComplete(BtGattChar_t *pChar, int CharIdx)
+{
+	(void)pChar;
+	(void)CharIdx;
+	UartRxQue();
 }
 
 void UartRxChedHandler(uint32_t Evt, void *pCtx)
@@ -391,7 +420,7 @@ void UartRxChedHandler(uint32_t Evt, void *pCtx)
 	(void)Evt;
 	(void)pCtx;
 	s_bUartRxPending = false;
-	if (s_UartRxBuffLen == 0)
+	if (s_UartRxBuffLen <= 0)
 	{
 		s_UartRxBuffLen = g_Uart.Rx(s_UartRxBuff, sizeof(s_UartRxBuff));
 	}
@@ -399,9 +428,12 @@ void UartRxChedHandler(uint32_t Evt, void *pCtx)
 		BtAppNotify(&g_UartChars[0], s_UartRxBuff, (uint16_t)s_UartRxBuffLen))
 	{
 		s_UartRxBuffLen = 0;
+		// Coalesced UART events can leave more than one packet in the FIFO.
+		UartRxQue();
 	}
 }
 
+#if UART_BLE_CLOCK_TEST
 static void SysLogFlushEvt(uint32_t Evt, void *pCtx)
 {
 	(void)Evt;
@@ -409,32 +441,33 @@ static void SysLogFlushEvt(uint32_t Evt, void *pCtx)
 	s_bSysLogFlushPending = false;
 	(void)SysLogFlush(SysLogGet());
 }
+#endif
 
 int UartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, int BufferLen)
 {
-	int cnt = 0;
-	uint8_t buff[20];
+	(void)pDev;
+	(void)pBuffer;
+	(void)BufferLen;
 
 	switch (EvtId)
 	{
 		case DEVINTRF_EVT_RX_TIMEOUT:
-			s_bUartRxTimeout = true;
-			UartRxQue();
-			break;
 		case DEVINTRF_EVT_RX_DATA:
 			UartRxQue();
 			break;
 		case DEVINTRF_EVT_TX_READY:
+#if UART_BLE_CLOCK_TEST
 			if (CFifoPeek(SysLogGet()->hFifo) != nullptr)
 			{
 				SysLogFlushQue();
 			}
+#endif
 			break;
 		case DEVINTRF_EVT_STATECHG:
 			break;
 	}
 
-	return cnt;
+	return 0;
 }
 
 //
@@ -462,13 +495,13 @@ int main()
 
 	HardwareInit();
 
-	SysLogPrintf(SysLogGet(), "UART over BLE\r\n");
+	g_Uart.printf("UART over BLE\r\n");
 
 	//g_Uart.Disable();
 
 	if (!BtAppInit(&s_BleAppCfg))
 	{
-		SysLogPrintf(SysLogGet(), "BtAppInit failed\r\n");
+		g_Uart.printf("BtAppInit failed\r\n");
 		while (true)
 		{
 			__NOP();
@@ -479,7 +512,7 @@ int main()
 
 	// AppRun is not expected to return. Keep embedded startup from falling
 	// through newlib exit if it ever does.
-	SysLogPrintf(SysLogGet(), "AppRun returned\r\n");
+	g_Uart.printf("AppRun returned\r\n");
 	while (true)
 	{
 		__NOP();
@@ -502,6 +535,7 @@ bool AppCheckStatus(void)
 		{
 			(void)AppEvtHandlerQue(0, nullptr, UartRxChedHandler);
 		}
+#if UART_BLE_CLOCK_TEST
 		if (s_bSysLogFlushPending)
 		{
 			(void)AppEvtHandlerQue(0, nullptr, SysLogFlushEvt);
@@ -510,10 +544,13 @@ bool AppCheckStatus(void)
 		{
 			s_bClockCheckQueued = AppEvtHandlerQue(0U, nullptr, ClockCheckEvt);
 		}
+#endif
 	}
 	idle = s_bUartRxPending == false &&
+#if UART_BLE_CLOCK_TEST
 		s_bSysLogFlushPending == false &&
 		!s_bClockCheckPending &&
+#endif
 		AppEvtHandlerPending() == false;
 	EnableInterrupt(state);
 	return idle;

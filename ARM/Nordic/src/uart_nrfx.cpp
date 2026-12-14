@@ -396,14 +396,14 @@ static void nRFUARTPollTx(nRFUartDev_t * const dev)
  * off instead of receiving bytes there is no room for. nRFUARTRxData starts
  * the transfer once the reader has made room.
  */
-static void nRFUARTRxDmaEnd(nRFUartDev_t * const dev)
+static bool nRFUARTRxDmaEnd(nRFUartDev_t * const dev)
 {
+	int l = NRFX_UARTE_RXD_AMOUNT(dev->pDmaReg);
+	uint8_t *src = dev->RxDmaMem;
+
 	dev->pDmaReg->EVENTS_RXDRDY = 0;
 	NRFX_UARTE_EVENTS_ENDRX(dev->pDmaReg) = 0;
 	dev->RxDmaCnt = 0;
-
-	int l = NRFX_UARTE_RXD_AMOUNT(dev->pDmaReg);
-	uint8_t *src = dev->RxDmaMem;
 
 	while (l > 0)
 	{
@@ -428,6 +428,8 @@ static void nRFUARTRxDmaEnd(nRFUartDev_t * const dev)
 		dev->pUartDev->bRxReady = false;
 		NRFX_UARTE_TASKS_STARTRX(dev->pDmaReg) = 1;
 	}
+
+	return src != dev->RxDmaMem;
 }
 
 /**
@@ -466,6 +468,7 @@ static void UartIrqHandler(int DevNo, DevIntrf_t * const pDev)
 	nRFUartDev_t *dev = (nRFUartDev_t *)pDev->pDevData;
 	int len = 0;
 	int cnt = 0;
+	bool rxData = false;
 #ifdef UARTE_PRESENT
 	bool txEnd;
 	int txLen;
@@ -509,7 +512,9 @@ static void UartIrqHandler(int DevNo, DevIntrf_t * const pDev)
 #ifdef UARTE_PRESENT
 	if (NRFX_UARTE_EVENTS_ENDRX(dev->pDmaReg))
 	{
-		nRFUARTRxDmaEnd(dev);
+		// RXDRDY can precede the DMA copy. Signal data only after the
+		// completed block is in the FIFO and RX has been rearmed.
+		rxData = nRFUARTRxDmaEnd(dev);
 	}
 	else
 #endif
@@ -536,7 +541,8 @@ static void UartIrqHandler(int DevNo, DevIntrf_t * const pDev)
 				}
 				*d = reg->RXD;
 				cnt++;
-			} while (reg->EVENTS_RXDRDY && cnt < NRFX_UART_HWFIFO_SIZE) ;
+			} while (reg->EVENTS_RXDRDY && cnt < NRFX_UART_HWFIFO_SIZE);
+			rxData = cnt > 0;
 		}
 		else
 #endif
@@ -544,13 +550,13 @@ static void UartIrqHandler(int DevNo, DevIntrf_t * const pDev)
 			reg->EVENTS_RXDRDY = 0;
 			dev->RxDmaCnt++;
 		}
-		if (dev->pUartDev->DevIntrf.EvtCB)
-		{
-			len = CFifoUsed(dev->pUartDev->hRxFifo);
-			cnt = dev->pUartDev->DevIntrf.EvtCB(&dev->pUartDev->DevIntrf, DEVINTRF_EVT_RX_DATA, NULL, len);
-		}
 	}
 
+	if (rxData && pDev->EvtCB)
+	{
+		len = CFifoUsed(dev->pUartDev->hRxFifo);
+		(void)pDev->EvtCB(pDev, DEVINTRF_EVT_RX_DATA, nullptr, len);
+	}
 
 	if (reg->EVENTS_TXDRDY)
 	{
