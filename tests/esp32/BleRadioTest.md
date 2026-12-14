@@ -67,6 +67,14 @@ channel assessment timer. The C6 port disables automatic channel assessment
 for this revision. Channel selection algorithm #2 remains enabled. The
 central demo still uses a single link.
 
+For a slow reconnect, compare the startup request with `timeout_ms` in
+the most recent `HCI link` record before resetting the peripheral. That
+record comes from a successful connection or parameter update. Use terminal
+timestamps to measure from reset to `BtAppEvtDisconnected`. The C6 has no
+signal for the instant the other board resets. Subtract the C6 millisecond
+timestamps for disconnect, target found, connected and UART service
+discovered to measure scanning, link establishment and discovery separately.
+
 If either direction is silent, send `stats` followed by Enter on the C6
 terminal after discovery and again after transferring a short string each
 way. The C6 reports the RX notification descriptor (CCCD) and its Write

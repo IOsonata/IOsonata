@@ -460,7 +460,8 @@ void BtAppEvtConnected(uint16_t ConnHdl)
 #endif
 	g_ConnectedDev.Conn.Hdl = ConnHdl;
 	s_bConnecting = false;
-	g_Uart.printf("BtAppEvtConnected ConnHdl = %d (0x%x)\r\n", ConnHdl, ConnHdl);
+	g_Uart.printf("[%lu ms] BtAppEvtConnected ConnHdl = %d (0x%x)\r\n",
+				(unsigned long)BtGattMsTick(), ConnHdl, ConnHdl);
 
 	// An accepted request starts negotiation. The stats command reads the PHY.
 	if (!BtGapSetPhy(ConnHdl, CENTRAL_PHY, CENTRAL_PHY, 0))
@@ -498,7 +499,8 @@ void BtAppEvtSecured(uint16_t ConnHdl)
 void BtAppEvtDisconnected(uint16_t ConnHdl)
 {
 	s_StreamActive = false;
-	g_Uart.printf("BtAppEvtDisconnected ConnHdl = %d (0x%x) \r\n", ConnHdl, ConnHdl);
+	g_Uart.printf("[%lu ms] BtAppEvtDisconnected ConnHdl = %d (0x%x) \r\n",
+				(unsigned long)BtGattMsTick(), ConnHdl, ConnHdl);
 
 	s_CccdState = CCCD_IDLE;
 	s_RxCccd = BT_ATT_HANDLE_INVALID;
@@ -551,7 +553,8 @@ bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvL
 		if (strcmp(name, TARGET_BRIDGE_DEV_NAME) == 0)
 		{
 			s_bConnecting = true;
-			g_Uart.printf("Found target '%s'. Stop Scan\r\n", TARGET_BRIDGE_DEV_NAME);
+			g_Uart.printf("[%lu ms] Found target '%s'. Stop Scan\r\n",
+						(unsigned long)BtGattMsTick(), TARGET_BRIDGE_DEV_NAME);
 			BtAppScanStop();
 
 			add.Type = AddrType;
@@ -683,7 +686,8 @@ void BtDeviceDiscovered(BtDevice_t *pDev)
 	g_BleRxCharHdl = pDev->pServices[sidx].characteristics[rxidx].characteristic.handle_value;
 	g_BleTxCharHdl = pDev->pServices[sidx].characteristics[txidx].characteristic.handle_value;
 
-	g_Uart.printf("UART service discovered: RX=0x%04X TX=0x%04X\r\n", g_BleRxCharHdl, g_BleTxCharHdl);
+	g_Uart.printf("[%lu ms] UART service discovered: RX=0x%04X TX=0x%04X\r\n",
+				(unsigned long)BtGattMsTick(), g_BleRxCharHdl, g_BleTxCharHdl);
 
 	// Enable notify on the RX characteristic (peripheral -> central stream).
 	// Notifications are turned on by writing to the CCCD, not the value handle.
@@ -1355,6 +1359,9 @@ int main()
 		return 1;
 	}
 
+	g_Uart.printf("Requested scan interval=%u ms window=%u ms supervision=%u ms\r\n",
+				  (unsigned)s_ScanParams.Param.Interval, (unsigned)s_ScanParams.Param.Duration,
+				  (unsigned)s_ConnParams.Timeout);
 	BtAppScan();
 
 	AppRun();

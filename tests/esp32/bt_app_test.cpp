@@ -32,6 +32,8 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 #include <cassert>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include "bluetooth/bt_app.h"
 #include "bluetooth/bt_hci.h"
@@ -66,6 +68,8 @@ static bool s_Connected[2];
 static bool s_Scanning;
 static bool s_Initiating;
 static unsigned s_Discoveries;
+static char s_LinkTiming[96];
+static uint16_t s_Timeout;
 static const uint8_t s_Address[] = { 1, 2, 3, 4, 5, 6 };
 #else
 static unsigned s_Reads;
@@ -156,6 +160,8 @@ static void Command(const uint8_t *pkt)
 			assert(!s_Scanning && !s_Initiating && pkt[2] == 26);
 			assert(!memcmp(pkt + 6, s_Address, sizeof(s_Address)));
 			assert(pkt[12] == 1);
+			assert(pkt[13] == 160 && pkt[14] == 0 && pkt[15] == 160 && pkt[16] == 0);
+			assert((pkt[23] | pkt[24] << 8) == s_Timeout / 10);
 			s_Initiating = true;
 			break;
 #endif
@@ -373,8 +379,20 @@ SysLog_t *SysLogGet(void)
 	return nullptr;
 }
 
-int SysLogPrintf(SysLog_t * const, const char *, ...)
+int SysLogPrintf(SysLog_t * const, const char *Format, ...)
 {
+#if defined(TEST_CENTRAL)
+	va_list args;
+
+	if (strncmp(Format, "HCI link ", 9) == 0)
+	{
+		va_start(args, Format);
+		vsnprintf(s_LinkTiming, sizeof(s_LinkTiming), Format, args);
+		va_end(args);
+	}
+#else
+	(void)Format;
+#endif
 	return 0;
 }
 
@@ -408,7 +426,7 @@ bool BtAppScanReport(int8_t Rssi, uint8_t Type, uint8_t Addr[6], size_t Len, uin
 	memcpy(peer.Addr, Addr, sizeof(peer.Addr));
 	params.IntervalMin = 15;
 	params.IntervalMax = 30;
-	params.Timeout = 4000;
+	params.Timeout = s_Timeout;
 	BtAppScanStop();
 	assert(BtGapConnect(&peer, &params));
 	return false;
@@ -434,6 +452,11 @@ static void TestCentral()
 	uint8_t connected[] = {
 		0x3e, 19, 1, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 24, 0, 0, 0, 144, 1, 0
 	};
+	uint8_t enhanced[] = {
+		0x3e, 31, 0x0a, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6,
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 144, 1, 0
+	};
+	uint8_t updated[] = { 0x3e, 10, 3, 0, 0, 0, 12, 0, 0, 0, 100, 0 };
 	uint8_t disconnected[] = { 5, 4, 0, 0, 0, 0x13 };
 	os_mbuf mtu = { { 0, 0x20, 7, 0, 3, 0, 4, 0, 3, 247, 0 }, 11 };
 	os_mbuf notification = { { 0, 0x20, 12, 0, 8, 0, 4, 0, 0x1b, 0x10, 0,
@@ -441,22 +464,34 @@ static void TestCentral()
 	unsigned i;
 
 	scan.Type = BTSCAN_TYPE_ACTIVE;
-	scan.Param.Interval = 1000;
+	scan.Param.Interval = 100;
 	scan.Param.Duration = 100;
 	assert(BtAppScanInit(&scan));
 	BtAppScan();
 	// Reuse the only link after repeated supervision timeouts and a clean disconnect.
 	for (i = 0; i < 6; i++)
 	{
+		s_Timeout = i ? 1000 : 4000;
+		s_LinkTiming[0] = 0;
 		disconnected[5] = i == 4 ? 0x13 : 0x08;
 		assert(s_Scanning && !s_Advertising);
 		assert(!s_Event(report, s_CtlrCtx));
 		Dispatch();
 		assert(s_Initiating && !s_Scanning);
 		s_Initiating = false;
-		assert(!s_Event(connected, s_CtlrCtx));
+		assert(!s_Event(i % 2 ? enhanced : connected, s_CtlrCtx));
 		Dispatch();
 		assert(s_Connected[0] && s_Discoveries == i);
+		// Simulate a 4 s completion even when the request was for 1 s.
+		assert(strstr(s_LinkTiming, "interval_us=30000 latency=0 timeout_ms=4000"));
+		updated[3] = 1;
+		assert(!s_Event(updated, s_CtlrCtx));
+		Dispatch();
+		assert(strstr(s_LinkTiming, "timeout_ms=4000"));
+		updated[3] = 0;
+		assert(!s_Event(updated, s_CtlrCtx));
+		Dispatch();
+		assert(strstr(s_LinkTiming, "interval_us=15000 latency=0 timeout_ms=1000"));
 		mtu.Data[9] = i ? 23 : 247;
 		assert(!s_Acl(&mtu, s_CtlrCtx));
 		Dispatch();
