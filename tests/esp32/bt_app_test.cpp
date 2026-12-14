@@ -414,6 +414,15 @@ bool BtAppScanReport(int8_t Rssi, uint8_t Type, uint8_t Addr[6], size_t Len, uin
 	return false;
 }
 
+static unsigned s_Notifications;
+
+void BtGattClientNotified(uint16_t ConnHdl, uint16_t ValHdl, uint8_t *pData, uint16_t Len)
+{
+	assert(ConnHdl == 0 && ValHdl == 0x0010);
+	assert(Len == 5 && !memcmp(pData, "Hello", 5));
+	s_Notifications++;
+}
+
 static void TestCentral()
 {
 	BtGapScanCfg_t scan = {};
@@ -427,6 +436,8 @@ static void TestCentral()
 	};
 	uint8_t disconnected[] = { 5, 4, 0, 0, 0, 0x13 };
 	os_mbuf mtu = { { 0, 0x20, 7, 0, 3, 0, 4, 0, 3, 247, 0 }, 11 };
+	os_mbuf notification = { { 0, 0x20, 12, 0, 8, 0, 4, 0, 0x1b, 0x10, 0,
+		'H', 'e', 'l', 'l', 'o' }, 16 };
 	unsigned i;
 
 	scan.Type = BTSCAN_TYPE_ACTIVE;
@@ -444,9 +455,13 @@ static void TestCentral()
 		assert(!s_Event(connected, s_CtlrCtx));
 		Dispatch();
 		assert(s_Connected[0] && s_Discoveries == i);
+		mtu.Data[9] = i ? 23 : 247;
 		assert(!s_Acl(&mtu, s_CtlrCtx));
 		Dispatch();
 		assert(s_Discoveries == i + 1);
+		assert(!s_Acl(&notification, s_CtlrCtx));
+		Dispatch();
+		assert(s_Notifications == i + 1);
 		assert(!s_Event(disconnected, s_CtlrCtx));
 		Dispatch();
 		assert(!s_Connected[0] && s_Scanning && !s_Advertising);

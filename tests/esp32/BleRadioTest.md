@@ -70,6 +70,21 @@ increases when typing on the peripheral. In the other direction,
 `retries` counts refused attempts and `queued` counts bytes still waiting.
 Only the peripheral can confirm receipt. Counters accumulate until reset.
 
+### Check the peripheral independently
+
+If the C6 reports `request=ack` but no notifications, leave it connected.
+With a free second slot on the IBK-NRF54L15 running UartBleDemo, connect
+a phone to `UARTDemo`. In nRF Connect, select the BlueIO UART RX
+characteristic (UUID starting with `00000102`, Read and Notify).
+Read its value once, then enable notifications on the phone.
+
+Send one character, for example `Z` (hex `5A`), from the Nordic UART
+terminal without a line ending. Check both clients, then explicitly read
+the characteristic again. Repeat with a different character. The peripheral
+stores the value before submitting notifications. A changing read value
+confirms the UART data reached the GATT database even if neither client
+received a notification. A read returns only the most recent value.
+
 ## C6 security and bonding with one phone
 
 Build the C6 library and `BleSecurityDemo/ioc` in the same configuration.
