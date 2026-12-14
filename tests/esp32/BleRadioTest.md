@@ -50,6 +50,19 @@ the Reset submission returned zero. The generic H4 code still checks
 the controller response. If output stops, capture the last line, including
 any partial command. UART interrupts must remain enabled to drain queued data.
 
+The two `2039` commands in `BtAdvStart()` disable set 0 before enabling it.
+For example, a successful start prints
+
+```text
+HCI 2039 enable 0 tx 0 status 0
+HCI 2039 enable 1 access address ready tx 0 status 0
+BtAppInit returned success
+```
+
+The test prints `ready` when the controller finishes generating the access
+address. The status comes from Command Complete. A value of -1 means the
+test saw no matching response before the transmit call returned.
+
 The line `RF calibration and Bluetooth baseband initialization returned`
 reports PHY progress. On C6, look for `BtAppInit returned success`.
 Check for the device name `IOsonata` with a separate BLE scanner. Confirm
@@ -64,6 +77,7 @@ If initialization fails, record the complete UART output. For C6 error
 | -2, -3 | Controller block pool or event storage exhausted |
 | -4, -5 | Event queue full or interrupt installation failed |
 | -6 | Requested software timeout |
+| -7 | Three identical RNG words before controller initialization |
 | -10 | Vendor interface registration |
 | -11 | Controller initialization check |
 | -12, -13 | Controller event brokers or packet pools |
@@ -111,8 +125,9 @@ Install the C6 radio files above. With xPack RISC-V GCC and
 python3 tests/esp32/run_c6_ble_archive.py
 ```
 
-This runs the installed controller archive with simulated registers, random
-input, interrupts and baseband functions. It checks startup, Reset Command
+This runs the installed controller archive with simulated registers, interrupts
+and baseband functions. It tests a stopped RNG and a changing low byte through
+the production random callback. It checks startup, Reset Command
 Complete, an unsupported vendor command, extended advertising parameters
 and data, ten enable/disable cycles, pool reuse and event cancellation.
 It cannot test radio timing, actual interrupt delivery or transmitted packets.

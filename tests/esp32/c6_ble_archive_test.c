@@ -32,6 +32,20 @@ static bool BtEvtQue(uint32_t Id, void *pCtx, void (*Handler)(uint32_t, void *))
 	return true;
 }
 
+/* Model the C6 byte source, leaving the production random callback in
+ * place. A raw word read would never vary the upper access address bits. */
+static bool s_Frozen = true;
+
+static void usDelay(uint32_t Us)
+{
+	static uint8_t sample;
+
+	if (!s_Frozen && Us >= 16 && (g_Registers[ESP32_LPPERI_BASE - 0x60000000U + 3] & 1))
+	{
+		g_Registers[ESP32_LPPERI_BASE - 0x60000000U + 8] = ++sample;
+	}
+}
+
 #include "../../RISCV/Espressif/src/bt_ll_esp32c6.c"
 
 int bt_bb_set_corr_thresh_le(void) { return 0; }
@@ -54,13 +68,6 @@ extern int r_ble_hci_trans_hs_cmd_tx(uint8_t *);
 static unsigned s_Received;
 static unsigned s_Runs;
 static uint8_t s_Reply[12];
-
-static uint32_t TestRandom(void)
-{
-	static uint32_t value = 0x12345678;
-
-	return ++value;
-}
 
 static int Receive(uint8_t *pEvt, void *pArg)
 {
@@ -99,7 +106,7 @@ static int Test(void)
 	static const uint8_t address[] = { 9, 16, 0 };
 	static const uint8_t expected[] = { 0x46, 0x33, 0x22, 0x11, 0xAB, 0x02 };
 	static const uint8_t params[] = {
-		0x36, 0x20, 25, 0, 16, 0, 160, 0, 0, 160, 0, 0, 7,
+		0x36, 0x20, 25, 0, 16, 0, 160, 0, 0, 240, 0, 0, 7,
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0
 	};
 	static const uint8_t data[] = { 0x37, 0x20, 7, 0, 3, 1, 3, 2, 1, 6 };
@@ -113,7 +120,11 @@ static int Test(void)
 
 	REG32(ESP32_EFUSE_BASE + 0x44) = 0x11223344;
 	REG32(ESP32_EFUSE_BASE + 0x48) = 0x02AB;
-	s_Ext._os_random = TestRandom;
+	if (ControllerInit() != -7 || s_IrqMask)
+	{
+		return 10;
+	}
+	s_Frozen = false;
 	if (Esp32BtLlInit() || Esp32BtLlInit() || s_IrqMask != 0x90)
 	{
 		return 1;
@@ -128,7 +139,7 @@ static int Test(void)
 	{
 		return 9;
 	}
-	if (!Command(params, 0) || !Command(data, 0))
+	if (!Command(params, 0) || !Command(data, 0) || !Command(disable, 0))
 	{
 		return 3;
 	}

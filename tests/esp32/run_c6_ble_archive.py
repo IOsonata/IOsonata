@@ -14,7 +14,7 @@ def main():
         work = Path(tmp)
         # The test supplies only the board APIs used by the controller.
         for header in ("bluetooth/bt_app.h", "coredev/interrupt.h",
-                       "esp32xx.h", "esp32xx_irq.h", "esp32_bt_phy.h"):
+                       "esp32xx.h", "esp32xx_irq.h", "esp32_bt_phy.h", "idelay.h"):
             path = work / header
             path.parent.mkdir(exist_ok=True)
             path.touch()

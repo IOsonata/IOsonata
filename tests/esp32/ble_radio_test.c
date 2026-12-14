@@ -11,6 +11,7 @@
 extern const char *btdm_controller_get_compile_version(void);
 #define ControllerVersion btdm_controller_get_compile_version
 #elif defined(ESP32C6)
+#include "bluetooth/bt_hci_h4.h"
 extern char *ble_controller_get_compile_version(void);
 #define ControllerVersion ble_controller_get_compile_version
 #endif
@@ -50,6 +51,37 @@ static const BtAppCfg_t s_BtCfg = {
 extern int __real_r_ble_controller_init(void *pCfg);
 extern int __real_r_ble_controller_enable(int Mode);
 extern int __real_r_ble_hci_trans_hs_cmd_tx(uint8_t *pCmd);
+extern uint32_t __real_r_ble_ll_utils_calc_access_addr(void);
+extern int __real_Esp32BtHciReceive(uint8_t Type, const uint8_t *pData, uint16_t Len);
+
+static volatile int s_AdvStatus;
+static bool s_Enabling;
+
+int __wrap_Esp32BtHciReceive(uint8_t Type, const uint8_t *pData, uint16_t Len)
+{
+	if (Type == BT_HCI_H4_PKT_EVT && Len >= 6 && pData[0] == BT_HCI_EVT_COMMAND_COMPLETE &&
+		(pData[3] | (pData[4] << 8)) == BT_HCI_CMD_CTLR_SET_EXT_ADV_ENABLE)
+	{
+		s_AdvStatus = pData[5];
+	}
+	return __real_Esp32BtHciReceive(Type, pData, Len);
+}
+
+uint32_t __wrap_r_ble_ll_utils_calc_access_addr(void)
+{
+	uint32_t addr;
+
+	if (s_Enabling)
+	{
+		UARTprintf(&s_Uart, "access address ");
+	}
+	addr = __real_r_ble_ll_utils_calc_access_addr();
+	if (s_Enabling)
+	{
+		UARTprintf(&s_Uart, "ready ");
+	}
+	return addr;
+}
 
 int __wrap_r_ble_controller_init(void *pCfg)
 {
@@ -77,8 +109,22 @@ int __wrap_r_ble_hci_trans_hs_cmd_tx(uint8_t *pCmd)
 	int res;
 
 	UARTprintf(&s_Uart, "HCI %04x ", opcode);
+	if (opcode == BT_HCI_CMD_CTLR_SET_EXT_ADV_ENABLE && pCmd[2] >= 1)
+	{
+		s_AdvStatus = -1;
+		s_Enabling = pCmd[3] != 0;
+		UARTprintf(&s_Uart, "enable %u ", (unsigned)pCmd[3]);
+	}
 	res = __real_r_ble_hci_trans_hs_cmd_tx(pCmd);
-	UARTprintf(&s_Uart, "tx %d\r\n", res);
+	s_Enabling = false;
+	if (opcode == BT_HCI_CMD_CTLR_SET_EXT_ADV_ENABLE)
+	{
+		UARTprintf(&s_Uart, "tx %d status %d\r\n", res, s_AdvStatus);
+	}
+	else
+	{
+		UARTprintf(&s_Uart, "tx %d\r\n", res);
+	}
 	return res;
 }
 #endif

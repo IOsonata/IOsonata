@@ -6,6 +6,7 @@
 #include "esp32xx.h"
 #include "esp32xx_irq.h"
 #include "esp32_bt_phy.h"
+#include "idelay.h"
 #include "bt_ll_esp32c6.h"
 
 typedef struct ble_npl_event Event_t;
@@ -408,7 +409,17 @@ static int FreeIrq(void **ppHandle)
 
 static uint32_t Random(void)
 {
-	return REG32(ESP32_LPPERI_BASE + 8);
+	uint32_t word = 0;
+	unsigned i;
+
+	/* ESP-IDF v5.5.1 hw_random.c samples one byte at a time on C6.
+	 * The LL checks transitions in bits 10..15 of each candidate. */
+	for (i = 0; i < 4; i++)
+	{
+		usDelay(16);
+		word = (word << 8) | (REG32(ESP32_LPPERI_BASE + 8) & 0xFFU);
+	}
+	return word;
 }
 
 static uint32_t Milliseconds(void)
@@ -530,11 +541,19 @@ static int ControllerInit(void)
 	uint32_t lo = REG32(ESP32_EFUSE_BASE + 0x44);
 	uint32_t hi = REG32(ESP32_EFUSE_BASE + 0x48);
 	uint8_t addr[6] = { lo + 2, lo >> 8, lo >> 16, lo >> 24, hi, hi >> 8 };
+	uint32_t sample;
 	int res = Esp32BtPhyInit();
 
 	if (res)
 	{
 		return res;
+	}
+	/* The controller retries indefinitely if the RNG is stopped. */
+	REG32(ESP32_LPPERI_BASE) |= 1U << 24;
+	sample = Random();
+	if (sample == Random() && sample == Random())
+	{
+		return -7;
 	}
 	s_Cfg.version_num = ((rev >> 22) & 3) * 100 + ((rev >> 18) & 15);
 	/* Reset BTMAC, APB, modem security and BLE timer. Select 40 MHz XTAL / 400 for the BLE RTC. */
