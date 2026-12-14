@@ -59,6 +59,17 @@ configuration in the example. The managed projects under
 5. Power cycle the peripheral. Check that the C6 scans again, reconnects,
    discovers the service and transfers data both ways without a C6 reset.
 
+If either direction is silent, send `stats` followed by Enter on the C6
+terminal after discovery and again after transferring a short string each
+way. The C6 reports the RX notification descriptor (CCCD) and its Write
+Request status. `sent` means no response has been recorded, `ack` means
+the peer acknowledged the subscription, `error` means an ATT error, and
+`refused` means local submission failed. Check whether `notifications`
+increases when typing on the peripheral. In the other direction,
+`submitted` counts bytes accepted locally for Write Without Response,
+`retries` counts refused attempts and `queued` counts bytes still waiting.
+Only the peripheral can confirm receipt. Counters accumulate until reset.
+
 ## C6 security and bonding with one phone
 
 Build the C6 library and `BleSecurityDemo/ioc` in the same configuration.

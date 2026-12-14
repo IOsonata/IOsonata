@@ -255,6 +255,7 @@ static hCFifo_t g_UartRx2BleFifo;
 static bool accept;
 static int sent;
 static uint8_t received[60];
+static uint32_t s_WriteBytes, s_WriteRetries;
 static bool BtAppWrite(uint16_t, uint16_t, const uint8_t *p, int n) {
 	if (!accept) return false;
 	memcpy(received + sent, p, n); sent += n; return true;
@@ -273,8 +274,10 @@ int main() {
 	assert(AppEvtHandlerInit(nullptr, 0)); BleTxQue();
 	for (int i = 0; i < 3; ++i) AppEvtHandlerDispatch();
 	assert(!sent && CFifoUsed(g_UartRx2BleFifo) == 60);
+	assert(s_WriteRetries > 0 && s_WriteBytes == 0);
 	accept = true;
 	for (int i = 0; i < 10 && AppEvtHandlerPending(); ++i) AppEvtHandlerExec();
+	assert(s_WriteBytes == 60);
 	assert(sent == 60 && CFifoUsed(g_UartRx2BleFifo) == 0 && !AppEvtHandlerPending());
 	for (int i = 0; i < sent; ++i) assert(received[i] == i);
 }

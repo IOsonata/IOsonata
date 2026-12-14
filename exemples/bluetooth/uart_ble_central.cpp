@@ -213,6 +213,11 @@ std::atomic<int> g_UartRx2BleBuffLen(0);//buffer counter for g_UartRx2BleBuff
 hCFifo_t g_UartRx2BleFifo;
 
 alignas(4) uint8_t g_AppEvtHandlerQueMem[APPEVT_HANDLER_QUE_MEMSIZE(12)];
+static uint32_t s_WriteBytes;
+static uint32_t s_WriteRetries;
+static uint16_t s_RxCccd = BT_ATT_HANDLE_INVALID;
+enum { CCCD_IDLE, CCCD_SENT, CCCD_ACK, CCCD_ERROR, CCCD_REFUSED };
+static volatile unsigned s_CccdState = CCCD_IDLE;
 static volatile bool s_StreamActive = false;
 static volatile uint32_t s_BleToUartReceived = 0;
 static volatile uint32_t s_BleNotifications = 0;
@@ -484,6 +489,8 @@ void BtAppEvtDisconnected(uint16_t ConnHdl)
 	s_StreamActive = false;
 	g_Uart.printf("BtAppEvtDisconnected ConnHdl = %d (0x%x) \r\n", ConnHdl, ConnHdl);
 
+	s_CccdState = CCCD_IDLE;
+	s_RxCccd = BT_ATT_HANDLE_INVALID;
 	g_ConnectedDev.Conn.Hdl = BT_CONN_HDL_INVALID;
 	g_BleTxCharHdl = BT_ATT_HANDLE_INVALID;
 	g_BleRxCharHdl = BT_ATT_HANDLE_INVALID;
@@ -614,6 +621,16 @@ void BtGattClientNotified(uint16_t ConnHdl, uint16_t ValHdl, uint8_t *pData, uin
 	}
 }
 
+// The subscription is this demo's only Write Request. UART data uses
+// Write Commands, which have no ATT response.
+void BtAppEvtWriteCompleted(uint16_t ConnHdl, bool Success)
+{
+	if (ConnHdl == g_ConnectedDev.Conn.Hdl && s_CccdState == CCCD_SENT)
+	{
+		s_CccdState = Success ? CCCD_ACK : CCCD_ERROR;
+	}
+}
+
 void BtDeviceDiscovered(BtDevice_t *pDev)
 {
 	if (pDev == nullptr)
@@ -651,8 +668,11 @@ void BtDeviceDiscovered(BtDevice_t *pDev)
 		return;
 	}
 
+	s_RxCccd = rxCccd;
+	s_CccdState = CCCD_SENT;
 	if (!BtAppEnableNotify(pDev->Conn.Hdl, rxCccd))
 	{
+		s_CccdState = CCCD_REFUSED;
 		g_Uart.printf("BtAppEnableNotify failed\r\n");
 	}
 
@@ -679,7 +699,12 @@ void BleTxSchedHandler(uint32_t Evt, void *pCtx)
 	{
 		if (BtAppWrite(g_ConnectedDev.Conn.Hdl, g_BleTxCharHdl, p, len))
 		{
+			s_WriteBytes += len;
 			(void)CFifoGetMultiple(g_UartRx2BleFifo, &len);
+		}
+		else
+		{
+			s_WriteRetries++;
 		}
 		// A refused write retains the same bytes for the next pass.
 		BleTxQue();
@@ -1043,6 +1068,7 @@ static bool UartBleSecTryCommand(const uint8_t *pData, int Len)
 
 static void UartBlePrintStats(void)
 {
+	static const char * const states[] = { "idle", "sent", "ack", "error", "refused" };
 	uint32_t elapsedMs;
 	BtDevice_t *peer;
 	uint16_t mtu;
@@ -1087,6 +1113,9 @@ static void UartBlePrintStats(void)
 	g_Uart.printf("\r\nStream: ble_rx=%lu uart_accepted=%lu ",
 		(unsigned long)received, (unsigned long)accepted);
 	g_Uart.printf("uart_refused=%lu\r\n", (unsigned long)dropped);
+	g_Uart.printf("RX CCCD=0x%04X request=%s\r\n", (unsigned)s_RxCccd, states[s_CccdState]);
+	g_Uart.printf("TX: submitted=%lu retries=%lu queued=%d\r\n",
+		(unsigned long)s_WriteBytes, (unsigned long)s_WriteRetries, CFifoUsed(g_UartRx2BleFifo));
 }
 
 void UartRxSchedHandler(uint32_t Evt, void *pCtx)
