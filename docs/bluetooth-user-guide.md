@@ -21,12 +21,17 @@ host supports it.
 | nRF52 SoftDevice | Nordic host/controller, adapted by IOsonata | Selected target's SoftDevice configuration |
 | nRF54 bare-metal SDK / S145 | Nordic host/controller, adapted by IOsonata | Selected nRF54 project's non-SDC configuration |
 | STM32WBA | ST vendor stack through the IOsonata port | Inspect the target project and vendor dependencies |
+| ESP32-C6 | The same IOsonata HCI host above Espressif's controller library linked into the image, bare metal without ESP-IDF or FreeRTOS | ESP32C6 library and examples; install the controller archives first, see [ESP32-C6 Bluetooth](../tests/esp32/BleRadioTest.md) |
 
 SDC and SoftDevice are different stack arrangements. Do not combine their
 libraries, memory layouts or initialization code. On STM32WBA65I-DK1,
 Numeric Comparison, encrypted transfer and bonded reconnect after reset have
 recorded hardware results. See [WBA security integration](../ARM/ST/STM32WBAxx/SECURITY.md)
 and [Supported Targets](supported-targets.md) for their scope and remaining limits.
+On ESP32-C6, advertising, a peripheral serving two centrals at once and
+scanning have recorded hardware results. Central connection, pairing, bonding
+and controller sleep await board validation. The C6 NVM stores bond keys in
+plaintext and refuses to start when flash encryption is active.
 
 In IOcomposer, open the target's `ioc/` directory, build its matching MCU
 library, then clean-build, flash and run the application. Keep pins and board

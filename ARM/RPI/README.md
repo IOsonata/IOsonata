@@ -47,7 +47,7 @@ The post-build step uses `Tools/bin/picotool` under the configured IOcomposer ho
 |---|---|---|
 | CPU, performance / low power | 125 / 62.5 MHz | 150 / 75 MHz |
 | Timer device numbers | 0–3 system timer alarms, 4 SysTick | 0–3 TIMER0 alarms, 4–7 TIMER1 alarms, 8 SysTick |
-| Native USB device | Full-speed control, bulk and interrupt endpoints | Same controller port on Cortex-M33 and Hazard3 |
+| Native USB device | Full-speed control, bulk and interrupt endpoints; CDC, HID, MSC, custom bulk and composite | Same controller port on Cortex-M33 and Hazard3 |
 | UART | UART0 or UART1, polling or interrupt, optional DMA | UART0 or UART1, polling or interrupt, optional DMA |
 
 Alarms on the same timer block share its 1 MHz counter. Each device has a compare channel and tracks elapsed time independently across Disable and Enable. UART0 and UART1 share compares 2 and 3 on the first timer block to check when the final stop bit has left the transmitter. Each compare serves the earlier of the UART check and the application trigger. The alarm can wake core 0 from light sleep. SysTick uses the CPU clock. Set the SysTick reload value again after `SystemPowerModeSet` changes the CPU frequency.
@@ -107,6 +107,9 @@ verified the same bytes on return.
 
 The device port targets the bus-powered boards with a 12 MHz crystal and
 uses the dedicated D+ and D- pins. It provides endpoint zero and 15 IN/OUT
-endpoint pairs with 64-byte packets. USB host, isochronous transfers and
+endpoint pairs with 64-byte packets. The RP2 libraries include the CDC ACM,
+HID, MSC, custom bulk and interrupt device classes, which combine into
+composite devices. The port reports suspend and resume to the device stack
+and supports remote wakeup. USB host, isochronous transfers and
 low-power USB suspend are outside this port. The RP2040-specific E5 and E15
 workarounds for certain hubs are not implemented.
