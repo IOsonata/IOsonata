@@ -45,10 +45,15 @@ for the interrupt probe.
 layout assumes 2 MiB flash and Pico 2 assumes 4 MiB. The RP2350B projects
 use the same 4 MiB layout. Check the actual capacity before running on
 another board. Set FLASH, NVM1 and the flash end together if the layout
-changes. The RP2354 scripts leave NVM1 undefined, so the demo stops
-before erasing anything.
+changes.
 
-Build the matching library and `exemples/NvmDemo/ioc` in Release.
+For RP2354A and RP2354B use the matching RP235xA or RP235xB library in
+Release and select `Release_RP2354` in the same NvmDemo project. This
+selects the 2 MiB layout on Arm and Hazard3. Before running, confirm
+that flash offsets `0x1FE000` through `0x1FFFFF` are free. The test region
+starts at `0x101FE000` and the write crosses `0x101FF000`.
+
+For Pico and Pico 2 build the library and `exemples/NvmDemo/ioc` in Release.
 Use UART0 on GP0/GP1 at 1000000 baud, 8N1. The [shared demo](../../exemples/storage/nvm_demo.cpp)
 writes 128 bytes across the boundary at `0x101FF000` on Pico or
 `0x103FF000` on Pico 2. Check for PASS, then power cycle without
