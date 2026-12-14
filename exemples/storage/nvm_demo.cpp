@@ -3,6 +3,9 @@
 
 @brief	Test erase, program, readback and persistence on the selected NVM.
 
+Use UART by default. Define NVM_DEMO_USB_CDC to send SysLog over USB CDC.
+The first terminal open starts the test. Later opens repeat saved results.
+
 @author	Hoang Nguyen Hoan
 @date	July 23, 2026
 
@@ -45,7 +48,8 @@ SOFTWARE.
 #ifdef NVM_DEMO_USB_CDC
 #include "coredev/interrupt.h"
 #include "syslog.h"
-#include "../usb/test_usb_cdc.h"
+#include "app_evt_handler.h"
+#include "usb/usbd_cdc.h"
 #endif
 
 #ifndef NVM_DEMO_MEDIUM
@@ -83,6 +87,44 @@ McuOsc_t g_McuOsc = MCU_OSC;
 #endif
 
 #ifdef NVM_DEMO_USB_CDC
+static UsbdCdc s_Cdc;
+alignas(4) static uint8_t s_Rx[USB_INTRF_RXMEM_SIZE(2, USB_CTRLR_PKT_LEN_MAX(0, BULK))];
+alignas(4) static uint8_t s_Tx[CFIFO_MEMSIZE(1024)];
+alignas(4) static uint8_t s_Log[SYSLOG_MEMSIZE(16, 128)];
+alignas(4) static uint8_t s_Events[APPEVT_HANDLER_QUE_MEMSIZE(16)];
+
+static const UsbdCdcCfg_t s_CdcCfg = {
+	.DevNo = 0,
+	.bBlocking = true,
+	.RxFifoMemSize = sizeof(s_Rx),
+	.pRxFifoMem = s_Rx,
+	.TxFifoMemSize = sizeof(s_Tx),
+	.pTxFifoMem = s_Tx,
+};
+
+static const UsbCfg_t s_UsbCfg = {
+	.DevNo = 0,
+	.Mode = USB_MODE_DEVICE,
+	.Vid = 0x1209,
+	.Pid = 0x0001,
+	.DevVer = 0x0100,
+	.pManufacturer = "I-SYST",
+	.pProduct = "IOsonata NvmDemo",
+	.pFuncName = "SysLog",
+	.IntPrio = IRQ_PRIO_LOW,
+	.DeviceClass = USB_DEVCLASS_MISC,
+	.DeviceSubClass = 2,
+	.DeviceProtocol = 1,
+	.MaxPower = 100,
+};
+
+static const SysLogCfg_t s_LogCfg = {
+	.pMem = s_Log,
+	.MemSize = sizeof(s_Log),
+	.RecordLen = 128,
+	.bBlocking = true,
+};
+
 #define NvmPrint(...) SysLogPrintf(SysLogGet(), __VA_ARGS__)
 #else
 #define NvmPrint printf
@@ -206,6 +248,16 @@ static Nvm s_Nvm;
 static const unsigned s_PatternSize = 128;
 static const char s_Pass[] = "PASS: all %u bytes read back exactly as written.\r\n";
 
+#ifdef NVM_DEMO_USB_CDC
+static bool UsbConsoleProcess(void)
+{
+	UsbCheckStatus();
+	AppEvtHandlerExec();
+	SysLogFlush(SysLogGet());
+	return s_Cdc.IsPortOpen();
+}
+#endif
+
 static int NvmTest(const char *&pInitial)
 {
 	NvmCfg_t cfg = {};
@@ -325,9 +377,15 @@ int main()
 	bool open = true;
 	bool current;
 
-	if (!TestUsbInit("IOsonata NvmDemo"))
+	if (!AppEvtHandlerInit(s_Events, sizeof(s_Events)) ||
+		!UsbInit(&s_UsbCfg) || !s_Cdc.Init(s_CdcCfg) ||
+		!SysLogInitNoTimer(SysLogGet(), &s_LogCfg, s_Cdc, 0, 0) || !UsbEnable(0))
 	{
 		return 1;
+	}
+	while (!UsbConsoleProcess())
+	{
+		// Wait for the host to assert DTR before starting the test.
 	}
 #else
 	if (!s_Uart.Init(s_UartCfg))
@@ -351,7 +409,7 @@ int main()
 	{
 #ifdef NVM_DEMO_USB_CDC
 		// Only replay saved results when DTR rises again.
-		current = TestUsbProcess();
+		current = UsbConsoleProcess();
 		if (current && !open)
 		{
 			if (pInitial)
