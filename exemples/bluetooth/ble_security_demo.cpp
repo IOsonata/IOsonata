@@ -282,12 +282,6 @@ static void SysLogFlushEvt(uint32_t Evt, void *pCtx);
 
 static uint8_t s_UartRxBuff[PACKET_SIZE];
 static int s_UartRxBuffLen = 0;
-static bool s_BleReady;
-
-#ifdef BLE_SECURITY_UART_CONFIRM
-static int s_RestoredBonds = -1;
-static bool s_SkipLf;
-#endif
 
 #if defined(BLE_SECURITY_BUTTON_CONFIRM) || defined(BLE_SECURITY_UART_CONFIRM)
 // User-interface state only. The IOsonata library retains the pairing
@@ -346,7 +340,7 @@ static DisplayCfg_t s_DisplayCfg = {
 };
 static SPI s_DisplaySpi;
 static DISPLAY_DRIVER s_Display;
-static bool s_DisplayReady;
+static bool s_DisplayReady, s_BleReady;
 static volatile bool s_DisplayQueued;
 
 #endif
@@ -394,13 +388,6 @@ void BtAppInitUserServices()
 #if defined(BLE_SECURITY_BUTTON_CONFIRM) || defined(BLE_SECURITY_UART_CONFIRM)
 void BtAppEvtDisconnected(uint16_t ConnHdl)
 {
-#ifdef BLE_SECURITY_UART_CONFIRM
-	if (!BtConnected())
-	{
-		s_UartRxBuffLen = 0;
-		s_SkipLf = false;
-	}
-#endif
 	if (s_PairAwaiting && s_PairConn == ConnHdl)
 	{
 		s_PairAwaiting = false;
@@ -648,16 +635,7 @@ void BtAppInitUserData()
 {
 	// Optional by linkage: open-link users may use UartBleDemo instead.
 	// Non-NONE security is implemented entirely in the Bluetooth library.
-#ifdef BLE_SECURITY_UART_CONFIRM
-	// The HCI security module mounts and restores the bond store before
-	// returning success. Record the count before accepting connections.
-	if (BtAppSecInit() && s_BleAppCfg.SecType != BTGAP_SECTYPE_NONE)
-	{
-		s_RestoredBonds = BtSmpBondCount();
-	}
-#else
 	(void)BtAppSecInit();
-#endif
 }
 
 void BtAppEvtSecured(uint16_t ConnHdl)
@@ -675,112 +653,39 @@ void BtAppEvtConnected(uint16_t ConnHdl)
 	}
 }
 
-#ifdef BLE_SECURITY_UART_CONFIRM
-static void SecurityStats(void)
-{
-	uint16_t handles[BT_DEV_CONN_MAX];
-	size_t count = 0;
-	BtConnSec_t sec;
-
-	if (s_BleReady)
-	{
-		count = BtPeerGetConnectedHandles(handles, BT_DEV_CONN_MAX);
-	}
-	SysLogPrintf(SysLogGet(), "BLE security demo: init=%s links=%u\r\n",
-				 s_BleReady ? "ok" : "failed", (unsigned)count);
-	if (s_RestoredBonds >= 0)
-	{
-		SysLogPrintf(SysLogGet(), "PDS: mounted, restored=%d current=%d slots=%d\r\n",
-					 s_RestoredBonds, BtSmpBondCount(), BtSmpBondSlotCount());
-	}
-	else
-	{
-		SysLogPrintf(SysLogGet(), "PDS: mount not confirmed\r\n");
-	}
-	for (size_t i = 0; i < count; i++)
-	{
-		if (BtGapConnSecGet(handles[i], &sec))
-		{
-			SysLogPrintf(SysLogGet(), "Link %u: encrypted=%u bonded=%u\r\n",
-						 (unsigned)handles[i], (unsigned)(sec.Level != BT_GAP_SEC_LEVEL_NONE),
-						 (unsigned)((sec.Flags & BT_GAP_SEC_FLAG_BONDED) != 0));
-		}
-	}
-}
-#endif
-
 void UartRxChedHandler(uint32_t Evt, void *pCtx)
 {
-#ifdef BLE_SECURITY_UART_CONFIRM
-	uint8_t input[PACKET_SIZE];
-	int len;
-	int pos = 0;
-	uint8_t ch;
-#endif
-
 	(void)Evt;
 	(void)pCtx;
 	s_bUartRxPending = false;
-#ifdef BLE_SECURITY_UART_CONFIRM
-	// Never use previously buffered UART payload as a pairing decision.
-	if (s_PairAwaiting)
-	{
-		s_UartRxBuffLen = 0;
-	}
-	len = g_Uart.Rx(input, sizeof(input) - s_UartRxBuffLen);
-	while (pos < len)
-	{
-		ch = input[pos++];
-		if (s_SkipLf)
-		{
-			s_SkipLf = false;
-			if (ch == '\n')
-			{
-				continue;
-			}
-		}
-		if (s_PairAwaiting)
-		{
-			if (ch == 'y' || ch == 'Y' || ch == 'n' || ch == 'N')
-			{
-				s_PairDecision = (ch == 'y' || ch == 'Y') ? 1 : 2;
-				return;
-			}
-			continue;
-		}
-		if (s_UartRxBuffLen == 5 && (ch == '\r' || ch == '\n') &&
-			memcmp(s_UartRxBuff, "stats", 5) == 0)
-		{
-			s_UartRxBuffLen = 0;
-			s_SkipLf = ch == '\r';
-			SecurityStats();
-			continue;
-		}
-		s_UartRxBuff[s_UartRxBuffLen++] = ch;
-	}
-	if (s_PairAwaiting || (s_UartRxBuffLen <= 5 &&
-		memcmp(s_UartRxBuff, "stats", s_UartRxBuffLen) == 0))
-	{
-		return;
-	}
-	if (!s_BleReady || !BtConnected() || !isBtGattCharNotifyEnabled(&g_UartChars[0]))
-	{
-		s_UartRxBuffLen = 0;
-		return;
-	}
-#else
 	if (s_UartRxBuffLen == 0)
 	{
 		s_UartRxBuffLen = g_Uart.Rx(s_UartRxBuff, sizeof(s_UartRxBuff));
+	}
+#ifdef BLE_SECURITY_UART_CONFIRM
+	if (s_PairAwaiting)
+	{
+		for (int i = 0; i < s_UartRxBuffLen; i++)
+		{
+			if (s_UartRxBuff[i] == 'y' || s_UartRxBuff[i] == 'Y')
+			{
+				s_PairDecision = 1;
+				break;
+			}
+			if (s_UartRxBuff[i] == 'n' || s_UartRxBuff[i] == 'N')
+			{
+				s_PairDecision = 2;
+				break;
+			}
+		}
+		s_UartRxBuffLen = 0;
+		return;
 	}
 #endif
 	if (s_UartRxBuffLen > 0 &&
 		BtAppNotify(&g_UartChars[0], s_UartRxBuff, (uint16_t)s_UartRxBuffLen))
 	{
 		s_UartRxBuffLen = 0;
-#ifdef BLE_SECURITY_UART_CONFIRM
-		UartRxQue();
-#endif
 	}
 }
 
@@ -866,21 +771,21 @@ int main()
 
 	//g_Uart.Disable();
 
-	s_BleReady = BtAppInit(&s_BleAppCfg);
-	if (!s_BleReady)
+	if (!BtAppInit(&s_BleAppCfg))
 	{
 		SysLogPrintf(SysLogGet(), "BtAppInit failed\r\n");
 #ifdef BLE_STATUS_DISPLAY
 		StatusDisplayError("BLE init failed");
 #endif
-#ifndef BLE_SECURITY_UART_CONFIRM
 		while (true)
 		{
 			__NOP();
 		}
-#endif
 	}
 
+#ifdef BLE_STATUS_DISPLAY
+	s_BleReady = true;
+#endif
 	AppRun();
 
 	// AppRun is not expected to return. Keep embedded startup from falling
@@ -894,10 +799,7 @@ int main()
 
 bool AppCheckStatus(void)
 {
-	if (s_BleReady)
-	{
-		BtAppCheckStatus();
-	}
+	BtAppCheckStatus();
 #if defined(BLE_SECURITY_BUTTON_CONFIRM) || defined(BLE_SECURITY_UART_CONFIRM)
 	uint32_t irq = DisableInterrupt();
 	uint8_t decision = s_PairDecision;

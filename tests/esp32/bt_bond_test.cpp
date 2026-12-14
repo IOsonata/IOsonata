@@ -125,7 +125,6 @@ void TestBond()
 	assert(BtSmpLocalIrkSet(irk));
 	Dispatch();
 	assert(!BtSmpBonded(0));
-	assert(BtSmpBondCount() == 0);
 	keys.bValid = true;
 	keys.bSc = true;
 	keys.bAuthenticated = true;
@@ -137,7 +136,6 @@ void TestBond()
 		assert(BtSmpBondAdd(0, &keys));
 		Dispatch();
 	}
-	assert(BtSmpBondCount() == 1);
 	assert(s_Erases > 1);
 	memcpy(image, s_Flash, sizeof(image));
 	irk[0] = 2;
@@ -145,11 +143,9 @@ void TestBond()
 	Dispatch();
 	BtSmpBondClearAll();
 	assert(!BtSmpBonded(0));
-	assert(BtSmpBondCount() == 0);
 	memcpy(s_Flash, image, sizeof(image));
 	assert(BtPdsInit(&mem) >= 0);
 	BtSmpBondLoad();
-	assert(BtSmpBondCount() == 1);
 	assert(BtSmpLocalIrkGet(irk) && irk[0] == 1);
 	assert(BtSmpBondKeysLookup(0, 0, 0, &restored));
 	assert(restored.bSc && restored.bAuthenticated && restored.EncKeySize == 16);

@@ -559,7 +559,6 @@ test: $(TARGETS)
 	CXX="$(CXX)" $(PYTHON) bt_central_stream_test.py
 	CXX="$(CXX)" $(PYTHON) bt_central_receive_test.py
 	CXX="$(CXX)" $(PYTHON) bt_central_command_test.py
-	CXX="$(CXX)" $(PYTHON) bt_security_command_test.py
 	CXX="$(CXX)" $(PYTHON) bt_prbs_rx_test.py
 	CXX="$(CXX)" $(PYTHON) bt_prbs_port_test.py
 	CXX="$(CXX)" $(PYTHON) ../../stm32wba/run_central_rx.py

@@ -848,7 +848,6 @@ void BtSmpBondErase(void);
 /**
  * @brief	Access functions for a platform persistence store.
  *
- * BtSmpBondCount      : valid bonds currently held in the RAM table.
  * BtSmpBondSlotCount  : number of slots in the table (NVM region sizing).
  * BtSmpBondRecordSize : size of one saved/loaded blob, in bytes.
  * BtSmpBondRestore    : write one loaded blob into table slot Slot. Called by a
@@ -862,7 +861,6 @@ void BtSmpBondErase(void);
  *					     Returns the number of bytes written, or 0 if Slot is out of
  *					     range or pBuff is smaller than BtSmpBondRecordSize().
  */
-int    BtSmpBondCount(void);
 int    BtSmpBondSlotCount(void);
 size_t BtSmpBondRecordSize(void);
 bool   BtSmpBondRecordSizeValid(size_t Len);
