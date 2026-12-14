@@ -1166,15 +1166,15 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/bt_hci_ctlr_esp32.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/bluetooth/bt_phy_esp32.c</name>
+			<name>src/bluetooth/bt_phy_esp32.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/bt_phy_esp32.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_phy_esp32.cpp</locationURI>
 		</link>
 
 		<link>
-			<name>src/bluetooth/bt_osi_esp32c6.c</name>
+			<name>src/bluetooth/bt_osi_esp32c6.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/bt_osi_esp32c6.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_osi_esp32c6.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/bluetooth/bt_hci_host.cpp</name>

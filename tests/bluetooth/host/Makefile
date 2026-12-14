@@ -205,7 +205,8 @@ bt_hci_h4_ctlr_test_SOURCES := \
 bt_hci_h4_ctlr_test_EXTRA := $(CFIFO_OBJ)
 
 ESP_BT_DIR := $(ROOT)/RISCV/Espressif
-ESP_BT_C3 := $(ESP_BT_DIR)/src/bt_hci_esp32.cpp \
+ESP_BT_C3 := $(ESP_BT_DIR)/src/bt_hci_esp32c3.cpp \
+	$(ESP_BT_DIR)/src/bt_hci_esp32.cpp \
 	$(ROOT)/src/bluetooth/bt_hci_h4_ctlr.cpp \
 	$(ROOT)/src/bluetooth/bt_hci_h4.cpp
 ESP_BT_C6 := $(ESP_BT_DIR)/src/bt_hci_ctlr_esp32.cpp
@@ -219,7 +220,7 @@ ESP_BT_INCLUDES := -I$(ESP_BT_DIR)/include -I$(ROOT)/tests/dfu/hostport
 
 bt_hci_esp32c3_test_CPPFLAGS := $(ESP_BT_INCLUDES) -DESP32C3
 bt_hci_esp32c3_test_SOURCES := $(ESP_BT_TEST_SOURCES) $(ESP_BT_C3)
-bt_hci_esp32c3_test_EXTRA := $(CFIFO_OBJ) $(BUILD_DIR)/bt_hci_esp32c3.o
+bt_hci_esp32c3_test_EXTRA := $(CFIFO_OBJ)
 bt_hci_esp32c6_test_CPPFLAGS := $(ESP_BT_INCLUDES) -DESP32C6
 bt_hci_esp32c6_test_SOURCES := $(ESP_BT_TEST_SOURCES) $(ESP_BT_C6)
 bt_hci_esp32c6_test_EXTRA := $(CFIFO_OBJ)
@@ -251,10 +252,6 @@ bt_app_esp32c3_test_EXTRA := $(bt_hci_esp32c3_test_EXTRA) $(CRC_OBJ)
 bt_app_esp32c6_test_CPPFLAGS := $(bt_hci_esp32c6_test_CPPFLAGS)
 bt_app_esp32c6_test_SOURCES := $(ESP_BT_APP_SOURCES) $(ESP_BT_C6)
 bt_app_esp32c6_test_EXTRA := $(bt_hci_esp32c6_test_EXTRA) $(CRC_OBJ)
-
-$(BUILD_DIR)/bt_hci_esp32%.o: $(ESP_BT_DIR)/src/bt_hci_esp32%.c $(ESP_BT_DIR)/include/esp32_bt_hci.h $(HEADERS)
-	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(ESP_BT_INCLUDES) $(CFLAGS) $(SANITIZERS) -c $< -o $@
 
 bt_hci_h4_ipc_test_CPPFLAGS := -I$(ROOT)/tests/dfu/hostport
 bt_hci_h4_ipc_test_SOURCES := \

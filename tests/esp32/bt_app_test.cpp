@@ -1,6 +1,36 @@
-/* SPDX-License-Identifier: MIT */
-/* Exercise IOsonata BLE startup with a scripted HCI controller.
- * The application event loop has not started during BtAppInit. */
+/**-------------------------------------------------------------------------
+@file	bt_app_test.cpp
+
+@brief	ESP32 Bluetooth application startup and simulated peripheral connections.
+
+@author	IOsonata contributors
+@date	Dec. 2026
+
+@license
+
+MIT License
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------*/
 #include <cassert>
 #include <cstring>
 #include "bluetooth/bt_app.h"
@@ -147,7 +177,7 @@ void BtAppEvtDisconnected(uint16_t Handle)
 	s_Connected = false;
 }
 
-extern "C" int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
+int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
 {
 	assert(links == 2 && buffers == 10 && len == 251 && power == 0);
 	return s_Ready ? 0 : -11;
@@ -157,12 +187,12 @@ int32_t BtHciCtlrMemPoolSizeNeeded(void)
 	return 27072;
 }
 
-extern "C" void Esp32C6OsiAbort(void)
+void Esp32C6OsiAbort(void)
 {
 	assert(false);
 }
 
-extern "C" void Esp32C6OsiCheckStatus(void)
+void Esp32C6OsiCheckStatus(void)
 {
 }
 

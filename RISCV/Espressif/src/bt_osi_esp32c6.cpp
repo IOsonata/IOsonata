@@ -1,5 +1,40 @@
-/* SPDX-License-Identifier: MIT */
-/* ESP32-C6, controller 898f73c. Private OS interface for the Espressif controller archive. */
+/**-------------------------------------------------------------------------
+@file	bt_osi_esp32c6.cpp
+
+@brief	ESP32-C6 callbacks required by Espressif BLE controller 898f73c.
+
+The archive registers interrupt, memory, event and timer callbacks through
+esp_register_ext_funcs and esp_register_npl_funcs. The task creation callback
+performs the one-time radio setup. Deferred events run through BtEvtQue().
+
+@author	IOsonata contributors
+@date	Dec. 2026
+
+@license
+
+MIT License
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------*/
 #include <string.h>
 #include "bluetooth/bt_app.h"
 #include "bluetooth/bt_hci_ctlr.h"
@@ -18,6 +53,7 @@ typedef struct ble_npl_event Event_t;
 typedef struct ble_npl_eventq Queue_t;
 typedef struct ble_npl_callout Callout_t;
 
+extern "C" {
 extern int esp_register_ext_funcs(Esp32BtExt_t *);
 extern int esp_register_npl_funcs(Esp32BtNpl_t *);
 extern int ble_osi_coex_funcs_register(Esp32BtCoex_t *);
@@ -41,6 +77,7 @@ extern void r_ble_hci_trans_cfg_ll(int (*)(uint8_t *, void *), void *,
 								  int (*)(struct os_mbuf *, void *), void *);
 extern void r_ble_ll_hci_cmd_proc(Event_t *);
 extern uint32_t r_hal_timer_read(void);
+}
 
 #define BT_MAC_SOURCE 4
 #define BT_RTC_SOURCE 7
@@ -82,10 +119,10 @@ typedef struct {
 	void *pPrev;
 } LlAlarm_t;
 
-_Static_assert(sizeof(LlAlarm_t) == 28, "C6 controller timer ABI");
-extern int r_hal_timer_set_cb(int Id, LlAlarm_t *pAlarm, void (*Handler)(void *), void *pArg);
-extern int r_hal_timer_start_at(LlAlarm_t *pAlarm, uint32_t Expiry);
-extern int r_hal_timer_stop(LlAlarm_t *pAlarm);
+static_assert(sizeof(LlAlarm_t) == 28, "C6 controller timer ABI");
+extern "C" int r_hal_timer_set_cb(int Id, LlAlarm_t *pAlarm, void (*Handler)(void *), void *pArg);
+extern "C" int r_hal_timer_start_at(LlAlarm_t *pAlarm, uint32_t Expiry);
+extern "C" int r_hal_timer_stop(LlAlarm_t *pAlarm);
 
 typedef struct {
 	Callout_t *pOwner;
@@ -150,7 +187,7 @@ static bool s_RamEnabled;
 static int32_t s_PoolSize;
 
 static BtRadioMem_t s_RadioRam;
-__attribute__((weak)) const BtHciCtlrMemPool_t g_BtHciCtlrMemPool = {
+extern const BtHciCtlrMemPool_t __attribute__((weak)) g_BtHciCtlrMemPool = {
 	(uint8_t *)&s_RadioRam, sizeof(s_RadioRam)
 };
 
@@ -234,12 +271,11 @@ static Esp32BtNpl_t s_Npl = {
 	.p_ble_npl_eventq_init = QueueInit,
 	.p_ble_npl_eventq_get = QueueGet,
 	.p_ble_npl_eventq_put = EventPut,
-	.p_ble_npl_eventq_put_to_front = EventPut,
 	.p_ble_npl_eventq_remove = EventRemove,
 	.p_ble_npl_eventq_is_empty = QueueEmpty,
 	.p_ble_npl_event_init = EventInit,
-	.p_ble_npl_event_reset = EventReset,
 	.p_ble_npl_event_deinit = EventDelete,
+	.p_ble_npl_event_reset = EventReset,
 	.p_ble_npl_event_is_queued = EventQueued,
 	.p_ble_npl_event_get_arg = EventArg,
 	.p_ble_npl_event_set_arg = EventSetArg,
@@ -254,6 +290,7 @@ static Esp32BtNpl_t s_Npl = {
 	.p_ble_npl_time_ticks_to_ms32 = Identity,
 	.p_ble_npl_hw_enter_critical = Enter,
 	.p_ble_npl_hw_exit_critical = Leave,
+	.p_ble_npl_eventq_put_to_front = EventPut,
 };
 
 static Esp32BtCoex_t s_Coex = { 0xFADEBEAD, 0x10006, NULL, NULL, CoexStatus, CoexStatus };
@@ -345,7 +382,7 @@ static void EventInit(Event_t *pEvt, ble_npl_event_fn *Handler, void *pArg)
 	pEvt->event = slot;
 	if (slot)
 	{
-		*slot = (LlEvent_t){ pEvt, Handler, pArg, 0, false };
+		*slot = { pEvt, Handler, pArg, 0, false };
 	}
 	else
 	{
@@ -355,7 +392,7 @@ static void EventInit(Event_t *pEvt, ble_npl_event_fn *Handler, void *pArg)
 
 static void EventDelete(Event_t *pEvt)
 {
-	LlEvent_t *p = pEvt->event;
+	LlEvent_t *p = (LlEvent_t *)pEvt->event;
 
 	if (p)
 	{
@@ -368,7 +405,7 @@ static void EventDelete(Event_t *pEvt)
 
 static void EventReset(Event_t *pEvt)
 {
-	LlEvent_t *p = pEvt->event;
+	LlEvent_t *p = (LlEvent_t *)pEvt->event;
 
 	if (p)
 	{
@@ -384,7 +421,7 @@ static void EventRemove(Queue_t *pQue, Event_t *pEvt)
 
 static void EventDispatch(uint32_t Ticket, void *pCtx)
 {
-	LlEvent_t *p = pCtx;
+	LlEvent_t *p = (LlEvent_t *)pCtx;
 	uint32_t state = Enter();
 	bool run = p->Ticket == Ticket;
 
@@ -402,7 +439,7 @@ static void EventDispatch(uint32_t Ticket, void *pCtx)
 
 static void EventPut(Queue_t *pQue, Event_t *pEvt)
 {
-	LlEvent_t *p = pEvt->event;
+	LlEvent_t *p = (LlEvent_t *)pEvt->event;
 	uint32_t state;
 
 	/* Commands complete synchronously, including the initial HCI Reset. */
@@ -467,7 +504,7 @@ void Esp32C6OsiCheckStatus(void)
 
 static bool EventQueued(Event_t *pEvt)
 {
-	LlEvent_t *p = pEvt->event;
+	LlEvent_t *p = (LlEvent_t *)pEvt->event;
 
 	return p && p->Ticket;
 }
@@ -564,7 +601,7 @@ static int FreeIrq(void **ppHandle)
 	{
 		return -1;
 	}
-	DisableIrq(*ppHandle);
+	DisableIrq((BtIrq_t *)*ppHandle);
 	*ppHandle = NULL;
 	return 0;
 }
@@ -596,7 +633,7 @@ static uint32_t Identity(uint32_t Value)
 
 static void CalloutExpired(void *pArg)
 {
-	LlCallout_t *p = pArg;
+	LlCallout_t *p = (LlCallout_t *)pArg;
 
 	p->Active = false;
 	EventPut(p->pQue, &p->Event);
@@ -605,7 +642,7 @@ static void CalloutExpired(void *pArg)
 static void CalloutStop(Callout_t *pCall)
 {
 	uint32_t state = Enter();
-	LlCallout_t *p = pCall->co;
+	LlCallout_t *p = (LlCallout_t *)pCall->co;
 
 	if (p)
 	{
@@ -622,7 +659,7 @@ static void CalloutStop(Callout_t *pCall)
 static void CalloutDelete(Callout_t *pCall)
 {
 	uint32_t state = Enter();
-	LlCallout_t *p = pCall->co;
+	LlCallout_t *p = (LlCallout_t *)pCall->co;
 
 	if (p)
 	{
@@ -673,7 +710,7 @@ static int CalloutInit(Callout_t *pCall, Queue_t *pQue, ble_npl_event_fn *Handle
 static int CalloutStart(Callout_t *pCall, uint32_t Ticks)
 {
 	uint32_t state = Enter();
-	LlCallout_t *p = pCall->co;
+	LlCallout_t *p = (LlCallout_t *)pCall->co;
 	uint32_t rate = (uint32_t)s_Cfg.rtc_freq / 1000U;
 	uint32_t expiry;
 	int res = -1;
@@ -695,7 +732,7 @@ static int CalloutStart(Callout_t *pCall, uint32_t Ticks)
 
 static bool CalloutActive(Callout_t *pCall)
 {
-	LlCallout_t *p = pCall->co;
+	LlCallout_t *p = (LlCallout_t *)pCall->co;
 
 	return p && p->Active;
 }

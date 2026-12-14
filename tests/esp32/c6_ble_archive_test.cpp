@@ -1,6 +1,36 @@
-/* SPDX-License-Identifier: MIT */
-/* Run the pinned RV32 controller with RAM in place of C6 registers.
- * Only the board interfaces and analog baseband functions are simulated. */
+/**-------------------------------------------------------------------------
+@file	c6_ble_archive_test.cpp
+
+@brief	ESP32-C6 controller archive test with simulated registers and radio hardware.
+
+@author	IOsonata contributors
+@date	Dec. 2026
+
+@license
+
+MIT License
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------*/
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -62,7 +92,7 @@ static void usDelay(uint32_t Us);
 #define RISCV_CYCLE_CSR "0x7E2"
 #define IOsonataRiscvDelaySet(Hz) ((void)(Hz))
 #include "../../RISCV/Espressif/src/system_esp32_pcr.c"
-#include "../../RISCV/Espressif/src/bt_phy_esp32.c"
+#include "../../RISCV/Espressif/src/bt_phy_esp32.cpp"
 
 bool SystemHighFreqClockEnable(void)
 {
@@ -96,7 +126,7 @@ int register_chipv7_phy(const uint8_t *pInit, Esp32PhyCalibration_t *pCal, int M
 	return (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS) == MODEM_CAL_CLOCKS ? s_CalStatus : -1;
 }
 
-#include "../../RISCV/Espressif/src/bt_osi_esp32c6.c"
+#include "../../RISCV/Espressif/src/bt_osi_esp32c6.cpp"
 
 static void usDelay(uint32_t Us)
 {
@@ -109,52 +139,52 @@ static void usDelay(uint32_t Us)
 	}
 }
 
-int bt_bb_set_corr_thresh_le(void)
+extern "C" int bt_bb_set_corr_thresh_le(void)
 {
 	return 0;
 }
 
-int bt_bb_set_le_tx_on_delay(void)
+extern "C" int bt_bb_set_le_tx_on_delay(void)
 {
 	return 0;
 }
 
-int bt_bb_set_max_gain(void)
+extern "C" int bt_bb_set_max_gain(void)
 {
 	return 0;
 }
 
-int bt_bb_set_rx_sense(void)
+extern "C" int bt_bb_set_rx_sense(void)
 {
 	return 0;
 }
 
-int bt_bb_tx_cca_fifo_count(void)
+extern "C" int bt_bb_tx_cca_fifo_count(void)
 {
 	return 0;
 }
 
-int bt_bb_tx_cca_fifo_empty(void)
+extern "C" int bt_bb_tx_cca_fifo_empty(void)
 {
 	return 0;
 }
 
-int bt_bb_tx_cca_fifo_read(void)
+extern "C" int bt_bb_tx_cca_fifo_read(void)
 {
 	return 0;
 }
 
-int bt_bb_tx_cca_fifo_reset(void)
+extern "C" int bt_bb_tx_cca_fifo_reset(void)
 {
 	return 0;
 }
 
-int bt_bb_tx_cca_period(void)
+extern "C" int bt_bb_tx_cca_period(void)
 {
 	return 0;
 }
 
-int bt_bb_tx_cca_set(void)
+extern "C" int bt_bb_tx_cca_set(void)
 {
 	return 0;
 }
@@ -474,7 +504,7 @@ static int Test(void)
 	return 0;
 }
 
-void _start(void)
+extern "C" void _start(void)
 {
 	register long result __asm__("a0") = Test();
 	register long exitCall __asm__("a7") = 93;

@@ -1,15 +1,24 @@
+/**-------------------------------------------------------------------------
+@file	bt_osi_esp32c6.h
+
+@brief	ESP32-C6 controller callback tables and configuration layouts.
+
+@author	Espressif Systems (Shanghai) CO LTD
+@date	ESP-IDF v5.5.1
+
+@license	Apache License 2.0
+
+----------------------------------------------------------------------------*/
 /* SPDX-License-Identifier: Apache-2.0 */
 /* SPDX-FileCopyrightText: 2015-2025 Espressif Systems (Shanghai) CO LTD */
 /* Private RV32 layouts from ESP-IDF v5.5.1 esp_bt.h, bt.c and nimble_npl.h.
  * Unused slots preserve offsets in controller 898f73c. */
-#pragma once
+#ifndef IOSONATA_BT_OSI_ESP32C6_H
+#define IOSONATA_BT_OSI_ESP32C6_H
+
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-
-/* Private PHY interface for the C6 controller. */
-void Esp32BtPhyDisable(void);
-void Esp32BtPhyAddress(uint8_t *pAddr);
 
 typedef void (*Esp32BtHandler_t)(void *);
 
@@ -88,7 +97,7 @@ typedef struct {
 	void (*_task_delete)(void *task_handle);
 	void (*_osi_assert)(const uint32_t ln, const char *fn, uint32_t param1, uint32_t param2);
 	uint32_t (*_os_random)(void);
-	int (*_ecc_gen_key_pair)(uint8_t *public, uint8_t *priv);
+	int (*_ecc_gen_key_pair)(uint8_t *pPublic, uint8_t *priv);
 	int (*_ecc_gen_dh_key)(const uint8_t *remote_pub_key_x, const uint8_t *remote_pub_key_y,
 	const uint8_t *local_priv_key, uint8_t *dhkey);
 	void (*_esp_reset_modem)(uint8_t mdl_opts, uint8_t start);
@@ -150,6 +159,8 @@ typedef struct {
 	void (*Clear)(uint32_t, uint32_t);
 } Esp32BtCoex_t;
 
-_Static_assert(offsetof(esp_bt_controller_config_t, config_magic) == 112, "C6 controller config");
-_Static_assert(sizeof(Esp32BtExt_t) == 52, "C6 external functions");
-_Static_assert(sizeof(Esp32BtNpl_t) == 180, "C6 NPL functions");
+static_assert(offsetof(esp_bt_controller_config_t, config_magic) == 112, "C6 controller config");
+static_assert(sizeof(Esp32BtExt_t) == 52, "C6 external functions");
+static_assert(sizeof(Esp32BtNpl_t) == 180, "C6 NPL functions");
+
+#endif

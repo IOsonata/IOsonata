@@ -1,5 +1,36 @@
-/* SPDX-License-Identifier: MIT */
-/* Virtual HCI entry points of ESP-IDF v5.5.1 esp32c3/libbtdm_app.a. */
+/**-------------------------------------------------------------------------
+@file	bt_hci_esp32c3.cpp
+
+@brief	ESP32-C3 virtual HCI callbacks for the Espressif controller.
+
+@author	IOsonata contributors
+@date	Dec. 2026
+
+@license
+
+MIT License
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------*/
 #include <string.h>
 #include "bluetooth/bt_hci_ctlr.h"
 #include "esp32_bt_hci.h"
@@ -9,10 +40,12 @@ typedef struct {
 	int (*notify_host_recv)(uint8_t *data, uint16_t len);
 } vhci_host_callback_t;
 
+extern "C" {
 extern bool btdm_controller_is_enabled(void);
 extern int API_vhci_host_register_callback(const vhci_host_callback_t *callback);
 extern bool API_vhci_host_check_send_available(void);
 extern void API_vhci_host_send_packet(uint8_t *data, uint16_t len);
+}
 
 static void Esp32BtTxDone(void);
 static int Esp32BtRx(uint8_t *pData, uint16_t Len);

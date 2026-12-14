@@ -7,7 +7,7 @@ This file contains all I/O definitions for a specific board for the
 application firmware.  This files should be located in each project and
 modified to suit the need for the application use case.
 
-ESP32C6 I2cScan console: UART0 TX on GPIO16, RX on GPIO17.
+ESP32C6 BleRadioTest console: UART0 TX on GPIO16, RX on GPIO17.
 Use a 3.3 V UART adapter with common ground.
 
 PinOp on ESP32 follows the canonical IOsonata convention: a pin's

@@ -1,8 +1,24 @@
+/**-------------------------------------------------------------------------
+@file	bt_phy_init_esp32.h
+
+@brief	Default RF calibration data for ESP32-C3 and ESP32-C6.
+
+@author	Espressif Systems (Shanghai) CO LTD
+@date	ESP-IDF v5.5.1
+
+@license	Apache License 2.0
+
+----------------------------------------------------------------------------*/
 /* SPDX-License-Identifier: Apache-2.0
  * SPDX-FileCopyrightText: 2016-2024 Espressif Systems (Shanghai) CO LTD
  * Default calibration tables from ESP-IDF v5.5.1, esp_phy/CHIP/phy_init_data.c,
  * evaluated with the vendor default maximum Wi-Fi TX power of 20 dBm.
  */
+#ifndef IOSONATA_BT_PHY_INIT_ESP32_H
+#define IOSONATA_BT_PHY_INIT_ESP32_H
+
+#include <stdint.h>
+
 #if defined(ESP32C3)
 static const uint8_t s_PhyInit[128] = {
 	0x00, 0x00, 0x50, 0x50, 0x50, 0x4C, 0x4C, 0x48,
@@ -41,4 +57,6 @@ static const uint8_t s_PhyInit[128] = {
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x51,
 };
+#endif
+
 #endif

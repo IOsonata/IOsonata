@@ -148,7 +148,14 @@ On C6, `BtHciCtlrStart()` configures the controller archive from
 including Reset before the application event loop starts. Other events and
 ACL packets use the generic controller FIFO. If `BtEvtQue()` refuses work,
 `BtHciCtlrCheckStatus()` retries pending controller events and FIFO delivery.
-The private Espressif OS interface supplies the archive callbacks.
+
+The C6 controller port in `bt_hci_ctlr_esp32.cpp` implements the IOsonata
+HCI controller functions. The private `bt_osi_esp32c6.cpp` file supplies
+the OS interface (OSI) callbacks required by Espressif's `libble_app.a`.
+It registers the interrupt handlers, assigns blocks from the controller
+pool and posts deferred events through `BtEvtQue()`. The task creation
+callback runs the one-time PHY and HCI setup. It creates no task or stack.
+The application continues to use the normal IOsonata event loop.
 
 ## Host tests
 

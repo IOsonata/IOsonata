@@ -1,10 +1,46 @@
-/* SPDX-License-Identifier: MIT */
-/* Cold start of the shared RF PHY and Bluetooth baseband, ESP-IDF v5.5.1. */
+/**-------------------------------------------------------------------------
+@file	bt_phy_esp32.cpp
+
+@brief	ESP32-C3 and ESP32-C6 RF calibration and Bluetooth baseband startup.
+
+@author	IOsonata contributors
+@date	Dec. 2026
+
+@license
+
+MIT License
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------*/
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp32xx.h"
 #include "esp32_bt_phy.h"
 #include "bt_phy_init_esp32.h"
+#if defined(ESP32C6)
+#include "bt_esp32c6_private.h"
+#include "system_modem_esp32c6.h"
+#include "coredev/system_core_clock.h"
+#endif
 
 /* ESP-IDF v5.5.1 esp_phy_init.h and esp_private/phy.h */
 #define PHY_RF_CAL_FULL 2
@@ -20,11 +56,13 @@ typedef struct {
 	uint8_t Calibration[1894];
 } Esp32PhyCalibration_t;
 
+extern "C" {
 extern void phy_init_param_set(uint8_t mode);
 extern void phy_bbpll_en_usb(bool enable);
 extern int register_chipv7_phy(const uint8_t *init, Esp32PhyCalibration_t *cal, int mode);
 extern void bt_bb_v2_init_cmplx(int print_version);
 extern char *get_phy_version_str(void);
+}
 
 static Esp32PhyCalibration_t s_Calibration __attribute__((aligned(4)));
 static unsigned s_PhyUsers;
@@ -36,7 +74,7 @@ static unsigned s_PhyUsers;
 #define MODEM_CLOCK	REG32(ESP32_SYSCON_BASE + 0x14U)
 #define MODEM_RESET	REG32(ESP32_SYSCON_BASE + 0x18U)
 
-extern void esp_rom_delay_us(uint32_t us);
+extern "C" void esp_rom_delay_us(uint32_t us);
 
 static void Esp32BtPhyClockEnable(void)
 {
@@ -52,11 +90,8 @@ static void Esp32BtPhyClockEnable(void)
 
 #elif defined(ESP32C6)
 
-#include "system_modem_esp32c6.h"
-#include "coredev/system_core_clock.h"
-
 /* ROM PHY callback, in MHz. */
-int rtc_clk_xtal_freq_get(void)
+extern "C" int rtc_clk_xtal_freq_get(void)
 {
 	return Esp32XtalClockGet() / 1000000U;
 }

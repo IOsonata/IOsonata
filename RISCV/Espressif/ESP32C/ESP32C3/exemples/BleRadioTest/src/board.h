@@ -7,7 +7,7 @@ This file contains all I/O definitions for a specific board for the
 application firmware.  This files should be located in each project and
 modified to suit the need for the application use case.
 
-ESP32-C3-DevKitM-1 hardware (I2cScan):
+ESP32-C3-DevKitM-1 hardware (BleRadioTest):
   - On-board WS2812B RGB LED on GPIO 8
   - USB <-> UART bridge (CP2102N) wired to UART0:
       TXD0 = GPIO 21 (C3 -> host)
