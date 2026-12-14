@@ -1,12 +1,13 @@
 # IOsonata
 
-> IOsonata is an open-source (MIT), bare-metal C++ hardware-abstraction layer (HAL), device-driver library and event-driven firmware framework for Arm Cortex-M and RISC-V microcontrollers from Nordic, ST, Renesas, Microchip, NXP and Espressif. Each MCU is ported once and ships as one precompiled static library (libIOsonata_<MCU>.a). There is no board support package, board port, device tree, Kconfig, CMake or build script to write: a board is a board.h file of pin and oscillator data. The same application source runs on any board and any variant built on a supported MCU, and moves to another MCU unchanged; only board.h differs. It includes a Bluetooth LE host, a composable USB device stack, NVM storage, crypto, and sensor and display drivers, with no RTTI, exceptions or heap in the core data paths. Maintained by I-SYST inc. (Quebec, Canada).
+> IOsonata is an open-source (MIT), bare-metal C++ hardware-abstraction layer (HAL), device-driver library and event-driven firmware framework for Arm Cortex-M and RISC-V microcontrollers from Nordic, ST, Renesas, Microchip, NXP, Espressif and Raspberry Pi. Each MCU is ported once and ships as one precompiled static library (libIOsonata_<MCU>.a). There is no board support package, board port, device tree, Kconfig, CMake or build script to write: a board is a board.h file of pin and oscillator data. The same application source runs on any board and any variant built on a supported MCU, and moves to another MCU unchanged; only board.h differs. It includes a Bluetooth LE host over Nordic, ST and Espressif controllers, a composable USB device stack, NVM storage, crypto, and sensor and display drivers, with no RTTI, exceptions or heap in the core data paths. Maintained by I-SYST inc. (Quebec, Canada).
 
 Key facts:
 
 - Portability in two directions: one MCU port serves every board and board revision built on that MCU, and one device driver serves every MCU. Drivers are written against DeviceIntrf, so a sensor driver works over I2C or SPI on any supported MCU.
 - Board support is data, not code: pin maps, oscillator selection (McuOsc_t) and external-device settings live in the application's board.h. Changing them rebuilds no library. The standard linker script is the same for every board on an MCU; it changes only when the application reserves memory for a bootloader, DFU or NVM.
-- Same source on every MCU: 152 shared application sources under exemples/ are built by about 700 IOcomposer projects in the MCU folders. exemples/misc/blinky.c alone builds for 30 MCU targets across Nordic, ST, Renesas, Microchip, NXP and Espressif.
+- Same source on every MCU: 171 shared application sources under exemples/ are built by about 1,000 IOcomposer projects in the MCU folders. exemples/uart/uart_prbs_tx.cpp alone builds for 41 MCU targets across Nordic, ST, Renesas, Microchip, NXP, Espressif and Raspberry Pi, on Arm and RISC-V cores.
+- Same Bluetooth LE source on every radio: exemples/bluetooth/uart_ble.cpp builds unchanged for nRF52832, nRF52840, nRF5340, nRF54L15, nRF54LM20A, nRF54LM20B, STM32WBA65, ESP32-C6 and nRF9160 (through an HciController board over UART). The BtApp API is the same over the Nordic SoftDevice, the Nordic SDC, the STM32WBA stack and, on ESP32-C6, IOsonata's HCI host over Espressif's controller library.
 - Execution model: interrupts do time-critical work and queue deferred work with AppEvtHandlerQue(); AppRun() runs the queue first in first out and sleeps until the next interrupt. Bluetooth, USB and LTE share that queue. No RTOS is required; the same library binary also links with TaktOS, FreeRTOS and ThreadX.
 - Object model: DeviceIntrf is the data path (UART, I2C, SPI, QSPI, USB, Bluetooth, SLIP). Device is the device family (sensors, displays, storage).
 - Build model: no CMake, Kconfig or Devicetree. The linker selects only referenced objects. Official IDE: IOcomposer (https://iocomposer.io), which installs the toolchains and builds the MCU libraries.
@@ -17,8 +18,8 @@ Key facts:
 
 - One firmware source tree for several boards, board revisions or MCU vendors, without writing a BSP, device tree or board port for each.
 - Firmware that runs bare metal and may move to an RTOS later, or the reverse: the same library links bare metal, TaktOS, FreeRTOS and ThreadX.
-- Bluetooth LE on nRF52, nRF54 or STM32WBA without Zephyr. A path for nRF5 SDK users: Nordic has placed the nRF5 SDK in maintenance mode and it does not support nRF54.
-- USB device classes (CDC ACM, HID, MSC, custom bulk, interrupt and isochronous, composite), with hardware results on nRF52840, nRF54LM20, SAM4LC8C, RA4M1 and STM32H753.
+- Bluetooth LE on nRF52, nRF54, STM32WBA or ESP32-C6 without Zephyr or ESP-IDF. A path for nRF5 SDK users: Nordic has placed the nRF5 SDK in maintenance mode and it does not support nRF54.
+- USB device classes (CDC ACM, HID, MSC, custom bulk, interrupt and isochronous, composite), with hardware results on nRF52840, nRF54LM20, SAM4LC8C, RA4M1, STM32H753 and RP2350 (Cortex-M33 and Hazard3 cores).
 - Moving from an Arduino prototype to production firmware on a custom board, with IOcomposer.
 
 ## MCU ports
@@ -30,8 +31,10 @@ Status per MCU, with implemented drivers and recorded hardware results, is in [S
 - Renesas: RA4M1, RE01, R9A02G021 (RISC-V).
 - Microchip: SAM4LC, SAM4LS, SAMD21, SAMD11.
 - NXP: LPC11U35, LPC1769, LPC54628.
-- Partial or started: STM32F401, SAM4E, LPC54605, ESP32-C3, ESP32-C6, RP2040. nRF54H20 is deferred.
-- Hardware results recorded by the maintainer, with the functions exercised differing per MCU: nRF52832, nRF52840, nRF54L15, nRF54LM20, nRF5340 application core, nRF9160, nRF9161, STM32F030x8, STM32G474, STM32H753, STM32L152RE, STM32L432, STM32L476, STM32L496, STM32L4S9, STM32WBA65, SAM4LC8C, SAMD21, SAMD11, RA4M1, R9A02G021.
+- Espressif (RISC-V, no ESP-IDF runtime): ESP32-C2, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-C61. GPIO, UART, timers, I2C and SPI; crypto on C3 and C6; Bluetooth LE (peripheral, central, observer, up to two links) and NVM on C6. On C6, IOsonata's HCI host runs bare metal over Espressif's controller and PHY archives, which Installer/install_esp32_ble.py downloads from Espressif's GitHub; no ESP-IDF or FreeRTOS. Pairing, bonding and controller sleep on C6 await hardware validation.
+- Raspberry Pi: RP2040, RP2350 and RP2354 (Cortex-M33 and Hazard3 RISC-V cores, A and B packages). Clocks, sleep, timers, delays, GPIO, UART with DMA and native full-speed USB device. The RP235xB packages await board validation.
+- Partial or started: STM32F401, SAM4E, LPC54605. nRF54H20 is deferred.
+- Hardware results recorded by the maintainer, with the functions exercised differing per MCU: nRF52832, nRF52840, nRF54L15, nRF54LM20, nRF5340 application core, nRF9160, nRF9161, STM32F030x8, STM32G474, STM32H753, STM32L152RE, STM32L432, STM32L476, STM32L496, STM32L4S9, STM32WBA65, SAM4LC8C, SAMD21, SAMD11, RA4M1, R9A02G021, ESP32-C3, ESP32-C6, RP2040, RP2350.
 
 ## Start here
 
@@ -46,11 +49,15 @@ Status per MCU, with implemented drivers and recorded hardware results, is in [S
 
 Application sources live in exemples/ and are shared by all MCUs. Each MCU folder (for example ARM/ST/STM32L4xx/STM32L476/exemples) holds the IOcomposer projects that build them with that board's board.h.
 
-- [exemples](https://github.com/IOsonata/IOsonata/tree/main/exemples): all 152 shared application sources
+- [exemples](https://github.com/IOsonata/IOsonata/tree/main/exemples): all 171 shared application sources
 - [Example board.h](https://raw.githubusercontent.com/IOsonata/IOsonata/main/ARM/ST/STM32L4xx/STM32L476/exemples/FlashMemoryDemo/src/board.h): a complete board definition, pins and device settings only
-- [blinky.c](https://raw.githubusercontent.com/IOsonata/IOsonata/main/exemples/misc/blinky.c): GPIO and button interrupts; the same file builds for 30 MCU targets
+- [uart_prbs_tx.cpp](https://raw.githubusercontent.com/IOsonata/IOsonata/main/exemples/uart/uart_prbs_tx.cpp): UART throughput test; the same file builds for 41 MCU targets from seven vendors
+- [blinky.c](https://raw.githubusercontent.com/IOsonata/IOsonata/main/exemples/misc/blinky.c): GPIO and button interrupts; the same file builds for 38 MCU targets from seven vendors
+- [ESP32 C-series examples](https://raw.githubusercontent.com/IOsonata/IOsonata/main/RISCV/Espressif/ESP32C/EXAMPLES.md): which shared examples run on C2, C3, C5, C6 and C61
+- [Raspberry Pi Pico and Pico 2](https://raw.githubusercontent.com/IOsonata/IOsonata/main/ARM/RPI/README.md): examples, UF2 output, wiring, and the UART and USB CDC hardware results
 - [env_sensor_demo.cpp](https://raw.githubusercontent.com/IOsonata/IOsonata/main/exemples/sensor/env_sensor_demo.cpp): I2C environmental sensors in a polling loop
-- [uart_ble.cpp](https://raw.githubusercontent.com/IOsonata/IOsonata/main/exemples/bluetooth/uart_ble.cpp): Bluetooth LE peripheral with HardwareInit, BtAppInit, BtAppInitUserServices and AppRun
+- [uart_ble.cpp](https://raw.githubusercontent.com/IOsonata/IOsonata/main/exemples/bluetooth/uart_ble.cpp): Bluetooth LE peripheral with HardwareInit, BtAppInit, BtAppInitUserServices and AppRun; the same file builds for nine MCU targets from Nordic, ST and Espressif
+- [ESP32-C6 Bluetooth LE](https://raw.githubusercontent.com/IOsonata/IOsonata/main/tests/esp32/BleRadioTest.md): controller setup, memory, clocks and test steps for the shared Bluetooth examples on C6
 - [uart_usb_bridge.cpp](https://raw.githubusercontent.com/IOsonata/IOsonata/main/exemples/usb/uart_usb_bridge.cpp): USB CDC with an application loop calling AppEvtHandlerExec
 
 Example folders by subject:

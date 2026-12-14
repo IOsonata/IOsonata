@@ -442,6 +442,12 @@ void BtHciScanReportEnable(void)
 	s_BtHciExtAdvReport = BtHciLeExtAdvReport;
 }
 
+static void BtHciLogLinkTiming(uint16_t Handle, uint16_t Interval, uint16_t Latency, uint16_t Timeout)
+{
+	SysLogPrintf(SysLogGet(), "HCI link hdl=%u interval_us=%u latency=%u timeout_ms=%u\r\n",
+				 (unsigned)Handle, (unsigned)Interval * 1250U, (unsigned)Latency, (unsigned)Timeout * 10U);
+}
+
 void BtHciProcessLeEvent(BtHciDevice_t * const pDev, BtHciLeEvtPacket_t *pLeEvtPkt, int EvtLen)
 {
 	// End of the received event payload; report parsers must not read past it.
@@ -470,6 +476,7 @@ void BtHciProcessLeEvent(BtHciDevice_t * const pDev, BtHciLeEvtPacket_t *pLeEvtP
 				}
 				else
 				{
+					BtHciLogLinkTiming(p->ConnHdl, p->ConnInterval, p->PeriphLatency, p->SupervTimeout);
 					if (p->Role == BT_CONN_ROLE_PERIPHERAL && BtAdvHciStopped != nullptr)
 					{
 						BtAdvHciStopped();
@@ -503,7 +510,10 @@ void BtHciProcessLeEvent(BtHciDevice_t * const pDev, BtHciLeEvtPacket_t *pLeEvtP
 				}
 				BtHciLeEvtConnUpdateComplete_t *p = (BtHciLeEvtConnUpdateComplete_t*)pLeEvtPkt->Data;
 				DEBUG_PRINTF("BT_HCI_EVT_LE_CONN_UPDATE_COMPLETE \r\n");
-				DEBUG_PRINTF("Latency = %d, SuperTimeout = %d\r\n", p->Latency, p->SuperTimeout);
+				if (p->Status == 0)
+				{
+					BtHciLogLinkTiming(p->ConnHdl, p->ConnInterval, p->Latency, p->SuperTimeout);
+				}
 			}
 			break;
 		case BT_HCI_EVT_LE_READ_REMOTE_FEATURES_COMPLETE:
@@ -612,6 +622,7 @@ void BtHciProcessLeEvent(BtHciDevice_t * const pDev, BtHciLeEvtPacket_t *pLeEvtP
 				{
 					DEBUG_PRINTF("BT_HCI_EVT_LE_ENHANCED_CONN_COMPLETE_V1/V2\r\n");
 					DEBUG_PRINTF("Target device Role = %d\r\n", p->Role);
+					BtHciLogLinkTiming(p->ConnHdl, p->ConnInterval, p->PeriphLatency, p->SupervTimeout);
 					if (p->Role == BT_CONN_ROLE_PERIPHERAL && BtAdvHciStopped != nullptr)
 					{
 						BtAdvHciStopped();

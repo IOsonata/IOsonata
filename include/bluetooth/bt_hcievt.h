@@ -188,7 +188,7 @@ typedef struct __Bt_HciLe_Evt_ConnComplete {
 	uint8_t PeerAddr[6];		//!< Peer address
 	uint16_t ConnInterval;		//!< Connection interval in 1.25ms, time = ConnInterval * 1.25
 	uint16_t PeriphLatency;		//!< Peripheral latency in number of connection events
-	uint16_t SupervTimeout;		//!< Supervision timeout in 1.25ms
+	uint16_t SupervTimeout;		//!< Supervision timeout in 10 ms units
 	uint8_t CentralClkAccu;		//!< Central clock accuracy PPM table
 } BtHciLeEvtConnComplete_t;
 
@@ -264,7 +264,7 @@ typedef struct __Bt_HciLe_Evt_Enhence_ConnComplete {
 	uint8_t PeerResolPriAddr[6];	//!< Peer resolvable private address
 	uint16_t ConnInterval;		//!< Connection interval in 1.25ms, time = ConnInterval * 1.25
 	uint16_t PeriphLatency;		//!< Peripheral latency in number of connection events
-	uint16_t SupervTimeout;		//!< Supervision timeout in 1.25ms
+	uint16_t SupervTimeout;		//!< Supervision timeout in 10 ms units
 	uint8_t CentralClkAccu;		//!< Central clock accuracy PPM table
 } BtHciLeEvtEnhConnComplete_t;
 

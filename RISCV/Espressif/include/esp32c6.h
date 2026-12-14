@@ -48,6 +48,8 @@ SOFTWARE.
 /*===========================================================================
  * Peripheral register base addresses
  *==========================================================================*/
+#define ESP32_PCLK_MODEM_TIMER              1
+
 #define ESP32C6_UART0_BASE                  0x60000000UL
 #define ESP32C6_UART1_BASE                  0x60001000UL
 #define ESP32C6_SPI0_BASE                   0x60002000UL    //!< MSPI0 (alias: SPIMEM0)

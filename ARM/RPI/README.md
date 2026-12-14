@@ -39,6 +39,55 @@ TaktOS running, reserve SysTick (device 8) for the kernel. Bare-metal
 applications still use all nine timer devices. KVB uses TIMER0 alarm 0
 for the interrupt probe.
 
+## Flash storage
+
+**NvmDemo erases the last two 4 KiB sectors on each boot.** The Pico
+layout assumes 2 MiB flash and Pico 2 assumes 4 MiB. The RP2350B projects
+use the same 4 MiB layout. Check the actual capacity before running on
+another board. Set FLASH, NVM1 and the flash end together if the layout
+changes.
+
+For RP2354A and RP2354B use the matching RP235xA or RP235xB library in
+Release and select `Release_RP2354` in the same NvmDemo project. This
+selects the 2 MiB layout on Arm and Hazard3. Before running, confirm
+that flash offsets `0x1FE000` through `0x1FFFFF` are free. The test region
+starts at `0x101FE000` and the write crosses `0x101FF000`.
+
+For Pico and Pico 2 build the library in Release. Choose the console in
+`exemples/NvmDemo/ioc` before building the UF2.
+
+* `Release_USB` uses the board's USB connector. Copy the UF2 to the BOOTSEL
+  drive, then open the CDC port with DTR enabled. On macOS use the new
+  `/dev/cu.usbmodem*` port. The first open starts the test. Reopening
+  the terminal repeats the result without erasing or writing again.
+* `Release` uses UART0 on GP0/GP1 at 1000000 baud, 8N1.
+
+The [shared demo](../../exemples/storage/nvm_demo.cpp)
+writes 128 bytes across the boundary at `0x101FF000` on Pico or
+`0x103FF000` on Pico 2. Check for PASS, then power cycle without
+reprogramming. The first read must find all 128 bytes before the next
+erase. After a power cycle, reopen the CDC port to start the USB test again.
+UART repeats saved results every three seconds.
+
+Use core 0 with core 1 parked in ROM. Keep DMA off flash during
+programming and erasing. Interrupts are masked during each ROM operation.
+
+### Pico 2 NVM hardware results
+
+On December 14, 2026, NvmDemo passed on Pico 2 (RP2350A) with the
+Release library and the Release_USB application. Each architecture was
+tested separately, first after flashing and again after power cycling.
+
+| Core 0 firmware | USB CDC output | Two-sector erase | Cross-sector write and readback | Retention after power cycle |
+|---|---|---|---|---|
+| Arm Cortex-M33 | PASS | PASS | 128/128 bytes | 128/128 bytes |
+| RISC-V Hazard3 | PASS | PASS | 128/128 bytes | 128/128 bytes |
+
+NVM1 occupied 8192 bytes starting at `0x103FE000`. Each run wrote
+`0x00` through `0x7F` at `0x103FEFC0`, with 64 bytes on either side of
+`0x103FF000`. After power was restored, the initial read found all
+128 bytes before the demo erased either sector.
+
 ## Pico and Pico 2 examples
 
 The post-build step uses `Tools/bin/picotool` under the configured IOcomposer home. Each example writes `<project>.uf2` beside its ELF in Debug and Release. Copy the UF2 to the board's BOOTSEL drive.
@@ -47,7 +96,8 @@ The post-build step uses `Tools/bin/picotool` under the configured IOcomposer ho
 |---|---|---|
 | CPU, performance / low power | 125 / 62.5 MHz | 150 / 75 MHz |
 | Timer device numbers | 0–3 system timer alarms, 4 SysTick | 0–3 TIMER0 alarms, 4–7 TIMER1 alarms, 8 SysTick |
-| Native USB device | Full-speed control, bulk and interrupt endpoints | Same controller port on Cortex-M33 and Hazard3 |
+| NVM1 | 8 KiB at `0x101FE000` | 8 KiB at `0x103FE000` |
+| Native USB device | Full-speed control, bulk and interrupt endpoints; CDC, HID, MSC, custom bulk and composite | Same controller port on Cortex-M33 and Hazard3 |
 | UART | UART0 or UART1, polling or interrupt, optional DMA | UART0 or UART1, polling or interrupt, optional DMA |
 
 Alarms on the same timer block share its 1 MHz counter. Each device has a compare channel and tracks elapsed time independently across Disable and Enable. UART0 and UART1 share compares 2 and 3 on the first timer block to check when the final stop bit has left the transmitter. Each compare serves the earlier of the UART check and the application trigger. The alarm can wake core 0 from light sleep. SysTick uses the CPU clock. Set the SysTick reload value again after `SystemPowerModeSet` changes the CPU frequency.
@@ -107,6 +157,9 @@ verified the same bytes on return.
 
 The device port targets the bus-powered boards with a 12 MHz crystal and
 uses the dedicated D+ and D- pins. It provides endpoint zero and 15 IN/OUT
-endpoint pairs with 64-byte packets. USB host, isochronous transfers and
+endpoint pairs with 64-byte packets. The RP2 libraries include the CDC ACM,
+HID, MSC, custom bulk and interrupt device classes, which combine into
+composite devices. The port reports suspend and resume to the device stack
+and supports remote wakeup. USB host, isochronous transfers and
 low-power USB suspend are outside this port. The RP2040-specific E5 and E15
 workarounds for certain hubs are not implemented.

@@ -26,18 +26,31 @@ def project_links(project, name):
 
 def configurations(project, flag, library=None, script=None):
     names = set()
-    for cfg in ET.parse(project / '.cproject').findall('.//configuration[@artifactName]'):
+    xml = ET.parse(project / '.cproject')
+    if project.parent.name == 'NvmDemo':
+        configs = xml.findall('.//cconfiguration')
+        by_id = {cfg.get('id'): cfg for cfg in configs}
+        assert len(configs) == len(by_id), project
+        for scanner in xml.findall('.//scannerConfigBuildInfo'):
+            parts = scanner.get('instanceId').split(';')
+            assert set(parts) <= {x.get('id') for x in by_id[parts[0]].iter()}, project
+    for cfg in xml.findall('.//configuration[@artifactName]'):
         name = cfg.get('name')
         names.add(name)
         values = [v.get('value').strip('"') for v in cfg.findall('.//listOptionValue')]
         assert values.count(flag) == values.count('RP2350') > 0, (project, name)
+        if project.parent.name == 'NvmDemo':
+            assert ('NVM_DEMO_USB_CDC' in values) == (name == 'Release_USB')
+        if project.parent.name == 'TimerTest':
+            assert ('TIMER_TEST_USB_CDC' in values) == (name == 'Release_USB')
         if library:
             profile = 'Debug' if name == 'Debug' else 'Release'
             assert {v for v in values if v.startswith('IOsonata_')} == {library}, project
             assert {v for v in values if v.startswith('../../../../lib/ioc/')} == {
                 '../../../../lib/ioc/' + profile}, (project, name)
+            selected = script.replace('2350', '2354') if name == 'Release_RP2354' else script
             assert {v for v in values if v.endswith('.ld')} == {
-                '../../../../../ldscript/' + script}, (project, name)
+                '../../../../../ldscript/' + selected}, (project, name)
     assert names, project
     return names
 
@@ -48,7 +61,10 @@ def check(arch):
     script = 'gcc_rp2350' + suffix.lower() + '.ld'
     for part, size in [('2350', 4), ('2354', 2)]:
         layout = (family / 'ldscript' / script.replace('2350', part)).read_text()
-        assert f'ORIGIN = 0x10000000, LENGTH = {size}M' in layout
+        assert f'ORIGIN = 0x10000000, LENGTH = {size}M - 8K' in layout
+        base = 0x10000000 + size * 1024 * 1024 - 8192
+        assert f'NVM1 (rw) : ORIGIN = 0x{base:08X}, LENGTH = 8K' in layout
+        assert 'nvm1 (NOLOAD)' in layout and '__stop_nvm1 = .;' in layout
         assert 'ORIGIN = 0x20000000, LENGTH = 520K' in layout
     projects = {}
     for package in 'AB':
@@ -63,6 +79,7 @@ def check(arch):
         assert wizard['linker_script'] == '${iosonata}/' + str(family.relative_to(ROOT) / 'ldscript' / script)
         links = project_links(lib, name)
         assert family / 'src/image_def.S' in links
+        assert ROOT / 'ARM/RPI/src/nvm_rp2.cpp' in links
         if arch == 'RISCV':
             assert family / 'src/hazard3.c' in links
         assert configurations(lib, flag) == {'Debug', 'Release'}
@@ -72,6 +89,11 @@ def check(arch):
             sources = project_links(app, example)
             assert app.parent / 'src/board.h' in sources
             profiles = configurations(app, flag, name, script)
+            if example == 'NvmDemo':
+                assert profiles == {'Debug', 'Release', 'Release_USB', 'Release_RP2354'}
+                assert sources == {app.parent / 'src/board.h', ROOT / 'exemples/storage/nvm_demo.cpp'}
+            if example == 'TimerTest':
+                assert sources == {app.parent / 'src/board.h', ROOT / 'exemples/timer/timer_test.cpp'}
             projects[package][example] = (profiles, sources - {app.parent / 'src/board.h'})
     assert projects['A'] == projects['B'], arch
     assert 'TimerTest' in projects['A'] and 'Release_USB' in projects['A']['TimerTest'][0]

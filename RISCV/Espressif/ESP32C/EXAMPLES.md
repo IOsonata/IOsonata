@@ -6,6 +6,12 @@ the same Debug or Release configuration. Use Release for throughput tests.
 
 | Example | Purpose | Targets |
 | --- | --- | --- |
+| [NvmDemo](ESP32C6/exemples/NvmDemo/) | Destructive two-sector flash test and power-cycle readback | C6 |
+| BleAdvertiser | Bluetooth LE advertising with a changing data counter | C6 |
+| UartBleDemo | Bluetooth LE peripheral with the UART service, up to two centrals | C6 |
+| UartBleCentralDemo | Bluetooth LE central that finds and connects to UARTDemo | C6 |
+| BleSecurityDemo | LE Secure Connections numeric comparison with bonds kept in NVM | C6 |
+| BleRadioTest | Bluetooth controller bring-up through the IOsonata HCI host | C3/C6 |
 | UartLoopback | Binary echo and full-duplex traffic | C2/C3/C5/C6/C61 |
 | UartPrbsTxTest | Continuous PRBS transmission | C2/C3/C5/C6/C61 |
 | UartPrbsTxTestTaktOS | Continuous PRBS transmission from a TaktOS thread | C6 |
@@ -25,6 +31,9 @@ the same Debug or Release configuration. Use Release for throughput tests.
 | PulseTrain | GPIO output timing on GPIO4/5/6/7 | C3/C6 |
 | CryptoTest | Implemented cryptographic operations | C3/C6 |
 | CorePowerTest | RTC/PMU sleep and wake, static/stack SRAM continuity | C3/C6 |
+
+The Bluetooth examples need the Espressif controller and PHY archives. Install
+them and follow the board steps in [ESP32 Bluetooth](../../../tests/esp32/BleRadioTest.md).
 
 UART tests use 1,000,000 baud, 8N1, no flow control. The new I2C/SPI master
 examples use polling without DMA. Hardware validation is pending for the new

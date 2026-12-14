@@ -324,7 +324,15 @@ void BtSmpLocalIdSave(void)
 
 void BtSmpBondLoad(void)
 {
-	int r = PdsEnsureReady();
+	int r;
+
+	// BtSmpInit calls the load hook before the HCI security checks.
+	// BtSmpBondNvmInit calls it again after mounting the reserved region.
+	if (!s_PdsArmed)
+	{
+		return;
+	}
+	r = PdsEnsureReady();
 	if (r != 0)
 	{
 		BOND_PRINTF("PDS: load skipped, store not ready %d\r\n", r);

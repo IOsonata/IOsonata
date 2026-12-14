@@ -7,6 +7,13 @@ Import the matching `lib/ioc` and `exemples/<name>/ioc` projects into IOcomposer
 | [RP235xA](RP23/RP235xA/) | RP2350A (Pico 2), RP2354A | `IOsonata_RP235xA_RISCV` |
 | [RP235xB](RP23/RP235xB/) | RP2350B, RP2354B | `IOsonata_RP235xB_RISCV` |
 
+The shared [NvmDemo test and flash layout](../../ARM/RPI/README.md#flash-storage)
+apply to Hazard3 as well. Use the Release library with `Release_RP2354`
+for the 2 MiB RP2354A/B or `Release` (UART) or `Release_USB` (native USB CDC)
+for the 4 MiB Pico 2. The test erases NVM1 once per run.
+[Pico 2 hardware results](../../ARM/RPI/README.md#pico-2-nvm-hardware-results)
+confirm that Hazard3 read all 128 bytes after a power cycle before erasing NVM1.
+
 The [package pin numbering and wiring](../../ARM/RPI/README.md#rp23-targets)
 are shared with Arm. Use the [RISC-V linker scripts](RP23/ldscript/).
 The examples default to `gcc_rp2350_riscv.ld` for 4 MiB external flash.

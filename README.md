@@ -6,9 +6,9 @@
 
 ### Port once. Compile once. Link only what you use.
 
-IOsonata is an open-source, bare-metal C++ hardware-abstraction layer (HAL), device-driver library and event-driven firmware framework for microcontrollers. It includes a Bluetooth LE host, a composable USB device stack, NVM storage, crypto, and sensor and display drivers.
+IOsonata is an open-source, bare-metal C++ hardware-abstraction layer (HAL), device-driver library and event-driven firmware framework for Arm Cortex-M and RISC-V microcontrollers from Nordic, ST, Renesas, Microchip, NXP, Espressif and Raspberry Pi. It includes a Bluetooth LE host, a composable USB device stack, NVM storage, crypto, and sensor and display drivers.
 
-MCU support varies by target and peripheral. The [MCU support matrix](docs/supported-targets.md) covers Nordic, STM32, Renesas, Microchip SAM, NXP LPC, Espressif and RP2040 projects, separating implemented core drivers, incomplete integration and recorded hardware results. Maintainer hardware evidence includes nRF52832, nRF52840, nRF54L15, nRF54LM20, SAM4LC8C, STM32F030x8 and STM32L476/L496/L4S9, with different tested functions on each.
+MCU support varies by target and peripheral. The [MCU support matrix](docs/supported-targets.md) covers Nordic, STM32, Renesas, Microchip SAM, NXP LPC, Espressif ESP32-C and Raspberry Pi RP2040/RP235x projects, separating implemented core drivers, incomplete integration and recorded hardware results. Maintainer hardware results cover more than 20 MCUs, including nRF52832, nRF52840, nRF54L15, nRF54LM20, STM32WBA65, STM32H753, SAM4LC8C, RA4M1, LPC54628, ESP32-C6 and RP2350, with different tested functions on each.
 
 It uses real object-oriented design—encapsulation, inheritance, runtime polymorphism and object composition—while matching or exceeding the performance of tested C-only HALs and frameworks in published on-target benchmarks.
 
@@ -329,6 +329,10 @@ IOsonata is developed and validated on I-SYST reference hardware as well as vend
 | STM32G474 | NUCLEO-G474RE: GPIO/EXTI, UART in all modes at 1 Mbaud, LPTIM1 and TIM |
 | STM32H753 | NUCLEO-H753ZI: startup, GPIO, USART3 interrupt TX/RX, TIM2 and USB CDC device |
 | STM32WBA65 | STM32WBA65I-DK1: GPIO/EXTI, UART, timers, I2C/SPI master/slave, BLE advertising/security, crypto and USB CDC |
+| ESP32-C3 | CryptoTest 101 passed, Timer Group interrupts and UART0 loopback at 1 Mbaud |
+| ESP32-C6 | Light-sleep and Deep-sleep wake and clock changes; Bluetooth LE without ESP-IDF: advertising, a peripheral serving two centrals at once, and scanning |
+| RP2040 | Raspberry Pi Pico: clocks, timers, light-sleep wake, UART at 1 Mbaud and Blinky |
+| RP2350 | Raspberry Pi Pico 2 on Cortex-M33 and Hazard3: clocks, timers, light-sleep wake, UART at 1 Mbaud, USB CDC loopback and packet boundary tests |
 
 These are function-specific maintainer results, not a claim that every
 peripheral or the latest commit has passed hardware validation.
@@ -357,6 +361,10 @@ Nordic has placed the nRF5 SDK in maintenance mode, and it does not support the 
 ### Can I write Bluetooth LE firmware for nRF52 or nRF54 without Zephyr?
 
 Yes. A bare-metal application calls `BtAppInit()` and then `AppRun()`. The Bluetooth stack supports broadcaster, observer, peripheral and central roles, GATT services, pairing with bond persistence, and periodic advertising. See the [Bluetooth User Guide](docs/bluetooth-user-guide.md).
+
+### Can I use Bluetooth LE on ESP32-C6 without ESP-IDF?
+
+Yes. On ESP32-C6, IOsonata's HCI host runs bare metal over Espressif's controller library, without ESP-IDF or FreeRTOS. The shared Bluetooth examples, such as `uart_ble.cpp`, `ble_advertiser.cpp`, `uart_ble_central.cpp` and `ble_security_demo.cpp`, build for it unchanged. Install the controller and PHY archives once with `python3 Installer/install_esp32_ble.py`. Advertising, a peripheral serving two centrals at once and scanning have hardware results; central connection, pairing and bonding are being validated. See [ESP32-C6 Bluetooth](tests/esp32/BleRadioTest.md).
 
 ### Is IOsonata event-driven? Does it need an RTOS?
 

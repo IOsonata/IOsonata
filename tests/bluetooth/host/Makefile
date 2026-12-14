@@ -57,6 +57,12 @@ TEST_NAMES := \
 	bt_hci_usb_test \
 	bt_hci_uart_test \
 	bt_hci_h4_ctlr_test \
+	bt_app_esp32c3_test \
+	bt_bond_esp32c6_test \
+	bt_app_esp32c6_central_test \
+	bt_app_esp32c6_test \
+	bt_hci_esp32c3_test \
+	bt_hci_esp32c6_test \
 	bt_hci_h4_ipc_test \
 	bt_hci_ipc_test \
 	bt_hci_ctlr_h4_test \
@@ -199,6 +205,71 @@ bt_hci_h4_ctlr_test_SOURCES := \
 	$(ROOT)/src/device.cpp \
 	$(ROOT)/src/device_intrf.cpp
 bt_hci_h4_ctlr_test_EXTRA := $(CFIFO_OBJ)
+
+ESP_BT_DIR := $(ROOT)/RISCV/Espressif
+ESP_BT_C3 := $(ESP_BT_DIR)/src/bt_hci_esp32c3.cpp \
+	$(ESP_BT_DIR)/src/bt_hci_esp32.cpp \
+	$(ROOT)/src/bluetooth/bt_hci_h4_ctlr.cpp \
+	$(ROOT)/src/bluetooth/bt_hci_h4.cpp
+ESP_BT_C6 := $(ESP_BT_DIR)/src/bt_hci_ctlr_esp32.cpp
+ESP_BT_COMMON := $(ROOT)/src/bluetooth/bt_hci_ctlr.cpp \
+	$(ROOT)/src/bluetooth/bt_hci_host.cpp \
+	$(ROOT)/src/bluetooth/bt_psync.cpp \
+	$(ROOT)/src/device.cpp \
+	$(ROOT)/src/device_intrf.cpp
+ESP_BT_TEST_SOURCES := ../../esp32/bt_hci_test.cpp $(HCI_GATT_TEST_STUB) $(ESP_BT_COMMON)
+ESP_BT_INCLUDES := -I$(ESP_BT_DIR)/include -I$(ROOT)/tests/dfu/hostport
+
+bt_hci_esp32c3_test_CPPFLAGS := $(ESP_BT_INCLUDES) -DESP32C3
+bt_hci_esp32c3_test_SOURCES := $(ESP_BT_TEST_SOURCES) $(ESP_BT_C3)
+bt_hci_esp32c3_test_EXTRA := $(CFIFO_OBJ)
+bt_hci_esp32c6_test_CPPFLAGS := $(ESP_BT_INCLUDES) -DESP32C6
+bt_hci_esp32c6_test_SOURCES := $(ESP_BT_TEST_SOURCES) $(ESP_BT_C6)
+bt_hci_esp32c6_test_EXTRA := $(CFIFO_OBJ)
+
+ESP_BT_APP_SOURCES := ../../esp32/bt_app_test.cpp $(ESP_BT_COMMON) \
+	$(ROOT)/src/bluetooth/bt_smp_bond.cpp \
+	$(ROOT)/src/crypto/crypto_p256.cpp \
+	$(ROOT)/src/bluetooth/bt_crypto_ctlr.cpp \
+	$(ROOT)/src/bluetooth/bt_peer.cpp \
+	$(ROOT)/src/bluetooth/bt_app.cpp \
+	$(ROOT)/src/bluetooth/bt_gap.cpp \
+	$(ROOT)/src/bluetooth/bt_gap_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_gatt.cpp \
+	$(ROOT)/src/bluetooth/bt_gatt_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_att.cpp \
+	$(ROOT)/src/bluetooth/bt_attreq.cpp \
+	$(ROOT)/src/bluetooth/bt_attrsp.cpp \
+	$(ROOT)/src/bluetooth/bt_l2cap.cpp \
+	$(ROOT)/src/bluetooth/bt_smp.cpp \
+	$(ROOT)/src/bluetooth/services/bt_dis.cpp \
+	$(ROOT)/src/bluetooth/bt_app_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_app_handler.c \
+	$(ROOT)/src/bluetooth/bt_adv.cpp \
+	$(ROOT)/src/bluetooth/bt_adv_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_uuid.cpp
+bt_app_esp32c3_test_CPPFLAGS := $(bt_hci_esp32c3_test_CPPFLAGS)
+bt_app_esp32c3_test_SOURCES := $(ESP_BT_APP_SOURCES) $(ESP_BT_C3)
+bt_app_esp32c3_test_EXTRA := $(bt_hci_esp32c3_test_EXTRA) $(CRC_OBJ)
+bt_app_esp32c6_test_CPPFLAGS := $(bt_hci_esp32c6_test_CPPFLAGS)
+bt_app_esp32c6_test_SOURCES := $(ESP_BT_APP_SOURCES) $(ESP_BT_C6)
+bt_app_esp32c6_test_EXTRA := $(bt_hci_esp32c6_test_EXTRA) $(CRC_OBJ)
+bt_app_esp32c6_central_test_CPPFLAGS := $(bt_app_esp32c6_test_CPPFLAGS) -DTEST_CENTRAL
+bt_app_esp32c6_central_test_SOURCES := $(bt_app_esp32c6_test_SOURCES) $(ROOT)/src/bluetooth/bt_scan_hci.cpp
+bt_app_esp32c6_central_test_EXTRA := $(bt_app_esp32c6_test_EXTRA)
+
+bt_bond_esp32c6_test_CPPFLAGS := $(bt_app_esp32c6_test_CPPFLAGS) -DTEST_SECURITY -fno-rtti -fno-exceptions -I$(ROOT)/micro-ecc -DuECC_ENABLE_VLI_API=1
+bt_bond_esp32c6_test_SOURCES := $(bt_app_esp32c6_test_SOURCES) ../../esp32/bt_bond_test.cpp \
+	$(ROOT)/src/crypto/crypto_uecc.cpp \
+	$(ROOT)/src/crypto/crypto_aes_modes.cpp \
+	$(ROOT)/src/crypto/crypto_aes_soft.cpp \
+	$(ROOT)/src/storage/nvm.cpp \
+	$(ROOT)/src/bluetooth/bt_sec_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_smp_bond_nvm.cpp \
+	$(ROOT)/src/bluetooth/bt_pds.cpp
+bt_bond_esp32c6_test_SOURCES += $(ESP_BT_DIR)/src/nvm_esp32c6.cpp
+bt_bond_esp32c6_test_DEPS := $(ESP_BT_DIR)/src/nvm_esp32c6.h ../../esp32/nvm_flash_model.h
+bt_bond_esp32c6_test_EXTRA := $(bt_app_esp32c6_test_EXTRA) $(BUILD_DIR)/uECC.o
 
 bt_hci_h4_ipc_test_CPPFLAGS := -I$(ROOT)/tests/dfu/hostport
 bt_hci_h4_ipc_test_SOURCES := \
@@ -516,6 +587,10 @@ $(CFIFO_OBJ): $(ROOT)/src/cfifo.c $(HEADERS)
 $(CRC_OBJ): $(ROOT)/src/crc.c $(HEADERS)
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) -c $< -o $@
+
+$(BUILD_DIR)/uECC.o: $(ROOT)/micro-ecc/uECC.c $(wildcard $(ROOT)/micro-ecc/*.h $(ROOT)/micro-ecc/*.inc)
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DuECC_ENABLE_VLI_API=1 $(SANITIZERS) -c $< -o $@
 
 define BUILD_TEST
 $(BUILD_DIR)/$(1): $$($(1)_SOURCES) $$($(1)_EXTRA) $$($(1)_DEPS) $(HEADERS)

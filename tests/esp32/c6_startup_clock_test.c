@@ -23,11 +23,41 @@ void Esp32RomClockUpdate(uint32_t CpuMHz)
 	s_RomUpdates++;
 }
 
+static void TestModemRam(void)
+{
+	const uintptr_t start = 0x40812000U;
+	const uint32_t size = 0x6000U;
+
+	REG(0x600990C4U) = 15U;
+	REG(0x60099000U) = 1U;
+	REG(0x60099008U) = UINT32_MAX;
+	REG(0x60099014U) = UINT32_MAX;
+	REG(0x60098010U) = 3U;
+	assert(!Esp32C6ModemRamEnable(start, 0));
+	assert(!Esp32C6ModemRamEnable(start, UINT32_MAX));
+	assert(!Esp32C6ModemRamEnable(0x40808000U, size));
+	REG(0x6009804CU) = 1U;
+	assert(!Esp32C6ModemRamEnable(start, size));
+	assert(REG(0x60098010U) == 3U && REG(0x60099000U) == 1U);
+	REG(0x6009804CU) = 3U;
+	assert(Esp32C6ModemRamEnable(start, size));
+	assert(Esp32C6ModemRamEnable(start, size));
+	assert(!Esp32C6ModemRamEnable(start, size + 1U));
+	assert(REG(0x60098010U) == 1U && REG(0x60099000U) == 3U);
+	assert(REG(0x60099010U) == start && REG(0x60099014U) == start + size - 1U);
+	assert(REG(0x60099018U) == 6U && REG(0x6009900CU) == 0U);
+	Esp32C6ModemRamDisable();
+	assert(REG(0x60098010U) == 3U && REG(0x60099000U) == 1U);
+	assert(REG(0x60099010U) == 0U && REG(0x60099014U) == UINT32_MAX);
+	assert(REG(0x60099018U) == 0U && REG(0x600990C4U) == 15U);
+}
+
 int main(void)
 {
 	void *mem = mmap((void *)0x60000000, 0xC0000, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
 	assert(mem != MAP_FAILED);
+	TestModemRam();
 	REG(0x60096110) = 2U << 8;
 	REG(0x60096118) = 0;
 	SystemCoreClockUpdate();
@@ -55,9 +85,34 @@ int main(void)
 	assert(SystemPeriphClockGet(0) == 20000000U);
 	assert(SystemPeriphClockSet(0, 40000000U) == 20000000U);
 	assert(REG(0x60096120) == (1U << 8));
-	assert(SystemPeriphClockSet(1, 40000000U) == 0U);
+	assert(SystemPeriphClockSet(2, 40000000U) == 0U);
 	assert(SystemPeriphClockGet(-1) == 0);
-	assert(SystemPeriphClockGet(1) == 0);
+	assert(SystemPeriphClockGet(2) == 0);
+	assert(SystemPeriphClockGet(ESP32_PCLK_MODEM_TIMER) == 0);
+	REG(0x600AF004) = 0xA5000000U;
+	REG(0x600AF018) = 0x40U;
+	REG(0x600A9814) = 0x55U;
+	Esp32C6ModemClockEnable();
+	Esp32C6ModemCalibrationEnd();
+	assert((REG(0x600A9814) & 0x1FFU) == 0x55U);
+	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U) == 100000U);
+	assert(REG(0x600AF004) == (0xA5000004U | (399U << 4)));
+	assert(REG(0x600AF018) == 0x4EU);
+	Esp32C6ModemClockDisable();
+	assert(REG(0x600AF018) == 0x40U && REG(0x600AF004) == 0xA5000000U);
+	REG(0x600B0850) = 1U << 18;
+	Esp32C6ModemClockEnable();
+	Esp32C6ModemCalibrationEnd();
+	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U) == 100000U);
+	assert(REG(0x600AF004) == 0xA5000044U && REG(0x600AF018) == 0x4FU);
+	assert(REG(0x600AF020) & (1U << 18));
+	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 0) == 0);
+	assert(SystemPeriphClockGet(ESP32_PCLK_MODEM_TIMER) == 100000U);
+	REG(0x600AF018) |= 0x80U;
+	Esp32C6ModemClockDisable();
+	assert(REG(0x600AF018) == 0xC0U && REG(0x600AF020) == 0);
+	assert(REG(0x600A9814) == 0x55U && REG(0x600B000C) == 0);
+	assert(SystemPeriphClockGet(0) == 20000000U);
 	Esp32PcrSystemInit(160000000U);
 	assert(SystemCoreClock == 160000000U && s_RomMHz == 160U);
 	assert(REG(0x60096118) == 0);

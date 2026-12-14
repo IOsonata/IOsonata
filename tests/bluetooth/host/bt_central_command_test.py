@@ -20,6 +20,13 @@ code = r'''
 #define CENTRAL_PRBS_CHECK 1
 #define PACKET_SIZE 128
 #define UART_DEVNO 0
+#define BT_ATT_HANDLE_INVALID 0xffff
+static uint32_t s_WriteBytes;
+static uint32_t s_WriteRetries;
+static uint16_t s_RxCccd = BT_ATT_HANDLE_INVALID;
+enum { CCCD_IDLE, CCCD_SENT, CCCD_ACK, CCCD_ERROR, CCCD_REFUSED };
+static volatile unsigned s_CccdState = CCCD_IDLE;
+
 struct UARTDev_t
 {
 	unsigned TxDropCnt;
@@ -35,6 +42,13 @@ enum DEVINTRF_EVT
 };
 
 struct DevIntrf_t {} intrf;
+static unsigned flushes;
+static int SysLogDevIntrfEvent(DevIntrf_t *dev, DEVINTRF_EVT evt, uint8_t *, int)
+{
+	assert(dev == &intrf && evt == DEVINTRF_EVT_TX_READY);
+	++flushes;
+	return 0;
+}
 
 struct BtDevice_t
 {
@@ -158,7 +172,7 @@ static void UartRxQue()
 }
 
 '''
-for signature in [r'^static void UartBlePrintStats\(',
+for signature in [r'^void BtAppEvtWriteCompleted\(', r'^static void UartBlePrintStats\(',
                   r'^void UartRxSchedHandler\([^;]+\)(?=\n\{)',
                   r'^int nRFUartEvthandler\([^;]+\)(?=\n\{)']:
     code += extract_function(source, signature) + '\n'
@@ -172,6 +186,18 @@ int main()
 	char prefix[6];
 	unsigned split;
 
+	nRFUartEvthandler(&intrf, DEVINTRF_EVT_TX_READY, nullptr, 0);
+	assert(flushes == 1 && !rxQueued);
+	s_CccdState = CCCD_SENT;
+	BtAppEvtWriteCompleted(1, true);
+	assert(s_CccdState == CCCD_SENT);
+	BtAppEvtWriteCompleted(0, false);
+	assert(s_CccdState == CCCD_ERROR);
+	s_CccdState = CCCD_SENT;
+	BtAppEvtWriteCompleted(0, true);
+	assert(s_CccdState == CCCD_ACK);
+	s_WriteBytes = UINT32_MAX;
+	s_WriteRetries = UINT32_MAX;
 	s_BleNotifications = UINT32_MAX;
 	s_BleToUartReceived = UINT32_MAX;
 	s_BleToUartAccepted = UINT32_MAX;

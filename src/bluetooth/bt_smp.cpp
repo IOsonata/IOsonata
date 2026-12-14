@@ -3037,13 +3037,11 @@ void BtSmpProcessLtkRequest(BtHciDevice_t * const pDev, uint16_t ConnHdl,
 		DEBUG_PRINTF("SMP LTK rqst -> reply (ediv=0x%04x rand=%08x%08x)\r\n",
 				  (unsigned)Ediv,
 				  (unsigned)(Rand >> 32), (unsigned)(Rand & 0xFFFFFFFF));
-		DEBUG_PRINTF("SMP LTK %02x%02x%02x%02x..%02x%02x%02x%02x\r\n",
-				  key[0], key[1], key[2], key[3],
-				  key[12], key[13], key[14], key[15]);
 		// The LTK Request Reply is an HCI COMMAND, not ACL data. On the SDC
 		// implementation it must go through sdc_hci_cmd_le_long_term_key_request_reply,
 		// not the ACL data path. Route via the provider hook.
 		BtSmpHciLtkReply(pDev, ConnHdl, key);
+		CryptoSecureWipe(key, sizeof(key));
 	}
 	else
 	{
@@ -3080,40 +3078,39 @@ static void SmpConnSecFromKeys(BtConnSec_t *pSec, const BtSmpKeys_t *pKeys)
 void BtSmpEncryptionChanged(BtHciDevice_t * const pDev, uint16_t ConnHdl,
 							uint8_t Status, uint8_t Enabled)
 {
+	BtSmpLink_t *pLink = SmpLinkFind(ConnHdl);
+	BtDevice_t *pPeer = BtPeerFindByHdl(ConnHdl);
+	BtSmpKeys_t keys;
+	BtConnSec_t sec = {};
+	bool wasSecure;
+	bool restored = false;
+
 	DEBUG_PRINTF("SMP EncChange status=%d enabled=%d\r\n", Status, Enabled);
 
-	BtSmpLink_t *pLink = SmpLinkFind(ConnHdl);
 	if (Status == 0 && Enabled != 0 && pLink != nullptr &&
 		pLink->Ctx.State == BT_SMP_STATE_LTK_WAIT)
 	{
 		SmpCommitPendingKeys(pLink);
 	}
 
-	BtDevice_t *pPeer = BtPeerFindByHdl(ConnHdl);
 	if (pPeer != nullptr)
 	{
-		pPeer->bSecure = (Status == 0) && (Enabled != 0);
+		wasSecure = pPeer->bSecure;
 
-		// Produce the generic security state the ATT permission checks consume.
-		// A fresh pairing has a populated per-link key record by this point
-		// (SmpCommitPendingKeys ran above). A bonded reconnect on the responder
-		// side exchanges no SMP PDU and has no link record, so the properties
-		// come from the stored bond whose LTK encrypted the link.
-		BtConnSec_t sec;
-		memset(&sec, 0, sizeof(sec));
+		pPeer->bSecure = (Status == 0) && (Enabled != 0);
 		if (pPeer->bSecure)
 		{
-			BtSmpLink_t *pSecLink = SmpLinkFind(ConnHdl);
-			if (pSecLink != nullptr && pSecLink->Keys.bValid)
+			if (pLink != nullptr && pLink->Keys.bValid)
 			{
-				SmpConnSecFromKeys(&sec, &pSecLink->Keys);
+				SmpConnSecFromKeys(&sec, &pLink->Keys);
 			}
 			else
 			{
-				BtSmpKeys_t keys;
 				if (BtSmpBondKeysLookup(ConnHdl, 0U, 0U, &keys))
 				{
 					SmpConnSecFromKeys(&sec, &keys);
+					restored = !wasSecure && pPeer->Conn.Role == BT_CONN_ROLE_PERIPHERAL &&
+							   (pLink == nullptr || pLink->Ctx.State == BT_SMP_STATE_IDLE);
 				}
 				else
 				{
@@ -3131,7 +3128,10 @@ void BtSmpEncryptionChanged(BtHciDevice_t * const pDev, uint16_t ConnHdl,
 					sec.Level = BT_GAP_SEC_LEVEL_ENC_UNAUTH;
 					sec.KeySize = 0;
 				}
-				CryptoSecureWipe(&keys, sizeof(keys));
+				if (!restored)
+				{
+					CryptoSecureWipe(&keys, sizeof(keys));
+				}
 			}
 			if (BtSmpBonded(ConnHdl))
 			{
@@ -3155,6 +3155,15 @@ void BtSmpEncryptionChanged(BtHciDevice_t * const pDev, uint16_t ConnHdl,
 	// even when there is no active SMP pairing context. That is the normal
 	// bonded-reconnect path when encryption starts from a stored LTK lookup.
 	BtGattCccdRestoreBonded(ConnHdl);
+
+	// On a bonded peripheral reconnect there is no key distribution to
+	// signal completion. Report it once after restoring the subscriptions.
+	if (restored)
+	{
+		BtSmpPairingComplete(ConnHdl, true, &keys);
+		CryptoSecureWipe(&keys, sizeof(keys));
+		return;
+	}
 
 	if (pLink == nullptr)
 	{

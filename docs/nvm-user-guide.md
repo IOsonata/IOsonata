@@ -64,7 +64,7 @@ and continuing after PASS. The callback demonstrates that the controller
 continued its advertising-duration lifecycle; verifying each transmitted
 advertising event still requires an independent receiver/sniffer.
 Supplied `NvmDemo/ioc` projects include STM32L476, LPC54628, nRF9160,
-nRF91x1 and RA4M1. Inspect each project's linked source and medium selection:
+nRF91x1, RA4M1, [Pico and Pico 2](../ARM/RPI/README.md#flash-storage) and [ESP32-C6](../RISCV/Espressif/ESP32C/ESP32C6/exemples/NvmDemo/). Inspect each project's linked source and medium selection:
 the RA4M1 project uses [data_nvm_demo.cpp](../exemples/storage/data_nvm_demo.cpp)
 for data flash, while other projects may use the shared demo or target-specific
 setup. A matching project name does not imply the same physical memory.
@@ -300,6 +300,8 @@ Internal-memory implementations differ by MCU and memory type:
 | [Nordic](../ARM/Nordic/src/nvm_nrfx.cpp) | Target flash or RRAM, with stack-specific arbitration |
 | [STM32 WBA/L4/H753](../ARM/ST/src/nvm_stm32.cpp) | Internal flash |
 | [STM32L152](../ARM/ST/STM32L1xx/src/nvm_stm32l1xx.cpp) | True data EEPROM; byte overwrite, no erase step |
+| [RP2040 and RP235x](../ARM/RPI/src/nvm_rp2.cpp) | Core 0 boot flash, 4-byte writes, 256-byte pages, 4 KiB erase |
+| [ESP32-C6](../RISCV/Espressif/src/nvm_esp32c6.cpp) | Unencrypted boot flash, 4-byte writes, 256-byte pages, 4 KiB erase |
 | [RA4M1](../ARM/Renesas/RA4/RA4M1/src/nvm_ra4m1.cpp) | Data flash; byte programming, explicit 1 KiB erase |
 | [LPC546xx](../ARM/NXP/LPC546xx/src/nvm_lpc546xx.cpp) | Internal flash through IAP |
 

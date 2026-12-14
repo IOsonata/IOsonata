@@ -63,6 +63,7 @@ your MCU; controller speed and endpoint limits differ.
 | STM32 L4, H753 and WBA65 | [STM32 USB](../ARM/ST/USB.md) and each target's examples |
 | Renesas RA4M1 | [RA4M1](../ARM/Renesas/RA4/RA4M1/README.md), USBFS |
 | LPC11U35, LPC1769, LPC54628 | [NXP setup](#nxp-lpc); LPC54628 also has USB1 high-speed projects |
+| RP2040, RP2350, RP2354 (Arm and Hazard3) | [RP2 USB setup](../ARM/RPI/README.md#usb-cdc-on-pico-and-pico-2), full speed; `UsbCdcLoopback` projects |
 
 ## Build and run an example
 

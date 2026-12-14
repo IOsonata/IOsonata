@@ -1,0 +1,114 @@
+{
+  "esp32c3-bt-lib": {
+    "commit": "0c68809d62e432427de97b5294f6619307f62f40",
+    "files": {
+      "esp32c3/libbtdm_app.a": {
+        "path": "esp32c3/libbtdm_app.a",
+        "sha256": "99fd0f86ba1bd8db5437742b545143127d22e74373ae723d140e679301bdac87"
+      },
+      "LICENSE": {
+        "path": "esp32c3/LICENSE-controller",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    }
+  },
+  "esp32c6-bt-lib": {
+    "commit": "3655fcdaadb66bb4cd4d497c2dbd4e6e2a4cc696",
+    "files": {
+      "esp32c6/libble_app.a": {
+        "path": "esp32c6/libble_app.a",
+        "sha256": "ac3ef87cb91f5b47e596431ab807ba3127e98039928ce66de43f91b7b58c74c4"
+      },
+      "NOTICE": {
+        "path": "esp32c6/NOTICE-controller",
+        "sha256": "ebd002217a1a76e3cce23cd89d0916477da6c7907a6a46c8a7f1fb209e3cb333"
+      }
+    }
+  },
+  "esp-phy-lib": {
+    "commit": "45ce2703403784b4c3983a52e453988d61eb0e9d",
+    "files": {
+      "esp32c3/libphy.a": {
+        "path": "esp32c3/libphy.a",
+        "sha256": "e075b99c443920d13ed552d2e31bac76e98dc9ac21e038da313573363894c937"
+      },
+      "esp32c3/libbtbb.a": {
+        "path": "esp32c3/libbtbb.a",
+        "sha256": "14cb28c7b8cd58de7a04a9246b6c530d8ba13a1775b6e148eed5ee5d8ec5a1f2"
+      },
+      "esp32c6/libphy.a": {
+        "path": "esp32c6/libphy.a",
+        "sha256": "69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7"
+      },
+      "esp32c6/libbtbb.a": {
+        "path": "esp32c6/libbtbb.a",
+        "sha256": "9e1e15c9f0bdbb6fcfca245afec7eb082ff243dcdac212b2921ad9b62f6db198"
+      },
+      "LICENSE": {
+        "path": "LICENSE-phy",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    }
+  },
+  "esp-idf": {
+    "commit": "fcae32885b0296b32044cb99ecbdc50d98dddb83",
+    "files": {
+      "LICENSE": {
+        "path": "LICENSE-rom",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      "components/esp_rom/esp32c3/ld/esp32c3.rom.ld": {
+        "path": "esp32c3/esp32c3.rom.ld",
+        "sha256": "55280e45ae3f31e30350c1938cee581e7002a4c0082cd7bcbea4688f545dbb68"
+      },
+      "components/esp_rom/esp32c3/ld/esp32c3.rom.api.ld": {
+        "path": "esp32c3/esp32c3.rom.api.ld",
+        "sha256": "6318574f75f42e1ac1246b903a966f8df8d55e47834da38408689b577bbbc561"
+      },
+      "components/esp_rom/esp32c3/ld/esp32c3.rom.bt_funcs.ld": {
+        "path": "esp32c3/esp32c3.rom.bt_funcs.ld",
+        "sha256": "593d643c82a3c3d1a88de3502af08bdf94245e035894f8e02aebc4e92a2bf57a"
+      },
+      "components/esp_rom/esp32c3/ld/esp32c3.rom.eco3.ld": {
+        "path": "esp32c3/esp32c3.rom.eco3.ld",
+        "sha256": "da03bcb48016c2c7c4cc776adcf66fb87356787e4c8d4e0ad64d72a2a454696a"
+      },
+      "components/esp_rom/esp32c3/ld/esp32c3.rom.eco3_bt_funcs.ld": {
+        "path": "esp32c3/esp32c3.rom.eco3_bt_funcs.ld",
+        "sha256": "1d26ca31692135d414dd72d6ac836fe993e9976b05ab10e0109a98904b788983"
+      },
+      "components/esp_rom/esp32c3/ld/esp32c3.rom.ble_50.ld": {
+        "path": "esp32c3/esp32c3.rom.ble_50.ld",
+        "sha256": "fa63d05effd5adc1f117e4fdd4445d497ed9e83804805d8d4040009a80ca61d0"
+      },
+      "components/esp_rom/esp32c3/ld/esp32c3.rom.ble_master.ld": {
+        "path": "esp32c3/esp32c3.rom.ble_master.ld",
+        "sha256": "faf9029ba5442739bf588f09642f0e4eb4ca93c040fc1297827db6cac8a90503"
+      },
+      "components/esp_rom/esp32c3/ld/esp32c3.rom.ble_scan.ld": {
+        "path": "esp32c3/esp32c3.rom.ble_scan.ld",
+        "sha256": "981d63ac1ef786a7b304c867a2891295cd1cb50befa3828937d8229129838503"
+      },
+      "components/esp_rom/esp32c3/ld/esp32c3.rom.ble_smp.ld": {
+        "path": "esp32c3/esp32c3.rom.ble_smp.ld",
+        "sha256": "b0b49a83d1137945dd5d2894b526a9956e6897b679d908c4bec20a4e7f56581a"
+      },
+      "components/esp_rom/esp32c6/ld/esp32c6.rom.ld": {
+        "path": "esp32c6/esp32c6.rom.ld",
+        "sha256": "e0a0d43e31deeeaca4b967a02fb40faaa2f099d9a2f8d322c4a02b5f6f36c7df"
+      },
+      "components/esp_rom/esp32c6/ld/esp32c6.rom.api.ld": {
+        "path": "esp32c6/esp32c6.rom.api.ld",
+        "sha256": "6c8bfc83dda3e441dc227bd81cd6fcf07d42371af4934b2061fd9994b825872b"
+      },
+      "components/esp_rom/esp32c6/ld/esp32c6.rom.phy.ld": {
+        "path": "esp32c6/esp32c6.rom.phy.ld",
+        "sha256": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
+      },
+      "components/esp_rom/esp32c6/ld/esp32c6.rom.coexist.ld": {
+        "path": "esp32c6/esp32c6.rom.coexist.ld",
+        "sha256": "44f3eb1af05908c117dd5fb5ede1a58e6a6e55aa7fc1bac6ae7495632996a2b6"
+      }
+    }
+  }
+}

@@ -294,7 +294,10 @@ bool BtGapScanStart(uint8_t * const pBuff, uint16_t Len)
 	BtGapWr16(e.Period, 0);
 
 	uint8_t res = BtHciCommand(pDev, BT_HCI_CMD_CTLR_SET_EXT_SCAN_ENABLE, &e, sizeof(e), NULL, 0);
-	DEBUG_PRINTF("SET_EXT_SCAN_ENABLE: res=%d\r\n", res);
+	if (res != 0)
+	{
+		SysLogPrintf(SysLogGet(), "GAP scan start failed status=0x%02x\r\n", (unsigned)res);
+	}
 
 	return res == 0;
 }
@@ -307,10 +310,12 @@ void BtGapScanStop()
 		return;
 	}
 
-	BtHciLeExtScanEnable_t e;
-	memset(&e, 0, sizeof(e));
-
-	BtHciCommand(pDev, BT_HCI_CMD_CTLR_SET_EXT_SCAN_ENABLE, &e, sizeof(e), NULL, 0);
+	BtHciLeExtScanEnable_t e = {};
+	uint8_t res = BtHciCommand(pDev, BT_HCI_CMD_CTLR_SET_EXT_SCAN_ENABLE, &e, sizeof(e), NULL, 0);
+	if (res != 0)
+	{
+		SysLogPrintf(SysLogGet(), "GAP scan stop failed status=0x%02x\r\n", (unsigned)res);
+	}
 }
 
 bool BtGapScanNext(uint8_t * const pBuff, uint16_t Len)
@@ -325,12 +330,14 @@ bool BtGapConnect(BtGapPeerAddr_t * const pPeerAddr, BtGapConnParams_t * const p
 {
 	if (pPeerAddr == nullptr || pConnParam == nullptr)
 	{
+		SysLogPrintf(SysLogGet(), "GAP connect: missing parameters\r\n");
 		return false;
 	}
 
 	BtHciDevice_t *pDev = BtGapHciDev();
 	if (pDev == nullptr)
 	{
+		SysLogPrintf(SysLogGet(), "GAP connect: HCI unavailable\r\n");
 		return false;
 	}
 
@@ -338,6 +345,7 @@ bool BtGapConnect(BtGapPeerAddr_t * const pPeerAddr, BtGapConnParams_t * const p
 	// through this reference. A device that only scans does not link it.
 	if (BtAppConnInit() == false)
 	{
+		SysLogPrintf(SysLogGet(), "GAP connect: connection initialization failed\r\n");
 		return false;
 	}
 
@@ -348,6 +356,7 @@ bool BtGapConnect(BtGapPeerAddr_t * const pPeerAddr, BtGapConnParams_t * const p
 	if (BtGapCreateConnParamValid(connIntervalMin, connIntervalMax,
 								  pConnParam->Latency, supTimeout) == false)
 	{
+		SysLogPrintf(SysLogGet(), "GAP connect: invalid link parameters\r\n");
 		return false;
 	}
 
@@ -364,6 +373,7 @@ bool BtGapConnect(BtGapPeerAddr_t * const pPeerAddr, BtGapConnParams_t * const p
 	uint8_t ownAddrType = BtGapResolveOwnAddr(pDev);
 	if (ownAddrType == 0xFF)
 	{
+		SysLogPrintf(SysLogGet(), "GAP connect: local address unavailable\r\n");
 		return false;
 	}
 	p.OwnAddrType = ownAddrType;

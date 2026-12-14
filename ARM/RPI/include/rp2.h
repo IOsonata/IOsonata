@@ -19,6 +19,14 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+// The ROM lookup pointers are halfwords near address zero.
+static inline uintptr_t RpRomPtr(uintptr_t Offset)
+{
+	volatile uintptr_t addr = Offset;
+
+	return *(const volatile uint16_t *)addr;
+}
+
 // UART0 and UART1 share TIMER0 compares 2 and 3 with the application timers.
 bool RpAlarmClockEnable(void);
 // The caller masks interrupts when scheduling or cancelling its check.

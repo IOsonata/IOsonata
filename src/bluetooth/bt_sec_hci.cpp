@@ -225,7 +225,7 @@ bool BtAppSecInit(void)
 		// A mandatory crypto provider (ECDH, AES or secure RNG) is missing or
 		// unsuitable. Secure Connections pairing cannot run; fail init here
 		// rather than at the first pairing attempt.
-		DEBUG_PRINTF("BtAppInit: BtSmpInit rejected a crypto provider\r\n");
+		STORE_PRINTF("BtAppInit: BtSmpInit rejected a crypto provider\r\n");
 		return false;
 	}
 
@@ -240,10 +240,24 @@ bool BtAppSecInit(void)
 	// signing helpers, catching a byte-order or AES engine fault at startup
 	// rather than as a confirm mismatch against a peer. A failure here means
 	// the composed AES engine is wrong; refuse to continue.
-	if (BtSmpF4SelfTest() != 0 || BtSmpC1S1SelfTest() != 0 ||
-		BtSmpRpaSelfTest() != 0 || BtSmpSignSelfTest() != 0)
+	if (BtSmpF4SelfTest() != 0)
 	{
-		DEBUG_PRINTF("BtAppInit: SMP crypto self-test FAILED\r\n");
+		STORE_PRINTF("BtAppInit: BtSmpF4SelfTest failed\r\n");
+		return false;
+	}
+	if (BtSmpC1S1SelfTest() != 0)
+	{
+		STORE_PRINTF("BtAppInit: BtSmpC1S1SelfTest failed\r\n");
+		return false;
+	}
+	if (BtSmpRpaSelfTest() != 0)
+	{
+		STORE_PRINTF("BtAppInit: BtSmpRpaSelfTest failed\r\n");
+		return false;
+	}
+	if (BtSmpSignSelfTest() != 0)
+	{
+		STORE_PRINTF("BtAppInit: BtSmpSignSelfTest failed\r\n");
 		return false;
 	}
 

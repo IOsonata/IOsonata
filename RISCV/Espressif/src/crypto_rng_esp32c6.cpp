@@ -73,7 +73,7 @@ SOFTWARE.
 #define RNG_ANALOG_READ		0x600AF81CU
 #define RNG_ANALOG_SELECT		0x600AF820U
 #define RNG_CLOCK		0x600B2800U
-#define RNG_DATA		0x600B2808U
+#include "rng_esp32c6.h"
 #define RNG_TIMER_EN		(1U << 24)
 #define RNG_ANALOG_BUSY		(1U << 25)
 #define RNG_ANALOG_POWER_MASK		(3U << 26)
@@ -362,7 +362,7 @@ CRYPTO_STATUS Esp32C6RngFill(uint8_t *pOut, size_t Len)
 		{
 			break;
 		}
-		value = (uint8_t)ESP32_RNG_REG(RNG_DATA);
+		value = Esp32C6RngByte();
 		s_RepeatedBytes = value == s_LastByte ? s_RepeatedBytes + 1U : 1U;
 		s_LastByte = value;
 		if (s_RepeatedBytes >= 32U)

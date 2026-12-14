@@ -363,8 +363,117 @@ void BtAppHciMtuExchanged(uint16_t ConnHdl)
 	++s_MtuCompleteCount;
 }
 
-extern "C" void BtDeviceDiscovered(BtDevice_t *) {}
+static unsigned s_Discovered;
 
+extern "C" void BtDeviceDiscovered(BtDevice_t *pPeer)
+{
+	CHECK(pPeer == &s_Peer);
+	CHECK(!pPeer->bAttReqPending);
+	s_Discovered++;
+}
+
+static void Reply(const uint8_t *pData, size_t Len)
+{
+	alignas(4) uint8_t rsp[BT_HCI_BUFFER_MAX_SIZE] = {};
+
+	CHECK(s_Peer.bAttReqPending);
+	if (Len > sizeof(rsp))
+	{
+		CHECK(false);
+		return;
+	}
+	std::memcpy(rsp, pData, Len);
+	BtAttProcessRsp(kConnHdl, (BtAttReqRsp_t *)rsp, Len);
+}
+
+static void CheckRead(uint16_t Type, uint16_t Start, uint16_t End)
+{
+	BtL2CapPdu_t *pdu = LastPdu();
+
+	CHECK(s_Peer.bAttReqPending);
+	CHECK(pdu->Att.OpCode == BT_ATT_OPCODE_ATT_READ_BY_TYPE_REQ);
+	CHECK(pdu->Att.ReadByTypeReq.Uuid.Uuid16 == Type);
+	CHECK(pdu->Att.ReadByTypeReq.StartHdl == Start);
+	CHECK(pdu->Att.ReadByTypeReq.EndHdl == End);
+}
+
+static void TestDiscovery()
+{
+	BtGattDBSrvc_t services[3] = {};
+	BtUuid_t uuid = {};
+	const uint8_t groups[] = { 0x11, 6,
+		1, 0, 3, 0, 0, 0x18,
+		4, 0, 7, 0, 1, 0x18,
+		0, 1, 0xff, 0xff, 0x0f, 0x18 };
+	const uint8_t readOnly[] = { 9, 7, 2, 0, 2, 3, 0, 0, 0x2a };
+	const uint8_t indicate[] = { 9, 7, 5, 0, 0x20, 6, 0, 5, 0x2a };
+	const uint8_t first[] = { 9, 7, 1, 1, 0x10, 2, 1, 0x19, 0x2a };
+	const uint8_t second[] = { 9, 21, 4, 1, 0x10, 5, 1,
+		0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 2, 1, 14, 15 };
+	const uint8_t last[] = { 9, 7, 8, 1, 0x10, 9, 1, 0x1a, 0x2a };
+	const uint8_t done[] = { 1, 8, 10, 1, 0x0a };
+	const uint8_t cccd[] = { 9, 4, 7, 0, 0, 0 };
+	const uint8_t later[] = { 9, 4, 7, 1, 0, 0 };
+	const uint8_t final[] = { 9, 4, 10, 1, 0, 0 };
+
+	Setup();
+	s_Discovered = 0;
+	s_Peer.pServices = services;
+	uuid.Type = BT_UUID_TYPE_16;
+	uuid.Uuid16 = BT_UUID_DECLARATIONS_PRIMARY_SERVICE;
+	CHECK(BtAttStartReadByGroupTypeRequest(&s_Hci, kConnHdl, 1, 0xffff, &uuid));
+	Reply(groups, sizeof(groups));
+	CheckRead(0x2803, 2, 3);
+	Reply(readOnly, sizeof(readOnly));
+	CheckRead(0x2803, 5, 7);
+	Reply(indicate, sizeof(indicate));
+	CheckRead(0x2803, 0x101, 0xffff);
+	Reply(first, sizeof(first));
+	CheckRead(0x2803, 0x103, 0xffff);
+	Reply(second, sizeof(second));
+	CheckRead(0x2803, 0x106, 0xffff);
+	Reply(last, sizeof(last));
+	CheckRead(0x2803, 0x10a, 0xffff);
+	Reply(done, sizeof(done));
+	CheckRead(0x2902, 7, 7);
+	Reply(cccd, sizeof(cccd));
+	CheckRead(0x2902, 0x103, 0xffff);
+	// No CCCD for the first notify characteristic. The next one owns 0x107.
+	Reply(later, sizeof(later));
+	CheckRead(0x2902, 0x10a, 0xffff);
+	CHECK(s_Discovered == 0);
+	Reply(final, sizeof(final));
+	CHECK(s_Discovered == 1 && s_SendCount == 10);
+	CHECK(services[1].characteristics[0].cccd_handle == 7);
+	CHECK(services[2].characteristics[0].cccd_handle == BT_ATT_HANDLE_INVALID);
+	CHECK(services[2].characteristics[1].cccd_handle == 0x107);
+	CHECK(services[2].characteristics[2].cccd_handle == 0x10a);
+}
+
+
+
+static void TestReadOnlyDiscovery()
+{
+	BtGattDBSrvc_t service = {};
+	BtUuid_t uuid = {};
+	const uint8_t group[] = { 0x11, 6, 1, 0, 3, 0, 0, 0x18 };
+	const uint8_t done[] = { 1, 0x10, 4, 0, 0x0a };
+	const uint8_t readOnly[] = { 9, 7, 2, 0, 2, 3, 0, 0, 0x2a };
+
+	Setup();
+	s_Discovered = 0;
+	s_Peer.pServices = &service;
+	uuid.Type = BT_UUID_TYPE_16;
+	uuid.Uuid16 = BT_UUID_DECLARATIONS_PRIMARY_SERVICE;
+	CHECK(BtAttStartReadByGroupTypeRequest(&s_Hci, kConnHdl, 1, 0xffff, &uuid));
+	Reply(group, sizeof(group));
+	Reply(done, sizeof(done));
+	CheckRead(0x2803, 2, 3);
+	Reply(readOnly, sizeof(readOnly));
+	CHECK(s_Discovered == 1 && s_SendCount == 3);
+	CHECK(service.char_count == 1);
+	CHECK(service.characteristics[0].cccd_handle == BT_ATT_HANDLE_INVALID);
+}
 
 static void TestMtuContinuation()
 {
@@ -395,6 +504,8 @@ static void TestMtuContinuation()
 
 int main()
 {
+	TestDiscovery();
+	TestReadOnlyDiscovery();
 	TestMtuContinuation();
 	TestMatchingResponseOwnsBearer();
 	TestMatchingErrorResponseReleasesBearer();

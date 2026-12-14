@@ -1,0 +1,343 @@
+# ESP32-C3 and ESP32-C6 Bluetooth radio bring-up
+
+`BleRadioTest` uses the normal IOsonata reset entry, UART and Eclipse managed
+projects. On C6, `BtAppInit()` starts a connectable peripheral named
+`IOsonata`. The application calls `BtAppConnInit()` from
+`BtAppInitUserServices()` to use the standard GAP and GATT services.
+The C3 test remains a broadcaster and C3 cold boot is deferred.
+
+The ESP32-C6 port uses controller 898f73c for one advertising set and
+up to two links shared between peripheral and central roles. The application selects the role and link count.
+The controller initializes the PHY and HCI callbacks at startup.
+The C6 MAC and RTC interrupt handlers use CPU inputs 16 and 17. The controller's existing
+alarm queue handles connection timeouts. On expiry, the interrupt posts
+the event through `BtEvtQue()` for foreground processing. Stopping or
+rearming a timeout invalidates any queued expiry.
+
+On C6, BleAdvertiser passed discovery after a power cycle and its data
+counter advanced. UartBleDemo passed simultaneous connections from two
+centrals, notifications to both, independent writes and reconnection of
+either central while the other stayed connected. The C6 central demo received device names
+and RSSI on the board. Central connection, pairing, persistent bonding and
+controller sleep still need board validation.
+
+## Generic C6 examples
+
+Build the ESP32C6 library and select the matching Debug or Release
+configuration in the example. The managed projects under
+`RISCV/Espressif/ESP32C/ESP32C6/exemples` link the shared applications in
+`exemples/bluetooth`. Use UART0 at 1000000 baud, 8N1, TX GPIO16 and RX GPIO17.
+
+1. Run `BleAdvertiser`. The C6 board selects interrupt mode with
+   `UART_DMA_MODE` set to false. Expect `BleAdvertiser` on UART0. The console
+   is optional. Refresh the scanner and check for `Advertising`
+   before and after a power cycle. The four LED outputs use GPIO6, 7, 10 and 11.
+2. Run `UartBleDemo` and connect to `UARTDemo`. Enable notifications on the
+   UART service. Write a short string without response and check the same
+   bytes on UART0. Send a different string to UART0 and check the notification.
+   Check the clock request log for zero failures. GPIO6 indicates connection
+   and the GPIO9 button toggles the UART.
+3. Keep the first central connected. Start a fresh scan on a second central,
+   connect to `UARTDemo` and enable notifications. Advertising should stop
+   with both links active. Check that each central can write to UART0 and
+   both receive the same string sent from UART0.
+4. Disconnect one central. Check that the other still receives notifications
+   and that the disconnected central can scan and reconnect. Repeat with
+   the roles reversed.
+
+## C6 central test
+
+1. Run the generic UartBleDemo on a second board. Verify that it advertises
+   as `UARTDemo` and has a free connection slot.
+2. Build the ESP32C6 library and `UartBleCentralDemo/ioc` in the same
+   configuration. The project links `exemples/bluetooth/uart_ble_central.cpp`.
+   Its board header selects `UARTDemo` and interrupt-driven UART0.
+3. Open UART0 at 1000000 baud, 8N1. Reset the C6. Expect `UART BLE Central Demo`,
+   `Found target 'UARTDemo'`, `BtAppEvtConnected` and `UART service discovered`.
+4. Send a short string from the C6 terminal. Check the peripheral terminal
+   for the same bytes. Send a different string back to check notifications.
+5. Reset only the peripheral while connected. Allow the previous link to
+   time out. Check that the C6 scans again, reconnects, discovers the UART
+   service and transfers data both ways. Repeat five times without resetting
+   the C6. A repeated HCI status of `0x09` means the controller has no free
+   connection slot.
+
+Controller 898f73c can lose the last connection slot when it stops the
+channel assessment timer. The C6 port disables automatic channel assessment
+for this revision. Channel selection algorithm #2 remains enabled. The
+central demo still uses a single link.
+
+The UART central demo requests a 1000 ms supervision timeout and scans
+for 100 ms every 100 ms while looking for the peripheral. Continuous
+scanning increases power consumption while disconnected. The shorter
+timeout also makes the link less tolerant of prolonged interference.
+
+For a slow reconnect, compare the startup request with `timeout_ms` in
+the most recent `HCI link` record before resetting the peripheral. That
+record comes from a successful connection or parameter update. Use terminal
+timestamps to measure from reset to `BtAppEvtDisconnected`. The C6 has no
+signal for the instant the other board resets. Subtract the C6 millisecond
+timestamps for disconnect, target found, connected and UART service
+discovered to measure scanning, link establishment and discovery separately.
+
+If either direction is silent, send `stats` followed by Enter on the C6
+terminal after discovery and again after transferring a short string each
+way. The C6 reports the RX notification descriptor (CCCD) and its Write
+Request status. `sent` means no response has been recorded, `ack` means
+the peer acknowledged the subscription, `error` means an ATT error, and
+`refused` means local submission failed. Check whether `notifications`
+increases when typing on the peripheral. In the other direction,
+`submitted` counts bytes accepted locally for Write Without Response,
+`retries` counts refused attempts and `queued` counts bytes still waiting.
+Only the peripheral can confirm receipt. Counters accumulate until reset.
+
+### Check the peripheral independently
+
+On the IBK-NRF54L15, start with just one connected and subscribed client.
+LED3 indicates the connection. Send one `Z` without a line ending from
+the IBK terminal at 1000000 baud, 8N1, no flow control. Watch for a
+change in each LED. Two quick toggles can look like no change.
+
+- LED1 toggles when the demo reads a new packet from the UART. If it
+  stays unchanged on a fresh start, check the input on P0.00 and try
+  sending `12345678` in one burst to fill an eight-byte DMA buffer.
+- LED2 toggles on a BLE notification transmit completion. If only LED1
+  changes, check the subscription and read the characteristic below.
+  If both change, check the client's notification count. A transmit
+  completion alone does not confirm delivery to the client application.
+
+For a comparison with two clients, leave the C6 connected after `request=ack`.
+With a free second slot on the IBK-NRF54L15 running UartBleDemo, connect
+a phone to `UARTDemo`. In nRF Connect, select the BlueIO UART RX
+characteristic (UUID starting with `00000102`, Read and Notify).
+Read its value once, then enable notifications on the phone.
+
+Send one character, for example `Z` (hex `5A`), from the Nordic UART
+terminal without a line ending. Check both clients, then explicitly read
+the characteristic again. Repeat with a different character. The peripheral
+stores the value before submitting notifications. A changing read value
+confirms the UART data reached the GATT database even if neither client
+received a notification. A read returns only the most recent value.
+
+## C6 security and bonding with one phone
+
+Build the C6 library and `BleSecurityDemo/ioc` in the same configuration.
+This project links the generic `exemples/bluetooth/ble_security_demo.cpp`.
+Its board header selects LE Secure Connections with numeric comparison.
+The UART console supplies the display and the yes/no input.
+
+The standard C6 linker script reserves NVM0 at flash offsets `0x1FC000..0x1FFFFF`.
+The load image ends before NVM1 at offset `0x1FA000`.
+The direct-boot image maps NVM0 at `0x421FC000`. Use a board with at least
+2 MiB of flash and keep these four sectors free of other data. The generic
+record store can erase them. The C6 interface uses unencrypted flash and
+refuses initialization when flash encryption is active. Bond keys are
+stored in plaintext. Use test devices and test credentials.
+
+1. Open UART0 at 1000000 baud, 8N1. Reset the C6 and check for
+   `BLE security demo`, followed by `PDS: store mounted` and `PDS: load done`.
+   A failure before mounting identifies the crypto provider or SMP self-test.
+   Forget any old pairing for this board on the phone.
+2. Connect to `BLESec`. Compare the six digits shown on the phone and the
+   terminal. Enter `y` on the terminal and confirm on the phone only if
+   both values match. Enter `n` to reject a mismatch.
+3. Expect `BLE link secured`. Enable UART notifications, write a short
+   string without response and check UART0. Type another string on UART0
+   and check the notification.
+4. Disconnect, reconnect and repeat the transfer. Power cycle the C6
+   without reflashing or removing the phone's bond. Reopen the serial
+   terminal if needed. Reconnect and check for `BLE link secured` without
+   another numeric comparison. Verify both transfer directions again.
+5. To test rejection, start with an unpaired phone and answer `n`.
+   Check that the protected UART service remains inaccessible.
+
+### C6 security hardware results
+
+The C6 accepted matching numeric comparisons and sent Pairing Failed when
+the operator rejected a comparison. nRF Connect reported
+`BLE_GAP_SEC_STATUS_NUM_COMP_FAILURE`. After peer-side bond removal,
+re-pairing and a C6 reset, the link encrypted without another comparison.
+The phone and PC then reconnected on separate handles with encryption
+enabled. The PC reported security mode 1, level 4. These tests did not
+verify selective deletion on the C6 or reuse of a specific storage slot.
+
+The host test `bt_bond_esp32c6_test` runs the generic security startup
+and C6 HCI transport with simulated controller commands and flash ROM calls.
+It injects a test bond, exercises record collection and remount, and checks
+the key reply and secured callback on reconnect. It does not perform
+over-the-air pairing. Flash operations run from SRAM with interrupts masked
+during the ROM call. Verify radio continuity during a sector erase on hardware.
+
+## C6 clock ownership
+
+The PHY holds one `SystemHighFreqClockEnable()` request while the radio is
+active. A failed cold start restores the previous modem clock fields and
+releases the request. With the broadcaster running, System Core keeps the
+HF clock available during idle. Controller shutdown is not implemented.
+
+The controller requests 100000 Hz with
+`SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U)`. Peripheral clock 0
+remains APB. Clock 1 is the modem timer. The C6 clock backend selects
+40 MHz divided by 400 on revision 0.0 and 500 kHz divided by 5 on later
+revisions. This leaves the MCU RTC and LF oscillator selection unchanged.
+
+
+## C6 controller memory
+
+The C6 controller uses the existing `g_BtHciCtlrMemPool` descriptor.
+Its fixed block layout requires 27120 bytes aligned on eight bytes in
+modem-accessible SRAM. `BtHciCtlrMemPoolSizeNeeded()` reports the size.
+A larger application pool grants the modem only the bytes used by the controller.
+
+The MAC fetches the schedule and packet buffers directly from SRAM. On a
+direct boot with the reset access policy, System Core assigns the modem
+(master 4) to REE0 and grants read and write access to the static controller
+pool through HP_APM region 1. The grant excludes executable code, allocator
+metadata and the application stack. Region 0 and the access filters remain
+enabled. See ESP32-C6 Technical Reference Manual, chapter 16.
+
+Controller 898f73c uses CPU stack buffers for LE Encrypt and address
+resolution. The C6 managed BLE projects bind `r_ble_hw_encrypt_block`
+through GNU ld `--wrap` in both configurations. The port copies the key
+and input into a dedicated 48-byte area in the controller pool, calls the
+archive AES routine, copies back the result on success and wipes the area.
+The CPU stack remains outside the modem grant. Refresh existing IOcomposer
+projects and clean both builds after updating the linker settings.
+
+The port leaves an already unrestricted path alone. If REE0 or region 1
+is occupied by an incompatible configuration, initialization fails with
+`-16`. On a failed controller start the port releases its own grant.
+Power cycle after programming to check the direct-boot settings.
+
+## Install the radio files
+
+From the IOsonata repository, run:
+
+```sh
+python3 Installer/install_esp32_ble.py
+```
+
+Add `--target esp32c3` or `--target esp32c6` for a single chip. This uses
+Python's standard library. The installer places the pinned radio archives,
+ROM symbol maps and upstream notices under `../external/esp32-ble`. It
+checks every file against the SHA-256 manifest and reuses matching installed
+files. Builds after installation work offline. The package can also be
+copied from another machine. The compiler is the normal xPack RISC-V GCC.
+
+## Run on a board
+
+1. Build the matching `lib/ioc` project under
+   `RISCV/Espressif/ESP32C/ESP32C3` or `ESP32C6`.
+2. Import `exemples/BleRadioTest/ioc` from the same target and select the
+   same Debug or Release configuration.
+3. Program the direct-boot `BleRadioTest.bin` at flash offset zero using
+   the same procedure as CoreClockTest. Open UART0 at **1000000 baud, 8N1**
+   and reset. The C3 TX pin is GPIO21 and the C6 TX pin is GPIO16.
+
+On C6, UART0 uses interrupt mode with a 512-byte transmit FIFO. The
+driver enables the TX FIFO empty interrupt when data remains queued.
+No manual flush is needed.
+
+### C6 peripheral test
+
+1. Wait for `BtAppInit returned success`. Start a fresh scan in nRF Connect.
+2. Connect to `IOsonata`. UART should print `Connected handle N`.
+3. Discover services. Under Generic Access (0x1800), read Device Name
+   (0x2A00). Expect `IOsonata`. Some phones hide the standard services.
+   The scan result alone does not verify a GATT read.
+4. Keep the connection open for 60 seconds, then read the name again.
+5. Disconnect. Expect `Disconnected handle N` for the same handle.
+   The generic host resumes advertising. Restart the scan to see fresh
+   reports and reconnect without resetting the board.
+6. Complete three connect/read/disconnect cycles. Power cycle the C6
+   and repeat the connection test with a fresh scan.
+
+If the test stalls, record the last UART line and the phone's connection
+or GATT error. Keep the matching ELF for debugger inspection.
+
+If initialization fails, record the complete UART output. For C6 error
+`BT_HCI_CTLR_ERROR_CTLR_INIT` (2), the second number identifies the failure.
+
+| Value | C6 startup stage |
+| --- | --- |
+| -2, -3 | Controller block pool or event storage exhausted |
+| -5 | Interrupt installation failed |
+| -6 | Controller timeout slots exhausted |
+| -7 | Three identical RNG words before controller initialization |
+| -8 | HF clock request failed |
+| -9 | Controller clock rate unavailable or incorrect |
+| -10 | Vendor interface registration |
+| -11 | Controller initialization check |
+| -12, -13 | Controller event brokers or packet pools |
+| -14 | Bluetooth address or HCI enable |
+| -15 | Link layer or interrupt startup |
+| -16 | Modem SRAM access unavailable or register readback failed |
+| Other | Return value from the PHY or controller |
+
+On C3, a disabled controller still reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.
+
+A failed HCI Reset releases the interrupt routes, modem memory grant and PHY
+request acquired for startup. Reset the chip before retrying a partial start.
+
+## Controller interface
+
+Both targets use the generic host in `bt_app_hci.cpp`. C3 uses H4 over VHCI.
+On C6, `BtHciCtlrStart()` configures the controller archive from
+`BtHciCtlrCfg_t`. Command responses go directly to the host receive handler,
+including Reset before the application event loop starts. Other events and
+ACL packets use the generic controller FIFO. If `BtEvtQue()` refuses work,
+`BtHciCtlrCheckStatus()` retries pending controller events and FIFO delivery.
+
+The C6 controller port in `bt_hci_ctlr_esp32.cpp` implements the IOsonata
+HCI controller functions. The private `bt_osi_esp32c6.cpp` file supplies
+the OS interface (OSI) callbacks required by Espressif's `libble_app.a`.
+It registers the interrupt handlers, assigns blocks from the controller
+pool and posts deferred events through `BtEvtQue()`. The task creation
+callback runs the one-time PHY and HCI setup. It creates no task or stack.
+The application continues to use the normal IOsonata event loop.
+
+## Host tests
+
+Run these commands from the repository root.
+
+```sh
+cd tests/bluetooth/host
+make build/bt_hci_esp32c3_test build/bt_hci_esp32c6_test \
+     build/bt_app_esp32c3_test build/bt_app_esp32c6_test
+build/bt_hci_esp32c3_test
+build/bt_hci_esp32c6_test
+build/bt_app_esp32c3_test
+build/bt_app_esp32c6_test
+```
+
+The controller tests cover initialization failure, HCI Reset, ACL transfer,
+packet ownership, burst limits and queue retries. The C6 application test injects three connections, reads the GAP device
+name via ATT over ACL on each link and checks that disconnect restarts
+advertising. These tests simulate the controller replies.
+
+## C6 archive test
+
+Install the C6 radio files above. With xPack RISC-V GCC and
+`qemu-riscv32` on PATH, run from the repository root
+
+```sh
+python3 tests/test_esp32c6_startup_clock.py
+python3 tests/esp32/run_c6_ble_archive.py
+```
+
+The first test checks both C6 modem timer sources, APB isolation and clock
+restoration. It also checks the modem SRAM bounds, rejection of a busy
+access mode and release of the memory grant. The second runs the installed controller archive with simulated registers, interrupts
+and baseband functions. It tests a stopped RNG and a changing low byte through
+the production random callback. It checks startup, Reset Command
+Complete, an unsupported vendor command, extended advertising parameters
+and data, five broadcaster and five connectable enable/disable cycles,
+pool reuse, event cancellation and retry after queue refusal. It repeats
+the tests with zero, one and two configured links. It also drives the RTC interrupt
+through the installed controller handler and checks rearming, cancellation,
+slot reuse and deferred dispatch.
+Each cycle checks the addresses of all three advertising descriptors
+against the configured SRAM range and models their completion before
+raising the schedule-end interrupt. It also injects a separate MAC status
+bit and verifies acknowledgement by the handler installed for source 4.
+It cannot test radio timing, actual interrupt delivery or transmitted packets.

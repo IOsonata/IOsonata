@@ -14,8 +14,9 @@ time table of the timer driver, TimerDev_t nsSetup, the value in use plus the
 difference measured. sDelay(1) is then timed by a high frequency
 timer: as the first call after reset, with the low frequency clock held
 running, and with every low power timer held so sDelay takes a high frequency
-one. Each delay is within 2 percent. Results go to the UART, the last line
-gives the failure count.
+one. Each delay is within 2 percent. Results go to UART by default. Define
+TIMER_TEST_USB_CDC for SysLog over USB CDC. Opening the terminal starts
+the USB test. The last line gives the failure count.
 
 The test uses the generic interfaces only. board.h gives the UART pins. With
 TIMER_TEST_LF_CALIBRATE in board.h, the low frequency clock is calibrated
@@ -94,8 +95,46 @@ SOFTWARE.
 
 #ifdef TIMER_TEST_USB_CDC
 #include "syslog.h"
-bool TimerTestUsbInit(void);
-void TimerTestUsbProcess(void);
+#include "app_evt_handler.h"
+#include "usb/usbd_cdc.h"
+
+static UsbdCdc s_Cdc;
+alignas(4) static uint8_t s_Rx[USB_INTRF_RXMEM_SIZE(2, USB_CTRLR_PKT_LEN_MAX(0, BULK))];
+alignas(4) static uint8_t s_Tx[CFIFO_MEMSIZE(1024)];
+alignas(4) static uint8_t s_Log[SYSLOG_MEMSIZE(16, 128)];
+alignas(4) static uint8_t s_Events[APPEVT_HANDLER_QUE_MEMSIZE(16)];
+
+static const UsbdCdcCfg_t s_CdcCfg = {
+	.DevNo = 0,
+	.bBlocking = true,
+	.RxFifoMemSize = sizeof(s_Rx),
+	.pRxFifoMem = s_Rx,
+	.TxFifoMemSize = sizeof(s_Tx),
+	.pTxFifoMem = s_Tx,
+};
+
+static const UsbCfg_t s_UsbCfg = {
+	.DevNo = 0,
+	.Mode = USB_MODE_DEVICE,
+	.Vid = 0x1209,
+	.Pid = 0x0001,
+	.DevVer = 0x0100,
+	.pManufacturer = "I-SYST",
+	.pProduct = "IOsonata TimerTest",
+	.pFuncName = "SysLog",
+	.IntPrio = IRQ_PRIO_LOW,
+	.DeviceClass = USB_DEVCLASS_MISC,
+	.DeviceSubClass = 2,
+	.DeviceProtocol = 1,
+	.MaxPower = 100,
+};
+
+static const SysLogCfg_t s_LogCfg = {
+	.pMem = s_Log,
+	.MemSize = sizeof(s_Log),
+	.RecordLen = 128,
+	.bBlocking = true,
+};
 #else
 static const IOPinCfg_t s_UartPins[] = {
 	{UART_RX_PORT, UART_RX_PIN, UART_RX_PINOP, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL},
@@ -144,11 +183,19 @@ static const char *s_DelayFailure;
 #endif
 
 #ifdef TIMER_TEST_USB_CDC
+static bool UsbConsoleProcess(void)
+{
+	UsbCheckStatus();
+	AppEvtHandlerExec();
+	SysLogFlush(SysLogGet());
+	return s_Cdc.IsPortOpen();
+}
+
 static void TimerTestPrint(const char *pFormat, ...)
 {
 	va_list args;
 
-	TimerTestUsbProcess();
+	UsbConsoleProcess();
 	va_start(args, pFormat);
 	SysLogVPrintf(SysLogGet(), pFormat, args);
 	va_end(args);
@@ -772,9 +819,15 @@ int main(void)
 #endif
 
 #ifdef TIMER_TEST_USB_CDC
-	if (!TimerTestUsbInit())
+	if (!AppEvtHandlerInit(s_Events, sizeof(s_Events)) ||
+		!UsbInit(&s_UsbCfg) || !s_Cdc.Init(s_CdcCfg) ||
+		!SysLogInitNoTimer(SysLogGet(), &s_LogCfg, s_Cdc, 0, 0) || !UsbEnable(0))
 	{
 		return 1;
+	}
+	while (!UsbConsoleProcess())
+	{
+		// Wait for the host to assert DTR before starting the test.
 	}
 #elif !defined(TIMER_TEST_SEMIHOST) || defined(NDEBUG)
 	if (!UARTInit(&s_Uart, &s_UartCfg))
@@ -825,7 +878,7 @@ int main(void)
 	while (1)
 	{
 #ifdef TIMER_TEST_USB_CDC
-		TimerTestUsbProcess();
+		UsbConsoleProcess();
 #endif
 		__WFI();
 	}

@@ -32,3 +32,19 @@ $(NVM_DISK_TEST): $(NVM_DISK_SOURCES)
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+C6_NVM_TEST := $(BUILD_DIR)/esp32c6_nvm_test
+C6_NVM_SOURCES := ../esp32/nvm_test.cpp \
+	$(ROOT)/RISCV/Espressif/src/nvm_esp32c6.cpp \
+	$(filter-out $(ROOT)/exemples/storage/nvm_diskio_test.cpp,$(NVM_DISK_SOURCES))
+
+.PHONY: test-esp32c6-nvm
+
+test-esp32c6-nvm: $(C6_NVM_TEST)
+	./$(C6_NVM_TEST)
+
+$(C6_NVM_TEST): $(C6_NVM_SOURCES) ../esp32/nvm_flash_model.h $(ROOT)/RISCV/Espressif/src/nvm_esp32c6.h
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) -std=gnu++2b -O1 -DESP32C6 -I$(ROOT)/include \
+		-I$(ROOT)/RISCV/Espressif/include -I$(ROOT)/tests/dfu/hostport \
+		$(C6_NVM_SOURCES) -o $@

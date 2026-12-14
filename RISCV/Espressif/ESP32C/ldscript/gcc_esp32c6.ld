@@ -27,7 +27,9 @@ MEMORY
   RAM  (RW)  : ORIGIN = 0x40810000, LENGTH = 0x5E610
 
   /* External Flash -- XIP-mapped via cache */
-  FLASH (RX) : ORIGIN = 0x42000000, LENGTH = 0x400000
+  FLASH (RX) : ORIGIN = 0x42000000, LENGTH = 0x1FA000
+  NVM1 (RW) : ORIGIN = 0x421FA000, LENGTH = 8K
+  NVM0 (RW) : ORIGIN = 0x421FC000, LENGTH = 16K
 }
 
 /* Direct Boot: flash offset 0 contains the ROM magic; entry follows it. */
@@ -41,6 +43,22 @@ SECTIONS
 		LONG(0xaedb041d);
 		LONG(0xaedb041d);
 	} > FLASH
+
+	nvm1 (NOLOAD) :
+	{
+		__start_nvm1 = .;
+		KEEP(*(nvm1))
+		. = ORIGIN(NVM1) + LENGTH(NVM1);
+		__stop_nvm1 = .;
+	} > NVM1
+
+	nvm0 (NOLOAD) :
+	{
+		__start_nvm0 = .;
+		KEEP(*(nvm0))
+		. = ORIGIN(NVM0) + LENGTH(NVM0);
+		__stop_nvm0 = .;
+	} > NVM0
 }
 
 /* Common sections keep .iram.text.vectors first and aligned to 256 bytes,
@@ -62,5 +80,16 @@ PROVIDE(Esp32RomClockUpdate = 0x40000048);
 /* Cache_Suspend_ICache and Cache_Resume_ICache, ESP-IDF v5.5.1 ROM table. */
 PROVIDE(Esp32RomCacheSuspend = 0x40000698);
 PROVIDE(Esp32RomCacheResume = 0x4000069c);
+
+/* ESP-IDF v5.5.1 esp32c6.rom.ld. Standalone storage projects need
+ * no radio archives. A supplied ROM map takes precedence. */
+PROVIDE(rom_spiflash_legacy_data = 0x4087ffec);
+PROVIDE(ets_efuse_cache_encryption_enabled = 0x40000830);
+PROVIDE(Cache_Suspend_ICache = 0x40000698);
+PROVIDE(Cache_Resume_ICache = 0x4000069c);
+PROVIDE(Cache_Invalidate_ICache_All = 0x4000064c);
+PROVIDE(esp_rom_spiflash_read = 0x40000150);
+PROVIDE(esp_rom_spiflash_write = 0x4000014c);
+PROVIDE(esp_rom_spiflash_erase_sector = 0x40000144);
 
 ASSERT(__StackTop <= 0x4086E610, "ESP32-C6 stack overlaps reserved upper SRAM")

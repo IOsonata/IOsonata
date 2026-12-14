@@ -49,6 +49,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "app_evt_handler.h"
 #include "coredev/interrupt.h"
 #include "cfifo.h"
+#include "syslog.h"
 #include "iopinctrl.h"
 
 #include "board.h"
@@ -160,10 +161,6 @@ McuOsc_t g_McuOsc = MCUOSC;
 #define MIN_CONN_INTERVAL       CENTRAL_CONN_INTERVAL
 #define MAX_CONN_INTERVAL       CENTRAL_CONN_INTERVAL
 
-#define SCAN_INTERVAL           1000 //!< Determines scan interval (ms). Will be converted to units of 0.625ms
-#define SCAN_WINDOW             100  //!< Determines scan interval (ms). Will be converted to units of 0.625ms
-#define SCAN_TIMEOUT            0 	 //!< Timout when scanning. 0x0000 disables timeout.
-
 #define APP_ADV_INTERVAL        64 	//!< The advertising interval (ms), Will be converted to units of 0.625ms
 #define APP_ADV_TIMEOUT			0	//!< The advertising timeout (ms), Will be converted to units of 10ms
 
@@ -184,10 +181,13 @@ McuOsc_t g_McuOsc = MCUOSC;
 // BLE
 #define BLEFIFOSIZE				CFIFO_MEMSIZE(PACKET_SIZE)
 
-// Target BLE peripheral device, which requires 2 pieces of info
-//  - Name : the advertising name of the device
-//  - MAC address of the device
-#define TARGET_BRIDGE_DEV_NAME	"BlePrbs_SDC"	//!< Name of BLE peripheral device to be scanned
+#ifndef TARGET_BRIDGE_DEV_NAME
+#define TARGET_BRIDGE_DEV_NAME	"BlePrbs_SDC"
+#endif
+
+#ifndef UART_DMA_MODE
+#define UART_DMA_MODE			true
+#endif
 
 // Diagnostic only; the bridge forwards without checking by default.
 // Enable only when receiving the PRBS test stream. Ordinary UART payloads
@@ -210,6 +210,12 @@ std::atomic<int> g_UartRx2BleBuffLen(0);//buffer counter for g_UartRx2BleBuff
 hCFifo_t g_UartRx2BleFifo;
 
 alignas(4) uint8_t g_AppEvtHandlerQueMem[APPEVT_HANDLER_QUE_MEMSIZE(12)];
+static uint32_t s_WriteBytes;
+static uint32_t s_WriteRetries;
+static uint16_t s_RxCccd = BT_ATT_HANDLE_INVALID;
+enum { CCCD_IDLE, CCCD_SENT, CCCD_ACK, CCCD_ERROR, CCCD_REFUSED };
+static volatile unsigned s_CccdState = CCCD_IDLE;
+static bool s_bConnecting;
 static volatile bool s_StreamActive = false;
 static volatile uint32_t s_BleToUartReceived = 0;
 static volatile uint32_t s_BleNotifications = 0;
@@ -294,19 +300,27 @@ UARTCfg_t g_UartCfg = {
 	.pRxMem = s_UartRxFifo,
 	.TxMemSize = sizeof(s_UartTxFifo),
 	.pTxMem = s_UartTxFifo,
-	.bDMAMode = true,
+	.bDMAMode = UART_DMA_MODE,
 };
 
 // UART object instance
 UART g_Uart;
 
-static const BtGapScanCfg_t s_ScanParams = {
+alignas(4) static uint8_t s_LogMem[SYSLOG_MEMSIZE(4, 96)];
+static const SysLogCfg_t s_LogCfg = {
+	.pMem = s_LogMem,
+	.MemSize = sizeof(s_LogMem),
+	.RecordLen = 96,
+	.bBlocking = false
+};
+
+static BtGapScanCfg_t s_ScanParams = {
 	.Type = BTSCAN_TYPE_ACTIVE,
 	.Param = {
 		.OwnAddrType = BTADDR_TYPE_RAND,
-		.Interval = SCAN_INTERVAL,
-		.Duration = SCAN_WINDOW,
-		.Timeout = SCAN_TIMEOUT,
+		.Interval = BT_GAP_SCAN_INTERVAL,
+		.Duration = BT_GAP_SCAN_WINDOW,
+		.Timeout = BT_GAP_SCAN_TIMEOUT,
 	},
 	.BaseUid = BLUEIO_UUID_BASE,
 	.ServUid = BLUEIO_UUID_UART_SERVICE,
@@ -316,7 +330,7 @@ static BtGapConnParams_t s_ConnParams = {
 	.IntervalMin = MIN_CONN_INTERVAL,
 	.IntervalMax = MAX_CONN_INTERVAL,
 	.Latency = 0,
-	.Timeout = 4000,
+	.Timeout = 1000,	// Detect a peripheral reset after one second without packets.
 };
 
 BtDevice_t g_ConnectedDev = {
@@ -441,7 +455,9 @@ void BtAppEvtConnected(uint16_t ConnHdl)
 	s_BlePrbsStarted = false;
 #endif
 	g_ConnectedDev.Conn.Hdl = ConnHdl;
-	g_Uart.printf("BtAppEvtConnected ConnHdl = %d (0x%x)\r\n", ConnHdl, ConnHdl);
+	s_bConnecting = false;
+	g_Uart.printf("[%lu ms] BtAppEvtConnected ConnHdl = %d (0x%x)\r\n",
+				(unsigned long)BtGattMsTick(), ConnHdl, ConnHdl);
 
 	// An accepted request starts negotiation. The stats command reads the PHY.
 	if (!BtGapSetPhy(ConnHdl, CENTRAL_PHY, CENTRAL_PHY, 0))
@@ -479,8 +495,11 @@ void BtAppEvtSecured(uint16_t ConnHdl)
 void BtAppEvtDisconnected(uint16_t ConnHdl)
 {
 	s_StreamActive = false;
-	g_Uart.printf("BtAppEvtDisconnected ConnHdl = %d (0x%x) \r\n", ConnHdl, ConnHdl);
+	g_Uart.printf("[%lu ms] BtAppEvtDisconnected ConnHdl = %d (0x%x) \r\n",
+				(unsigned long)BtGattMsTick(), ConnHdl, ConnHdl);
 
+	s_CccdState = CCCD_IDLE;
+	s_RxCccd = BT_ATT_HANDLE_INVALID;
 	g_ConnectedDev.Conn.Hdl = BT_CONN_HDL_INVALID;
 	g_BleTxCharHdl = BT_ATT_HANDLE_INVALID;
 	g_BleRxCharHdl = BT_ATT_HANDLE_INVALID;
@@ -491,10 +510,31 @@ void BtAppEvtDisconnected(uint16_t ConnHdl)
 	BtAppScan();
 }
 
+void BtAppEvtConnectFailed(void)
+{
+	s_bConnecting = false;
+	if (g_ConnectedDev.Conn.Hdl != BT_CONN_HDL_INVALID)
+	{
+		return;
+	}
+	g_Uart.printf("Connection failed, restarting scan\r\n");
+	BtAppScan();
+}
+
 bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvLen, uint8_t *pAdvData)
 {
 	char name[32] = {0};
-	size_t l = BtAdvDataGetDevName(pAdvData, AdvLen, name, sizeof(name));
+	BtGapPeerAddr_t add = {};
+	size_t l;
+
+	// A report already queued when scanning stopped can arrive after
+	// this single-link demo has started or completed a connection.
+	if (s_bConnecting || g_ConnectedDev.Conn.Hdl != BT_CONN_HDL_INVALID)
+	{
+		return false;
+	}
+
+	l = BtAdvDataGetDevName(pAdvData, AdvLen, name, sizeof(name));
 
 	if (l > 0)
 	{
@@ -508,13 +548,20 @@ bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvL
 
 		if (strcmp(name, TARGET_BRIDGE_DEV_NAME) == 0)
 		{
-			g_Uart.printf("Found target '%s'. Stop Scan\r\n", TARGET_BRIDGE_DEV_NAME);
-			BtGapScanStop();
+			s_bConnecting = true;
+			g_Uart.printf("[%lu ms] Found target '%s'. Stop Scan\r\n",
+						(unsigned long)BtGattMsTick(), TARGET_BRIDGE_DEV_NAME);
+			BtAppScanStop();
 
-			BtGapPeerAddr_t add = {.Type = AddrType};
+			add.Type = AddrType;
 			memcpy(add.Addr, Addr, 6);
 
-			BtGapConnect(&add, &s_ConnParams);
+			if (!BtGapConnect(&add, &s_ConnParams))
+			{
+				s_bConnecting = false;
+				g_Uart.printf("Connection request refused, restarting scan\r\n");
+				BtAppScan();
+			}
 			return false; // stop scan reporting
 		}
 	}
@@ -600,6 +647,16 @@ void BtGattClientNotified(uint16_t ConnHdl, uint16_t ValHdl, uint8_t *pData, uin
 	}
 }
 
+// The subscription is this demo's only Write Request. UART data uses
+// Write Commands, which have no ATT response.
+void BtAppEvtWriteCompleted(uint16_t ConnHdl, bool Success)
+{
+	if (ConnHdl == g_ConnectedDev.Conn.Hdl && s_CccdState == CCCD_SENT)
+	{
+		s_CccdState = Success ? CCCD_ACK : CCCD_ERROR;
+	}
+}
+
 void BtDeviceDiscovered(BtDevice_t *pDev)
 {
 	if (pDev == nullptr)
@@ -625,7 +682,8 @@ void BtDeviceDiscovered(BtDevice_t *pDev)
 	g_BleRxCharHdl = pDev->pServices[sidx].characteristics[rxidx].characteristic.handle_value;
 	g_BleTxCharHdl = pDev->pServices[sidx].characteristics[txidx].characteristic.handle_value;
 
-	g_Uart.printf("UART service discovered: RX=0x%04X TX=0x%04X\r\n", g_BleRxCharHdl, g_BleTxCharHdl);
+	g_Uart.printf("[%lu ms] UART service discovered: RX=0x%04X TX=0x%04X\r\n",
+				(unsigned long)BtGattMsTick(), g_BleRxCharHdl, g_BleTxCharHdl);
 
 	// Enable notify on the RX characteristic (peripheral -> central stream).
 	// Notifications are turned on by writing to the CCCD, not the value handle.
@@ -637,8 +695,11 @@ void BtDeviceDiscovered(BtDevice_t *pDev)
 		return;
 	}
 
+	s_RxCccd = rxCccd;
+	s_CccdState = CCCD_SENT;
 	if (!BtAppEnableNotify(pDev->Conn.Hdl, rxCccd))
 	{
+		s_CccdState = CCCD_REFUSED;
 		g_Uart.printf("BtAppEnableNotify failed\r\n");
 	}
 
@@ -665,7 +726,12 @@ void BleTxSchedHandler(uint32_t Evt, void *pCtx)
 	{
 		if (BtAppWrite(g_ConnectedDev.Conn.Hdl, g_BleTxCharHdl, p, len))
 		{
+			s_WriteBytes += len;
 			(void)CFifoGetMultiple(g_UartRx2BleFifo, &len);
+		}
+		else
+		{
+			s_WriteRetries++;
 		}
 		// A refused write retains the same bytes for the next pass.
 		BleTxQue();
@@ -1029,6 +1095,7 @@ static bool UartBleSecTryCommand(const uint8_t *pData, int Len)
 
 static void UartBlePrintStats(void)
 {
+	static const char * const states[] = { "idle", "sent", "ack", "error", "refused" };
 	uint32_t elapsedMs;
 	BtDevice_t *peer;
 	uint16_t mtu;
@@ -1073,6 +1140,9 @@ static void UartBlePrintStats(void)
 	g_Uart.printf("\r\nStream: ble_rx=%lu uart_accepted=%lu ",
 		(unsigned long)received, (unsigned long)accepted);
 	g_Uart.printf("uart_refused=%lu\r\n", (unsigned long)dropped);
+	g_Uart.printf("RX CCCD=0x%04X request=%s\r\n", (unsigned)s_RxCccd, states[s_CccdState]);
+	g_Uart.printf("TX: submitted=%lu retries=%lu queued=%d\r\n",
+		(unsigned long)s_WriteBytes, (unsigned long)s_WriteRetries, CFifoUsed(g_UartRx2BleFifo));
 }
 
 void UartRxSchedHandler(uint32_t Evt, void *pCtx)
@@ -1189,10 +1259,6 @@ int nRFUartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, in
 {
 	int cnt = 0;
 
-	(void)pDev;
-	(void)pBuffer;
-	(void)BufferLen;
-
 	switch (EvtId)
 	{
 		case DEVINTRF_EVT_RX_TIMEOUT:
@@ -1200,6 +1266,7 @@ int nRFUartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, in
 			UartRxQue();
 			break;
 		case DEVINTRF_EVT_TX_READY:
+			cnt = SysLogDevIntrfEvent(pDev, EvtId, pBuffer, BufferLen);
 			break;
 		case DEVINTRF_EVT_STATECHG:
 			break;
@@ -1211,6 +1278,7 @@ int nRFUartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, in
 void HardwareInit()
 {
 	g_Uart.Init(g_UartCfg);
+	SysLogInitNoTimer(SysLogGet(), &s_LogCfg, (DevIntrf_t *)g_Uart, 0, 0);
 
 	IOPinCfg(s_Leds, s_NbLeds);
 
@@ -1281,9 +1349,15 @@ int main()
 #endif
 	UartBleOobInit();
 
-	// Register the non-GATT service and its characteristics
-	BtAppScanInit((BtGapScanCfg_t*)&s_ScanParams);
+	if (!BtAppScanInit(&s_ScanParams))
+	{
+		g_Uart.printf("BtAppScanInit failed\r\n");
+		return 1;
+	}
 
+	g_Uart.printf("Requested scan interval=%u ms window=%u ms supervision=%u ms\r\n",
+				  (unsigned)s_ScanParams.Param.Interval, (unsigned)s_ScanParams.Param.Duration,
+				  (unsigned)s_ConnParams.Timeout);
 	BtAppScan();
 
 	AppRun();
