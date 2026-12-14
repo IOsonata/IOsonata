@@ -57,6 +57,8 @@ TEST_NAMES := \
 	bt_hci_usb_test \
 	bt_hci_uart_test \
 	bt_hci_h4_ctlr_test \
+	bt_hci_esp32c3_test \
+	bt_hci_esp32c6_test \
 	bt_hci_h4_ipc_test \
 	bt_hci_ipc_test \
 	bt_hci_ctlr_h4_test \
@@ -199,6 +201,22 @@ bt_hci_h4_ctlr_test_SOURCES := \
 	$(ROOT)/src/device.cpp \
 	$(ROOT)/src/device_intrf.cpp
 bt_hci_h4_ctlr_test_EXTRA := $(CFIFO_OBJ)
+
+ESP_BT_DIR := $(ROOT)/RISCV/Espressif
+ESP_BT_TEST_SOURCES := ../../esp32/bt_hci_test.cpp $(ESP_BT_DIR)/src/bt_hci_esp32.cpp \
+	$(ROOT)/src/bluetooth/bt_hci_h4.cpp $(ROOT)/src/device_intrf.cpp
+ESP_BT_INCLUDES := -I$(ESP_BT_DIR)/include -I$(ROOT)/tests/dfu/hostport
+
+bt_hci_esp32c3_test_CPPFLAGS := $(ESP_BT_INCLUDES) -DESP32C3
+bt_hci_esp32c3_test_SOURCES := $(ESP_BT_TEST_SOURCES)
+bt_hci_esp32c3_test_EXTRA := $(CFIFO_OBJ) $(BUILD_DIR)/bt_hci_esp32c3.o
+bt_hci_esp32c6_test_CPPFLAGS := $(ESP_BT_INCLUDES) -DESP32C6
+bt_hci_esp32c6_test_SOURCES := $(ESP_BT_TEST_SOURCES)
+bt_hci_esp32c6_test_EXTRA := $(CFIFO_OBJ) $(BUILD_DIR)/bt_hci_esp32c6.o
+
+$(BUILD_DIR)/bt_hci_esp32%.o: $(ESP_BT_DIR)/src/bt_hci_esp32%.c $(ESP_BT_DIR)/include/esp32_bt_hci.h $(HEADERS)
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(ESP_BT_INCLUDES) $(CFLAGS) $(SANITIZERS) -c $< -o $@
 
 bt_hci_h4_ipc_test_CPPFLAGS := -I$(ROOT)/tests/dfu/hostport
 bt_hci_h4_ipc_test_SOURCES := \

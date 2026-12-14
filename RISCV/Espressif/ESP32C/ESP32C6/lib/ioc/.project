@@ -106,6 +106,11 @@
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
+			<name>include/esp32_bt_hci.h</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/include/esp32_bt_hci.h</locationURI>
+		</link>
+		<link>
 			<name>include/excelitas_serlink.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/excelitas_serlink.h</locationURI>
@@ -491,6 +496,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_dev.h</locationURI>
 		</link>
 		<link>
+			<name>include/bluetooth/bt_ead.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_ead.h</locationURI>
+		</link>
+		<link>
 			<name>include/bluetooth/bt_gap.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_gap.h</locationURI>
@@ -506,6 +516,16 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_hci.h</locationURI>
 		</link>
 		<link>
+			<name>include/bluetooth/bt_hci_h4.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_hci_h4.h</locationURI>
+		</link>
+		<link>
+			<name>include/bluetooth/bt_hci_h4_ctlr.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_hci_h4_ctlr.h</locationURI>
+		</link>
+		<link>
 			<name>include/bluetooth/bt_hcievt.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_hcievt.h</locationURI>
@@ -519,6 +539,21 @@
 			<name>include/bluetooth/bt_l2cap.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_l2cap.h</locationURI>
+		</link>
+		<link>
+			<name>include/bluetooth/bt_padv.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_padv.h</locationURI>
+		</link>
+		<link>
+			<name>include/bluetooth/bt_peer.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_peer.h</locationURI>
+		</link>
+		<link>
+			<name>include/bluetooth/bt_psync.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_psync.h</locationURI>
 		</link>
 		<link>
 			<name>include/bluetooth/bt_scan.h</name>
@@ -539,6 +574,11 @@
 			<name>include/bluetooth/bt_uuid.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/bt_uuid.h</locationURI>
+		</link>
+		<link>
+			<name>include/bluetooth/services</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
 			<name>include/converters/adc_device.h</name>
@@ -1066,9 +1106,24 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_adv.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/bluetooth/bt_adv_hci.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_adv_hci.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_app.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_app.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/bluetooth/bt_app_handler.c</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_app_handler.c</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_app_hci.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_app_hci.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/bluetooth/bt_att.cpp</name>
@@ -1086,14 +1141,64 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_attrsp.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/bluetooth/bt_crypto_ctlr.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_crypto_ctlr.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_ead.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_ead.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/bluetooth/bt_gap.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_gap.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/bluetooth/bt_gap_hci.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_gap_hci.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/bluetooth/bt_gatt.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_gatt.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_gatt_hci.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_gatt_hci.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_hci_ctlr.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_ctlr.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_hci_esp32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_hci_esp32.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_phy_esp32.c</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_phy_esp32.c</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_hci_esp32c6.c</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_hci_esp32c6.c</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_hci_h4.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_h4.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_hci_h4_ctlr.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_h4_ctlr.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/bluetooth/bt_hci_host.cpp</name>
@@ -1106,9 +1211,39 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_intrf.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/bluetooth/bt_l2cap.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_l2cap.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_padv_hci.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_padv_hci.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_peer.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_peer.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_psync.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_psync.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_psync_hci.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_psync_hci.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/bluetooth/bt_scan.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_scan.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_scan_hci.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_scan_hci.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/bluetooth/bt_sdp.cpp</name>
@@ -1116,14 +1251,29 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_sdp.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/bluetooth/bt_sec_hci.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_sec_hci.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/bluetooth/bt_smp.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_smp.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/bluetooth/bt_smp_bond.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_smp_bond.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/bluetooth/bt_uuid.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_uuid.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/services</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
 			<name>src/converters/adc_ltc2495.cpp</name>
@@ -2029,6 +2179,26 @@
 			<name>src/lvgl_init.c</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/display/lvgl_init.c</locationURI>
+		</link>
+		<link>
+			<name>include/bluetooth/services/bt_bas.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/services/bt_bas.h</locationURI>
+		</link>
+		<link>
+			<name>include/bluetooth/services/bt_dis.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/bluetooth/services/bt_dis.h</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/services/bt_bas.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/services/bt_bas.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/services/bt_dis.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/services/bt_dis.cpp</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>
