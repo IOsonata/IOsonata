@@ -103,7 +103,7 @@ struct os_mbuf;
 static uint8_t s_Cmd[258];
 static int (*s_Event)(uint8_t *, void *);
 
-extern "C" bool r_ble_ll_ctrl_is_inited_check(void) { return s_Ready; }
+extern "C" int Esp32BtLlInit(void) { return s_Ready ? 0 : -11; }
 extern "C" void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *,
 	int (*)(os_mbuf *, void *), void *)
 {

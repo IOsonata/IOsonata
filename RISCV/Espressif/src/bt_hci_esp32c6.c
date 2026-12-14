@@ -6,7 +6,7 @@
 #include "esp32_bt_hci.h"
 
 struct os_mbuf;
-extern bool r_ble_ll_ctrl_is_inited_check(void);
+extern int Esp32BtLlInit(void);
 extern void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *evt_arg,
 								   int (*acl)(struct os_mbuf *, void *), void *acl_arg);
 extern uint8_t *r_ble_hci_trans_buf_alloc(int type);
@@ -50,9 +50,11 @@ static int Esp32BtRxAcl(struct os_mbuf *pAcl, void *pArg)
 bool Esp32BtHciRegister(void)
 {
 	/* The vendor transport requires the link layer's packet pools. */
-	if (!r_ble_ll_ctrl_is_inited_check())
+	int status = Esp32BtLlInit();
+
+	if (status)
 	{
-		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, 0);
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, status);
 		return false;
 	}
 

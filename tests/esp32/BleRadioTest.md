@@ -6,11 +6,16 @@ the chip-specific default table, and initializes the Bluetooth baseband.
 It then calls the generic `BtAppInit()` for a broadcaster named IOsonata.
 Reset the board between runs.
 
-**Cold boot is incomplete.** PHY calibration does not initialize the
-Espressif link layer. The pinned C3 controller uses `btdm_controller_task`
-and the C6 uses `r_ble_ll_task`. Their normal entry points wait for work
-inside the task. Calling either from an application event would block
-the shared event loop. No task or scheduler is installed by this port.
+The C6 port targets one advertising set with controller 898f73c. It starts
+the PHY and link layer from the C6 H4 transport. The controller's request
+to start its link layer performs the one-time PHY and HCI setup inline.
+The port never enters the vendor task loop. The generic H4 command path
+runs synchronously, and the C6 MAC and RTC interrupt handlers can post
+asynchronous events through `BtEvtQue()`. The C6 uses CPU inputs 16 and 17.
+
+This bring-up covers the broadcaster. Connections, scanning, controller
+sleep and modes requiring software timeouts remain unverified. The C6
+adapter rejects requests to arm a software timeout. C3 cold boot is deferred.
 
 ## Install the radio files
 
@@ -38,20 +43,27 @@ copied from another machine. The compiler is the normal xPack RISC-V GCC.
    and reset. The C3 TX pin is GPIO21 and the C6 TX pin is GPIO16.
 
 The line `RF calibration and Bluetooth baseband initialization returned`
-only reports PHY progress. On a bare board the next step is expected to
-fail until the link layer can be started. The test prints the error and
-value from `BtHciCtlrErrorGet()` and `BtHciCtlrErrorValueGet()`.
+reports PHY progress. On C6, look for `BtAppInit returned success`.
+Check for the device name `IOsonata` with a separate BLE scanner. Confirm
+that reports continue after the application enters `AppRun()`. Repeat
+after a power cycle. A successful HCI command alone cannot confirm RF output.
 
-- C3 checks `btdm_controller_is_enabled()` before registering VHCI.
-  A disabled controller reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.
-- C6 checks `r_ble_ll_ctrl_is_inited_check()` before installing callbacks.
-  An uninitialized controller reports `BT_HCI_CTLR_ERROR_CTLR_INIT`.
-  Registering callbacks without the transport storage would dereference
-  an uninitialized pointer.
+If initialization fails, record the complete UART output. For C6 error
+`BT_HCI_CTLR_ERROR_CTLR_INIT` (2), the second number identifies the failure.
 
-After successful initialization, `AppRun()` handles application events.
-Confirm advertising with a separate scanner. A successful return from
-`BtAppInit()` alone does not establish on-air operation.
+| Value | C6 startup stage |
+| --- | --- |
+| -2, -3 | Controller block pool or event storage exhausted |
+| -4, -5 | Event queue full or interrupt installation failed |
+| -6 | Requested software timeout |
+| -10 | Vendor interface registration |
+| -11 | Controller initialization check |
+| -12, -13 | Controller event brokers or packet pools |
+| -14 | Bluetooth address or HCI enable |
+| -15 | Link layer or interrupt startup |
+| Other | Return value from the PHY or controller |
+
+On C3, a disabled controller still reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.
 
 ## Controller interface
 
@@ -81,3 +93,18 @@ The controller tests cover initialization failure, HCI Reset, ACL transfer,
 packet ownership, burst limits and queue retries. The application tests
 exercise `BtAppInit()` through the advertising enable command. Both sets
 simulate the Espressif controller replies. Neither starts the radio.
+
+## C6 archive test
+
+Install the C6 radio files above. With xPack RISC-V GCC and
+`qemu-riscv32` on PATH, run from the repository root
+
+```sh
+python3 tests/esp32/run_c6_ble_archive.py
+```
+
+This runs the installed controller archive with simulated registers, random
+input, interrupts and baseband functions. It checks startup, Reset Command
+Complete, an unsupported vendor command, extended advertising parameters
+and data, ten enable/disable cycles, pool reuse and event cancellation.
+It cannot test radio timing, actual interrupt delivery or transmitted packets.

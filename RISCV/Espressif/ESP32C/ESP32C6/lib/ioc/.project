@@ -1190,6 +1190,12 @@
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/bt_hci_esp32c6.c</locationURI>
 		</link>
+
+		<link>
+			<name>src/bluetooth/bt_ll_esp32c6.c</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_ll_esp32c6.c</locationURI>
+		</link>
 		<link>
 			<name>src/bluetooth/bt_hci_h4.cpp</name>
 			<type>1</type>

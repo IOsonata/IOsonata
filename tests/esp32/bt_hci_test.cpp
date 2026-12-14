@@ -117,7 +117,7 @@ static int ReceiveAcl()
 }
 
 #else
-extern "C" bool r_ble_ll_ctrl_is_inited_check(void) { return s_Ready; }
+extern "C" int Esp32BtLlInit(void) { return s_Ready ? 0 : -11; }
 
 struct os_mbuf {
 	uint16_t len;
@@ -244,6 +244,7 @@ int main()
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_ENABLE);
 #else
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_INIT);
+	assert(BtHciCtlrErrorValueGet() == -11);
 #endif
 	s_Ready = true;
 #if defined(ESP32C3)
