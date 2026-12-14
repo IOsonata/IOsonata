@@ -1,22 +1,24 @@
 # ESP32-C3 and ESP32-C6 Bluetooth radio bring-up
 
 `BleRadioTest` uses the normal IOsonata reset entry, UART and Eclipse managed
-projects. It prints the Espressif controller and PHY versions and calls
-`BtAppInit()` for a broadcaster named IOsonata. On C6 the controller starts
-RF calibration and baseband initialization through the H4 transport.
-The test observes the call through a linker wrapper.
-Reset the board between runs.
+projects. On C6, `BtAppInit()` starts a connectable peripheral named
+`IOsonata`. The application calls `BtAppConnInit()` from
+`BtAppInitUserServices()` to use the standard GAP and GATT services.
+The C3 test remains a broadcaster and C3 cold boot is deferred.
 
-The C6 port targets one advertising set with controller 898f73c. It starts
-the PHY and link layer from the C6 H4 transport. The controller's request
-to start its link layer performs the one-time PHY and HCI setup inline.
-The port never enters the vendor task loop. The generic H4 command path
-runs synchronously, and the C6 MAC and RTC interrupt handlers can post
-asynchronous events through `BtEvtQue()`. The C6 uses CPU inputs 16 and 17.
+The C6 port targets one advertising set and one peripheral connection
+with controller 898f73c. The C6 H4 transport starts the PHY and link
+layer. The controller's request to start its link layer performs one-time
+PHY and HCI setup inline. The port never enters the vendor task loop.
+The generic H4 command path runs synchronously. The C6 MAC and RTC
+interrupt handlers use CPU inputs 16 and 17. The controller's existing
+alarm queue handles connection timeouts. On expiry, the interrupt posts
+the event through `BtEvtQue()` for foreground processing. Stopping or
+rearming a timeout invalidates any queued expiry.
 
-This bring-up covers the broadcaster. Connections, scanning, controller
-sleep and modes requiring software timeouts remain unverified. The C6
-adapter rejects requests to arm a software timeout. C3 cold boot is deferred.
+The previous C6 broadcaster passed over-the-air discovery and discovery
+after a power cycle. The peripheral test below requires board validation.
+Pairing, scanning and controller sleep are outside this test.
 
 ## C6 clock ownership
 
@@ -74,50 +76,24 @@ copied from another machine. The compiler is the normal xPack RISC-V GCC.
 
 On C6, UART0 uses interrupt mode with a 512-byte transmit FIFO. The
 driver enables the TX FIFO empty interrupt when data remains queued.
-No manual flush is needed. The C6 test project traces controller init,
-enable and HCI command submission. A line such as `HCI 0c03 tx 0` means
-the Reset submission returned zero. The generic H4 code still checks
-the controller response. If output stops, capture the last line, including
-any partial command. UART interrupts must remain enabled to drain queued data.
+No manual flush is needed.
 
-The two `2039` commands in `BtAdvStart()` disable set 0 before enabling it.
-For example, a successful start prints
+### C6 peripheral test
 
-```text
-HCI 2039 enable 0 tx 0 status 0
-HCI 2039 enable 1 access address ready ticks 128
-adv start first event result 0 adv returned 0 tx 0 status 0
-BtAppInit returned success
-```
+1. Wait for `BtAppInit returned success`. Start a fresh scan in nRF Connect.
+2. Connect to `IOsonata`. UART should print `Connected handle N`.
+3. Discover services. Under Generic Access (0x1800), read Device Name
+   (0x2A00). Expect `IOsonata`. Some phones hide the standard services.
+   The scan result alone does not verify a GATT read.
+4. Keep the connection open for 60 seconds, then read the name again.
+5. Disconnect. Expect `Disconnected handle N` for the same handle.
+   The generic host resumes advertising. Restart the scan to see fresh
+   reports and reconnect without resetting the board.
+6. Complete three connect/read/disconnect cycles. Power cycle the C6
+   and repeat the connection test with a fresh scan.
 
-The tick count is the change in the BLE counter during access address
-generation. It varies between runs. The test reports only the first
-scheduling attempt to limit the effect of UART output on radio timing.
-
-| Last text | What the test observed |
-| --- | --- |
-| `ready ticks` | Access address generation returned. Check for a counter stuck at zero. |
-| `adv start` | The controller entered advertising setup. |
-| `first event` | The controller reached radio timing setup for the first event. |
-| `result` | The scheduler returned the printed value. |
-| `adv returned` | Link-layer advertising setup returned. |
-| `status` | Command Complete status, or -1 if no matching response arrived during submission. |
-
-If the CPU enters the unhandled trap handler, the test attempts a single
-UART report with mcause, mepc, mtval and the assertion line and arguments.
-For controller 898f73c, assertion 1683 means an entry was still pending
-when the scheduler checked for remaining entries. The test also reports
-the scheduled start and assertion ticks relative to the first insertion.
-These are MAC scheduler ticks. The test does no UART writes between
-capturing the start tick and submitting the entry. Include both lines
-and the Debug or Release configuration. The UART cannot drain buffered output while interrupts are
-masked. Keep the matching ELF for address lookup.
-
-The line `RF calibration and Bluetooth baseband initialization returned`
-reports PHY progress. On C6, look for `BtAppInit returned success`.
-Check for the device name `IOsonata` with a separate BLE scanner. Confirm
-that reports continue after the application enters `AppRun()`. Repeat
-after a power cycle. A successful HCI command alone cannot confirm RF output.
+If the test stalls, record the last UART line and the phone's connection
+or GATT error. Keep the matching ELF for debugger inspection.
 
 If initialization fails, record the complete UART output. For C6 error
 `BT_HCI_CTLR_ERROR_CTLR_INIT` (2), the second number identifies the failure.
@@ -126,7 +102,7 @@ If initialization fails, record the complete UART output. For C6 error
 | --- | --- |
 | -2, -3 | Controller block pool or event storage exhausted |
 | -4, -5 | Event queue full or interrupt installation failed |
-| -6 | Requested software timeout |
+| -6 | Controller timeout slots exhausted |
 | -7 | Three identical RNG words before controller initialization |
 | -8 | HF clock request failed |
 | -9 | Controller clock rate unavailable or incorrect |
@@ -165,9 +141,9 @@ build/bt_app_esp32c6_test
 ```
 
 The controller tests cover initialization failure, HCI Reset, ACL transfer,
-packet ownership, burst limits and queue retries. The application tests
-exercise `BtAppInit()` through the advertising enable command. Both sets
-simulate the Espressif controller replies. Neither starts the radio.
+packet ownership, burst limits and queue retries. The C6 application test injects three connections, reads the GAP device
+name via ATT over ACL on each link and checks that disconnect restarts
+advertising. These tests simulate the controller replies.
 
 ## C6 archive test
 
@@ -185,7 +161,10 @@ access mode and release of the memory grant. The second runs the installed contr
 and baseband functions. It tests a stopped RNG and a changing low byte through
 the production random callback. It checks startup, Reset Command
 Complete, an unsupported vendor command, extended advertising parameters
-and data, ten enable/disable cycles, pool reuse and event cancellation.
+and data, five broadcaster and five connectable enable/disable cycles,
+pool reuse and event cancellation. It also drives the RTC interrupt
+through the installed controller handler and checks rearming, cancellation,
+slot reuse and deferred dispatch.
 Each cycle checks the addresses of all three advertising descriptors
 against the configured SRAM range and models their completion before
 raising the schedule-end interrupt. It also injects a separate MAC status

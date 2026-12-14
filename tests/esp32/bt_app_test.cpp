@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
-/* Exercise IOsonata broadcaster startup with a scripted HCI controller.
+/* Exercise IOsonata BLE startup with a scripted HCI controller.
  * The application event loop has not started during BtAppInit. */
 #include <cassert>
 #include <cstring>
 #include "bluetooth/bt_app.h"
 #include "bluetooth/bt_hci.h"
+#include "bluetooth/bt_hci_h4.h"
 #include "bluetooth/bt_hcievt.h"
 #include "bluetooth/bt_hci_ctlr.h"
 #include "coredev/iopincfg.h"
@@ -50,6 +51,9 @@ static void Command(const uint8_t *pkt)
 			memcpy(s_Reply + 6, "ABCDEF", 6);
 			break;
 		case BT_HCI_CMD_CTLR_SET_EXT_ADV_PARAM:
+			#if defined(ESP32C6)
+			assert(pkt[4] == 0x13 && pkt[5] == 0);
+#endif
 			++s_Reply[1];
 			s_Reply[6] = 0;
 			break;
@@ -99,7 +103,30 @@ extern "C" void API_vhci_host_send_packet(uint8_t *pkt, uint16_t len)
 	s_Callbacks->Ready();
 }
 #else
-struct os_mbuf;
+static bool s_Connected;
+static unsigned s_Reads;
+
+void BtAppInitUserServices(void)
+{
+	assert(BtAppConnInit());
+}
+
+void BtAppEvtConnected(uint16_t Handle)
+{
+	assert(Handle == 1 && !s_Connected);
+	s_Connected = true;
+}
+
+void BtAppEvtDisconnected(uint16_t Handle)
+{
+	assert(Handle == 1 && s_Connected);
+	s_Connected = false;
+}
+
+struct os_mbuf {
+	uint8_t Data[32];
+};
+static os_mbuf s_Tx;
 static uint8_t s_Cmd[258];
 static int (*s_Event)(uint8_t *, void *);
 
@@ -124,9 +151,28 @@ extern "C" int r_ble_hci_trans_hs_cmd_tx(uint8_t *pkt)
 }
 
 extern "C" void r_ble_hci_trans_buf_free(uint8_t *pkt) { assert(pkt == s_Reply); }
-extern "C" os_mbuf *r_os_msys_get_pkthdr(uint16_t, uint16_t) { assert(false); }
-extern "C" int r_os_mbuf_append(os_mbuf *, const void *, uint16_t) { assert(false); }
-extern "C" int r_ble_hci_trans_hs_acl_tx(os_mbuf *) { assert(false); }
+extern "C" os_mbuf *r_os_msys_get_pkthdr(uint16_t Len, uint16_t Space)
+{
+	assert(Len <= sizeof(s_Tx.Data) && Space == 4);
+	return &s_Tx;
+}
+
+extern "C" int r_os_mbuf_append(os_mbuf *pBuf, const void *pData, uint16_t Len)
+{
+	assert(pBuf == &s_Tx && Len <= sizeof(s_Tx.Data));
+	memcpy(pBuf->Data, pData, Len);
+	return 0;
+}
+
+extern "C" int r_ble_hci_trans_hs_acl_tx(os_mbuf *pBuf)
+{
+	// ATT Read By Type response, one handle and the GAP device name
+	assert(pBuf->Data[0] == 1 && pBuf->Data[6] == 4);
+	assert(pBuf->Data[8] == 9 && pBuf->Data[9] == 10);
+	assert(memcmp(pBuf->Data + 12, "IOsonata", 8) == 0);
+	s_Reads++;
+	return 0;
+}
 extern "C" uint16_t r_os_mbuf_len(const os_mbuf *) { assert(false); }
 extern "C" int r_os_mbuf_copydata(const os_mbuf *, int, int, void *) { assert(false); }
 extern "C" int r_os_mbuf_free_chain(os_mbuf *) { assert(false); }
@@ -143,11 +189,59 @@ SysLog_t *SysLogGet(void) { return nullptr; }
 int SysLogPrintf(SysLog_t * const, const char *, ...) { return 0; }
 void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE) { assert(false); }
 
+static void Dispatch()
+{
+	BtEvtQueHandler_t handler;
+
+	assert(s_Pending);
+	while (s_Pending)
+	{
+		handler = s_Pending;
+		s_Pending = nullptr;
+		handler(0, nullptr);
+	}
+}
+
+#if defined(ESP32C6)
+static void TestLink()
+{
+	static const uint8_t connected[] = {
+		0x3e, 19, 1, 0, 1, 0, 1, 0, 1, 2, 3, 4, 5, 6, 24, 0, 0, 0, 144, 1, 0
+	};
+	static const uint8_t readName[] = {
+		1, 0x20, 11, 0, 7, 0, 4, 0, 8, 1, 0, 0xff, 0xff, 0, 0x2a
+	};
+	static const uint8_t disconnected[] = { 5, 4, 0, 1, 0, 0x13 };
+	unsigned i;
+
+	for (i = 0; i < 3; i++)
+	{
+		s_Advertising = false;
+		assert(!Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, connected, sizeof(connected)));
+		Dispatch();
+		assert(s_Connected);
+		assert(!Esp32BtHciReceive(BT_HCI_H4_PKT_ACL, readName, sizeof(readName)));
+		Dispatch();
+		assert(s_Reads == i + 1);
+		assert(!Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, disconnected, sizeof(disconnected)));
+		Dispatch();
+		assert(!s_Connected && s_Advertising);
+	}
+}
+#endif
+
 int main()
 {
 	static BtAppCfg_t cfg = {};
 
+#if defined(ESP32C6)
+	cfg.Role = BTAPP_ROLE_PERIPHERAL;
+	cfg.CentralDevMax = 1;
+	cfg.ConnIntervalMin = 15;
+	cfg.ConnIntervalMax = 30;
+#else
 	cfg.Role = BTAPP_ROLE_BROADCASTER;
+#endif
 	cfg.pDevName = "IOsonata";
 	cfg.AdvInterval = 100;
 	cfg.ConnLedPort = -1;
@@ -157,6 +251,9 @@ int main()
 	s_Ready = true;
 	assert(BtAppInit(&cfg));
 	assert(s_Advertising && s_Pending);
-	s_Pending(0, nullptr);
+	Dispatch();
+#if defined(ESP32C6)
+	TestLink();
+#endif
 	return 0;
 }

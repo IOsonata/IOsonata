@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* ESP32-C6, controller 898f73c. Cold start for the HCI broadcaster. */
+/* ESP32-C6, controller 898f73c. HCI broadcaster and single peripheral link. */
 #include <string.h>
 #include "bluetooth/bt_app.h"
 #include "coredev/interrupt.h"
@@ -443,28 +443,138 @@ static uint32_t Identity(uint32_t Value)
 	return Value;
 }
 
-/* The broadcaster initializes and cancels inactive callouts at reset.
- * Reject modes that require software timeouts. */
-static int CalloutInit(Callout_t *pCall, Queue_t *pQue, ble_npl_event_fn *Handler, void *pArg)
+/* Controller 898f73c keeps its alarms on the same queue as radio wakeup.
+ * Timer 5 is the archive's modem timer. System Core owns its clock. */
+typedef struct {
+	void *pTimer;
+	void (*Handler)(void *);
+	void *pArg;
+	uint32_t Expiry;
+	uint32_t Reserved;
+	void *pNext;
+	void *pPrev;
+} LlAlarm_t;
+
+_Static_assert(sizeof(LlAlarm_t) == 28, "C6 controller timer ABI");
+extern int r_hal_timer_set_cb(int Id, LlAlarm_t *pAlarm, void (*Handler)(void *), void *pArg);
+extern int r_hal_timer_start_at(LlAlarm_t *pAlarm, uint32_t Expiry);
+extern int r_hal_timer_stop(LlAlarm_t *pAlarm);
+
+typedef struct {
+	Callout_t *pOwner;
+	Queue_t *pQue;
+	Event_t Event;
+	LlAlarm_t Alarm;
+	bool Active;
+} LlCallout_t;
+
+/* Link layer, scanner and one peripheral connection. */
+static LlCallout_t s_Callouts[12];
+
+static void CalloutExpired(void *pArg)
 {
-	pCall->co = NULL;
-	return 0;
+	LlCallout_t *p = pArg;
+
+	p->Active = false;
+	EventPut(p->pQue, &p->Event);
 }
 
 static void CalloutStop(Callout_t *pCall)
 {
-	pCall->co = NULL;
+	uint32_t state = Enter();
+	LlCallout_t *p = pCall->co;
+
+	if (p)
+	{
+		if (p->Active)
+		{
+			r_hal_timer_stop(&p->Alarm);
+			p->Active = false;
+		}
+		EventReset(&p->Event);
+	}
+	Leave(state);
+}
+
+static void CalloutDelete(Callout_t *pCall)
+{
+	uint32_t state = Enter();
+	LlCallout_t *p = pCall->co;
+
+	if (p)
+	{
+		CalloutStop(pCall);
+		EventDelete(&p->Event);
+		p->pOwner = NULL;
+		pCall->co = NULL;
+	}
+	Leave(state);
+}
+
+static int CalloutInit(Callout_t *pCall, Queue_t *pQue, ble_npl_event_fn *Handler, void *pArg)
+{
+	LlCallout_t *p = NULL;
+	unsigned i;
+
+	for (i = 0; i < sizeof(s_Callouts) / sizeof(s_Callouts[0]); i++)
+	{
+		if (s_Callouts[i].pOwner == pCall)
+		{
+			p = &s_Callouts[i];
+			pCall->co = p;
+			CalloutStop(pCall);
+			break;
+		}
+		if (!s_Callouts[i].pOwner && !p)
+		{
+			p = &s_Callouts[i];
+		}
+	}
+	pCall->co = p;
+	if (!p)
+	{
+		s_Status = -6;
+		return -1;
+	}
+	p->pOwner = pCall;
+	p->pQue = pQue;
+	EventInit(&p->Event, Handler, pArg);
+	if (!p->Event.event)
+	{
+		CalloutDelete(pCall);
+		return -1;
+	}
+	return 0;
 }
 
 static int CalloutStart(Callout_t *pCall, uint32_t Ticks)
 {
-	s_Status = -6;
-	return -1;
+	uint32_t state = Enter();
+	LlCallout_t *p = pCall->co;
+	uint32_t rate = (uint32_t)s_Cfg.rtc_freq / 1000U;
+	uint32_t expiry;
+	int res = -1;
+
+	if (p && rate && Ticks <= INT32_MAX / rate)
+	{
+		CalloutStop(pCall);
+		/* Bind after controller initialization, when the timer exists. */
+		if (r_hal_timer_set_cb(5, &p->Alarm, CalloutExpired, p) == 0)
+		{
+			expiry = r_hal_timer_read() + (Ticks ? Ticks : 1U) * rate;
+			res = r_hal_timer_start_at(&p->Alarm, expiry);
+			p->Active = res == 0;
+		}
+	}
+	Leave(state);
+	return res;
 }
 
 static bool CalloutActive(Callout_t *pCall)
 {
-	return false;
+	LlCallout_t *p = pCall->co;
+
+	return p && p->Active;
 }
 
 static void ResetModem(uint8_t Options, uint8_t Start)
@@ -531,7 +641,8 @@ static Esp32BtNpl_t s_Npl = {
 	.p_ble_npl_callout_init = CalloutInit,
 	.p_ble_npl_callout_reset = CalloutStart,
 	.p_ble_npl_callout_stop = CalloutStop,
-	.p_ble_npl_callout_mem_reset = CalloutStop,
+	.p_ble_npl_callout_deinit = CalloutDelete,
+	.p_ble_npl_callout_mem_reset = CalloutDelete,
 	.p_ble_npl_callout_is_active = CalloutActive,
 	.p_ble_npl_time_get = Milliseconds,
 	.p_ble_npl_time_ms_to_ticks32 = Identity,

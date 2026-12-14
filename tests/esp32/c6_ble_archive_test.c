@@ -13,6 +13,7 @@
 volatile uint8_t g_Registers[0x100000] __attribute__((section(".mmio")));
 static uint32_t s_IrqMask;
 static void (*s_MacHandler)(void);
+static void (*s_RtcHandler)(void);
 static uint32_t s_Id;
 static void *s_Ctx;
 static void (*s_Handler)(uint32_t, void *);
@@ -22,6 +23,10 @@ static bool Esp32EnableSourceIrq(int Source, int Cpu, int Priority, void (*Handl
 	if (Source == 4)
 	{
 		s_MacHandler = Handler;
+	}
+	if (Source == 7)
+	{
+		s_RtcHandler = Handler;
 	}
 	s_IrqMask |= 1U << Source;
 	return true;
@@ -170,13 +175,56 @@ static bool CompleteSchedule(void)
 	return true;
 }
 
+/* Deliver the timer interrupt through the archive. Only foreground
+ * dispatch may run the callback. A stopped or rearmed event must be stale. */
+static bool TestCallout(void)
+{
+	Callout_t call = { 0 };
+	Queue_t queue = { 0 };
+	uint32_t old;
+	unsigned i;
+
+	QueueInit(&queue);
+	for (i = 0; i < 20; i++)
+	{
+		REG32(0x600AE044U) = 0;
+		if (!s_RtcHandler || CalloutInit(&call, &queue, Count, NULL) ||
+			CalloutStart(&call, 40) || CalloutStart(&call, 10) ||
+			!CalloutActive(&call) || REG32(0x600AE060U) != 1000)
+		{
+			return false;
+		}
+		old = s_Id;
+		REG32(0x600AE044U) = 1000;
+		REG32(0x600AE034U) = 1;
+		REG32(0x600AE024U) = 1;
+		s_RtcHandler();
+		if (s_Id == old || s_Runs != i / 2 || CalloutActive(&call))
+		{
+			return false;
+		}
+		if (!(i & 1U))
+		{
+			CalloutStop(&call);
+		}
+		s_Handler(s_Id, s_Ctx);
+		CalloutDelete(&call);
+		if (call.co || s_Runs != (i + 1) / 2)
+		{
+			return false;
+		}
+	}
+	s_Runs = 0;
+	return true;
+}
+
 static int Test(void)
 {
 	static const uint8_t reset[] = { 3, 12, 0 };
 	static const uint8_t vendor[] = { 0xF3, 0xFF, 0 };
 	static const uint8_t address[] = { 9, 16, 0 };
 	static const uint8_t expected[] = { 0x46, 0x33, 0x22, 0x11, 0xAB, 0x02 };
-	static const uint8_t params[] = {
+	static uint8_t params[] = {
 		0x36, 0x20, 25, 0, 16, 0, 160, 0, 0, 240, 0, 0, 7,
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0
 	};
@@ -260,6 +308,15 @@ static int Test(void)
 	}
 	for (i = 0; i < 10; i++)
 	{
+		if (i == 5)
+		{
+			/* Switch from broadcaster to connectable legacy advertising. */
+			params[4] = 0x13;
+			if (!Command(params, 0) || !Command(data, 0))
+			{
+				return 18;
+			}
+		}
 		if (!Command(enable, 0) || !s_MacHandler)
 		{
 			return 4;
@@ -285,12 +342,16 @@ static int Test(void)
 		}
 		for (j = 0; j < sizeof(s_Pool) / sizeof(s_Pool[0]); j++)
 		{
-			if (i && used[j] != __builtin_popcount(s_Pool[j].Busy))
+			if (i && i != 5 && used[j] != __builtin_popcount(s_Pool[j].Busy))
 			{
 				return 8;
 			}
 			used[j] = __builtin_popcount(s_Pool[j].Busy);
 		}
+	}
+	if (!TestCallout())
+	{
+		return 19;
 	}
 	EventInit(&evt, Count, NULL);
 	EventPut(NULL, &evt);
