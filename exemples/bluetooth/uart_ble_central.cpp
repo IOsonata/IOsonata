@@ -49,6 +49,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "app_evt_handler.h"
 #include "coredev/interrupt.h"
 #include "cfifo.h"
+#include "syslog.h"
 #include "iopinctrl.h"
 
 #include "board.h"
@@ -218,6 +219,7 @@ static uint32_t s_WriteRetries;
 static uint16_t s_RxCccd = BT_ATT_HANDLE_INVALID;
 enum { CCCD_IDLE, CCCD_SENT, CCCD_ACK, CCCD_ERROR, CCCD_REFUSED };
 static volatile unsigned s_CccdState = CCCD_IDLE;
+static bool s_bConnecting;
 static volatile bool s_StreamActive = false;
 static volatile uint32_t s_BleToUartReceived = 0;
 static volatile uint32_t s_BleNotifications = 0;
@@ -307,6 +309,14 @@ UARTCfg_t g_UartCfg = {
 
 // UART object instance
 UART g_Uart;
+
+alignas(4) static uint8_t s_LogMem[SYSLOG_MEMSIZE(4, 96)];
+static const SysLogCfg_t s_LogCfg = {
+	.pMem = s_LogMem,
+	.MemSize = sizeof(s_LogMem),
+	.RecordLen = 96,
+	.bBlocking = false
+};
 
 static BtGapScanCfg_t s_ScanParams = {
 	.Type = BTSCAN_TYPE_ACTIVE,
@@ -449,6 +459,7 @@ void BtAppEvtConnected(uint16_t ConnHdl)
 	s_BlePrbsStarted = false;
 #endif
 	g_ConnectedDev.Conn.Hdl = ConnHdl;
+	s_bConnecting = false;
 	g_Uart.printf("BtAppEvtConnected ConnHdl = %d (0x%x)\r\n", ConnHdl, ConnHdl);
 
 	// An accepted request starts negotiation. The stats command reads the PHY.
@@ -503,6 +514,11 @@ void BtAppEvtDisconnected(uint16_t ConnHdl)
 
 void BtAppEvtConnectFailed(void)
 {
+	s_bConnecting = false;
+	if (g_ConnectedDev.Conn.Hdl != BT_CONN_HDL_INVALID)
+	{
+		return;
+	}
 	g_Uart.printf("Connection failed, restarting scan\r\n");
 	BtAppScan();
 }
@@ -511,7 +527,16 @@ bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvL
 {
 	char name[32] = {0};
 	BtGapPeerAddr_t add = {};
-	size_t l = BtAdvDataGetDevName(pAdvData, AdvLen, name, sizeof(name));
+	size_t l;
+
+	// A report already queued when scanning stopped can arrive after
+	// this single-link demo has started or completed a connection.
+	if (s_bConnecting || g_ConnectedDev.Conn.Hdl != BT_CONN_HDL_INVALID)
+	{
+		return false;
+	}
+
+	l = BtAdvDataGetDevName(pAdvData, AdvLen, name, sizeof(name));
 
 	if (l > 0)
 	{
@@ -525,6 +550,7 @@ bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvL
 
 		if (strcmp(name, TARGET_BRIDGE_DEV_NAME) == 0)
 		{
+			s_bConnecting = true;
 			g_Uart.printf("Found target '%s'. Stop Scan\r\n", TARGET_BRIDGE_DEV_NAME);
 			BtAppScanStop();
 
@@ -533,6 +559,7 @@ bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvL
 
 			if (!BtGapConnect(&add, &s_ConnParams))
 			{
+				s_bConnecting = false;
 				g_Uart.printf("Connection request refused, restarting scan\r\n");
 				BtAppScan();
 			}
@@ -1232,10 +1259,6 @@ int nRFUartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, in
 {
 	int cnt = 0;
 
-	(void)pDev;
-	(void)pBuffer;
-	(void)BufferLen;
-
 	switch (EvtId)
 	{
 		case DEVINTRF_EVT_RX_TIMEOUT:
@@ -1243,6 +1266,7 @@ int nRFUartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, in
 			UartRxQue();
 			break;
 		case DEVINTRF_EVT_TX_READY:
+			cnt = SysLogDevIntrfEvent(pDev, EvtId, pBuffer, BufferLen);
 			break;
 		case DEVINTRF_EVT_STATECHG:
 			break;
@@ -1254,6 +1278,7 @@ int nRFUartEvthandler(DevIntrf_t *pDev, DEVINTRF_EVT EvtId, uint8_t *pBuffer, in
 void HardwareInit()
 {
 	g_Uart.Init(g_UartCfg);
+	SysLogInitNoTimer(SysLogGet(), &s_LogCfg, (DevIntrf_t *)g_Uart, 0, 0);
 
 	IOPinCfg(s_Leds, s_NbLeds);
 

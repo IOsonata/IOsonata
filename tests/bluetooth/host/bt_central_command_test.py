@@ -42,6 +42,13 @@ enum DEVINTRF_EVT
 };
 
 struct DevIntrf_t {} intrf;
+static unsigned flushes;
+static int SysLogDevIntrfEvent(DevIntrf_t *dev, DEVINTRF_EVT evt, uint8_t *, int)
+{
+	assert(dev == &intrf && evt == DEVINTRF_EVT_TX_READY);
+	++flushes;
+	return 0;
+}
 
 struct BtDevice_t
 {
@@ -179,6 +186,8 @@ int main()
 	char prefix[6];
 	unsigned split;
 
+	nRFUartEvthandler(&intrf, DEVINTRF_EVT_TX_READY, nullptr, 0);
+	assert(flushes == 1 && !rxQueued);
 	s_CccdState = CCCD_SENT;
 	BtAppEvtWriteCompleted(1, true);
 	assert(s_CccdState == CCCD_SENT);

@@ -66,6 +66,24 @@ struct
 	}
 } g_Uart;
 static volatile bool s_StreamActive;
+#define TARGET_BRIDGE_DEV_NAME "UARTDemo"
+#define BT_CONN_HDL_INVALID 0xffff
+static bool s_bConnecting;
+static bool accept;
+static unsigned starts, stops, attempts;
+static BtGapConnParams_t s_ConnParams;
+static void BtAppScan() { ++starts; }
+static void BtAppScanStop() { ++stops; }
+size_t BtAdvDataGetDevName(uint8_t *, size_t, char *name, size_t)
+{
+	memcpy(name, "UARTDemo", 8);
+	return 8;
+}
+bool BtGapConnect(BtGapPeerAddr_t *, BtGapConnParams_t *)
+{
+	++attempts;
+	return accept;
+}
 static bool phyAccepted = true;
 static unsigned phyCalls;
 static unsigned dataLengthCalls;
@@ -110,7 +128,8 @@ uint32_t BtGattMsTick()
 config_start = source.index('#ifndef CENTRAL_PHY')
 config_end = source.index('#endif', config_start) + len('#endif')
 code = code.replace('CENTRAL_PHY_CONFIG', source[config_start:config_end])
-for signature in [r'^void BtAppEvtConnected\(', r'^void BtGattClientNotified\(']:
+for signature in [r'^bool BtAppScanReport\(', r'^void BtAppEvtConnectFailed\(',
+                  r'^void BtAppEvtConnected\(', r'^void BtGattClientNotified\(']:
     code += extract_function(source, signature) + '\n'
 code += '\n#define BLE_MTU_SIZE 247\n'
 code += re.search(r'^alignas\(4\) static uint8_t s_UartTxFifo.*;', source, re.M).group() + '\n'
@@ -127,7 +146,20 @@ int main()
 	unsigned packet;
 	int n;
 
+	uint8_t addr[6] = {};
+	g_ConnectedDev.Conn.Hdl = BT_CONN_HDL_INVALID;
+	assert(!BtAppScanReport(-65, 0, addr, 0, nullptr));
+	assert(attempts == 1 && starts == 1 && !s_bConnecting);
+	accept = true;
+	assert(!BtAppScanReport(-65, 0, addr, 0, nullptr));
+	assert(!BtAppScanReport(-65, 0, addr, 0, nullptr));
+	assert(attempts == 2 && stops == 2 && starts == 1 && s_bConnecting);
+	BtAppEvtConnectFailed();
+	assert(starts == 2 && !s_bConnecting);
+	assert(!BtAppScanReport(-65, 0, addr, 0, nullptr));
 	BtAppEvtConnected(7);
+	assert(!BtAppScanReport(-65, 0, addr, 0, nullptr));
+	assert(attempts == 3 && stops == 3 && !s_bConnecting);
 	assert(phyCalls == 1 && discoveryCalls == 1 && discoveryHandle == 7);
 	phyAccepted = false;
 	BtAppEvtConnected(9);
