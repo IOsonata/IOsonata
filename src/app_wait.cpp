@@ -37,9 +37,27 @@ SOFTWARE.
 #include "app_evt_handler.h"
 #include "coredev/interrupt.h"
 
+#if defined(ESP32C3) || defined(ESP32C6)
+extern "C" bool Esp32BtWorkerPending(void) __attribute__((weak));
+#endif
+
 // WFE does not sleep when an interrupt happened since the previous WFE, so an
 // event queued between the empty check of AppRun and this call is not missed.
 __attribute__((weak)) void AppWait(void)
 {
+#if defined(ESP32C3) || defined(ESP32C6)
+	// RISC-V WFI wakes for a locally enabled pending interrupt with MIE
+	// clear. Recheck under the mask to close the IRQ-before-WFI window.
+	if (Esp32BtWorkerPending)
+	{
+		uintptr_t irq = DisableInterrupt();
+		if (!AppEvtHandlerPending() && !Esp32BtWorkerPending())
+		{
+			__WFI();
+		}
+		EnableInterrupt(irq);
+		return;
+	}
+#endif
 	__WFE();
 }

@@ -4,6 +4,7 @@
 #include "bluetooth/bt_hci_h4_ctlr.h"
 #include "coredev/interrupt.h"
 #include "esp32_bt_hci.h"
+#include "esp32_bt_worker.h"
 
 typedef struct {
 	uint16_t Len;
@@ -57,8 +58,11 @@ static void Esp32BtStop(DevIntrf_t *)
 
 static int Esp32BtRead(DevIntrf_t *, uint8_t *pBuff, int BuffLen)
 {
-	const Esp32BtRxPkt_t *pkt = (const Esp32BtRxPkt_t *)CFifoPeek(s_Rx);
+	const Esp32BtRxPkt_t *pkt;
 	int len;
+
+	Esp32BtWorkerPoll();
+	pkt = (const Esp32BtRxPkt_t *)CFifoPeek(s_Rx);
 
 	if (pkt == nullptr || BuffLen < pkt->Len)
 	{
@@ -84,6 +88,7 @@ static int Esp32BtWrite(DevIntrf_t *, const uint8_t *pBuff, int Len)
 
 static int Esp32BtTxRoom(BtHciH4Dev_t *)
 {
+	Esp32BtWorkerPoll();
 	return Esp32BtHciTxReady() ? BT_HCI_H4_TXROOM_MIN : 0;
 }
 

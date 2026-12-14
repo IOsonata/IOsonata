@@ -12,6 +12,8 @@ extern char *ble_controller_get_compile_version(void);
 #define ControllerVersion ble_controller_get_compile_version
 #endif
 
+extern bool Esp32BtWorkerProbe(void);
+
 static UARTDev_t s_Uart;
 static const IOPinCfg_t s_Pins[] = UART_PINS;
 static const UARTCfg_t s_UartCfg = {
@@ -43,5 +45,11 @@ int main(void)
 		return 1;
 	}
 	UARTprintf(&s_Uart, "RF calibration and Bluetooth baseband initialization returned\r\n");
+	if (!Esp32BtWorkerProbe())
+	{
+		UARTprintf(&s_Uart, "Controller worker IRQ: FAIL\r\n");
+		return 1;
+	}
+	UARTprintf(&s_Uart, "Controller worker IRQ: PASS (3 wakes)\r\n");
 	return 0;
 }

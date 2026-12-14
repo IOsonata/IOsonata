@@ -33,6 +33,11 @@
 			<locationURI>PARENT-7-PROJECT_LOC/tests/esp32/ble_radio_test.c</locationURI>
 		</link>
 		<link>
+			<name>src/ble_worker_probe.c</name>
+			<type>1</type>
+			<locationURI>PARENT-7-PROJECT_LOC/tests/esp32/ble_worker_probe.c</locationURI>
+		</link>
+		<link>
 			<name>src/board.h</name>
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/src/board.h</locationURI>
