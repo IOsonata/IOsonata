@@ -6,6 +6,10 @@
 #include "esp32_bt_phy.h"
 #include "bt_phy_init_esp32.h"
 
+/* ESP-IDF v5.5.1 esp_phy_init.h and esp_private/phy.h */
+#define PHY_RF_CAL_FULL 2
+#define ESP_CAL_DATA_CHECK_FAIL 1
+
 #define REG32(Addr) (*(volatile uint32_t *)(Addr))
 #define EFUSE_MAC_LOW	REG32(ESP32_EFUSE_BASE + 0x44U)
 #define EFUSE_MAC_HIGH	REG32(ESP32_EFUSE_BASE + 0x48U)
@@ -115,14 +119,18 @@ int Esp32BtPhyInit(void)
 #endif
 	phy_init_param_set(1);
 	phy_bbpll_en_usb(true);
-	status = register_chipv7_phy(s_PhyInit, &s_Calibration, 2);
+	status = register_chipv7_phy(s_PhyInit, &s_Calibration, PHY_RF_CAL_FULL);
 #if defined(ESP32C6)
 	MODEM_CLK_CONF1 = (MODEM_CLK_CONF1 & ~MODEM_CAL_CLOCKS) | calClocks;
 #endif
-	if (status == 0)
+	/* The check applies to the input calibration record. On cold boot
+	 * we supply no saved record and full calibration produces a new one. */
+	if (status != 0 && status != ESP_CAL_DATA_CHECK_FAIL)
 	{
-		bt_bb_v2_init_cmplx(0);
-		s_Ready = true;
+		return status;
 	}
-	return status;
+
+	bt_bb_v2_init_cmplx(0);
+	s_Ready = true;
+	return 0;
 }
