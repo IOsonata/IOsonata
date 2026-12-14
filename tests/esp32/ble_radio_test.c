@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* Cold-boot RF calibration and Bluetooth baseband test. */
 #include "board.h"
+#include "app_evt_handler.h"
+#include "bluetooth/bt_app.h"
+#include "bluetooth/bt_hci_ctlr.h"
 #include "coredev/uart.h"
 #include "esp32_bt_phy.h"
 
@@ -11,8 +14,6 @@ extern const char *btdm_controller_get_compile_version(void);
 extern char *ble_controller_get_compile_version(void);
 #define ControllerVersion ble_controller_get_compile_version
 #endif
-
-extern bool Esp32BtWorkerProbe(void);
 
 static UARTDev_t s_Uart;
 static const IOPinCfg_t s_Pins[] = UART_PINS;
@@ -25,6 +26,14 @@ static const UARTCfg_t s_UartCfg = {
 	.Parity = UART_PARITY_NONE,
 	.StopBits = 1,
 	.FlowControl = UART_FLWCTRL_NONE,
+};
+
+static const BtAppCfg_t s_BtCfg = {
+	.Role = BTAPP_ROLE_BROADCASTER,
+	.pDevName = "IOsonata",
+	.AdvInterval = 100,
+	.ConnLedPort = -1,
+	.ConnLedPin = -1,
 };
 
 int main(void)
@@ -45,11 +54,13 @@ int main(void)
 		return 1;
 	}
 	UARTprintf(&s_Uart, "RF calibration and Bluetooth baseband initialization returned\r\n");
-	if (!Esp32BtWorkerProbe())
+	if (!BtAppInit(&s_BtCfg))
 	{
-		UARTprintf(&s_Uart, "Controller worker IRQ: FAIL\r\n");
+		UARTprintf(&s_Uart, "BtAppInit failed (%d, %d)\r\n",
+			(int)BtHciCtlrErrorGet(), (int)BtHciCtlrErrorValueGet());
 		return 1;
 	}
-	UARTprintf(&s_Uart, "Controller worker IRQ: PASS (3 wakes)\r\n");
+	UARTprintf(&s_Uart, "BtAppInit returned success\r\n");
+	AppRun();
 	return 0;
 }

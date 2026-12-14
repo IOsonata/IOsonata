@@ -3,8 +3,14 @@
 `BleRadioTest` uses the normal IOsonata reset entry, UART and Eclipse managed
 projects. It prints the Espressif controller and PHY versions, runs full RF calibration from
 the chip-specific default table, and initializes the Bluetooth baseband.
-It then runs a separate interrupt and worker test on the same boot. Reset the
-board between runs.
+It then calls the generic `BtAppInit()` for a broadcaster named IOsonata.
+Reset the board between runs.
+
+**Cold boot is incomplete.** PHY calibration does not initialize the
+Espressif link layer. The pinned C3 controller uses `btdm_controller_task`
+and the C6 uses `r_ble_ll_task`. Their normal entry points wait for work
+inside the task. Calling either from an application event would block
+the shared event loop. No task or scheduler is installed by this port.
 
 ## Install the radio files
 
@@ -31,47 +37,47 @@ copied from another machine. The compiler is the normal xPack RISC-V GCC.
    the same procedure as CoreClockTest. Open UART0 at **1000000 baud, 8N1**
    and reset. The C3 TX pin is GPIO21 and the C6 TX pin is GPIO16.
 
-A successful run ends with
+The line `RF calibration and Bluetooth baseband initialization returned`
+only reports PHY progress. On a bare board the next step is expected to
+fail until the link layer can be started. The test prints the error and
+value from `BtHciCtlrErrorGet()` and `BtHciCtlrErrorValueGet()`.
 
-```text
-RF calibration and Bluetooth baseband initialization returned
-Controller worker IRQ: PASS (3 wakes)
-```
+- C3 checks `btdm_controller_is_enabled()` before registering VHCI.
+  A disabled controller reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.
+- C6 checks `r_ble_ll_ctrl_is_inited_check()` before installing callbacks.
+  An uninitialized controller reports `BT_HCI_CTLR_ERROR_CTLR_INIT`.
+  Registering callbacks without the transport storage would dereference
+  an uninitialized pointer.
 
-A calibration failure prints the return code and stops before the worker
-test. The worker test routes the chip's FROM_CPU3 software interrupt through
-the interrupt matrix. Each interrupt sends one C3 OSI queue message or posts
-one C6 NPL event. The worker checks the message or event and its own stack
-state after each wake. The test allows 100 ms for each wake and reports
-`Controller worker IRQ: FAIL` on failure. The interrupt source is released
-when the test finishes.
+After successful initialization, `AppRun()` handles application events.
+Confirm advertising with a separate scanner. A successful return from
+`BtAppInit()` alone does not establish on-air operation.
 
-## Bare-metal worker
+## Controller interface
 
-The controller task has one statically allocated 4096-byte RV32 stack.
-The interrupt handler runs immediately on the interrupted stack. IOsonata
-resumes the worker in foreground context from `AppRun` or during an HCI
-wait. Custom foreground loops can call `Esp32BtWorkerPoll()` with interrupts
-enabled. An indefinite queue wait permits the normal idle instruction. A
-timed wait keeps the main loop awake until SYSTIMER reaches the deadline.
-The port leaves the timer comparators available to the application.
+The ESP32 libraries select the same `bt_app_hci.cpp` and
+`bt_hci_h4_ctlr.cpp` as the UART and IPC controller ports.
+`BtHciCtlrH4Open()` connects the H4 packet interface to C3 VHCI or C6
+command and ACL buffers. The generic H4 controller issues HCI Reset and
+waits for Command Complete before the application event loop starts.
+Received events and ACL packets use `BtEvtQue()`. If the queue was full,
+`BtAppCheckStatus()` calls `BtHciCtlrCheckStatus()` to retry delivery.
 
-The regression test executes the context switch on RV32 and calls the
-callback registration routines from the installed radio archives. It models
-the privileged interrupt registers and SYSTIMER. With xPack RISC-V GCC and
-QEMU user mode on PATH, run
+## Host tests
+
+Run these commands from the repository root.
 
 ```sh
-python3 tests/esp32/run_ble_worker.py
+cd tests/bluetooth/host
+make build/bt_hci_esp32c3_test build/bt_hci_esp32c6_test \
+     build/bt_app_esp32c3_test build/bt_app_esp32c6_test
+build/bt_hci_esp32c3_test
+build/bt_hci_esp32c6_test
+build/bt_app_esp32c3_test
+build/bt_app_esp32c6_test
 ```
 
-The board test uses a diagnostic worker. Starting the vendor link layer
-and receiving an HCI Reset Command Complete from silicon are the next
-bring-up steps.
-
-## Packet interface
-
-The C3 port uses the controller's VHCI callbacks. The C6 port transfers
-command buffers and chained ACL buffers through the controller's own pools.
-Both deliver received packets through the existing IOsonata H4 host.
-The packet tests in `tests/bluetooth/host` use simulated controller callbacks.
+The controller tests cover initialization failure, HCI Reset, ACL transfer,
+packet ownership, burst limits and queue retries. The application tests
+exercise `BtAppInit()` through the advertising enable command. Both sets
+simulate the Espressif controller replies. Neither starts the radio.

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Virtual HCI entry points of ESP-IDF v5.5.1 esp32c3/libbtdm_app.a. */
 #include <string.h>
+#include "bluetooth/bt_hci_ctlr.h"
 #include "esp32_bt_hci.h"
 
 typedef struct {
@@ -8,6 +9,7 @@ typedef struct {
 	int (*notify_host_recv)(uint8_t *data, uint16_t len);
 } vhci_host_callback_t;
 
+extern bool btdm_controller_is_enabled(void);
 extern int API_vhci_host_register_callback(const vhci_host_callback_t *callback);
 extern bool API_vhci_host_check_send_available(void);
 extern void API_vhci_host_send_packet(uint8_t *data, uint16_t len);
@@ -35,7 +37,22 @@ static int Esp32BtRx(uint8_t *pData, uint16_t Len)
 
 bool Esp32BtHciRegister(void)
 {
-	return API_vhci_host_register_callback(&s_Callbacks) == 0;
+	int status;
+
+	/* The vendor transport requires the link layer's packet pools. */
+	if (!btdm_controller_is_enabled())
+	{
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_ENABLE, 0);
+		return false;
+	}
+
+	status = API_vhci_host_register_callback(&s_Callbacks);
+	if (status != 0)
+	{
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, status);
+		return false;
+	}
+	return true;
 }
 
 bool Esp32BtHciTxReady(void)

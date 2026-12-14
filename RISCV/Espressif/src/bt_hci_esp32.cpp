@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* Packet interface between the ESP32 controller callbacks and IOsonata H4. */
 #include <string.h>
+#include "bluetooth/bt_hci_ctlr.h"
 #include "bluetooth/bt_hci_h4_ctlr.h"
 #include "coredev/interrupt.h"
 #include "esp32_bt_hci.h"
-#include "esp32_bt_worker.h"
 
 typedef struct {
 	uint16_t Len;
@@ -21,7 +21,7 @@ int Esp32BtHciReceive(uint8_t Type, const uint8_t *pData, uint16_t Len)
 	Esp32BtRxPkt_t *pkt;
 	uintptr_t state;
 
-	if ((Type != BT_HCI_H4_PKT_EVT && Type != BT_HCI_H4_PKT_ACL) ||
+	if (!s_Rx || !pData || (Type != BT_HCI_H4_PKT_EVT && Type != BT_HCI_H4_PKT_ACL) ||
 		!BtHciH4PktCheck(Type, pData, Len, BT_HCI_H4_PKT_MAXLEN))
 	{
 		return -1;
@@ -61,7 +61,6 @@ static int Esp32BtRead(DevIntrf_t *, uint8_t *pBuff, int BuffLen)
 	const Esp32BtRxPkt_t *pkt;
 	int len;
 
-	Esp32BtWorkerPoll();
 	pkt = (const Esp32BtRxPkt_t *)CFifoPeek(s_Rx);
 
 	if (pkt == nullptr || BuffLen < pkt->Len)
@@ -88,7 +87,6 @@ static int Esp32BtWrite(DevIntrf_t *, const uint8_t *pBuff, int Len)
 
 static int Esp32BtTxRoom(BtHciH4Dev_t *)
 {
-	Esp32BtWorkerPoll();
 	return Esp32BtHciTxReady() ? BT_HCI_H4_TXROOM_MIN : 0;
 }
 
@@ -107,7 +105,7 @@ static void Esp32BtRxReady(BtHciH4Dev_t *)
 	BtHciH4CtlrRxReady();
 }
 
-BtHciH4Dev_t *Esp32BtHciAttach(uint8_t *pPktMem, uint32_t PktMemSize)
+BtHciH4Dev_t *BtHciCtlrH4Open(uint8_t *pPktMem, uint32_t PktMemSize)
 {
 	BtHciH4Cfg_t cfg = {};
 
@@ -116,6 +114,7 @@ BtHciH4Dev_t *Esp32BtHciAttach(uint8_t *pPktMem, uint32_t PktMemSize)
 		return nullptr;
 	}
 
+	BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_NONE, 0);
 	cfg.pPhyIntrf = &s_Intrf;
 	cfg.pPktMem = pPktMem;
 	cfg.PktMemSize = PktMemSize;

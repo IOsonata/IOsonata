@@ -57,6 +57,8 @@ TEST_NAMES := \
 	bt_hci_usb_test \
 	bt_hci_uart_test \
 	bt_hci_h4_ctlr_test \
+	bt_app_esp32c3_test \
+	bt_app_esp32c6_test \
 	bt_hci_esp32c3_test \
 	bt_hci_esp32c6_test \
 	bt_hci_h4_ipc_test \
@@ -203,8 +205,14 @@ bt_hci_h4_ctlr_test_SOURCES := \
 bt_hci_h4_ctlr_test_EXTRA := $(CFIFO_OBJ)
 
 ESP_BT_DIR := $(ROOT)/RISCV/Espressif
-ESP_BT_TEST_SOURCES := ../../esp32/bt_hci_test.cpp $(ESP_BT_DIR)/src/bt_hci_esp32.cpp \
+ESP_BT_COMMON := $(ESP_BT_DIR)/src/bt_hci_esp32.cpp \
+	$(ROOT)/src/bluetooth/bt_hci_h4_ctlr.cpp \
+	$(ROOT)/src/bluetooth/bt_hci_ctlr.cpp \
+	$(ROOT)/src/bluetooth/bt_hci_host.cpp \
+	$(ROOT)/src/bluetooth/bt_psync.cpp \
+	$(ROOT)/src/device.cpp \
 	$(ROOT)/src/bluetooth/bt_hci_h4.cpp $(ROOT)/src/device_intrf.cpp
+ESP_BT_TEST_SOURCES := ../../esp32/bt_hci_test.cpp $(HCI_GATT_TEST_STUB) $(ESP_BT_COMMON)
 ESP_BT_INCLUDES := -I$(ESP_BT_DIR)/include -I$(ROOT)/tests/dfu/hostport
 
 bt_hci_esp32c3_test_CPPFLAGS := $(ESP_BT_INCLUDES) -DESP32C3
@@ -213,6 +221,34 @@ bt_hci_esp32c3_test_EXTRA := $(CFIFO_OBJ) $(BUILD_DIR)/bt_hci_esp32c3.o
 bt_hci_esp32c6_test_CPPFLAGS := $(ESP_BT_INCLUDES) -DESP32C6
 bt_hci_esp32c6_test_SOURCES := $(ESP_BT_TEST_SOURCES)
 bt_hci_esp32c6_test_EXTRA := $(CFIFO_OBJ) $(BUILD_DIR)/bt_hci_esp32c6.o
+
+ESP_BT_APP_SOURCES := ../../esp32/bt_app_test.cpp $(ESP_BT_COMMON) \
+	$(ROOT)/src/bluetooth/bt_smp_bond.cpp \
+	$(ROOT)/src/crypto/crypto_p256.cpp \
+	$(ROOT)/src/bluetooth/bt_crypto_ctlr.cpp \
+	$(ROOT)/src/bluetooth/bt_peer.cpp \
+	$(ROOT)/src/bluetooth/bt_app.cpp \
+	$(ROOT)/src/bluetooth/bt_gap.cpp \
+	$(ROOT)/src/bluetooth/bt_gap_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_gatt.cpp \
+	$(ROOT)/src/bluetooth/bt_gatt_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_att.cpp \
+	$(ROOT)/src/bluetooth/bt_attreq.cpp \
+	$(ROOT)/src/bluetooth/bt_attrsp.cpp \
+	$(ROOT)/src/bluetooth/bt_l2cap.cpp \
+	$(ROOT)/src/bluetooth/bt_smp.cpp \
+	$(ROOT)/src/bluetooth/services/bt_dis.cpp \
+	$(ROOT)/src/bluetooth/bt_app_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_app_handler.c \
+	$(ROOT)/src/bluetooth/bt_adv.cpp \
+	$(ROOT)/src/bluetooth/bt_adv_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_uuid.cpp
+bt_app_esp32c3_test_CPPFLAGS := $(bt_hci_esp32c3_test_CPPFLAGS)
+bt_app_esp32c3_test_SOURCES := $(ESP_BT_APP_SOURCES)
+bt_app_esp32c3_test_EXTRA := $(bt_hci_esp32c3_test_EXTRA) $(CRC_OBJ)
+bt_app_esp32c6_test_CPPFLAGS := $(bt_hci_esp32c6_test_CPPFLAGS)
+bt_app_esp32c6_test_SOURCES := $(ESP_BT_APP_SOURCES)
+bt_app_esp32c6_test_EXTRA := $(bt_hci_esp32c6_test_EXTRA) $(CRC_OBJ)
 
 $(BUILD_DIR)/bt_hci_esp32%.o: $(ESP_BT_DIR)/src/bt_hci_esp32%.c $(ESP_BT_DIR)/include/esp32_bt_hci.h $(HEADERS)
 	@mkdir -p $(BUILD_DIR)

@@ -1,7 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 #include <cassert>
 #include <cstring>
+#include "bluetooth/bt_app.h"
+#include "bluetooth/bt_hci.h"
+#include "bluetooth/bt_hcievt.h"
+#include "bluetooth/bt_hci_ctlr.h"
 #include "bluetooth/bt_hci_h4_ctlr.h"
+#include "crypto/crypto_uecc.h"
+#include "syslog.h"
 #include "esp32_bt_hci.h"
 
 static unsigned s_RxCount;
@@ -9,34 +15,64 @@ static unsigned s_RspCount;
 static unsigned s_NotifyCount;
 static unsigned s_SubmitCount;
 static bool s_Refuse;
-static const uint8_t s_Acl[] = { 1, 0x20, 2, 0, 0xA1, 0xA2 };
+static uint8_t s_Acl[] = { 1, 0x20, 2, 0, 0xA1, 0xA2 };
 static const uint8_t s_Reset[] = { 3, 0x0C, 0 };
 static uint8_t s_Complete[] = { 0x0E, 4, 1, 3, 0x0C, 0 };
 
-static bool s_CommandPending;
+static BtHciDevice_t s_Hci;
+static BtHciCtlrDev_t s_Ctlr;
+static BtEvtQueHandler_t s_Queued;
+static bool s_Ready;
+static bool s_Full;
 
-void BtHciH4CtlrRxReady(void)
+static void Respond(void);
+static int ReceiveAcl(void);
+
+BtHciDevice_t *BtAppHciDevice(void)
 {
-	s_NotifyCount++;
+	return &s_Hci;
 }
 
-void BtHciH4CtlrRx(uint8_t type, uint8_t *pkt, uint16_t len)
+bool BtEvtQue(uint32_t, void *, BtEvtQueHandler_t handler)
 {
-	assert(type == BT_HCI_H4_PKT_ACL);
-	assert(len == sizeof(s_Acl));
-	assert(memcmp(pkt, s_Acl, len) == 0);
-	s_RxCount++;
+	if (s_Full || s_Queued)
+		return false;
+	s_Queued = handler;
+	++s_NotifyCount;
+	return true;
 }
 
-void BtHciH4CtlrCmdRsp(uint8_t type, uint8_t *pkt, uint16_t len)
+static void Dispatch(void)
 {
-	assert(type == BT_HCI_H4_PKT_EVT);
-	assert(len == sizeof(s_Complete));
-	assert(memcmp(pkt, s_Complete, len) == 0);
-	s_RspCount++;
+	BtEvtQueHandler_t handler = s_Queued;
+
+	assert(handler);
+	s_Queued = nullptr;
+	handler(0, nullptr);
 }
+
+static void Receive(BtHciCtlrDev_t *dev, bool event, uint8_t *pkt)
+{
+	assert(dev == &s_Ctlr);
+	if (event)
+	{
+		assert(memcmp(pkt, s_Complete, sizeof(s_Complete)) == 0);
+		BtHciProcessEvent(&s_Hci, (BtHciEvtPacket_t *)pkt);
+		++s_RspCount;
+		return;
+	}
+	assert(memcmp(pkt, s_Acl, sizeof(s_Acl)) == 0);
+	++s_RxCount;
+}
+
+CryptoUecc *CryptoUeccCreate(void *, size_t, RngEngine *) { return nullptr; }
+RngEngine *BtCryptoCtlrRng(void) { return nullptr; }
+SysLog_t *SysLogGet(void) { return nullptr; }
+int SysLogPrintf(SysLog_t * const, const char *, ...) { return 0; }
 
 #if defined(ESP32C3)
+extern "C" bool btdm_controller_is_enabled(void) { return s_Ready; }
+
 struct vhci_host_callback {
 	void (*ready)(void);
 	int (*recv)(uint8_t *, uint16_t);
@@ -68,7 +104,7 @@ extern "C" void API_vhci_host_send_packet(uint8_t *pkt, uint16_t len)
 	{
 		assert(len == 1 + sizeof(s_Reset));
 		assert(memcmp(pkt + 1, s_Reset, sizeof(s_Reset)) == 0);
-		s_CommandPending = true;
+		Respond();
 	}
 }
 
@@ -81,6 +117,8 @@ static int ReceiveAcl()
 }
 
 #else
+extern "C" bool r_ble_ll_ctrl_is_inited_check(void) { return s_Ready; }
+
 struct os_mbuf {
 	uint16_t len;
 	uint8_t first[4];
@@ -98,6 +136,7 @@ static bool s_AppendError;
 extern "C" void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *,
 									  int (*acl)(os_mbuf *, void *), void *)
 {
+	assert(s_Ready);
 	s_EvtCb = evt;
 	s_AclCb = acl;
 }
@@ -118,7 +157,7 @@ extern "C" int r_ble_hci_trans_hs_cmd_tx(uint8_t *pkt)
 {
 	assert(pkt == s_Cmd && memcmp(pkt, s_Reset, sizeof(s_Reset)) == 0);
 	s_SubmitCount++;
-	s_CommandPending = true;
+	Respond();
 	return 0;
 }
 
@@ -172,69 +211,81 @@ static int ReceiveAcl()
 }
 #endif
 
-// The simulated controller returns Command Complete on its next worker turn.
-extern "C" void Esp32BtWorkerPoll(void)
+// Only the vendor side is simulated. The real H4 command wait must
+// consume Command Complete before the application starts running events.
+static void Respond(void)
 {
 #if defined(ESP32C3)
 	uint8_t rsp[1 + sizeof(s_Complete)] = { BT_HCI_H4_PKT_EVT };
-#endif
-	if (s_CommandPending)
-	{
-		s_CommandPending = false;
-#if defined(ESP32C3)
-		memcpy(rsp + 1, s_Complete, sizeof(s_Complete));
-		assert(s_Callbacks->recv(rsp, sizeof(rsp)) == 0);
-		s_Callbacks->ready();
+
+	memcpy(rsp + 1, s_Complete, sizeof(s_Complete));
+	assert(s_Callbacks->recv(rsp, sizeof(rsp)) == 0);
+	s_Callbacks->ready();
 #else
-		assert(s_EvtCb(s_Complete, nullptr) == 0);
+	assert(s_EvtCb(s_Complete, nullptr) == 0);
 #endif
-	}
 }
 
 int main()
 {
 	alignas(CFifo_t) static uint8_t pktmem[BT_HCI_H4_PKTMEM_SIZE(2)];
-	BtHciH4Dev_t *h4;
+	BtHciCtlrCfg_t cfg = {};
 	uint8_t malformed[] = { 0x0E, 4, 1 };
 	const int depth = BT_HCI_H4_CTLR_PKT_COUNT;
+	unsigned i;
 
-	assert(!Esp32BtHciAttach(pktmem, 0));
+	cfg.RxHandler = Receive;
+	s_Hci.Command = BtHciCtlrCommand;
+	assert(!BtHciCtlrH4Open(pktmem, 0));
+	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, s_Complete, sizeof(s_Complete)) != 0);
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(!s_SubmitCount);
+#if defined(ESP32C3)
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_ENABLE);
+#else
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_INIT);
+#endif
+	s_Ready = true;
 #if defined(ESP32C3)
 	s_Refuse = true;
-	assert(!Esp32BtHciAttach(pktmem, sizeof(pktmem)));
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_INIT);
+	assert(BtHciCtlrErrorValueGet() == -1);
 	s_Refuse = false;
 #endif
-	h4 = Esp32BtHciAttach(pktmem, sizeof(pktmem));
-	assert(h4);
-	assert(!Esp32BtHciAttach(pktmem, sizeof(pktmem)));
-	h4->TimeoutMs = 1;
-	assert(BtHciH4Send(h4, BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)));
-	assert(s_CommandPending && s_NotifyCount == 0 && s_RspCount == 0);
-	BtHciH4Poll(h4);
-	assert(!s_CommandPending && s_NotifyCount == 1 && s_RspCount == 1);
+	assert(BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_NONE);
+	assert(!BtHciCtlrH4Open(pktmem, sizeof(pktmem)));
+	assert(s_SubmitCount == 1 && s_NotifyCount == 1 && s_RspCount == 1);
+	assert(s_Hci.CmdCredit == 1);
+	Dispatch();
 	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, malformed, sizeof(malformed)) != 0);
 	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)) != 0);
-	assert(!BtHciH4Send(h4, BT_HCI_H4_PKT_EVT, s_Complete, sizeof(s_Complete)));
 	assert(s_NotifyCount == 1);
 
-	for (int i = 0; i < depth; i++)
-	{
+	s_Full = true;
+	for (i = 0; i < depth; i++)
 		assert(ReceiveAcl() == 0);
-	}
 	assert(ReceiveAcl() != 0);
-	assert(s_RxCount == 0);
-	assert(!BtHciH4Process(h4, 0));
-	assert(s_RxCount == (unsigned)depth);
+	assert(!s_Queued && !s_RxCount);
+	s_Full = false;
+	BtHciCtlrCheckStatus();
+	BtHciCtlrCheckStatus();
+	assert(s_NotifyCount == 2);
+	Dispatch();
+	assert(s_RxCount == BT_HCI_H4_CTLR_RX_BURST);
+	while (s_Queued)
+		Dispatch();
+	assert(s_RxCount == depth);
 	assert(ReceiveAcl() == 0);
-	assert(!BtHciH4Process(h4, 0));
-	assert(s_RxCount == (unsigned)depth + 1);
+	Dispatch();
+	assert(s_RxCount == depth + 1);
 
 	s_Refuse = true;
-	assert(!BtHciH4Send(h4, BT_HCI_H4_PKT_ACL, s_Acl, sizeof(s_Acl)));
-	assert(!BtHciH4Send(h4, BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)));
+	assert(!s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)));
 	assert(s_SubmitCount == 1);
 	s_Refuse = false;
-	assert(BtHciH4Send(h4, BT_HCI_H4_PKT_ACL, s_Acl, sizeof(s_Acl)));
+	assert(s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)) == sizeof(s_Acl));
 	assert(s_SubmitCount == 2);
 #if defined(ESP32C3)
 	assert(!Esp32BtHciTxReady());
@@ -246,7 +297,7 @@ int main()
 	assert(s_FreedEvt == 1);
 	assert(s_FreedAcl == (unsigned)depth + 2);
 	s_AppendError = true;
-	assert(!BtHciH4Send(h4, BT_HCI_H4_PKT_ACL, s_Acl, sizeof(s_Acl)));
+	assert(!s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)));
 	assert(s_FreedAcl == (unsigned)depth + 3 && s_SubmitCount == 2);
 #endif
 	return 0;

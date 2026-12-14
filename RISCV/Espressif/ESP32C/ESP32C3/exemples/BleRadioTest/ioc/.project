@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <projectDescription>
 	<name>BleRadioTest</name>
-	<comment></comment>
+	<comment>ESP32C3 Bluetooth radio test</comment>
 	<projects>
 	</projects>
 	<buildSpec>
@@ -39,11 +39,6 @@
 			<name>src/ble_radio_test.c</name>
 			<type>1</type>
 			<locationURI>PARENT-7-PROJECT_LOC/tests/esp32/ble_radio_test.c</locationURI>
-		</link>
-		<link>
-			<name>src/ble_worker_probe.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/tests/esp32/ble_worker_probe.c</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>
