@@ -72,6 +72,22 @@ UART repeats saved results every three seconds.
 Use core 0 with core 1 parked in ROM. Keep DMA off flash during
 programming and erasing. Interrupts are masked during each ROM operation.
 
+### Pico 2 NVM hardware results
+
+On December 14, 2026, NvmDemo passed on Pico 2 (RP2350A) with the
+Release library and the Release_USB application. Each architecture was
+tested separately, first after flashing and again after power cycling.
+
+| Core 0 firmware | USB CDC output | Two-sector erase | Cross-sector write and readback | Retention after power cycle |
+|---|---|---|---|---|
+| Arm Cortex-M33 | PASS | PASS | 128/128 bytes | 128/128 bytes |
+| RISC-V Hazard3 | PASS | PASS | 128/128 bytes | 128/128 bytes |
+
+NVM1 occupied 8192 bytes starting at `0x103FE000`. Each run wrote
+`0x00` through `0x7F` at `0x103FEFC0`, with 64 bytes on either side of
+`0x103FF000`. After power was restored, the initial read found all
+128 bytes before the demo erased either sector.
+
 ## Pico and Pico 2 examples
 
 The post-build step uses `Tools/bin/picotool` under the configured IOcomposer home. Each example writes `<project>.uf2` beside its ELF in Debug and Release. Copy the UF2 to the board's BOOTSEL drive.

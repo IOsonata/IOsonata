@@ -151,6 +151,16 @@ stored in plaintext. Use test devices and test credentials.
 5. To test rejection, start with an unpaired phone and answer `n`.
    Check that the protected UART service remains inaccessible.
 
+### C6 security hardware results
+
+The C6 accepted matching numeric comparisons and sent Pairing Failed when
+the operator rejected a comparison. nRF Connect reported
+`BLE_GAP_SEC_STATUS_NUM_COMP_FAILURE`. After peer-side bond removal,
+re-pairing and a C6 reset, the link encrypted without another comparison.
+The phone and PC then reconnected on separate handles with encryption
+enabled. The PC reported security mode 1, level 4. These tests did not
+verify selective deletion on the C6 or reuse of a specific storage slot.
+
 The host test `bt_bond_esp32c6_test` runs the generic security startup
 and C6 HCI transport with simulated controller commands and flash ROM calls.
 It injects a test bond, exercises record collection and remount, and checks

@@ -313,7 +313,10 @@ verified reset-on-wake and backup-register retention.
 | RP235xB [Arm](../ARM/RPI/RP23/RP235xB/) and [RISC-V](../RISCV/RPI/RP23/RP235xB/) (RP2350B, RP2354B) | Shared RP23 drivers with 48 GPIOs. GP32-GP47 use port 1. | GPIO and UART routes checked on the host. Board validation pending. |
 
 [RP2 NvmDemo](../ARM/RPI/README.md#flash-storage) uses the shared core 0
-flash interface. Pico and Pico 2 hardware validation is pending.
+flash interface. [Pico 2 hardware tests](../ARM/RPI/README.md#pico-2-nvm-hardware-results)
+passed on Cortex-M33 and Hazard3 with USB CDC output. Both recovered all
+128 bytes after a power cycle. RP2040, RP2354 and RP235xB NVM hardware
+tests remain pending.
 
 [RP23 library and flash selection](../ARM/RPI/README.md#rp23-targets). RP2354A and RP2354B use the 2 MiB linker scripts. RP2354 hardware validation is pending.
 
@@ -400,8 +403,8 @@ the review commit or that every project passed both IOC build profiles.
 | STM32L476, STM32L496, STM32L4S9 | Maintainer's existing projects | Hardware validated and used in projects | Confirmed by the maintainer on 2026-10-08, with the L4 timer source replaced on 2026-10-14; board names and per-project configurations were not supplied in this confirmation. |
 | STM32WBA65 | STM32WBA65I-DK1 | GPIO/EXTI, UART, LPTIM/TIM, I2C/SPI, BLE advertising/security and crypto | Hardware validated. Crypto: 51 passed, 0 failed on 2026-10-18; P-256 scalar multiplication 31072 us versus 188099 us in software, mean of 8. See [WBA results](../ARM/ST/STM32WBAxx/STM32WBA65/README.md#crypto-hardware-validation). USB CDC is hardware validated: Release 60-second loopback, 72094720 bytes TX/RX, 0 errors and 0 pending. BLE bond reuse after reset passes. BLE central scan/connect/discovery/notification/reconnect pass. Explicit characteristic reads and additional USB modes remain pending. |
 | RA4M1 | EK-RA4M1 | Blinky, TimerDemo callbacks, SCI UART and USB | Maintainer-confirmed board results, including CDC PRBS/loopback, CDC plus ISO stress, interrupt loopback, MSC mounting and USB unplug/replug without board reset. Semihosting affected timer timestamps. IIC and USB suspend/remote wakeup are not covered. |
-| ESP32-C6 | ESP32-C6 board, direct boot, UART0 at 1 Mbaud | Bluetooth LE advertising, a peripheral serving two centrals at once, scanning; PMU sleep and clocks, NVM erase, cross-sector write, readback and power-cycle retention | Maintainer results in December 2026. Central connection, pairing, bonding, controller sleep and current measurements are pending. See [C6 Bluetooth tests](../tests/esp32/BleRadioTest.md). |
-| RP2040, RP2350 | Raspberry Pi Pico and Pico 2 (Cortex-M33 and Hazard3) | Clocks, timers, light-sleep wake, UART; USB CDC on Pico 2 | Pico 2 USB CDC loopback reported zero errors over 26 intervals and the packet boundary test passed 800/800 on both cores. RP2354 and RP235xB board validation is pending. See [RP2 hardware results](architecture/core-clock-power-validation.md#rp2-hardware-results). |
+| ESP32-C6 | ESP32-C6 board, direct boot, UART0 at 1 Mbaud | Bluetooth LE advertising, a peripheral serving two centrals at once, scanning; PMU sleep and clocks, NVM erase, cross-sector write, readback and power-cycle retention | Maintainer results in December 2026. Central connection and reconnection, numeric comparison acceptance and rejection, re-bonding and encrypted reconnection with two bonded peers passed. Controller sleep and current measurements remain pending. See [C6 Bluetooth tests](../tests/esp32/BleRadioTest.md). |
+| RP2040, RP2350 | Raspberry Pi Pico and Pico 2 (Cortex-M33 and Hazard3) | Clocks, timers, light-sleep wake, UART; USB CDC and [NVM power-cycle retention](../ARM/RPI/README.md#pico-2-nvm-hardware-results) on Pico 2 | Pico 2 USB CDC loopback reported zero errors over 26 intervals and the packet boundary test passed 800/800 on both cores. RP2354 and RP235xB board validation is pending. See [RP2 hardware results](architecture/core-clock-power-validation.md#rp2-hardware-results). |
 
 RA4M1 has separate maintainer-confirmed startup/GPIO, timer, UART and USB hardware
 results; IIC remains unvalidated and is deferred beyond 0.13 by maintainer

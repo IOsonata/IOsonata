@@ -10,8 +10,9 @@ Import the matching `lib/ioc` and `exemples/<name>/ioc` projects into IOcomposer
 The shared [NvmDemo test and flash layout](../../ARM/RPI/README.md#flash-storage)
 apply to Hazard3 as well. Use the Release library with `Release_RP2354`
 for the 2 MiB RP2354A/B or `Release` (UART) or `Release_USB` (native USB CDC)
-for the 4 MiB Pico 2. The test
-erases NVM1 on each boot.
+for the 4 MiB Pico 2. The test erases NVM1 once per run.
+[Pico 2 hardware results](../../ARM/RPI/README.md#pico-2-nvm-hardware-results)
+confirm that Hazard3 read all 128 bytes after a power cycle before erasing NVM1.
 
 The [package pin numbering and wiring](../../ARM/RPI/README.md#rp23-targets)
 are shared with Arm. Use the [RISC-V linker scripts](RP23/ldscript/).
