@@ -201,52 +201,97 @@ static bool BtAttDiscoveryServiceValid(const BtDevice_t *pPeer)
 		   pPeer->Discovery.SrvIdx < BT_DEV_SERVICE_MAXCNT;
 }
 
-static bool BtAttDiscoveryReadByType(BtDevice_t *pPeer)
+// A CCCD belongs to the characteristic whose value precedes it, up to
+// the next declaration. Only notify and indicate characteristics have one.
+static bool BtAttDiscoveryNeedsCccd(const BtGattDBChar_t *pChar)
 {
-	if (!BtAttDiscoveryServiceValid(pPeer) || pPeer->pHciDev == nullptr)
-	{
-		return false;
-	}
-
-	BtGattDBSrvc_t *pSrvc = &pPeer->pServices[pPeer->Discovery.SrvIdx];
-	pPeer->Discovery.Hdl = pSrvc->handle_range.StartHdl;
-	return BtAttReadByTypeRequest((BtHciDevice_t *)pPeer->pHciDev,
-								pPeer->Conn.Hdl,
-								pSrvc->handle_range.StartHdl,
-								pSrvc->handle_range.EndHdl,
-								&pPeer->Discovery.UuidType);
+	return pChar->characteristic.char_props.notify ||
+		   pChar->characteristic.char_props.indicate;
 }
 
-static void BtAttDiscoveryNextType(BtDevice_t *pPeer)
+static void BtAttDiscoveryNextService(BtDevice_t *pPeer)
 {
-	if (pPeer == nullptr)
+	BtDevDiscState_t *disc = &pPeer->Discovery;
+
+	disc->SrvIdx++;
+	disc->CharIdx = 0;
+	if (disc->SrvIdx == pPeer->NbSrvc &&
+		disc->UuidType.Uuid16 == BT_UUID_DECLARATIONS_CHARACTERISTIC)
 	{
+		disc->SrvIdx = 0;
+		disc->UuidType.Uuid16 = BT_UUID_DESCRIPTOR_CLIENT_CHARACTERISTIC_CONFIGURATION;
+	}
+}
+
+// Discover declarations first, then the CCCDs the client can use.
+// User descriptions are not part of the automatic discovery cache.
+static void BtAttDiscoveryContinue(BtDevice_t *pPeer)
+{
+	BtDevDiscState_t *disc = &pPeer->Discovery;
+	BtGattDBSrvc_t *srvc;
+	BtGattDBChar_t *ch;
+	uint16_t end = 0;
+	uint16_t value;
+
+	while (BtAttDiscoveryServiceValid(pPeer))
+	{
+		srvc = &pPeer->pServices[disc->SrvIdx];
+		end = srvc->handle_range.EndHdl;
+		if (disc->UuidType.Uuid16 == BT_UUID_DECLARATIONS_CHARACTERISTIC)
+		{
+			// A declaration needs room for its value in the same service.
+			value = srvc->char_count ?
+					srvc->characteristics[srvc->char_count - 1].characteristic.handle_value :
+					srvc->handle_range.StartHdl;
+			if (srvc->char_count < BT_GATT_DB_MAX_CHARS && value + 1U < end)
+			{
+				disc->Hdl = value + 1U;
+				break;
+			}
+		}
+		else if (disc->UuidType.Uuid16 == BT_UUID_DESCRIPTOR_CLIENT_CHARACTERISTIC_CONFIGURATION)
+		{
+			while (disc->CharIdx < srvc->char_count)
+			{
+				ch = &srvc->characteristics[disc->CharIdx];
+				value = ch->characteristic.handle_value;
+				if (BtAttDiscoveryNeedsCccd(ch) && value < end)
+				{
+					disc->Hdl = value + 1U;
+					break;
+				}
+				disc->CharIdx++;
+			}
+			if (disc->CharIdx < srvc->char_count)
+			{
+				break;
+			}
+		}
+		else
+		{
+			return;
+		}
+
+		BtAttDiscoveryNextService(pPeer);
+	}
+
+	if (!BtAttDiscoveryServiceValid(pPeer))
+	{
+		BtDeviceDiscovered(pPeer);
 		return;
 	}
 
-	switch (pPeer->Discovery.UuidType.Uuid16)
-	{
-		case BT_UUID_DECLARATIONS_CHARACTERISTIC:
-			pPeer->Discovery.UuidType.Uuid16 =
-					BT_UUID_DESCRIPTOR_CLIENT_CHARACTERISTIC_CONFIGURATION;
-			break;
+	(void)BtAttReadByTypeRequest(pPeer->pHciDev, pPeer->Conn.Hdl, disc->Hdl, end, &disc->UuidType);
+}
 
-		case BT_UUID_DESCRIPTOR_CLIENT_CHARACTERISTIC_CONFIGURATION:
-			pPeer->Discovery.UuidType.Uuid16 =
-					BT_UUID_DESCRIPTOR_CHARACTERISTIC_USER_DESCRIPTION;
-			break;
-
-		case BT_UUID_DESCRIPTOR_CHARACTERISTIC_USER_DESCRIPTION:
-			BtDeviceDiscovered(pPeer);
-			return;
-
-		default:
-			return;
-	}
-
+static void BtAttDiscoveryStartChars(BtDevice_t *pPeer)
+{
 	pPeer->Discovery.SrvIdx = 0;
 	pPeer->Discovery.CharIdx = 0;
-	(void)BtAttDiscoveryReadByType(pPeer);
+	pPeer->Discovery.UuidType.BaseIdx = 0;
+	pPeer->Discovery.UuidType.Type = BT_UUID_TYPE_16;
+	pPeer->Discovery.UuidType.Uuid16 = BT_UUID_DECLARATIONS_CHARACTERISTIC;
+	BtAttDiscoveryContinue(pPeer);
 }
 
 uint32_t BtAttProcessError(uint16_t ConnHdl, BtAttReqRsp_t * const pRspAtt,
@@ -267,37 +312,14 @@ uint32_t BtAttProcessError(uint16_t ConnHdl, BtAttReqRsp_t * const pRspAtt,
 	switch (pRspAtt->ErrorRsp.ReqOpCode)
 	{
 		case BT_ATT_OPCODE_ATT_READ_BY_GROUP_TYPE_REQ:
-			if (pPeer->NbSrvc == 0)
-			{
-				BtDeviceDiscovered(pPeer);
-				return 0;
-			}
-
-			pPeer->Discovery.SrvIdx = 0;
-			pPeer->Discovery.CharIdx = 0;
-			pPeer->Discovery.UuidType.BaseIdx = 0;
-			pPeer->Discovery.UuidType.Type = BT_UUID_TYPE_16;
-			pPeer->Discovery.UuidType.Uuid16 =
-					BT_UUID_DECLARATIONS_CHARACTERISTIC;
-			(void)BtAttDiscoveryReadByType(pPeer);
+			BtAttDiscoveryStartChars(pPeer);
 			break;
 
 		case BT_ATT_OPCODE_ATT_READ_BY_TYPE_REQ:
-			if (!BtAttDiscoveryServiceValid(pPeer))
+			if (BtAttDiscoveryServiceValid(pPeer))
 			{
-				BtDeviceDiscovered(pPeer);
-				return 0;
-			}
-
-			if (pPeer->Discovery.SrvIdx + 1 < pPeer->NbSrvc)
-			{
-				pPeer->Discovery.SrvIdx++;
-				pPeer->Discovery.CharIdx = 0;
-				(void)BtAttDiscoveryReadByType(pPeer);
-			}
-			else
-			{
-				BtAttDiscoveryNextType(pPeer);
+				BtAttDiscoveryNextService(pPeer);
+				BtAttDiscoveryContinue(pPeer);
 			}
 			break;
 
@@ -314,14 +336,15 @@ static void BtAttProcessReadByTypeRsp(BtDevice_t *pPeer,
 	BtAttReadByTypeRsp_t *p = &pRspAtt->ReadByTypeRsp;
 	int payloadLen = RspLen - 2;
 	uint8_t elemLen = p->Len;
+	BtGattDBSrvc_t *pSrvc;
+	uint16_t lastHdl = pPeer->Discovery.Hdl ? pPeer->Discovery.Hdl - 1U : 0;
 
 	if (!BtAttDiscoveryServiceValid(pPeer))
 	{
 		return;
 	}
 
-	BtGattDBSrvc_t *pSrvc = &pPeer->pServices[pPeer->Discovery.SrvIdx];
-	uint16_t lastHdl = 0;
+	pSrvc = &pPeer->pServices[pPeer->Discovery.SrvIdx];
 
 	switch (pPeer->Discovery.UuidType.Uuid16)
 	{
@@ -337,7 +360,8 @@ static void BtAttProcessReadByTypeRsp(BtDevice_t *pPeer,
 				const uint8_t *d = p->Data + off;
 				uint16_t declHdl = BtAttRspLe16(d);
 				uint16_t valueHdl = BtAttRspLe16(d + 3);
-				if (declHdl == 0 || valueHdl == 0 || valueHdl <= declHdl)
+				if (declHdl <= lastHdl || valueHdl <= declHdl ||
+					valueHdl > pSrvc->handle_range.EndHdl)
 				{
 					return;
 				}
@@ -375,7 +399,7 @@ static void BtAttProcessReadByTypeRsp(BtDevice_t *pPeer,
 
 				pSrvc->char_count++;
 				pPeer->Discovery.CharIdx = pSrvc->char_count;
-				lastHdl = declHdl;
+				lastHdl = valueHdl;
 			}
 		}
 		break;
@@ -386,17 +410,25 @@ static void BtAttProcessReadByTypeRsp(BtDevice_t *pPeer,
 			for (int off = 0; off < payloadLen; off += elemLen)
 			{
 				uint16_t hdl = BtAttRspLe16(p->Data + off);
-				while (charIdx < pSrvc->char_count)
+				if (hdl <= lastHdl || hdl > pSrvc->handle_range.EndHdl)
+				{
+					return;
+				}
+				while (charIdx < pSrvc->char_count &&
+					   pSrvc->characteristics[charIdx].characteristic.handle_value < hdl)
 				{
 					BtGattDBChar_t *pChar = &pSrvc->characteristics[charIdx];
-					if (pChar->characteristic.char_props.notify ||
-						pChar->characteristic.char_props.indicate)
+					charIdx++;
+					if (charIdx < pSrvc->char_count &&
+						hdl >= pSrvc->characteristics[charIdx].characteristic.handle_decl)
+					{
+						continue;
+					}
+					if (BtAttDiscoveryNeedsCccd(pChar))
 					{
 						pChar->cccd_handle = hdl;
-						charIdx++;
-						break;
 					}
-					charIdx++;
+					break;
 				}
 				lastHdl = hdl;
 			}
@@ -404,34 +436,11 @@ static void BtAttProcessReadByTypeRsp(BtDevice_t *pPeer,
 		}
 		break;
 
-		case BT_UUID_DESCRIPTOR_CHARACTERISTIC_USER_DESCRIPTION:
-			lastHdl = BtAttRspLe16(p->Data + payloadLen - elemLen);
-			break;
-
 		default:
 			return;
 	}
 
-	if (lastHdl != 0 && lastHdl < pSrvc->handle_range.EndHdl)
-	{
-		pPeer->Discovery.Hdl = (uint16_t)(lastHdl + 1U);
-		(void)BtAttReadByTypeRequest((BtHciDevice_t *)pPeer->pHciDev,
-									pPeer->Conn.Hdl, pPeer->Discovery.Hdl,
-									pSrvc->handle_range.EndHdl,
-									&pPeer->Discovery.UuidType);
-		return;
-	}
-
-	if (pPeer->Discovery.SrvIdx + 1 < pPeer->NbSrvc)
-	{
-		pPeer->Discovery.SrvIdx++;
-		pPeer->Discovery.CharIdx = 0;
-		(void)BtAttDiscoveryReadByType(pPeer);
-	}
-	else
-	{
-		BtAttDiscoveryNextType(pPeer);
-	}
+	BtAttDiscoveryContinue(pPeer);
 }
 
 static void BtAttProcessReadByGroupRsp(BtDevice_t *pPeer,
@@ -501,13 +510,7 @@ static void BtAttProcessReadByGroupRsp(BtDevice_t *pPeer,
 	}
 	else if (pPeer->NbSrvc > 0)
 	{
-		pPeer->Discovery.SrvIdx = 0;
-		pPeer->Discovery.CharIdx = 0;
-		pPeer->Discovery.UuidType.BaseIdx = 0;
-		pPeer->Discovery.UuidType.Type = BT_UUID_TYPE_16;
-		pPeer->Discovery.UuidType.Uuid16 =
-				BT_UUID_DECLARATIONS_CHARACTERISTIC;
-		(void)BtAttDiscoveryReadByType(pPeer);
+		BtAttDiscoveryStartChars(pPeer);
 	}
 }
 
