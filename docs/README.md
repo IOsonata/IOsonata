@@ -33,6 +33,7 @@ The book remains useful for the object-design model and historical background, b
 | Bluetooth | [Bluetooth](bluetooth-user-guide.md) |
 | USB device classes | [USB](usb-user-guide.md), [nRF54LM20 USBHS](usb-nrf54lm20x.md) |
 | Internal and serial memory | [NVM](nvm-user-guide.md) |
+| Persistent settings and BLE bonds | [NVM records](nvm-user-guide.md#nvm-records) |
 | SD cards over SPI or SD/MMC | [SD cards](sdcard-user-guide.md) |
 | External SDRAM | [SDRAM](sdram-user-guide.md) |
 | PWM sound | [Buzzer](buzzer.md) |
@@ -81,6 +82,9 @@ Documents behavioural inheritance, shared virtual `Device` state, multi-function
   and the external-memory test.
 - [NVM architecture](architecture/nvm.md): device/transport ownership,
   completion state, controller ports and sector adaptation.
+- [Record access](architecture/nvm.md#record-access) explains wear leveling
+  and recovery. [Save a setting](nvm-user-guide.md#saving-an-application-setting)
+  or run [NvmRecordDemo](nvm-user-guide.md#nvmrecord-hardware-test).
 
 ## Bluetooth
 

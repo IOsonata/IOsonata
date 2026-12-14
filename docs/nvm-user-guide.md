@@ -379,30 +379,74 @@ ID. Give each store exclusive use of an initialized `Nvm` region. The caller
 owns the memory object and serializes access. The store needs no heap and
 performs all reads, writes, synchronization and erases through `Nvm`.
 
+### Saving an application setting
+
+This example stores a sample rate as a 32-bit unsigned integer. Call
+`SettingsInit` once at startup with the application's initialized `Nvm`.
+On the first boot the rate defaults to 100 Hz. Call `SaveRate` when the
+user changes the setting. Call `ResetRate` to return to the default on
+the next load.
+
 ```cpp
+#include <errno.h>
 #include "storage/nvm_record.h"
 
 static NvmRecord s_Settings;
+static const uint32_t s_RateId = 1;
 
 int SettingsInit(Nvm *pMem)
 {
 	return s_Settings.Init(pMem);
 }
 
-int SaveRate(uint32_t Rate)
+int LoadRate(uint32_t &RateHz)
 {
-	ssize_t n = s_Settings.Write(1, &Rate, sizeof(Rate));
+	uint32_t value;
+	ssize_t n = s_Settings.Read(s_RateId, &value, sizeof(value));
+
+	if (n == -ENOENT)
+	{
+		RateHz = 100;
+		return 0;
+	}
+	if (n != (ssize_t)sizeof(value))
+	{
+		return n < 0 ? (int)n : -EINVAL;
+	}
+
+	RateHz = value;
+	return 0;
+}
+
+int SaveRate(uint32_t RateHz)
+{
+	ssize_t n = s_Settings.Write(s_RateId, &RateHz, sizeof(RateHz));
 
 	return n < 0 ? (int)n : 0;
 }
+
+int ResetRate()
+{
+	return s_Settings.Delete(s_RateId);
+}
 ```
 
-`Read` returns the stored length even if the buffer is smaller. Check that
-length before using the value. Missing or deleted IDs return `-ENOENT`.
-`Delete` removes one ID. `Clear` commits a new empty store and erases the
-previous sectors. A persistent read error inhibits changes until a successful
-`Init`. Mount only a dedicated region. Initialization can erase damaged
-sectors and obsolete development formats.
+### Return values and recovery
+
+| Call | Success | What to check |
+|---|---|---|
+| `Init(&mem)` | `0` | Use an exclusive region. Mounting can erase damaged sectors. If initialization fails, stop using the instance until initialization succeeds. |
+| `Read(id, buf, len)` | Full stored length | Only the first `len` bytes fit. Check the returned length before using a fixed-size value. `-ENOENT` means missing or deleted. |
+| `Write(id, data, len)` | `len` | `-ENOMEM` means the store cannot fit the update while retaining a spare sector. |
+| `Delete(id)` | `0` | Deleting an absent ID succeeds without writing. |
+| `Clear()` | `0` | Removes all IDs in this region. Use `Delete` for one setting. |
+
+Record operations are synchronous. A write can include copying records
+and erasing a sector. Schedule it outside interrupt handlers. If a read
+failure prevents a scan from completing, resolve the memory error and
+call `Init` again before making changes.
+
+### Sizing the region
 
 The defaults allow 2 to 16 whole sectors, 4, 8 or 16 byte programming units,
 and values up to 192 bytes. ID `0xFFFFFFFE` is reserved. Budget one spare

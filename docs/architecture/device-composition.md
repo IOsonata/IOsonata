@@ -149,7 +149,21 @@ Nvm
 
 Do not create `FlashNvm`, `EepromNvm`, `FramNvm` or similar behavioural branches when the only difference is command protocol or memory technology.
 
-`NvmDiskIO` is different. It adapts an `Nvm` object to the block-device behaviour expected by a filesystem. That is object composition and adaptation, not another memory technology.
+### Composing record and sector access
+
+`NvmRecord` accepts an initialized `Nvm *`. An application can save a sample
+rate under ID 1 and later read it using the same ID, even after wear leveling
+moves the value to another sector. The application owns the meaning and
+encoding of ID 1. The record object owns its placement and recovery.
+`Nvm` handles page boundaries and delegates transfers to its interface.
+
+`NvmDiskIO` adapts an `Nvm` object to logical sectors for a filesystem.
+Give the filesystem and record storage separate regions. A raw erase or
+filesystem write into a record region can destroy the information needed
+to recover its contents.
+
+See the [record example](../nvm-user-guide.md#saving-an-application-setting)
+and the [NVM ownership table](nvm.md#responsibility-boundaries).
 
 ## Forms of composition
 

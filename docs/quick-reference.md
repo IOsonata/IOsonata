@@ -236,7 +236,9 @@ Supported probes depend on the target configuration and can include IDAP-Link, J
 | UART over Bluetooth | `UartBleDemo` |
 | FreeRTOS integration | `UartBleFreeRTOS`, `UartPrbsTxTestFreeRTOS` |
 | TaktOS integration | `UartBleTaktOS`, `UartPrbsTxTestTaktOS` |
-| NVM/storage | projects using `exemples/storage/` |
+| Raw NVM reads, writes and erases | [NvmDemo](../exemples/storage/nvm_demo.cpp) |
+| Persistent records by ID | [NvmRecordDemo](nvm-user-guide.md#nvmrecord-hardware-test) |
+| BLE pairing and bond restoration | [BleSecurityDemo](bluetooth-user-guide.md#persistent-bonds) |
 | Motion/environment sensors | `MotionSensorDemo`, `TPHDemo` |
 
 ### Buzzer melody and effects

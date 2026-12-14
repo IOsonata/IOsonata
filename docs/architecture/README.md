@@ -92,6 +92,21 @@ Inheritance is used for real behavioural families and runtime polymorphism. It i
 
 See [Device inheritance and polymorphic composition](device-composition.md).
 
+### NVM access by address, record ID or sector
+
+Choose the interface according to how the application identifies its data.
+
+| Application operation | Object | Addressing |
+|---|---|---|
+| Read a firmware image or program a byte range | `Nvm` | Offset from the start of the region |
+| Save settings or Bluetooth bonds | `NvmRecord` | 32-bit record ID within one region |
+| Present storage to a filesystem | `NvmDiskIO` | Logical sector number |
+
+`NvmRecord` and `NvmDiskIO` each use a caller-owned `Nvm`. The application
+assigns separate regions to independent consumers. The MCU port controls
+physical flash access. See [NVM architecture](nvm.md#record-access) and
+[using records](../nvm-user-guide.md#nvm-records).
+
 ## C and C++
 
 C and C++ use the same underlying implementations.

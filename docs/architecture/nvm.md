@@ -191,6 +191,29 @@ handles page boundaries and the MCU interface arbitrates flash access with
 the radio. See [NVM records](../nvm-user-guide.md#nvm-records) for sizing
 and examples.
 
+### How a record survives sector reclamation
+
+1. A write compares the new payload with the current value for that ID.
+   If they match, the call returns the length without programming flash.
+   Otherwise the store appends a new version. A delete appends a deletion
+   marker when a live value exists.
+2. When it needs space, the store selects a sector by generation and the
+   space needed for its live records. It copies current values to a spare
+   sector and retains deletion markers needed to hide older copies.
+3. The destination identifies the source sector and its generation. The
+   store commits a completion marker before erasing the source. After a
+   reset, `Init` uses these fields to distinguish an incomplete copy from
+   an outstanding source erase.
+4. The erased sector becomes available for reuse. Rotating that role
+   distributes erase cycles across the region, including sectors that
+   held rarely changed values.
+
+`Clear()` commits an empty store by writing a sector header with a new
+epoch. Once that header is valid, recovery ignores records from previous
+epochs even if power failed while their sectors were being erased.
+This is a logical clear. Applications must not rely on it for secure
+erasure.
+
 ## Block adapter semantics
 
 `NvmDiskIO` requires sectors that divide the region and contain whole erase
