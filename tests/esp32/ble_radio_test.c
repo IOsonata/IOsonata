@@ -16,6 +16,9 @@ extern char *ble_controller_get_compile_version(void);
 #endif
 
 static UARTDev_t s_Uart;
+#if defined(ESP32C6)
+static uint8_t s_TxMem[CFIFO_MEMSIZE(512)] __attribute__((aligned(4)));
+#endif
 static const IOPinCfg_t s_Pins[] = UART_PINS;
 static const UARTCfg_t s_UartCfg = {
 	.DevNo = UART_DEVNO,
@@ -26,6 +29,11 @@ static const UARTCfg_t s_UartCfg = {
 	.Parity = UART_PARITY_NONE,
 	.StopBits = 1,
 	.FlowControl = UART_FLWCTRL_NONE,
+#if defined(ESP32C6)
+	.bIntMode = true,
+	.TxMemSize = sizeof(s_TxMem),
+	.pTxMem = s_TxMem,
+#endif
 };
 
 static const BtAppCfg_t s_BtCfg = {
@@ -35,6 +43,45 @@ static const BtAppCfg_t s_BtCfg = {
 	.ConnLedPort = -1,
 	.ConnLedPin = -1,
 };
+
+#if defined(ESP32C6)
+/* Only the C6 radio test links these probes. Keep UART output out of the
+ * controller library and out of the MAC and RTC interrupt handlers. */
+extern int __real_r_ble_controller_init(void *pCfg);
+extern int __real_r_ble_controller_enable(int Mode);
+extern int __real_r_ble_hci_trans_hs_cmd_tx(uint8_t *pCmd);
+
+int __wrap_r_ble_controller_init(void *pCfg)
+{
+	int res;
+
+	UARTprintf(&s_Uart, "Controller init\r\n");
+	res = __real_r_ble_controller_init(pCfg);
+	UARTprintf(&s_Uart, "Controller init returned %d\r\n", res);
+	return res;
+}
+
+int __wrap_r_ble_controller_enable(int Mode)
+{
+	int res;
+
+	UARTprintf(&s_Uart, "Controller enable\r\n");
+	res = __real_r_ble_controller_enable(Mode);
+	UARTprintf(&s_Uart, "Controller enable returned %d\r\n", res);
+	return res;
+}
+
+int __wrap_r_ble_hci_trans_hs_cmd_tx(uint8_t *pCmd)
+{
+	unsigned opcode = pCmd[0] | ((unsigned)pCmd[1] << 8);
+	int res;
+
+	UARTprintf(&s_Uart, "HCI %04x ", opcode);
+	res = __real_r_ble_hci_trans_hs_cmd_tx(pCmd);
+	UARTprintf(&s_Uart, "tx %d\r\n", res);
+	return res;
+}
+#endif
 
 int main(void)
 {

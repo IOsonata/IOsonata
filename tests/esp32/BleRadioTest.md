@@ -42,6 +42,14 @@ copied from another machine. The compiler is the normal xPack RISC-V GCC.
    the same procedure as CoreClockTest. Open UART0 at **1000000 baud, 8N1**
    and reset. The C3 TX pin is GPIO21 and the C6 TX pin is GPIO16.
 
+On C6, UART0 uses interrupt mode with a 512-byte transmit FIFO. The
+driver enables the TX FIFO empty interrupt when data remains queued.
+No manual flush is needed. The C6 test project traces controller init,
+enable and HCI command submission. A line such as `HCI 0c03 tx 0` means
+the Reset submission returned zero. The generic H4 code still checks
+the controller response. If output stops, capture the last line, including
+any partial command. UART interrupts must remain enabled to drain queued data.
+
 The line `RF calibration and Bluetooth baseband initialization returned`
 reports PHY progress. On C6, look for `BtAppInit returned success`.
 Check for the device name `IOsonata` with a separate BLE scanner. Confirm
