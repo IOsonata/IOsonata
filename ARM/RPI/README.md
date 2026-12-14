@@ -53,12 +53,21 @@ selects the 2 MiB layout on Arm and Hazard3. Before running, confirm
 that flash offsets `0x1FE000` through `0x1FFFFF` are free. The test region
 starts at `0x101FE000` and the write crosses `0x101FF000`.
 
-For Pico and Pico 2 build the library and `exemples/NvmDemo/ioc` in Release.
-Use UART0 on GP0/GP1 at 1000000 baud, 8N1. The [shared demo](../../exemples/storage/nvm_demo.cpp)
+For Pico and Pico 2 build the library in Release. Choose the console in
+`exemples/NvmDemo/ioc` before building the UF2.
+
+* `Release_USB` uses the board's USB connector. Copy the UF2 to the BOOTSEL
+  drive, then open the CDC port with DTR enabled. On macOS use the new
+  `/dev/cu.usbmodem*` port. The first open starts the test. Reopening
+  the terminal repeats the result without erasing or writing again.
+* `Release` uses UART0 on GP0/GP1 at 1000000 baud, 8N1.
+
+The [shared demo](../../exemples/storage/nvm_demo.cpp)
 writes 128 bytes across the boundary at `0x101FF000` on Pico or
 `0x103FF000` on Pico 2. Check for PASS, then power cycle without
 reprogramming. The first read must find all 128 bytes before the next
-erase. The three-second reports repeat saved results.
+erase. After a power cycle, reopen the CDC port to start the USB test again.
+UART repeats saved results every three seconds.
 
 Use core 0 with core 1 parked in ROM. Keep DMA off flash during
 programming and erasing. Interrupts are masked during each ROM operation.

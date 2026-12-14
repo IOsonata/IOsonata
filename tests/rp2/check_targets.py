@@ -26,11 +26,21 @@ def project_links(project, name):
 
 def configurations(project, flag, library=None, script=None):
     names = set()
-    for cfg in ET.parse(project / '.cproject').findall('.//configuration[@artifactName]'):
+    xml = ET.parse(project / '.cproject')
+    if project.parent.name == 'NvmDemo':
+        configs = xml.findall('.//cconfiguration')
+        by_id = {cfg.get('id'): cfg for cfg in configs}
+        assert len(configs) == len(by_id), project
+        for scanner in xml.findall('.//scannerConfigBuildInfo'):
+            parts = scanner.get('instanceId').split(';')
+            assert set(parts) <= {x.get('id') for x in by_id[parts[0]].iter()}, project
+    for cfg in xml.findall('.//configuration[@artifactName]'):
         name = cfg.get('name')
         names.add(name)
         values = [v.get('value').strip('"') for v in cfg.findall('.//listOptionValue')]
         assert values.count(flag) == values.count('RP2350') > 0, (project, name)
+        if project.parent.name == 'NvmDemo':
+            assert ('NVM_DEMO_USB_CDC' in values) == (name == 'Release_USB')
         if library:
             profile = 'Debug' if name == 'Debug' else 'Release'
             assert {v for v in values if v.startswith('IOsonata_')} == {library}, project
@@ -78,8 +88,10 @@ def check(arch):
             assert app.parent / 'src/board.h' in sources
             profiles = configurations(app, flag, name, script)
             if example == 'NvmDemo':
-                assert profiles == {'Debug', 'Release', 'Release_RP2354'}
+                assert profiles == {'Debug', 'Release', 'Release_USB', 'Release_RP2354'}
                 assert ROOT / 'exemples/storage/nvm_demo.cpp' in sources
+            if example in ('NvmDemo', 'TimerTest'):
+                assert ROOT / 'exemples/usb/test_usb_cdc.cpp' in sources
             projects[package][example] = (profiles, sources - {app.parent / 'src/board.h'})
     assert projects['A'] == projects['B'], arch
     assert 'TimerTest' in projects['A'] and 'Release_USB' in projects['A']['TimerTest'][0]

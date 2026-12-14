@@ -94,8 +94,7 @@ SOFTWARE.
 
 #ifdef TIMER_TEST_USB_CDC
 #include "syslog.h"
-bool TimerTestUsbInit(void);
-void TimerTestUsbProcess(void);
+#include "../usb/test_usb_cdc.h"
 #else
 static const IOPinCfg_t s_UartPins[] = {
 	{UART_RX_PORT, UART_RX_PIN, UART_RX_PINOP, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL},
@@ -148,7 +147,7 @@ static void TimerTestPrint(const char *pFormat, ...)
 {
 	va_list args;
 
-	TimerTestUsbProcess();
+	TestUsbProcess();
 	va_start(args, pFormat);
 	SysLogVPrintf(SysLogGet(), pFormat, args);
 	va_end(args);
@@ -772,7 +771,7 @@ int main(void)
 #endif
 
 #ifdef TIMER_TEST_USB_CDC
-	if (!TimerTestUsbInit())
+	if (!TestUsbInit("IOsonata TimerTest"))
 	{
 		return 1;
 	}
@@ -825,7 +824,7 @@ int main(void)
 	while (1)
 	{
 #ifdef TIMER_TEST_USB_CDC
-		TimerTestUsbProcess();
+		TestUsbProcess();
 #endif
 		__WFI();
 	}
