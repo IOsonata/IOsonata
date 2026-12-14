@@ -67,6 +67,11 @@ channel assessment timer. The C6 port disables automatic channel assessment
 for this revision. Channel selection algorithm #2 remains enabled. The
 central demo still uses a single link.
 
+The UART central demo requests a 1000 ms supervision timeout and scans
+for 100 ms every 100 ms while looking for the peripheral. Continuous
+scanning increases power consumption while disconnected. The shorter
+timeout also makes the link less tolerant of prolonged interference.
+
 For a slow reconnect, compare the startup request with `timeout_ms` in
 the most recent `HCI link` record before resetting the peripheral. That
 record comes from a successful connection or parameter update. Use terminal

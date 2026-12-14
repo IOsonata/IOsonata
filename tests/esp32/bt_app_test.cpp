@@ -151,6 +151,7 @@ static void Command(const uint8_t *pkt)
 #if defined(TEST_CENTRAL)
 		case BT_HCI_CMD_CTLR_SET_EXT_SCAN_PARAM:
 			assert(pkt[2] == 8 && pkt[5] == 1 && pkt[6] == 1);
+			assert(pkt[7] == 160 && pkt[8] == 0 && pkt[9] == 160 && pkt[10] == 0);
 			break;
 		case BT_HCI_CMD_CTLR_SET_EXT_SCAN_ENABLE:
 			assert(pkt[2] == 6 && !s_Initiating);
@@ -464,8 +465,8 @@ static void TestCentral()
 	unsigned i;
 
 	scan.Type = BTSCAN_TYPE_ACTIVE;
-	scan.Param.Interval = 100;
-	scan.Param.Duration = 100;
+	scan.Param.Interval = BT_GAP_SCAN_INTERVAL;
+	scan.Param.Duration = BT_GAP_SCAN_WINDOW;
 	assert(BtAppScanInit(&scan));
 	BtAppScan();
 	// Reuse the only link after repeated supervision timeouts and a clean disconnect.

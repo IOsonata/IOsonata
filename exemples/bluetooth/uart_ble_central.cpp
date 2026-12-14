@@ -161,10 +161,6 @@ McuOsc_t g_McuOsc = MCUOSC;
 #define MIN_CONN_INTERVAL       CENTRAL_CONN_INTERVAL
 #define MAX_CONN_INTERVAL       CENTRAL_CONN_INTERVAL
 
-#define SCAN_INTERVAL           1000 //!< Determines scan interval (ms). Will be converted to units of 0.625ms
-#define SCAN_WINDOW             100  //!< Determines scan interval (ms). Will be converted to units of 0.625ms
-#define SCAN_TIMEOUT            0 	 //!< Timout when scanning. 0x0000 disables timeout.
-
 #define APP_ADV_INTERVAL        64 	//!< The advertising interval (ms), Will be converted to units of 0.625ms
 #define APP_ADV_TIMEOUT			0	//!< The advertising timeout (ms), Will be converted to units of 10ms
 
@@ -322,9 +318,9 @@ static BtGapScanCfg_t s_ScanParams = {
 	.Type = BTSCAN_TYPE_ACTIVE,
 	.Param = {
 		.OwnAddrType = BTADDR_TYPE_RAND,
-		.Interval = SCAN_INTERVAL,
-		.Duration = SCAN_WINDOW,
-		.Timeout = SCAN_TIMEOUT,
+		.Interval = BT_GAP_SCAN_INTERVAL,
+		.Duration = BT_GAP_SCAN_WINDOW,
+		.Timeout = BT_GAP_SCAN_TIMEOUT,
 	},
 	.BaseUid = BLUEIO_UUID_BASE,
 	.ServUid = BLUEIO_UUID_UART_SERVICE,
@@ -334,7 +330,7 @@ static BtGapConnParams_t s_ConnParams = {
 	.IntervalMin = MIN_CONN_INTERVAL,
 	.IntervalMax = MAX_CONN_INTERVAL,
 	.Latency = 0,
-	.Timeout = 4000,
+	.Timeout = 1000,	// Detect a peripheral reset after one second without packets.
 };
 
 BtDevice_t g_ConnectedDev = {
