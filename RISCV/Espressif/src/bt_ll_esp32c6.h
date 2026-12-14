@@ -7,6 +7,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+/* Private PHY interface for the C6 controller. */
+void Esp32BtPhyDisable(void);
+void Esp32BtPhyAddress(uint8_t *pAddr);
+
 typedef void (*Esp32BtHandler_t)(void *);
 
 typedef struct {

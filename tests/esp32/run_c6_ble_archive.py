@@ -14,7 +14,7 @@ def main():
         work = Path(tmp)
         # The test supplies only the board APIs used by the controller.
         for header in ("bluetooth/bt_app.h", "coredev/interrupt.h",
-                       "esp32xx.h", "esp32xx_irq.h", "esp32_bt_phy.h", "idelay.h"):
+                       "esp32xx_irq.h", "idelay.h"):
             path = work / header
             path.parent.mkdir(exist_ok=True)
             path.touch()
@@ -22,7 +22,9 @@ def main():
         subprocess.run([
             "riscv-none-elf-gcc", "-std=gnu11", "-march=rv32imc_zicsr",
             "-mabi=ilp32", "-Os", "-ffunction-sections", "-fdata-sections",
-            "-mno-relax", "-nostdlib", "-static", "-I", str(work),
+            "-DESP32C6", "-I", str(work), "-I", str(ROOT / "include"),
+            "-I", str(ROOT / "RISCV/Espressif/include"),
+            "-I", str(ROOT / "RISCV/include"), "-mno-relax", "-nostdlib", "-static",
             "-Wl,--section-start=.bss=0x40810000,-u,g_Registers",
             "-Wl,--section-start=.mmio=0x60000000,--gc-sections,--no-relax,-e,_start",
             str(HERE / "c6_ble_archive_test.c"), str(ARCHIVE),

@@ -52,34 +52,38 @@ static void Esp32BtPhyClockEnable(void)
 
 #elif defined(ESP32C6)
 
-#define MODEM_SYSCON	0x600A9800U
-#define MODEM_LPCON	0x600AF000U
-#define MODEM_CLK_CONF	REG32(MODEM_SYSCON + 0x04U)
-#define MODEM_CLK_CONF1	REG32(MODEM_SYSCON + 0x14U)
-#define MODEM_CAL_CLOCKS	0x1FFU
+#include "system_modem_esp32c6.h"
+#include "coredev/system_core_clock.h"
 
-/* ROM PHY callback. The C6 uses a 40 MHz crystal at both CPU speeds. */
+/* ROM PHY callback, in MHz. */
 int rtc_clk_xtal_freq_get(void)
 {
-	return 40;
+	return Esp32XtalClockGet() / 1000000U;
 }
 
-static void Esp32BtPhyClockEnable(void)
+/* The C6 allocates the Bluetooth address at factory MAC + 2.
+ * The controller consumes the six bytes least significant first. */
+void Esp32BtPhyAddress(uint8_t *pAddr)
 {
-	/* PMU active mode selects code 2. Enable that code in each used
-	 * modem domain without changing the light/deep sleep policies. */
-	REG32(ESP32_PMU_BASE + 0x0CU) = (REG32(ESP32_PMU_BASE + 0x0CU) & ~(3U << 30)) | (2U << 30);
-	REG32(MODEM_SYSCON + 0x0CU) |= 0x44444000U;
-	REG32(MODEM_LPCON + 0x20U) |= 0x44400000U;
-	REG32(ESP32_PMU_BASE + 0xDCU) = 1U << 31;
-	REG32(ESP32_PMU_BASE + 0xD0U) = 1U << 28;
+	uint32_t lo = EFUSE_MAC_LOW;
+	uint32_t hi = EFUSE_MAC_HIGH;
 
-	/* Analog I2C master at 160 MHz, coexistence, BT security, timer,
-	 * modem APB, radio front end and BT baseband clocks. */
-	REG32(MODEM_LPCON + 0x10U) |= 1U;
-	REG32(MODEM_LPCON + 0x18U) |= 6U;
-	MODEM_CLK_CONF |= (1U << 22) | (0x3FU << 25);
-	MODEM_CLK_CONF1 |= 0x7E000U;
+	pAddr[0] = lo + 2U;
+	pAddr[1] = lo >> 8;
+	pAddr[2] = lo >> 16;
+	pAddr[3] = lo >> 24;
+	pAddr[4] = hi;
+	pAddr[5] = hi >> 8;
+}
+
+void Esp32BtPhyDisable(void)
+{
+	if (s_Ready)
+	{
+		s_Ready = false;
+		Esp32C6ModemClockDisable();
+		SystemHighFreqClockDisable();
+	}
 }
 #else
 #error Unsupported ESP32 BLE PHY
@@ -95,9 +99,6 @@ int Esp32BtPhyInit(void)
 	uint32_t lo;
 	uint32_t hi;
 	int status;
-#if defined(ESP32C6)
-	uint32_t calClocks;
-#endif
 
 	if (s_Ready)
 	{
@@ -112,21 +113,29 @@ int Esp32BtPhyInit(void)
 	s_Calibration.Mac[4] = lo >> 8;
 	s_Calibration.Mac[5] = lo;
 
-	Esp32BtPhyClockEnable();
 #if defined(ESP32C6)
-	calClocks = MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS;
-	MODEM_CLK_CONF1 |= MODEM_CAL_CLOCKS;
+	if (!SystemHighFreqClockEnable())
+	{
+		return -8;
+	}
+	Esp32C6ModemClockEnable();
+#else
+	Esp32BtPhyClockEnable();
 #endif
 	phy_init_param_set(1);
 	phy_bbpll_en_usb(true);
 	status = register_chipv7_phy(s_PhyInit, &s_Calibration, PHY_RF_CAL_FULL);
 #if defined(ESP32C6)
-	MODEM_CLK_CONF1 = (MODEM_CLK_CONF1 & ~MODEM_CAL_CLOCKS) | calClocks;
+	Esp32C6ModemCalibrationEnd();
 #endif
 	/* The check applies to the input calibration record. On cold boot
 	 * we supply no saved record and full calibration produces a new one. */
 	if (status != 0 && status != ESP_CAL_DATA_CHECK_FAIL)
 	{
+#if defined(ESP32C6)
+		Esp32C6ModemClockDisable();
+		SystemHighFreqClockDisable();
+#endif
 		return status;
 	}
 

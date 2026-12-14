@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Cold-boot RF calibration and Bluetooth baseband test. */
+#include <string.h>
 #include "board.h"
 #include "app_evt_handler.h"
 #include "bluetooth/bt_app.h"
@@ -12,6 +13,7 @@ extern const char *btdm_controller_get_compile_version(void);
 #define ControllerVersion btdm_controller_get_compile_version
 #elif defined(ESP32C6)
 #include "bluetooth/bt_hci_h4.h"
+#include "esp32xx.h"
 extern char *ble_controller_get_compile_version(void);
 #define ControllerVersion ble_controller_get_compile_version
 #endif
@@ -64,7 +66,11 @@ static bool s_Enabling;
 static bool s_FirstEvent;
 static bool s_FirstInsert;
 static volatile uint32_t s_AssertLine;
-static volatile uintptr_t s_AssertCaller;
+static volatile uint32_t s_AssertType;
+static volatile uint32_t s_AssertFlags;
+static volatile uint32_t s_AssertTick;
+static volatile uint32_t s_InsertTick;
+static volatile uint32_t s_StartTick;
 static volatile bool s_UartReady;
 
 /* The C6 vectors call this weak handler only for an unhandled trap.
@@ -81,9 +87,14 @@ void DEF_IRQHandler(void)
 	if (s_UartReady)
 	{
 		s_UartReady = false;
-		UARTprintf(&s_Uart, "\r\nTrap %08x pc %08x value %08x assert %u caller %08x\r\n",
+		UARTprintf(&s_Uart, "\r\nTrap %x pc %08x val %x assert %u A %x B %x\r\n",
 			(unsigned)cause, (unsigned)pc, (unsigned)value,
-			(unsigned)s_AssertLine, (unsigned)s_AssertCaller);
+			(unsigned)s_AssertLine, (unsigned)s_AssertType, (unsigned)s_AssertFlags);
+		if (s_AssertLine == 1683 || s_AssertLine == 1695)
+		{
+			UARTprintf(&s_Uart, "Start %d assert %d ticks from insert\r\n",
+				(int32_t)(s_StartTick - s_InsertTick), (int32_t)(s_AssertTick - s_InsertTick));
+		}
 	}
 	for (;;)
 	{
@@ -94,7 +105,12 @@ void DEF_IRQHandler(void)
 void __wrap_r_ll_assert(uint32_t Line, const char *pFile, uint32_t A, uint32_t B)
 {
 	s_AssertLine = Line;
-	s_AssertCaller = (uintptr_t)__builtin_return_address(0);
+	s_AssertType = A;
+	s_AssertFlags = B;
+	if (Line == 1683 || Line == 1695)
+	{
+		s_AssertTick = r_ble_lll_timer_current_tick_get();
+	}
 	__real_r_ll_assert(Line, pFile, A, B);
 }
 
@@ -130,14 +146,21 @@ uint32_t __wrap_r_ble_lll_rfmgmt_enable_now(void)
 
 int __wrap_r_ble_lll_sched_insert_forcibly(void *pEntry, uint32_t Flags)
 {
-	static uint8_t marker[] = "insert ";
 	bool first = s_FirstInsert;
+	uint32_t start = 0;
 	int res;
 
 	if (first)
 	{
 		s_FirstInsert = false;
-		UARTTx(&s_Uart, marker, sizeof(marker) - 1);
+		/* Controller 898f73c keeps the start tick at byte 44.
+		 * Do not send UART data between scheduling and submission. */
+		if (pEntry)
+		{
+			memcpy(&start, (const uint8_t *)pEntry + 44, sizeof(start));
+		}
+		s_StartTick = start;
+		s_InsertTick = r_ble_lll_timer_current_tick_get();
 	}
 	res = __real_r_ble_lll_sched_insert_forcibly(pEntry, Flags);
 	if (first)
@@ -180,7 +203,8 @@ int __wrap_r_ble_controller_init(void *pCfg)
 {
 	int res;
 
-	UARTprintf(&s_Uart, "Controller init\r\n");
+	UARTprintf(&s_Uart, "Controller init modem timer %u Hz\r\n",
+		(unsigned)SystemPeriphClockGet(ESP32_PCLK_MODEM_TIMER));
 	res = __real_r_ble_controller_init(pCfg);
 	UARTprintf(&s_Uart, "Controller init returned %d\r\n", res);
 	return res;
@@ -226,9 +250,31 @@ int __wrap_r_ble_hci_trans_hs_cmd_tx(uint8_t *pCmd)
 }
 #endif
 
+#if defined(ESP32C6)
+extern int __real_Esp32BtPhyInit(void);
+
+/* Observe the cold start requested by BtAppInit through the H4 transport. */
+int __wrap_Esp32BtPhyInit(void)
+{
+	int status = __real_Esp32BtPhyInit();
+
+	if (status)
+	{
+		UARTprintf(&s_Uart, "RF calibration failed (%d)\r\n", status);
+	}
+	else
+	{
+		UARTprintf(&s_Uart, "RF calibration and Bluetooth baseband initialization returned\r\n");
+	}
+	return status;
+}
+#endif
+
 int main(void)
 {
+#if defined(ESP32C3)
 	int status;
+#endif
 
 	if (!UARTInit(&s_Uart, &s_UartCfg))
 	{
@@ -240,6 +286,7 @@ int main(void)
 #endif
 	UARTprintf(&s_Uart, "BleRadioTest\r\nController %s\r\n", ControllerVersion());
 	UARTprintf(&s_Uart, "PHY %s\r\nStarting RF calibration\r\n", Esp32BtPhyVersion());
+#if defined(ESP32C3)
 	status = Esp32BtPhyInit();
 	if (status != 0)
 	{
@@ -247,6 +294,7 @@ int main(void)
 		return 1;
 	}
 	UARTprintf(&s_Uart, "RF calibration and Bluetooth baseband initialization returned\r\n");
+#endif
 	if (!BtAppInit(&s_BtCfg))
 	{
 		UARTprintf(&s_Uart, "BtAppInit failed (%d, %d)\r\n",

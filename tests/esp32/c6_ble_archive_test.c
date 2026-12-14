@@ -5,11 +5,9 @@
 #include <stdint.h>
 #include <string.h>
 
-#define ESP32_EFUSE_BASE 0x600B0800U
-#define ESP32_LPPERI_BASE 0x600B2800U
+#define IRQ_PRIO_LOW 2
 #define DisableInterrupt() 0
 #define EnableInterrupt(State) ((void)(State))
-#define Esp32BtPhyInit() 0
 #define Esp32DisableSourceIrq(Source, Cpu) ((void)0)
 
 volatile uint8_t g_Registers[0x100000] __attribute__((section(".mmio")));
@@ -42,6 +40,38 @@ static bool BtEvtQue(uint32_t Id, void *pCtx, void (*Handler)(uint32_t, void *))
 static bool s_Frozen = true;
 
 static void usDelay(uint32_t Us);
+
+#define RISCV_CYCLE_CSR "0x7E2"
+#define IOsonataRiscvDelaySet(Hz) ((void)(Hz))
+#include "../../RISCV/Espressif/src/system_esp32_pcr.c"
+#include "../../RISCV/Espressif/src/bt_phy_esp32.c"
+
+static bool s_HfAvailable;
+static unsigned s_HfUsers;
+static int s_CalStatus;
+
+bool SystemHighFreqClockEnable(void)
+{
+	if (!s_HfAvailable)
+	{
+		return false;
+	}
+	s_HfUsers++;
+	return true;
+}
+
+void SystemHighFreqClockDisable(void)
+{
+	s_HfUsers--;
+}
+
+void phy_init_param_set(uint8_t Mode) {}
+void phy_bbpll_en_usb(bool Enable) {}
+void bt_bb_v2_init_cmplx(int Print) {}
+int register_chipv7_phy(const uint8_t *pInit, Esp32PhyCalibration_t *pCal, int Mode)
+{
+	return (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS) == MODEM_CAL_CLOCKS ? s_CalStatus : -1;
+}
 
 #include "../../RISCV/Espressif/src/bt_ll_esp32c6.c"
 
@@ -107,6 +137,36 @@ static void Count(Event_t *pEvt)
 	s_Runs++;
 }
 
+/* Simulate the MAC consuming the three primary advertising descriptors
+ * before the schedule-end IRQ. Controller 898f73c asserts at line 1683
+ * if a descriptor still belongs to hardware when that IRQ arrives. */
+static bool CompleteSchedule(void)
+{
+	uint32_t offset = REG32(0x600A18FCU) & 0xFFFFFU;
+	uint32_t *entry;
+	unsigned i;
+
+	for (i = 0; i < 3; i++)
+	{
+		if (!offset || (offset & 3U))
+		{
+			return false;
+		}
+		entry = (uint32_t *)(0x40800000U | offset);
+		if (!(entry[10] & 0x2000U))
+		{
+			return false;
+		}
+		entry[10] &= ~0x2000U;
+		REG32(0x600A1924U) = entry[12] + 20U;
+		offset = entry[0] & 0xFFFFFU;
+	}
+	REG32(0x600A131CU) = 8U;
+	s_MacHandler();
+	REG32(0x600A131CU) = 0;
+	return true;
+}
+
 static int Test(void)
 {
 	static const uint8_t reset[] = { 3, 12, 0 };
@@ -128,12 +188,34 @@ static int Test(void)
 
 	REG32(ESP32_EFUSE_BASE + 0x44) = 0x11223344;
 	REG32(ESP32_EFUSE_BASE + 0x48) = 0x02AB;
-	if (ControllerInit() != -7 || s_IrqMask)
+	PCR_SYSCLK_CONF_REG = (1U << 16) | (2U << 8);
+	if (Esp32BtPhyInit() != -8 || s_HfUsers || MODEM_LP_CLOCK)
+	{
+		return 14;
+	}
+	s_HfAvailable = true;
+	s_CalStatus = 3;
+	if (Esp32BtPhyInit() != 3 || s_HfUsers || MODEM_CLK_CONF1 || MODEM_LP_CLOCK)
+	{
+		return 12;
+	}
+	s_CalStatus = 1;
+	if (Esp32BtLlInit() != -7 || s_IrqMask || s_HfUsers || MODEM_LP_CLOCK)
 	{
 		return 10;
 	}
+	s_Status = 0;
 	s_Frozen = false;
-	if (Esp32BtLlInit() || Esp32BtLlInit() || s_IrqMask != 0x90)
+	PCR_SYSCLK_CONF_REG = 3U << 16;
+	if (Esp32BtLlInit() != -9 || s_IrqMask || s_HfUsers || MODEM_LP_TIMER || MODEM_LP_CLOCK)
+	{
+		return 15;
+	}
+	s_Status = 0;
+	PCR_SYSCLK_CONF_REG = (1U << 16) | (2U << 8);
+	if (Esp32BtLlInit() || Esp32BtLlInit() || s_IrqMask != 0x90 ||
+		s_HfUsers != 1 || s_Cfg.rtc_freq != 100000U || s_Cfg.cpu_freq_mhz != 160 ||
+		s_Cfg.main_xtal_freq != 40 || (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS))
 	{
 		return 1;
 	}
@@ -156,6 +238,10 @@ static int Test(void)
 		if (!Command(enable, 0) || !s_MacHandler)
 		{
 			return 4;
+		}
+		if (!CompleteSchedule())
+		{
+			return 13;
 		}
 		/* Drive one MAC interrupt through the installed source handler.
 		 * RAM has no write-one-to-clear behavior. Check the acknowledge

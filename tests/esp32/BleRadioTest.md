@@ -1,9 +1,10 @@
 # ESP32-C3 and ESP32-C6 Bluetooth radio bring-up
 
 `BleRadioTest` uses the normal IOsonata reset entry, UART and Eclipse managed
-projects. It prints the Espressif controller and PHY versions, runs full RF calibration from
-the chip-specific default table, and initializes the Bluetooth baseband.
-It then calls the generic `BtAppInit()` for a broadcaster named IOsonata.
+projects. It prints the Espressif controller and PHY versions and calls
+`BtAppInit()` for a broadcaster named IOsonata. On C6 the controller starts
+RF calibration and baseband initialization through the H4 transport.
+The test observes the call through a linker wrapper.
 Reset the board between runs.
 
 The C6 port targets one advertising set with controller 898f73c. It starts
@@ -16,6 +17,21 @@ asynchronous events through `BtEvtQue()`. The C6 uses CPU inputs 16 and 17.
 This bring-up covers the broadcaster. Connections, scanning, controller
 sleep and modes requiring software timeouts remain unverified. The C6
 adapter rejects requests to arm a software timeout. C3 cold boot is deferred.
+
+## C6 clock ownership
+
+The PHY holds one `SystemHighFreqClockEnable()` request while the radio is
+active. A failed cold start restores the previous modem clock fields and
+releases the request. With the broadcaster running, System Core keeps the
+HF clock available during idle. Controller shutdown is not implemented.
+
+The controller requests 100000 Hz with
+`SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U)`. Peripheral clock 0
+remains APB. Clock 1 is the modem timer. The C6 clock backend selects
+40 MHz divided by 400 on revision 0.0 and 500 kHz divided by 5 on later
+revisions. This leaves the MCU RTC and LF oscillator selection unchanged.
+The test prints `Controller init modem timer 100000 Hz` from register
+readback through `SystemPeriphClockGet()`.
 
 ## Install the radio files
 
@@ -56,7 +72,7 @@ For example, a successful start prints
 ```text
 HCI 2039 enable 0 tx 0 status 0
 HCI 2039 enable 1 access address ready ticks 128
-adv start first event insert result 0 adv returned 0 tx 0 status 0
+adv start first event result 0 adv returned 0 tx 0 status 0
 BtAppInit returned success
 ```
 
@@ -69,15 +85,18 @@ scheduling attempt to limit the effect of UART output on radio timing.
 | `ready ticks` | Access address generation returned. Check for a counter stuck at zero. |
 | `adv start` | The controller entered advertising setup. |
 | `first event` | The controller reached radio timing setup for the first event. |
-| `insert` | The controller submitted the event to the radio scheduler. |
 | `result` | The scheduler returned the printed value. |
 | `adv returned` | Link-layer advertising setup returned. |
 | `status` | Command Complete status, or -1 if no matching response arrived during submission. |
 
 If the CPU enters the unhandled trap handler, the test attempts a single
-UART report with mcause, mepc, mtval and any controller assertion line and
-caller address. Include the complete line and the Debug or Release build
-configuration. The UART cannot drain buffered output while interrupts are
+UART report with mcause, mepc, mtval and the assertion line and arguments.
+For controller 898f73c, assertion 1683 means an entry was still pending
+when the scheduler checked for remaining entries. The test also reports
+the scheduled start and assertion ticks relative to the first insertion.
+These are MAC scheduler ticks. The test does no UART writes between
+capturing the start tick and submitting the entry. Include both lines
+and the Debug or Release configuration. The UART cannot drain buffered output while interrupts are
 masked. Keep the matching ELF for address lookup.
 
 The line `RF calibration and Bluetooth baseband initialization returned`
@@ -95,6 +114,8 @@ If initialization fails, record the complete UART output. For C6 error
 | -4, -5 | Event queue full or interrupt installation failed |
 | -6 | Requested software timeout |
 | -7 | Three identical RNG words before controller initialization |
+| -8 | HF clock request failed |
+| -9 | Controller clock rate unavailable or incorrect |
 | -10 | Vendor interface registration |
 | -11 | Controller initialization check |
 | -12, -13 | Controller event brokers or packet pools |
@@ -139,14 +160,17 @@ Install the C6 radio files above. With xPack RISC-V GCC and
 `qemu-riscv32` on PATH, run from the repository root
 
 ```sh
+python3 tests/test_esp32c6_startup_clock.py
 python3 tests/esp32/run_c6_ble_archive.py
 ```
 
-This runs the installed controller archive with simulated registers, interrupts
+The first test checks both C6 modem timer sources, APB isolation and clock
+restoration. The second runs the installed controller archive with simulated registers, interrupts
 and baseband functions. It tests a stopped RNG and a changing low byte through
 the production random callback. It checks startup, Reset Command
 Complete, an unsupported vendor command, extended advertising parameters
 and data, ten enable/disable cycles, pool reuse and event cancellation.
-Each cycle injects one MAC status bit, calls the handler installed for
-source 4 and verifies the corresponding interrupt acknowledgement.
+Each cycle models completion of the three advertising descriptors before
+raising the schedule-end interrupt. It also injects a separate MAC status
+bit and verifies acknowledgement by the handler installed for source 4.
 It cannot test radio timing, actual interrupt delivery or transmitted packets.

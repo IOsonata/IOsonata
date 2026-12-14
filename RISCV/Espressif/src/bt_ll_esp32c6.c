@@ -4,9 +4,12 @@
 #include "bluetooth/bt_app.h"
 #include "coredev/interrupt.h"
 #include "esp32xx.h"
+#include "coredev/system_core_clock.h"
+#include "system_modem_esp32c6.h"
 #include "esp32xx_irq.h"
 #include "esp32_bt_phy.h"
 #include "idelay.h"
+#include "rng_esp32c6.h"
 #include "bt_ll_esp32c6.h"
 
 typedef struct ble_npl_event Event_t;
@@ -38,10 +41,6 @@ extern void r_ble_hci_trans_cfg_ll(int (*)(uint8_t *, void *), void *,
 extern void r_ble_ll_hci_cmd_proc(Event_t *);
 extern uint32_t r_hal_timer_read(void);
 
-#define REG32(Addr) (*(volatile uint32_t *)(Addr))
-#define MODEM_RESET REG32(0x600A9810U)
-#define MODEM_LP_TIMER REG32(0x600AF004U)
-#define MODEM_LP_CLOCK REG32(0x600AF018U)
 #define BT_MAC_SOURCE 4
 #define BT_RTC_SOURCE 7
 
@@ -54,7 +53,6 @@ static esp_bt_controller_config_t s_Cfg = {
 	.ble_ll_sync_cnt = 1,
 	.ble_ll_rsp_dup_list_count = 8,
 	.ble_ll_adv_dup_list_count = 8,
-	.rtc_freq = 100000,
 	.ble_ll_sca = 60,
 	.ble_ll_scan_phy_number = 2,
 	.ble_ll_conn_def_auth_pyld_tmo = 3000,
@@ -73,8 +71,6 @@ static esp_bt_controller_config_t s_Cfg = {
 	.ble_multi_adv_instances = 1,
 	.ble_ext_adv_max_size = 255,
 	.ble_scan_classify_filter_enable = 1,
-	.main_xtal_freq = 40,
-	.cpu_freq_mhz = 160,
 	.csa2_select = 1,
 	.scan_backoff_upperlimitmax = 256,
 	.ble_chan_ass_en = 1,
@@ -377,7 +373,7 @@ static int InstallIrq(int Source, int Flags, Esp32BtHandler_t Handler, void *pAr
 	}
 	p->Handler = Handler;
 	p->pArg = pArg;
-	if (!Esp32EnableSourceIrq(Source, p->Cpu, 2, p == &s_Mac ? MacIrq : RtcIrq))
+	if (!Esp32EnableSourceIrq(Source, p->Cpu, IRQ_PRIO_LOW, p == &s_Mac ? MacIrq : RtcIrq))
 	{
 		p->Handler = NULL;
 		s_Status = -5;
@@ -417,14 +413,14 @@ static uint32_t Random(void)
 	for (i = 0; i < 4; i++)
 	{
 		usDelay(16);
-		word = (word << 8) | (REG32(ESP32_LPPERI_BASE + 8) & 0xFFU);
+		word = (word << 8) | Esp32C6RngByte();
 	}
 	return word;
 }
 
 static uint32_t Milliseconds(void)
 {
-	return r_hal_timer_read() / 100;
+	return r_hal_timer_read() / ((uint32_t)s_Cfg.rtc_freq / 1000U);
 }
 
 static uint32_t Identity(uint32_t Value)
@@ -458,12 +454,9 @@ static bool CalloutActive(Callout_t *pCall)
 
 static void ResetModem(uint8_t Options, uint8_t Start)
 {
-	const uint32_t mask = (1U << 16) | (1U << 18);
-
 	if (Options == 5 && Start)
 	{
-		MODEM_RESET |= mask;
-		MODEM_RESET &= ~mask;
+		Esp32C6ModemReset(false);
 	}
 }
 
@@ -536,11 +529,8 @@ static Esp32BtCoex_t s_Coex = { 0xFADEBEAD, 0x10006, NULL, NULL, CoexStatus, Coe
 
 static int ControllerInit(void)
 {
-	const uint32_t reset = (3U << 15) | (3U << 29);
-	uint32_t rev = REG32(ESP32_EFUSE_BASE + 0x50);
-	uint32_t lo = REG32(ESP32_EFUSE_BASE + 0x44);
-	uint32_t hi = REG32(ESP32_EFUSE_BASE + 0x48);
-	uint8_t addr[6] = { lo + 2, lo >> 8, lo >> 16, lo >> 24, hi, hi >> 8 };
+	const uint32_t timerHz = 100000U;
+	uint8_t addr[6];
 	uint32_t sample;
 	int res = Esp32BtPhyInit();
 
@@ -549,18 +539,21 @@ static int ControllerInit(void)
 		return res;
 	}
 	/* The controller retries indefinitely if the RNG is stopped. */
-	REG32(ESP32_LPPERI_BASE) |= 1U << 24;
 	sample = Random();
 	if (sample == Random() && sample == Random())
 	{
 		return -7;
 	}
-	s_Cfg.version_num = ((rev >> 22) & 3) * 100 + ((rev >> 18) & 15);
-	/* Reset BTMAC, APB, modem security and BLE timer. Select 40 MHz XTAL / 400 for the BLE RTC. */
-	MODEM_RESET |= reset;
-	MODEM_RESET &= ~reset;
-	MODEM_LP_TIMER = (399U << 4) | (1U << 2);
-	MODEM_LP_CLOCK |= 1U << 3;
+	s_Cfg.version_num = Esp32C6Revision();
+	s_Cfg.main_xtal_freq = Esp32XtalClockGet() / 1000000U;
+	s_Cfg.cpu_freq_mhz = SystemCoreClockGet() / 1000000U;
+	/* Reset BTMAC, APB, modem security and BLE timer. */
+	Esp32C6ModemReset(true);
+	s_Cfg.rtc_freq = SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, timerHz);
+	if (s_Cfg.rtc_freq != timerHz || !s_Cfg.cpu_freq_mhz || !s_Cfg.main_xtal_freq)
+	{
+		return -9;
+	}
 	if (esp_register_ext_funcs(&s_Ext) || esp_register_npl_funcs(&s_Npl) ||
 		ble_osi_coex_funcs_register(&s_Coex) || esp_ble_register_bb_funcs())
 	{
@@ -579,6 +572,7 @@ static int ControllerInit(void)
 	{
 		return -13;
 	}
+	Esp32BtPhyAddress(addr);
 	if (r_esp_ble_ll_set_public_addr(addr) || base_stack_enable())
 	{
 		return -14;
@@ -602,6 +596,7 @@ int Esp32BtLlInit(void)
 		{
 			DisableIrq(&s_Mac);
 			DisableIrq(&s_Rtc);
+			Esp32BtPhyDisable();
 			if (!s_Status)
 			{
 				s_Status = res;
