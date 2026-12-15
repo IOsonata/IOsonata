@@ -67,9 +67,35 @@ Build the library first, then select the corresponding managed configuration.
 3. For a new pairing, type `y` on both terminals only if the six digits
    agree. Reject a mismatch with `n`. Check for `Link secured. Starting discovery`
    on the C6, followed by UART service discovery.
-4. Exchange data in both directions. Power cycle both boards and check
-   for encrypted reconnection without another comparison. The secure
+4. Exchange data in both directions. Power cycle each board separately.
+   After each restart, check for encrypted reconnection without another
+   comparison and rediscovery of the UART service. The secure
    central uses the same C6 NVM0 bond region as BleSecurityDemo.
+
+### Secure central hardware results
+
+The ESP32-C6 ran UartBleCentralDemo as the central. The IBK-NRF54L15
+ran BleSecurityDemo as the peripheral. Each column uses a separate pairing.
+
+| Check | S145 | SDC with MPSL |
+| --- | --- | --- |
+| Numeric Comparison and authenticated connection | PASS | PASS |
+| C6 writes to the nRF54L15 UART service | PASS | PASS |
+| C6 receives notifications from the nRF54L15 | PASS | PASS |
+| Encrypted reconnect after cycling only the C6 | PASS | PASS |
+| Encrypted reconnect after cycling only the nRF54L15 | PASS | PASS |
+
+After switching from S145 to SDC, the C6 stopped at `Securing link...`.
+SDC had restored zero bonds. Deleting the old S145 entry on the C6
+allowed fresh pairing and data transfer in both directions. Both boards
+then reconnected without another comparison after separate power cycles.
+
+In one SDC run the C6 found the target at 57778 ms, connected at 57852 ms
+and rediscovered the UART service at 58310 ms. The 532 ms from detection
+to discovery includes connection setup and encryption. It excludes boot
+and scanning before detection. The C6 discovered RX/TX handles
+`0x0012`/`0x0016` with SDC and `0x0010`/`0x0014` with S145. Always use the
+handles returned by discovery.
 
 ### Forget one saved peer on the secure central
 

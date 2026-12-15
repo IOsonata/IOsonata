@@ -239,6 +239,14 @@ for S145 and `Debug_SDC` or `Release_SDC` for SDC. Use the matching library
 configuration. The SDC bond region overlaps the S145 image, so restore
 the SoftDevice when switching back to S145.
 
+On the ESP32-C6, select UartBleCentralDemo `Debug_Secure` or
+`Release_Secure` to connect to `BLESec`. When changing the peripheral
+stack on the same board, use Ctrl-] on the central to
+[remove the previous bond](../tests/esp32/BleRadioTest.md#forget-one-saved-peer-on-the-secure-central).
+Select the saved slot by address, enter its label (for example `s2`),
+press Enter and confirm with `d`. Esc cancels. The open configurations
+target `UARTDemo` and pass Ctrl-] through as data.
+
 For sensitive services, set the service or characteristic `SecType` as well:
 application-level pairing policy alone does not protect an open GATT service.
 With `BTGAP_SECTYPE_LESC_MITM`, ATT access requires authenticated LESC

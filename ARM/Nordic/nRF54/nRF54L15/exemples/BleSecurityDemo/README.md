@@ -13,7 +13,8 @@ configuration. Both stacks use the [shared security example](../../../../../../e
 SoftDevice image. SDC storage operations can overwrite that image. Restore
 the matching nRF54L15 S145 SoftDevice when returning to S145. SDC links
 the controller into the application. Treat the two builds as separate
-pairing tests and remove the previous pairing on the central when switching.
+pairing tests. When switching, [forget the previous bond on the C6](../../../../../../tests/esp32/BleRadioTest.md#forget-one-saved-peer-on-the-secure-central)
+before pairing again.
 
 The default board is IBK-NRF54L15. Its UART uses P0.00 for RX and P0.01
 for TX. For the nRF54L15 DK, select `NORDIC_DK` in [board.h](src/board.h).
@@ -31,3 +32,14 @@ for TX. For the nRF54L15 DK, select `NORDIC_DK` in [board.h](src/board.h).
 For an ESP32-C6 central, use [UartBleCentralDemo](../../../../../../tests/esp32/BleRadioTest.md#secure-central-with-blesecuritydemo)
 with `Debug_Secure` or `Release_Secure`. Build the C6 library in `Debug`
 or `Release`, respectively. The open configurations target `UARTDemo`.
+
+## Hardware validation
+
+Both S145 and SDC passed Numeric Comparison, bidirectional UART transfer
+and encrypted reconnection after separate power cycles of the IBK-NRF54L15
+and ESP32-C6. See the [C6 central results](../../../../../../tests/esp32/BleRadioTest.md#secure-central-hardware-results).
+
+With nRF Connect, SDC also passed selective bond deletion. After deletion,
+the next fresh pairing reached Numeric Comparison again. In this test
+the saved slot was `s0` while the connection handle changed from 0 to 4
+and then 6. Use the slot label to select a saved bond.

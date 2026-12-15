@@ -500,6 +500,16 @@ void BtAppEvtSecured(uint16_t ConnHdl)
 
 void BtAppEvtDisconnected(uint16_t ConnHdl)
 {
+#if BLE_SC_METHOD != BLE_SC_NONE
+	// Release the console if the peer left while waiting for user input.
+	if (s_PairConnHdl == ConnHdl)
+	{
+		s_PairInput = PAIR_INPUT_NONE;
+		s_PairConnHdl = BT_CONN_HDL_INVALID;
+		s_PairDigits = 0;
+		s_PairPasskey = 0;
+	}
+#endif
 	s_StreamActive = false;
 	SysLogPrintf(SysLogGet(), "[%lu ms] BtAppEvtDisconnected ConnHdl = %d (0x%x) \r\n",
 				(unsigned long)BtGattMsTick(), ConnHdl, ConnHdl);

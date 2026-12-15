@@ -94,6 +94,7 @@ struct
 	}
 
 
+	void Tx(uint8_t *, int) {}
 } g_Uart;
 
 static unsigned oobReports;
@@ -187,12 +188,14 @@ static void UartRxQue()
 static unsigned attempts;
 static unsigned deletions;
 static uint8_t saved[6] = {1, 2, 3, 4, 5, 6};
-static bool pairing;
-
-static bool PairInputPoll()
-{
-	return pairing;
-}
+#define BT_CONN_HDL_INVALID 0xffff
+#define BT_SMP_PASSKEY_INVALID 0xffffffff
+static bool s_StreamActive;
+static uint16_t g_BleTxCharHdl;
+static uint16_t g_BleRxCharHdl;
+static void BtAppScan() {}
+static void BtSmpNumericComparisonReply(uint16_t, bool) { assert(false); }
+static void BtSmpPasskeyReply(uint16_t, uint32_t) { assert(false); }
 
 static int BtSmpBondSlotCount()
 {
@@ -223,8 +226,10 @@ static bool BtSmpBondDeleteSlot(int slot, uint8_t type, const uint8_t *addr)
 	return true;
 }
 '''
-start = source.index('enum { BOND_IDLE')
+start = source.index('enum { PAIR_INPUT_NONE')
 code += source[start:source.index('#endif', start)]
+code += extract_function(source, r'^static bool PairInputPoll\(') + '\n'
+code += extract_function(source, r'^void BtAppEvtDisconnected\(') + '\n'
 code += extract_function(source, r'^static bool BondPrintPeer\(') + '\n'
 code += extract_function(source, r'^static int BondDeleteInput\(') + '\n#endif\n'
 for signature in [r'^static void UartBleOobPrintLocal\(',
@@ -307,9 +312,17 @@ int main()
 	Receive("\035s2\033");
 	Receive("\0352");
 	Receive("\035s2\r");
-	pairing = true;
+	s_PairConnHdl = 4;
+	s_PairInput = PAIR_INPUT_NUMERIC;
 	Receive("");
-	pairing = false;
+	BtAppEvtDisconnected(4);
+	assert(s_PairInput == PAIR_INPUT_NONE);
+	s_PairConnHdl = 4;
+	s_PairInput = PAIR_INPUT_PASSKEY;
+	s_PairDigits = 2;
+	s_PairPasskey = 42;
+	BtAppEvtDisconnected(4);
+	assert(s_PairInput == PAIR_INPUT_NONE && !s_PairDigits && !s_PairPasskey);
 	assert(s_BondInput == BOND_IDLE && attempts == 0);
 	Receive("\035s2\r");
 	saved[0]++;
