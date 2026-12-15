@@ -353,6 +353,12 @@ static volatile int s_PairInput = PAIR_INPUT_NONE;
 static uint16_t s_PairConnHdl = 0;
 static uint8_t  s_PairDigits = 0;
 static uint32_t s_PairPasskey = 0;
+
+enum { BOND_IDLE, BOND_PREFIX, BOND_SLOT, BOND_CONFIRM };
+static int s_BondInput = BOND_IDLE;
+static int s_BondSlot;
+static uint8_t s_BondType;
+static uint8_t s_BondAddr[6];
 #endif
 #if BLE_SC_METHOD != BLE_SC_NONE
 static bool s_UartBlePeerOobValid = false;
@@ -552,7 +558,10 @@ bool BtAppScanReport(int8_t Rssi, uint8_t AddrType, uint8_t Addr[6], size_t AdvL
 			SysLogPrintf(SysLogGet(), "[%lu ms] Found target '%s'. Stop Scan\r\n",
 						(unsigned long)BtGattMsTick(), TARGET_BRIDGE_DEV_NAME);
 			BtAppScanStop();
-
+#if BLE_SC_METHOD != BLE_SC_NONE
+			SysLogPrintf(SysLogGet(), "Peer %02X:%02X:%02X:%02X:%02X:%02X  type %u\r\n",
+						 Addr[5], Addr[4], Addr[3], Addr[2], Addr[1], Addr[0], AddrType);
+#endif
 			add.Type = AddrType;
 			memcpy(add.Addr, Addr, 6);
 
@@ -761,6 +770,112 @@ void BtSmpPasskeyRequest(uint16_t ConnHdl)
 	s_PairDigits = 0;
 	s_PairPasskey = 0;
 	s_PairInput = PAIR_INPUT_PASSKEY;
+}
+
+static bool BondPrintPeer(int Slot)
+{
+	if (!BtSmpBondPeerGet(Slot, &s_BondType, s_BondAddr))
+	{
+		return false;
+	}
+	SysLogPrintf(SysLogGet(), "s%d  %02X:%02X:%02X:%02X:%02X:%02X  type %u\r\n",
+				 Slot, s_BondAddr[5], s_BondAddr[4], s_BondAddr[3],
+				 s_BondAddr[2], s_BondAddr[1], s_BondAddr[0], s_BondType);
+	return true;
+}
+
+// Consume only the console prefix. A UART read can contain several keystrokes
+// or end in the middle of a slot number. Keep the selected identity until 'd'.
+static int BondDeleteInput(const uint8_t *pData, int Len)
+{
+	int i;
+	int count;
+	int slot;
+	bool found;
+	uint8_t c;
+
+	for (i = 0; i < Len; i++)
+	{
+		c = pData[i];
+		if (s_BondInput == BOND_IDLE)
+		{
+			if (c != 0x1d)
+			{
+				break;
+			}
+			found = false;
+			count = BtSmpBondSlotCount();
+			for (slot = 0; slot < count; slot++)
+			{
+				if (BondPrintPeer(slot))
+				{
+					found = true;
+				}
+			}
+			if (!found)
+			{
+				SysLogPrintf(SysLogGet(), "No saved bonds\r\n");
+				continue;
+			}
+			SysLogPrintf(SysLogGet(), "Forget bond: s<slot>, Enter. Esc cancels\r\n");
+			s_BondInput = BOND_PREFIX;
+			s_BondSlot = -1;
+			continue;
+		}
+		if (s_BondInput == BOND_PREFIX && (c == 's' || c == 'S'))
+		{
+			s_BondInput = BOND_SLOT;
+			continue;
+		}
+		if (s_BondInput == BOND_SLOT && c >= '0' && c <= '9')
+		{
+			// Stop accumulating an invalid number, but consume all its digits.
+			if (s_BondSlot < BtSmpBondSlotCount())
+			{
+				slot = s_BondSlot < 0 ? 0 : s_BondSlot;
+				s_BondSlot = slot * 10 + c - '0';
+			}
+			continue;
+		}
+		if (c == '\r' || c == '\n')
+		{
+			if (s_BondInput == BOND_CONFIRM)
+			{
+				continue;
+			}
+			if (s_BondSlot >= 0)
+			{
+				if (s_BondSlot < BtSmpBondSlotCount() && BondPrintPeer(s_BondSlot))
+				{
+					SysLogPrintf(SysLogGet(), "Press d to delete this bond or Esc to cancel\r\n");
+					s_BondInput = BOND_CONFIRM;
+				}
+				else
+				{
+					SysLogPrintf(SysLogGet(), "No saved bond (slot=%d)\r\n", s_BondSlot);
+					s_BondInput = BOND_IDLE;
+				}
+				continue;
+			}
+		}
+		if (s_BondInput == BOND_CONFIRM && (c == 'd' || c == 'D'))
+		{
+			if (BtSmpBondDeleteSlot(s_BondSlot, s_BondType, s_BondAddr))
+			{
+				SysLogPrintf(SysLogGet(), "Bond removal requested (slot=%d)\r\n", s_BondSlot);
+			}
+			else
+			{
+				SysLogPrintf(SysLogGet(), "Saved bond changed. Select again\r\n");
+			}
+		}
+		else
+		{
+			SysLogPrintf(SysLogGet(), "Bond removal cancelled\r\n");
+		}
+		s_BondInput = BOND_IDLE;
+	}
+	return i;
 }
 
 static bool PairInputPoll(void)
@@ -976,7 +1091,7 @@ static void UartBleOobInit(void)
 		UartBleOobPrintLocal();
 	}
 
-	SysLogPrintf(SysLogGet(), "Commands: sec [method], oob, oob peer <hex>\r\n");
+	SysLogPrintf(SysLogGet(), "Commands: sec [method], oob, oob peer <hex>\r\nCtrl-] to list or forget saved bonds\r\n");
 }
 
 // "sec" prints the current method, "sec <name>" selects one for the next
@@ -1156,6 +1271,7 @@ void UartRxSchedHandler(uint32_t Evt, void *pCtx)
 #if BLE_SC_METHOD != BLE_SC_NONE
 	if (PairInputPoll())
 	{
+		s_BondInput = BOND_IDLE;
 		return;		// console bytes consumed by the pairing step
 	}
 #endif
@@ -1166,6 +1282,18 @@ void UartRxSchedHandler(uint32_t Evt, void *pCtx)
 	if (l1 > 0)
 	{
 		start = g_UartRxExtBuffLen;
+#if BLE_SC_METHOD != BLE_SC_NONE
+		l2 = BondDeleteInput(&g_UartRxExtBuff[start], l1);
+		if (l2 > 0)
+		{
+			l1 -= l2;
+			if (l1 == 0)
+			{
+				return;
+			}
+			memmove(&g_UartRxExtBuff[start], &g_UartRxExtBuff[start + l2], l1);
+		}
+#endif
 
 		g_UartRxExtBuffLen += l1;
 		if (g_UartRxExtBuffLen >= PACKET_SIZE)

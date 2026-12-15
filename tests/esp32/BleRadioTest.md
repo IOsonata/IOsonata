@@ -71,6 +71,26 @@ Build the library first, then select the corresponding managed configuration.
    for encrypted reconnection without another comparison. The secure
    central uses the same C6 NVM0 bond region as BleSecurityDemo.
 
+### Forget one saved peer on the secure central
+
+When switching the same nRF54L15 between S145 and SDC, the peer address
+can stay the same while its saved keys change. Note the target address
+printed by the C6 after it finds `BLESec`. Power off the peripheral to
+keep it from reconnecting during selection.
+
+1. Press Ctrl-] on the C6 terminal. Match the saved address and type to
+   the intended peer. A private advertising address may differ from the
+   saved identity. Cancel with Esc if you cannot identify the peer.
+2. Type the displayed slot label (for example `s2`) and press Enter.
+   Check the address again, then press `d` to delete or Esc to cancel.
+3. Wait for `Bond store: deleted slot 2` (with your slot number). Press
+   Ctrl-] again to check the list. Esc closes the prompt.
+4. Power on the peripheral and confirm matching numbers on both devices.
+
+The command takes a saved slot label, never a connection handle. Removing
+a bond leaves an already encrypted link active until disconnect. Open
+builds pass Ctrl-] through as UART data.
+
 ### Open central with UartBleDemo
 
 1. Run the generic UartBleDemo on a second board. Verify that it advertises
