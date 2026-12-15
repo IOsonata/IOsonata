@@ -182,7 +182,6 @@ static esp_bt_controller_config_t s_Cfg = {
 	.ble_chan_ass_en = 0,
 	.vhci_enabled = 1,
 	.adv_rsv_cnt = 1,
-	.conn_rsv_cnt = 1,
 	.config_magic = 0x5A5AA5A5,
 };
 
@@ -954,6 +953,9 @@ int Esp32C6OsiInit(uint8_t Links, uint8_t Buffers, uint16_t DataLen, int8_t Powe
 	if (!s_Started && !s_Status)
 	{
 		s_Cfg.nimble_max_connections = Links;
+		// The controller queues the release of unreserved connection records.
+		// Keep each configured slot available for reuse at disconnect.
+		s_Cfg.conn_rsv_cnt = Links;
 		s_Cfg.ble_acl_buf_count = Buffers;
 		s_Cfg.ble_acl_buf_size = DataLen + 4U;
 		s_Cfg.ble_ll_tx_pwr_dbm = Power;

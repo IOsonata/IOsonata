@@ -200,8 +200,10 @@ Keep the UART terminal open at 1000000 baud, 8N1.
 4. Reset the C6. Check that the local identity is restored and the number
    of restored slots has decreased by one. Reconnect the phone. Its link
    should secure without a new comparison.
-5. The PC's old key should no longer restore encryption. If the PC keeps
-   trying the stale key, forget the device on the PC. Pair again and
+5. The PC's old key should no longer restore encryption. After the PC
+   disconnects, check that the first advertising enable returns status 0
+   and the phone can still exchange data. Repeat with the stale key.
+6. Forget the device on the PC. Pair again and
    verify the new comparison. Reset and verify both peers reconnect.
 
 ### C6 bond storage host test
@@ -351,6 +353,12 @@ pool and posts deferred events through `BtEvtQue()`. The task creation
 callback runs the one-time PHY and HCI setup. It creates no task or stack.
 The application continues to use the normal IOsonata event loop.
 
+The C6 port sets `conn_rsv_cnt` to the configured link count. Controller
+898f73c returns a reserved connection record directly to its free list.
+It queues the release of an unreserved record after reporting disconnect.
+With two links and only one reserved record, the next connectable advertising
+enable can return 0x07 while the second record is waiting for release.
+
 ## Host tests
 
 Run these commands from the repository root.
@@ -386,12 +394,15 @@ access mode and release of the memory grant. The second runs the installed contr
 and baseband functions. It tests a stopped RNG and a changing low byte through
 the production random callback. It checks startup, Reset Command
 Complete, an unsupported vendor command, extended advertising parameters
-and data, five broadcaster and five connectable enable/disable cycles,
-pool reuse, event cancellation and retry after queue refusal. It repeats
-the tests with zero, one and two configured links. It also drives the RTC interrupt
+and data, pool reuse, event cancellation and retry after queue refusal.
+For zero, one and two links it runs five broadcast cycles and checks that
+connectable advertising is refused when no slot is available. With one or
+two links it releases one record and immediately enables connectable
+advertising five times. The two-link test keeps the other record occupied.
+It also drives the RTC interrupt
 through the installed controller handler and checks rearming, cancellation,
 slot reuse and deferred dispatch.
-Each cycle checks the addresses of all three advertising descriptors
+Each successful enable checks the addresses of all three advertising descriptors
 against the configured SRAM range and models their completion before
 raising the schedule-end interrupt. It also injects a separate MAC status
 bit and verifies acknowledgement by the handler installed for source 4.
