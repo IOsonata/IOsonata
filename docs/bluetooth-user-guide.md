@@ -233,6 +233,12 @@ example to avoid leaving an S132 peer waiting for its Numeric Comparison
 procedure to time out. The example advertises as `BLESec` (distinct from
 `UARTDemo`). The plain `UartBleDemo` remains an open-link data bridge.
 
+The [nRF54L15 BleSecurityDemo](../ARM/Nordic/nRF54/nRF54L15/exemples/BleSecurityDemo/README.md)
+uses UART confirmation on the IBK-NRF54L15. Select `Debug` or `Release`
+for S145 and `Debug_SDC` or `Release_SDC` for SDC. Use the matching library
+configuration. The SDC bond region overlaps the S145 image, so restore
+the SoftDevice when switching back to S145.
+
 For sensitive services, set the service or characteristic `SecType` as well:
 application-level pairing policy alone does not protect an open GATT service.
 With `BTGAP_SECTYPE_LESC_MITM`, ATT access requires authenticated LESC
