@@ -312,7 +312,6 @@ bool BtAppSecInit(void)
 		// Bonds are stored through bt_bond_store on Nvm, not through a vendor peer
 		// manager. Printed so a persistence problem is not chased in the
 		// wrong layer.
-		STORE_PRINTF("STORE: bt_bond_store -> Nvm (HCI host)\r\n");
 		int storeRes = BtSmpBondNvmInit();
 		if (storeRes < 0)
 		{

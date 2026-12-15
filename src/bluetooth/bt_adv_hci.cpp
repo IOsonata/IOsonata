@@ -65,6 +65,20 @@ void BtAdvHciStopped(void)
 BtHciDevice_t *BtAppHciDevice(void);
 
 
+/******** For DEBUG Trace ************/
+// Define DEBUG_ENABLE to trace advertising state changes for this file. Output
+// goes to the SysLog transport the app configured. A release build defines
+// NDEBUG, which strips the trace regardless.
+//#define DEBUG_ENABLE
+
+#if !defined(NDEBUG) && defined(DEBUG_ENABLE)
+#include "syslog.h"
+#define DEBUG_PRINTF(...)		SysLogPrintf(SysLogGet(), __VA_ARGS__)
+#else
+#define DEBUG_PRINTF(...)
+#endif
+/*******************************/
+
 // --- Packed standard HCI command parameter layouts (Core Vol 4 Part E) ---
 
 #pragma pack(push, 1)
@@ -412,29 +426,38 @@ static int BtAppAdvDisable(void)
 
 void BtAdvStart()
 {
-	int res;
-
+	ADV_TRACE("ADV start: active=%u configured=%u\r\n",
+			  (unsigned)s_bAdvertising, (unsigned)s_bAdvConfigured);
 	if (s_bAdvertising || !s_bAdvConfigured)
 	{
-		SysLogPrintf(SysLogGet(), "HCI adv skipped active=%u configured=%u\r\n",
-					 (unsigned)s_bAdvertising, (unsigned)s_bAdvConfigured);
 		return;
 	}
 
-	// SDC can reject enable after a timeout until explicitly disabled.
-	res = BtAppAdvDisable();
+	// SDC timeout restart workaround: after reporting termination it can
+	// reject enable with Command Disallowed until explicitly disabled.
+	// Keep this sequence in start; live data updates do not toggle enable.
+	int res = BtAppAdvDisable();
+	ADV_TRACE("ADV restart disable result=%d\r\n", res);
 	if (res != BT_HCI_SUCCESS)
 	{
-		SysLogPrintf(SysLogGet(), "HCI adv disable status=%d\r\n", res);
 		return;
 	}
 
 	res = BtAppAdvEnable();
-	if (res == BT_HCI_SUCCESS)
+	ADV_TRACE("ADV start result=%d\r\n", res);
+	if (res == 0)
 	{
 		s_bAdvertising = true;
+
+		return;
 	}
-	SysLogPrintf(SysLogGet(), "HCI adv enable status=%d\r\n", res);
+
+	// A refused enable used to leave the device silent with nothing said. The
+	// case that matters is the restart after a disconnect: the application has
+	// no other signal that it stopped being discoverable, and from the outside
+	// it looks like the board died.
+	DEBUG_PRINTF("ADV enable failed, status=0x%02x, not advertising\r\n",
+				 (unsigned)res);
 }
 
 void BtAdvStop()

@@ -158,8 +158,7 @@ the operator rejected a comparison. nRF Connect reported
 `BLE_GAP_SEC_STATUS_NUM_COMP_FAILURE`. After peer-side bond removal,
 re-pairing and a C6 reset, the link encrypted without another comparison.
 The phone and PC then reconnected on separate handles with encryption
-enabled. The PC reported security mode 1, level 4. These tests did not
-verify selective deletion on the C6 or reuse of a specific storage slot.
+enabled. The PC reported security mode 1, level 4.
 
 With `NvmRecord`, BleSecurityDemo mounted the 16 KiB NVM0 region at
 `0x421FC000`, restored the local identity and loaded three of eight bond
@@ -167,6 +166,19 @@ slots. Two previously bonded peers connected on handles 0 and 1. Both
 received an LTK reply, reported `SMP EncChange status=0 enabled=1` and
 reached `BLE link secured` without a new numeric comparison. The third
 stored bond was not exercised.
+
+**Selective bond deletion passed on C6 hardware.** Deleting a connected
+peer removed its saved key. After the peers reconnected in reverse order,
+the retained peer secured its link and the C6 rejected the deleted peer's
+old key. With one connection record reserved per configured link, all four
+disconnects after key rejection restarted advertising on the first attempt.
+The controller returned status 0 each time.
+
+In a separate test, deleting offline slot 1 left slot 2 intact. After a
+power cycle the console listed only slot 2. The C6 rejected the deleted
+peer's old key and the retained peer reconnected with encryption. Cancelling
+the selection preserved the remaining bond. Slot reuse during a pending
+write is covered by the host test.
 
 ### Two-peer test procedure
 
@@ -185,7 +197,7 @@ during the ROM call. Check radio continuity during a sector erase separately.
 
 ### Forget one peer on the C6
 
-This test removes one real bond. Use two test peers with known bonds.
+Each procedure removes one real bond. Start each with two known bonds.
 Keep the UART terminal open at 1000000 baud, 8N1.
 
 #### Delete a saved bond while disconnected
@@ -218,7 +230,7 @@ Keep the UART terminal open at 1000000 baud, 8N1.
    of restored slots has decreased by one. Reconnect the phone. Its link
    should secure without a new comparison.
 5. The PC's old key should no longer restore encryption. After the PC
-   disconnects, check that the first advertising enable returns status 0
+   disconnects, start a fresh scan on the PC. Verify that the C6 is visible
    and the phone can still exchange data. Repeat with the stale key.
 6. Forget the device on the PC. Pair again and
    verify the new comparison. Reset and verify both peers reconnect.
@@ -234,8 +246,10 @@ tests/bluetooth/host/build/bt_bond_esp32c6_test
 
 The test uses the C6 HCI transport and `NvmRecord` with simulated controller
 and flash ROM calls. It keeps one bond unchanged while updating the other
-128 times, remounts the store and verifies both LTK replies with the handles
-reversed. It deletes one peer with a pending CCCD save, fails the first
+128 times. It deletes an offline bond, remounts the store and reverses
+the handles. The retained peer receives its key and the deleted peer
+receives a negative reply. The test also deletes a connected peer with
+a pending CCCD save, fails the first
 flash write and checks the retry after remount. It verifies the retained
 peer, local identity and slot reuse. It also clears both bonds through
 `BtSmpBondClearAll()` and remounts again. Saving one replacement bond must

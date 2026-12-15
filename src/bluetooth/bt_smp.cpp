@@ -57,7 +57,7 @@ SOFTWARE.
 // app configured (UART, USB, RTT, BLE, or any other DeviceIntrf); the trace
 // does not assume a transport. A release build defines NDEBUG, which strips all
 // trace regardless of DEBUG_ENABLE.
-#define DEBUG_ENABLE
+//#define DEBUG_ENABLE
 
 #if !defined(NDEBUG) && defined(DEBUG_ENABLE)
 #include "syslog.h"
@@ -2982,23 +2982,6 @@ void BtSmpDhKeyReady(BtHciDevice_t * const pDev, uint8_t Status, const uint8_t *
 			continue;
 		}
 		memcpy(pLink->Ctx.LocalConfirm, cf.Value, 16);
-
-#if !defined(NDEBUG) && defined(DEBUG_ENABLE)
-		{
-			// Trace-only self-check: recompute Cb to confirm f4 is deterministic.
-			uint8_t cb2[16];
-			if (!SmpF4(localX, peerX, pLink->Ctx.LocalRand, 0, cb2))
-			{
-				SmpSendFailed(s_pSmpActiveDev, pLink->ConnHdl, BT_SMP_ERR_UNSPECIFIED);
-				BtSmpPairingAttemptFailed(pLink->ConnHdl, BtSmpMsTick());
-				SmpAbortPairing(pLink);
-				continue;
-			}
-			bool stable = (memcmp(cb2, cf.Value, 16) == 0);
-			DEBUG_PRINTF("Cb stable=%d firstbyte=%02x Nb0=%02x\r\n",
-					  stable ? 1 : 0, cf.Value[0], pLink->Ctx.LocalRand[0]);
-		}
-#endif
 
 		SmpSend(pDev, pLink->ConnHdl, &cf, sizeof(cf));
 

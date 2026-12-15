@@ -62,8 +62,6 @@ static int BondStoreEnsureReady(void)
 		return 0;
 	}
 
-	BOND_PRINTF("Bond store: mounting NVM records\r\n");
-
 	if (s_BondIntrf.Init() == false)
 	{
 		BOND_PRINTF("Bond store: memory interface init failed\r\n");
@@ -80,30 +78,11 @@ static int BondStoreEnsureReady(void)
 		return -ENODEV;
 	}
 
-	BOND_PRINTF("Bond store: linker NVM%d at %08lX size %08lX\r\n",
-				BT_SMP_BOND_REGION_NO, (unsigned long)cfg.BaseAddr,
-				(unsigned long)cfg.TotalSize);
-
-	BOND_PRINTF("Bond store: dev %lu bytes, erase %lu, sect %lu, page %lu, wr %lu, addr %lu\r\n",
-				(unsigned long)cfg.TotalSize, (unsigned long)cfg.EraseSize,
-				(unsigned long)cfg.SectorSize, (unsigned long)cfg.PageSize,
-				(unsigned long)cfg.WriteGran, (unsigned long)cfg.AddrSize);
-
 	if (s_BondMem.Init(cfg, &s_BondIntrf, 0, 0) == false)
 	{
 		BOND_PRINTF("Bond store: Nvm init failed\r\n");
 		return -EIO;
 	}
-
-	BOND_PRINTF("Bond store: Nvm ok, size %lu, sector %lu, wr %lu\r\n",
-				(unsigned long)s_BondMem.Size(),
-				(unsigned long)s_BondMem.LogicalSectorSize(),
-				(unsigned long)s_BondMem.WriteGran());
-
-	uint32_t first = 0;
-	int rd = s_BondMem.Read(0, &first, sizeof(first));
-	BOND_PRINTF("Bond store: raw [0] = %08lX (read %d)\r\n",
-				(unsigned long)first, rd);
 
 	int r = BtBondStoreInit(&s_BondMem);
 	if (r != 0)
@@ -286,11 +265,6 @@ static void BondSaveHandler(uint32_t Evt, void *pCtx)
 			{
 				BOND_PRINTF("Bond store: deleted slot %d\r\n", slot);
 			}
-			else
-			{
-				BOND_PRINTF("Bond store: save slot %d len %u -> %d\r\n", slot,
-							(unsigned)len, (int)result);
-			}
 		}
 	}
 
@@ -419,8 +393,6 @@ void BtSmpBondErase(void)
 
 int BtSmpBondNvmInit(void)
 {
-	BOND_PRINTF("Bond store: BtSmpBondNvmInit, arming the store\r\n");
-
 	if (BtSmpBondSlotCount() > BT_SMP_BOND_PEND_MAX)
 	{
 		BOND_PRINTF("Bond store: %d bond slots, only %d can be marked, refusing\r\n",
