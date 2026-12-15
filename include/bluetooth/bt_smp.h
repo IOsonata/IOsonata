@@ -817,6 +817,36 @@ bool BtSmpBondLtkLookup(uint16_t ConnHdl, uint64_t Rand, uint16_t Ediv, uint8_t 
  * @return	true when a valid record was copied to pKeys.
  */
 bool BtSmpBondKeysLookup(uint16_t ConnHdl, uint64_t Rand, uint16_t Ediv, BtSmpKeys_t *pKeys);
+
+/**
+ * @brief Forget the bond for the peer currently connected on ConnHdl.
+ *
+ * Call from the BLE application event context. The active link keeps its
+ * encryption until disconnect. Other peers and the local identity are
+ * unchanged. Persistent storage runs through the normal deferred save path.
+ *
+ * @return true when removed from RAM, false for an unknown or unbonded peer.
+ *         Wait for pending storage work before resetting the device.
+ */
+bool BtSmpBondDelete(uint16_t ConnHdl);
+
+/**
+ * @brief Read a saved peer address without exposing keys or requiring a link.
+ *
+ * Scan slots from zero to BtSmpBondSlotCount() - 1. Empty slots return false.
+ * Returns the identity address when available, otherwise the address recorded
+ * at pairing. Use the returned type and address with BtSmpBondDeleteSlot.
+ */
+bool BtSmpBondPeerGet(int Slot, uint8_t *pAddrType, uint8_t Addr[6]);
+
+/**
+ * @brief Forget a saved peer from the BLE application event context.
+ *
+ * The slot must still contain the selected address and type. The same
+ * deferred storage and active link rules apply as for BtSmpBondDelete.
+ */
+bool BtSmpBondDeleteSlot(int Slot, uint8_t AddrType, const uint8_t Addr[6]);
+
 void BtSmpBondClearAll(void);
 
 // True if a stored bond exists for the peer on ConnHdl (matched on link address).
@@ -836,6 +866,7 @@ uint8_t BtSmpBondCccdGet(uint16_t ConnHdl, uint16_t *pHdl, uint16_t *pValue, uin
  *
  * BtSmpBondSave   : generic layer calls this when slot Slot changes; the
  *					 platform writes the Len-byte blob at pBond to NVM.
+ *                     A null pointer and zero length request deletion of Slot.
  * BtSmpBondLoad   : generic layer calls this once at BtSmpInit; the platform
  *					 reads NVM and calls BtSmpBondRestore for each saved slot.
  * BtSmpBondErase  : generic layer calls this from BtSmpBondClearAll; the
@@ -858,7 +889,7 @@ void BtSmpBondErase(void);
  *					     the same blob BtSmpBondSave is handed, produced on demand,
  *					     so a platform that defers its write can read the slot back
  *					     when it is ready to write instead of keeping a copy of it.
- *					     Returns the number of bytes written, or 0 if Slot is out of
+ *					     Returns the number of bytes written, or 0 if Slot is empty, out of
  *					     range or pBuff is smaller than BtSmpBondRecordSize().
  */
 int    BtSmpBondSlotCount(void);

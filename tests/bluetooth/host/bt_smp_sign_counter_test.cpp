@@ -307,6 +307,20 @@ void TestResolvedIdentityLookup()
 	BT_CHECK(s_Test, BtSmpBondKeysLookup(kConnHdl, 0, 0, &restored));
 	BT_CHECK(s_Test, std::memcmp(restored.Ltk, s_Keys.Ltk,
 								sizeof(restored.Ltk)) == 0);
+	uint8_t type;
+	uint8_t addr[6];
+	uint8_t irk[16];
+
+	BT_CHECK(s_Test, BtSmpBondIdentityGet(0, &type, addr, irk));
+	BT_CHECK(s_Test, !std::memcmp(irk, s_Keys.Irk, sizeof(irk)));
+	BT_CHECK(s_Test, BtSmpBondPeerGet(0, &type, addr));
+	BT_CHECK(s_Test, type == BTADDR_TYPE_RAND && !std::memcmp(addr, identity, sizeof(addr)));
+	s_Peer.Conn.Sec.Flags |= BT_GAP_SEC_FLAG_BONDED;
+	BT_CHECK(s_Test, BtSmpBondDeleteSlot(0, type, addr));
+	BT_CHECK(s_Test, !(s_Peer.Conn.Sec.Flags & BT_GAP_SEC_FLAG_BONDED));
+	BT_CHECK(s_Test, !BtSmpBondKeysLookup(kConnHdl, 0, 0, &restored));
+	BT_CHECK(s_Test, s_LastSlot == 0 && s_LastRecordLen == 0);
+	BT_CHECK(s_Test, !BtSmpBondDelete(kConnHdl));
 }
 
 void TestRepeatedAttemptBackoff()
@@ -483,6 +497,16 @@ void TestRepeatedAttemptSaturationPreservesPenalty()
 
 } // namespace
 
+
+extern "C" uint16_t BtPeerCount(void)
+{
+	return 1;
+}
+
+extern "C" BtDevice_t *BtPeerSlot(uint16_t Idx)
+{
+	return Idx == 0 ? &s_Peer : nullptr;
+}
 
 extern "C" BtDevice_t *BtPeerFindByHdl(uint16_t Hdl)
 {

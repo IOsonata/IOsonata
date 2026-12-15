@@ -38,6 +38,9 @@ SOFTWARE.
 #include "bluetooth/bt_app.h"
 #include "bluetooth/bt_hci.h"
 #include "bluetooth/bt_peer.h"
+#if defined(TEST_SECURITY)
+#include "bluetooth/bt_smp.h"
+#endif
 #if defined(ESP32C3)
 #include "esp32_bt_hci.h"
 #include "bluetooth/bt_hci_h4.h"
@@ -89,10 +92,12 @@ static uint8_t s_Reply[22] = { BT_HCI_EVT_COMMAND_COMPLETE, 4, 1 };
 #if defined(TEST_SECURITY)
 static bool s_SecurityRequest[2];
 static bool s_KeySent[2];
+static bool s_KeyRejected;
 static unsigned s_Secured[2];
 static uint8_t s_ExpectedKey[2];
 void TestFlash();
 void TestBond();
+void TestOfflineDelete();
 void TestBondClear();
 void EncryptBlock(const uint8_t *pParam, uint8_t *pReply);
 #endif
@@ -120,6 +125,13 @@ static void Command(const uint8_t *pkt)
 			s_Buffers = true;
 			break;
 #if defined(TEST_SECURITY)
+		case BT_HCI_CMD_CTLR_LONGTERM_KEY_REQUEST_NEG_REPLY:
+			assert(pkt[2] == 2 && pkt[3] == 1 && !pkt[4]);
+			s_KeyRejected = true;
+			s_Reply[1] += 2;
+			s_Reply[6] = pkt[3];
+			s_Reply[7] = 0;
+			break;
 		case BT_HCI_CMD_CTLR_LONGTERM_KEY_REQUEST_REPLY:
 			assert(pkt[2] == 18 && pkt[3] < 2 && !pkt[4]);
 			assert(!s_KeySent[pkt[3]] && s_ExpectedKey[pkt[3]]);
@@ -569,6 +581,23 @@ static void Reconnect(uint8_t Handle, uint8_t Peer, uint8_t Key)
 	Dispatch();
 	assert(s_Secured[Handle] == 1);
 }
+
+static void TestMissingKey()
+{
+	uint8_t request[15] = { 0x3e, 13, 5, 1 };
+	BtConnSec_t sec = {};
+
+	Connect(1, 0);
+	assert(!s_Advertising);
+	assert(!s_Event(request, s_CtlrCtx));
+	Dispatch();
+	assert(s_KeyRejected && !s_KeySent[1] && !s_Secured[1]);
+	Disconnect(1);
+	assert(s_Connected[0] && s_Advertising);
+	assert(BtGapConnSecGet(0, &sec));
+	assert(sec.Level == BT_GAP_SEC_LEVEL_LESC_AUTH);
+	assert(sec.Flags & BT_GAP_SEC_FLAG_BONDED);
+}
 #else
 static void TestLink()
 {
@@ -606,6 +635,8 @@ int main()
 	static BtAppCfg_t cfg = {};
 
 #if defined(TEST_SECURITY)
+	BtSmpKeys_t forgotten = {};
+
 	TestFlash();
 	cfg.SecType = BTGAP_SECTYPE_LESC_MITM;
 	cfg.SecExchg = BTAPP_SECEXCHG_DISPLAY | BTAPP_SECEXCHG_YESNO;
@@ -645,11 +676,19 @@ int main()
 	Connect(1, 1);
 	assert(s_SecurityRequest[0] && s_SecurityRequest[1]);
 	TestBond();
+	assert(BtSmpBondKeysLookup(0, 0, 0, &forgotten));
 	Disconnect(0);
 	Disconnect(1);
+	assert(!BtSmpBondDelete(0));
+	TestOfflineDelete();
 
 	// Reverse the handles to check that key selection follows peer identity.
 	Reconnect(0, 1, 0xa5);
+	TestMissingKey();
+	Connect(1, 0);
+	assert(BtSmpBondAdd(1, &forgotten));
+	Dispatch();
+	Disconnect(1);
 	Reconnect(1, 0, 128);
 	TestBondClear();
 	Disconnect(0);

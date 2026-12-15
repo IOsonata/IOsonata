@@ -50,6 +50,7 @@ SOFTWARE.
 #include "bluetooth/bt_smp.h"
 #include "bluetooth/bt_peer.h"
 #include "bluetooth/bt_dev.h"
+#include "bluetooth/bt_gap.h"
 
 #ifndef BT_SMP_BOND_MAX
 #define BT_SMP_BOND_MAX		8
@@ -326,6 +327,11 @@ size_t BtSmpBondSerialize(int Slot, void *pBuff, size_t BuffLen)
 	record.Length = (uint16_t)sizeof(record);
 
 	uint32_t state = BtSmpBondTableEnter();
+	if (!s_pBtSmpBondTable[Slot].bValid)
+	{
+		BtSmpBondTableExit(state);
+		return 0;
+	}
 	memcpy(&record.Bond, &s_pBtSmpBondTable[Slot], sizeof(record.Bond));
 	uint32_t durable = s_pBtSmpSignState[Slot].DurableHigh.load();
 	uint32_t pending = s_pBtSmpSignState[Slot].PendingHigh.load();
@@ -611,68 +617,68 @@ static bool BtSmpAddrIdentityType(uint8_t AddrType, const uint8_t Addr[6],
 	return false;
 }
 
+// The caller holds the bond table lock.
+static bool BtSmpBondPeerCopy(const BtSmpBond_t *pBond, uint8_t *pType,
+							  uint8_t Addr[6], uint8_t *pIrk)
+{
+	uint8_t type;
+	const uint8_t *addr;
+	static const uint8_t zero[6] = {};
+
+	if (!pBond->bValid || (pIrk && !BtSmpBondHasIrk(pBond)))
+	{
+		return false;
+	}
+
+	addr = pBond->PeerAddr;
+	if (BtSmpBondHasIrk(pBond) && memcmp(pBond->Keys.IdAddr, zero, 6) &&
+		BtSmpAddrIdentityType(pBond->Keys.IdAddrType, pBond->Keys.IdAddr, &type))
+	{
+		addr = pBond->Keys.IdAddr;
+	}
+	else if (!memcmp(addr, zero, 6) ||
+			 !BtSmpAddrIdentityType(pBond->PeerAddrType, addr, &type))
+	{
+		if (pIrk)
+		{
+			return false;
+		}
+		type = pBond->PeerAddrType;
+	}
+
+	*pType = type;
+	memcpy(Addr, addr, 6);
+	if (pIrk)
+	{
+		memcpy(pIrk, pBond->Keys.Irk, 16);
+	}
+	return true;
+}
+
+static bool BtSmpBondPeerRead(int Slot, uint8_t *pType, uint8_t Addr[6], uint8_t *pIrk)
+{
+	uint32_t state;
+	bool valid;
+
+	if (Slot < 0 || Slot >= BT_SMP_BOND_MAX || !pType || !Addr || !s_pBtSmpBondTable)
+	{
+		return false;
+	}
+	state = BtSmpBondTableEnter();
+	valid = BtSmpBondPeerCopy(&s_pBtSmpBondTable[Slot], pType, Addr, pIrk);
+	BtSmpBondTableExit(state);
+	return valid;
+}
+
 bool BtSmpBondIdentityGet(int Slot, uint8_t *pAddrType, uint8_t Addr[6],
 						 uint8_t Irk[16])
 {
-	if (Slot < 0 || Slot >= BT_SMP_BOND_MAX || pAddrType == nullptr ||
-		Addr == nullptr || Irk == nullptr || s_pBtSmpBondTable == nullptr)
-	{
-		return false;
-	}
+	return Irk && BtSmpBondPeerRead(Slot, pAddrType, Addr, Irk);
+}
 
-	uint32_t state = BtSmpBondTableEnter();
-	const BtSmpBond_t *pBond = &s_pBtSmpBondTable[Slot];
-	bool valid = pBond->bValid && BtSmpBondHasIrk(pBond);
-	uint8_t addrType = 0;
-	uint8_t addr[6] = {};
-	uint8_t irk[16] = {};
-
-	if (valid)
-	{
-		uint8_t identityType;
-		uint8_t idNonzero = 0;
-		uint8_t peerNonzero = 0;
-		for (int i = 0; i < 6; i++)
-		{
-			idNonzero |= pBond->Keys.IdAddr[i];
-			peerNonzero |= pBond->PeerAddr[i];
-		}
-		if (idNonzero != 0 &&
-			BtSmpAddrIdentityType(pBond->Keys.IdAddrType,
-								  pBond->Keys.IdAddr, &identityType))
-		{
-			addrType = identityType;
-			memcpy(addr, pBond->Keys.IdAddr, sizeof(addr));
-		}
-		else if (peerNonzero != 0 &&
-			BtSmpAddrIdentityType(pBond->PeerAddrType,
-									 pBond->PeerAddr, &identityType))
-		{
-			addrType = identityType;
-			memcpy(addr, pBond->PeerAddr, sizeof(addr));
-		}
-		else
-		{
-			valid = false;
-		}
-		if (valid)
-		{
-			memcpy(irk, pBond->Keys.Irk, sizeof(irk));
-		}
-	}
-	BtSmpBondTableExit(state);
-
-	if (!valid)
-	{
-		CryptoSecureWipe(irk, sizeof(irk));
-		return false;
-	}
-
-	*pAddrType = addrType;
-	memcpy(Addr, addr, sizeof(addr));
-	memcpy(Irk, irk, sizeof(irk));
-	CryptoSecureWipe(irk, sizeof(irk));
-	return true;
+bool BtSmpBondPeerGet(int Slot, uint8_t *pAddrType, uint8_t Addr[6])
+{
+	return BtSmpBondPeerRead(Slot, pAddrType, Addr, nullptr);
 }
 
 static int BtSmpBondFindByAddr(uint8_t AddrType, const uint8_t Addr[6])
@@ -1381,6 +1387,72 @@ static bool BtSmpSignVerifyImpl(uint16_t ConnHdl, const uint8_t *pMsg, size_t Ms
 	}
 
 	return true;
+}
+
+static bool BtSmpBondRemove(int Slot, BtDevice_t *pPeer,
+							uint8_t AddrType, const uint8_t Addr[6])
+{
+	uint8_t type;
+	uint8_t addr[6];
+	uint32_t state = BtSmpBondTableEnter();
+
+	// Check the selection and erase under the same lock.
+	if (Addr && (!BtSmpBondPeerCopy(&s_pBtSmpBondTable[Slot], &type, addr, nullptr) ||
+				 type != AddrType || memcmp(addr, Addr, sizeof(addr))))
+	{
+		BtSmpBondTableExit(state);
+		return false;
+	}
+
+	CryptoSecureWipe(&s_pBtSmpBondTable[Slot], sizeof(BtSmpBond_t));
+	BtSmpSignStateReset(Slot, 0U, 0U);
+	if (pPeer)
+	{
+		pPeer->Conn.Sec.Flags &= ~BT_GAP_SEC_FLAG_BONDED;
+	}
+	BtSmpBondTableExit(state);
+	BtSmpBondSave(Slot, nullptr, 0);
+	return true;
+}
+
+bool BtSmpBondDelete(uint16_t ConnHdl)
+{
+	BtDevice_t *pPeer = BtPeerFindByHdl(ConnHdl);
+	int slot;
+
+	if (!pPeer)
+	{
+		return false;
+	}
+	slot = BtSmpBondFindByAddr(pPeer->Conn.PeerAddrType, pPeer->Conn.PeerAddr);
+	if (slot < 0)
+	{
+		return false;
+	}
+	return BtSmpBondRemove(slot, pPeer, 0, nullptr);
+}
+
+bool BtSmpBondDeleteSlot(int Slot, uint8_t AddrType, const uint8_t Addr[6])
+{
+	BtDevice_t *pPeer;
+	uint16_t count = BtPeerCount();
+
+	if (!Addr || Slot < 0 || Slot >= BT_SMP_BOND_MAX || !s_pBtSmpBondTable)
+	{
+		return false;
+	}
+
+	// A connected peer may be using a different private address.
+	for (uint16_t i = 0; i < count; i++)
+	{
+		pPeer = BtPeerSlot(i);
+		if (pPeer && pPeer->Conn.Hdl != BT_CONN_HDL_INVALID &&
+			BtSmpBondFindByAddr(pPeer->Conn.PeerAddrType, pPeer->Conn.PeerAddr) == Slot)
+		{
+			return BtSmpBondRemove(Slot, pPeer, AddrType, Addr);
+		}
+	}
+	return BtSmpBondRemove(Slot, nullptr, AddrType, Addr);
 }
 
 void BtSmpBondClearAll(void)

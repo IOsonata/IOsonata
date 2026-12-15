@@ -326,6 +326,10 @@ static bool TestCallout(void)
 	return true;
 }
 
+extern "C" void *r_ble_ll_conn_sm_fetch_new(void);
+extern "C" void r_ble_ll_conn_sm_retrieve(void *pConn);
+extern "C" int r_ble_ll_conn_sm_find_available(void);
+
 static int Test(void)
 {
 	static const uint8_t reset[] = { 3, 12, 0 };
@@ -341,6 +345,8 @@ static int Test(void)
 	static uint8_t enable[] = { 0x39, 0x20, 6, 1, 1, 0, 100, 0, 0 };
 	static const uint8_t disable[] = { 0x39, 0x20, 6, 0, 1, 0, 0, 0, 0 };
 	Event_t evt = { 0 };
+	void *retained = NULL;
+	void *closing;
 	uint32_t old;
 	uint32_t used[sizeof(s_Pool) / sizeof(s_Pool[0])];
 	unsigned j;
@@ -410,7 +416,7 @@ static int Test(void)
 	REG32(0x60099000U) = 1;
 	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) || Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) || s_IrqMask != 0x90 ||
 		s_HfUsers != 1 || s_Cfg.rtc_freq != 100000U || s_Cfg.cpu_freq_mhz != 160 ||
-		s_Cfg.ble_chan_ass_en != 0 ||
+		s_Cfg.ble_chan_ass_en != 0 || s_Cfg.conn_rsv_cnt != TEST_LINKS ||
 		s_Cfg.nimble_max_connections != TEST_LINKS || s_Cfg.ble_acl_buf_count != 10 ||
 		s_Cfg.ble_acl_buf_size != 255 || s_Cfg.main_xtal_freq != 40 || (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS))
 	{
@@ -454,6 +460,34 @@ static int Test(void)
 				return 18;
 			}
 		}
+		if (i >= 5)
+		{
+			// Keep the first link occupied on a two-link controller.
+			if (i == 5 && TEST_LINKS == 2)
+			{
+				retained = r_ble_ll_conn_sm_fetch_new();
+				if (!retained)
+				{
+					return 27;
+				}
+			}
+			closing = TEST_LINKS ? r_ble_ll_conn_sm_fetch_new() : NULL;
+			if (TEST_LINKS && (!closing || closing == retained))
+			{
+				return 28;
+			}
+			// A broadcaster and a full controller have no available slot.
+			if (r_ble_ll_conn_sm_find_available() || !Command(enable, 0x07))
+			{
+				return 29;
+			}
+			if (!closing)
+			{
+				continue;
+			}
+			// Enable immediately, before any queued release event can run.
+			r_ble_ll_conn_sm_retrieve(closing);
+		}
 		if (!Command(enable, 0) || !s_MacHandler)
 		{
 			return 4;
@@ -485,6 +519,10 @@ static int Test(void)
 			}
 			used[j] = __builtin_popcount(s_Pool[j].Busy);
 		}
+	}
+	if (retained)
+	{
+		r_ble_ll_conn_sm_retrieve(retained);
 	}
 	if (!TestCallout())
 	{

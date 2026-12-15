@@ -28,9 +28,9 @@ libraries, memory layouts or initialization code. On STM32WBA65I-DK1,
 Numeric Comparison, encrypted transfer and bonded reconnect after reset have
 recorded hardware results. See [WBA security integration](../ARM/ST/STM32WBAxx/SECURITY.md)
 and [Supported Targets](supported-targets.md) for their scope and remaining limits.
-On ESP32-C6, advertising, a peripheral serving two centrals at once and
-scanning have recorded hardware results. Central connection, pairing, bonding
-and controller sleep await board validation. The C6 NVM stores bond keys in
+ESP32-C6 hardware checks cover advertising, scanning, central connection,
+pairing and encrypted reconnection of two bonded peers. Controller sleep
+still needs board validation. The C6 NVM stores bond keys in
 plaintext and refuses to start when flash encryption is active.
 
 In IOcomposer, open the target's `ioc/` directory, build its matching MCU
@@ -258,6 +258,35 @@ Validate reconnect both before and after power cycling, and exercise storage
 failure and bond deletion. Keep bond storage separate from firmware and any
 USB MSC medium. The small `ble_smp_test.cpp` demo is not a substitute for
 persistent-bond validation.
+
+### Forget one saved peer
+
+A saved bond can be removed while the peer is offline. In the BLE application
+event handler, scan slots from zero through `BtSmpBondSlotCount() - 1`.
+Call `BtSmpBondPeerGet(slot, &type, addr)` for each slot and skip empty ones.
+Show the address and type to the user. The address is the peer identity
+when available, otherwise it is the address recorded during pairing.
+A private address may differ from the address seen during a later scan.
+
+After confirmation call `BtSmpBondDeleteSlot(slot, type, addr)` with the
+values shown to the user. A missing slot or a different address or type
+returns `false` without deleting a bond. No keys are needed by the application.
+
+For a connected peer, you can also call `BtSmpBondDelete(ConnHdl)` from the
+application event handler while the selected peer is connected. Use the
+current connection handle. The handle can change on each connection.
+
+An unknown or unbonded handle returns `false`.
+
+Both operations discard the peer's keys, signing state and
+saved CCCDs. The local identity and other bonds remain. The current link
+stays encrypted until disconnection.
+
+With NVM enabled, `true` confirms the RAM change. Keep processing events
+until the deferred deletion completes before resetting. A reset before
+the write commits can restore the old bond. The remote device keeps its
+own copy until its user forgets the pairing. See the
+[C6 console procedure](../tests/esp32/BleRadioTest.md#forget-one-peer-on-the-c6).
 
 ## Periodic advertising and synchronization
 

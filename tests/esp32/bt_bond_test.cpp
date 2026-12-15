@@ -130,6 +130,11 @@ void TestBond()
 	keys.bAuthenticated = true;
 	keys.EncKeySize = 16;
 	memcpy(keys.IdAddr, addr, sizeof(addr));
+	// Allocate in handle order. On reconnect, handle 1 will refer to slot 0.
+	memset(keys.Ltk, 0x52, sizeof(keys.Ltk));
+	assert(BtSmpBondAdd(0, &keys));
+	Dispatch();
+
 	// Leave one peer unchanged as the other peer rotates through the store.
 	keys.IdAddr[0] = 1;
 	memset(keys.Ltk, 0xa5, sizeof(keys.Ltk));
@@ -163,11 +168,111 @@ void TestBond()
 	assert(!s_Suspended);
 }
 
+static void RemountBonds()
+{
+	uint8_t changed[16] = { 2 };
+
+	memcpy(s_Image, s_Flash, sizeof(s_Image));
+	assert(BtSmpLocalIrkSet(changed));
+	Dispatch();
+	BtSmpBondClearAll();
+	memcpy(s_Flash, s_Image, sizeof(s_Image));
+	assert(BtBondStoreInit(&s_BondMem) == 0);
+	BtSmpBondLoad();
+}
+
+void TestOfflineDelete()
+{
+	uint8_t addr[6];
+	uint8_t other[6];
+	uint8_t type;
+	uint8_t irk[16];
+	uint8_t otherType;
+
+	assert(!BtSmpBondPeerGet(-1, &type, addr));
+	assert(!BtSmpBondPeerGet(BtSmpBondSlotCount(), &type, addr));
+	assert(!BtSmpBondPeerGet(0, nullptr, addr));
+	assert(!BtSmpBondPeerGet(0, &type, nullptr));
+	assert(!BtSmpBondIdentityGet(0, &type, addr, irk));
+	assert(BtSmpBondPeerGet(0, &type, addr));
+	assert(BtSmpBondPeerGet(1, &otherType, other));
+	assert(!BtSmpBondDeleteSlot(0, type, nullptr));
+	assert(!BtSmpBondDeleteSlot(0, type ^ 1, addr));
+	assert(!BtSmpBondDeleteSlot(0, otherType, other));
+	assert(BtSmpBondDeleteSlot(0, type, addr));
+	assert(!BtSmpBondDeleteSlot(0, type, addr));
+	Dispatch();
+	RemountBonds();
+	assert(!BtSmpBondPeerGet(0, &type, addr));
+	assert(BtSmpBondPeerGet(1, &type, addr));
+	assert(type == otherType && !memcmp(addr, other, sizeof(addr)));
+	assert(BtSmpLocalIrkGet(irk) && irk[0] == 1);
+}
+
+static void TestBondDelete()
+{
+	BtSmpKeys_t kept = {};
+	BtSmpKeys_t removed = {};
+	BtSmpKeys_t restored = {};
+	BtConnSec_t sec = {};
+	uint8_t irk[16] = {};
+	uint16_t handle;
+	uint16_t value;
+
+	assert(BtSmpBondKeysLookup(0, 0, 0, &kept));
+	assert(BtSmpBondKeysLookup(1, 0, 0, &removed));
+	assert(!BtSmpBondDelete(BT_CONN_HDL_INVALID));
+	BtSmpBondCccdSave(0, 12, 1);
+	Dispatch();
+
+	// Delete while a subscription save is queued. Fail the first flash write.
+	BtSmpBondCccdSave(1, 13, 1);
+	assert(BtSmpBondDelete(1));
+	assert(!BtSmpBondDelete(1));
+	assert(BtSmpBonded(0) && !BtSmpBonded(1));
+	assert(BtGapConnSecGet(1, &sec));
+	assert(sec.Level == BT_GAP_SEC_LEVEL_LESC_AUTH);
+	assert(!(sec.Flags & BT_GAP_SEC_FLAG_BONDED));
+	assert(BtGapConnSecGet(0, &sec) && (sec.Flags & BT_GAP_SEC_FLAG_BONDED));
+	memcpy(s_Image, s_Flash, sizeof(s_Image));
+	s_Fail = true;
+	Dispatch();
+	s_Fail = false;
+	assert(!memcmp(s_Image, s_Flash, sizeof(s_Image)));
+	BtSmpBondNvmPoll();
+	BtSmpBondNvmPoll();
+	BtSmpBondNvmPoll();
+	Dispatch();
+	assert(memcmp(s_Image, s_Flash, sizeof(s_Image)));
+
+	RemountBonds();
+	assert(BtSmpLocalIrkGet(irk) && irk[0] == 1);
+	assert(!BtSmpBondKeysLookup(1, 0, 0, &restored));
+	assert(BtSmpBondKeysLookup(0, 0, 0, &restored));
+	assert(!memcmp(kept.Ltk, restored.Ltk, sizeof(kept.Ltk)));
+	assert(BtSmpBondCccdGet(0, &handle, &value, 1) == 1);
+	assert(handle == 12 && value == 1);
+
+	// Reuse the slot and replace it again before a pending delete runs.
+	assert(BtSmpBondAdd(1, &removed));
+	Dispatch();
+	assert(BtSmpBondDelete(1));
+	memset(removed.Ltk, 0x7b, sizeof(removed.Ltk));
+	assert(BtSmpBondAdd(1, &removed));
+	Dispatch();
+	RemountBonds();
+	assert(BtSmpBondKeysLookup(1, 0, 0, &restored));
+	assert(!memcmp(removed.Ltk, restored.Ltk, sizeof(removed.Ltk)));
+	assert(BtSmpBondCccdGet(1, &handle, &value, 1) == 0);
+	assert(BtSmpBonded(0));
+}
+
 void TestBondClear()
 {
 	BtSmpKeys_t keys = {};
 	BtSmpKeys_t replacement = {};
 
+	TestBondDelete();
 	assert(BtSmpBondKeysLookup(1, 0, 0, &replacement));
 
 	assert(BtSmpBonded(0) && BtSmpBonded(1));

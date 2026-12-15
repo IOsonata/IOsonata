@@ -158,8 +158,7 @@ the operator rejected a comparison. nRF Connect reported
 `BLE_GAP_SEC_STATUS_NUM_COMP_FAILURE`. After peer-side bond removal,
 re-pairing and a C6 reset, the link encrypted without another comparison.
 The phone and PC then reconnected on separate handles with encryption
-enabled. The PC reported security mode 1, level 4. These tests did not
-verify selective deletion on the C6 or reuse of a specific storage slot.
+enabled. The PC reported security mode 1, level 4.
 
 With `NvmRecord`, BleSecurityDemo mounted the 16 KiB NVM0 region at
 `0x421FC000`, restored the local identity and loaded three of eight bond
@@ -167,6 +166,19 @@ slots. Two previously bonded peers connected on handles 0 and 1. Both
 received an LTK reply, reported `SMP EncChange status=0 enabled=1` and
 reached `BLE link secured` without a new numeric comparison. The third
 stored bond was not exercised.
+
+**Selective bond deletion passed on C6 hardware.** Deleting a connected
+peer removed its saved key. After the peers reconnected in reverse order,
+the retained peer secured its link and the C6 rejected the deleted peer's
+old key. With one connection record reserved per configured link, all four
+disconnects after key rejection restarted advertising on the first attempt.
+The controller returned status 0 each time.
+
+In a separate test, deleting offline slot 1 left slot 2 intact. After a
+power cycle the console listed only slot 2. The C6 rejected the deleted
+peer's old key and the retained peer reconnected with encryption. Cancelling
+the selection preserved the remaining bond. Slot reuse during a pending
+write is covered by the host test.
 
 ### Two-peer test procedure
 
@@ -183,6 +195,46 @@ This checks peer-side removal and replacement. It does not delete a single
 bond from the C6. Flash operations run from SRAM with interrupts masked
 during the ROM call. Check radio continuity during a sector erase separately.
 
+### Forget one peer on the C6
+
+Each procedure removes one real bond. Start each with two known bonds.
+Keep the UART terminal open at 1000000 baud, 8N1.
+
+#### Delete a saved bond while disconnected
+
+1. Disconnect the PC and leave its bond on both devices. Keep the phone
+   connected or disconnect both peers.
+2. Send Ctrl-] on the C6 UART. Find the PC by its saved Bluetooth address.
+   The console lists occupied slots only. An address recorded during
+   pairing can differ from a current private address.
+3. For slot 1, type `s1` and press Enter. Check the address again.
+   Press Esc to cancel, then repeat and press `d` to delete. A bare
+   number selects a connected handle instead.
+4. Wait for `Bond store: deleted slot 1` before resetting. After reset,
+   verify the slot is absent with Ctrl-] and press Esc to exit.
+5. Verify that the phone still reconnects securely. The PC's old key
+   should fail. Remove the stale pairing on the PC before pairing again.
+
+#### Delete by connected handle
+
+1. Connect the phone first and the PC second. Note the handle in each
+   `BLE link secured` line. Keep both connected.
+2. On the local UART, send Ctrl-] (byte `0x1D`). At the prompt, type the
+   PC's decimal handle and press Enter. Esc cancels. The console reserves
+   this control byte at the start of a UART input block. Do not send the
+   command through a GATT write.
+3. Expect `Bond removal requested` for that handle. Wait for
+   `Bond store: deleted slot` before reset. The slot number can differ
+   from the connection handle. Both current links remain encrypted.
+4. Reset the C6. Check that the local identity is restored and the number
+   of restored slots has decreased by one. Reconnect the phone. Its link
+   should secure without a new comparison.
+5. The PC's old key should no longer restore encryption. After the PC
+   disconnects, start a fresh scan on the PC. Verify that the C6 is visible
+   and the phone can still exchange data. Repeat with the stale key.
+6. Forget the device on the PC. Pair again and
+   verify the new comparison. Reset and verify both peers reconnect.
+
 ### C6 bond storage host test
 
 Run from the repository root with micro-ecc installed.
@@ -194,8 +246,12 @@ tests/bluetooth/host/build/bt_bond_esp32c6_test
 
 The test uses the C6 HCI transport and `NvmRecord` with simulated controller
 and flash ROM calls. It keeps one bond unchanged while updating the other
-128 times, remounts the store and verifies both LTK replies with the handles
-reversed. It checks one secured callback per link, clears both bonds through
+128 times. It deletes an offline bond, remounts the store and reverses
+the handles. The retained peer receives its key and the deleted peer
+receives a negative reply. The test also deletes a connected peer with
+a pending CCCD save, fails the first
+flash write and checks the retry after remount. It verifies the retained
+peer, local identity and slot reuse. It also clears both bonds through
 `BtSmpBondClearAll()` and remounts again. Saving one replacement bond must
 leave the other peer absent. The test injects keys and does not perform
 over-the-air pairing.
@@ -328,6 +384,12 @@ pool and posts deferred events through `BtEvtQue()`. The task creation
 callback runs the one-time PHY and HCI setup. It creates no task or stack.
 The application continues to use the normal IOsonata event loop.
 
+The C6 port sets `conn_rsv_cnt` to the configured link count. Controller
+898f73c returns a reserved connection record directly to its free list.
+It queues the release of an unreserved record after reporting disconnect.
+With two links and only one reserved record, the next connectable advertising
+enable can return 0x07 while the second record is waiting for release.
+
 ## Host tests
 
 Run these commands from the repository root.
@@ -363,12 +425,15 @@ access mode and release of the memory grant. The second runs the installed contr
 and baseband functions. It tests a stopped RNG and a changing low byte through
 the production random callback. It checks startup, Reset Command
 Complete, an unsupported vendor command, extended advertising parameters
-and data, five broadcaster and five connectable enable/disable cycles,
-pool reuse, event cancellation and retry after queue refusal. It repeats
-the tests with zero, one and two configured links. It also drives the RTC interrupt
+and data, pool reuse, event cancellation and retry after queue refusal.
+For zero, one and two links it runs five broadcast cycles and checks that
+connectable advertising is refused when no slot is available. With one or
+two links it releases one record and immediately enables connectable
+advertising five times. The two-link test keeps the other record occupied.
+It also drives the RTC interrupt
 through the installed controller handler and checks rearming, cancellation,
 slot reuse and deferred dispatch.
-Each cycle checks the addresses of all three advertising descriptors
+Each successful enable checks the addresses of all three advertising descriptors
 against the configured SRAM range and models their completion before
 raising the schedule-end interrupt. It also injects a separate MAC status
 bit and verifies acknowledgement by the handler installed for source 4.
