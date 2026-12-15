@@ -181,6 +181,34 @@ static void RemountBonds()
 	BtSmpBondLoad();
 }
 
+void TestOfflineDelete()
+{
+	uint8_t addr[6];
+	uint8_t other[6];
+	uint8_t type;
+	uint8_t irk[16];
+	uint8_t otherType;
+
+	assert(!BtSmpBondPeerGet(-1, &type, addr));
+	assert(!BtSmpBondPeerGet(BtSmpBondSlotCount(), &type, addr));
+	assert(!BtSmpBondPeerGet(0, nullptr, addr));
+	assert(!BtSmpBondPeerGet(0, &type, nullptr));
+	assert(!BtSmpBondIdentityGet(0, &type, addr, irk));
+	assert(BtSmpBondPeerGet(0, &type, addr));
+	assert(BtSmpBondPeerGet(1, &otherType, other));
+	assert(!BtSmpBondDeleteSlot(0, type, nullptr));
+	assert(!BtSmpBondDeleteSlot(0, type ^ 1, addr));
+	assert(!BtSmpBondDeleteSlot(0, otherType, other));
+	assert(BtSmpBondDeleteSlot(0, type, addr));
+	assert(!BtSmpBondDeleteSlot(0, type, addr));
+	Dispatch();
+	RemountBonds();
+	assert(!BtSmpBondPeerGet(0, &type, addr));
+	assert(BtSmpBondPeerGet(1, &type, addr));
+	assert(type == otherType && !memcmp(addr, other, sizeof(addr)));
+	assert(BtSmpLocalIrkGet(irk) && irk[0] == 1);
+}
+
 static void TestBondDelete()
 {
 	BtSmpKeys_t kept = {};

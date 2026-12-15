@@ -3,8 +3,8 @@
 
 @brief	BLE security association-model demo over UART/BLE
 
-The UART confirmation console accepts Ctrl-] followed by the decimal link
-handle and Enter to forget one connected peer. Esc cancels the command.
+Ctrl-] lists saved bonds. Enter a decimal connection handle or s followed
+by a saved slot number. Confirm a saved address with d. Esc cancels.
 The IOsonata Bluetooth library handles pairing, bonding and key storage.
 Only application-specific user interaction is supplied through BtSmp callbacks.
 
@@ -276,7 +276,11 @@ Timer g_Timer;
 static volatile bool s_bUartRxPending = false;
 #ifdef BLE_SECURITY_UART_CONFIRM
 static bool s_DeletePrompt;
-static int s_DeleteHandle;
+static bool s_DeleteSlot;
+static bool s_DeleteConfirm;
+static int s_DeleteNumber;
+static uint8_t s_DeleteType;
+static uint8_t s_DeleteAddr[6];
 #endif
 
 void UartRxChedHandler(uint32_t Evt, void *pCtx);
@@ -379,7 +383,10 @@ void BtAppEvtDisconnected(uint16_t ConnHdl)
 {
 #ifdef BLE_SECURITY_UART_CONFIRM
 	// A later connection can reuse this handle.
-	s_DeletePrompt = false;
+	if (!s_DeleteSlot)
+	{
+		s_DeletePrompt = false;
+	}
 #endif
 	if (s_PairAwaiting && s_PairConn == ConnHdl)
 	{
@@ -650,54 +657,108 @@ void BtAppEvtConnected(uint16_t ConnHdl)
 }
 
 #ifdef BLE_SECURITY_UART_CONFIRM
+static void BondPrintAddr(int Slot, uint8_t Type, const uint8_t Addr[6])
+{
+	SysLogPrintf(SysLogGet(), "s%d  %02X:%02X:%02X:%02X:%02X:%02X  type %u\r\n",
+				 Slot, Addr[5], Addr[4], Addr[3], Addr[2], Addr[1], Addr[0], Type);
+}
+
 static bool BondDeleteInput(const uint8_t *pData, int Len)
 {
 	int i = 0;
+	int count;
+	uint8_t c;
 
 	if (!s_DeletePrompt)
 	{
-		if (Len == 0 || pData[0] != 0x1d)
+		if (Len <= 0 || pData[0] != 0x1d)
 		{
 			return false;
 		}
 		s_DeletePrompt = true;
-		s_DeleteHandle = -1;
+		s_DeleteSlot = false;
+		s_DeleteConfirm = false;
+		s_DeleteNumber = -1;
 		i++;
-		SysLogPrintf(SysLogGet(), "Forget bond: enter decimal handle or Esc to cancel\r\n");
+		count = BtSmpBondSlotCount();
+		for (int slot = 0; slot < count; slot++)
+		{
+			if (BtSmpBondPeerGet(slot, &s_DeleteType, s_DeleteAddr))
+			{
+				BondPrintAddr(slot, s_DeleteType, s_DeleteAddr);
+			}
+		}
+		SysLogPrintf(SysLogGet(), "Forget bond: s<slot> or connected handle, Enter. Esc cancels\r\n");
 	}
 
 	for (; i < Len; i++)
 	{
-		uint8_t c = pData[i];
-
+		c = pData[i];
+		if (s_DeleteConfirm)
+		{
+			if (c == '\r' || c == '\n')
+			{
+				continue;
+			}
+			s_DeletePrompt = false;
+			if (c != 'd' && c != 'D')
+			{
+				SysLogPrintf(SysLogGet(), "Bond removal cancelled\r\n");
+			}
+			else if (BtSmpBondDeleteSlot(s_DeleteNumber, s_DeleteType, s_DeleteAddr))
+			{
+				SysLogPrintf(SysLogGet(), "Bond removal requested (slot=%d)\r\n", s_DeleteNumber);
+			}
+			else
+			{
+				SysLogPrintf(SysLogGet(), "Saved bond changed. Select again\r\n");
+			}
+			break;
+		}
+		if ((c == 's' || c == 'S') && !s_DeleteSlot && s_DeleteNumber < 0)
+		{
+			s_DeleteSlot = true;
+			continue;
+		}
 		if (c >= '0' && c <= '9')
 		{
-			if (s_DeleteHandle < 0)
+			if (s_DeleteNumber < 0)
 			{
-				s_DeleteHandle = 0;
+				s_DeleteNumber = 0;
 			}
-			s_DeleteHandle = s_DeleteHandle * 10 + c - '0';
-			if (s_DeleteHandle < 0xffff)
+			s_DeleteNumber = s_DeleteNumber * 10 + c - '0';
+			if (s_DeleteNumber < 0xffff)
 			{
 				continue;
 			}
 		}
 
 		s_DeletePrompt = false;
-		if ((c == '\r' || c == '\n') && s_DeleteHandle >= 0)
+		if ((c != '\r' && c != '\n') || s_DeleteNumber < 0)
 		{
-			if (BtSmpBondDelete((uint16_t)s_DeleteHandle))
+			SysLogPrintf(SysLogGet(), "Bond removal cancelled\r\n");
+		}
+		else if (s_DeleteSlot)
+		{
+			if (BtSmpBondPeerGet(s_DeleteNumber, &s_DeleteType, s_DeleteAddr))
 			{
-				SysLogPrintf(SysLogGet(), "Bond removal requested (hdl=%d)\r\n", s_DeleteHandle);
+				BondPrintAddr(s_DeleteNumber, s_DeleteType, s_DeleteAddr);
+				SysLogPrintf(SysLogGet(), "Press d to delete this bond or Esc to cancel\r\n");
+				s_DeletePrompt = true;
+				s_DeleteConfirm = true;
 			}
 			else
 			{
-				SysLogPrintf(SysLogGet(), "No connected bond (hdl=%d)\r\n", s_DeleteHandle);
+				SysLogPrintf(SysLogGet(), "No saved bond (slot=%d)\r\n", s_DeleteNumber);
 			}
+		}
+		else if (BtSmpBondDelete((uint16_t)s_DeleteNumber))
+		{
+			SysLogPrintf(SysLogGet(), "Bond removal requested (hdl=%d)\r\n", s_DeleteNumber);
 		}
 		else
 		{
-			SysLogPrintf(SysLogGet(), "Bond removal cancelled\r\n");
+			SysLogPrintf(SysLogGet(), "No connected bond (hdl=%d)\r\n", s_DeleteNumber);
 		}
 		break;
 	}
@@ -797,7 +858,7 @@ int main()
 
 	SysLogPrintf(SysLogGet(), "BLE security demo\r\n");
 #ifdef BLE_SECURITY_UART_CONFIRM
-	SysLogPrintf(SysLogGet(), "Ctrl-] to forget a connected peer\r\n");
+	SysLogPrintf(SysLogGet(), "Ctrl-] to list or forget saved bonds\r\n");
 #endif
 
 	//g_Uart.Disable();

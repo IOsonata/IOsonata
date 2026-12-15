@@ -97,6 +97,7 @@ static unsigned s_Secured[2];
 static uint8_t s_ExpectedKey[2];
 void TestFlash();
 void TestBond();
+void TestOfflineDelete();
 void TestBondClear();
 void EncryptBlock(const uint8_t *pParam, uint8_t *pReply);
 #endif
@@ -676,10 +677,10 @@ int main()
 	assert(s_SecurityRequest[0] && s_SecurityRequest[1]);
 	TestBond();
 	assert(BtSmpBondKeysLookup(0, 0, 0, &forgotten));
-	assert(BtSmpBondDelete(0));
-	Dispatch();
 	Disconnect(0);
 	Disconnect(1);
+	assert(!BtSmpBondDelete(0));
+	TestOfflineDelete();
 
 	// Reverse the handles to check that key selection follows peer identity.
 	Reconnect(0, 1, 0xa5);

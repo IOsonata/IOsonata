@@ -188,6 +188,23 @@ during the ROM call. Check radio continuity during a sector erase separately.
 This test removes one real bond. Use two test peers with known bonds.
 Keep the UART terminal open at 1000000 baud, 8N1.
 
+#### Delete a saved bond while disconnected
+
+1. Disconnect the PC and leave its bond on both devices. Keep the phone
+   connected or disconnect both peers.
+2. Send Ctrl-] on the C6 UART. Find the PC by its saved Bluetooth address.
+   The console lists occupied slots only. An address recorded during
+   pairing can differ from a current private address.
+3. For slot 1, type `s1` and press Enter. Check the address again.
+   Press Esc to cancel, then repeat and press `d` to delete. A bare
+   number selects a connected handle instead.
+4. Wait for `Bond store: deleted slot 1` before resetting. After reset,
+   verify the slot is absent with Ctrl-] and press Esc to exit.
+5. Verify that the phone still reconnects securely. The PC's old key
+   should fail. Remove the stale pairing on the PC before pairing again.
+
+#### Delete by connected handle
+
 1. Connect the phone first and the PC second. Note the handle in each
    `BLE link secured` line. Keep both connected.
 2. On the local UART, send Ctrl-] (byte `0x1D`). At the prompt, type the

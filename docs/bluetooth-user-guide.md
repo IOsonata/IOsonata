@@ -259,14 +259,26 @@ failure and bond deletion. Keep bond storage separate from firmware and any
 USB MSC medium. The small `ble_smp_test.cpp` demo is not a substitute for
 persistent-bond validation.
 
-### Forget one connected peer
+### Forget one saved peer
 
-For the generic SMP table, call `BtSmpBondDelete(ConnHdl)` from the
+A saved bond can be removed while the peer is offline. In the BLE application
+event handler, scan slots from zero through `BtSmpBondSlotCount() - 1`.
+Call `BtSmpBondPeerGet(slot, &type, addr)` for each slot and skip empty ones.
+Show the address and type to the user. The address is the peer identity
+when available, otherwise it is the address recorded during pairing.
+A private address may differ from the address seen during a later scan.
+
+After confirmation call `BtSmpBondDeleteSlot(slot, type, addr)` with the
+values shown to the user. A missing slot or a different address or type
+returns `false` without deleting a bond. No keys are needed by the application.
+
+For a connected peer, you can also call `BtSmpBondDelete(ConnHdl)` from the
 application event handler while the selected peer is connected. Use the
 current connection handle. The handle can change on each connection.
 
-A return value of `false` means the handle is unknown or its peer has no
-bond. On success, the table discards the peer's keys, signing state and
+An unknown or unbonded handle returns `false`.
+
+Both operations discard the peer's keys, signing state and
 saved CCCDs. The local identity and other bonds remain. The current link
 stays encrypted until disconnection.
 

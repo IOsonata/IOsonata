@@ -141,7 +141,11 @@ own the peer database. Other vendor-host ports may provide their own storage
 adapter. Continue processing deferred work before expecting a saved bond to
 survive reset.
 
-For selective deletion, SMP resolves the connected peer to a bond slot.
+For selective deletion, SMP resolves a live connection handle or checks
+the selected saved slot against its displayed address and type. Offline
+selection reads only peer addresses. SMP checks the address and clears
+the record under the same lock, so reuse by a different peer invalidates
+the selection.
 The connection handle is never a record ID. The table clears that slot
 and calls `BtSmpBondSave(slot, nullptr, 0)`. A custom persistence hook must
 interpret this as a request to delete only that slot.

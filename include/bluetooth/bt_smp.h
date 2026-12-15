@@ -830,6 +830,23 @@ bool BtSmpBondKeysLookup(uint16_t ConnHdl, uint64_t Rand, uint16_t Ediv, BtSmpKe
  */
 bool BtSmpBondDelete(uint16_t ConnHdl);
 
+/**
+ * @brief Read a saved peer address without exposing keys or requiring a link.
+ *
+ * Scan slots from zero to BtSmpBondSlotCount() - 1. Empty slots return false.
+ * Returns the identity address when available, otherwise the address recorded
+ * at pairing. Use the returned type and address with BtSmpBondDeleteSlot.
+ */
+bool BtSmpBondPeerGet(int Slot, uint8_t *pAddrType, uint8_t Addr[6]);
+
+/**
+ * @brief Forget a saved peer from the BLE application event context.
+ *
+ * The slot must still contain the selected address and type. The same
+ * deferred storage and active link rules apply as for BtSmpBondDelete.
+ */
+bool BtSmpBondDeleteSlot(int Slot, uint8_t AddrType, const uint8_t Addr[6]);
+
 void BtSmpBondClearAll(void);
 
 // True if a stored bond exists for the peer on ConnHdl (matched on link address).
