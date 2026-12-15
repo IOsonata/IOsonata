@@ -683,9 +683,17 @@ static bool BtAppHciSrvcDone(const BtAppCfg_t *pCfg)
 	return true;
 }
 
+void BtAdvHciRetry(bool CanAccept);
+
+static void BtAppHciConnTick(void)
+{
+	BtGattIndicationTimeoutCheck();
+	BtAdvHciRetry(BtAppCanAcceptCentral());
+}
+
 static const BtAppHciConn_t s_BtAppHciConn = {
 	.AclData = BtHciProcessData,
-	.Tick = BtGattIndicationTimeoutCheck,
+	.Tick = BtAppHciConnTick,
 	.DiscoveryRetry = BtAppHciDiscoveryRetry,
 	.SrvcDone = BtAppHciSrvcDone,
 };

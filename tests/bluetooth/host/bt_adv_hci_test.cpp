@@ -17,6 +17,7 @@
 #include "syslog.h"
 
 void BtAdvHciStopped(void);
+void BtAdvHciRetry(bool CanAccept);
 static BtHciDevice_t *s_pController;
 
 
@@ -50,6 +51,7 @@ uint8_t s_LocalAddr[6] = {};
 // command comes back with an error status.
 uint16_t s_FailOpCode = 0;
 uint8_t  s_FailEnable = 0xFF;
+uint8_t  s_FailStatus = BT_HCI_ERR_COMMAND_DISALLOWED;
 
 uint8_t CaptureCommand(BtHciDevice_t * const, uint16_t OpCode, const void *pParam,
 					   uint8_t ParamLen, void *, uint8_t)
@@ -73,7 +75,7 @@ uint8_t CaptureCommand(BtHciDevice_t * const, uint16_t OpCode, const void *pPara
 		const uint8_t *p = (const uint8_t *)pParam;
 		if (s_FailEnable == 0xFF || (p != nullptr && ParamLen >= 1 && p[0] == s_FailEnable))
 		{
-			return 0x0C;		// Command Disallowed
+			return s_FailStatus;
 		}
 	}
 
@@ -87,6 +89,7 @@ void Setup(uint8_t LocalType, const uint8_t LocalAddr[6])
 	s_CmdCount = 0;
 	s_FailOpCode = 0;
 	s_FailEnable = 0xFF;
+	s_FailStatus = BT_HCI_ERR_COMMAND_DISALLOWED;
 	std::memset(s_Cmds, 0, sizeof(s_Cmds));
 	std::memset(&s_Dev, 0, sizeof(s_Dev));
 	s_Dev.Command = CaptureCommand;
@@ -263,6 +266,50 @@ void TestLiveDataUpdateDoesNotToggleAdvertising()
 	CHECK(s_CmdCount == before + 1);
 	CHECK(s_Cmds[before].OpCode == BT_HCI_CMD_CTLR_SET_EXT_ADV_DATA);
 	CheckStartCommand(false);
+	BtAdvStop();
+}
+
+void TestAdvCapacityRetry()
+{
+	uint8_t addr[6] = {};
+	BtAppCfg_t cfg = MakePeripheralCfg();
+	int before;
+
+	Setup(BTADDR_TYPE_PUBLIC, addr);
+	CHECK(BtAppAdvInit(&cfg));
+	s_FailOpCode = BT_HCI_CMD_CTLR_SET_EXT_ADV_ENABLE;
+	s_FailEnable = 1;
+	BtAdvStart();
+	before = s_CmdCount;
+	BtAdvHciRetry(true);
+	CHECK(s_CmdCount == before);
+
+	s_FailStatus = BT_HCI_ERR_MEMORY_FULL;
+	BtAdvStart();
+	before = s_CmdCount;
+	BtAdvHciRetry(true);
+	BtAdvHciRetry(true);
+	BtAdvHciRetry(true);
+	CHECK(s_CmdCount == before + 4);
+
+	BtAdvStart();
+	BtAdvStop();
+	before = s_CmdCount;
+	BtAdvHciRetry(true);
+	CHECK(s_CmdCount == before);
+
+	BtAdvStart();
+	before = s_CmdCount;
+	BtAdvHciRetry(false);
+	BtAdvHciRetry(true);
+	CHECK(s_CmdCount == before);
+
+	BtAdvStart();
+	s_FailOpCode = 0;
+	before = s_CmdCount;
+	BtAdvHciRetry(true);
+	BtAdvHciRetry(true);
+	CHECK(s_CmdCount == before + 2);
 	BtAdvStop();
 }
 
@@ -505,6 +552,7 @@ extern "C" void BtSmpLocalAddrGet(uint8_t *pType, uint8_t pAddr[6])
 
 int main()
 {
+	TestAdvCapacityRetry();
 	TestTimeoutRestartDisablesBeforeEnable();
 	TestManDataCompanyIdLittleEndian();
 	TestAdvPublicIdentity();

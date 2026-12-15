@@ -45,6 +45,7 @@ Copyright (c) 2022, I-SYST inc., all rights reserved
 
 static bool s_bAdvertising;
 static bool s_bAdvConfigured;
+static uint8_t s_AdvRetries;
 static bool s_bExtAdv;
 static uint16_t s_AdvVendorId;
 
@@ -58,6 +59,7 @@ void BtAdvHciStopped(void)
 {
 	ADV_TRACE("ADV stopped: active=%u\r\n", (unsigned)s_bAdvertising);
 	s_bAdvertising = false;
+	s_AdvRetries = 0;
 }
 
 
@@ -410,9 +412,11 @@ static int BtAppAdvDisable(void)
 	return res;
 }
 
-void BtAdvStart()
+static void BtAdvHciStart(uint8_t Retries)
 {
 	int res;
+
+	s_AdvRetries = 0;
 
 	if (s_bAdvertising || !s_bAdvConfigured)
 	{
@@ -434,11 +438,35 @@ void BtAdvStart()
 	{
 		s_bAdvertising = true;
 	}
+	else if (res == BT_HCI_ERR_MEMORY_FULL)
+	{
+		// A connectable set may need resources still held by the closing link.
+		s_AdvRetries = Retries;
+	}
 	SysLogPrintf(SysLogGet(), "HCI adv enable status=%d\r\n", res);
+}
+
+void BtAdvStart()
+{
+	BtAdvHciStart(2);
+}
+
+// Called by the HCI connection tick after queued controller events have run.
+void BtAdvHciRetry(bool CanAccept)
+{
+	if (!CanAccept)
+	{
+		s_AdvRetries = 0;
+	}
+	if (s_AdvRetries)
+	{
+		BtAdvHciStart(s_AdvRetries - 1);
+	}
 }
 
 void BtAdvStop()
 {
+	s_AdvRetries = 0;
 	// Only report idle once the controller has accepted the disable. If the
 	// command failed the set is still on air, and clearing the advertising flag would make a
 	// later BtAdvStart look like a no-op while the device keeps
@@ -546,6 +574,7 @@ bool BtAdvRawSend(uint8_t AdType, const uint8_t *pData, uint8_t Len,
 		// Advertising Identifier when set 0 was never created. The
 		// parameters command creates the set.
 		s_RawInterval = 0;
+		s_AdvRetries = 0;
 		s_bAdvConfigured = false;
 
 		if (BtAdvRawParamSet(pDev, interval) == false)
@@ -632,6 +661,7 @@ bool BtAdvHciRawDone(uint8_t Status)
 
 bool BtAppAdvInit(const BtAppCfg_t * const pCfg)
 {
+	s_AdvRetries = 0;
 	s_bAdvConfigured = false;
 	s_bAdvertising = false;
 	s_bRawActive = false;

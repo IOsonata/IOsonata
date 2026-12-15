@@ -93,6 +93,7 @@ static uint8_t s_Reply[22] = { BT_HCI_EVT_COMMAND_COMPLETE, 4, 1 };
 static bool s_SecurityRequest[2];
 static bool s_KeySent[2];
 static bool s_KeyRejected;
+static bool s_RefuseAdv;
 static unsigned s_Secured[2];
 static uint8_t s_ExpectedKey[2];
 void TestFlash();
@@ -194,6 +195,14 @@ static void Command(const uint8_t *pkt)
 			break;
 		case BT_HCI_CMD_CTLR_SET_EXT_ADV_ENABLE:
 			assert(s_Data && s_Buffers);
+#if defined(TEST_SECURITY)
+			if (pkt[3] && s_RefuseAdv)
+			{
+				s_RefuseAdv = false;
+				s_Reply[5] = BT_HCI_ERR_MEMORY_FULL;
+				break;
+			}
+#endif
 			s_Advertising = pkt[3] != 0;
 			break;
 		case BT_HCI_CMD_CTLR_SET_EVENT_MASK:
@@ -547,7 +556,15 @@ static void Disconnect(uint8_t Handle)
 	disconnected[3] = Handle;
 	assert(!s_Event(disconnected, s_CtlrCtx));
 	Dispatch();
-	assert(!s_Connected[Handle] && s_Advertising);
+	assert(!s_Connected[Handle]);
+#if defined(TEST_SECURITY)
+	if (!s_Advertising)
+	{
+		assert(!s_RefuseAdv);
+		BtAppCheckStatus();
+	}
+#endif
+	assert(s_Advertising);
 }
 
 #if defined(TEST_SECURITY)
@@ -591,8 +608,9 @@ static void TestMissingKey()
 	assert(!s_Event(request, s_CtlrCtx));
 	Dispatch();
 	assert(s_KeyRejected && !s_KeySent[1] && !s_Secured[1]);
+	s_RefuseAdv = true;
 	Disconnect(1);
-	assert(s_Connected[0] && s_Advertising);
+	assert(!s_RefuseAdv && s_Connected[0] && s_Advertising);
 	assert(BtGapConnSecGet(0, &sec));
 	assert(sec.Level == BT_GAP_SEC_LEVEL_LESC_AUTH);
 	assert(sec.Flags & BT_GAP_SEC_FLAG_BONDED);
