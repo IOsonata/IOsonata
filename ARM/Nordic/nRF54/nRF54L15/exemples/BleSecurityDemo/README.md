@@ -28,6 +28,6 @@ for TX. For the nRF54L15 DK, select `NORDIC_DK` in [board.h](src/board.h).
    slot label (for example `s1`), press Enter, verify the address and
    press `d`. Esc cancels. Wait for the deletion message before reset.
 
-For an ESP32-C6 running UartBleCentralDemo, the central must select
-`BLESec` and support numeric comparison. Its default open-link setup
-targets `UARTDemo`.
+For an ESP32-C6 central, use [UartBleCentralDemo](../../../../../../tests/esp32/BleRadioTest.md#secure-central-with-blesecuritydemo)
+with `Debug_Secure` or `Release_Secure`. Build the C6 library in `Debug`
+or `Release`, respectively. The open configurations target `UARTDemo`.

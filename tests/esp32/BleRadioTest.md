@@ -48,6 +48,31 @@ configuration in the example. The managed projects under
 
 ## C6 central test
 
+The C6 central selects one advertised name before requesting a connection.
+Build the library first, then select the corresponding managed configuration.
+
+| C6 library | UartBleCentralDemo | Peripheral name | Security |
+| --- | --- | --- | --- |
+| Debug | Debug | UARTDemo | Open |
+| Release | Release | UARTDemo | Open |
+| Debug | Debug_Secure | BLESec | Numeric comparison |
+| Release | Release_Secure | BLESec | Numeric comparison |
+
+### Secure central with BleSecurityDemo
+
+1. Run [BleSecurityDemo on nRF54L15](../../ARM/Nordic/nRF54/nRF54L15/exemples/BleSecurityDemo/README.md)
+   with S145 or SDC. Check that it advertises as `BLESec`.
+2. Open both consoles at 1000000 baud, 8N1. On the C6 expect
+   `Numeric Comparison`, `Found target 'BLESec'` and `Securing link...`.
+3. For a new pairing, type `y` on both terminals only if the six digits
+   agree. Reject a mismatch with `n`. Check for `Link secured. Starting discovery`
+   on the C6, followed by UART service discovery.
+4. Exchange data in both directions. Power cycle both boards and check
+   for encrypted reconnection without another comparison. The secure
+   central uses the same C6 NVM0 bond region as BleSecurityDemo.
+
+### Open central with UartBleDemo
+
 1. Run the generic UartBleDemo on a second board. Verify that it advertises
    as `UARTDemo` and has a free connection slot.
 2. Build the ESP32C6 library and `UartBleCentralDemo/ioc` in the same
