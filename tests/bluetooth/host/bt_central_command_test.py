@@ -15,7 +15,9 @@ code = r'''
 #include <cstdarg>
 #include <cstdio>
 #include "cfifo.h"
+#ifndef BLE_SC_METHOD
 #define BLE_SC_METHOD 0
+#endif
 #define BLE_SC_NONE 0
 #define CENTRAL_PRBS_CHECK 1
 #define PACKET_SIZE 128
@@ -92,6 +94,7 @@ struct
 	}
 
 
+	void Tx(uint8_t *, int) {}
 } g_Uart;
 
 static unsigned oobReports;
@@ -181,13 +184,66 @@ static void UartRxQue()
 	++rxQueued;
 }
 
+#if BLE_SC_METHOD != BLE_SC_NONE
+static unsigned attempts;
+static unsigned deletions;
+static uint8_t saved[6] = {1, 2, 3, 4, 5, 6};
+#define BT_CONN_HDL_INVALID 0xffff
+#define BT_SMP_PASSKEY_INVALID 0xffffffff
+static bool s_StreamActive;
+static uint16_t g_BleTxCharHdl;
+static uint16_t g_BleRxCharHdl;
+static void BtAppScan() {}
+static void BtSmpNumericComparisonReply(uint16_t, bool) { assert(false); }
+static void BtSmpPasskeyReply(uint16_t, uint32_t) { assert(false); }
+
+static int BtSmpBondSlotCount()
+{
+	return 8;
+}
+
+static bool BtSmpBondPeerGet(int slot, uint8_t *type, uint8_t *addr)
+{
+	assert(slot >= 0 && slot < 8);
+	if (slot != 2 || deletions)
+	{
+		return false;
+	}
+	*type = 1;
+	memcpy(addr, saved, sizeof(saved));
+	return true;
+}
+
+static bool BtSmpBondDeleteSlot(int slot, uint8_t type, const uint8_t *addr)
+{
+	++attempts;
+	assert(slot == 2 && type == 1);
+	if (memcmp(addr, saved, sizeof(saved)))
+	{
+		return false;
+	}
+	++deletions;
+	return true;
+}
 '''
+start = source.index('enum { PAIR_INPUT_NONE')
+code += source[start:source.index('#endif', start)]
+code += extract_function(source, r'^static bool PairInputPoll\(') + '\n'
+code += extract_function(source, r'^void BtAppEvtDisconnected\(') + '\n'
+code += extract_function(source, r'^static bool BondPrintPeer\(') + '\n'
+code += extract_function(source, r'^static int BondDeleteInput\(') + '\n#endif\n'
 for signature in [r'^static void UartBleOobPrintLocal\(',
                   r'^void BtAppEvtWriteCompleted\(', r'^static void UartBlePrintStats\(',
                   r'^void UartRxSchedHandler\([^;]+\)(?=\n\{)',
                   r'^int nRFUartEvthandler\([^;]+\)(?=\n\{)']:
     code += extract_function(source, signature) + '\n'
 code += r'''
+static void Receive(const char *input)
+{
+	g_Uart.input = input;
+	UartRxSchedHandler(0, nullptr);
+}
+
 int main()
 {
 	alignas(8) uint8_t mem[CFIFO_MEMSIZE(512)];
@@ -249,15 +305,55 @@ int main()
 	{
 		assert(*CFifoGet(g_UartRx2BleFifo) == *p);
 	}
+#if BLE_SC_METHOD != BLE_SC_NONE
+	Receive("\035s2\r\n\033");
+	Receive("\035s1\r");
+	Receive("\035s9999999999999999999999\r");
+	Receive("\035s2\033");
+	Receive("\0352");
+	Receive("\035s2\r");
+	s_PairConnHdl = 4;
+	s_PairInput = PAIR_INPUT_NUMERIC;
+	Receive("");
+	BtAppEvtDisconnected(4);
+	assert(s_PairInput == PAIR_INPUT_NONE);
+	s_PairConnHdl = 4;
+	s_PairInput = PAIR_INPUT_PASSKEY;
+	s_PairDigits = 2;
+	s_PairPasskey = 42;
+	BtAppEvtDisconnected(4);
+	assert(s_PairInput == PAIR_INPUT_NONE && !s_PairDigits && !s_PairPasskey);
+	assert(s_BondInput == BOND_IDLE && attempts == 0);
+	Receive("\035s2\r");
+	saved[0]++;
+	Receive("d");
+	assert(attempts == 1 && deletions == 0);
+	Receive("\035");
+	Receive("s");
+	Receive("2");
+	Receive("\r");
+	Receive("\n");
+	assert(attempts == 1 && s_BondInput == BOND_CONFIRM);
+	Receive("d");
+	assert(attempts == 2 && deletions == 1);
+	Receive("\035");
+	assert(s_BondInput == BOND_IDLE && CFifoUsed(g_UartRx2BleFifo) == 0);
+	Receive("data\n");
+	assert(CFifoUsed(g_UartRx2BleFifo) == 5);
+#else
+	Receive("\035s2\rd\n");
+	assert(CFifoUsed(g_UartRx2BleFifo) == 6);
+#endif
 }
 '''
 with tempfile.TemporaryDirectory(prefix='central-command-') as temp:
     cpp = Path(temp) / 'test.cpp'
     cpp.write_text(code)
     binary = Path(temp) / 'test'
-    subprocess.run([os.environ.get('CXX', 'g++'), '-std=gnu++17', '-O2',
-                    '-Wall', '-Wextra', '-fsanitize=undefined',
-                    '-fno-sanitize-recover=all', '-I' + str(ROOT / 'include'),
-                    str(cpp), str(ROOT / 'src/cfifo.c'), '-o', str(binary)], check=True)
-    subprocess.run([str(binary)], check=True)
-print('PASS central split stats command, RX wakeup and ordinary payload')
+    for method in [0, 2]:
+        subprocess.run([os.environ.get('CXX', 'g++'), '-std=gnu++17', '-O2', f'-DBLE_SC_METHOD={method}',
+                        '-Wall', '-Wextra', '-fsanitize=undefined',
+                        '-fno-sanitize-recover=all', '-I' + str(ROOT / 'include'),
+                        str(cpp), str(ROOT / 'src/cfifo.c'), '-o', str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
+print('PASS central split stats command, RX wakeup, payload and selective bond deletion')
