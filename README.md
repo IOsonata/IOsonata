@@ -364,7 +364,7 @@ Yes. A bare-metal application calls `BtAppInit()` and then `AppRun()`. The Bluet
 
 ### Can I use Bluetooth LE on ESP32-C6 without ESP-IDF?
 
-Yes. On ESP32-C6, IOsonata's HCI host runs bare metal over Espressif's controller library, without ESP-IDF or FreeRTOS. The shared Bluetooth examples, such as `uart_ble.cpp`, `ble_advertiser.cpp`, `uart_ble_central.cpp` and `ble_security_demo.cpp`, build for it unchanged. Install the controller and PHY archives once with `python3 Installer/install_esp32_ble.py`. Advertising, a peripheral serving two centrals at once and scanning have hardware results; central connection, pairing and bonding are being validated. See [ESP32-C6 Bluetooth](tests/esp32/BleRadioTest.md).
+Yes. On ESP32-C6, IOsonata's HCI host runs bare metal over Espressif's controller library, without ESP-IDF or FreeRTOS. The shared Bluetooth examples, such as `uart_ble.cpp`, `ble_advertiser.cpp`, `uart_ble_central.cpp` and `ble_security_demo.cpp`, build for it unchanged. Install the controller and PHY archives once with `python3 Installer/install_esp32_ble.py`. Advertising, a peripheral serving two centrals at once, scanning, central connection, numeric comparison pairing and encrypted reconnection with saved bonds passed on hardware; controller sleep is still being validated. See [ESP32-C6 Bluetooth](tests/esp32/BleRadioTest.md).
 
 ### Is IOsonata event-driven? Does it need an RTOS?
 
