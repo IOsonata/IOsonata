@@ -39,12 +39,98 @@ SOFTWARE.
 #include "crypto/crypto_softaes.h"
 #include "nvm_flash_model.h"
 
+static uint32_t s_IrqStatus;
+#define ESP32_REG32(Addr) s_IrqStatus
+#include "../../RISCV/Espressif/src/bt_nvm_esp32c6.cpp"
+#undef ESP32_REG32
+
+static bool s_Active;
+static bool s_Alarm;
+static uint32_t s_Now;
+static uint32_t s_Entry[14];
+static const void *s_First;
 static CryptoSoftAes s_Aes;
 static NvmMcuIntrf s_BondIntrf;
 static Nvm s_BondMem;
 static uint8_t s_Image[sizeof(s_Flash)];
 
 void Dispatch();
+
+extern "C" const void *r_ble_lll_sched_get_first_item(void)
+{
+	return s_First;
+}
+
+extern "C" const void *r_ble_lll_sched_get_cur_entry(void)
+{
+	return s_Active ? s_Entry : nullptr;
+}
+
+extern "C" uint32_t r_ble_lll_timer_current_tick_get(void)
+{
+	return s_Now;
+}
+
+extern "C" uint32_t r_os_cputime_usecs_to_ticks(uint32_t Us)
+{
+	return Us;
+}
+
+bool Esp32C6BtAlarmPending(uint32_t)
+{
+	return s_Alarm;
+}
+
+static int OtherOwner(void *)
+{
+	return -EBUSY;
+}
+
+static void TestArbitration(Nvm &Mem, uint8_t *pData)
+{
+	NvmMcuIntrfStat_t before = {};
+	NvmMcuIntrfStat_t after = {};
+
+	NvmMcuIntrfSetArbiter(OtherOwner);
+	assert(!Esp32C6BtNvmEnable());
+	Esp32C6BtNvmDisable();
+	assert(NvmMcuErase(NVM_BASE + s_Offset) == -EBUSY);
+	NvmMcuIntrfSetArbiter(nullptr);
+	assert(Esp32C6BtNvmEnable());
+	assert(Esp32C6BtNvmEnable());
+	NvmMcuIntrfSetArbiter(nullptr);
+	Esp32C6NvmRelease(OtherOwner);
+	NvmMcuIntrfGetStat(&before);
+	s_Active = true;
+	assert(Mem.Write(0, pData, 4) != 4);
+	s_Active = false;
+	s_Alarm = true;
+	assert(Mem.Write(0, pData, 4) != 4);
+	s_Alarm = false;
+	s_IrqStatus = 1U << BT_MAC_SOURCE;
+	assert(Mem.Write(0, pData, 4) != 4);
+	s_IrqStatus = 1U << BT_RTC_SOURCE;
+	assert(Mem.Write(0, pData, 4) != 4);
+	s_IrqStatus = 0;
+	s_First = s_Entry;
+	s_Now = UINT32_MAX - 100;
+	s_Entry[11] = s_Now - 1;
+	assert(Mem.Write(0, pData, 4) != 4);
+	s_Entry[11] = s_Now + 5000;
+	assert(Mem.Write(0, pData, 4) != 4);
+	assert(s_Flash[0] == 0xff && !s_Suspended);
+	s_Entry[11]++;
+	assert(Mem.Write(0, pData, 4) == 4);
+	assert(NvmMcuErase(NVM_BASE + s_Offset) == -EBUSY);
+	assert(!s_Erases && s_Flash[0] == pData[0]);
+	NvmMcuIntrfGetStat(&after);
+	assert(after.Busy == before.Busy + 7 && after.Direct == before.Direct);
+	s_First = nullptr;
+	Esp32C6BtNvmDisable();
+	assert(Esp32C6NvmClaim(OtherOwner));
+	Esp32C6NvmRelease(OtherOwner);
+	assert(Esp32C6BtNvmEnable());
+}
 
 void EncryptBlock(const uint8_t *pParam, uint8_t *pReply)
 {
@@ -100,6 +186,7 @@ void TestFlash()
 	{
 		data[i] = (uint8_t)i;
 	}
+	TestArbitration(mem, data);
 	s_Fail = true;
 	assert(mem.Write(0, data, sizeof(data)) != sizeof(data));
 	assert(!s_Suspended);
@@ -122,8 +209,17 @@ void TestBond()
 	assert(s_BondIntrf.Init());
 	assert(NvmMcuCfgInit(cfg, 0));
 	assert(s_BondMem.Init(cfg, &s_BondIntrf, 0, 0));
+	memcpy(s_Image, s_Flash, sizeof(s_Image));
+	s_Active = true;
 	assert(BtSmpLocalIrkSet(irk));
 	Dispatch();
+	assert(!memcmp(s_Image, s_Flash, sizeof(s_Image)));
+	s_Active = false;
+	BtSmpBondNvmPoll();
+	BtSmpBondNvmPoll();
+	BtSmpBondNvmPoll();
+	Dispatch();
+	assert(memcmp(s_Image, s_Flash, sizeof(s_Image)));
 	assert(!BtSmpBonded(0) && !BtSmpBonded(1));
 	keys.bValid = true;
 	keys.bSc = true;

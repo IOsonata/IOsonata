@@ -1182,6 +1182,11 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/bt_osi_esp32c6.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/bluetooth/bt_nvm_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_nvm_esp32c6.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/bluetooth/bt_hci_host.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_host.cpp</locationURI>

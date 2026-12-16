@@ -44,6 +44,7 @@ SOFTWARE.
 static NvmDevIntrf_t s_NvmDev;
 static NvmMcuIntrfStat_t s_Stat;
 static NvmMcuIntrfArb_t s_Arbiter;
+static bool s_Claimed;
 
 static_assert(NVM_INTRF_XFER_SIZE <= NVM_PAGE_SIZE &&
 			  NVM_PAGE_SIZE % NVM_INTRF_XFER_SIZE == 0 &&
@@ -95,7 +96,7 @@ static bool InRange(uintptr_t Addr, size_t Len)
 // The C6 executes from the same chip. Only this routine, its SRAM buffer
 // and ROM calls may be used between suspending and resuming the cache.
 __attribute__((section(".iram.text.nvm"), noinline))
-static int FlashTransfer(uint32_t Offset, uint32_t *pData, int Len, bool Write)
+static int FlashRun(uint32_t Offset, uint32_t *pData, int Len, bool Write)
 {
 	uintptr_t irq = DisableInterrupt();
 	uint32_t state = Cache_Suspend_ICache();
@@ -123,15 +124,33 @@ static int FlashTransfer(uint32_t Offset, uint32_t *pData, int Len, bool Write)
 	return res;
 }
 
-static bool Available(void)
+// Keep the ownership check and synchronous submission together. FlashRun
+// restores the cache before control returns to the arbiter.
+static int FlashTransfer(uint32_t Offset, uint32_t *pData, int Len, bool Write, bool *pDirect = nullptr)
 {
+	Esp32C6NvmRequest_t req = { FlashRun, Offset, pData, Len, Write };
+	uintptr_t state = DisableInterrupt();
+	int res;
+
+	if (pDirect)
+	{
+		*pDirect = !s_Arbiter;
+	}
 	if (s_Arbiter)
 	{
-		s_Stat.Busy++;
-		return false;
+		res = s_Arbiter(&req);
+		if (res == -EBUSY)
+		{
+			s_Stat.Busy++;
+		}
 	}
+	else
+	{
+		res = FlashRun(Offset, pData, Len, Write);
+	}
+	EnableInterrupt(state);
 
-	return true;
+	return res > 0 ? -EIO : res;
 }
 
 // Read back the whole sector. A protected sector can ignore a command.
@@ -140,12 +159,14 @@ static int BlankCheck(uintptr_t Addr)
 	uint32_t words[NVM_INTRF_XFER_SIZE / 4];
 	uint32_t off;
 	unsigned i;
+	int res;
 
 	for (off = 0; off < NVM_ERASE_SIZE; off += sizeof(words))
 	{
-		if (FlashTransfer(Addr - NVM_BASE + off, words, sizeof(words), false))
+		res = FlashTransfer(Addr - NVM_BASE + off, words, sizeof(words), false);
+		if (res)
 		{
-			return -EIO;
+			return res;
 		}
 		for (i = 0; i < sizeof(words) / sizeof(words[0]); i++)
 		{
@@ -162,14 +183,11 @@ static int BlankCheck(uintptr_t Addr)
 int NvmMcuErase(uintptr_t Addr)
 {
 	int res;
+	bool direct;
 
 	if (Addr % NVM_ERASE_SIZE || !InRange(Addr, NVM_ERASE_SIZE))
 	{
 		return -EINVAL;
-	}
-	if (!Available())
-	{
-		return -EBUSY;
 	}
 	res = BlankCheck(Addr);
 	if (res < 0)
@@ -181,12 +199,20 @@ int NvmMcuErase(uintptr_t Addr)
 		s_Stat.Skipped++;
 		return 0;
 	}
-	if (FlashTransfer(Addr - NVM_BASE, nullptr, 0, true) || BlankCheck(Addr) != 1)
+	res = FlashTransfer(Addr - NVM_BASE, nullptr, 0, true, &direct);
+	if (res)
+	{
+		return res;
+	}
+	if (BlankCheck(Addr) != 1)
 	{
 		return -EIO;
 	}
 	s_Stat.Ops++;
-	s_Stat.Direct++;
+	if (direct)
+	{
+		s_Stat.Direct++;
+	}
 
 	return 0;
 }
@@ -268,6 +294,7 @@ static int NvmTxData(DevIntrf_t *, const uint8_t *pData, int Len)
 	uintptr_t addr;
 	int n = 0;
 	int count;
+	bool direct;
 
 	if (!pData || Len <= 0)
 	{
@@ -286,7 +313,7 @@ static int NvmTxData(DevIntrf_t *, const uint8_t *pData, int Len)
 	count = Len - n;
 	if ((addr & 3) || (count & 3) || count > (int)sizeof(words) ||
 		addr % NVM_PAGE_SIZE + count > NVM_PAGE_SIZE ||
-		!InRange(addr, count) || !Available())
+		!InRange(addr, count))
 	{
 		return n;
 	}
@@ -307,14 +334,17 @@ static int NvmTxData(DevIntrf_t *, const uint8_t *pData, int Len)
 		}
 	}
 
-	if (FlashTransfer(addr - NVM_BASE, words, count, true) ||
+	if (FlashTransfer(addr - NVM_BASE, words, count, true, &direct) ||
 		FlashTransfer(addr - NVM_BASE, check, count, false) ||
 		memcmp(words, check, count))
 	{
 		return n;
 	}
 	s_Stat.Ops++;
-	s_Stat.Direct++;
+	if (direct)
+	{
+		s_Stat.Direct++;
+	}
 	FrameAdvance(count);
 
 	return Len;
@@ -329,7 +359,7 @@ static int NvmRxData(DevIntrf_t *, uint8_t *pBuff, int Len)
 	int n = 0;
 
 	if (!pBuff || Len <= 0 || s_NvmDev.HdrLen != NVM_INTRF_FRAME_SIZE ||
-		s_NvmDev.Hdr[0] != 0x03 || !InRange(addr, Len) || !Available())
+		s_NvmDev.Hdr[0] != 0x03 || !InRange(addr, Len))
 	{
 		return 0;
 	}
@@ -422,7 +452,41 @@ bool NvmMcuIntrf::Init(DevIntrfEvtHandler_t EvtCB, bool bIntEn)
 
 void NvmMcuIntrfSetArbiter(NvmMcuIntrfArb_t pArb)
 {
-	s_Arbiter = pArb;
+	uintptr_t state = DisableInterrupt();
+
+	if (!s_Claimed)
+	{
+		s_Arbiter = pArb;
+	}
+	EnableInterrupt(state);
+}
+
+// A radio cannot replace an application arbiter or release another owner.
+bool Esp32C6NvmClaim(NvmMcuIntrfArb_t Arbiter)
+{
+	uintptr_t state = DisableInterrupt();
+	bool ok = Arbiter && !s_Arbiter;
+
+	if (ok)
+	{
+		s_Arbiter = Arbiter;
+		s_Claimed = true;
+	}
+	EnableInterrupt(state);
+
+	return ok;
+}
+
+void Esp32C6NvmRelease(NvmMcuIntrfArb_t Arbiter)
+{
+	uintptr_t state = DisableInterrupt();
+
+	if (s_Claimed && s_Arbiter == Arbiter)
+	{
+		s_Arbiter = nullptr;
+		s_Claimed = false;
+	}
+	EnableInterrupt(state);
 }
 
 void NvmMcuIntrfGetStat(NvmMcuIntrfStat_t *pStat)
