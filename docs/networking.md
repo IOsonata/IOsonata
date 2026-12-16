@@ -200,7 +200,7 @@ the revisions listed in the manifest.
 
 The test compiles the IOsonata frame driver, CFifo and system clock code.
 A relocatable link checks the frame, station control and ROM symbols and
-prints remaining imports. Both radios use the [shared C6 PHY callback](../RISCV/Espressif/src/phy_esp32c6.cpp).
+prints remaining imports. Both radios use the [shared PHY callback](../RISCV/Espressif/src/phy_esp32.cpp).
 Espressif's `phy_get_xtal_freq` uses the reference frequency in MHz to select
 the crystal setting and program the crystal tick divider. The callback reads
 `g_McuOsc.CoreOsc` through `GetHighFreqOscDesc()`. It never reads the RTC

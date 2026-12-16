@@ -23,6 +23,9 @@ unsigned long __data_start__;
 #if defined(ESP32C3)
 static uint32_t s_RomMHz;
 static unsigned s_RomUpdates;
+static uint32_t s_RomDelayUs;
+static uint32_t s_DelayPwc;
+static uint32_t s_DelayClk;
 #endif
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
 
@@ -31,6 +34,40 @@ void Esp32RomClockUpdate(uint32_t CpuMHz)
 {
 	s_RomMHz = CpuMHz;
 	s_RomUpdates++;
+}
+
+// Records the radio power and clock state seen during the settle time.
+void Esp32RomDelayUs(uint32_t Us)
+{
+	s_RomDelayUs += Us;
+	s_DelayPwc = REG(0x60008088);
+	s_DelayClk = REG(0x60026014);
+}
+
+// Radio domain power up order and the restore of every borrowed field.
+static void TestModemClock(void)
+{
+	const uint32_t pd = (1U << 17) | (1U << 11);
+	const uint32_t iso = (1U << 28) | (1U << 22);
+	const uint32_t clk = 0x78078FU | (1U << 11) | (3U << 16);
+
+	REG(0x60008088) = pd | 1U;
+	REG(0x6000808C) = iso | 2U;
+	REG(0x60026014) = 0x80000001U;
+	REG(0x60026018) = 0x3E09U;
+	REG(0x600C0020) = 255U;
+	REG(0x600C0024) = 1U << 25;
+	Esp32ModemClockEnable();
+	assert(s_RomDelayUs == 10U && s_DelayPwc == 1U && s_DelayClk == 0x80000001U);
+	assert(REG(0x60008088) == 1U && REG(0x6000808C) == 2U);
+	assert(REG(0x60026014) == (0x80000001U | clk) && REG(0x60026018) == 1U);
+	// The Bluetooth controller selects its low power clock.
+	REG(0x600C0020) = 40U;
+	REG(0x600C0024) = 1U << 24;
+	Esp32ModemClockDisable();
+	assert(REG(0x60008088) == (pd | 1U) && REG(0x6000808C) == (iso | 2U));
+	assert(REG(0x60026014) == 0x80000001U && REG(0x60026018) == 0x3E09U);
+	assert(REG(0x600C0020) == 255U && REG(0x600C0024) == (1U << 25));
 }
 #endif
 
@@ -107,6 +144,7 @@ int main(void)
 	Esp32SystemInit();
 	assert(REG(0x600C0058) == (3U << 10));
 	assert(SystemCoreClock == 0 && s_RomUpdates == 3U);
+	TestModemClock();
 	puts("C3 clock and startup MMIO PASS");
 	return 0;
 #elif defined(ESP32C2)

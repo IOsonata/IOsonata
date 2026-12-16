@@ -92,16 +92,16 @@ int main(void)
 	REG(0x600AF004) = 0xA5000000U;
 	REG(0x600AF018) = 0x40U;
 	REG(0x600A9814) = 0x55U;
-	Esp32C6ModemClockEnable();
+	Esp32ModemClockEnable();
 	Esp32C6ModemCalibrationEnd();
 	assert((REG(0x600A9814) & 0x1FFU) == 0x55U);
 	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U) == 100000U);
 	assert(REG(0x600AF004) == (0xA5000004U | (399U << 4)));
 	assert(REG(0x600AF018) == 0x4EU);
-	Esp32C6ModemClockDisable();
+	Esp32ModemClockDisable();
 	assert(REG(0x600AF018) == 0x40U && REG(0x600AF004) == 0xA5000000U);
 	REG(0x600B0850) = 1U << 18;
-	Esp32C6ModemClockEnable();
+	Esp32ModemClockEnable();
 	Esp32C6ModemCalibrationEnd();
 	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U) == 100000U);
 	assert(REG(0x600AF004) == 0xA5000044U && REG(0x600AF018) == 0x4FU);
@@ -109,7 +109,7 @@ int main(void)
 	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 0) == 0);
 	assert(SystemPeriphClockGet(ESP32_PCLK_MODEM_TIMER) == 100000U);
 	REG(0x600AF018) |= 0x80U;
-	Esp32C6ModemClockDisable();
+	Esp32ModemClockDisable();
 	assert(REG(0x600AF018) == 0xC0U && REG(0x600AF020) == 0);
 	assert(REG(0x600A9814) == 0x55U && REG(0x600B000C) == 0);
 	assert(SystemPeriphClockGet(0) == 20000000U);

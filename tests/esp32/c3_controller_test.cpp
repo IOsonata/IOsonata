@@ -34,16 +34,11 @@ SOFTWARE.
 #include <cassert>
 #include "esp32xx.h"
 
-static uint32_t s_Registers[256];
-#undef ESP32_SYSCON_BASE
-#undef ESP32_LP_MGNT_BASE
+static uint32_t s_Registers[64];
 #undef ESP32_EFUSE_BASE
-#undef ESP32_SYSTEM_BASE
-#define ESP32_SYSCON_BASE ((uintptr_t)&s_Registers[0])
-#define ESP32_LP_MGNT_BASE ((uintptr_t)&s_Registers[64])
-#define ESP32_EFUSE_BASE ((uintptr_t)&s_Registers[128])
-#define ESP32_SYSTEM_BASE ((uintptr_t)&s_Registers[192])
+#define ESP32_EFUSE_BASE ((uintptr_t)&s_Registers[0])
 #define IRQ_PRIO_LOW 2
+#include "../../RISCV/Espressif/src/phy_esp32.cpp"
 #include "../../RISCV/Espressif/src/bt_phy_esp32.cpp"
 #include "../../RISCV/Espressif/src/bt_osi_esp32c3.cpp"
 
@@ -58,7 +53,8 @@ static void *s_Work;
 static void *s_Queue;
 static void *s_Handle;
 static bool s_Enabled;
-static bool s_Calibrated;
+static bool s_RfOpen;
+static bool s_Modem;
 static int s_Hf;
 static unsigned s_Schedules;
 static unsigned s_BeforeIrq;
@@ -73,8 +69,30 @@ bool SystemHighFreqClockEnable(void)
 
 void SystemHighFreqClockDisable(void)
 {
-	assert(s_Hf == 1 && !s_Enabled && !s_Irq && !s_Calibrated);
+	assert(s_Hf == 1 && !s_Enabled && !s_Irq && !s_RfOpen && !s_Modem);
 	s_Hf--;
+}
+
+McuOsc_t g_McuOsc = {
+	.CoreOsc = { .Type = OSC_TYPE_XTAL, .Freq = 40000000, .Accuracy = 30, .LoadCap = 0 },
+	.LowPwrOsc = { .Type = OSC_TYPE_RC, .Freq = 136000, .Accuracy = 5000, .LoadCap = 0 },
+	.bUSBClk = false,
+	.DcDc = 0,
+	.CoreFreq = 0,
+};
+
+// The System Core keeps the radio domain registers, checked by the host
+// startup clock test. Here only the order of the calls is checked.
+void Esp32ModemClockEnable(void)
+{
+	assert(s_Hf == 1 && !s_Modem);
+	s_Modem = true;
+}
+
+void Esp32ModemClockDisable(void)
+{
+	assert(s_Modem && !s_Enabled && !s_Irq && !s_RfOpen);
+	s_Modem = false;
 }
 
 uint32_t SystemCoreClockGet(void)
@@ -103,14 +121,14 @@ int register_chipv7_phy(const uint8_t *, Esp32PhyCalibration_t *pCal, int Mode)
 	{
 		return 42;
 	}
-	s_Calibrated = true;
+	s_RfOpen = true;
 	return 1;
 }
 
 void phy_close_rf(void)
 {
-	assert(s_Calibrated);
-	s_Calibrated = false;
+	assert(s_RfOpen);
+	s_RfOpen = false;
 }
 
 bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t, Esp32IrqHandler Handler)
@@ -128,9 +146,7 @@ void Esp32DisableSourceIrq(uint32_t Source, uint32_t Cpu)
 
 void btdm_controller_rom_data_init(void)
 {
-	assert(s_Hf && !s_Enabled && !s_Calibrated);
-	assert((MODEM_RESET & BT_RESET_MASK) == 0);
-	assert((MODEM_CLOCK & BT_CLOCK_MASK) == BT_CLOCK_MASK);
+	assert(s_Hf && s_Modem && !s_Enabled && !s_RfOpen);
 }
 
 int btdm_osi_funcs_register(void *pApi)
@@ -142,13 +158,13 @@ int btdm_osi_funcs_register(void *pApi)
 
 bool btdm_lpclk_select_src(uint32_t Source)
 {
-	BT_LP_SOURCE = 1U << 24;
+	assert(s_Modem);
 	return Source == 0;
 }
 
 bool btdm_lpclk_set_div(uint32_t Div)
 {
-	BT_LP_DIV = Div;
+	assert(s_Modem);
 	return Div == 40;
 }
 
@@ -180,7 +196,7 @@ void btdm_controller_task(void *)
 	}
 	else if (msg.Signal == 9)
 	{
-		assert(s_Calibrated);
+		assert(s_RfOpen);
 		s_Enabled = true;
 	}
 	else
@@ -228,7 +244,7 @@ void sdk_config_extend_set_pll_track(bool Enable)
 
 int btdm_controller_enable(int Mode)
 {
-	assert(s_Calibrated && Mode == 1);
+	assert(s_RfOpen && Mode == 1);
 	if (s_Failure == 1)
 	{
 		return -11;
@@ -252,22 +268,13 @@ void TestC3ColdStart(void)
 {
 	unsigned i;
 
-	assert(!s_Hf && !s_Irq && !s_Enabled);
-	MODEM_CLOCK = 0x80000001;
-	MODEM_RESET = 0x3E09;
-	RTC_MODEM_POWER = BT_POWER_MASK;
-	RTC_MODEM_ISO = BT_ISO_MASK;
-	BT_LP_DIV = 255;
-	BT_LP_SOURCE = 1U << 25;
+	assert(!s_Hf && !s_Irq && !s_Enabled && !s_Modem);
 	for (i = 2; i <= 3; i++)
 	{
 		s_Failure = i;
 		assert(!Esp32C3ControllerStart());
 		assert(BtHciCtlrErrorValueGet() == (i == 2 ? 42 : -33));
-		assert(!s_Hf && !s_Irq && !s_Enabled);
-		assert(MODEM_CLOCK == 0x80000001 && MODEM_RESET == 0x3E09);
-		assert(RTC_MODEM_POWER == BT_POWER_MASK && RTC_MODEM_ISO == BT_ISO_MASK);
-		assert(BT_LP_DIV == 255 && BT_LP_SOURCE == (1U << 25));
+		assert(!s_Hf && !s_Irq && !s_Enabled && !s_Modem);
 	}
 	s_Enabled = true;
 	assert(Esp32C3ControllerStart());
@@ -305,5 +312,5 @@ void TestC3Irq(bool Run)
 
 void TestC3Stopped(void)
 {
-	assert(!s_Hf && !s_Enabled && !s_Irq && !s_Calibrated);
+	assert(!s_Hf && !s_Enabled && !s_Irq && !s_RfOpen && !s_Modem);
 }

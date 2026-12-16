@@ -56,6 +56,7 @@ static bool s_Frozen = true;
 static bool s_HfAvailable;
 static unsigned s_HfUsers;
 static int s_CalStatus;
+static bool s_RfOpen;
 
 static unsigned s_Received;
 static unsigned s_Runs;
@@ -92,7 +93,7 @@ static void usDelay(uint32_t Us);
 #define RISCV_CYCLE_CSR "0x7E2"
 #define IOsonataRiscvDelaySet(Hz) ((void)(Hz))
 #include "../../RISCV/Espressif/src/system_esp32_pcr.c"
-#include "../../RISCV/Espressif/src/phy_esp32c6.cpp"
+#include "../../RISCV/Espressif/src/phy_esp32.cpp"
 #include "../../RISCV/Espressif/src/bt_phy_esp32.cpp"
 
 bool SystemHighFreqClockEnable(void)
@@ -118,13 +119,23 @@ void phy_bbpll_en_usb(bool Enable)
 {
 }
 
-void bt_bb_v2_init_cmplx(int Print)
+extern "C" void bt_bb_v2_init_cmplx(int Print)
 {
 }
 
 int register_chipv7_phy(const uint8_t *pInit, Esp32PhyCalibration_t *pCal, int Mode)
 {
-	return (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS) == MODEM_CAL_CLOCKS ? s_CalStatus : -1;
+	if ((MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS) != MODEM_CAL_CLOCKS)
+	{
+		return -1;
+	}
+	s_RfOpen = s_CalStatus == 0 || s_CalStatus == 1;
+	return s_CalStatus;
+}
+
+void phy_close_rf(void)
+{
+	s_RfOpen = false;
 }
 
 #include "../../RISCV/Espressif/src/bt_osi_esp32c6.cpp"
@@ -375,17 +386,19 @@ static int Test(void)
 		}
 		return 0;
 	}
-	if (Esp32BtPhyInit() != -8 || s_HfUsers || MODEM_LP_CLOCK)
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -8 || s_HfUsers || MODEM_LP_CLOCK)
 	{
 		return 14;
 	}
+	s_Status = 0;
 	s_HfAvailable = true;
 	g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
 	g_McuOsc.CoreOsc.Freq = 20000000U;
-	if (Esp32BtPhyInit() != -8 || s_HfUsers || MODEM_LP_CLOCK)
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -8 || s_HfUsers || MODEM_LP_CLOCK)
 	{
 		return 60;
 	}
+	s_Status = 0;
 	g_McuOsc.CoreOsc.Type = OSC_TYPE_XTAL;
 	// Synthetic reference to check descriptor conversion without running RF.
 	g_McuOsc.CoreOsc.Freq = 32000000U;
@@ -395,19 +408,22 @@ static int Test(void)
 	}
 	g_McuOsc.CoreOsc.Freq = 40000000U;
 	s_CalStatus = 3;
-	if (Esp32BtPhyInit() != 3 || s_HfUsers || MODEM_CLK_CONF1 || MODEM_LP_CLOCK)
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != 3 || s_HfUsers || MODEM_CLK_CONF1 ||
+		MODEM_LP_CLOCK || s_RfOpen)
 	{
 		return 12;
 	}
+	s_Status = 0;
 	s_CalStatus = 1;
 	// A failed controller start must preserve a pre-existing PHY request.
-	if (Esp32BtPhyInit() || Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -7 ||
-		s_IrqMask || s_HfUsers != 1 || !MODEM_LP_CLOCK)
+	if (!Esp32BtPhyEnable() || Esp32BtPhyCalibrate() ||
+		Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -7 || s_IrqMask || s_HfUsers != 1 ||
+		!MODEM_LP_CLOCK || !s_RfOpen || (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS))
 	{
 		return 24;
 	}
 	Esp32BtPhyDisable();
-	if (s_HfUsers || MODEM_LP_CLOCK)
+	if (s_HfUsers || MODEM_LP_CLOCK || s_RfOpen)
 	{
 		return 10;
 	}

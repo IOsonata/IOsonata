@@ -34,13 +34,20 @@ SOFTWARE.
 #ifndef IOSONATA_ESP32_BT_PHY_H
 #define IOSONATA_ESP32_BT_PHY_H
 
+#include <stdbool.h>
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#if defined(ESP32C6)
-int Esp32BtPhyInit(void);
-#endif
+// Power and clock the radio. Counted, each call pairs with Esp32BtPhyDisable.
+bool Esp32BtPhyEnable(void);
+// Calibrate the RF once after power up. 0 on success.
+int Esp32BtPhyCalibrate(void);
+void Esp32BtPhyDisable(void);
+// Bluetooth public address, least significant byte first.
+void Esp32BtPhyAddress(uint8_t *pAddr);
 const char *Esp32BtPhyVersion(void);
 
 #ifdef __cplusplus
