@@ -376,6 +376,7 @@ static void *NvmGetHandle(DevIntrf_t *pDev)
 bool NvmMcuIntrf::Init(DevIntrfEvtHandler_t EvtCB, bool bIntEn)
 {
 	DevIntrf_t &dev = s_NvmDev.DevIntrf;
+	bool compatible;
 
 	// This port completes inside the call; it cannot promise an IRQ event.
 	if (bIntEn)
@@ -395,6 +396,17 @@ bool NvmMcuIntrf::Init(DevIntrfEvtHandler_t EvtCB, bool bIntEn)
 
 		return false;
 	}
+
+	// All wrappers share one controller. Only Enable and Disable change
+	// existing references. A polling user may leave the callback unspecified.
+	if (atomic_load(&dev.EnCnt) > 0)
+	{
+		compatible = EvtCB == nullptr || EvtCB == dev.EvtCB;
+		atomic_flag_clear(&dev.bBusy);
+
+		return compatible;
+	}
+
 	s_NvmDev.HdrLen = 0;
 	dev.pDevData = &s_NvmDev;
 	dev.Type = DEVINTRF_TYPE_MEMCTRL;
