@@ -200,8 +200,12 @@ the revisions listed in the manifest.
 
 The test compiles the IOsonata frame driver, CFifo and system clock code.
 A relocatable link checks the frame, station control and ROM symbols and
-prints remaining imports. Both radios use the C6 system clock implementation
-of `rtc_clk_xtal_freq_get`. Wi-Fi does not need the Bluetooth driver.
+prints remaining imports. Both radios use the [shared C6 PHY callback](../RISCV/Espressif/src/phy_esp32c6.cpp).
+Espressif's `phy_get_xtal_freq` uses the reference frequency in MHz to select
+the crystal setting and program the crystal tick divider. The callback reads
+`g_McuOsc.CoreOsc` through `GetHighFreqOscDesc()`. It never reads the RTC
+counter or changes the clock source. Start the PHY with an external reference
+selected. An RC descriptor does not specify the crystal frequency.
 
 This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`. Bare-metal event handling, radio

@@ -65,12 +65,10 @@ int main(void)
 	REG(0x60096118) = 1;
 	SystemCoreClockUpdate();
 	assert(SystemCoreClock == 20000000U);
-	assert(rtc_clk_xtal_freq_get() == 40);
 	REG(0x60096110) = (1U << 16) | (2U << 8);
 	REG(0x60096118) = 1U << 8;
 	SystemCoreClockUpdate();
 	assert(SystemCoreClock == 80000000U);
-	assert(rtc_clk_xtal_freq_get() == 40);
 	REG(0x60096118) = 0;
 	SystemCoreClockUpdate();
 	assert(SystemCoreClock == 160000000U);

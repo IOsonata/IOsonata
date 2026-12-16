@@ -529,13 +529,6 @@ bool Esp32C6ModemRamEnable(uintptr_t Start, uint32_t Size)
 	return false;
 }
 
-/* Shared ROM PHY callback. The radio requires the crystal rate in MHz,
- * independent of the current CPU clock source and divider. */
-int rtc_clk_xtal_freq_get(void)
-{
-	return Esp32XtalClockGet() / 1000000U;
-}
-
 uint32_t Esp32C6Revision(void)
 {
 	uint32_t rev = MODEM_REG(ESP32_EFUSE_BASE + 0x50U);

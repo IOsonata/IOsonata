@@ -58,11 +58,15 @@ def main():
         out = Path(tmp)
         objects = []
         for src in ('RISCV/Espressif/src/wifi_esp32c6.cpp', 'src/cfifo.c',
-                    'RISCV/Espressif/src/system_esp32_pcr.c'):
+                    'RISCV/Espressif/src/system_esp32_pcr.c', 'RISCV/Espressif/src/phy_esp32c6.cpp'):
             obj = out / (Path(src).stem + '.o')
             compiler = cxx + ['-std=gnu++23', '-fno-exceptions', '-fno-rtti'] if src.endswith('.cpp') else cc
             subprocess.run([*compiler, *flags, '-c', src, '-o', obj], cwd=ROOT, check=True)
             objects.append(obj)
+        if 'rtc_clk_xtal_freq_get' in symbols(nm, objects[2]):
+            sys.exit('The PHY callback must not be provided by the core clock driver')
+        if symbols(nm, objects[3]).get('rtc_clk_xtal_freq_get') != 'T':
+            sys.exit('Missing shared PHY callback')
         frame = symbols(nm, objects[0])
         if any(frame.get(name) != 'U' for name in FRAME):
             sys.exit('Frame driver no longer imports the expected station functions')

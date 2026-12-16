@@ -42,7 +42,6 @@ extern "C" {
 #endif
 
 /* C6 System Core services used during foreground modem startup. */
-int rtc_clk_xtal_freq_get(void);
 uint32_t Esp32C6Revision(void);
 bool Esp32C6ModemRamEnable(uintptr_t Start, uint32_t Size);
 void Esp32C6ModemRamDisable(void);

@@ -92,6 +92,7 @@ static void usDelay(uint32_t Us);
 #define RISCV_CYCLE_CSR "0x7E2"
 #define IOsonataRiscvDelaySet(Hz) ((void)(Hz))
 #include "../../RISCV/Espressif/src/system_esp32_pcr.c"
+#include "../../RISCV/Espressif/src/phy_esp32c6.cpp"
 #include "../../RISCV/Espressif/src/bt_phy_esp32.cpp"
 
 bool SystemHighFreqClockEnable(void)
@@ -379,6 +380,20 @@ static int Test(void)
 		return 14;
 	}
 	s_HfAvailable = true;
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
+	g_McuOsc.CoreOsc.Freq = 20000000U;
+	if (Esp32BtPhyInit() != -8 || s_HfUsers || MODEM_LP_CLOCK)
+	{
+		return 60;
+	}
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_XTAL;
+	// Synthetic reference to check descriptor conversion without running RF.
+	g_McuOsc.CoreOsc.Freq = 32000000U;
+	if (rtc_clk_xtal_freq_get() != 32)
+	{
+		return 61;
+	}
+	g_McuOsc.CoreOsc.Freq = 40000000U;
 	s_CalStatus = 3;
 	if (Esp32BtPhyInit() != 3 || s_HfUsers || MODEM_CLK_CONF1 || MODEM_LP_CLOCK)
 	{

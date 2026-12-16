@@ -45,6 +45,7 @@ SOFTWARE.
 #include "esp32xx.h"
 #include "coredev/system_core_clock.h"
 #include "system_modem_esp32c6.h"
+#include "phy_esp32c6.h"
 #include "esp32xx_irq.h"
 #include "esp32_bt_phy.h"
 #include "idelay.h"
@@ -864,7 +865,7 @@ static int ControllerInit(void)
 		return -7;
 	}
 	s_Cfg.version_num = Esp32C6Revision();
-	s_Cfg.main_xtal_freq = Esp32XtalClockGet() / 1000000U;
+	s_Cfg.main_xtal_freq = rtc_clk_xtal_freq_get();
 	s_Cfg.cpu_freq_mhz = SystemCoreClockGet() / 1000000U;
 	/* Reset BTMAC, APB, modem security and BLE timer. */
 	Esp32C6ModemReset(true);

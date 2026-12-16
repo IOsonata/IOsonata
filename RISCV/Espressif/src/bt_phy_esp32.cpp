@@ -39,6 +39,7 @@ SOFTWARE.
 #if defined(ESP32C6)
 #include "bt_esp32c6_private.h"
 #include "system_modem_esp32c6.h"
+#include "phy_esp32c6.h"
 #include "coredev/system_core_clock.h"
 #endif
 
@@ -152,6 +153,11 @@ int Esp32BtPhyInit(void)
 #if defined(ESP32C6)
 	if (!SystemHighFreqClockEnable())
 	{
+		return -8;
+	}
+	if (!rtc_clk_xtal_freq_get())
+	{
+		SystemHighFreqClockDisable();
 		return -8;
 	}
 	Esp32C6ModemClockEnable();
