@@ -19,8 +19,9 @@ Startup keeps the ROM clock configuration, disables boot watchdogs, enables
 the delay counter, and installs the interrupt matrix/vector handler before
 applications run. The core frequency is decoded from hardware.
 
-This library contains startup, GPIO, UART, Timer Group, and their generic
-dependencies. Timer Group provides one hardware counter through the generic
+This library contains startup, GPIO, UART, Timer Group, I2C, SPI, the shared
+power code, the LVGL display drivers and their generic dependencies. Timer
+Group provides one hardware counter through the generic
 C and C++ timer interfaces. Low-frequency timers and PEI are not implemented.
 Build and host MMIO tests do not establish hardware validation; TX must be checked before RX.
 

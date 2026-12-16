@@ -14,7 +14,7 @@ the same Debug or Release configuration. Use Release for throughput tests.
 | BleRadioTest | Bluetooth controller bring-up through the IOsonata HCI host | C3/C6 |
 | UartLoopback | Binary echo and full-duplex traffic | C2/C3/C5/C6/C61 |
 | UartPrbsTxTest | Continuous PRBS transmission | C2/C3/C5/C6/C61 |
-| UartPrbsTxTestTaktOS | Continuous PRBS transmission from a TaktOS thread | C6 |
+| UartPrbsTxTestTaktOS | Continuous PRBS transmission from a TaktOS thread | C3/C6 |
 | UartPrbsRxTest | Check incoming PRBS and report errors | C2/C3/C5/C6/C61 |
 | UartRetarget | Standard input/output through UART | C2/C3/C5/C6/C61 |
 | UartSlipPrbsTx | PRBS payloads in SLIP frames | C2/C3/C5/C6/C61 |
@@ -30,7 +30,12 @@ the same Debug or Release configuration. Use Release for throughput tests.
 | LedDemo | Onboard addressable RGB LED through SPI | C3/C6 |
 | PulseTrain | GPIO output timing on GPIO4/5/6/7 | C3/C6 |
 | CryptoTest | Implemented cryptographic operations | C3/C6 |
-| CorePowerTest | RTC/PMU sleep and wake, static/stack SRAM continuity | C3/C6 |
+| CorePowerTest | RTC/PMU sleep and wake, static/stack SRAM continuity | C2/C3/C5/C6/C61 |
+| CoreClockTest | Clock source and divider changes, checked against timer interrupts | C2/C3/C5/C6/C61 |
+| TimerTest | Generic timer API on every hardware timer | C2/C3/C5/C6/C61 |
+| Blinky | Toggle the board LED | C3/C6 |
+| LvglDisplay | LVGL on an SPI display, see [LVGL SPI examples](../../../docs/lvgl-spi-examples.md) | C2/C3/C5/C6/C61 |
+| NvmRecordDemo | NvmRecord updates with sector collection and power-cycle retention | C6 |
 
 The Bluetooth examples need the Espressif controller and PHY archives. Install
 them and follow the board steps in [ESP32 Bluetooth](../../../tests/esp32/BleRadioTest.md).
