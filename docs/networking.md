@@ -179,9 +179,34 @@ changes to IP through the existing DeviceIntrf event callback.
 Run `python3 tests/esp32/run_wifi.py` to exercise the frame driver with a
 simulated radio. The test covers frame boundaries, buffer ownership, queue
 overflow, enable and disable, link loss and callback registration failures.
-It does not exercise RF. The vendor Wi-Fi archive integration, bare-metal
-radio startup, scanning and association are still required before a board
-can connect to an access point. No Wi-Fi application is ready to flash.
+
+### ESP32-C6 archive check
+
+From the IOsonata checkout, run the following commands with Python 3 and
+the RISC-V GNU toolchain on the path.
+
+```sh
+python3 Installer/install_esp32_wifi.py
+python3 tests/esp32/run_c6_wifi_archive.py
+```
+
+The installer checks the SHA-256 of each file against the
+[manifest](../Installer/esp32_wifi_files.json). It installs the ESP-IDF
+v5.5.1 station and PHY archives, ROM maps and licenses under
+`external/esp32-wifi` beside IOsonata. A full ESP-IDF installation is
+unnecessary. For offline installation, pass `--source DIR` with the three
+checkouts named `esp32-wifi-lib`, `esp-phy-lib` and `esp-idf` under DIR at
+the revisions listed in the manifest.
+
+The test compiles the IOsonata frame driver, CFifo and system clock code.
+A relocatable link checks the frame, station control and ROM symbols and
+prints remaining imports. Both radios use the C6 system clock implementation
+of `rtc_clk_xtal_freq_get`. Wi-Fi does not need the Bluetooth driver.
+
+This check does not start the radio. The linked code includes Espressif's
+`ic_create_wifi_task` and `ppTask`. Bare-metal event handling, radio
+initialization, regulatory tables, scanning and association still need
+integration. There is no Wi-Fi application to flash yet.
 
 ## nRF71 Wi-Fi
 

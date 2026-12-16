@@ -90,12 +90,6 @@ static void Esp32BtPhyClockEnable(void)
 
 #elif defined(ESP32C6)
 
-/* ROM PHY callback, in MHz. */
-extern "C" int rtc_clk_xtal_freq_get(void)
-{
-	return Esp32XtalClockGet() / 1000000U;
-}
-
 /* The C6 allocates the Bluetooth address at factory MAC + 2.
  * The controller consumes the six bytes least significant first. */
 void Esp32BtPhyAddress(uint8_t *pAddr)

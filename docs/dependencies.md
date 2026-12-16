@@ -46,6 +46,7 @@ Examples include:
 - Renesas device support;
 - Microchip and NXP device headers;
 - Espressif target support, and for ESP32-C3/C6 Bluetooth the controller and PHY archives that `python3 Installer/install_esp32_ble.py` installs in `external/esp32-ble` from pinned commits, checked against SHA-256 (see [ESP32 Bluetooth files](../tests/esp32/BleRadioTest.md#install-the-radio-files));
+- ESP32-C6 Wi-Fi archive checks use `python3 Installer/install_esp32_wifi.py` to install pinned files in `external/esp32-wifi` (see [ESP32-C6 archive check](networking.md#esp32-c6-archive-check));
 - CMSIS components for Arm targets.
 
 Different MCU generations from the same vendor may use different packages. Check the selected target project and [Supported Targets](supported-targets.md).
