@@ -45,9 +45,9 @@ SOFTWARE.
 #include "esp32xx.h"
 #include "coredev/system_core_clock.h"
 #include "system_modem_esp32c6.h"
-#include "phy_esp32c6.h"
+#include "phy_esp32.h"
 #include "esp32xx_irq.h"
-#include "esp32_bt_phy.h"
+#include "bt_phy_esp32.h"
 #include "idelay.h"
 #include "rng_esp32c6.h"
 #include "bt_osi_esp32c6.h"
@@ -82,6 +82,7 @@ extern void r_ble_hci_trans_cfg_ll(int (*)(uint8_t *, void *), void *,
 extern void r_ble_ll_hci_cmd_proc(Event_t *);
 extern uint32_t r_hal_timer_read(void);
 }
+extern "C" void bt_bb_v2_init_cmplx(int Print);
 
 #define BT_MAC_SOURCE 4
 #define BT_RTC_SOURCE 7
@@ -851,13 +852,20 @@ static int ControllerInit(void)
 		return ESP32_BT_POOL_ERROR;
 	}
 
-	res = Esp32BtPhyInit();
-
+	if (!Esp32BtPhyEnable())
+	{
+		return -8;
+	}
+	s_PhyEnabled = true;
+	res = Esp32BtPhyCalibrate();
+	// The C6 calibrates on its own modem clocks, which are released here.
+	Esp32C6ModemCalibrationEnd();
 	if (res)
 	{
 		return res;
 	}
-	s_PhyEnabled = true;
+	// ESP-IDF v5.5.1 esp_btbb_enable
+	bt_bb_v2_init_cmplx(0);
 	/* The controller retries indefinitely if the RNG is stopped. */
 	sample = Random();
 	if (sample == Random() && sample == Random())

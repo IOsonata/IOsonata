@@ -38,7 +38,6 @@ SOFTWARE.
 #include "bluetooth/bt_hcievt.h"
 #include "bluetooth/bt_hci_ctlr.h"
 #if defined(ESP32C3)
-#include "esp32_bt_hci.h"
 #include "bluetooth/bt_hci_h4_ctlr.h"
 #endif
 #include "crypto/crypto_uecc.h"
@@ -192,6 +191,15 @@ static int ReceiveAcl()
 
 	memcpy(buf + 1, s_Acl, sizeof(s_Acl));
 	return s_Callbacks->recv(buf, sizeof(buf));
+}
+
+// Delivers a packet through the controller's receive callback
+static int Deliver(uint8_t Type, const uint8_t *pData, uint16_t Len)
+{
+	uint8_t buf[1 + BT_HCI_H4_PKT_MAXLEN] = { Type };
+
+	memcpy(buf + 1, pData, Len);
+	return s_Callbacks->recv(buf, Len + 1);
 }
 
 #else
@@ -365,7 +373,7 @@ int main()
 	s_Hci.Command = BtHciCtlrCommand;
 #if defined(ESP32C3)
 	assert(!BtHciCtlrH4Open(pktmem, 0));
-	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, s_Complete, sizeof(s_Complete)) != 0);
+	assert(!s_Callbacks);
 #else
 	cfg.Role = BT_GAP_ROLE_CENTRAL;
 	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
@@ -421,8 +429,9 @@ int main()
 #if defined(ESP32C3)
 	assert(!BtHciCtlrH4Open(pktmem, sizeof(pktmem)));
 	Dispatch();
-	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, malformed, sizeof(malformed)) != 0);
-	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)) != 0);
+	assert(Deliver(BT_HCI_H4_PKT_EVT, malformed, sizeof(malformed)) != 0);
+	assert(Deliver(BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)) != 0);
+	assert(s_Callbacks->recv(malformed, 1) != 0);
 #endif
 	assert(s_NotifyCount == initial);
 
@@ -459,11 +468,13 @@ int main()
 	assert(s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)) == sizeof(s_Acl));
 	assert(s_SubmitCount == 2);
 #if defined(ESP32C3)
-	assert(!Esp32BtHciTxReady());
+	// The copy stays in use until the controller reports the send done.
+	assert(!s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)) && s_SubmitCount == 2);
 	assert(s_InFlight[0] == BT_HCI_H4_PKT_ACL);
 	assert(memcmp(s_InFlight + 1, s_Acl, sizeof(s_Acl)) == 0);
 	s_Callbacks->ready();
-	assert(Esp32BtHciTxReady());
+	assert(s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)) == sizeof(s_Acl) && s_SubmitCount == 3);
+	s_Callbacks->ready();
 	s_Full = true;
 	TestC3Irq(true);
 	assert(!s_Queued);

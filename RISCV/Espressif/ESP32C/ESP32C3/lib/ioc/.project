@@ -106,11 +106,6 @@
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
-			<name>include/esp32_bt_hci.h</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/include/esp32_bt_hci.h</locationURI>
-		</link>
-		<link>
 			<name>include/esp32c3.h</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/include/esp32c3.h</locationURI>
@@ -1174,11 +1169,6 @@
 			<name>src/bluetooth/bt_hci_ctlr.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_ctlr.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/bluetooth/bt_hci_esp32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/bt_hci_esp32.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/bluetooth/bt_phy_esp32.cpp</name>

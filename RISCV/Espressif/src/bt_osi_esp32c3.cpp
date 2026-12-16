@@ -39,6 +39,7 @@ SOFTWARE.
 #include "coredev/system_core_clock.h"
 #include "esp32xx_irq.h"
 #include "rng_esp32c3.h"
+#include "bt_phy_esp32.h"
 #include "bt_esp32c3_private.h"
 #include "bt_osi_esp32c3.h"
 
@@ -158,6 +159,7 @@ static int Disable(void *pHandle);
 static int Remove(void *pHandle);
 static void Tables(void);
 static int64_t TimeUs(void);
+static int ReadMac(uint8_t *pMac);
 static int Init(void);
 static void Shutdown(void);
 
@@ -195,7 +197,7 @@ static BtOsi_t s_Osi = {
 	._malloc = Reserve,
 	._malloc_internal = Reserve,
 	._free = Release,
-	._read_efuse_mac = Esp32C3BtAddress,
+	._read_efuse_mac = ReadMac,
 	._srand = [](unsigned) {},
 	._rand = []() { return (int)Esp32C3RngWord(); },
 	._btdm_lpcycles_2_hus = [](uint32_t n, uint32_t *) { return n * 2U; },
@@ -559,6 +561,22 @@ static int64_t TimeUs(void)
 	return total;
 }
 
+// The controller takes the address in esp_read_mac order, most significant
+// byte first.
+static int ReadMac(uint8_t *pMac)
+{
+	uint8_t addr[6];
+	int i;
+
+	Esp32BtPhyAddress(addr);
+	for (i = 0; i < 6; i++)
+	{
+		pMac[i] = addr[5 - i];
+	}
+
+	return 0;
+}
+
 static int Init(void)
 {
 	int status;
@@ -612,7 +630,7 @@ static int Init(void)
 	{
 		return -15;
 	}
-	return Esp32BtPhyInit();
+	return Esp32BtPhyCalibrate();
 }
 
 static void Shutdown(void)
@@ -625,7 +643,7 @@ static void Shutdown(void)
 	}
 	Remove(&s_Mac);
 	Remove(&s_Baseband);
-	Esp32C3PhyDisable();
+	Esp32BtPhyDisable();
 }
 
 void Esp32C3ControllerStop(void)
@@ -651,7 +669,7 @@ bool Esp32C3ControllerStart(void)
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MEM_POOL, BtHciCtlrMemPoolSizeNeeded());
 		return false;
 	}
-	if (!Esp32C3PhyEnable())
+	if (!Esp32BtPhyEnable())
 	{
 		BtHciCtlrErrorSet(error, -8);
 		return false;

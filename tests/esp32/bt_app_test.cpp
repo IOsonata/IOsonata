@@ -42,7 +42,6 @@ SOFTWARE.
 #include "bluetooth/bt_smp.h"
 #endif
 #if defined(ESP32C3)
-#include "esp32_bt_hci.h"
 #include "bluetooth/bt_hci_h4.h"
 #endif
 #include "bluetooth/bt_hcievt.h"

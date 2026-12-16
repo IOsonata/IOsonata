@@ -29,7 +29,7 @@ The principal port entry points are:
 
 | Source | Responsibility |
 |---|---|
-| [bt_app_hci.cpp](../../src/bluetooth/bt_app_hci.cpp) | IOsonata's HCI host, for every controller reached through HCI: the in-image ESP32-C6 controller ([bt_hci_ctlr_esp32.cpp](../../RISCV/Espressif/src/bt_hci_ctlr_esp32.cpp)), the Nordic SDC in the image ([bt_hci_ctlr_sdc.cpp](../../ARM/Nordic/src/bt_hci_ctlr_sdc.cpp)), HciController behind a UART ([bt_hci_ctlr_uart.cpp](../../src/bluetooth/bt_hci_ctlr_uart.cpp)) or behind the nRF5340 IPC rings ([bt_hci_ctlr_ipc.cpp](../../src/bluetooth/bt_hci_ctlr_ipc.cpp)) |
+| [bt_app_hci.cpp](../../src/bluetooth/bt_app_hci.cpp) | IOsonata's HCI host, for every controller reached through HCI: the in-image ESP32-C6 controller ([bt_hci_ctlr_esp32c6.cpp](../../RISCV/Espressif/src/bt_hci_ctlr_esp32c6.cpp)), the Nordic SDC in the image ([bt_hci_ctlr_sdc.cpp](../../ARM/Nordic/src/bt_hci_ctlr_sdc.cpp)), HciController behind a UART ([bt_hci_ctlr_uart.cpp](../../src/bluetooth/bt_hci_ctlr_uart.cpp)) or behind the nRF5340 IPC rings ([bt_hci_ctlr_ipc.cpp](../../src/bluetooth/bt_hci_ctlr_ipc.cpp)) |
 | [bt_app_nrf52.cpp](../../ARM/Nordic/nRF52/src/bt_app_nrf52.cpp) | nRF52 SoftDevice application integration |
 | [bt_app_bm.cpp](../../ARM/Nordic/nRF54/src/bt_app_bm.cpp) | nRF54 bare-metal SDK / S145 integration |
 | [bt_app_stm32wba.cpp](../../ARM/ST/STM32WBAxx/src/bt_app_stm32wba.cpp) | STM32WBA vendor-stack integration |
