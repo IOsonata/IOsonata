@@ -3,8 +3,8 @@
 
 @brief	Host model of the ESP32-C6 ROM flash calls and reserved sectors.
 
-@author	IOsonata contributors
-@date	Dec. 2026
+@author	Hoang Nguyen Hoan
+@date	Dec. 14, 2026
 
 @license
 
@@ -37,7 +37,29 @@ SOFTWARE.
 #include <cassert>
 #include <cstring>
 #include "storage/nvm_mcu_intrf.h"
-#include "../../RISCV/Espressif/src/nvm_esp32c6.h"
+
+// ROM interface of nvm_esp32c6.cpp replaced by this model
+// ESP32-C6 ROM ABI, ESP-IDF v5.5.1 esp_rom_spiflash.h. The first
+// member of rom_spiflash_legacy_data is the SPI flash descriptor.
+typedef struct {
+	uint32_t DeviceId;
+	uint32_t ChipSize;
+	uint32_t BlockSize;
+	uint32_t SectorSize;
+	uint32_t PageSize;
+	uint32_t StatusMask;
+} Esp32FlashInfo_t;
+
+extern "C" {
+extern const Esp32FlashInfo_t *rom_spiflash_legacy_data;
+bool ets_efuse_cache_encryption_enabled(void);
+uint32_t Cache_Suspend_ICache(void);
+void Cache_Resume_ICache(uint32_t State);
+void Cache_Invalidate_ICache_All(void);
+int esp_rom_spiflash_read(uint32_t Offset, uint32_t *pData, int32_t Len);
+int esp_rom_spiflash_write(uint32_t Offset, const uint32_t *pData, int32_t Len);
+int esp_rom_spiflash_erase_sector(uint32_t Sector);
+}
 
 static const uintptr_t NVM_BASE = 0x42000000;
 static uint8_t s_Scratch[8192];

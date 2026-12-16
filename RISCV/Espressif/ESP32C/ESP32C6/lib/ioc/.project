@@ -2247,9 +2247,29 @@
 			<locationURI>PARENT-6-PROJECT_LOC/RISCV/Espressif/src/nvm_esp32c6.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/storage/nvm_esp32c6.h</name>
+			<name>include/phy_esp32.h</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/RISCV/Espressif/src/nvm_esp32c6.h</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/include/phy_esp32.h</locationURI>
+		</link>
+		<link>
+			<name>include/bt_osi_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/bt_osi_esp32c6.h</locationURI>
+		</link>
+		<link>
+			<name>include/rng_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/rng_esp32c6.h</locationURI>
+		</link>
+		<link>
+			<name>include/system_modem_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/system_modem_esp32c6.h</locationURI>
+		</link>
+		<link>
+			<name>include/wifi_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_esp32c6.h</locationURI>
 		</link>
 		<link>
 			<name>include/storage/diskio_nvm.h</name>
@@ -2467,11 +2487,6 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/lwip/arch/cc.h</locationURI>
 		</link>
 		<link>
-			<name>src/net/wifi_esp32c6.h</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_esp32c6.h</locationURI>
-		</link>
-		<link>
 			<name>src/net/wifi_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_esp32c6.cpp</locationURI>
@@ -2480,11 +2495,6 @@
 			<name>src/phy_esp32.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/phy_esp32.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/phy_esp32.h</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/phy_esp32.h</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>

@@ -41,7 +41,6 @@ SOFTWARE.
 #include "coredev/system_core_clock.h"
 #include "system_modem_esp32.h"
 #include "phy_esp32.h"
-#include "esp32_bt_phy.h"
 #include "bt_phy_esp32.h"
 #include "bt_phy_init_esp32.h"
 
@@ -59,11 +58,13 @@ typedef struct {
 	uint8_t Calibration[1894];
 } Esp32PhyCalibration_t;
 
-extern "C" void phy_init_param_set(uint8_t mode);
-extern "C" void phy_bbpll_en_usb(bool enable);
-extern "C" int register_chipv7_phy(const uint8_t *init, Esp32PhyCalibration_t *cal, int mode);
-extern "C" void phy_close_rf(void);
-extern "C" char *get_phy_version_str(void);
+extern "C" {
+void phy_init_param_set(uint8_t mode);
+void phy_bbpll_en_usb(bool enable);
+int register_chipv7_phy(const uint8_t *init, Esp32PhyCalibration_t *cal, int mode);
+void phy_close_rf(void);
+char *get_phy_version_str(void);
+}
 
 static Esp32PhyCalibration_t s_Calibration __attribute__((aligned(4)));
 static unsigned s_PhyUsers;

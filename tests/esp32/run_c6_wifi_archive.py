@@ -53,6 +53,7 @@ def main():
         flags = ['-target', 'riscv32-linux-musl', '-mcpu=generic_rv32+m+c+zicsr',
                  '-fno-pic', '-fno-pie', '-D_LIBCPP_HAS_NO_THREADS']
     flags.extend(['-DESP32C6', '-Iinclude', '-IRISCV/include', '-IRISCV/Espressif/include',
+                  '-IRISCV/Espressif/ESP32C/ESP32C6/lib/include',
                   '-ffunction-sections', '-fdata-sections', '-Os'])
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)

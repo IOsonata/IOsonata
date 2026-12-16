@@ -220,10 +220,10 @@ ESP_BT_COMMON := $(ROOT)/src/bluetooth/bt_hci_ctlr.cpp \
 ESP_BT_TEST_SOURCES := ../../esp32/bt_hci_test.cpp $(HCI_GATT_TEST_STUB) $(ESP_BT_COMMON)
 ESP_BT_INCLUDES := -I$(ESP_BT_DIR)/include -I$(ROOT)/tests/dfu/hostport
 
-bt_hci_esp32c3_test_CPPFLAGS := $(ESP_BT_INCLUDES) -DESP32C3
+bt_hci_esp32c3_test_CPPFLAGS := $(ESP_BT_INCLUDES) -I$(ESP_BT_DIR)/ESP32C/ESP32C3/lib/include -DESP32C3
 bt_hci_esp32c3_test_SOURCES := $(ESP_BT_TEST_SOURCES) $(ESP_BT_C3)
 bt_hci_esp32c3_test_EXTRA := $(CFIFO_OBJ)
-bt_hci_esp32c6_test_CPPFLAGS := $(ESP_BT_INCLUDES) -DESP32C6
+bt_hci_esp32c6_test_CPPFLAGS := $(ESP_BT_INCLUDES) -I$(ESP_BT_DIR)/ESP32C/ESP32C6/lib/include -DESP32C6
 bt_hci_esp32c6_test_SOURCES := $(ESP_BT_TEST_SOURCES) $(ESP_BT_C6)
 bt_hci_esp32c6_test_EXTRA := $(CFIFO_OBJ)
 
@@ -269,7 +269,7 @@ bt_bond_esp32c6_test_SOURCES := $(bt_app_esp32c6_test_SOURCES) ../../esp32/bt_bo
 	$(ROOT)/src/storage/nvm_record.cpp \
 	$(ROOT)/src/bluetooth/bt_bond_store.cpp
 bt_bond_esp32c6_test_SOURCES += $(ESP_BT_DIR)/src/nvm_esp32c6.cpp
-bt_bond_esp32c6_test_DEPS := $(ESP_BT_DIR)/src/nvm_esp32c6.h ../../esp32/nvm_flash_model.h
+bt_bond_esp32c6_test_DEPS := ../../esp32/nvm_flash_model.h
 bt_bond_esp32c6_test_EXTRA := $(bt_app_esp32c6_test_EXTRA) $(BUILD_DIR)/uECC.o
 
 bt_hci_h4_ipc_test_CPPFLAGS := -I$(ROOT)/tests/dfu/hostport

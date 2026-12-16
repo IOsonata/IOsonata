@@ -7,8 +7,8 @@ The archive registers interrupt, memory, event and timer callbacks through
 esp_register_ext_funcs and esp_register_npl_funcs. The task creation callback
 performs the one-time radio setup. Deferred events run through BtEvtQue().
 
-@author	IOsonata contributors
-@date	Dec. 2026
+@author	Hoang Nguyen Hoan
+@date	Dec. 14, 2026
 
 @license
 
@@ -51,7 +51,6 @@ SOFTWARE.
 #include "idelay.h"
 #include "rng_esp32c6.h"
 #include "bt_osi_esp32c6.h"
-#include "bt_esp32c6_private.h"
 
 typedef struct ble_npl_event Event_t;
 typedef struct ble_npl_eventq Queue_t;
@@ -81,14 +80,16 @@ extern void r_ble_hci_trans_cfg_ll(int (*)(uint8_t *, void *), void *,
 								  int (*)(struct os_mbuf *, void *), void *);
 extern void r_ble_ll_hci_cmd_proc(Event_t *);
 extern uint32_t r_hal_timer_read(void);
+extern void bt_bb_v2_init_cmplx(int Print);
+int __real_r_ble_hw_encrypt_block(uint8_t *pBlock);
+int __wrap_r_ble_hw_encrypt_block(uint8_t *pBlock);
 }
-extern "C" void bt_bb_v2_init_cmplx(int Print);
 
 #define BT_MAC_SOURCE 4
 #define BT_RTC_SOURCE 7
 
-/* Fixed block counts cover the pinned one-set configuration, including
- * advertising records released and reused between enable commands. */
+// Fixed block counts cover the pinned one-set configuration, including
+// advertising records released and reused between enable commands.
 typedef struct {
 	uint8_t *pData;
 	uint16_t Size;
@@ -112,8 +113,8 @@ typedef struct {
 	int Cpu;
 } BtIrq_t;
 
-/* Controller 898f73c keeps its alarms on the same queue as radio wakeup.
- * Timer 5 is the archive's modem timer. System Core owns its clock. */
+// Controller 898f73c keeps its alarms on the same queue as radio wakeup.
+// Timer 5 is the archive's modem timer. System Core owns its clock.
 typedef struct {
 	void *pTimer;
 	void (*Handler)(void *);
@@ -137,7 +138,7 @@ typedef struct {
 	bool Active;
 } LlCallout_t;
 
-/* One contiguous DMA window. Keep allocator metadata outside it. */
+// One contiguous DMA window. Keep allocator metadata outside it.
 typedef struct {
 	uint64_t Block16x32[16 * 32 / 8];
 	uint64_t Block32x32[32 * 32 / 8];
@@ -223,7 +224,7 @@ static volatile bool s_Retry;
 static BtIrq_t s_Mac = { NULL, NULL, BT_MAC_SOURCE, 16 };
 static BtIrq_t s_Rtc = { NULL, NULL, BT_RTC_SOURCE, 17 };
 
-/* Link layer, scanner and up to two connections across both roles. */
+// Link layer, scanner and up to two connections across both roles.
 static LlCallout_t s_Callouts[16];
 
 static uint32_t Enter(void);
@@ -479,7 +480,7 @@ static void EventPut(Queue_t *pQue, Event_t *pEvt)
 	LlEvent_t *p = (LlEvent_t *)pEvt->event;
 	uint32_t state;
 
-	/* Commands complete synchronously, including the initial HCI Reset. */
+	// Commands complete synchronously, including the initial HCI Reset.
 	if (!p)
 	{
 		return;
@@ -504,7 +505,7 @@ static void EventPut(Queue_t *pQue, Event_t *pEvt)
 	Leave(state);
 }
 
-/* Retry in ticket order after the application has drained the queue. */
+// Retry in ticket order after the application has drained the queue.
 void Esp32C6OsiCheckStatus(void)
 {
 	uint32_t state;
@@ -561,8 +562,8 @@ static void QueueInit(Queue_t *pQue)
 	pQue->eventq = pQue;
 }
 
-/* The archive flushes pending events on HCI Reset. Invalidate their
- * tickets so a stale BtEvtQue entry cannot run a newly posted event. */
+// The archive flushes pending events on HCI Reset. Invalidate their
+// tickets so a stale BtEvtQue entry cannot run a newly posted event.
 static bool QueueEmpty(Queue_t *pQue)
 {
 	unsigned i;
@@ -648,8 +649,8 @@ static uint32_t Random(void)
 	uint32_t word = 0;
 	unsigned i;
 
-	/* ESP-IDF v5.5.1 hw_random.c samples one byte at a time on C6.
-	 * The LL checks transitions in bits 10..15 of each candidate. */
+	// ESP-IDF v5.5.1 hw_random.c samples one byte at a time on C6.
+	// The LL checks transitions in bits 10..15 of each candidate.
 	for (i = 0; i < 4; i++)
 	{
 		usDelay(16);
@@ -778,7 +779,7 @@ static int CalloutStart(Callout_t *pCall, uint32_t Ticks)
 	if (p && rate && Ticks <= INT32_MAX / rate)
 	{
 		CalloutStop(pCall);
-		/* Bind after controller initialization, when the timer exists. */
+		// Bind after controller initialization, when the timer exists.
 		if (r_hal_timer_set_cb(5, &p->Alarm, CalloutExpired, p) == 0)
 		{
 			expiry = r_hal_timer_read() + (Ticks ? Ticks : 1U) * rate;
@@ -807,7 +808,7 @@ static void ResetModem(uint8_t Options, uint8_t Start)
 
 static void CoexStatus(uint32_t Type, uint32_t Status)
 {
-	/* No Wi-Fi coexistence client. */
+	// No Wi-Fi coexistence client.
 }
 
 static void ControllerAssert(uint32_t Line, const char *pFile, uint32_t A, uint32_t B)
@@ -816,8 +817,8 @@ static void ControllerAssert(uint32_t Line, const char *pFile, uint32_t A, uint3
 	__builtin_trap();
 }
 
-/* Replace the pinned archive's LL entry with its one-time PHY and HCI
- * setup. No stack, task handle or controller loop is created. */
+// Replace the pinned archive's LL entry with its one-time PHY and HCI
+// setup. No stack, task handle or controller loop is created.
 static int StartLinkLayer(void *pEntry, const char *pName, uint32_t Stack, void *pArg,
 						  uint32_t Priority, void *pHandle, uint32_t Cpu)
 {
@@ -849,7 +850,8 @@ static int ControllerInit(void)
 	s_PoolSize = sizeof(BtRadioMem_t);
 	if (!mem || ((uintptr_t)mem & 7U) || g_BtHciCtlrMemPool.Size < sizeof(BtRadioMem_t))
 	{
-		return ESP32_BT_POOL_ERROR;
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MEM_POOL, s_PoolSize);
+		return -18;
 	}
 
 	if (!Esp32BtPhyEnable())
@@ -866,7 +868,7 @@ static int ControllerInit(void)
 	}
 	// ESP-IDF v5.5.1 esp_btbb_enable
 	bt_bb_v2_init_cmplx(0);
-	/* The controller retries indefinitely if the RNG is stopped. */
+	// The controller retries indefinitely if the RNG is stopped.
 	sample = Random();
 	if (sample == Random() && sample == Random())
 	{
@@ -875,7 +877,7 @@ static int ControllerInit(void)
 	s_Cfg.version_num = Esp32C6Revision();
 	s_Cfg.main_xtal_freq = rtc_clk_xtal_freq_get();
 	s_Cfg.cpu_freq_mhz = SystemCoreClockGet() / 1000000U;
-	/* Reset BTMAC, APB, modem security and BLE timer. */
+	// Reset BTMAC, APB, modem security and BLE timer.
 	Esp32C6ModemReset(true);
 	s_Cfg.rtc_freq = SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, timerHz);
 	if (s_Cfg.rtc_freq != timerHz || !s_Cfg.cpu_freq_mhz || !s_Cfg.main_xtal_freq)

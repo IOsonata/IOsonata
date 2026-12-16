@@ -1181,9 +1181,19 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/phy_esp32.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/phy_esp32.h</name>
+			<name>include/phy_esp32.h</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/phy_esp32.h</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/include/phy_esp32.h</locationURI>
+		</link>
+		<link>
+			<name>include/bt_osi_esp32c3.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/bt_osi_esp32c3.h</locationURI>
+		</link>
+		<link>
+			<name>include/rng_esp32c3.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/rng_esp32c3.h</locationURI>
 		</link>
 		<link>
 			<name>src/bluetooth/bt_hci_esp32c3.cpp</name>

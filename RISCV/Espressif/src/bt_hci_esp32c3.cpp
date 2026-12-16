@@ -35,7 +35,6 @@ SOFTWARE.
 #include "bluetooth/bt_hci_ctlr.h"
 #include "bluetooth/bt_hci_h4_ctlr.h"
 #include "coredev/interrupt.h"
-#include "bt_esp32c3_private.h"
 
 // ESP-IDF v5.5.1 esp_bt.h virtual HCI
 typedef struct {
@@ -43,9 +42,16 @@ typedef struct {
 	int (*notify_host_recv)(uint8_t *data, uint16_t len);
 } vhci_host_callback_t;
 
-extern "C" int API_vhci_host_register_callback(const vhci_host_callback_t *callback);
-extern "C" bool API_vhci_host_check_send_available(void);
-extern "C" void API_vhci_host_send_packet(uint8_t *data, uint16_t len);
+extern "C" {
+int API_vhci_host_register_callback(const vhci_host_callback_t *callback);
+bool API_vhci_host_check_send_available(void);
+void API_vhci_host_send_packet(uint8_t *data, uint16_t len);
+}
+
+// Controller port, bt_osi_esp32c3.cpp
+bool Esp32C3ControllerStart(void);
+void Esp32C3ControllerStop(void);
+void Esp32C3ControllerProcess(void);
 
 typedef struct {
 	uint16_t Len;

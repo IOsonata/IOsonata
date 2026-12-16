@@ -76,6 +76,7 @@ with tempfile.TemporaryDirectory(prefix="esp32c3-rng-") as name:
             "-DESP32_RNG_WAIT_MAX_POLLS=1024",
             "-I", str(ROOT / "include"),
             "-I", str(ROOT / "RISCV/Espressif/include"),
+            "-I", str(ROOT / "RISCV/Espressif/ESP32C/ESP32C3/lib/include"),
             "-I", str(TEST),
             "-include", str(TEST / "esp32c3_rng_model.h"),
             str(SOURCE), str(TEST / "esp32c3_rng_model.cpp"),

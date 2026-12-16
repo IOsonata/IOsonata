@@ -43,7 +43,7 @@ C6_NVM_SOURCES := ../esp32/nvm_test.cpp \
 test-esp32c6-nvm: $(C6_NVM_TEST)
 	./$(C6_NVM_TEST)
 
-$(C6_NVM_TEST): $(C6_NVM_SOURCES) ../esp32/nvm_flash_model.h $(ROOT)/RISCV/Espressif/src/nvm_esp32c6.h
+$(C6_NVM_TEST): $(C6_NVM_SOURCES) ../esp32/nvm_flash_model.h
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) -std=gnu++2b -O1 -DESP32C6 -I$(ROOT)/include \
 		-I$(ROOT)/RISCV/Espressif/include -I$(ROOT)/tests/dfu/hostport \

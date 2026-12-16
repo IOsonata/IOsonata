@@ -32,6 +32,7 @@ const BtHciCtlrMemPool_t g_BtHciCtlrMemPool = { s_Mem + OFFSET, SIZE };
                 "-mabi=ilp32", "-Os", "-ffunction-sections", "-fdata-sections",
                 "-DESP32C6", f"-DTEST_LINKS={links}", "-I", str(work), "-I", str(ROOT / "include"),
                 "-I", str(ROOT / "RISCV/Espressif/include"),
+                "-I", str(ROOT / "RISCV/Espressif/ESP32C/ESP32C6/lib/include"),
                 "-I", str(ROOT / "RISCV/include"), "-mno-relax", "-nostdlib", "-static",
                 "-Wl,--section-start=.bss=0x40810000,-u,g_Registers",
                 "-Wl,--section-start=.mmio=0x60000000,--gc-sections,--no-relax,--wrap=r_ble_hw_encrypt_block,-e,_start",

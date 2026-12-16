@@ -3,8 +3,8 @@
 
 @brief	ESP32-C6 controller archive test with simulated registers and radio hardware.
 
-@author	IOsonata contributors
-@date	Dec. 2026
+@author	Hoang Nguyen Hoan
+@date	Dec. 14, 2026
 
 @license
 
@@ -49,8 +49,8 @@ static uint32_t s_Id;
 static void *s_Ctx;
 static void (*s_Handler)(uint32_t, void *);
 
-/* Model the C6 byte source, leaving the production random callback in
- * place. A raw word read would never vary the upper access address bits. */
+// Model the C6 byte source, leaving the production random callback in
+// place. A raw word read would never vary the upper access address bits.
 static bool s_Frozen = true;
 
 static bool s_HfAvailable;
@@ -139,6 +139,24 @@ void phy_close_rf(void)
 }
 
 #include "../../RISCV/Espressif/src/bt_osi_esp32c6.cpp"
+
+// libble_app.a host side transport, used here in place of the controller port
+extern "C" {
+void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *evt_arg,
+							int (*acl)(struct os_mbuf *, void *), void *acl_arg);
+uint8_t *r_ble_hci_trans_buf_alloc(int type);
+void r_ble_hci_trans_buf_free(uint8_t *buf);
+int r_ble_hci_trans_hs_cmd_tx(uint8_t *cmd);
+}
+
+static BtHciCtlrError_t s_CtlrError;
+static int32_t s_CtlrErrorValue;
+
+void BtHciCtlrErrorSet(BtHciCtlrError_t Error, int32_t Value)
+{
+	s_CtlrError = Error;
+	s_CtlrErrorValue = Value;
+}
 
 static void usDelay(uint32_t Us)
 {
@@ -262,9 +280,9 @@ static void Count(Event_t *pEvt)
 	s_Runs++;
 }
 
-/* Simulate the MAC consuming the three primary advertising descriptors
- * before the schedule-end IRQ. Controller 898f73c asserts at line 1683
- * if a descriptor still belongs to hardware when that IRQ arrives. */
+// Simulate the MAC consuming the three primary advertising descriptors
+// before the schedule-end IRQ. Controller 898f73c asserts at line 1683
+// if a descriptor still belongs to hardware when that IRQ arrives.
 static bool CompleteSchedule(void)
 {
 	uint32_t offset = REG32(0x600A18FCU) & 0xFFFFFU;
@@ -278,7 +296,7 @@ static bool CompleteSchedule(void)
 			return false;
 		}
 		entry = (uint32_t *)(0x40800000U | offset);
-		/* Check the entire descriptor before touching simulated DMA data. */
+		// Check the entire descriptor before touching simulated DMA data.
 		if ((uintptr_t)entry < REG32(0x60099010U) ||
 			(uintptr_t)entry + 55U > REG32(0x60099014U) ||
 			!(entry[10] & 0x2000U))
@@ -295,8 +313,8 @@ static bool CompleteSchedule(void)
 	return true;
 }
 
-/* Deliver the timer interrupt through the archive. Only foreground
- * dispatch may run the callback. A stopped or rearmed event must be stale. */
+// Deliver the timer interrupt through the archive. Only foreground
+// dispatch may run the callback. A stopped or rearmed event must be stale.
 static bool TestCallout(void)
 {
 	Callout_t call = { 0 };
@@ -364,7 +382,7 @@ static int Test(void)
 	unsigned j;
 	int i;
 
-	/* C6 direct boot. M1 filters non-CPU accesses to HP SRAM. */
+	// C6 direct boot. M1 filters non-CPU accesses to HP SRAM.
 	REG32(0x60098010U) = 3;
 	REG32(0x60099000U) = 1;
 	REG32(0x60099008U) = UINT32_MAX;
@@ -379,7 +397,8 @@ static int Test(void)
 	}
 	if (g_BtHciCtlrMemPool.Size < sizeof(BtRadioMem_t) || ((uintptr_t)g_BtHciCtlrMemPool.pMem & 7U))
 	{
-		if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != ESP32_BT_POOL_ERROR ||
+		if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -18 ||
+			s_CtlrError != BT_HCI_CTLR_ERROR_MEM_POOL || s_CtlrErrorValue != (int32_t)sizeof(BtRadioMem_t) ||
 			BtHciCtlrMemPoolSizeNeeded() != sizeof(BtRadioMem_t) || s_IrqMask || s_HfUsers)
 		{
 			return 23;
@@ -436,7 +455,7 @@ static int Test(void)
 	}
 	s_Status = 0;
 	PCR_SYSCLK_CONF_REG = (1U << 16) | (2U << 8);
-	/* An existing region must survive a rejected cold start. */
+	// An existing region must survive a rejected cold start.
 	REG32(0x60099000U) = 3;
 	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -16 || s_HfUsers || s_IrqMask ||
 		REG32(0x60099000U) != 3 || REG32(0x60098010U) != 3)
@@ -483,7 +502,7 @@ static int Test(void)
 	{
 		if (i == 5)
 		{
-			/* Switch from broadcaster to connectable legacy advertising. */
+			// Switch from broadcaster to connectable legacy advertising.
 			params[4] = 0x13;
 			enable[6] = 0;
 			if (!Command(params, 0) || !Command(data, 0))
@@ -527,9 +546,9 @@ static int Test(void)
 		{
 			return 13;
 		}
-		/* Drive one MAC interrupt through the installed source handler.
-		 * RAM has no write-one-to-clear behavior. Check the acknowledge
-		 * write, then clear the simulated status ourselves. */
+		// Drive one MAC interrupt through the installed source handler.
+		// RAM has no write-one-to-clear behavior. Check the acknowledge
+		// write, then clear the simulated status ourselves.
 		REG32(0x600A1308U) = 0;
 		REG32(0x600A130CU) = 1U << 21;
 		s_MacHandler();

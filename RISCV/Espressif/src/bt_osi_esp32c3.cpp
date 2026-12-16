@@ -41,7 +41,6 @@ SOFTWARE.
 #include "rng_esp32c3.h"
 #include "phy_esp32.h"
 #include "bt_phy_esp32.h"
-#include "bt_esp32c3_private.h"
 #include "bt_osi_esp32c3.h"
 
 extern "C" {
@@ -61,10 +60,9 @@ void ble_ext_adv_funcs_reset(void);
 void rw_schedule(void);
 void ble_txpwr_set_inter(uint8_t, uint8_t, uint8_t);
 void esp_rom_delay_us(uint32_t);
-}
-
 // System Core, SYSTIMER unit 0 at 16 MHz
-extern "C" uint64_t Esp32SysTimerCount(void);
+uint64_t Esp32SysTimerCount(void);
+}
 
 // ROM callback slots used by the C3 controller's foreground dispatcher.
 typedef struct {

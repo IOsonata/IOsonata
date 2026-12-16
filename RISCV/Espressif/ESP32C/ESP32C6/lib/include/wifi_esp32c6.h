@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
-@file	bt_phy_esp32.h
+@file	wifi_esp32c6.h
 
-@brief	ESP32 radio PHY functions used by the Bluetooth controller ports.
+@brief	ESP32-C6 Wi-Fi station frame transfers.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 16, 2026
@@ -31,26 +31,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
-#ifndef __BT_PHY_ESP32_H__
-#define __BT_PHY_ESP32_H__
 
-#include <stdbool.h>
-#include <stdint.h>
+#ifndef __WIFI_ESP32C6_H__
+#define __WIFI_ESP32C6_H__
 
-#ifdef __cplusplus
-extern "C" {
+#include "net/net_intrf.h"
+
+// Private to the station driver. Use a zero-initialized device.
+// Attach after radio startup, before IpInit. The RX callback is the only
+// producer. Serialize it with link transitions, reset and enable changes.
+// Serialize association changes and shutdown with foreground IP processing.
+// Stop IP and quiesce radio callbacks before detaching the frame interface.
+bool Esp32WifiAttach(NetIntrfDev_t *pDev, DevIntrfEvtHandler_t EvtCB);
+void Esp32WifiLink(NetIntrfDev_t *pDev, bool bAssociated);
+bool Esp32WifiDetach(NetIntrfDev_t *pDev);
+
 #endif
-
-// Power and clock the radio. Counted, each call pairs with Esp32BtPhyDisable.
-bool Esp32BtPhyEnable(void);
-// Calibrate the RF once after power up. 0 on success.
-int Esp32BtPhyCalibrate(void);
-void Esp32BtPhyDisable(void);
-// Bluetooth public address, least significant byte first.
-void Esp32BtPhyAddress(uint8_t *pAddr);
-
-#ifdef __cplusplus
-}
-#endif
-
-#endif // __BT_PHY_ESP32_H__

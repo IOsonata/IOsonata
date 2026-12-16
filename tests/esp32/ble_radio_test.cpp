@@ -3,8 +3,8 @@
 
 @brief	ESP32 Bluetooth radio startup and advertising test.
 
-@author	IOsonata contributors
-@date	Dec. 2026
+@author	Hoang Nguyen Hoan
+@date	Dec. 14, 2026
 
 @license
 
@@ -36,7 +36,7 @@ SOFTWARE.
 #include "bluetooth/bt_app.h"
 #include "bluetooth/bt_hci_ctlr.h"
 #include "coredev/uart.h"
-#include "esp32_bt_phy.h"
+#include "bt_phy_esp32.h"
 
 #if defined(ESP32C3)
 extern "C" const char *btdm_controller_get_compile_version(void);
@@ -87,7 +87,7 @@ static const BtAppCfg_t s_BtCfg = {
 #if defined(ESP32C6)
 void BtAppInitUserServices(void)
 {
-	/* Use the standard GAP and GATT services. */
+	// Use the standard GAP and GATT services.
 	if (!BtAppConnInit())
 	{
 		UARTprintf(&s_Uart, "BtAppConnInit failed\r\n");

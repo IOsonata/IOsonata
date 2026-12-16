@@ -42,7 +42,8 @@ for chip in ('ESP32C3', 'ESP32C6'):
         flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', opt,
                  '-ffunction-sections', '-fdata-sections', '-D' + chip]
         flags += ['-I' + str(ROOT / p) for p in
-                  ('include', 'RISCV/include', 'RISCV/Espressif/include')]
+                  ('include', 'RISCV/include', 'RISCV/Espressif/include',
+                   'RISCV/Espressif/ESP32C/' + chip + '/lib/include')]
         objects = []
         for source in selected:
             cpp = source.suffix == '.cpp'
