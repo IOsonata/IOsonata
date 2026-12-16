@@ -1,11 +1,14 @@
 /**-------------------------------------------------------------------------
-@example	ble_security_demo.cpp
+@example	uart_ble.cpp
 
-@brief	BLE security association-model demo over UART/BLE
+@brief	UART over BLE peripheral demo
 
-This application demo shows UART Rx/Tx over BLE custom service using EHAL library.
-For evaluating power consumption of the UART, the button 1 is used to enable/disable it.
-Security and pairing demonstrations are in ble_security_demo.cpp.
+Demonstrates bidirectional UART communication using the IOsonata BlueIO
+UART service. The peripheral sends UART data as BLE notifications and
+forwards BLE writes to the UART.
+
+Button 1 enables or disables the UART for power consumption measurements.
+See ble_security_demo.cpp for pairing and bonding.
 
 @author	Hoang Nguyen Hoan
 @date	Feb. 4, 2017
