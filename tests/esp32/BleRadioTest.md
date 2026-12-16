@@ -460,9 +460,11 @@ Both targets use the generic host in `bt_app_hci.cpp`. C3 uses H4 over VHCI.
 The C3 H4 port starts the controller when it opens the link. It requests
 the high-frequency clock, prepares the modem, initializes `libbtdm_app.a`,
 calibrates the PHY and enables Bluetooth LE before registering VHCI.
-The archive initializes the baseband during enable. The controller uses
-32 KiB from `g_BtHciCtlrMemPool` and routes MAC and baseband interrupts
-to CPU inputs 16 and 17 when requested by the archive.
+The archive initializes the baseband during enable. The controller
+allocates from `g_BtHciCtlrMemPool`, using up to 32 KiB of it, and routes MAC
+and baseband interrupts to CPU inputs 16 and 17 when requested by the archive.
+`BtHciCtlrMemPoolSizeNeeded()` reports the peak the controller used, or what a
+failed allocation needed, so an application can size its own pool.
 
 The C3 port completes startup requests on the calling stack. Radio work
 uses the existing H4 receive event and queue retry. During synchronous

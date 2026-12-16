@@ -102,6 +102,8 @@ static volatile unsigned s_Isr;
 
 // Controller allocations live in the IOsonata controller pool. Track runs of
 // 32-byte units separately so the vendor receives aligned, zeroed storage.
+// The application pool sets the usable size, up to BT_UNITS units. The peak
+// in use is what BtHciCtlrMemPoolSizeNeeded reports.
 #define BT_UNIT 32U
 #define BT_UNITS 1024U
 alignas(8) static uint8_t s_Memory[BT_UNIT * BT_UNITS];
@@ -109,6 +111,10 @@ extern const BtHciCtlrMemPool_t __attribute__((weak)) g_BtHciCtlrMemPool = {
 	s_Memory, sizeof(s_Memory)
 };
 static uint16_t s_Run[BT_UNITS];
+static unsigned s_Units;
+static unsigned s_Used;
+static unsigned s_Need;
+static volatile bool s_PoolShort;
 
 // The archive requests four binary flags in this order. A wait on the
 // transition acknowledgement runs the queued init/enable/disable/stop
@@ -241,7 +247,7 @@ static void Unlock(void)
 
 int32_t BtHciCtlrMemPoolSizeNeeded(void)
 {
-	return sizeof(s_Memory);
+	return s_Need * BT_UNIT;
 }
 
 static void *Reserve(size_t Size)
@@ -252,18 +258,13 @@ static void *Reserve(size_t Size)
 	uint8_t *mem = nullptr;
 	uintptr_t state;
 
-	if (Size > sizeof(s_Memory))
-	{
-		s_Failed = true;
-		return nullptr;
-	}
 	if (!Size)
 	{
 		return nullptr;
 	}
 	n = (Size + BT_UNIT - 1) / BT_UNIT;
 	state = DisableInterrupt();
-	for (i = 0; i < BT_UNITS; )
+	for (i = 0; n <= s_Units && i < s_Units; )
 	{
 		if (s_Run[i])
 		{
@@ -279,6 +280,15 @@ static void *Reserve(size_t Size)
 			break;
 		}
 	}
+	// Peak in use, or what the failed request would have taken
+	if (s_Used + n > s_Need)
+	{
+		s_Need = s_Used + n;
+	}
+	if (mem)
+	{
+		s_Used += n;
+	}
 	EnableInterrupt(state);
 	if (mem)
 	{
@@ -286,6 +296,7 @@ static void *Reserve(size_t Size)
 	}
 	else
 	{
+		s_PoolShort = true;
 		s_Failed = true;
 	}
 	return mem;
@@ -296,9 +307,10 @@ static void Release(void *pMem)
 	uintptr_t offset = (uintptr_t)pMem - (uintptr_t)g_BtHciCtlrMemPool.pMem;
 	uintptr_t state;
 
-	if (offset < sizeof(s_Memory) && offset % BT_UNIT == 0)
+	if (offset < s_Units * BT_UNIT && offset % BT_UNIT == 0)
 	{
 		state = DisableInterrupt();
+		s_Used -= s_Run[offset / BT_UNIT];
 		s_Run[offset / BT_UNIT] = 0;
 		EnableInterrupt(state);
 	}
@@ -553,7 +565,15 @@ static int Init(void)
 
 	s_Count = 0;
 	s_Failed = false;
+	s_PoolShort = false;
 	memset(s_Run, 0, sizeof(s_Run));
+	s_Used = 0;
+	s_Need = 0;
+	s_Units = g_BtHciCtlrMemPool.Size / BT_UNIT;
+	if (s_Units > BT_UNITS)
+	{
+		s_Units = BT_UNITS;
+	}
 	s_Config = {};
 	s_Config.magic = 0x5A5AA5A5;
 	s_Config.version = 0x02505080;
@@ -626,7 +646,7 @@ bool Esp32C3ControllerStart(void)
 		return true;
 	}
 	if (!g_BtHciCtlrMemPool.pMem || ((uintptr_t)g_BtHciCtlrMemPool.pMem & 7U) ||
-		g_BtHciCtlrMemPool.Size < sizeof(s_Memory))
+		g_BtHciCtlrMemPool.Size < BT_UNIT)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MEM_POOL, BtHciCtlrMemPoolSizeNeeded());
 		return false;
@@ -653,6 +673,13 @@ bool Esp32C3ControllerStart(void)
 		}
 	}
 	Shutdown();
-	BtHciCtlrErrorSet(error, status ? status : -15);
+	if (s_PoolShort)
+	{
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MEM_POOL, BtHciCtlrMemPoolSizeNeeded());
+	}
+	else
+	{
+		BtHciCtlrErrorSet(error, status ? status : -15);
+	}
 	return false;
 }
