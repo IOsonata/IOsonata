@@ -164,6 +164,25 @@ interface or timer. To switch interfaces, call `IpClose()`, pass the next
 initialized interface to `IpInit()` and reopen sockets after `IpReady()`.
 Other applications do not link the IP stack or DMA storage unless they use it.
 
+## ESP32-C6 Wi-Fi
+
+ESP32-C6 is the first Wi-Fi target. The managed Debug and Release library
+configurations require lwIP 2.2.0 in `external/lwip` beside IOsonata.
+
+The private [station frame driver](../RISCV/Espressif/src/wifi_esp32c6.cpp)
+uses the Espressif v5.5.1 Wi-Fi callback and copying transmit interfaces.
+It copies received frames into four fixed CFifo blocks and releases each
+radio buffer, including frames discarded when the queue is full. A link
+loss discards queued frames. The station owns association and reports link
+changes to IP through the existing DeviceIntrf event callback.
+
+Run `python3 tests/esp32/run_wifi.py` to exercise the frame driver with a
+simulated radio. The test covers frame boundaries, buffer ownership, queue
+overflow, enable and disable, link loss and callback registration failures.
+It does not exercise RF. The vendor Wi-Fi archive integration, bare-metal
+radio startup, scanning and association are still required before a board
+can connect to an access point. No Wi-Fi application is ready to flash.
+
 ## nRF71 Wi-Fi
 
 The first Nordic Wi-Fi target is the nRF7120x project (`NRF7120E_XXAA`).
@@ -174,7 +193,7 @@ the IOsonata checkout.
 The station driver still needs to initialize radio firmware, scan, associate
 and transfer frames. It will report link readiness through `NetIntrf` once
 the station can exchange data. DHCP and sockets stay in the shared IP layer.
-Hardware validation is pending. IOsonata does not support nRF70.
+Station driver work is deferred until nRF71 hardware is available.
 
 ## Current limits
 

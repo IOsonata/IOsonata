@@ -51,10 +51,6 @@ extern "C" void BtAppCheckStatus(void) APP_OPTIONAL_SYMBOL;
 extern "C" void LteCheckStatus(void) APP_OPTIONAL_SYMBOL;
 extern "C" void GnssCheckStatus(void) APP_OPTIONAL_SYMBOL;
 extern "C" void IpCheckStatus(void) APP_OPTIONAL_SYMBOL;
-extern "C" void Nrf70WorkCheckStatus(void) APP_OPTIONAL_SYMBOL;
-extern "C" void Nrf70TaskletCheckStatus(void) APP_OPTIONAL_SYMBOL;
-extern "C" bool Nrf70TaskletPending(void) APP_OPTIONAL_SYMBOL;
-extern "C" bool Nrf70WorkPending(void) APP_OPTIONAL_SYMBOL;
 
 #undef APP_OPTIONAL_SYMBOL
 
@@ -81,18 +77,7 @@ __attribute__((weak)) bool AppCheckStatus(void)
 		IpCheckStatus();
 	}
 
-	if (Nrf70WorkCheckStatus != nullptr)
-	{
-		Nrf70WorkCheckStatus();
-	}
-	if (Nrf70TaskletCheckStatus != nullptr)
-	{
-		Nrf70TaskletCheckStatus();
-	}
-
-	return !AppEvtHandlerPending() &&
-		(Nrf70TaskletPending == nullptr || !Nrf70TaskletPending()) &&
-		(Nrf70WorkPending == nullptr || !Nrf70WorkPending());
+	return !AppEvtHandlerPending();
 }
 
 void AppRun(void)

@@ -1,0 +1,282 @@
+/**-------------------------------------------------------------------------
+@file	wifi_esp32c6.cpp
+
+@brief	ESP32-C6 Wi-Fi station frame transfers.
+
+@author	Hoang Nguyen Hoan
+@date	Dec. 16, 2026
+
+@license
+
+MIT License
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------*/
+
+#include <string.h>
+#include "cfifo.h"
+#include "wifi_esp32c6.h"
+
+// ESP-IDF v5.5.1 esp_wifi.h and esp_private/wifi.h, station interface only.
+#define WIFI_IF_STA 0
+#define WIFI_RX_COUNT 4
+#define WIFI_HEADER_SIZE 14
+
+typedef int (*WifiRxCB_t)(void *, uint16_t, void *);
+
+extern "C" {
+int esp_wifi_get_mac(int Intrf, uint8_t *pMac);
+int esp_wifi_internal_reg_rxcb(int Intrf, WifiRxCB_t Cb);
+void esp_wifi_internal_free_rx_buffer(void *pBuffer);
+int esp_wifi_internal_tx(int Intrf, void *pData, uint16_t Len);
+}
+
+typedef struct {
+	uint16_t Len;
+	uint8_t Data[NET_INTRF_FRAME_SIZE];
+} WifiFrame_t;
+
+alignas(CFifo_t) static uint8_t s_RxMem[CFIFO_TOTAL_MEMSIZE(WIFI_RX_COUNT, sizeof(WifiFrame_t))];
+static hCFifo_t s_Rx;
+static NetIntrfDev_t *s_pSta;
+static bool s_Associated;
+static bool s_Enabled;
+
+static bool WifiLinkUp(NetIntrfDev_t *pDev)
+{
+	return pDev && pDev == s_pSta && s_Enabled && s_Associated;
+}
+
+static void WifiNotify(DEVINTRF_EVT Evt)
+{
+	DevIntrf_t *dev = &s_pSta->DevIntrf;
+
+	if (dev->EvtCB)
+	{
+		dev->EvtCB(dev, Evt, nullptr, 0);
+	}
+}
+
+static void WifiState(bool bEnabled, bool bAssociated)
+{
+	bool up = WifiLinkUp(s_pSta);
+
+	s_Enabled = bEnabled;
+	s_Associated = bAssociated;
+	if (up != WifiLinkUp(s_pSta))
+	{
+		if (up)
+		{
+			CFifoFlush(s_Rx);
+		}
+		WifiNotify(DEVINTRF_EVT_STATECHG);
+	}
+}
+
+void Esp32WifiLink(NetIntrfDev_t *pDev, bool bAssociated)
+{
+	if (pDev && pDev == s_pSta)
+	{
+		WifiState(s_Enabled, bAssociated);
+	}
+}
+
+static void *WifiHandle(DevIntrf_t *pDev)
+{
+	return s_pSta && pDev == &s_pSta->DevIntrf ? s_pSta : nullptr;
+}
+
+static void WifiDisable(DevIntrf_t *pDev)
+{
+	if (WifiHandle(pDev))
+	{
+		WifiState(false, s_Associated);
+	}
+}
+
+static void WifiEnable(DevIntrf_t *pDev)
+{
+	if (WifiHandle(pDev))
+	{
+		WifiState(true, s_Associated);
+	}
+}
+
+static void WifiReset(DevIntrf_t *pDev)
+{
+	if (WifiHandle(pDev))
+	{
+		CFifoFlush(s_Rx);
+	}
+}
+
+static void WifiPowerOff(DevIntrf_t *pDev)
+{
+	if (WifiHandle(pDev))
+	{
+		Esp32WifiDetach(s_pSta);
+	}
+}
+
+static uint32_t WifiRate(DevIntrf_t *)
+{
+	return 0;
+}
+
+static uint32_t WifiSetRate(DevIntrf_t *pDev, uint32_t)
+{
+	return WifiRate(pDev);
+}
+
+static bool WifiStart(DevIntrf_t *pDev, uint32_t)
+{
+	return WifiHandle(pDev) && WifiLinkUp(s_pSta);
+}
+
+static void WifiStop(DevIntrf_t *)
+{
+}
+
+static int WifiTx(DevIntrf_t *pDev, const uint8_t *pData, int Len)
+{
+	if (!WifiStart(pDev, 0) || !pData || Len < WIFI_HEADER_SIZE || Len > NET_INTRF_FRAME_SIZE)
+	{
+		return 0;
+	}
+
+	// The copying transmit entry point releases the caller's data on return.
+	return esp_wifi_internal_tx(WIFI_IF_STA, (void *)pData, Len) == 0 ? Len : 0;
+}
+
+static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
+{
+	WifiFrame_t *frame;
+	int count = 0;
+
+	if (!WifiStart(pDev, 0))
+	{
+		return 0;
+	}
+	frame = (WifiFrame_t *)CFifoPeek(s_Rx);
+	if (frame)
+	{
+		if (pData && Len >= frame->Len)
+		{
+			count = frame->Len;
+			memcpy(pData, frame->Data, count);
+		}
+		CFifoRelease(s_Rx, 1);
+	}
+
+	return count;
+}
+
+// Single producer. Return every vendor buffer, including dropped frames.
+static int WifiReceive(void *pData, uint16_t Len, void *pBuffer)
+{
+	WifiFrame_t *frame = nullptr;
+
+	if (WifiLinkUp(s_pSta) && pData && Len >= WIFI_HEADER_SIZE && Len <= NET_INTRF_FRAME_SIZE)
+	{
+		frame = (WifiFrame_t *)CFifoResv(s_Rx);
+		if (frame)
+		{
+			frame->Len = Len;
+			memcpy(frame->Data, pData, Len);
+			CFifoPut(s_Rx);
+		}
+	}
+	if (pBuffer)
+	{
+		esp_wifi_internal_free_rx_buffer(pBuffer);
+	}
+	if (frame)
+	{
+		WifiNotify(DEVINTRF_EVT_RX_DATA);
+	}
+
+	return 0;
+}
+
+bool Esp32WifiAttach(NetIntrfDev_t *pDev, DevIntrfEvtHandler_t EvtCB)
+{
+	uint8_t mac[NET_INTRF_ADDR_SIZE];
+	DevIntrf_t *dev;
+
+	if (!pDev || s_pSta || pDev->DevIntrf.pDevData || esp_wifi_get_mac(WIFI_IF_STA, mac) != 0)
+	{
+		return false;
+	}
+	s_Rx = CFifoInit(s_RxMem, sizeof(s_RxMem), sizeof(WifiFrame_t), true);
+	if (!s_Rx || esp_wifi_internal_reg_rxcb(WIFI_IF_STA, WifiReceive) != 0)
+	{
+		return false;
+	}
+	memcpy(pDev->MacAddr, mac, sizeof(mac));
+	pDev->LinkUp = WifiLinkUp;
+	pDev->PollLink = nullptr;
+	dev = &pDev->DevIntrf;
+	dev->Type = DEVINTRF_TYPE_WIFI;
+	dev->pDevData = pDev;
+	dev->EvtCB = EvtCB;
+	dev->GetHandle = WifiHandle;
+	dev->Enable = WifiEnable;
+	dev->Disable = WifiDisable;
+	dev->GetRate = WifiRate;
+	dev->SetRate = WifiSetRate;
+	dev->StartRx = WifiStart;
+	dev->RxData = WifiRx;
+	dev->StopRx = WifiStop;
+	dev->StartTx = WifiStart;
+	dev->TxData = WifiTx;
+	dev->TxSrData = WifiTx;
+	dev->StopTx = WifiStop;
+	dev->Reset = WifiReset;
+	dev->PowerOff = WifiPowerOff;
+	dev->MaxRetry = 0;
+	dev->EnCnt = 1;
+	dev->bTxReady = true;
+	dev->bNoStop = false;
+	dev->bDma = false;
+	dev->bIntEn = true;
+	atomic_flag_clear(&dev->bBusy);
+	s_Associated = false;
+	s_Enabled = true;
+	s_pSta = pDev;
+
+	return true;
+}
+
+bool Esp32WifiDetach(NetIntrfDev_t *pDev)
+{
+	if (!pDev || pDev != s_pSta || esp_wifi_internal_reg_rxcb(WIFI_IF_STA, nullptr) != 0)
+	{
+		return false;
+	}
+	s_pSta = nullptr;
+	pDev->DevIntrf.EvtCB = nullptr;
+	pDev->DevIntrf.pDevData = nullptr;
+	pDev->DevIntrf.EnCnt = 0;
+	CFifoFlush(s_Rx);
+
+	return true;
+}

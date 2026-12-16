@@ -15,9 +15,5 @@ __attribute__((weak)) void BtAppCheckStatus(void) {}
 __attribute__((weak)) void LteCheckStatus(void) {}
 __attribute__((weak)) void GnssCheckStatus(void) {}
 __attribute__((weak)) void IpCheckStatus(void) {}
-__attribute__((weak)) void Nrf70WorkCheckStatus(void) {}
-__attribute__((weak)) void Nrf70TaskletCheckStatus(void) {}
-__attribute__((weak)) bool Nrf70TaskletPending(void) { return false; }
-__attribute__((weak)) bool Nrf70WorkPending(void) { return false; }
 
 }
