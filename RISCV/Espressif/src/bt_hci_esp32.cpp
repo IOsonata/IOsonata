@@ -47,6 +47,11 @@ static DevIntrf_t s_Intrf;
 static hCFifo_t s_Rx;
 alignas(CFifo_t) static uint8_t s_RxMem[CFIFO_TOTAL_MEMSIZE(BT_HCI_H4_CTLR_PKT_COUNT, sizeof(Esp32BtRxPkt_t))];
 
+bool BtHciCtlrInUse(void)
+{
+	return s_Rx != nullptr;
+}
+
 int Esp32BtHciReceive(uint8_t Type, const uint8_t *pData, uint16_t Len)
 {
 	Esp32BtRxPkt_t *pkt;
@@ -140,7 +145,7 @@ BtHciH4Dev_t *BtHciCtlrH4Open(uint8_t *pPktMem, uint32_t PktMemSize)
 {
 	BtHciH4Cfg_t cfg = {};
 
-	if (s_Rx != nullptr)
+	if (BtHciCtlrInUse())
 	{
 		return nullptr;
 	}

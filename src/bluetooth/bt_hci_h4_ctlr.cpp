@@ -185,6 +185,9 @@ static size_t BtHciH4CtlrSend(BtHciCtlrDev_t * const pDev, void * const pData, s
 // brought up here is the link to it.
 bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
+	BtHciDevice_t *pHci;
+	BtHciH4Dev_t *link;
+
 	(void)pCfg;
 
 	if (pDev == nullptr)
@@ -192,21 +195,22 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		return false;
 	}
 
-	BtHciDevice_t *pHci = BtAppHciDevice();
+	pHci = BtAppHciDevice();
 	if (pHci == nullptr)
 	{
 		return false;
 	}
 
-	s_pBtHciCtlr = pDev;
-	pDev->Send = BtHciH4CtlrSend;
-
-	s_pBtHciH4 = BtHciCtlrH4Open(s_BtHciH4CtlrPktMem, sizeof(s_BtHciH4CtlrPktMem));
-	if (s_pBtHciH4 == nullptr)
+	// A refused open must leave the current link and its receiver intact.
+	link = BtHciCtlrH4Open(s_BtHciH4CtlrPktMem, sizeof(s_BtHciH4CtlrPktMem));
+	if (link == nullptr)
 	{
 		DEBUG_PRINTF("HCI link open failed\r\n");
 		return false;
 	}
+	s_pBtHciH4 = link;
+	s_pBtHciCtlr = pDev;
+	pDev->Send = BtHciH4CtlrSend;
 
 	// One command may be sent before the first Command Complete
 	pHci->CmdCredit = 1;

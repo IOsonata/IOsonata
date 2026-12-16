@@ -63,6 +63,11 @@ static int ReceiveAcl(os_mbuf *pAcl, void *pCtx);
 static size_t SendAcl(BtHciCtlrDev_t * const pDev, void * const pData, size_t Len);
 static size_t SendCommand(BtHciCtlrDev_t * const pDev, void * const pData, size_t Len);
 
+bool BtHciCtlrInUse(void)
+{
+	return s_pBtHciCtlr != nullptr;
+}
+
 static void QueueReceive(void)
 {
 	uintptr_t state = DisableInterrupt();
@@ -295,7 +300,7 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	uint8_t buffers;
 	int status;
 
-	if (!pDev || !pCfg || !pDev->RxHandler || s_pBtHciCtlr)
+	if (!pDev || !pCfg || !pDev->RxHandler || BtHciCtlrInUse())
 	{
 		return false;
 	}

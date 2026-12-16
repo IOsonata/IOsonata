@@ -307,6 +307,42 @@ static void Respond(void)
 #endif
 }
 
+// The first packet is still queued. Neither a repeat call nor a second
+// device may take the controller or reinitialize the live interface.
+static void TestControllerOwnership(const BtHciCtlrCfg_t *pCfg)
+{
+	BtHciCtlrDev_t other = {};
+	BtHciCtlrCfg_t cfg = *pCfg;
+	DevIntrf_t *intrf = &s_Ctlr.DevIntrf;
+	hCFifo_t fifo = s_Ctlr.hRxFifo;
+	auto receive = s_Ctlr.Receive;
+	auto send = s_Ctlr.Send;
+	auto command = s_Ctlr.SendCommand;
+	auto powerOff = intrf->PowerOff;
+
+	DeviceIntrfEnable(intrf);
+	assert(atomic_load(&intrf->EnCnt) == 2);
+	assert(DeviceIntrfStartTx(intrf, 0));
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(!BtHciCtlrEnable(&other, &cfg));
+	assert(!other.Send && !other.Receive && !other.hRxFifo);
+	assert(!atomic_load(&other.DevIntrf.EnCnt));
+	assert(!BtHciCtlrInit(&s_Ctlr, &cfg));
+	// A port start with a separately prepared device must also be harmless.
+	other.RxHandler = Receive;
+	assert(!BtHciCtlrStart(&other, &cfg));
+	assert(!other.Send);
+	assert(!DeviceIntrfStartTx(intrf, 0));
+	DeviceIntrfStopTx(intrf);
+	assert(atomic_load(&intrf->EnCnt) == 2);
+	DeviceIntrfDisable(intrf);
+	assert(atomic_load(&intrf->EnCnt) == 1);
+	assert(intrf->PowerOff == powerOff);
+	assert(s_Ctlr.Send == send && s_Ctlr.SendCommand == command);
+	assert(s_Ctlr.Receive == receive && s_Ctlr.hRxFifo == fifo);
+	assert(s_Ctlr.RxHandler == Receive);
+}
+
 int main()
 {
 	BtHciCtlrCfg_t cfg = {};
@@ -378,6 +414,10 @@ int main()
 	for (i = 0; i < depth; i++)
 	{
 		assert(ReceiveAcl() == 0);
+		if (i == 0)
+		{
+			TestControllerOwnership(&cfg);
+		}
 	}
 	assert(ReceiveAcl() != 0);
 	assert(!s_Queued && !s_RxCount);
@@ -414,6 +454,9 @@ int main()
 	s_AppendError = true;
 	assert(!s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)));
 	assert(s_FreedAcl == (unsigned)depth + 3 && s_SubmitCount == 2);
+	s_Aborted = false;
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	assert(s_Aborted && !s_Ctlr.Send && !s_Ctlr.Receive);
 #endif
 	return 0;
 }
