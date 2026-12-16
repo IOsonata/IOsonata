@@ -45,7 +45,6 @@ static uint32_t s_IrqMask;
 static void (*s_MacHandler)(void);
 static void (*s_RtcHandler)(void);
 static bool s_Full;
-static int (*s_FlashArbiter)(void *);
 static uint32_t s_Id;
 static void *s_Ctx;
 static void (*s_Handler)(uint32_t, void *);
@@ -129,7 +128,6 @@ int register_chipv7_phy(const uint8_t *pInit, Esp32PhyCalibration_t *pCal, int M
 }
 
 #include "../../RISCV/Espressif/src/bt_osi_esp32c6.cpp"
-#include "../../RISCV/Espressif/src/bt_nvm_esp32c6.cpp"
 
 static void usDelay(uint32_t Us)
 {
@@ -248,56 +246,6 @@ static bool TestEncryptDma(void)
 	return true;
 }
 
-bool Esp32C6NvmClaim(int (*Arbiter)(void *))
-{
-	if (s_FlashArbiter || !Arbiter)
-	{
-		return false;
-	}
-	s_FlashArbiter = Arbiter;
-
-	return true;
-}
-
-void Esp32C6NvmRelease(int (*Arbiter)(void *))
-{
-	if (s_FlashArbiter == Arbiter)
-	{
-		s_FlashArbiter = nullptr;
-	}
-}
-
-static int FlashProbe(uint32_t, uint32_t *, int, bool)
-{
-	return 0;
-}
-
-// Inspect the schedule built by the pinned archive at the program boundary.
-static bool TestFlashWindow(void)
-{
-	uint32_t word = 0;
-	Esp32C6NvmRequest_t req = { FlashProbe, 0, nullptr, 0, true };
-	const uint8_t *first = (const uint8_t *)r_ble_lll_sched_get_first_item();
-	uint32_t saved = REG32(0x600A1924U);
-	uint32_t start;
-	bool ok;
-
-	if (!first || !s_FlashArbiter || s_FlashArbiter(&req) != -EBUSY)
-	{
-		return false;
-	}
-	memcpy(&start, first + BT_SCHED_START_OFFSET, sizeof(start));
-	req.pData = &word;
-	req.Len = sizeof(word);
-	REG32(0x600A1924U) = start - BT_FLASH_PROGRAM_US;
-	ok = s_FlashArbiter(&req) == -EBUSY;
-	REG32(0x600A1924U) = start - BT_FLASH_PROGRAM_US - 1U;
-	ok = ok && s_FlashArbiter(&req) == 0;
-	REG32(0x600A1924U) = saved;
-
-	return ok;
-}
-
 static void Count(Event_t *pEvt)
 {
 	s_Runs++;
@@ -351,8 +299,7 @@ static bool TestCallout(void)
 		REG32(0x600AE044U) = 0;
 		if (!s_RtcHandler || CalloutInit(&call, &queue, Count, NULL) ||
 			CalloutStart(&call, 40) || CalloutStart(&call, 10) ||
-			!CalloutActive(&call) || !Esp32C6BtAlarmPending(0) || Esp32C6BtAlarmPending(5000) ||
-			REG32(0x600AE060U) != 1000)
+			!CalloutActive(&call) || REG32(0x600AE060U) != 1000)
 		{
 			return false;
 		}
@@ -560,10 +507,6 @@ static int Test(void)
 		{
 			return 4;
 		}
-		if (!TestFlashWindow())
-		{
-			return 30;
-		}
 		if (!CompleteSchedule())
 		{
 			return 13;
@@ -637,7 +580,7 @@ static int Test(void)
 	EventPut(NULL, &evt);
 	Esp32C6OsiAbort();
 	s_Handler(s_Id, s_Ctx);
-	if (s_FlashArbiter || s_Runs != 1 || s_HfUsers || s_IrqMask || s_RamEnabled || s_Started ||
+	if (s_Runs != 1 || s_HfUsers || s_IrqMask || s_RamEnabled || s_Started ||
 		REG32(0x60099000U) != 1 || REG32(0x60098010U) != 3)
 	{
 		return 25;

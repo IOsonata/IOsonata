@@ -36,19 +36,6 @@ SOFTWARE.
 
 #include <stdint.h>
 
-// Synchronous request. Only the driver touches flash. The arbiter must
-// run the operation before returning or refuse it without retaining it.
-typedef struct {
-	int (*Run)(uint32_t Offset, uint32_t *pData, int Len, bool Write);
-	uint32_t Offset;
-	uint32_t *pData;
-	int Len;
-	bool Write;
-} Esp32C6NvmRequest_t;
-
-bool Esp32C6NvmClaim(int (*Arbiter)(void *));
-void Esp32C6NvmRelease(int (*Arbiter)(void *));
-
 // ESP32-C6 ROM ABI, ESP-IDF v5.5.1 esp_rom_spiflash.h. The first
 // member of rom_spiflash_legacy_data is the SPI flash descriptor.
 typedef struct {

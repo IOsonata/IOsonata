@@ -269,8 +269,7 @@ bt_bond_esp32c6_test_SOURCES := $(bt_app_esp32c6_test_SOURCES) ../../esp32/bt_bo
 	$(ROOT)/src/storage/nvm_record.cpp \
 	$(ROOT)/src/bluetooth/bt_bond_store.cpp
 bt_bond_esp32c6_test_SOURCES += $(ESP_BT_DIR)/src/nvm_esp32c6.cpp
-bt_bond_esp32c6_test_DEPS := $(ESP_BT_DIR)/src/bt_nvm_esp32c6.cpp $(ESP_BT_DIR)/src/bt_esp32c6_private.h \
-	$(ESP_BT_DIR)/src/nvm_esp32c6.h ../../esp32/nvm_flash_model.h
+bt_bond_esp32c6_test_DEPS := $(ESP_BT_DIR)/src/nvm_esp32c6.h ../../esp32/nvm_flash_model.h
 bt_bond_esp32c6_test_EXTRA := $(bt_app_esp32c6_test_EXTRA) $(BUILD_DIR)/uECC.o
 
 bt_hci_h4_ipc_test_CPPFLAGS := -I$(ROOT)/tests/dfu/hostport

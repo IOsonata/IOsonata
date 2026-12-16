@@ -38,12 +38,6 @@ SOFTWARE.
 
 #define ESP32_BT_POOL_ERROR		(-18)
 
-#define BT_MAC_SOURCE 4
-#define BT_RTC_SOURCE 7
-
-bool Esp32C6BtNvmEnable(void);
-void Esp32C6BtNvmDisable(void);
-bool Esp32C6BtAlarmPending(uint32_t BudgetUs);
 void Esp32C6OsiAbort(void);
 int Esp32C6OsiInit(uint8_t Links, uint8_t Buffers, uint16_t DataLen, int8_t Power);
 void Esp32C6OsiCheckStatus(void);

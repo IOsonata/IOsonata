@@ -32,7 +32,6 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 #include <cstdio>
-#include <cerrno>
 #include "storage/diskio_nvm.h"
 #include "nvm_flash_model.h"
 
@@ -43,17 +42,10 @@ void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE)
 	assert(false);
 }
 
-static int Arbiter(void *pRequest)
+static int Arbiter(void *)
 {
-	Esp32C6NvmRequest_t *req = (Esp32C6NvmRequest_t *)pRequest;
-
-	assert(!s_Suspended && req && req->Run);
-	if (req->Write)
-	{
-		return -EBUSY;
-	}
-
-	return req->Run(req->Offset, req->pData, req->Len, req->Write);
+	assert(false);
+	return -1;
 }
 
 static void Complete(Nvm *, NVM_EVT Evt, uint64_t Off, uint32_t Len, int Res)
@@ -95,8 +87,7 @@ int main()
 	assert(cfg.PageSize == 256 && cfg.WriteGran == 4 && cfg.GetWriteChunkSize() == 64);
 	assert(mem.Init(cfg, &intrf, 0, 0));
 	NvmMcuIntrfSetArbiter(Arbiter);
-	assert(!Esp32C6NvmClaim(Arbiter));
-	assert(NvmMcuErase(base) == -EBUSY && !s_Erases);
+	assert(NvmMcuErase(base) < 0);
 	NvmMcuIntrfSetArbiter(nullptr);
 	s_IgnoreErase = true;
 	assert(NvmMcuErase(base) < 0);

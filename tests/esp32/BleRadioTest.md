@@ -327,39 +327,6 @@ peer, local identity and slot reuse. It also clears both bonds through
 leave the other peer absent. The test injects keys and does not perform
 over-the-air pairing.
 
-## C6 flash access during BLE
-
-When the C6 NVM driver is linked, controller startup claims the flash
-arbiter. A conflicting owner prevents startup. A failed HCI reset releases
-the claim. Flash operations still run synchronously in the NVM driver.
-With no BLE controller or application arbiter, the driver runs directly.
-
-The controller checks each program chunk against the first MAC schedule
-entry and active controller callouts. A current entry, pending MAC or RTC
-interrupt, or deadline within 5 ms refuses programming. The MAC start tick
-at byte 44 belongs to archive 898f73c. Recheck the layout and timing when
-changing archives. The 5 ms allowance includes cache handling and needs
-measurement with the board's flash at its supported clock rates. Short ROM
-reads, including verification, still mask interrupts for one transfer.
-
-A nonblank sector erase requires no scheduled or current radio entry,
-pending radio interrupt or active callout. Continuous advertising, scanning
-or connections can postpone reclamation indefinitely. The NVM driver
-reports busy for a refused erase and a short transfer for refused programming.
-Check the result of every operation. A multi-chunk write can be partial.
-The bond store retains pending changes for retry. A refused append can
-close the current record sector, so repeated refusals can require reclamation.
-Pending saves and deletions have not survived a power cycle until committed.
-
-For hardware validation, use BleSecurityDemo with two connected peers.
-Check traffic in both directions while updating subscriptions and bonds.
-Record connection timeouts and the changes in NvmMcuIntrfGetStat() Busy,
-Ops and Direct. Successful arbitrated writes increase Ops without increasing
-Direct. Check the longest interrupt blackout for programming and reading.
-Exercise sector rollover and allow an idle interval with scanning and
-advertising stopped and links disconnected. Confirm the pending update
-commits, then power cycle and verify both peers' stored state.
-
 ## C6 clock ownership
 
 The PHY holds one `SystemHighFreqClockEnable()` request while the radio is
@@ -464,7 +431,6 @@ If initialization fails, record the complete UART output. For C6 error
 | -14 | Bluetooth address or HCI enable |
 | -15 | Link layer or interrupt startup |
 | -16 | Modem SRAM access unavailable or register readback failed |
-| -19 | Another owner holds the C6 flash arbiter |
 | Other | Return value from the PHY or controller |
 
 On C3, a disabled controller still reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.

@@ -83,6 +83,9 @@ extern void r_ble_ll_hci_cmd_proc(Event_t *);
 extern uint32_t r_hal_timer_read(void);
 }
 
+#define BT_MAC_SOURCE 4
+#define BT_RTC_SOURCE 7
+
 /* Fixed block counts cover the pinned one-set configuration, including
  * advertising records released and reused between enable commands. */
 typedef struct {
@@ -911,26 +914,6 @@ static int ControllerInit(void)
 	return 0;
 }
 
-// Called with interrupts masked. Controller callouts use timer 5, whose
-// ticks are independent of the MAC scheduler's microsecond counter.
-bool Esp32C6BtAlarmPending(uint32_t BudgetUs)
-{
-	uint32_t now = r_hal_timer_read();
-	uint32_t rate = s_Cfg.rtc_freq / 1000U;
-	unsigned i;
-
-	for (i = 0; i < sizeof(s_Callouts) / sizeof(s_Callouts[0]); i++)
-	{
-		if (s_Callouts[i].Active && (!BudgetUs ||
-			(int32_t)(s_Callouts[i].Alarm.Expiry - now) <= (int32_t)(BudgetUs / 1000U * rate)))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
 // The archive cannot be restarted after partial initialization.
 // Release only the resources acquired by this attempt.
 void Esp32C6OsiAbort(void)
@@ -947,7 +930,6 @@ void Esp32C6OsiAbort(void)
 	}
 	s_Retry = false;
 	s_Started = false;
-	Esp32C6BtNvmDisable();
 	if (!s_Status)
 	{
 		s_Status = -17;
@@ -979,10 +961,6 @@ int Esp32C6OsiInit(uint8_t Links, uint8_t Buffers, uint16_t DataLen, int8_t Powe
 		s_Cfg.ble_acl_buf_size = DataLen + 4U;
 		s_Cfg.ble_ll_tx_pwr_dbm = Power;
 		res = ControllerInit();
-		if (!res && !s_Status && !Esp32C6BtNvmEnable())
-		{
-			res = -19;
-		}
 		if (res || s_Status)
 		{
 			if (!s_Status)
