@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	ip_lwip.cpp
 
-@brief	IPv4 service and connected sockets on an injected Ethernet interface.
+@brief	IPv4 service and connected sockets on an injected network frame interface.
 
 @author	Hoang Nguyen Hoan
 @date	Oct. 20, 2026
@@ -89,10 +89,10 @@ static IpDns_t s_IpDns[4];
 static struct netif s_IpNetif;
 static IpSocket_t s_IpSockets[IP_SOCKET_COUNT];
 static IpListen_t s_IpListen[IP_LISTEN_COUNT];
-static EthernetDev_t *s_pIpEthernet;
+static NetIntrfDev_t *s_pIpIntrf;
 static TimerDev_t *s_pIpTimer;
 static int s_IpTrig;
-static DevIntrfEvtHandler_t s_IpOldEthCallback;
+static DevIntrfEvtHandler_t s_IpOldCallback;
 static uint32_t s_IpLinkTime;
 static uint32_t s_IpRandom = 0x6D2B79F5UL;
 static bool s_IpInitialized;
@@ -101,7 +101,7 @@ static bool s_IpProcessing;
 static bool s_IpDhcp;
 static volatile bool s_IpPending;
 static volatile bool s_IpQueued;
-static uint8_t s_IpFrame[ETHERNET_FRAME_SIZE];
+static uint8_t s_IpFrame[NET_INTRF_FRAME_SIZE];
 
 extern "C" u32_t sys_now(void)
 {
@@ -155,7 +155,7 @@ static void IpTimer(TimerDev_t *pTimer, int TrigNo, void *pCtx)
 	IpWake();
 }
 
-static int IpEthernetEvent(DevIntrf_t *pDev, DEVINTRF_EVT Evt, uint8_t *pData, int Len)
+static int IpIntrfEvent(DevIntrf_t *pDev, DEVINTRF_EVT Evt, uint8_t *pData, int Len)
 {
 	(void)pDev;
 	(void)Evt;
@@ -328,8 +328,8 @@ static void IpDnsFound(const char *pName, const ip_addr_t *pAddr, void *pArg)
 
 static err_t IpOutput(struct netif *pNetif, struct pbuf *pFrame)
 {
-	DevIntrf_t *eth = &s_pIpEthernet->DevIntrf;
-	uint8_t frame[ETHERNET_FRAME_SIZE];
+	DevIntrf_t *intrf = &s_pIpIntrf->DevIntrf;
+	uint8_t frame[NET_INTRF_FRAME_SIZE];
 
 	(void)pNetif;
 	if (pFrame->tot_len > sizeof(frame))
@@ -338,15 +338,15 @@ static err_t IpOutput(struct netif *pNetif, struct pbuf *pFrame)
 	}
 	pbuf_copy_partial(pFrame, frame, pFrame->tot_len, 0);
 
-	return DeviceIntrfTx(eth, 0, frame, pFrame->tot_len) == pFrame->tot_len ? ERR_OK : ERR_MEM;
+	return DeviceIntrfTx(intrf, 0, frame, pFrame->tot_len) == pFrame->tot_len ? ERR_OK : ERR_MEM;
 }
 
 static err_t IpNetifInit(struct netif *pNetif)
 {
 	pNetif->name[0] = 'e';
 	pNetif->name[1] = 'n';
-	pNetif->hwaddr_len = ETHERNET_ADDR_SIZE;
-	memcpy(pNetif->hwaddr, s_pIpEthernet->MacAddr, ETHERNET_ADDR_SIZE);
+	pNetif->hwaddr_len = NET_INTRF_ADDR_SIZE;
+	memcpy(pNetif->hwaddr, s_pIpIntrf->MacAddr, NET_INTRF_ADDR_SIZE);
 	pNetif->mtu = 1500;
 	pNetif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET;
 	pNetif->output = etharp_output;
@@ -392,6 +392,8 @@ static void IpNetifStatus(struct netif *pNetif)
 static void IpService(bool bNotify)
 {
 	uint32_t now;
+	bool link;
+	int i;
 
 	if (s_IpInitialized == false || s_IpProcessing)
 	{
@@ -401,31 +403,32 @@ static void IpService(bool bNotify)
 	now = sys_now();
 	if ((uint32_t)(now - s_IpLinkTime) >= 250U)
 	{
-		bool link;
-
 		s_IpLinkTime = now;
-		EthernetPollLink(s_pIpEthernet);
-		link = DeviceIntrfGetRate(&s_pIpEthernet->DevIntrf) != 0;
-		if (link != (netif_is_link_up(&s_IpNetif) != 0))
+		NetIntrfPollLink(s_pIpIntrf);
+	}
+
+	// A state change can wake IP between PHY checks. A wireless link
+	// can carry frames before its driver has a measured data rate.
+	link = NetIntrfLinkUp(s_pIpIntrf);
+	if (link != (netif_is_link_up(&s_IpNetif) != 0))
+	{
+		if (link)
 		{
-			if (link)
+			netif_set_link_up(&s_IpNetif);
+		}
+		else
+		{
+			netif_set_link_down(&s_IpNetif);
+			for (i = 0; i < IP_SOCKET_COUNT; i++)
 			{
-				netif_set_link_up(&s_IpNetif);
-			}
-			else
-			{
-				netif_set_link_down(&s_IpNetif);
-				for (int i = 0; i < IP_SOCKET_COUNT; i++)
-				{
-					IpAbort(&s_IpSockets[i]);
-				}
+				IpAbort(&s_IpSockets[i]);
 			}
 		}
 	}
 
-	for (int i = 0; i < IP_PROCESS_FRAMES; i++)
+	for (i = 0; i < IP_PROCESS_FRAMES; i++)
 	{
-		int len = DeviceIntrfRx(&s_pIpEthernet->DevIntrf, 0, s_IpFrame, sizeof(s_IpFrame));
+		int len = DeviceIntrfRx(&s_pIpIntrf->DevIntrf, 0, s_IpFrame, sizeof(s_IpFrame));
 		struct pbuf *packet;
 
 		if (len <= 0)
@@ -518,37 +521,41 @@ void IpClose(void)
 	}
 	netif_set_down(&s_IpNetif);
 	netif_remove(&s_IpNetif);
-	s_pIpEthernet->DevIntrf.EvtCB = s_IpOldEthCallback;
+	s_pIpIntrf->DevIntrf.EvtCB = s_IpOldCallback;
 	s_IpInitialized = false;
 	s_IpPending = false;
 	s_pIpTimer = nullptr;
+	s_pIpIntrf = nullptr;
 	// Keep bQueued until its already-queued handler runs. A close/reopen
 	// must not publish a second event while the old event is still queued.
 }
 
-bool IpInit(const IpCfg_t *pCfg, EthernetDev_t *pEthernet, TimerDev_t *pTimer, int TrigNo)
+bool IpInit(const IpCfg_t *pCfg, NetIntrfDev_t *pIntrf, TimerDev_t *pTimer, int TrigNo)
 {
 	ip4_addr_t addr;
 	ip4_addr_t mask;
 	ip4_addr_t gateway;
 	ip_addr_t dns;
 
-	if (s_IpInitialized || pCfg == nullptr || pEthernet == nullptr || pTimer == nullptr ||
+	if (s_IpInitialized || pCfg == nullptr || pIntrf == nullptr || pTimer == nullptr ||
 		pTimer->GetTickCount == nullptr || pTimer->Freq == 0 || pTimer->EnableTrigger == nullptr ||
 		pTimer->GetMaxTrigger == nullptr || pTimer->DisableTrigger == nullptr || TrigNo < 0 || TrigNo >= TimerGetMaxTrigger(pTimer) ||
-		pEthernet->DevIntrf.Type != DEVINTRF_TYPE_ETH || pEthernet->DevIntrf.GetHandle == nullptr ||
-		pEthernet->DevIntrf.GetHandle(&pEthernet->DevIntrf) != pEthernet)
+		pIntrf->LinkUp == nullptr || pIntrf->DevIntrf.GetHandle == nullptr ||
+		pIntrf->DevIntrf.StartRx == nullptr || pIntrf->DevIntrf.RxData == nullptr ||
+		pIntrf->DevIntrf.StopRx == nullptr || pIntrf->DevIntrf.StartTx == nullptr ||
+		pIntrf->DevIntrf.TxData == nullptr || pIntrf->DevIntrf.StopTx == nullptr ||
+		pIntrf->DevIntrf.GetHandle(&pIntrf->DevIntrf) != pIntrf)
 	{
 		return false;
 	}
-	s_pIpEthernet = pEthernet;
+	s_pIpIntrf = pIntrf;
 	s_pIpTimer = pTimer;
 	s_IpTrig = TrigNo;
 	s_IpDhcp = pCfg->bDhcp;
 	s_IpLinkTime = sys_now() - 250U;
-	for (int i = 0; i < ETHERNET_ADDR_SIZE; i++)
+	for (int i = 0; i < NET_INTRF_ADDR_SIZE; i++)
 	{
-		s_IpRandom = (s_IpRandom << 5) ^ (s_IpRandom >> 2) ^ pEthernet->MacAddr[i];
+		s_IpRandom = (s_IpRandom << 5) ^ (s_IpRandom >> 2) ^ pIntrf->MacAddr[i];
 	}
 	s_IpRandom ^= sys_now();
 	if (s_IpRandom == 0)
@@ -579,8 +586,8 @@ bool IpInit(const IpCfg_t *pCfg, EthernetDev_t *pEthernet, TimerDev_t *pTimer, i
 	{
 		return false;
 	}
-	s_IpOldEthCallback = pEthernet->DevIntrf.EvtCB;
-	pEthernet->DevIntrf.EvtCB = IpEthernetEvent;
+	s_IpOldCallback = pIntrf->DevIntrf.EvtCB;
+	pIntrf->DevIntrf.EvtCB = IpIntrfEvent;
 	s_IpInitialized = true;
 	netif_set_status_callback(&s_IpNetif, IpNetifStatus);
 	netif_set_default(&s_IpNetif);
@@ -847,7 +854,7 @@ static IpSocket_t *IpSockOpen(SockIntrfDev_t *pDev, const SockIntrfCfg_t *pCfg)
 	pDev->Proto = pCfg->Proto;
 	dev = &pDev->DevIntrf;
 	dev->pDevData = pDev;
-	dev->Type = DEVINTRF_TYPE_ETH;
+	dev->Type = s_pIpIntrf->DevIntrf.Type;
 	dev->IntPrio = 0;
 	dev->EvtCB = pCfg->EvtCB;
 	dev->Disable = IpSockNoOp;

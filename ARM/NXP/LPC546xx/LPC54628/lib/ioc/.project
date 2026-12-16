@@ -1036,6 +1036,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/ethernet.h</locationURI>
 		</link>
 		<link>
+			<name>include/net/net_intrf.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/net_intrf.h</locationURI>
+		</link>
+		<link>
 			<name>include/net/http_server.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/http_server.h</locationURI>

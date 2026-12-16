@@ -224,6 +224,11 @@ static uint32_t EthSetRate(DevIntrf_t *pDev, uint32_t Rate)
 	return EthGetRate(pDev);
 }
 
+static bool EthLinkUp(NetIntrfDev_t *pDev)
+{
+	return EthGetRate(&pDev->DevIntrf) != 0;
+}
+
 static bool EthStartRx(DevIntrf_t *pDev, uint32_t Addr)
 {
 	(void)Addr;
@@ -533,6 +538,8 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 	dev = &pDev->DevIntrf;
 	dev->pDevData = pDev;
 	dev->Type = DEVINTRF_TYPE_ETH;
+	pDev->LinkUp = EthLinkUp;
+	pDev->PollLink = EthernetPollLink;
 	dev->IntPrio = pCfg->IntPrio;
 	dev->EvtCB = pCfg->EvtCB;
 	dev->Disable = EthDisable;

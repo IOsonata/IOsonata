@@ -2,7 +2,7 @@
 
 `SockIntrf` presents connected UDP and TCP through `DeviceIntrf`, with C helpers
 and a C++ wrapper. nRF91 uses its modem's IP stack. STM32H753 and LPC54628 use the
-shared `src/net/ip_lwip.cpp` service over an injected `EthernetDev_t`. Protocol clients
+shared `src/net/ip_lwip.cpp` service over an injected `NetIntrfDev_t`. Protocol clients
 can use the same socket interface on either target. On the lwIP service a TCP
 socket can also wait for a peer (`SockIntrfListen`), which is what the
 [small web server](#small-web-server) uses.
@@ -27,7 +27,7 @@ controller or LTE modem, and neither contains board or MCU register access.
 | CoAP | Shared `src/net/coap.cpp` over an already-connected UDP interface |
 | HTTP server | Shared `src/net/http_server.cpp` over TCP sockets that wait for a peer |
 | Native TLS 1.3 | Shared `Tls : DeviceIntrf` over TCP; external PSK or the P-256 server-certificate profile, authenticated before MQTT starts |
-| Ethernet socket | `SockIntrf` implemented by shared `src/net/ip_lwip.cpp` over the MCU Ethernet driver |
+| LAN socket | `SockIntrf` implemented by shared `src/net/ip_lwip.cpp` over `NetIntrf` |
 | nRF91 socket | `SockIntrf` implemented by `ARM/Nordic/nRF91/src/sock_intrf_nrf91.cpp` through the modem |
 
 An application waits for DHCP/IP readiness or LTE registration, opens the
@@ -108,7 +108,8 @@ No fresh automated ARM compile/link result is claimed.
 |---|---|
 | `include/net/sock_intrf.h` | Connected socket configuration and transfers |
 | `src/net/ip_lwip.cpp` | Shared IPv4, ARP, ICMP echo, DHCP, DNS, UDP and TCP using lwIP raw callbacks |
-| `include/net/ethernet.h` | Portable Ethernet frame interface, C structure/functions and C++ wrapper |
+| `include/net/net_intrf.h` | LAN frame transfers through DeviceIntrf, MAC address and link state |
+| `include/net/ethernet.h` | Wired Ethernet configuration and PHY management |
 | `ARM/ST/STM32H7xx/src/ethernet_stm32h7.cpp` | H753 MAC, DMA, cache maintenance, MDIO and LAN8742A RMII negotiation |
 | `ARM/NXP/LPC546xx/src/ethernet_lpc546xx.cpp` | LPC54628 ENET MAC, DMA, MDIO and LAN8720A or LAN8742A RMII negotiation |
 | Example `board.h` | Pins, PHY address, MAC address and console configuration |
@@ -119,10 +120,22 @@ bare-metal `AppRun()` is suitable. An RTOS application must use one worker to
 own this service and its sockets; concurrent calls from different tasks are
 not supported. This does not require an RTOS or a BSD socket layer.
 
-Initialize the application event queue, timer and Ethernet interface before
+Each driver transfers one complete Ethernet-format frame per call, up to 1514
+bytes without the FCS. The driver must copy accepted transmit data before
+returning. IP reads the cached `LinkUp()` state on each service call, even
+when the data rate is unknown. Wired drivers refresh PHY state through
+`PollLink()` every 250 ms. An event-driven driver can leave this hook null
+and signal `DEVINTRF_EVT_STATECHG` when its cached state changes.
+
+`Ethernet` derives from `NetIntrf`, which derives from `DeviceIntrf`. Existing
+wired applications can pass the same Ethernet object to `IpInit()`. Include
+`net/ethernet.h` for wired declarations. Rebuild libraries and applications
+together because `EthernetDev_t` now includes the two link callbacks.
+
+Initialize the application event queue, timer and network interface before
 `IpInit()`. Supply an already-running timer and reserve one trigger for the
-10 ms IP service. The service temporarily owns the Ethernet event callback.
-Timer and Ethernet interrupts only request foreground work through the event
+10 ms IP service. The service temporarily owns the interface event callback.
+Timer and network interrupts only request foreground work through the event
 queue. `IpCheckStatus()` retries a refused event; the default `AppCheckStatus()`
 calls it weakly. Applications overriding that function must include the check.
 No lwIP processing runs in an interrupt handler.
@@ -146,13 +159,26 @@ local address changes disconnect sockets; applications close and initialize
 them again after the network recovers.
 
 `IpClose()` releases the timer trigger, closes sockets, removes the network
-interface and restores its callback. Close IP before closing its Ethernet
-interface or timer. `IpInit()` can subsequently start the service again.
+interface and restores its callback. Close IP before closing its network
+interface or timer. To switch interfaces, call `IpClose()`, pass the next
+initialized interface to `IpInit()` and reopen sockets after `IpReady()`.
 Other applications do not link the IP stack or DMA storage unless they use it.
+
+## nRF71 Wi-Fi
+
+The first Nordic Wi-Fi target is the nRF7120x project (`NRF7120E_XXAA`).
+Its managed Debug and Release library builds include the shared IPv4 and
+socket implementation. Both require lwIP 2.2.0 in `external/lwip` beside
+the IOsonata checkout.
+
+The station driver still needs to initialize radio firmware, scan, associate
+and transfer frames. It will report link readiness through `NetIntrf` once
+the station can exchange data. DHCP and sockets stay in the shared IP layer.
+Hardware validation is pending. IOsonata does not support nRF70.
 
 ## Current limits
 
-- One Ethernet interface and four TCP/UDP socket objects, connected or waiting
+- One active LAN interface and four TCP/UDP socket objects, connected or waiting
   for a peer, on at most two listening ports at a time.
 - IPv4 only; Ethernet MTU 1500, maximum UDP payload 1472 bytes. No IP
   fragmentation/reassembly, IPv6 or multicast membership.
@@ -988,6 +1014,11 @@ checks the Python server using local UDP and TCP sockets in normal/quiet mode.
 The HTTP checks cover partial writes, fragmented status lines, final buffered
 data after TCP close, malformed/oversized replies, connect failure and timeout.
 These checks validate the test code; they do not establish board results.
+
+The host suite runs 484 checks per configuration with simulated Ethernet and
+Wi-Fi interfaces at O0 and O2. It switches interfaces, verifies UDP exchange
+with the new MAC address and checks callback restoration. The Wi-Fi model
+reports zero rate while connected and a stale rate after disconnect.
 
 The packet tests execute the real lwIP sources with an independent Ethernet
 packet peer under AddressSanitizer and UndefinedBehaviorSanitizer at O0/O2.

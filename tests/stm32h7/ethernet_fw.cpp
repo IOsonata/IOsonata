@@ -95,7 +95,7 @@ int RunEthernetTest(int Test)
 	{
 		case 0:
 			CHECK(EthernetInit(&s_Eth, &s_Cfg));
-			CHECK(DeviceIntrfGetRate(eth) == 0);
+			CHECK(!NetIntrfLinkUp(&s_Eth) && DeviceIntrfGetRate(eth) == 0);
 			break;
 		case 1:
 			memset(s_Data, 0xA5, sizeof(s_Data));
@@ -124,10 +124,10 @@ int RunEthernetTest(int Test)
 			break;
 		case 6:
 			DeviceIntrfDisable(eth);
-			CHECK(DeviceIntrfGetRate(eth) == 0);
+			CHECK(!NetIntrfLinkUp(&s_Eth) && DeviceIntrfGetRate(eth) == 0);
 			CHECK(DeviceIntrfTx(eth, 0, s_Data, 64) == 0);
 			DeviceIntrfEnable(eth);
-			CHECK(DeviceIntrfGetRate(eth) == 100000000);
+			CHECK(NetIntrfLinkUp(&s_Eth) && DeviceIntrfGetRate(eth) == 100000000);
 			break;
 		case 7:
 			EthernetClose(&s_Eth);
@@ -154,8 +154,8 @@ int RunEthernetTest(int Test)
 			break;
 		}
 		case 10:
-			EthernetPollLink(&s_Eth);
-			CHECK(DeviceIntrfGetRate(eth) == 100000000);
+			NetIntrfPollLink(&s_Eth);
+			CHECK(NetIntrfLinkUp(&s_Eth) && DeviceIntrfGetRate(eth) == 100000000);
 			break;
 		case 11:
 		{
@@ -166,11 +166,11 @@ int RunEthernetTest(int Test)
 			break;
 		}
 		case 12:
-			EthernetPollLink(&s_Eth);
-			CHECK(DeviceIntrfGetRate(eth) == 0);
+			NetIntrfPollLink(&s_Eth);
+			CHECK(!NetIntrfLinkUp(&s_Eth) && DeviceIntrfGetRate(eth) == 0);
 			break;
 		case 13:
-			EthernetPollLink(&s_Eth);
+			NetIntrfPollLink(&s_Eth);
 			CHECK(DeviceIntrfGetRate(eth) == 10000000);
 			break;
 		case 14:
