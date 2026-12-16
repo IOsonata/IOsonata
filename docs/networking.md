@@ -193,7 +193,8 @@ the IOsonata checkout.
 The station driver still needs to initialize radio firmware, scan, associate
 and transfer frames. It will report link readiness through `NetIntrf` once
 the station can exchange data. DHCP and sockets stay in the shared IP layer.
-Station driver work is deferred until nRF71 hardware is available.
+Proceed with nRF71 driver implementation, cross-compilation and host tests
+without a board. Only on-board testing waits for nRF71 hardware.
 
 ## Current limits
 
