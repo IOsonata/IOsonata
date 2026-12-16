@@ -95,14 +95,12 @@ void Esp32ModemClockDisable(void)
 	s_Modem = false;
 }
 
-uint32_t SystemCoreClockGet(void)
-{
-	return 160000000;
-}
+// SYSTIMER unit 0 model, 16 counts per microsecond
+static uint64_t s_SysTimer;
 
-uint32_t IOsonataRiscvCycle32(void)
+uint64_t Esp32SysTimerCount(void)
 {
-	return 0;
+	return s_SysTimer;
 }
 
 void esp_rom_delay_us(uint32_t) {}
@@ -276,6 +274,11 @@ void TestC3ColdStart(void)
 		assert(BtHciCtlrErrorValueGet() == (i == 2 ? 42 : -33));
 		assert(!s_Hf && !s_Irq && !s_Enabled && !s_Modem);
 	}
+	// The time keeps its rate across gaps longer than a 32-bit cycle count.
+	s_SysTimer = 16ULL * 30000000U;
+	assert(s_Api->_get_time_us() == 30000000);
+	s_SysTimer = 16ULL * 3600000000ULL + 15U;
+	assert(s_Api->_get_time_us() == 3600000000LL);
 	s_Enabled = true;
 	assert(Esp32C3ControllerStart());
 	Esp32C3ControllerStop();

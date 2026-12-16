@@ -70,6 +70,8 @@ SOFTWARE.
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
+#include "esp32xx.h"
+#include "system_modem_esp32.h"
 
 /*---------------------------------------------------------------------------
  * SYSTEM - Clock and reset controller for CLINT-based ESP32 targets
@@ -106,6 +108,11 @@ SOFTWARE.
 #define SYSTIMER_CONF_REG           (*(volatile uint32_t *)(SYSTIMER_BASE + 0x000U))
 #define SYSTIMER_TIMER_UNIT0_WORK_EN  (1UL << 30)
 #define SYSTIMER_CLK_EN               (1UL << 31)
+#define SYSTIMER_UNIT0_OP_REG			(*(volatile uint32_t *)(SYSTIMER_BASE + 0x004U))
+#define SYSTIMER_TIMER_UNIT0_VALUE_VALID	(1UL << 29)
+#define SYSTIMER_TIMER_UNIT0_UPDATE		(1UL << 30)
+#define SYSTIMER_UNIT0_VALUE_HI_REG		(*(volatile uint32_t *)(SYSTIMER_BASE + 0x040U))
+#define SYSTIMER_UNIT0_VALUE_LO_REG		(*(volatile uint32_t *)(SYSTIMER_BASE + 0x044U))
 
 /*---------------------------------------------------------------------------
  * Timer Group WDTs
@@ -165,6 +172,26 @@ SOFTWARE.
 #define RTC_WDT_FLASHBOOT_EN        (1UL << 12)
 #define RTC_SWD_DISABLE             (1UL << 30)     /* bit 30 - bit 31 is SWD_AUTO_FEED_EN */
 
+#if defined(ESP32C3)
+// Radio domain: power and isolation in RTC_CNTL DIG_PWC and DIG_ISO, shared
+// modem clocks and Bluetooth resets in SYSCON WIFI_CLK_EN and WIFI_RST_EN,
+// Bluetooth low power clock in SYSTEM BT_LPCK_DIV_INT and BT_LPCK_DIV_FRAC.
+#define RTC_CNTL_DIG_PWC_REG		(*(volatile uint32_t *)(RTC_CNTL_BASE + 0x0088U))
+#define RTC_CNTL_DIG_ISO_REG		(*(volatile uint32_t *)(RTC_CNTL_BASE + 0x008CU))
+#define SYSCON_WIFI_CLK_EN_REG		(*(volatile uint32_t *)(ESP32_SYSCON_BASE + 0x0014U))
+#define SYSCON_WIFI_RST_EN_REG		(*(volatile uint32_t *)(ESP32_SYSCON_BASE + 0x0018U))
+#define SYSTEM_BT_LPCK_DIV_INT_REG	(*(volatile uint32_t *)(SYSTEM_BASE + 0x0020U))
+#define SYSTEM_BT_LPCK_DIV_FRAC_REG	(*(volatile uint32_t *)(SYSTEM_BASE + 0x0024U))
+
+// WIFI_FORCE_PD and BT_FORCE_PD, WIFI_FORCE_ISO and BT_FORCE_ISO
+#define MODEM_FORCE_PD				((1UL << 17) | (1UL << 11))
+#define MODEM_FORCE_ISO				((1UL << 28) | (1UL << 22))
+// Shared modem clocks, Bluetooth baseband and link controller
+#define MODEM_CLK_EN				(0x78078FUL | (1UL << 11) | (3UL << 16))
+// BTBB, RW_BTMAC, RW_BTLP and their registers only
+#define MODEM_BT_RST				0x3E08UL
+#endif
+
 /*---------------------------------------------------------------------------
  * IOsonata global clock state
  *---------------------------------------------------------------------------*/
@@ -199,11 +226,25 @@ McuOsc_t g_McuOsc = {
 	.bUSBClk = false,
 };
 
+#if defined(ESP32C3)
+// Radio domain fields saved by Esp32ModemClockEnable
+static struct {
+	uint32_t Power;
+	uint32_t Iso;
+	uint32_t Clk;
+	uint32_t Rst;
+	uint32_t LpDiv;
+	uint32_t LpFrac;
+} s_Modem;
+#endif
+
 extern unsigned long __data_start__;
 void SystemCoreClockUpdate(void);
 #if defined(ESP32C3)
-// ROM entry is supplied by gcc_esp32c3.ld.
+// ROM entries are supplied by gcc_esp32c3.ld.
 void Esp32RomClockUpdate(uint32_t CpuMHz);
+// Timed from the CPU clock given to Esp32RomClockUpdate.
+void Esp32RomDelayUs(uint32_t Us);
 #endif
 
 /*---------------------------------------------------------------------------
@@ -260,6 +301,28 @@ static void EnableSysTimer(void)
 	*(volatile uint32_t *)(SYSTEM_BASE + 0x18U) &= ~(1UL << 29);
 #endif
 	SYSTIMER_CONF_REG |= (SYSTIMER_CLK_EN | SYSTIMER_TIMER_UNIT0_WORK_EN);
+}
+
+// SYSTIMER unit 0 count, 52 bits, enabled by Esp32SystemInit. It counts from
+// the crystal, 16 MHz on C3, whatever the CPU clock. A reader that
+// interrupts between the two value reads takes a newer capture, so the high
+// word is read again and the pair is taken only when it did not change.
+uint64_t Esp32SysTimerCount(void)
+{
+	uint32_t hi;
+	uint32_t lo;
+
+	SYSTIMER_UNIT0_OP_REG = SYSTIMER_TIMER_UNIT0_UPDATE;
+	while ((SYSTIMER_UNIT0_OP_REG & SYSTIMER_TIMER_UNIT0_VALUE_VALID) == 0U)
+	{
+	}
+	do
+	{
+		hi = SYSTIMER_UNIT0_VALUE_HI_REG;
+		lo = SYSTIMER_UNIT0_VALUE_LO_REG;
+	} while (hi != SYSTIMER_UNIT0_VALUE_HI_REG);
+
+	return ((uint64_t)(hi & 0xFFFFFU) << 32) | lo;
 }
 
 /*---------------------------------------------------------------------------
@@ -439,3 +502,35 @@ void *SystemRamStart(void)
 {
 	return (void *)&__data_start__;
 }
+
+#if defined(ESP32C3)
+// The radio domain stays powered and clocked until Esp32ModemClockDisable.
+// Only the fields used by the radio are changed.
+void Esp32ModemClockEnable(void)
+{
+	s_Modem.Power = RTC_CNTL_DIG_PWC_REG & MODEM_FORCE_PD;
+	s_Modem.Iso = RTC_CNTL_DIG_ISO_REG & MODEM_FORCE_ISO;
+	s_Modem.Clk = SYSCON_WIFI_CLK_EN_REG & MODEM_CLK_EN;
+	s_Modem.Rst = SYSCON_WIFI_RST_EN_REG & MODEM_BT_RST;
+	s_Modem.LpDiv = SYSTEM_BT_LPCK_DIV_INT_REG;
+	s_Modem.LpFrac = SYSTEM_BT_LPCK_DIV_FRAC_REG;
+
+	RTC_CNTL_DIG_PWC_REG &= ~MODEM_FORCE_PD;
+	Esp32RomDelayUs(10);
+	SYSCON_WIFI_CLK_EN_REG |= MODEM_CLK_EN;
+	SYSCON_WIFI_RST_EN_REG |= MODEM_BT_RST;
+	SYSCON_WIFI_RST_EN_REG &= ~MODEM_BT_RST;
+	RTC_CNTL_DIG_ISO_REG &= ~MODEM_FORCE_ISO;
+}
+
+// The Bluetooth controller programs the low power clock, restore it as well.
+void Esp32ModemClockDisable(void)
+{
+	SYSTEM_BT_LPCK_DIV_INT_REG = s_Modem.LpDiv;
+	SYSTEM_BT_LPCK_DIV_FRAC_REG = s_Modem.LpFrac;
+	SYSCON_WIFI_RST_EN_REG = (SYSCON_WIFI_RST_EN_REG & ~MODEM_BT_RST) | s_Modem.Rst;
+	SYSCON_WIFI_CLK_EN_REG = (SYSCON_WIFI_CLK_EN_REG & ~MODEM_CLK_EN) | s_Modem.Clk;
+	RTC_CNTL_DIG_ISO_REG = (RTC_CNTL_DIG_ISO_REG & ~MODEM_FORCE_ISO) | s_Modem.Iso;
+	RTC_CNTL_DIG_PWC_REG = (RTC_CNTL_DIG_PWC_REG & ~MODEM_FORCE_PD) | s_Modem.Power;
+}
+#endif

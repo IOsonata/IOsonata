@@ -39,6 +39,7 @@ SOFTWARE.
 #include "coredev/system_core_clock.h"
 #include "esp32xx_irq.h"
 #include "rng_esp32c3.h"
+#include "phy_esp32.h"
 #include "bt_phy_esp32.h"
 #include "bt_esp32c3_private.h"
 #include "bt_osi_esp32c3.h"
@@ -60,8 +61,10 @@ void ble_ext_adv_funcs_reset(void);
 void rw_schedule(void);
 void ble_txpwr_set_inter(uint8_t, uint8_t, uint8_t);
 void esp_rom_delay_us(uint32_t);
-uint32_t IOsonataRiscvCycle32(void);
 }
+
+// System Core, SYSTIMER unit 0 at 16 MHz
+extern "C" uint64_t Esp32SysTimerCount(void);
 
 // ROM callback slots used by the C3 controller's foreground dispatcher.
 typedef struct {
@@ -544,21 +547,11 @@ static void Tables(void)
 	ble_ext_adv_funcs_reset();
 }
 
+// Monotonic time as ESP-IDF esp_timer_get_time, independent of the CPU clock
+// and of how often the controller reads it
 static int64_t TimeUs(void)
 {
-	static uint64_t elapsed;
-	static uint32_t last;
-	uintptr_t state = DisableInterrupt();
-	uint32_t now = IOsonataRiscvCycle32();
-	uint32_t rate = SystemCoreClockGet() / 1000000U;
-	uint32_t us = (now - last) / rate;
-	uint64_t total;
-
-	last += us * rate;
-	elapsed += us;
-	total = elapsed;
-	EnableInterrupt(state);
-	return total;
+	return (int64_t)(Esp32SysTimerCount() >> 4);
 }
 
 // The controller takes the address in esp_read_mac order, most significant
@@ -615,8 +608,9 @@ static int Init(void)
 	{
 		return status;
 	}
-	// C3 uses the 40 MHz crystal divided to a 1 MHz controller clock.
-	if (!btdm_lpclk_select_src(0) || !btdm_lpclk_set_div(40))
+	// Main crystal divided to a 1 MHz low power clock, as ESP-IDF v5.5.1.
+	// One cycle is two half microseconds. Esp32BtPhyEnable checked the crystal.
+	if (!btdm_lpclk_select_src(0) || !btdm_lpclk_set_div(rtc_clk_xtal_freq_get()))
 	{
 		return -8;
 	}
