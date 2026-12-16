@@ -568,7 +568,7 @@ static void ModemPmuUpdate(void)
 	MODEM_REG(ESP32_PMU_BASE + 0xD0U) = 1U << 28;
 }
 
-void Esp32C6ModemClockEnable(void)
+void Esp32ModemClockEnable(void)
 {
 	s_Modem.Active = MODEM_PMU_ACTIVE;
 	s_Modem.Map = MODEM_CLK_MAP;
@@ -599,7 +599,7 @@ void Esp32C6ModemCalibrationEnd(void)
 	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_CAL_CLOCKS, s_Modem.Clk1);
 }
 
-void Esp32C6ModemClockDisable(void)
+void Esp32ModemClockDisable(void)
 {
 	ModemFieldSet(&MODEM_LP_TIMER, 0xFFFFU, s_Modem.Timer);
 	ModemFieldSet(&MODEM_RNG_CLOCK, MODEM_RNG_ENABLE, s_Modem.Rng);

@@ -38,7 +38,7 @@ SOFTWARE.
 #include "bluetooth/bt_hcievt.h"
 #include "bluetooth/bt_hci_ctlr.h"
 #if defined(ESP32C3)
-#include "bluetooth/bt_hci_h4_ctlr.h"
+#include "bluetooth/bt_hci_h4.h"
 #endif
 #include "crypto/crypto_uecc.h"
 #include "syslog.h"
@@ -66,6 +66,7 @@ static unsigned s_FreedEvt;
 static unsigned s_FreedAcl;
 static bool s_AppendError;
 static bool s_Aborted;
+static bool s_Foreign;
 static void *s_CtlrCtx;
 #endif
 
@@ -82,6 +83,7 @@ static BtHciDevice_t s_Hci;
 static BtHciCtlrDev_t s_Ctlr;
 static BtEvtQueHandler_t s_Queued;
 static void *s_QueueCtx;
+static uint32_t s_QueueId;
 static bool s_Ready;
 static bool s_Full;
 
@@ -95,12 +97,13 @@ BtHciDevice_t *BtAppHciDevice(void)
 }
 #endif
 
-bool BtEvtQue(uint32_t, void *pCtx, BtEvtQueHandler_t handler)
+bool BtEvtQue(uint32_t Id, void *pCtx, BtEvtQueHandler_t handler)
 {
 	if (s_Full || s_Queued)
 	{
 		return false;
 	}
+	s_QueueId = Id;
 	s_Queued = handler;
 	s_QueueCtx = pCtx;
 	++s_NotifyCount;
@@ -113,7 +116,7 @@ static void Dispatch(void)
 
 	assert(handler);
 	s_Queued = nullptr;
-	handler(0, s_QueueCtx);
+	handler(s_QueueId, s_QueueCtx);
 }
 
 static void Receive(BtHciCtlrDev_t *dev, bool event, uint8_t *pkt)
@@ -156,6 +159,7 @@ void TestC3ColdStart(void);
 void TestC3Stopped(void);
 void TestC3Irq(bool Run);
 void TestC3Command(void (*Handler)(void));
+void TestC3DispatchOrder(void);
 
 extern "C" int API_vhci_host_register_callback(const vhci_host_callback *cb)
 {
@@ -196,13 +200,18 @@ static int ReceiveAcl()
 // Delivers a packet through the controller's receive callback
 static int Deliver(uint8_t Type, const uint8_t *pData, uint16_t Len)
 {
-	uint8_t buf[1 + BT_HCI_H4_PKT_MAXLEN] = { Type };
+	uint8_t buf[1 + BT_HCI_CTLR_MTU_MAX] = { Type };
 
 	memcpy(buf + 1, pData, Len);
 	return s_Callbacks->recv(buf, Len + 1);
 }
 
 #else
+extern "C" bool r_ble_ll_ctrl_is_inited_check(void)
+{
+	return s_Foreign;
+}
+
 int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
 {
 	assert(links == 0 && buffers == 4 && len == 251 && power == 0);
@@ -356,23 +365,25 @@ static void TestControllerOwnership(const BtHciCtlrCfg_t *pCfg)
 int main()
 {
 	BtHciCtlrCfg_t cfg = {};
+	alignas(CFifo_t) static uint8_t rxmem[BTHCICTLR_PKT_CFIFO_TOTAL_MEMSIZE(2, BT_HCI_CTLR_MTU_MAX)];
 #if defined(ESP32C3)
-	alignas(CFifo_t) static uint8_t pktmem[BT_HCI_H4_PKTMEM_SIZE(2)];
 	uint8_t malformed[] = { 0x0E, 4, 1 };
-	const int depth = BT_HCI_H4_CTLR_PKT_COUNT;
+	const unsigned depth = 2;
 	const unsigned initial = 1;
-	const unsigned burst = BT_HCI_H4_CTLR_RX_BURST;
+	const unsigned burst = 2;
 #else
 	const unsigned initial = 0;
-	const unsigned burst = 4;
-	const unsigned depth = 4;
+	const unsigned burst = 2;
+	const unsigned depth = 2;
 #endif
 	unsigned i;
 
 	cfg.RxHandler = Receive;
+	cfg.pRxFifoMem = rxmem;
+	cfg.RxFifoMemSize = sizeof(rxmem);
 	s_Hci.Command = BtHciCtlrCommand;
 #if defined(ESP32C3)
-	assert(!BtHciCtlrH4Open(pktmem, 0));
+	cfg.Role = BT_GAP_ROLE_BROADCASTER;
 	assert(!s_Callbacks);
 #else
 	cfg.Role = BT_GAP_ROLE_CENTRAL;
@@ -399,6 +410,12 @@ int main()
 	TestC3ColdStart();
 #endif
 	s_Ready = true;
+#if !defined(ESP32C3)
+	s_Foreign = true;
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(!s_EvtCb && !s_AclCb && !s_SubmitCount);
+	s_Foreign = false;
+#endif
 #if defined(ESP32C3)
 	s_Refuse = true;
 	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
@@ -424,10 +441,10 @@ int main()
 	s_Refuse = false;
 	assert(BtHciCtlrEnable(&s_Ctlr, &cfg));
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_NONE);
+	assert(s_Ctlr.hRxFifo == (hCFifo_t)rxmem);
 	assert(s_SubmitCount == 1 && s_NotifyCount == initial && s_RspCount == 1);
 	assert(s_Hci.CmdCredit == 1);
 #if defined(ESP32C3)
-	assert(!BtHciCtlrH4Open(pktmem, sizeof(pktmem)));
 	Dispatch();
 	assert(Deliver(BT_HCI_H4_PKT_EVT, malformed, sizeof(malformed)) != 0);
 	assert(Deliver(BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)) != 0);
@@ -482,6 +499,8 @@ int main()
 	BtHciCtlrCheckStatus();
 	Dispatch();
 	TestC3Irq(false);
+	TestC3DispatchOrder();
+	Dispatch();
 	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
 	TestC3Stopped();
 #else

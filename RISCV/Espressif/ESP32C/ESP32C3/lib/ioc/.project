@@ -1206,16 +1206,6 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/bt_osi_esp32c3.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/bluetooth/bt_hci_h4.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_h4.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/bluetooth/bt_hci_h4_ctlr.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_h4_ctlr.cpp</locationURI>
-		</link>
-		<link>
 			<name>src/bluetooth/bt_hci_host.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_host.cpp</locationURI>
@@ -2209,6 +2199,16 @@
 			<name>src/bluetooth/services/bt_dis.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/services/bt_dis.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_hci_ctlr_esp32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_hci_ctlr_esp32.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/bt_hci_esp32.h</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/include/bt_hci_esp32.h</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>

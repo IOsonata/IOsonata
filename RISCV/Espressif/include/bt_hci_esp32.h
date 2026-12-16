@@ -1,10 +1,10 @@
 /**-------------------------------------------------------------------------
-@file	phy_esp32c6.cpp
+@file	bt_hci_esp32.h
 
-@brief	ESP32-C6 radio PHY crystal reference for Bluetooth and Wi-Fi.
+@brief	ESP32 controller transport functions shared by the C3 and C6 ports.
 
 @author	Hoang Nguyen Hoan
-@date	Dec. 16, 2026
+@date	Dec. 14, 2026
 
 @license
 
@@ -31,21 +31,21 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
+#ifndef __BT_HCI_ESP32_H__
+#define __BT_HCI_ESP32_H__
 
-#include "coredev/system_core_clock.h"
-#include "phy_esp32c6.h"
+#include "bluetooth/bt_hci_ctlr.h"
 
-// phy_get_xtal_freq uses whole MHz to select the crystal setting and
-// programs PCR_XTAL_TICK_NUM with MHz - 1. Reject RC before radio startup.
-int rtc_clk_xtal_freq_get(void)
-{
-	const OscDesc_t *osc = GetHighFreqOscDesc();
+// One chip implementation is selected by the managed library project.
+// These functions keep the vendor transport below the common controller.
+bool Esp32BtControllerInUse(void);
+int Esp32BtControllerStart(BtHciCtlrDev_t *pDev, const BtHciCtlrCfg_t *pCfg);
+void Esp32BtControllerStop(void);
+size_t Esp32BtControllerSend(bool bCommand, const uint8_t *pData, size_t Len);
+void Esp32BtControllerProcess(void);
+void Esp32BtControllerCheckStatus(void);
 
-	if ((osc->Type != OSC_TYPE_XTAL && osc->Type != OSC_TYPE_TCXO) ||
-		osc->Freq % 1000000U != 0U)
-	{
-		return 0;
-	}
+// Vendor callbacks deliver complete HCI packets without the H4 type byte.
+int Esp32BtHciReceive(bool bEvent, uint8_t *pData, size_t Len);
 
-	return osc->Freq / 1000000U;
-}
+#endif // __BT_HCI_ESP32_H__

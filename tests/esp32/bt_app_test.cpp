@@ -89,6 +89,7 @@ static bool s_Data;
 static bool s_Advertising;
 static BtEvtQueHandler_t s_Pending;
 static void *s_QueueCtx;
+static uint32_t s_QueueId;
 static uint8_t s_Reply[22] = { BT_HCI_EVT_COMMAND_COMPLETE, 4, 1 };
 
 #if defined(TEST_SECURITY)
@@ -262,6 +263,11 @@ void BtAppEvtDisconnected(uint16_t Handle)
 #endif
 }
 
+extern "C" bool r_ble_ll_ctrl_is_inited_check(void)
+{
+	return false;
+}
+
 int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
 {
 #if defined(TEST_CENTRAL)
@@ -400,9 +406,10 @@ extern "C" int r_os_mbuf_free_chain(os_mbuf *)
 
 #endif
 
-bool BtEvtQue(uint32_t, void *pCtx, BtEvtQueHandler_t handler)
+bool BtEvtQue(uint32_t Id, void *pCtx, BtEvtQueHandler_t handler)
 {
 	assert(!s_Pending);
+	s_QueueId = Id;
 	s_Pending = handler;
 	s_QueueCtx = pCtx;
 	return true;
@@ -444,7 +451,7 @@ void Dispatch()
 	{
 		handler = s_Pending;
 		s_Pending = nullptr;
-		handler(0, s_QueueCtx);
+		handler(s_QueueId, s_QueueCtx);
 	}
 }
 
@@ -751,8 +758,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv)
 	Disconnect(0);
 	Disconnect(1);
 #elif defined(ESP32C3)
-	assert(s_Advertising);
-	Dispatch();
+	assert(s_Advertising && !s_Pending);
 #else
 	assert(s_Advertising && !s_Pending);
 	TestLink();

@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	bt_hci_esp32c3.cpp
 
-@brief	ESP32-C3 H4 transport over the Espressif controller virtual HCI.
+@brief	ESP32-C3 virtual HCI transport for the shared ESP32 controller.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 14, 2026
@@ -32,234 +32,112 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 #include <string.h>
-#include "bluetooth/bt_hci_ctlr.h"
-#include "bluetooth/bt_hci_h4_ctlr.h"
-#include "coredev/interrupt.h"
+#include "bluetooth/bt_app.h"
+#include "bluetooth/bt_hci_h4.h"
+#include "bt_hci_esp32.h"
 
 // ESP-IDF v5.5.1 esp_bt.h virtual HCI
-typedef struct {
-	void (*notify_host_send_available)(void);
-	int (*notify_host_recv)(uint8_t *data, uint16_t len);
-} vhci_host_callback_t;
+struct vhci_host_callback {
+	void (*ready)(void);
+	int (*recv)(uint8_t *, uint16_t);
+};
 
 extern "C" {
-int API_vhci_host_register_callback(const vhci_host_callback_t *callback);
+int API_vhci_host_register_callback(const vhci_host_callback *pCallbacks);
 bool API_vhci_host_check_send_available(void);
-void API_vhci_host_send_packet(uint8_t *data, uint16_t len);
+void API_vhci_host_send_packet(uint8_t *pData, uint16_t Len);
 }
 
-// Controller port, bt_osi_esp32c3.cpp
+bool Esp32C3ControllerInUse(void);
 bool Esp32C3ControllerStart(void);
 void Esp32C3ControllerStop(void);
 void Esp32C3ControllerProcess(void);
+void Esp32C3ControllerCheckStatus(void);
 
-typedef struct {
-	uint16_t Len;
-	uint8_t Data[1 + BT_HCI_H4_PKT_MAXLEN];
-} Esp32BtRxPkt_t;
-
-static void Esp32BtTxDone(void);
-static int Esp32BtReceive(uint8_t *pData, uint16_t Len);
-
-static BtHciH4Dev_t s_H4;
-static DevIntrf_t s_Intrf;
-static hCFifo_t s_Rx;
-alignas(CFifo_t) static uint8_t s_RxMem[CFIFO_TOTAL_MEMSIZE(BT_HCI_H4_CTLR_PKT_COUNT, sizeof(Esp32BtRxPkt_t))];
-static const vhci_host_callback_t s_Callbacks = { Esp32BtTxDone, Esp32BtReceive };
-static uint8_t s_Tx[1 + BT_HCI_H4_PKT_MAXLEN];
+static bool s_Owned;
 static bool s_TxBusy;
+static uint8_t s_Tx[1 + BT_HCI_CTLR_MTU_MAX];
 
-bool BtHciCtlrInUse(void)
-{
-	return s_Rx != nullptr;
-}
+static void TransmitDone(void);
+static int Receive(uint8_t *pData, uint16_t Len);
+static const vhci_host_callback s_Callbacks = { TransmitDone, Receive };
 
-static void Esp32BtTxDone(void)
+static void TransmitDone(void)
 {
 	__atomic_store_n(&s_TxBusy, false, __ATOMIC_RELEASE);
 }
 
-static bool Esp32BtTxReady(void)
+static int Receive(uint8_t *pData, uint16_t Len)
 {
-	return !__atomic_load_n(&s_TxBusy, __ATOMIC_ACQUIRE) && API_vhci_host_check_send_available();
-}
-
-// The controller delivers one complete event or ACL packet with its H4 type
-// byte, from separate callbacks. It releases pData on return.
-static int Esp32BtReceive(uint8_t *pData, uint16_t Len)
-{
-	Esp32BtRxPkt_t *pkt;
-	uintptr_t state;
-
-	if (!s_Rx || pData == NULL || Len < 2 ||
-		(pData[0] != BT_HCI_H4_PKT_EVT && pData[0] != BT_HCI_H4_PKT_ACL) ||
-		!BtHciH4PktCheck(pData[0], pData + 1, Len - 1, BT_HCI_H4_PKT_MAXLEN))
+	if (!s_Owned || !pData || Len < 2 ||
+		(pData[0] != BT_HCI_H4_PKT_EVT && pData[0] != BT_HCI_H4_PKT_ACL))
 	{
 		return -1;
 	}
-
-	state = DisableInterrupt();
-	pkt = (Esp32BtRxPkt_t *)CFifoResv(s_Rx);
-	if (pkt != nullptr)
-	{
-		pkt->Len = Len;
-		memcpy(pkt->Data, pData, Len);
-		CFifoPut(s_Rx);
-	}
-	EnableInterrupt(state);
-
-	if (pkt == nullptr)
-	{
-		return -1;
-	}
-	BtHciH4RxNotify(&s_H4);
-	return 0;
+	return Esp32BtHciReceive(pData[0] == BT_HCI_H4_PKT_EVT, pData + 1, Len - 1);
 }
 
-static bool Esp32BtSend(const uint8_t *pPacket, uint16_t Len)
+bool Esp32BtControllerInUse(void)
 {
-	if (Len > sizeof(s_Tx) || !Esp32BtTxReady())
-	{
-		return false;
-	}
-
-	// H4's transmit buffer is on the stack. Keep this copy until VHCI
-	// calls notify_host_send_available, including a callback during send.
-	memcpy(s_Tx, pPacket, Len);
-	__atomic_store_n(&s_TxBusy, true, __ATOMIC_RELEASE);
-	API_vhci_host_send_packet(s_Tx, Len);
-	return true;
+	return s_Owned || Esp32C3ControllerInUse();
 }
 
-static bool Esp32BtStart(DevIntrf_t *, uint32_t)
-{
-	return true;
-}
-
-static void Esp32BtStop(DevIntrf_t *)
-{
-}
-
-static int Esp32BtRead(DevIntrf_t *, uint8_t *pBuff, int BuffLen)
-{
-	const Esp32BtRxPkt_t *pkt;
-	int len;
-
-	// Also services synchronous HCI commands before AppRun starts.
-	Esp32C3ControllerProcess();
-	pkt = (const Esp32BtRxPkt_t *)CFifoPeek(s_Rx);
-
-	if (pkt == nullptr || BuffLen < pkt->Len)
-	{
-		return 0;
-	}
-
-	len = pkt->Len;
-	memcpy(pBuff, pkt->Data, len);
-	CFifoGet(s_Rx);
-	return len;
-}
-
-static int Esp32BtWrite(DevIntrf_t *, const uint8_t *pBuff, int Len)
-{
-	if (Len < 2 || (pBuff[0] != BT_HCI_H4_PKT_CMD && pBuff[0] != BT_HCI_H4_PKT_ACL) ||
-		!BtHciH4PktCheck(pBuff[0], pBuff + 1, Len - 1, BT_HCI_H4_PKT_MAXLEN))
-	{
-		return 0;
-	}
-
-	return Esp32BtSend(pBuff, (uint16_t)Len) ? Len : 0;
-}
-
-static int Esp32BtTxRoom(BtHciH4Dev_t *)
-{
-	return Esp32BtTxReady() ? BT_HCI_H4_TXROOM_MIN : 0;
-}
-
-static void Esp32BtRx(BtHciH4Dev_t *, uint8_t Type, uint8_t *pPkt, uint16_t Len)
-{
-	BtHciH4CtlrRx(Type, pPkt, Len);
-}
-
-static void Esp32BtCmdRsp(BtHciH4Dev_t *, uint8_t Type, uint8_t *pPkt, uint16_t Len)
-{
-	BtHciH4CtlrCmdRsp(Type, pPkt, Len);
-}
-
-static void Esp32BtRxReady(BtHciH4Dev_t *)
-{
-	BtHciH4CtlrRxReady();
-}
-
-static bool Esp32BtRegister(void)
+int Esp32BtControllerStart(BtHciCtlrDev_t *, const BtHciCtlrCfg_t *pCfg)
 {
 	int status;
 
-	// The virtual HCI requires the link layer's packet pools.
+	// The current C3 archive setup enables advertising only. Refuse roles
+	// and optional resources it does not configure instead of ignoring them.
+	if (pCfg->Role != BT_GAP_ROLE_BROADCASTER || pCfg->PeriphDevMax ||
+		pCfg->PeriodicAdvCount || pCfg->PeriodicSyncCount || pCfg->PawrAdvCount || pCfg->PawrSyncCount)
+	{
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, pCfg->Role);
+		return -1;
+	}
 	if (!Esp32C3ControllerStart())
 	{
-		return false;
+		return -1;
 	}
-
-	Esp32BtTxDone();
+	s_Owned = true;
+	TransmitDone();
 	status = API_vhci_host_register_callback(&s_Callbacks);
-	if (status != 0)
+	if (status)
 	{
-		Esp32C3ControllerStop();
-		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, status);
-		return false;
+		Esp32BtControllerStop();
 	}
-	return true;
+	return status;
 }
 
-BtHciH4Dev_t *BtHciCtlrH4Open(uint8_t *pPktMem, uint32_t PktMemSize)
+void Esp32BtControllerStop(void)
 {
-	BtHciH4Cfg_t cfg = {};
-
-	if (BtHciCtlrInUse())
+	if (s_Owned)
 	{
-		return nullptr;
+		s_Owned = false;
+		Esp32C3ControllerStop();
+		TransmitDone();
 	}
-
-	BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_NONE, 0);
-	cfg.pPhyIntrf = &s_Intrf;
-	cfg.pPktMem = pPktMem;
-	cfg.PktMemSize = PktMemSize;
-	cfg.RxHandler = Esp32BtRx;
-	cfg.CmdRspHandler = Esp32BtCmdRsp;
-	cfg.RxReady = Esp32BtRxReady;
-	cfg.TxRoom = Esp32BtTxRoom;
-	cfg.bPktPhy = true;
-
-	if (!BtHciH4Init(&s_H4, &cfg))
-	{
-		return nullptr;
-	}
-
-	s_Intrf.Type = DEVINTRF_TYPE_BT;
-	s_Intrf.StartRx = Esp32BtStart;
-	s_Intrf.StopRx = Esp32BtStop;
-	s_Intrf.RxData = Esp32BtRead;
-	s_Intrf.StartTx = Esp32BtStart;
-	s_Intrf.StopTx = Esp32BtStop;
-	s_Intrf.TxData = Esp32BtWrite;
-	s_Intrf.EnCnt = 1;
-	atomic_flag_clear(&s_Intrf.bBusy);
-
-	s_Rx = CFifoInit(s_RxMem, sizeof(s_RxMem), sizeof(Esp32BtRxPkt_t), true);
-	if (s_Rx == nullptr || !Esp32BtRegister())
-	{
-		s_Rx = nullptr;
-		return nullptr;
-	}
-	return &s_H4;
 }
 
-void BtHciCtlrH4Close(BtHciH4Dev_t *pLink)
+size_t Esp32BtControllerSend(bool bCommand, const uint8_t *pData, size_t Len)
 {
-	if (pLink == &s_H4 && s_Rx)
+	if (!s_Owned || Len + 1U > sizeof(s_Tx) ||
+		__atomic_load_n(&s_TxBusy, __ATOMIC_ACQUIRE) || !API_vhci_host_check_send_available())
 	{
-		s_Rx = nullptr;
-		Esp32C3ControllerStop();
+		return 0;
 	}
+	s_Tx[0] = bCommand ? BT_HCI_H4_PKT_CMD : BT_HCI_H4_PKT_ACL;
+	memcpy(s_Tx + 1, pData, Len);
+	__atomic_store_n(&s_TxBusy, true, __ATOMIC_RELEASE);
+	API_vhci_host_send_packet(s_Tx, Len + 1);
+	return Len;
+}
+
+void Esp32BtControllerProcess(void)
+{
+	Esp32C3ControllerProcess();
+}
+
+void Esp32BtControllerCheckStatus(void)
+{
+	Esp32C3ControllerCheckStatus();
 }

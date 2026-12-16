@@ -142,6 +142,7 @@ void phy_close_rf(void)
 
 // libble_app.a host side transport, used here in place of the controller port
 extern "C" {
+void r_ble_ll_ctrl_state_set(uint8_t State);
 void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *evt_arg,
 							int (*acl)(struct os_mbuf *, void *), void *acl_arg);
 uint8_t *r_ble_hci_trans_buf_alloc(int type);
@@ -375,6 +376,7 @@ static int Test(void)
 	static uint8_t enable[] = { 0x39, 0x20, 6, 1, 1, 0, 100, 0, 0 };
 	static const uint8_t disable[] = { 0x39, 0x20, 6, 0, 1, 0, 0, 0, 0 };
 	Event_t evt = { 0 };
+	Callout_t active = { 0 };
 	void *retained = NULL;
 	void *closing;
 	uint32_t old;
@@ -395,6 +397,16 @@ static int Test(void)
 	{
 		return 22;
 	}
+	// Refuse a foreign initialized controller before touching clocks, RAM,
+	// callback tables or the diagnostic state of this port.
+	r_ble_ll_ctrl_state_set(1);
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -19 || !r_ble_ll_ctrl_is_inited_check() ||
+		s_HfUsers || s_IrqMask || s_Status || s_PoolSize || MODEM_LP_CLOCK ||
+		REG32(0x60099000U) != 1 || REG32(0x60098010U) != 3)
+	{
+		return 62;
+	}
+	r_ble_ll_ctrl_state_set(0);
 	if (g_BtHciCtlrMemPool.Size < sizeof(BtRadioMem_t) || ((uintptr_t)g_BtHciCtlrMemPool.pMem & 7U))
 	{
 		if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -18 ||
@@ -613,12 +625,24 @@ static int Test(void)
 		return 7;
 	}
 	EventPut(NULL, &evt);
+	if (CalloutInit(&active, NULL, Count, NULL) || CalloutStart(&active, 20) ||
+		!CalloutActive(&active))
+	{
+		return 63;
+	}
 	Esp32C6OsiAbort();
 	s_Handler(s_Id, s_Ctx);
 	if (s_Runs != 1 || s_HfUsers || s_IrqMask || s_RamEnabled || s_Started ||
-		REG32(0x60099000U) != 1 || REG32(0x60098010U) != 3)
+		REG32(0x60099000U) != 1 || REG32(0x60098010U) != 3 ||
+		r_ble_ll_ctrl_is_inited_check() || s_ControllerInitialized || s_ControllerEnabled ||
+		s_BaseEnabled || s_MsysInitialized || s_StackCount || CalloutActive(&active))
 	{
 		return 25;
+	}
+	Esp32C6OsiAbort();
+	if (s_HfUsers || s_IrqMask || s_RamEnabled)
+	{
+		return 64;
 	}
 	return 0;
 }

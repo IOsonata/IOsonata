@@ -62,6 +62,14 @@ extern int esp_register_npl_funcs(Esp32BtNpl_t *);
 extern int ble_osi_coex_funcs_register(Esp32BtCoex_t *);
 extern int esp_ble_register_bb_funcs(void);
 extern int r_ble_controller_init(esp_bt_controller_config_t *);
+extern int r_ble_controller_disable(void);
+extern int r_ble_controller_deinit(void);
+extern void base_stack_disable(void);
+extern void base_stack_deinitEnv(void);
+extern void sync_stack_deinitEnv(void);
+extern void adv_stack_deinitEnv(void);
+extern void conn_stack_deinitEnv(void);
+extern void r_esp_ble_msys_deinit(void);
 extern int base_stack_initEnv(void);
 extern int adv_stack_initEnv(void);
 extern int sync_stack_initEnv(void);
@@ -190,6 +198,12 @@ static esp_bt_controller_config_t s_Cfg = {
 
 static volatile int s_Status;
 static bool s_Started;
+static bool s_Stopping;
+static bool s_ControllerInitialized;
+static bool s_ControllerEnabled;
+static bool s_BaseEnabled;
+static bool s_MsysInitialized;
+static unsigned s_StackCount;
 static uint32_t s_LastTick;
 static uint32_t s_ElapsedMs;
 static bool s_PhyEnabled;
@@ -241,6 +255,7 @@ static bool EventQueued(Event_t *pEvt);
 static void *EventArg(Event_t *pEvt);
 static void EventSetArg(Event_t *pEvt, void *pArg);
 static void QueueInit(Queue_t *pQue);
+static void QueueDelete(Queue_t *pQue);
 static bool QueueEmpty(Queue_t *pQue);
 static Event_t *QueueGet(Queue_t *pQue, uint32_t Wait);
 static void MacIrq(void);
@@ -279,6 +294,7 @@ static Esp32BtExt_t s_Ext = {
 
 static Esp32BtNpl_t s_Npl = {
 	.p_ble_npl_eventq_init = QueueInit,
+	.p_ble_npl_eventq_deinit = QueueDelete,
 	.p_ble_npl_eventq_get = QueueGet,
 	.p_ble_npl_eventq_put = EventPut,
 	.p_ble_npl_eventq_remove = EventRemove,
@@ -461,7 +477,7 @@ static void EventDispatch(uint32_t Ticket, void *pCtx)
 {
 	LlEvent_t *p = (LlEvent_t *)pCtx;
 	uint32_t state = Enter();
-	bool run = p->Ticket == Ticket;
+	bool run = !s_Stopping && p->Ticket == Ticket;
 
 	if (run)
 	{
@@ -481,7 +497,7 @@ static void EventPut(Queue_t *pQue, Event_t *pEvt)
 	uint32_t state;
 
 	// Commands complete synchronously, including the initial HCI Reset.
-	if (!p)
+	if (!p || s_Stopping)
 	{
 		return;
 	}
@@ -560,6 +576,11 @@ static void EventSetArg(Event_t *pEvt, void *pArg)
 static void QueueInit(Queue_t *pQue)
 {
 	pQue->eventq = pQue;
+}
+
+static void QueueDelete(Queue_t *pQue)
+{
+	pQue->eventq = NULL;
 }
 
 // The archive flushes pending events on HCI Reset. Invalidate their
@@ -847,6 +868,11 @@ static int ControllerInit(void)
 	unsigned i;
 	int res;
 
+	if (r_ble_ll_ctrl_is_inited_check())
+	{
+		return -19;
+	}
+	s_Stopping = false;
 	s_PoolSize = sizeof(BtRadioMem_t);
 	if (!mem || ((uintptr_t)mem & 7U) || g_BtHciCtlrMemPool.Size < sizeof(BtRadioMem_t))
 	{
@@ -899,24 +925,44 @@ static int ControllerInit(void)
 		return -10;
 	}
 	res = r_ble_controller_init(&s_Cfg);
+	s_ControllerInitialized = res == 0;
 	if (res || s_Status || !r_ble_ll_ctrl_is_inited_check())
 	{
 		return res ? res : -11;
 	}
-	if (base_stack_initEnv() || sync_stack_initEnv() || adv_stack_initEnv() || conn_stack_initEnv())
+	if (base_stack_initEnv())
 	{
 		return -12;
 	}
+	s_StackCount = 1;
+	if (sync_stack_initEnv())
+	{
+		return -12;
+	}
+	s_StackCount = 2;
+	if (adv_stack_initEnv())
+	{
+		return -12;
+	}
+	s_StackCount = 3;
+	if (conn_stack_initEnv())
+	{
+		return -12;
+	}
+	s_StackCount = 4;
 	if (r_esp_ble_msys_init(128, 320, 12, 8, 0))
 	{
 		return -13;
 	}
+	s_MsysInitialized = true;
 	Esp32BtPhyAddress(addr);
 	if (r_esp_ble_ll_set_public_addr(addr) || base_stack_enable())
 	{
 		return -14;
 	}
+	s_BaseEnabled = true;
 	res = r_ble_controller_enable(1);
+	s_ControllerEnabled = res == 0;
 	if (res || !s_Started || !s_Mac.Handler || !s_Rtc.Handler)
 	{
 		return res ? res : -15;
@@ -924,21 +970,77 @@ static int ControllerInit(void)
 	return 0;
 }
 
-// The archive cannot be restarted after partial initialization.
-// Release only the resources acquired by this attempt.
+// Stop controller hardware and timers while the modem clock and DMA window
+// are still held. Only stages acquired by this port may be released.
 void Esp32C6OsiAbort(void)
 {
 	unsigned i;
 	uint32_t state = Enter();
+	int res;
 
-	DisableIrq(&s_Mac);
-	DisableIrq(&s_Rtc);
+	s_Stopping = true;
 	for (i = 0; i < sizeof(s_Event) / sizeof(s_Event[0]); i++)
 	{
 		s_Event[i].Ticket = 0;
 		s_Event[i].Pending = false;
 	}
 	s_Retry = false;
+
+	for (i = 0; i < sizeof(s_Callouts) / sizeof(s_Callouts[0]); i++)
+	{
+		if (s_Callouts[i].pOwner)
+		{
+			CalloutStop(s_Callouts[i].pOwner);
+		}
+	}
+	if (s_ControllerEnabled)
+	{
+		res = r_ble_controller_disable();
+		if (res)
+		{
+			// Preserve clock and RAM ownership if the radio did not stop.
+			s_Status = res;
+			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_ENABLE, res);
+			Leave(state);
+			return;
+		}
+		s_ControllerEnabled = false;
+	}
+	if (s_BaseEnabled)
+	{
+		base_stack_disable();
+		s_BaseEnabled = false;
+	}
+	if (s_MsysInitialized)
+	{
+		r_esp_ble_msys_deinit();
+		s_MsysInitialized = false;
+	}
+	if (s_StackCount >= 4)
+	{
+		conn_stack_deinitEnv();
+	}
+	if (s_StackCount >= 3)
+	{
+		adv_stack_deinitEnv();
+	}
+	if (s_StackCount >= 2)
+	{
+		sync_stack_deinitEnv();
+	}
+	if (s_StackCount >= 1)
+	{
+		base_stack_deinitEnv();
+	}
+	s_StackCount = 0;
+	if (s_ControllerInitialized)
+	{
+		r_ble_controller_deinit();
+		s_ControllerInitialized = false;
+	}
+	memset(s_Callouts, 0, sizeof(s_Callouts));
+	DisableIrq(&s_Mac);
+	DisableIrq(&s_Rtc);
 	s_Started = false;
 	if (!s_Status)
 	{
@@ -961,6 +1063,10 @@ int Esp32C6OsiInit(uint8_t Links, uint8_t Buffers, uint16_t DataLen, int8_t Powe
 {
 	int res;
 
+	if (!s_ControllerInitialized && r_ble_ll_ctrl_is_inited_check())
+	{
+		return -19;
+	}
 	if (!s_Started && !s_Status)
 	{
 		s_Cfg.nimble_max_connections = Links;

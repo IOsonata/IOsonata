@@ -34,7 +34,7 @@ SOFTWARE.
 
 #include <string.h>
 #include "bluetooth/bt_hci_ctlr.h"
-#include "bluetooth/bt_hci_h4_ctlr.h"
+#include "bluetooth/bt_app.h"
 #include "coredev/interrupt.h"
 #include "coredev/system_core_clock.h"
 #include "esp32xx_irq.h"
@@ -58,6 +58,8 @@ void ble_base_funcs_reset(void);
 void ble_42_adv_funcs_reset(void);
 void ble_ext_adv_funcs_reset(void);
 void rw_schedule(void);
+// Pinned C3 ROM initialization marker, also checked by btdm_controller_init.
+extern void *g_rw_init_sem;
 void ble_txpwr_set_inter(uint8_t, uint8_t, uint8_t);
 void esp_rom_delay_us(uint32_t);
 // System Core, SYSTIMER unit 0 at 16 MHz
@@ -98,6 +100,8 @@ static bool s_Initialized;
 static volatile bool s_Active;
 static volatile bool s_Failed;
 static volatile bool s_Dispatch;
+static bool s_WorkQueued;
+static uint32_t s_WorkTicket;
 static uintptr_t s_State;
 static unsigned s_Depth;
 static volatile unsigned s_Isr;
@@ -163,6 +167,11 @@ static int64_t TimeUs(void);
 static int ReadMac(uint8_t *pMac);
 static int Init(void);
 static void Shutdown(void);
+static void WorkQueue(void);
+static void WorkPending(uint32_t Ticket, void *pCtx);
+static int Random(void);
+static void ControllerAssert(void);
+void Esp32C3ControllerProcess(void);
 
 // Sleep, Wi-Fi coexistence and task switching are disabled for this port.
 static BtOsi_t s_Osi = {
@@ -200,7 +209,7 @@ static BtOsi_t s_Osi = {
 	._free = Release,
 	._read_efuse_mac = ReadMac,
 	._srand = [](unsigned) {},
-	._rand = []() { return (int)Esp32C3RngWord(); },
+	._rand = Random,
 	._btdm_lpcycles_2_hus = [](uint32_t n, uint32_t *) { return n * 2U; },
 	._btdm_hus_2_lpcycles = [](uint32_t n) { return n / 2U; },
 	._btdm_sleep_check_duration = [](int32_t *) { return false; },
@@ -227,7 +236,7 @@ static BtOsi_t s_Osi = {
 	._coex_bt_wakeup_request = []() { return false; },
 	._coex_bt_wakeup_request_end = []() {},
 	._get_time_us = TimeUs,
-	._assert = []() { s_Failed = true; }
+	._assert = ControllerAssert
 };
 
 static void Lock(void)
@@ -362,8 +371,7 @@ static int Give(void *pFlag)
 	*flag = true;
 	if (!pending && flag == &s_Flags[WORK] && s_Active && !s_Dispatch)
 	{
-		// Reuse H4's deferred receive event and its full-queue retry.
-		BtHciH4CtlrRxReady();
+		WorkQueue();
 	}
 	EnableInterrupt(state);
 	return !pending;
@@ -407,42 +415,87 @@ static int Receive(void *, void *pMsg, uint32_t)
 	return slot != nullptr;
 }
 
-// btdm_controller_task resets the controller state on entry. Once enabled,
-// dispatch only runtime messages and run the non-sleeping link scheduler.
+static void WorkQueue(void)
+{
+	uintptr_t state = DisableInterrupt();
+
+	if (s_Active && !s_Failed && !s_WorkQueued && s_Flags[WORK])
+	{
+		s_WorkTicket++;
+		s_WorkQueued = BtEvtQue(s_WorkTicket, nullptr, WorkPending);
+	}
+	EnableInterrupt(state);
+}
+
+static void WorkPending(uint32_t Ticket, void *)
+{
+	if (Ticket == s_WorkTicket && s_Active)
+	{
+		s_WorkQueued = false;
+		Esp32C3ControllerProcess();
+	}
+}
+
+void Esp32C3ControllerCheckStatus(void)
+{
+	WorkQueue();
+}
+
+// btdm_controller_task resets state on entry. After enable, dispatch its
+// runtime signals and run the link scheduler after each message, as in
+// the archive's non-sleeping dispatch. PLL tracking and sleep stay disabled.
 void Esp32C3ControllerProcess(void)
 {
 	BtMsg_t msg;
-	uintptr_t state;
+	unsigned count = 0;
 
-	if (!s_Active || s_Dispatch || !Take(&s_Flags[WORK], 0))
+	if (!s_Active || s_Failed || s_Dispatch || !Take(&s_Flags[WORK], 0))
 	{
 		return;
 	}
 	s_Dispatch = true;
-	while (Receive(s_Messages, &msg, 0))
+	do
 	{
-		switch (msg.Signal & 0xff)
+		if (Receive(s_Messages, &msg, 0))
 		{
-			case 2:
-				r_ip_funcs_p->HciPacket();
-				break;
-			case 11:
-				ble_txpwr_set_inter(msg.pData[0], msg.pData[1], msg.pData[2]);
-				break;
-			case 13:
-				r_plf_funcs_p->Offload(msg.Signal >> 8, msg.pData);
-				break;
+			switch (msg.Signal & 0xff)
+			{
+				case 2:
+					r_ip_funcs_p->HciPacket();
+					break;
+				case 11:
+					ble_txpwr_set_inter(msg.pData[0], msg.pData[1], msg.pData[2]);
+					break;
+				case 13:
+					r_plf_funcs_p->Offload(msg.Signal >> 8, msg.pData);
+					break;
+			}
+			r_plf_funcs_p->Recycle(&msg);
 		}
-		r_plf_funcs_p->Recycle(&msg);
-	}
-	rw_schedule();
-	state = DisableInterrupt();
-	s_Dispatch = false;
-	if (s_Flags[WORK])
+		rw_schedule();
+		count++;
+	} while (count < 5 && CFifoPeek(s_Messages));
+	if (CFifoPeek(s_Messages))
 	{
-		BtHciH4CtlrRxReady();
+		s_Flags[WORK] = true;
 	}
-	EnableInterrupt(state);
+	s_Dispatch = false;
+	WorkQueue();
+}
+
+static int Random(void)
+{
+	// Keep successive radio-entropy reads separated, including repeated
+	// requests inside a controller operation. Match the C6 sampling interval.
+	esp_rom_delay_us(16);
+	return (int)Esp32C3RngWord();
+}
+
+static void ControllerAssert(void)
+{
+	s_Failed = true;
+	DisableInterrupt();
+	__builtin_trap();
 }
 
 static int Bind(void *pEntry, const char *, uint32_t, void *pArg, uint32_t,
@@ -628,6 +681,8 @@ static int Init(void)
 static void Shutdown(void)
 {
 	s_Active = false;
+	s_WorkTicket++;
+	s_WorkQueued = false;
 	if (s_Initialized)
 	{
 		btdm_controller_deinit();
@@ -646,14 +701,20 @@ void Esp32C3ControllerStop(void)
 	}
 }
 
+bool Esp32C3ControllerInUse(void)
+{
+	return s_Active || s_Initialized || g_rw_init_sem != nullptr || btdm_controller_is_enabled();
+}
+
 bool Esp32C3ControllerStart(void)
 {
 	int status;
 	BtHciCtlrError_t error = BT_HCI_CTLR_ERROR_CTLR_INIT;
 
-	if (btdm_controller_is_enabled())
+	if (Esp32C3ControllerInUse())
 	{
-		return true;
+		BtHciCtlrErrorSet(error, -19);
+		return false;
 	}
 	if (!g_BtHciCtlrMemPool.pMem || ((uintptr_t)g_BtHciCtlrMemPool.pMem & 7U) ||
 		g_BtHciCtlrMemPool.Size < BT_UNIT)
@@ -677,7 +738,7 @@ bool Esp32C3ControllerStart(void)
 			s_Active = true;
 			if (s_Flags[WORK])
 			{
-				BtHciH4CtlrRxReady();
+				WorkQueue();
 			}
 			return true;
 		}

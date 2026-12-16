@@ -1,7 +1,8 @@
-"""Validate managed C2/C5/C61 project links, flags, and generic application use."""
+"""Validate ESP32 managed project links, flags, and generic application use."""
 from pathlib import Path
 import re
 import unittest
+from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,7 +16,10 @@ class StartupProjects(unittest.TestCase):
             for sub in ('lib', 'exemples/UartPrbsTxTest', 'exemples/UartLoopback'):
                 project = BASE / chip / sub / 'ioc'
                 with self.subTest(chip=chip, project=sub):
-                    links = ET.parse(project / '.project').findall('.//link')
+                    tree = ET.parse(project / '.project')
+                    expected = 'IOsonata_' + chip if sub == 'lib' else Path(sub).name
+                    self.assertEqual(tree.findtext('name'), expected)
+                    links = tree.findall('.//link')
                     paths = []
                     for link in links:
                         uri = link.findtext('locationURI')
@@ -69,6 +73,31 @@ class StartupProjects(unittest.TestCase):
                                 self.assertTrue(path.is_file())
                                 libs = [x.get('value') for x in options[lang + '.linker.libs']]
                                 self.assertEqual(libs, ['IOsonata_' + chip])
+
+
+    def test_radio_library_links(self):
+        for chip in ('ESP32C3', 'ESP32C6'):
+            project = BASE / chip / 'lib/ioc'
+            tree = ET.parse(project / '.project')
+            self.assertEqual(tree.findtext('name'), 'IOsonata_' + chip)
+            paths = []
+            names = []
+            for link in tree.findall('.//link'):
+                name = link.findtext('name')
+                uri = link.findtext('locationURI')
+                with self.subTest(chip=chip, resource=name):
+                    self.assertNotIn(name, names)
+                    names.append(name)
+                    if uri == 'virtual:/virtual':
+                        continue
+                    match = re.fullmatch(r'PARENT-(\d+)-PROJECT_LOC/(.+)', uri)
+                    self.assertIsNotNone(match)
+                    path = (project.parents[int(match[1]) - 1] / unquote(match[2])).resolve()
+                    if path.is_relative_to(ROOT):
+                        self.assertTrue(path.exists(), path)
+                        self.assertEqual(path.is_dir(), link.findtext('type') == '2')
+                    self.assertNotIn(path, paths)
+                    paths.append(path)
 
 
 if __name__ == '__main__':

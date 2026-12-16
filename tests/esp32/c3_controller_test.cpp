@@ -49,6 +49,7 @@ BtIp_t *r_ip_funcs_p = &s_Ip;
 static BtOsi_t *s_Api;
 static Esp32IrqHandler s_Irq;
 static void *s_Ack;
+void *g_rw_init_sem;
 static void *s_Work;
 static void *s_Queue;
 static void *s_Handle;
@@ -221,6 +222,7 @@ int btdm_controller_init(BtConfig_t *pCfg)
 	EFUSE_MAC_HIGH = 0x1234;
 	assert(!s_Api->_read_efuse_mac(mac) && mac[0] == 0x12 && mac[5] == 0x12);
 	s_Ack = s_Api->_semphr_create(1, 0);
+	g_rw_init_sem = s_Ack;
 	s_Queue = s_Api->_queue_create(5, sizeof(BtMsg_t));
 	s_Work = s_Api->_semphr_create(1, 0);
 	assert(s_Api->_semphr_create(1, 1));
@@ -233,6 +235,7 @@ void btdm_controller_deinit(void)
 {
 	Transition(8);
 	assert(!s_Api->_interrupt_free(s_Handle));
+	g_rw_init_sem = nullptr;
 }
 
 void sdk_config_extend_set_pll_track(bool Enable)
@@ -280,10 +283,15 @@ void TestC3ColdStart(void)
 	s_SysTimer = 16ULL * 3600000000ULL + 15U;
 	assert(s_Api->_get_time_us() == 3600000000LL);
 	s_Enabled = true;
-	assert(Esp32C3ControllerStart());
+	assert(!Esp32C3ControllerStart());
+	assert(BtHciCtlrErrorValueGet() == -19);
 	Esp32C3ControllerStop();
 	assert(!s_Hf && s_Enabled);
 	s_Enabled = false;
+	g_rw_init_sem = &s_Enabled;
+	assert(!Esp32C3ControllerStart());
+	assert(g_rw_init_sem == &s_Enabled && !s_Hf && !s_Irq && !s_Modem);
+	g_rw_init_sem = nullptr;
 	s_Failure = 0;
 }
 
@@ -316,4 +324,28 @@ void TestC3Irq(bool Run)
 void TestC3Stopped(void)
 {
 	assert(!s_Hf && !s_Enabled && !s_Irq && !s_RfOpen && !s_Modem);
+}
+
+void TestC3DispatchOrder(void)
+{
+	uint8_t data[1] = { 0 };
+	BtMsg_t msg = { 13, data };
+	auto recycle = s_Platform.Recycle;
+	auto offload = s_Platform.Offload;
+	unsigned before = s_Schedules;
+
+	s_Platform.Recycle = [](BtMsg_t *p) { assert(p->Signal == 13); };
+	s_Platform.Offload = [](uint8_t, void *p) {
+		uint8_t *step = (uint8_t *)p;
+		assert(s_Schedules == s_BeforeIrq + *step);
+		(*step)++;
+	};
+	s_BeforeIrq = before;
+	assert(s_Api->_queue_send(s_Queue, &msg, 0));
+	assert(s_Api->_queue_send(s_Queue, &msg, 0));
+	s_Api->_semphr_give(s_Work);
+	Esp32C3ControllerProcess();
+	assert(data[0] == 2 && s_Schedules == before + 2);
+	s_Platform.Recycle = recycle;
+	s_Platform.Offload = offload;
 }

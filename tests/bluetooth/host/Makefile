@@ -208,11 +208,10 @@ bt_hci_h4_ctlr_test_EXTRA := $(CFIFO_OBJ)
 
 ESP_BT_DIR := $(ROOT)/RISCV/Espressif
 ESP_BT_C3 := ../../esp32/c3_controller_test.cpp \
-	$(ESP_BT_DIR)/src/bt_hci_esp32c3.cpp \
-	$(ROOT)/src/bluetooth/bt_hci_h4_ctlr.cpp \
-	$(ROOT)/src/bluetooth/bt_hci_h4.cpp
-ESP_BT_C6 := $(ESP_BT_DIR)/src/bt_hci_ctlr_esp32c6.cpp
-ESP_BT_COMMON := $(ROOT)/src/bluetooth/bt_hci_ctlr.cpp \
+	$(ESP_BT_DIR)/src/bt_hci_esp32c3.cpp
+ESP_BT_C6 := $(ESP_BT_DIR)/src/bt_hci_esp32c6.cpp
+ESP_BT_COMMON := $(ESP_BT_DIR)/src/bt_hci_ctlr_esp32.cpp \
+	$(ROOT)/src/bluetooth/bt_hci_ctlr.cpp \
 	$(ROOT)/src/bluetooth/bt_hci_host.cpp \
 	$(ROOT)/src/bluetooth/bt_psync.cpp \
 	$(ROOT)/src/device.cpp \
