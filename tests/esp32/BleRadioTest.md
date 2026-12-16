@@ -435,8 +435,11 @@ If initialization fails, record the complete UART output. For C6 error
 
 On C3, a disabled controller still reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.
 
-A failed HCI Reset releases the interrupt routes, modem memory grant and PHY
-request acquired for startup. Reset the chip before retrying a partial start.
+On C6, a failed HCI Reset or a later host initialization failure releases
+the interrupt routes, modem memory grant and PHY request acquired for startup.
+This includes a failure to mount the bond store. Reset the chip before retrying
+a partial start. The C6 port returns -17 on a restart attempt after
+the port has shut it down.
 
 ## Controller interface
 

@@ -78,6 +78,9 @@ static const uint8_t s_Address[] = { 1, 2, 3, 4, 5, 6 };
 static unsigned s_Reads;
 #endif
 static void *s_CtlrCtx;
+static bool s_Aborted;
+static bool s_FailBuffers;
+static bool s_FailMask;
 #endif
 
 static bool s_Ready;
@@ -90,6 +93,7 @@ static void *s_QueueCtx;
 static uint8_t s_Reply[22] = { BT_HCI_EVT_COMMAND_COMPLETE, 4, 1 };
 
 #if defined(TEST_SECURITY)
+bool g_TestBusyNvm;
 static bool s_SecurityRequest[2];
 static bool s_KeySent[2];
 static bool s_KeyRejected;
@@ -269,6 +273,10 @@ int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
 	assert(links == 2);
 #endif
 	assert(buffers == 10 && len == 251 && power == 0);
+	if (s_Aborted)
+	{
+		return -17;
+	}
 	return s_Ready ? 0 : -11;
 }
 int32_t BtHciCtlrMemPoolSizeNeeded(void)
@@ -278,7 +286,8 @@ int32_t BtHciCtlrMemPoolSizeNeeded(void)
 
 void Esp32C6OsiAbort(void)
 {
-	assert(false);
+	assert(!s_Aborted && s_Reset);
+	s_Aborted = true;
 }
 
 void Esp32C6OsiCheckStatus(void)
@@ -307,7 +316,18 @@ extern "C" int r_ble_hci_trans_hs_cmd_tx(uint8_t *pkt)
 	uint8_t status[] = { BT_HCI_EVT_COMMAND_STATUS, 4, 0, 1, pkt[0], pkt[1] };
 #endif
 
+	uint16_t op = pkt[0] | (pkt[1] << 8);
+
 	Command(pkt);
+	if ((s_FailBuffers && op == BT_HCI_CMD_CTLR_READ_BUFF_SIZE) ||
+		(s_FailMask && op == BT_HCI_CMD_BASEBAND_SET_EVENT_MASK_PAGE2))
+	{
+		// Leave a packet queued when the command fails.
+		uint8_t evt[] = { BT_HCI_EVT_DISCONN_COMPLETE, 4, 0, 0, 0, 0x13 };
+
+		assert(s_Event(evt, s_CtlrCtx) == 0);
+		s_Reply[5] = BT_HCI_ERR_HARDWARE_FAILURE;
+	}
 #if defined(TEST_CENTRAL)
 	if (s_Initiating)
 	{
@@ -630,12 +650,21 @@ static void TestLink()
 #endif
 #endif
 
-int main()
+int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv)
 {
 	static BtAppCfg_t cfg = {};
 
 #if defined(TEST_SECURITY)
 	BtSmpKeys_t forgotten = {};
+	BtHciCtlrDev_t *dev;
+
+	if (argc == 2)
+	{
+		s_FailBuffers = !strcmp(argv[1], "buffers");
+		s_FailMask = !strcmp(argv[1], "mask");
+		g_TestBusyNvm = !strcmp(argv[1], "busy");
+		assert(s_FailBuffers || s_FailMask || g_TestBusyNvm);
+	}
 
 	TestFlash();
 	cfg.SecType = BTGAP_SECTYPE_LESC_MITM;
@@ -667,7 +696,35 @@ int main()
 	assert(!BtAppInit(&cfg));
 	assert(!s_Reset && !s_Pending);
 	s_Ready = true;
+#if defined(TEST_SECURITY)
+	if (argc == 2)
+	{
+		assert(!BtAppInit(&cfg));
+		assert(s_Reset && s_Aborted && !s_Advertising && !BtInitialized());
+		dev = (BtHciCtlrDev_t *)s_CtlrCtx;
+		assert(dev && !dev->Send && !dev->SendCommand);
+		assert(!dev->Receive && !dev->hRxFifo);
+		assert(!atomic_load(&dev->DevIntrf.EnCnt));
+		if (s_FailBuffers || s_FailMask)
+		{
+			Dispatch();
+			assert(!s_Pending && !s_Advertising);
+		}
+		// The C6 archive requires reset after a partial start.
+		assert(!BtAppInit(&cfg));
+		assert(BtHciCtlrErrorValueGet() == -17);
+		assert(!dev->Send && !dev->SendCommand && !s_Advertising);
+		assert(!dev->Receive && !dev->hRxFifo && !dev->RxHandler);
+		assert(!atomic_load(&dev->DevIntrf.EnCnt));
+		return 0;
+	}
+#endif
 	assert(BtAppInit(&cfg));
+#if defined(TEST_SECURITY)
+	dev = (BtHciCtlrDev_t *)s_CtlrCtx;
+	assert(!BtAppInit(&cfg));
+	assert(BtInitialized() && !s_Aborted && dev->Receive && dev->hRxFifo);
+#endif
 #if defined(TEST_CENTRAL)
 	assert(!s_Advertising && !s_Pending);
 	TestCentral();

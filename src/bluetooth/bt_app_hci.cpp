@@ -652,6 +652,7 @@ bool BtAppStackInit(const BtAppCfg_t *pCfg)
 	if (BtAppAclBufRead(&acllen, &aclcnt) == false)
 	{
 		DEBUG_PRINTF("No LE ACL buffer\r\n");
+		DeviceIntrfPowerOff(&s_BtHciCtlr.DevIntrf);
 		return false;
 	}
 
@@ -889,6 +890,17 @@ static bool BtAppAddrSet(void)
 	return true;
 }
 
+// The controller has started. A later host failure must release the
+// resources acquired by this start through the controller interface.
+static bool BtAppInitFailed(void)
+{
+	s_pBtAppSecPoll = nullptr;
+	s_BtAppData.bSecInit = false;
+	DeviceIntrfPowerOff(&s_BtHciCtlr.DevIntrf);
+
+	return false;
+}
+
 /**
  * @brief	Bluetooth application initialization.
  *
@@ -897,8 +909,7 @@ static bool BtAppAddrSet(void)
  */
 bool BtAppInit(const BtAppCfg_t *pCfg)
 {
-	s_BtAppData.bInitialized = false;
-	if (pCfg == nullptr)
+	if (pCfg == nullptr || s_BtAppData.bInitialized)
 	{
 		return false;
 	}
@@ -961,7 +972,7 @@ bool BtAppInit(const BtAppCfg_t *pCfg)
 	if (BtAppAddrSet() == false)
 	{
 		DEBUG_PRINTF("No device address\r\n");
-		return false;
+		return BtAppInitFailed();
 	}
 
 	// LE Read Maximum Data Length return: supported max TX octets, TX time, RX
@@ -994,21 +1005,21 @@ bool BtAppInit(const BtAppCfg_t *pCfg)
 	evmask[0] &= ~(1 << 5);		// LE Remote Connection Parameter Request event
 	if (BtHciCommand(&s_BtHciDev, BT_HCI_CMD_CTLR_SET_EVENT_MASK, evmask, sizeof(evmask), NULL, 0))
 	{
-		return false;
+		return BtAppInitFailed();
 	}
 
 	uint8_t cbevmask[8];
 	memset(cbevmask, 0xff, sizeof(cbevmask));
 	if (BtHciCommand(&s_BtHciDev, BT_HCI_CMD_BASEBAND_SET_EVENT_MASK, cbevmask, sizeof(cbevmask), NULL, 0))
 	{
-		return false;
+		return BtAppInitFailed();
 	}
 
 	uint8_t cbevmask2[8];
 	memset(cbevmask2, 0xff, sizeof(cbevmask2));
 	if (BtHciCommand(&s_BtHciDev, BT_HCI_CMD_BASEBAND_SET_EVENT_MASK_PAGE2, cbevmask2, sizeof(cbevmask2), NULL, 0))
 	{
-		return false;
+		return BtAppInitFailed();
 	}
 
 	// The engines of Encrypted Advertising Data are bound by BtEadEngineInit
@@ -1024,14 +1035,14 @@ bool BtAppInit(const BtAppCfg_t *pCfg)
 	{
 		STORE_PRINTF("BtAppInit FAIL: SecType=%d but security initialization did not complete\r\n",
 					 (int)pCfg->SecType);
-		return false;
+		return BtAppInitFailed();
 	}
 
     if (pCfg->Role & (BTAPP_ROLE_BROADCASTER | BTAPP_ROLE_PERIPHERAL))
     {
 		if (BtAppAdvInit(pCfg) == false)
 		{
-			return false;
+			return BtAppInitFailed();
 		}
     }
 

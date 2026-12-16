@@ -44,6 +44,7 @@ static NvmMcuIntrf s_BondIntrf;
 static Nvm s_BondMem;
 static uint8_t s_Image[sizeof(s_Flash)];
 
+extern bool g_TestBusyNvm;
 void Dispatch();
 
 void EncryptBlock(const uint8_t *pParam, uint8_t *pReply)
@@ -89,7 +90,17 @@ void BtAppInitUserData()
 	assert(mem.Write(0, data, sizeof(data)) == sizeof(data));
 	DeviceIntrfEnable(dev);
 	assert(atomic_load(&dev->EnCnt) == 2);
-	assert(BtAppSecInit());
+	if (g_TestBusyNvm)
+	{
+		assert(app.StartTx(0));
+		assert(!BtAppSecInit());
+		assert(!app.StartTx(0));
+		app.StopTx();
+	}
+	else
+	{
+		assert(BtAppSecInit());
+	}
 	assert(atomic_load(&dev->EnCnt) == 2);
 	DeviceIntrfDisable(dev);
 	assert(atomic_load(&dev->EnCnt) == 1);

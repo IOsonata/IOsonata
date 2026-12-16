@@ -556,6 +556,9 @@ test: $(TARGETS)
 		echo "RUN $$target"; \
 		$(TEST_ENV) ./$$target; \
 	done
+	$(TEST_ENV) ./$(BUILD_DIR)/bt_bond_esp32c6_test buffers
+	$(TEST_ENV) ./$(BUILD_DIR)/bt_bond_esp32c6_test mask
+	$(TEST_ENV) ./$(BUILD_DIR)/bt_bond_esp32c6_test busy
 	CXX="$(CXX)" $(PYTHON) bt_app_private_test.py
 	CXX="$(CXX)" $(PYTHON) bt_central_stream_test.py
 	CXX="$(CXX)" $(PYTHON) bt_central_receive_test.py

@@ -260,6 +260,35 @@ uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void
 	return status;
 }
 
+static void DetachController(BtHciCtlrDev_t *pDev)
+{
+	pDev->Send = nullptr;
+	pDev->SendCommand = nullptr;
+	pDev->Receive = nullptr;
+	pDev->hRxFifo = nullptr;
+	pDev->RxHandler = nullptr;
+	pDev->OnWake = nullptr;
+	pDev->DevIntrf.EnCnt = 0;
+}
+
+// The archive cannot restart after a partial start. Disconnect host
+// callbacks before releasing the interrupt routes, modem RAM and PHY.
+static void ControllerPowerOff(DevIntrf_t * const pIntrf)
+{
+	BtHciCtlrDev_t *dev = (BtHciCtlrDev_t *)pIntrf->pDevData;
+	uintptr_t state = DisableInterrupt();
+
+	if (dev && dev == s_pBtHciCtlr)
+	{
+		s_pBtHciCtlr = nullptr;
+		s_Queued = false;
+		s_RxRetry = false;
+		DetachController(dev);
+		Esp32C6OsiAbort();
+	}
+	EnableInterrupt(state);
+}
+
 bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
 	uint16_t links;
@@ -324,16 +353,19 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	}
 	status = Esp32C6OsiInit((uint8_t)links, buffers ? buffers : 4,
 							 pCfg->MaxDataLen ? pCfg->MaxDataLen : ESP32_BT_MAX_DATA_LEN, pCfg->TxPower);
-	if (status == ESP32_BT_POOL_ERROR)
-	{
-		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MEM_POOL, BtHciCtlrMemPoolSizeNeeded());
-		return false;
-	}
 	if (status)
 	{
+		// OsiInit already released its resources on failure.
+		DetachController(pDev);
+		if (status == ESP32_BT_POOL_ERROR)
+		{
+			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MEM_POOL, BtHciCtlrMemPoolSizeNeeded());
+			return false;
+		}
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, status);
 		return false;
 	}
+	pDev->DevIntrf.PowerOff = ControllerPowerOff;
 	s_pBtHciCtlr = pDev;
 	pDev->Send = SendAcl;
 	pDev->SendCommand = SendCommand;
@@ -343,10 +375,7 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	s_ResetStatus = BT_HCI_ERR_HARDWARE_FAILURE;
 	if (!BtHciCtlrSendCommand(pDev, BT_HCI_CMD_BASEBAND_RESET, nullptr, 0) || s_ResetStatus)
 	{
-		s_pBtHciCtlr = nullptr;
-		Esp32C6OsiAbort();
-		pDev->Send = nullptr;
-		pDev->SendCommand = nullptr;
+		DeviceIntrfPowerOff(&pDev->DevIntrf);
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_ENABLE, s_ResetStatus);
 		return false;
 	}
