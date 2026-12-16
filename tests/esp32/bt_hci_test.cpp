@@ -152,13 +152,15 @@ int SysLogPrintf(SysLog_t * const, const char *, ...)
 }
 
 #if defined(ESP32C3)
-extern "C" bool btdm_controller_is_enabled(void)
-{
-	return s_Ready;
-}
+extern "C" bool btdm_controller_is_enabled(void);
+void TestC3ColdStart(void);
+void TestC3Stopped(void);
+void TestC3Irq(bool Run);
+void TestC3Command(void (*Handler)(void));
 
 extern "C" int API_vhci_host_register_callback(const vhci_host_callback *cb)
 {
+	assert(s_Ready && btdm_controller_is_enabled());
 	if (s_Refuse)
 	{
 		return -1;
@@ -180,7 +182,7 @@ extern "C" void API_vhci_host_send_packet(uint8_t *pkt, uint16_t len)
 	{
 		assert(len == 1 + sizeof(s_Reset));
 		assert(memcmp(pkt + 1, s_Reset, sizeof(s_Reset)) == 0);
-		Respond();
+		TestC3Command(Respond);
 	}
 }
 
@@ -385,12 +387,26 @@ int main()
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_INIT);
 	assert(BtHciCtlrErrorValueGet() == -11);
 #endif
+#if defined(ESP32C3)
+	TestC3ColdStart();
+#endif
 	s_Ready = true;
 #if defined(ESP32C3)
 	s_Refuse = true;
 	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_INIT);
 	assert(BtHciCtlrErrorValueGet() == -1);
+	TestC3Stopped();
+	s_Refuse = false;
+	s_Complete[5] = BT_HCI_ERR_HARDWARE_FAILURE;
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(BtHciCtlrErrorValueGet() == BT_HCI_ERR_HARDWARE_FAILURE);
+	TestC3Stopped();
+	Dispatch();
+	s_Complete[5] = 0;
+	s_RspCount = 0;
+	s_NotifyCount = 0;
+	s_SubmitCount = 0;
 #else
 	s_Refuse = true;
 	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
@@ -448,6 +464,15 @@ int main()
 	assert(memcmp(s_InFlight + 1, s_Acl, sizeof(s_Acl)) == 0);
 	s_Callbacks->ready();
 	assert(Esp32BtHciTxReady());
+	s_Full = true;
+	TestC3Irq(true);
+	assert(!s_Queued);
+	s_Full = false;
+	BtHciCtlrCheckStatus();
+	Dispatch();
+	TestC3Irq(false);
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	TestC3Stopped();
 #else
 	assert(s_FreedEvt == 1);
 	assert(s_FreedAcl == (unsigned)depth + 2);

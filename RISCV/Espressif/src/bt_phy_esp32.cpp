@@ -40,8 +40,10 @@ SOFTWARE.
 #include "bt_esp32c6_private.h"
 #include "system_modem_esp32c6.h"
 #include "phy_esp32c6.h"
-#include "coredev/system_core_clock.h"
+#else
+#include "bt_esp32c3_private.h"
 #endif
+#include "coredev/system_core_clock.h"
 
 /* ESP-IDF v5.5.1 esp_phy_init.h and esp_private/phy.h */
 #define PHY_RF_CAL_FULL 2
@@ -74,19 +76,78 @@ static unsigned s_PhyUsers;
 #define RTC_MODEM_ISO	REG32(ESP32_LP_MGNT_BASE + 0x8CU)
 #define MODEM_CLOCK	REG32(ESP32_SYSCON_BASE + 0x14U)
 #define MODEM_RESET	REG32(ESP32_SYSCON_BASE + 0x18U)
+#define BT_LP_DIV	REG32(ESP32_SYSTEM_BASE + 0x20U)
+#define BT_LP_SOURCE	REG32(ESP32_SYSTEM_BASE + 0x24U)
 
 extern "C" void esp_rom_delay_us(uint32_t us);
 
-static void Esp32BtPhyClockEnable(void)
-{
-	const uint32_t reset = 0x2A1FU; /* BB, FE, MAC and their registers */
+extern "C" void phy_close_rf(void);
 
-	RTC_MODEM_POWER &= ~((1U << 17) | (1U << 11));
+// C3 SYSCON shared modem clocks, Bluetooth baseband and link controller.
+// Reset only BTBB, RW_BTMAC, RW_BTLP and their registers.
+#define BT_CLOCK_MASK (0x78078FU | (1U << 11) | (3U << 16))
+#define BT_RESET_MASK 0x3E08U
+#define BT_POWER_MASK ((1U << 17) | (1U << 11))
+#define BT_ISO_MASK ((1U << 28) | (1U << 22))
+
+static uint32_t s_Power;
+static uint32_t s_Iso;
+static uint32_t s_Clock;
+static uint32_t s_Reset;
+static uint32_t s_LpDiv;
+static uint32_t s_LpSource;
+
+bool Esp32C3PhyEnable(void)
+{
+	if (!SystemHighFreqClockEnable())
+	{
+		return false;
+	}
+
+	s_Power = RTC_MODEM_POWER & BT_POWER_MASK;
+	s_Iso = RTC_MODEM_ISO & BT_ISO_MASK;
+	s_Clock = MODEM_CLOCK & BT_CLOCK_MASK;
+	s_Reset = MODEM_RESET & BT_RESET_MASK;
+	s_LpDiv = BT_LP_DIV;
+	s_LpSource = BT_LP_SOURCE;
+	RTC_MODEM_POWER &= ~BT_POWER_MASK;
 	esp_rom_delay_us(10);
-	MODEM_CLOCK |= 0x00FB9FCFU;
-	MODEM_RESET |= reset;
-	MODEM_RESET &= ~reset;
-	RTC_MODEM_ISO &= ~((1U << 28) | (1U << 22));
+	MODEM_CLOCK |= BT_CLOCK_MASK;
+	MODEM_RESET |= BT_RESET_MASK;
+	MODEM_RESET &= ~BT_RESET_MASK;
+	RTC_MODEM_ISO &= ~BT_ISO_MASK;
+	return true;
+}
+
+void Esp32C3PhyDisable(void)
+{
+	if (s_PhyUsers)
+	{
+		phy_close_rf();
+		s_PhyUsers = 0;
+	}
+	BT_LP_DIV = s_LpDiv;
+	BT_LP_SOURCE = s_LpSource;
+	MODEM_RESET = (MODEM_RESET & ~BT_RESET_MASK) | s_Reset;
+	MODEM_CLOCK = (MODEM_CLOCK & ~BT_CLOCK_MASK) | s_Clock;
+	RTC_MODEM_ISO = (RTC_MODEM_ISO & ~BT_ISO_MASK) | s_Iso;
+	RTC_MODEM_POWER = (RTC_MODEM_POWER & ~BT_POWER_MASK) | s_Power;
+	SystemHighFreqClockDisable();
+}
+
+// The C3 callback follows esp_read_mac byte order.
+int Esp32C3BtAddress(uint8_t *pAddr)
+{
+	uint32_t lo = EFUSE_MAC_LOW;
+	uint32_t hi = EFUSE_MAC_HIGH;
+
+	pAddr[0] = hi >> 8;
+	pAddr[1] = hi;
+	pAddr[2] = lo >> 24;
+	pAddr[3] = lo >> 16;
+	pAddr[4] = lo >> 8;
+	pAddr[5] = lo + 2U;
+	return 0;
 }
 
 #elif defined(ESP32C6)
@@ -161,8 +222,6 @@ int Esp32BtPhyInit(void)
 		return -8;
 	}
 	Esp32C6ModemClockEnable();
-#else
-	Esp32BtPhyClockEnable();
 #endif
 	phy_init_param_set(1);
 	phy_bbpll_en_usb(true);
@@ -181,7 +240,10 @@ int Esp32BtPhyInit(void)
 		return status;
 	}
 
+#if defined(ESP32C6)
+	// C3 performs this inside btdm_controller_enable.
 	bt_bb_v2_init_cmplx(0);
+#endif
 	s_PhyUsers = 1;
 	return 0;
 }

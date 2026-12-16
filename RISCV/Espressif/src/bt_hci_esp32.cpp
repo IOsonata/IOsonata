@@ -36,6 +36,7 @@ SOFTWARE.
 #include "bluetooth/bt_hci_h4_ctlr.h"
 #include "coredev/interrupt.h"
 #include "esp32_bt_hci.h"
+#include "bt_esp32c3_private.h"
 
 typedef struct {
 	uint16_t Len;
@@ -97,6 +98,8 @@ static int Esp32BtRead(DevIntrf_t *, uint8_t *pBuff, int BuffLen)
 	const Esp32BtRxPkt_t *pkt;
 	int len;
 
+	// Also services synchronous HCI commands before AppRun starts.
+	Esp32C3ControllerProcess();
 	pkt = (const Esp32BtRxPkt_t *)CFifoPeek(s_Rx);
 
 	if (pkt == nullptr || BuffLen < pkt->Len)
@@ -182,4 +185,13 @@ BtHciH4Dev_t *BtHciCtlrH4Open(uint8_t *pPktMem, uint32_t PktMemSize)
 		return nullptr;
 	}
 	return &s_H4;
+}
+
+void BtHciCtlrH4Close(BtHciH4Dev_t *pLink)
+{
+	if (pLink == &s_H4 && s_Rx)
+	{
+		s_Rx = nullptr;
+		Esp32C3ControllerStop();
+	}
 }

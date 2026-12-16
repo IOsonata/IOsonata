@@ -107,33 +107,20 @@ void BtAppEvtDisconnected(uint16_t ConnHdl)
 
 int main(void)
 {
-#if defined(ESP32C3)
-	int status;
-#endif
-
 	if (!UARTInit(&s_Uart, &s_UartCfg))
 	{
 		return 1;
 	}
 
-	UARTprintf(&s_Uart, "BleRadioTest\r\nController %s\r\n", ControllerVersion());
-	UARTprintf(&s_Uart, "PHY %s\r\n", Esp32BtPhyVersion());
-#if defined(ESP32C3)
-	UARTprintf(&s_Uart, "Starting RF calibration\r\n");
-	status = Esp32BtPhyInit();
-	if (status != 0)
-	{
-		UARTprintf(&s_Uart, "RF calibration failed (%d)\r\n", status);
-		return 1;
-	}
-	UARTprintf(&s_Uart, "RF calibration and Bluetooth baseband initialization returned\r\n");
-#endif
+	UARTprintf(&s_Uart, "BleRadioTest\r\n");
 	if (!BtAppInit(&s_BtCfg))
 	{
 		UARTprintf(&s_Uart, "BtAppInit failed (%d, %d)\r\n",
 			(int)BtHciCtlrErrorGet(), (int)BtHciCtlrErrorValueGet());
 		return 1;
 	}
+	UARTprintf(&s_Uart, "Controller %s\r\n", ControllerVersion());
+	UARTprintf(&s_Uart, "PHY %s\r\n", Esp32BtPhyVersion());
 	UARTprintf(&s_Uart, "BtAppInit returned success\r\n");
 	AppRun();
 	return 0;

@@ -207,7 +207,8 @@ bt_hci_h4_ctlr_test_SOURCES := \
 bt_hci_h4_ctlr_test_EXTRA := $(CFIFO_OBJ)
 
 ESP_BT_DIR := $(ROOT)/RISCV/Espressif
-ESP_BT_C3 := $(ESP_BT_DIR)/src/bt_hci_esp32c3.cpp \
+ESP_BT_C3 := ../../esp32/c3_controller_test.cpp \
+	$(ESP_BT_DIR)/src/bt_hci_esp32c3.cpp \
 	$(ESP_BT_DIR)/src/bt_hci_esp32.cpp \
 	$(ROOT)/src/bluetooth/bt_hci_h4_ctlr.cpp \
 	$(ROOT)/src/bluetooth/bt_hci_h4.cpp

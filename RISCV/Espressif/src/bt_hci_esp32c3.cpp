@@ -34,6 +34,7 @@ SOFTWARE.
 #include <string.h>
 #include "bluetooth/bt_hci_ctlr.h"
 #include "esp32_bt_hci.h"
+#include "bt_esp32c3_private.h"
 
 typedef struct {
 	void (*notify_host_send_available)(void);
@@ -41,7 +42,6 @@ typedef struct {
 } vhci_host_callback_t;
 
 extern "C" {
-extern bool btdm_controller_is_enabled(void);
 extern int API_vhci_host_register_callback(const vhci_host_callback_t *callback);
 extern bool API_vhci_host_check_send_available(void);
 extern void API_vhci_host_send_packet(uint8_t *data, uint16_t len);
@@ -73,15 +73,16 @@ bool Esp32BtHciRegister(void)
 	int status;
 
 	/* The vendor transport requires the link layer's packet pools. */
-	if (!btdm_controller_is_enabled())
+	if (!Esp32C3ControllerStart())
 	{
-		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_ENABLE, 0);
 		return false;
 	}
 
+	Esp32BtTxDone();
 	status = API_vhci_host_register_callback(&s_Callbacks);
 	if (status != 0)
 	{
+		Esp32C3ControllerStop();
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, status);
 		return false;
 	}

@@ -4,7 +4,8 @@
 projects. On C6, `BtAppInit()` starts a connectable peripheral named
 `IOsonata`. The application calls `BtAppConnInit()` from
 `BtAppInitUserServices()` to use the standard GAP and GATT services.
-The C3 test remains a broadcaster and C3 cold boot is deferred.
+On C3, the same `BtAppInit()` call starts the broadcaster. Cold boot and
+over-the-air advertising still need verification on a C3 board.
 
 The ESP32-C6 port uses controller 898f73c for one advertising set and
 up to two links shared between peripheral and central roles. The application selects the role and link count.
@@ -397,6 +398,15 @@ On C6, UART0 uses interrupt mode with a 512-byte transmit FIFO. The
 driver enables the TX FIFO empty interrupt when data remains queued.
 No manual flush is needed.
 
+### C3 broadcaster test
+
+1. Remove power and reconnect the board. Wait for the controller and PHY
+   versions followed by `BtAppInit returned success`.
+2. Start a fresh scan. Check for repeated nonconnectable advertising reports
+   from `IOsonata` with the configured 100 ms interval.
+3. Remove power, clear the scan results and repeat. Check that new reports
+   arrive without a debugger or a second reset.
+
 ### C6 peripheral test
 
 1. Wait for `BtAppInit returned success`. Start a fresh scan in nRF Connect.
@@ -433,7 +443,10 @@ If initialization fails, record the complete UART output. For C6 error
 | -16 | Modem SRAM access unavailable or register readback failed |
 | Other | Return value from the PHY or controller |
 
-On C3, a disabled controller still reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.
+On C3, `BT_HCI_CTLR_ERROR_CTLR_INIT` covers initialization, PHY calibration,
+VHCI registration and HCI Reset. `BT_HCI_CTLR_ERROR_CTLR_ENABLE` identifies
+the enable step. Record both error numbers. The controller releases the
+interrupt routes, modem clocks and PHY it acquired if startup fails.
 
 On C6, a failed HCI Reset or a later host initialization failure releases
 the interrupt routes, modem memory grant and PHY request acquired for startup.
@@ -444,6 +457,18 @@ the port has shut it down.
 ## Controller interface
 
 Both targets use the generic host in `bt_app_hci.cpp`. C3 uses H4 over VHCI.
+The C3 H4 port starts the controller when it opens the link. It requests
+the high-frequency clock, prepares the modem, initializes `libbtdm_app.a`,
+calibrates the PHY and enables Bluetooth LE before registering VHCI.
+The archive initializes the baseband during enable. The controller uses
+32 KiB from `g_BtHciCtlrMemPool` and routes MAC and baseband interrupts
+to CPU inputs 16 and 17 when requested by the archive.
+
+The C3 port completes startup requests on the calling stack. Radio work
+uses the existing H4 receive event and queue retry. During synchronous
+commands, including Reset, the H4 read services pending controller work
+before checking for a reply. No separate controller thread is required.
+
 On C6, `BtHciCtlrStart()` configures the controller archive from
 `BtHciCtlrCfg_t`. Command responses go directly to the host receive handler,
 including Reset before the application event loop starts. Other events and
@@ -479,7 +504,11 @@ build/bt_app_esp32c6_test
 ```
 
 The controller tests cover initialization failure, HCI Reset, ACL transfer,
-packet ownership, burst limits and queue retries. The C6 application test injects three connections, reads the GAP device
+packet ownership, burst limits and queue retries. The C3 tests run the
+controller and PHY code with simulated registers and vendor callbacks.
+They exercise a cold start, an already enabled controller, startup failures,
+deferred radio work and shutdown. The C6 application test injects three
+connections, reads the GAP device
 name via ATT over ACL on each link and checks that disconnect restarts
 advertising. These tests simulate the controller replies.
 

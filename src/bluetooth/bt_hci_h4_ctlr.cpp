@@ -72,6 +72,9 @@ SOFTWARE.
 // Internal host access; not an application API.
 BtHciDevice_t *BtAppHciDevice(void);
 
+// Only a transport which owns controller startup supplies a close operation.
+extern void BtHciCtlrH4Close(BtHciH4Dev_t *) __attribute__((weak));
+
 // The link, once the transport opened it, and the controller device of the
 // host it serves.
 static BtHciH4Dev_t *s_pBtHciH4 = nullptr;
@@ -180,6 +183,20 @@ static size_t BtHciH4CtlrSend(BtHciCtlrDev_t * const pDev, void * const pData, s
 	return BtHciH4Send(s_pBtHciH4, BT_HCI_H4_PKT_ACL, pData, (uint32_t)Len) ? Len : 0;
 }
 
+static void BtHciH4PowerOff(DevIntrf_t *pIntrf)
+{
+	if (s_pBtHciCtlr && pIntrf == &s_pBtHciCtlr->DevIntrf)
+	{
+		BtHciCtlrH4Close(s_pBtHciH4);
+		s_pBtHciCtlr->Send = nullptr;
+		s_pBtHciCtlr->Receive = nullptr;
+		s_pBtHciH4 = nullptr;
+		s_pBtHciCtlr = nullptr;
+		s_BtHciH4CtlrRxState = BT_HCI_H4_CTLR_RX_IDLE;
+		pIntrf->EnCnt = 0;
+	}
+}
+
 // Controller bring-up, reached from the generic BtHciCtlrEnable once
 // BtHciCtlrInit has succeeded. The controller runs its own image; what is
 // brought up here is the link to it.
@@ -211,6 +228,10 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	s_pBtHciH4 = link;
 	s_pBtHciCtlr = pDev;
 	pDev->Send = BtHciH4CtlrSend;
+	if (BtHciCtlrH4Close)
+	{
+		pDev->DevIntrf.PowerOff = BtHciH4PowerOff;
+	}
 
 	// One command may be sent before the first Command Complete
 	pHci->CmdCredit = 1;
@@ -226,6 +247,11 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	if (res != 0)
 	{
 		DEBUG_PRINTF("HCI Reset failed %d\r\n", res);
+		if (BtHciCtlrH4Close)
+		{
+			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, res);
+			DeviceIntrfPowerOff(&pDev->DevIntrf);
+		}
 		return false;
 	}
 

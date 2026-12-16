@@ -213,10 +213,8 @@ static void Command(const uint8_t *pkt)
 }
 
 #if defined(ESP32C3)
-extern "C" bool btdm_controller_is_enabled(void)
-{
-	return s_Ready;
-}
+extern "C" bool btdm_controller_is_enabled(void);
+void TestC3ColdStart(void);
 
 extern "C" bool API_vhci_host_check_send_available(void)
 {
@@ -225,7 +223,7 @@ extern "C" bool API_vhci_host_check_send_available(void)
 
 extern "C" int API_vhci_host_register_callback(const Callbacks *cb)
 {
-	assert(s_Ready);
+	assert(s_Ready && btdm_controller_is_enabled());
 	s_Callbacks = cb;
 	return 0;
 }
@@ -695,6 +693,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv)
 #endif
 	assert(!BtAppInit(&cfg));
 	assert(!s_Reset && !s_Pending);
+#if defined(ESP32C3)
+	TestC3ColdStart();
+#endif
 	s_Ready = true;
 #if defined(TEST_SECURITY)
 	if (argc == 2)

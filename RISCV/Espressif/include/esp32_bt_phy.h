@@ -38,9 +38,9 @@ SOFTWARE.
 extern "C" {
 #endif
 
-/* Cold boot, called from the foreground before enabling the BLE controller.
- * Performs full RF calibration and leaves the PHY and baseband powered. */
+#if defined(ESP32C6)
 int Esp32BtPhyInit(void);
+#endif
 const char *Esp32BtPhyVersion(void);
 
 #ifdef __cplusplus
