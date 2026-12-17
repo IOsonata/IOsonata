@@ -61,7 +61,7 @@ def main():
         for src in ('RISCV/Espressif/src/wifi_esp32c6.cpp', 'src/cfifo.c',
                     'RISCV/Espressif/src/system_esp32_pcr.c', 'RISCV/Espressif/src/phy_esp32.cpp',
                     'RISCV/Espressif/src/wifi_evt_esp32c6.cpp',
-                    'src/app_evt_handler.cpp', 'src/app_run.cpp'):
+                    'src/app_evt_handler.cpp', 'src/app_run.cpp', 'src/net/wifi_evt.cpp'):
             obj = out / (Path(src).stem + '.o')
             compiler = cxx + ['-std=gnu++23', '-fno-exceptions', '-fno-rtti'] if src.endswith('.cpp') else cc
             subprocess.run([*compiler, *flags, '-c', src, '-o', obj], cwd=ROOT, check=True)

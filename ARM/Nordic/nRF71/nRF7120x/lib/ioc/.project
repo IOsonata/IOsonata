@@ -2765,5 +2765,15 @@
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/lwip/arch/cc.h</locationURI>
 		</link>
+		<link>
+			<name>include/net/wifi.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/wifi.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_evt.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/wifi_evt.cpp</locationURI>
+		</link>
 	</linkedResources>
 </projectDescription>

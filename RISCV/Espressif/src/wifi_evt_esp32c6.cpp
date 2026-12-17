@@ -33,7 +33,8 @@ SOFTWARE.
 ----------------------------------------------------------------------------*/
 
 #include <string.h>
-#include "app_evt_handler.h"
+#include "cfifo.h"
+#include "net/wifi.h"
 #include "wifi_osi_esp32c6.h"
 
 // libpp.a c1f74dcf9151ae21b7a3850b90952796a2806358. These symbols
@@ -118,10 +119,10 @@ static bool WifiWaitExpired(uint32_t Wait, int64_t Start)
 
 static void WifiRequestWork(bool bRequest)
 {
-	if (bRequest && !AppEvtHandlerQue(0, nullptr, WifiRun))
+	if (bRequest && !WifiEvtQue(0, nullptr, WifiRun))
 	{
-		// AppEvtHandlerQue records the refusal. AppCheckStatus retries it
-		// after the application queue drains; the radio messages remain here.
+		// The default application status check or the Wi-Fi worker retries
+		// after its queue drains. The radio messages remain in this FIFO.
 		s_WorkQueued = false;
 	}
 }

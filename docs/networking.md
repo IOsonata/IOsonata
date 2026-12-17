@@ -164,6 +164,32 @@ interface or timer. To switch interfaces, call `IpClose()`, pass the next
 initialized interface to `IpInit()` and reopen sockets after `IpReady()`.
 Other applications do not link the IP stack or DMA storage unless they use it.
 
+## Wi-Fi events
+
+Include [net/wifi.h](../include/net/wifi.h) for the portable C and C++ event
+declarations. Radio ports request foreground work through `WifiEvtQue()`.
+Its [weak default](../src/net/wifi_evt.cpp) forwards to `AppEvtHandlerQue`,
+following the Bluetooth `BtEvtQue()` pattern. The application runs those
+callbacks through `AppRun()` or its own event loop.
+
+An application may override `WifiEvtQue()` to queue the event ID, context
+pointer and handler on its Wi-Fi worker. The override must accept calls from
+interrupt and foreground contexts, preserve order, and defer the handler.
+After draining that queue, the worker calls `WifiCheckStatus()` before waiting
+so refused work can be queued again. All station operations and handlers use
+that same owner. When Wi-Fi supplies the shared IP service, its IP and socket
+calls must also be serialized on that owner.
+
+The default `AppCheckStatus()` calls `WifiCheckStatus()` when it is linked.
+Applications overriding the status check include `net/wifi.h` and call the
+public check from their Wi-Fi owner. They do not include a vendor callback
+table or call a chip's private processor.
+
+The C6 and nRF7120x managed libraries include the public header and default
+queue implementation. nRF71 still needs its station driver and status-check
+implementation. These event hooks do not provide station configuration,
+startup, scanning or association.
+
 ## ESP32-C6 Wi-Fi
 
 ESP32-C6 is the first Wi-Fi target. The managed Debug and Release library
@@ -235,11 +261,10 @@ queue, completion and task callbacks used by `pp_create_task`, `pp_post` and
 `pp_delete_task`. The archive's queue wrapper retains its expected handle and
 storage fields. No task, stack or heap allocation is created.
 
-The queue posts radio work through `AppEvtHandlerQue`, following the existing
-IP and Bluetooth foreground pattern. If the application queue is full, the
-radio messages stay in the CFIFO. `WifiCheckStatus()` retries the application
-event after that queue drains. The default `AppCheckStatus()` includes this
-optional check; applications overriding it must include the Wi-Fi check too.
+The queue posts radio work through the public `WifiEvtQue()` hook. If the
+selected work queue is full, the radio messages stay in the CFIFO.
+`WifiCheckStatus()` retries the event after that queue drains. Its default
+application-queue integration and worker ownership are described above.
 The `AppRun` loop and `AppWait` are unchanged.
 
 Synchronous create, stop and configuration waits service only Wi-Fi messages.
@@ -284,6 +309,13 @@ repeated start/stop, queue capacity and wraparound, progress from a full queue,
 and binary completion timeout/reuse. The clock, interrupt lock and hardware
 handlers are modeled. These checks do not validate radio timing, association or
 over-the-air transfers.
+
+Five public-interface checks per optimization level compile a C application
+using only `net/wifi.h` and link it with the C++ implementation. They verify
+event/context forwarding with the default queue and a strong application
+override, deferred C6 radio dispatch through that override, retry after refusal,
+and independence from unrelated application events. The override is a
+single-thread queue fixture, not an RTOS or interrupt-timing test.
 
 ## nRF71 Wi-Fi
 

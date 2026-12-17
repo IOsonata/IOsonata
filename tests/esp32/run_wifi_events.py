@@ -5,6 +5,7 @@
 Requires GNU RISC-V GCC, Python unicorn and pyelftools, and install_esp32_wifi.py.
 Also execute the vendor create/post/delete path with the fixed queue and the
 application event queue. Hardware handlers are observed, not emulated.
+Check a C application's queue override against the same C6 implementation.
 """
 import argparse
 from collections import Counter, deque
@@ -143,8 +144,80 @@ int test_queue_receive(void) { return test_ops._queue_recv(xphyQueue, test_messa
 }
 '''
 
+PUBLIC_QUEUE = r'''
+// The application side includes only the portable Wi-Fi declarations.
+#include "net/wifi.h"
 
-def build(out, prefix, package, opt):
+typedef struct {
+	uint32_t Id;
+	void *pContext;
+	WifiEvtQueHandler_t Handler;
+} TestWork_t;
+
+static TestWork_t s_Work;
+static bool s_Pending;
+uint32_t test_worker_refuse;
+uint32_t test_public_runs;
+uint32_t test_public_event;
+void *test_public_context;
+uint32_t test_public_value = 0xa1b2c3d4;
+
+static void PublicHandler(uint32_t Event, void *pContext)
+{
+	test_public_runs++;
+	test_public_event = Event;
+	test_public_context = pContext;
+}
+
+int test_public_post(void)
+{
+	return WifiEvtQue(0x12345678, &test_public_value, PublicHandler);
+}
+
+void test_public_status(void)
+{
+	WifiCheckStatus();
+}
+
+#if defined(TEST_WIFI_QUEUE_OVERRIDE)
+// Single-thread fixture for an application's queue. This tests deferred
+// execution and retry, not RTOS scheduling or interrupt synchronization.
+bool WifiEvtQue(uint32_t Event, void *pContext, WifiEvtQueHandler_t Handler)
+{
+	if (s_Pending || test_worker_refuse || !Handler)
+	{
+		return false;
+	}
+	s_Work.Id = Event;
+	s_Work.pContext = pContext;
+	s_Work.Handler = Handler;
+	s_Pending = true;
+	return true;
+}
+#endif
+
+int test_worker_pending(void)
+{
+	return s_Pending;
+}
+
+int test_worker_exec(void)
+{
+	TestWork_t work;
+
+	if (!s_Pending)
+	{
+		return 0;
+	}
+	work = s_Work;
+	s_Pending = false;
+	work.Handler(work.Id, work.pContext);
+	return 1;
+}
+'''
+
+
+def build(out, prefix, package, opt, queue_override=False):
     archive = package / 'esp32c6/libpp.a'
     manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
     expected = manifest['esp32-wifi-lib']['files']['esp32c6/libpp.a']['sha256']
@@ -170,7 +243,8 @@ def build(out, prefix, package, opt):
              '-I' + str(ROOT / 'include')]
     objects = [obj]
     for path in (source, ROOT / 'RISCV/Espressif/src/wifi_evt_esp32c6.cpp',
-                 ROOT / 'src/app_evt_handler.cpp', ROOT / 'src/app_run.cpp', stub):
+                 ROOT / 'src/app_evt_handler.cpp', ROOT / 'src/app_run.cpp',
+                 ROOT / 'src/net/wifi_evt.cpp', stub):
         target = out / (path.stem + '.o')
         subprocess.run([prefix + 'g++', '-std=gnu++23', '-fno-exceptions', '-fno-rtti',
                         *flags, '-c', path, '-o', target], check=True)
@@ -179,6 +253,13 @@ def build(out, prefix, package, opt):
     subprocess.run([prefix + 'gcc', '-std=gnu17', *flags, '-c', ROOT / 'src/cfifo.c',
                     '-o', fifo], check=True)
     objects.append(fifo)
+    public = out / 'public_queue.c'
+    public.write_text(PUBLIC_QUEUE)
+    target = out / 'public_queue.o'
+    override = ['-DTEST_WIFI_QUEUE_OVERRIDE'] if queue_override else []
+    subprocess.run([prefix + 'gcc', '-std=gnu17', '-Wall', '-Wextra', '-Werror',
+                    *flags, *override, '-c', public, '-o', target], check=True)
+    objects.append(target)
     runtime = [subprocess.check_output([prefix + 'gcc', *flags,
                '-print-file-name=' + name], text=True).strip()
                for name in ('libc.a', 'libgcc.a')]
@@ -193,7 +274,9 @@ def build(out, prefix, package, opt):
                     'test_fill_app', 'test_app_exec', 'test_app_pending', 'test_complete',
                     'test_completion_create', 'test_completion_take', 'test_completion_give',
                     'test_completion_delete', 'test_caller_completion', 'test_current',
-                    'test_count', 'test_queue_irq', 'test_queue_receive') for v in ('-u', n)],
+                    'test_count', 'test_queue_irq', 'test_queue_receive',
+                    'test_public_post', 'test_public_status', 'test_worker_exec',
+                    'test_worker_pending') for v in ('-u', n)],
                     *objects, '--start-group', *runtime, '--end-group',
                     '-o', elf], check=True)
     return elf
@@ -537,6 +620,64 @@ def check_queue(elf):
     return 7
 
 
+def check_public(elf, queue_override=False):
+    machine = QueueMachine(elf)
+    assert machine.call('test_public_post') == 1
+    assert machine.get('test_public_runs') == 0
+    if queue_override:
+        assert machine.call('test_app_pending') == 0
+        assert machine.call('test_worker_pending') == 1
+        assert machine.call('test_worker_exec') == 1
+    else:
+        assert machine.call('test_app_pending') == 1
+        machine.drain()
+    assert machine.get('test_public_runs') == 1
+    assert machine.get('test_public_event') == 0x12345678
+    assert machine.get('test_public_context') == machine.symbols['test_public_value']
+    machine.call('test_public_status')
+    return 1
+
+
+def check_override(elf):
+    # A C application can redirect the actual C6 radio callback. Draining the
+    # default application queue must not consume work on that selected queue.
+    machine = QueueMachine(elf)
+    assert machine.call('pp_post', 25, 0) == 0
+    assert machine.call('test_worker_pending') == 1
+    assert machine.call('test_app_pending') == 0
+    machine.drain()
+    assert not machine.handlers() and machine.call('test_count') == 1
+    assert machine.call('test_worker_exec') == 1
+    assert machine.handlers() == [('wdevProcessRxSucDataAll',)]
+    assert machine.call('test_count') == 0 and not any(machine.counter())
+
+    # The selected queue may refuse work. Its owner retries through the public
+    # status function, with the original radio message still retained.
+    machine = QueueMachine(elf)
+    machine.put('test_worker_refuse', 1)
+    assert machine.call('pp_post', 7, 123) == 0
+    assert machine.call('test_worker_pending') == 0
+    assert machine.call('test_count') == 1
+    machine.put('test_worker_refuse', 0)
+    machine.call('test_public_status')
+    assert machine.call('test_worker_pending') == 1 and not machine.handlers()
+    assert machine.call('test_worker_exec') == 1
+    assert machine.handlers() == [('test_timer', 123)]
+    assert not any(machine.counter())
+
+    # Pending application events do not block a separate Wi-Fi work queue or
+    # run unexpectedly when its owner dispatches a radio callback.
+    machine = QueueMachine(elf)
+    assert machine.call('test_fill_app') == 4
+    assert machine.call('pp_post', 6, 321) == 0
+    assert machine.call('test_worker_exec') == 1
+    assert machine.handlers() == [('test_config', 321)]
+    assert machine.get('test_unrelated_count') == 0
+    machine.drain()
+    assert machine.get('test_unrelated_count') == 4
+    return 3
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', default='riscv-none-elf-')
@@ -549,6 +690,11 @@ def main():
             print(f'ESP32-C6 Wi-Fi events {opt}: {count} archive comparisons/checks PASS')
             count = check_queue(elf)
             print(f'ESP32-C6 Wi-Fi queue {opt}: {count} integration checks PASS')
+            count = check_public(elf)
+            print(f'Wi-Fi public C interface {opt}: {count} default queue check PASS')
+            elf = build(Path(directory), args.prefix, args.package, opt, queue_override=True)
+            count = check_public(elf, queue_override=True) + check_override(elf)
+            print(f'Wi-Fi public C interface {opt}: {count} application queue override checks PASS')
 
 
 if __name__ == '__main__':
