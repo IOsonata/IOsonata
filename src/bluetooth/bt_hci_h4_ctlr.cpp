@@ -72,7 +72,7 @@ SOFTWARE.
 // Internal host access; not an application API.
 BtHciDevice_t *BtAppHciDevice(void);
 
-// Only a transport which owns controller startup supplies a close operation.
+// The transport releases its own UART, IPC or other link resources.
 extern void BtHciCtlrH4Close(BtHciH4Dev_t *) __attribute__((weak));
 
 // The link, once the transport opened it, and the controller device of the
@@ -81,6 +81,7 @@ static BtHciH4Dev_t *s_pBtHciH4 = nullptr;
 static BtHciCtlrDev_t *s_pBtHciCtlr = nullptr;
 
 alignas(4) static uint8_t s_BtHciH4CtlrPktMem[BT_HCI_H4_PKTMEM_SIZE(BT_HCI_H4_CTLR_PKT_COUNT)];
+alignas(uint64_t) static uint8_t s_CryptoEcdhMem[CRYPTO_UECC_MEMSIZE];
 
 // Deferred receive processing: a refused BtEvtQue leaves it pending,
 // BtHciCtlrCheckStatus queues it again.
@@ -91,30 +92,40 @@ enum {
 };
 
 static volatile uint8_t s_BtHciH4CtlrRxState = BT_HCI_H4_CTLR_RX_IDLE;
+static uint32_t s_BtHciH4CtlrGeneration;
 
 static void BtHciH4CtlrRxEvt(uint32_t Evt, void *pCtx);
+
+bool BtHciCtlrInUse(void)
+{
+	return s_pBtHciCtlr != nullptr;
+}
 
 static void BtHciH4CtlrRxQue(void)
 {
 	if (s_BtHciH4CtlrRxState == BT_HCI_H4_CTLR_RX_PENDING)
 	{
 		s_BtHciH4CtlrRxState = BT_HCI_H4_CTLR_RX_QUEUED;
-		if (BtEvtQue(0, nullptr, BtHciH4CtlrRxEvt) == false)
+		if (BtEvtQue(s_BtHciH4CtlrGeneration, s_pBtHciCtlr, BtHciH4CtlrRxEvt) == false)
 		{
 			s_BtHciH4CtlrRxState = BT_HCI_H4_CTLR_RX_PENDING;
 		}
 	}
 }
 
-static void BtHciH4CtlrRxEvt(uint32_t Evt, void *pCtx)
+static void BtHciH4CtlrRxEvt(uint32_t Generation, void *pCtx)
 {
-	(void)Evt;
-	(void)pCtx;
+	if (Generation != s_BtHciH4CtlrGeneration || pCtx != s_pBtHciCtlr || s_pBtHciH4 == nullptr)
+	{
+		return;
+	}
 
 	// Packets arriving from here on queue the next event
 	s_BtHciH4CtlrRxState = BT_HCI_H4_CTLR_RX_IDLE;
 
-	if (s_pBtHciH4 != nullptr && BtHciH4Process(s_pBtHciH4, BT_HCI_H4_CTLR_RX_BURST))
+	if (BtHciH4Process(s_pBtHciH4, BT_HCI_H4_CTLR_RX_BURST) &&
+		Generation == s_BtHciH4CtlrGeneration &&
+		s_BtHciH4CtlrRxState == BT_HCI_H4_CTLR_RX_IDLE)
 	{
 		// Packets left, handled by the next event
 		s_BtHciH4CtlrRxState = BT_HCI_H4_CTLR_RX_PENDING;
@@ -125,7 +136,7 @@ static void BtHciH4CtlrRxEvt(uint32_t Evt, void *pCtx)
 // Packets arrived, from the interrupt of the link
 void BtHciH4CtlrRxReady(void)
 {
-	if (s_BtHciH4CtlrRxState == BT_HCI_H4_CTLR_RX_IDLE)
+	if (s_pBtHciH4 != nullptr && s_BtHciH4CtlrRxState == BT_HCI_H4_CTLR_RX_IDLE)
 	{
 		s_BtHciH4CtlrRxState = BT_HCI_H4_CTLR_RX_PENDING;
 		BtHciH4CtlrRxQue();
@@ -173,9 +184,7 @@ void BtHciH4CtlrRx(uint8_t Type, uint8_t *pPkt, uint16_t Len)
 
 static size_t BtHciH4CtlrSend(BtHciCtlrDev_t * const pDev, void * const pData, size_t Len)
 {
-	(void)pDev;
-
-	if (s_pBtHciH4 == nullptr)
+	if (pDev == nullptr || pDev != s_pBtHciCtlr || s_pBtHciH4 == nullptr)
 	{
 		return 0;
 	}
@@ -185,15 +194,31 @@ static size_t BtHciH4CtlrSend(BtHciCtlrDev_t * const pDev, void * const pData, s
 
 static void BtHciH4PowerOff(DevIntrf_t *pIntrf)
 {
+	BtHciH4Dev_t *link;
+	BtHciCtlrDev_t *dev;
+
 	if (s_pBtHciCtlr && pIntrf == &s_pBtHciCtlr->DevIntrf)
 	{
-		BtHciCtlrH4Close(s_pBtHciH4);
-		s_pBtHciCtlr->Send = nullptr;
-		s_pBtHciCtlr->Receive = nullptr;
+		link = s_pBtHciH4;
+		dev = s_pBtHciCtlr;
 		s_pBtHciH4 = nullptr;
 		s_pBtHciCtlr = nullptr;
+		s_BtHciH4CtlrGeneration++;
 		s_BtHciH4CtlrRxState = BT_HCI_H4_CTLR_RX_IDLE;
+		dev->Send = nullptr;
+		dev->SendCommand = nullptr;
+		dev->Receive = nullptr;
+		dev->RxHandler = nullptr;
+		dev->OnWake = nullptr;
 		pIntrf->EnCnt = 0;
+		if (BtHciCtlrH4Close)
+		{
+			BtHciCtlrH4Close(link);
+		}
+		else
+		{
+			DeviceIntrfDisable(link->pPhyIntrf);
+		}
 	}
 }
 
@@ -204,10 +229,12 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
 	BtHciDevice_t *pHci;
 	BtHciH4Dev_t *link;
+	uint8_t res = BT_HCI_H4_ERR_TIMEOUT;
+	int i;
 
 	(void)pCfg;
 
-	if (pDev == nullptr)
+	if (pDev == nullptr || BtHciCtlrInUse())
 	{
 		return false;
 	}
@@ -228,16 +255,13 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	s_pBtHciH4 = link;
 	s_pBtHciCtlr = pDev;
 	pDev->Send = BtHciH4CtlrSend;
-	if (BtHciCtlrH4Close)
-	{
-		pDev->DevIntrf.PowerOff = BtHciH4PowerOff;
-	}
+	pDev->DevIntrf.PowerOff = BtHciH4PowerOff;
+	BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_NONE, 0);
 
 	// One command may be sent before the first Command Complete
 	pHci->CmdCredit = 1;
 
-	uint8_t res = BT_HCI_H4_ERR_TIMEOUT;
-	for (int i = 0; i < BT_HCI_H4_CTLR_RESET_TRY && res != 0; i++)
+	for (i = 0; i < BT_HCI_H4_CTLR_RESET_TRY && res != 0; i++)
 	{
 		// Bytes from the controller start can leave the framing out of step
 		BtHciH4Flush(s_pBtHciH4);
@@ -247,11 +271,8 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	if (res != 0)
 	{
 		DEBUG_PRINTF("HCI Reset failed %d\r\n", res);
-		if (BtHciCtlrH4Close)
-		{
-			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, res);
-			DeviceIntrfPowerOff(&pDev->DevIntrf);
-		}
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, res);
+		DeviceIntrfPowerOff(&pDev->DevIntrf);
 		return false;
 	}
 
@@ -275,9 +296,7 @@ uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void
 // work queue, this is for a caller that pumps the controller itself.
 void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 {
-	(void)pDev;
-
-	if (s_pBtHciH4 != nullptr)
+	if (pDev != nullptr && pDev == s_pBtHciCtlr && s_pBtHciH4 != nullptr)
 	{
 		while (BtHciH4Process(s_pBtHciH4, BT_HCI_H4_CTLR_RX_BURST))
 		{
@@ -315,7 +334,6 @@ void BtHciCtlrPeriodicAdvSupport(void)
 // controller. Linked only when the security module references it.
 KeyAgreeEngine *BtHciCtlrKeyAgreeEngine(void)
 {
-	alignas(uint64_t) static uint8_t s_CryptoEcdhMem[CRYPTO_UECC_MEMSIZE];
 	KeyAgreeEngine *pEcdh = CryptoUeccCreate(s_CryptoEcdhMem, sizeof(s_CryptoEcdhMem),
 											  BtCryptoCtlrRng());
 	if (pEcdh != nullptr)

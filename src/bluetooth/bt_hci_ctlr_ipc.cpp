@@ -109,3 +109,15 @@ BtHciH4Dev_t *BtHciCtlrH4Open(uint8_t *pPktMem, uint32_t PktMemSize)
 
 	return &s_BtHciIpc.H4;
 }
+
+void BtHciCtlrH4Close(BtHciH4Dev_t *pLink)
+{
+	if (pLink != &s_BtHciIpc.H4)
+	{
+		return;
+	}
+	s_BtHciIpc.RxReady = nullptr;
+	s_BtHciIpc.CmdRspHandler = nullptr;
+	s_BtHciIpc.RxHandler = nullptr;
+	DeviceIntrfDisable(&s_BtHciIpc.Ipc.DevIntrf);
+}
