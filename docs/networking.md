@@ -237,8 +237,8 @@ selected. An RC descriptor does not specify the crystal frequency.
 This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
 The remaining station OS callbacks, radio initialization, regulatory tables,
-scanning and association still need integration. The fixed-memory callbacks
-below are included in this link check. There is no Wi-Fi application to
+scanning and association still need integration. The fixed-memory and interrupt
+callbacks below are included in this link check. There is no Wi-Fi application to
 flash yet.
 
 ### ESP32-C6 foreground radio events
@@ -285,11 +285,11 @@ timer and Bluetooth drivers are unchanged.
 
 The [private callback declarations](../RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_osi_esp32c6.h)
 match ESP-IDF v5.5.1's C6 version-8 table. The station owner must still provide
-the remaining callbacks, including timers and interrupt
-routing, and integrate radio/PHY startup, regulatory tables, scanning and
-association. This queue and completion implementation does not make the whole
-station OS table usable yet. The processor is included in the managed C6
-library, but no station startup calls it yet.
+the remaining callbacks, including timers, and integrate radio/PHY startup,
+regulatory tables, scanning and association. This queue and completion
+implementation does not make the whole station OS table usable yet. The
+processor is included in the managed C6 library, but no station startup
+calls it yet.
 
 ```sh
 python3 -m pip install unicorn pyelftools
@@ -317,6 +317,69 @@ event/context forwarding with the default queue and a strong application
 override, deferred C6 radio dispatch through that override, retry after refusal,
 and independence from unrelated application events. The override is a
 single-thread queue fixture, not an RTOS or interrupt-timing test.
+
+### ESP32-C6 radio interrupts
+
+The private [interrupt adapter](../RISCV/Espressif/src/wifi_irq_esp32c6.cpp)
+uses IOsonata's existing `Esp32InstallIrqHandler`, `Esp32RouteSourceIrq` and
+`Esp32DisableSourceIrq` helpers. `Esp32WifiInterruptInit()` binds the eleven
+interrupt, lock and ISR-yield callbacks in the version-8 OS table. It does not
+start the radio or enable global interrupts.
+
+The pinned archive's `ic_set_interrupt_handler` registers one handler for Wi-Fi
+MAC source 0 and power source 2 on CPU input 1. Both routes reach that handler
+once per CPU interrupt. Registration is staged until the archive enables the
+input, so the handler is installed before either source can deliver an interrupt.
+The adapter checks source and CPU-input ownership before routing. It refuses
+to replace another owner's mapping or handler.
+
+The optional `ic_bb_check_noise_init` registers the baseband handler at vendor
+input 9 without a preceding route callback. IOsonata's C6 vector 9 is reserved
+for `SYSTIMER_IRQHandler`. The adapter therefore translates that vendor input
+and its enable/disable mask to CPU input 18, routing baseband source 3 there.
+It leaves input 9 and its system-timer handler unchanged. Inputs 1 and 18 must
+be available when these radio interrupts are registered.
+
+Enable/disable retains the caller's global interrupt state and other CPU enable
+bits. A routing change is protected until the handler and all of its routes are
+installed. Subsequent disable/enable calls keep those routes and update only the
+owned input's priority and enable bit. Shutdown disconnects only routes acquired
+by this adapter, through the existing last-source cleanup helper.
+
+The vendor's interrupt-lock callbacks use `DisableInterrupt()` and
+`EnableInterrupt(saved_state)`. They protect the archive's shared MAC state and
+the interrupt/foreground producers already described above. Nested calls restore
+the previous state, including a call made inside a Wi-Fi interrupt; unlocking
+does not unconditionally enable interrupts. Lock handles come from 16 fixed
+slots. The ISR-yield callback creates no task or stack: the existing queue
+publication requests foreground work through `WifiEvtQue()`.
+
+ISR detection covers calls made through the adapter's MAC and baseband handlers.
+The station API remains confined to its single foreground owner; calling it
+from an unrelated application ISR is unsupported. Registration and shutdown run
+on that foreground owner. An enabled input's callback cannot be replaced until
+the input is disabled.
+
+Because the vendor registration callbacks return void, the station owner must
+check `Esp32WifiInterruptStatus()` after setup and unwind on failure. It reports
+uninitialized state, invalid arguments/order, occupied interrupts or exhausted
+lock handles. Errors remain recorded until shutdown and initialization. Radio
+startup still needs to call this adapter and the remaining OS callbacks.
+Existing UART, I2C, SPI, timer, Bluetooth and vector implementations are unchanged.
+
+```sh
+python3 -m pip install unicorn pyelftools
+python3 tests/esp32/run_wifi_irq.py
+```
+
+This check executes the actual pinned registration and removal instructions
+at O0 and Os with the production adapter, shared interrupt helpers and C6 trap
+handler. It checks both MAC sources, baseband translation, callback arguments,
+ISR detection, nested saved-mask restoration, lock exhaustion/reuse, source
+removal, repeated initialization and conflicts with existing interrupt owners.
+Radio handlers and radio hardware initialization are intercepted; matrix/PLIC
+register storage is modeled. These checks do not validate interrupt latency,
+radio timing or association on a C6 board.
 
 ### ESP32-C6 fixed radio memory
 

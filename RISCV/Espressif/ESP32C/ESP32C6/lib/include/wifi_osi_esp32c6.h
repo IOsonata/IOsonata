@@ -171,6 +171,21 @@ typedef struct Esp32WifiOsi_t {
 	int32_t _magic;
 } Esp32WifiOsi_t;
 
+// Bind the pinned archive's interrupt and interrupt-lock callbacks. MAC
+// sources 0/2 share CPU input 1. The archive's baseband input 9 is translated
+// to CPU input 18, leaving the IOsonata system-timer vector at 9 alone.
+// Initialization, registration and shutdown run on the foreground owner.
+// Enabling an input preserves the caller's global interrupt enable state.
+bool Esp32WifiInterruptInit(Esp32WifiOsi_t *pOsi);
+void Esp32WifiInterruptShutdown(void);
+
+// The vendor registration callbacks cannot return errors. The station owner
+// must check this after initialization/registration and unwind on failure:
+// 0 = ready, -1 = uninitialized, -2 = invalid callback arguments/order,
+// -3 = interrupt already owned, -4 = fixed lock pool exhausted.
+// Errors remain latched until shutdown and initialization.
+int32_t Esp32WifiInterruptStatus(void);
+
 // Private station memory configuration. Blocks are eight-byte aligned and
 // supplied from exclusively owned HP SRAM. Sizes are in nondecreasing order;
 // allocation selects the first pool with a large enough free block. Several

@@ -62,7 +62,10 @@ def main():
                     'RISCV/Espressif/src/system_esp32_pcr.c', 'RISCV/Espressif/src/phy_esp32.cpp',
                     'RISCV/Espressif/src/wifi_evt_esp32c6.cpp',
                     'src/app_evt_handler.cpp', 'src/app_run.cpp', 'src/net/wifi_evt.cpp',
-                    'RISCV/Espressif/src/wifi_mem_esp32c6.cpp'):
+                    'RISCV/Espressif/src/wifi_mem_esp32c6.cpp',
+                    'RISCV/Espressif/src/wifi_irq_esp32c6.cpp',
+                    'RISCV/Espressif/src/interrupt_esp32.c',
+                    'RISCV/Espressif/ESP32C/ESP32C6/lib/src/Vectors_esp32c6.c'):
             obj = out / (Path(src).stem + '.o')
             compiler = cxx + ['-std=gnu++23', '-fno-exceptions', '-fno-rtti'] if src.endswith('.cpp') else cc
             subprocess.run([*compiler, *flags, '-c', src, '-o', obj], cwd=ROOT, check=True)
@@ -75,8 +78,9 @@ def main():
         if any(frame.get(name) != 'U' for name in FRAME):
             sys.exit('Frame driver no longer imports the expected station functions')
         events = symbols(nm, objects[4])
-        memory = symbols(nm, objects[-1])
-        roots = [name for table in (frame, events, memory)
+        memory = symbols(nm, objects[8])
+        interrupts = symbols(nm, objects[9])
+        roots = [name for table in (frame, events, memory, interrupts)
                  for name, kind in table.items() if kind == 'T']
         if not roots:
             sys.exit('Missing frame driver entry points')
@@ -85,13 +89,15 @@ def main():
         subprocess.run([*ld, '-r', '--gc-sections', *keep, *objects, '--start-group',
                         *libraries, '--end-group', *scripts, '-o', result], check=True)
         linked = symbols(nm, result)
-        for name in (*roots, *CONTROL, *FRAME, 'rtc_clk_xtal_freq_get'):
+        for name in (*roots, *CONTROL, *FRAME, 'rtc_clk_xtal_freq_get',
+                     'Esp32C3SetCpuIrqHandler', 'Esp32C3ClearCpuIrqHandler',
+                     'Esp32C3ClearSourceIrqHandler'):
             if linked.get(name) != 'T':
                 sys.exit(f'Missing code for {name}')
         # This relocatable link intentionally leaves the C runtime to the
         # application link. Queue copies may emit these compiler calls.
         runtime = {'memcpy', 'memset'}
-        for table in (events, memory):
+        for table in (events, memory, interrupts):
             for name, kind in table.items():
                 if kind == 'U' and name not in runtime and linked.get(name, 'U') == 'U':
                     sys.exit(f'Missing Wi-Fi callback function or state: {name}')
