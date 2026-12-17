@@ -238,8 +238,8 @@ This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
 The remaining station OS callbacks, radio initialization, regulatory tables,
 scanning and association still need integration. The identity/time, fixed-memory,
-interrupt, timer and PHY/MAC callbacks below are included in this link check. There is no Wi-Fi
-application to flash yet.
+interrupt, timer, PHY/MAC and station-notification callbacks below are included
+in this link check. There is no Wi-Fi application to flash yet.
 
 ### ESP32-C6 identity and elapsed time
 
@@ -266,8 +266,8 @@ and Os, checking MAC byte order, the AP byte increment, unsupported types,
 ABI layout, second boundaries, 32-bit timestamp wrap, full counter width and
 preservation of enabled/disabled interrupt state. It links without a Timer
 driver or unresolved-symbol suppression. eFuse and SYSTIMER registers are
-modeled; radio startup and board timing are not exercised. RNG, logging,
-station notifications and station startup remain pending.
+modeled; radio startup and board timing are not exercised. RNG, logging and
+station startup remain pending.
 
 ### ESP32-C6 PHY and MAC clocks
 
@@ -312,6 +312,53 @@ clock/RF release order, existing register preservation, repeated requests,
 calibration failure, HF/RC rejection and MAC reset. Vendor RF functions and
 MMIO are modeled; actual RF calibration and board operation are not tested.
 The existing C3 controller and C3/C6 startup-clock tests remain unchanged.
+
+### ESP32-C6 station notifications
+
+The private [notification adapter](../RISCV/Espressif/src/wifi_notify_esp32c6.cpp)
+binds the vendor `_event_post` callback through `Esp32WifiNotifyInit()`. It also
+defines the pinned archive's `WIFI_EVENT` pointer. Posting copies inline data
+into eight fixed CFifo records and requests delivery through `WifiEvtQue()`.
+The existing `WifiCheckStatus()` retries a refused work-queue request. Accepted
+records remain queued in order; the vendor's stack buffer may be reused as
+soon as posting returns. The station handler receives a copy valid only for
+the duration of its call.
+
+The supported events are ready, scan completion, station start/stop,
+connection/disconnection, auth-mode change, low RSSI, beacon timeout, home
+channel change and unstable beacon offset. Payload lengths follow the pinned
+C6 archive and `esp_wifi_types_generic.h`; the largest is the 48-byte
+connection event. Other features, including events containing external data
+pointers, return unsupported. This does not implement SoftAP, mesh, FTM, NAN
+or DPP event delivery.
+
+Posting and delivery run on the same foreground station owner. A post never
+calls the station handler. During synchronous vendor waits,
+`Esp32WifiProcess()` continues servicing radio work without delivering station
+notifications from inside a vendor call. After that call returns, the owner
+may use `Esp32WifiNotifyProcess()` before its application loop starts. The
+handler maintains station state and calls `Esp32WifiLink()` when appropriate.
+One processing call handles at most the records present on entry.
+
+A full notification pool returns `ESP_ERR_NO_MEM` immediately for any requested
+wait: the owner cannot free records while still inside the vendor post call.
+No Timer device or busy wait is added. `Esp32WifiNotifyStatus()` retains faults
+until shutdown and initialization: -2 for invalid arguments/context, -3 for
+exhausted storage, and -4 for unsupported events. The station must check this
+after vendor commands instead of relying solely on the command's return value.
+Zero means ready; -1 means uninitialized. After stopping the vendor,
+`Esp32WifiNotifyShutdown()` discards pending data and the old handler/context.
+An already queued delivery becomes harmless and must drain before rebinding.
+Shutdown is refused while a handler is running or from an interrupt.
+
+Run `python3 tests/esp32/run_wifi_notifications.py` with the pinned package,
+RISC-V toolchain, Unicorn and pyelftools. At O0 and Os it executes the actual
+archive's `wifi_event_post`, the production notification and application
+queues, and the existing radio-command wait path. Checks cover copied data,
+FIFO ordering, queue-full retry, overflow reporting, unsupported/malformed
+events, bounded delivery, shutdown/restart and a C application's queue override.
+Radio hardware handlers are observed test doubles, as in the radio-event test;
+RF operation and a complete station are not exercised.
 
 ### ESP32-C6 foreground radio events
 

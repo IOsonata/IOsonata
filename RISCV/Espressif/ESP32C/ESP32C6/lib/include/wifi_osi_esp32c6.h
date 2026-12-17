@@ -214,6 +214,51 @@ int32_t Esp32WifiRadioStatus(void);
 // Release outstanding PHY/MAC requests, including failed-startup cleanup.
 void Esp32WifiRadioShutdown(void);
 
+// Private station event IDs from the pinned esp_wifi_types_generic.h.
+// Only these inline-data station notifications are supported initially.
+enum ESP32_WIFI_EVT {
+	ESP32_WIFI_EVT_READY = 0,
+	ESP32_WIFI_EVT_SCAN_DONE = 1,
+	ESP32_WIFI_EVT_STA_START = 2,
+	ESP32_WIFI_EVT_STA_STOP = 3,
+	ESP32_WIFI_EVT_CONNECTED = 4,
+	ESP32_WIFI_EVT_DISCONNECTED = 5,
+	ESP32_WIFI_EVT_AUTHMODE_CHANGE = 6,
+	ESP32_WIFI_EVT_RSSI_LOW = 18,
+	ESP32_WIFI_EVT_BEACON_TIMEOUT = 21,
+	ESP32_WIFI_EVT_CHANNEL_CHANGE = 43,
+	ESP32_WIFI_EVT_BEACON_OFFSET = 46,
+};
+
+typedef void (*Esp32WifiNotifyHandler_t)(int32_t Event, const void *pData,
+										 size_t Size, void *pContext);
+
+// Bind the station's notification receiver before vendor startup. Post copies
+// data into eight fixed records, then queues delivery through WifiEvtQue.
+// Posting and delivery belong to the same foreground owner. No callbacks run
+// within the vendor post call. Data is valid only during Handler; it is the
+// pinned vendor event structure, not a public generic Wi-Fi data format.
+bool Esp32WifiNotifyInit(Esp32WifiOsi_t *pOsi, Esp32WifiNotifyHandler_t Handler,
+						void *pContext);
+
+// After a vendor command, the station checks for lost/unsupported events:
+// 0 = ready, -1 = uninitialized, -2 = invalid arguments/context,
+// -3 = notification storage exhausted, -4 = unsupported event.
+// Faults stay recorded until shutdown and initialization. A full notification
+// queue returns ESP_ERR_NO_MEM immediately, including an infinite vendor wait.
+int32_t Esp32WifiNotifyStatus(void);
+
+// Run only after vendor calls have returned, never inside their wait/lock
+// callbacks. Deliver at most the records present on entry; true means more
+// remain. The handler owns station state and calls Esp32WifiLink as needed.
+bool Esp32WifiNotifyProcess(void);
+void Esp32WifiNotifyCheckStatus(void);
+
+// After stopping the vendor, discard pending notifications. Refuse while a
+// handler runs or in an ISR. A queued delivery must drain before reinitializing;
+// it becomes harmless after shutdown and does not retain the old context.
+bool Esp32WifiNotifyShutdown(void);
+
 // Own one Timer device for the archive's scheduled callbacks.
 // The station supplies an unused DevNo through its normal TimerCfg_t. The
 // timer stays running until shutdown; no tick event or extra event handler

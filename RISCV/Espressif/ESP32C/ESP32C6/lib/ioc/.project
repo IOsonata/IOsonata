@@ -2551,5 +2551,10 @@
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_phy_esp32c6.cpp</locationURI>
 		</link>
+		<link>
+			<name>src/net/wifi_notify_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_notify_esp32c6.cpp</locationURI>
+		</link>
 	</linkedResources>
 </projectDescription>

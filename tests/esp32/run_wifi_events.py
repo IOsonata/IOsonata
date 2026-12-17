@@ -223,7 +223,7 @@ int test_worker_exec(void)
 
 
 def build(out, prefix, package, opt, queue_override=False, extra_support='', extra_roots=(),
-          with_timers=False):
+          with_timers=False, with_notifications=False):
     archive = package / 'esp32c6/libpp.a'
     manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
     expected = manifest['esp32-wifi-lib']['files']['esp32c6/libpp.a']['sha256']
@@ -258,6 +258,16 @@ def build(out, prefix, package, opt, queue_override=False, extra_support='', ext
     if with_timers:
         sources.extend([ROOT / 'RISCV/Espressif/src/wifi_timer_esp32c6.cpp',
                         ROOT / 'RISCV/Espressif/src/timer_esp32.cpp'])
+    if with_notifications:
+        notifications = package / 'esp32c6/libnet80211.a'
+        expected = manifest['esp32-wifi-lib']['files']['esp32c6/libnet80211.a']['sha256']
+        if hashlib.sha256(notifications.read_bytes()).hexdigest() != expected:
+            raise SystemExit('Unexpected libnet80211.a. Run Installer/install_esp32_wifi.py.')
+        api = out / 'ieee80211_api.o'
+        api.write_bytes(subprocess.check_output([prefix + 'ar', 'p', notifications,
+                                                'ieee80211_api.o']))
+        objects.append(api)
+        sources.append(ROOT / 'RISCV/Espressif/src/wifi_notify_esp32c6.cpp')
     for path in sources:
         target = out / (path.stem + '.o')
         language = ['gcc', '-std=gnu17'] if path.suffix == '.c' else [

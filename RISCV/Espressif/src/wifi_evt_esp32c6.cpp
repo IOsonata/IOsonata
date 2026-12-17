@@ -43,6 +43,7 @@ SOFTWARE.
 // initializes the archive's separate arm/disarm callbacks.
 void Esp32WifiTimerProcess(void) __attribute__((weak));
 void Esp32WifiTimerCheckStatus(void) __attribute__((weak));
+void Esp32WifiNotifyCheckStatus(void) __attribute__((weak));
 
 #define WIFI_SYSTIMER_OP_REG (*(volatile uint32_t *)(ESP32_SYSTIMER_BASE + 0x004UL))
 #define WIFI_SYSTIMER_HI_REG (*(volatile uint32_t *)(ESP32_SYSTIMER_BASE + 0x040UL))
@@ -170,6 +171,10 @@ void WifiCheckStatus(void)
 	if (Esp32WifiTimerCheckStatus != nullptr)
 	{
 		Esp32WifiTimerCheckStatus();
+	}
+	if (Esp32WifiNotifyCheckStatus != nullptr)
+	{
+		Esp32WifiNotifyCheckStatus();
 	}
 	if (!s_Active || !s_Queue.Handle)
 	{
