@@ -10,8 +10,33 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include <vector>
 #include "spi_esp32.h"
 #include "gpio_esp32.h"
-
 #define __INTERRUPT_H__
+static uintptr_t DisableInterrupt();
+static void EnableInterrupt(uintptr_t State);
+#include "coredev/spi.h"
+
+enum SlaveAction {
+	SLAVE_NONE,
+	SLAVE_DISABLE,
+	SLAVE_POWER_OFF,
+	SLAVE_RESET,
+	SLAVE_REENABLE,
+	SLAVE_REOPEN_SAME,
+	SLAVE_REOPEN_OTHER,
+	SLAVE_REOPEN_DISABLED,
+	SLAVE_MASTER_SAME,
+	SLAVE_MASTER_OTHER
+};
+
+static SlaveAction s_SlaveAction;
+static DEVINTRF_EVT s_ActionEvent;
+static SPIDev_t *s_OtherSlave;
+static const SPICfg_t *s_ReopenCfg;
+static unsigned s_RegisterWrites;
+static unsigned s_CallbackWrites;
+static void (*s_IrqProbe)(void);
+static SPIDev_t *s_EnablingSpi;
+
 static uintptr_t s_Masked;
 static uintptr_t DisableInterrupt()
 {
@@ -54,6 +79,7 @@ struct Register {
 		unsigned bytes;
 		unsigned i;
 
+		s_RegisterWrites++;
 		previous = s_Regs[Address];
 		s_Regs[Address] = Value;
 		// The TX FIFO reloads from shared buffer memory when reset is released.
@@ -120,6 +146,8 @@ static Esp32IrqHandler s_Irq;
 static bool s_IrqFail;
 bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t Priority, Esp32IrqHandler Handler)
 {
+	void (*probe)(void);
+
 	(void)Source;
 	(void)Cpu;
 	assert(Priority > 0 && Priority <= 7);
@@ -128,7 +156,17 @@ bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t Priority, Esp3
 		return false;
 	}
 	s_Irq = Handler;
+	probe = s_IrqProbe;
+	if (probe != nullptr)
+	{
+		s_IrqProbe = nullptr;
+		probe();
+	}
 	return true;
+}
+void Esp32GlobalIrqEnable(void)
+{
+	s_Masked = 0;
 }
 void Esp32DisableSourceIrq(uint32_t Source, uint32_t Cpu)
 {
@@ -240,6 +278,185 @@ static int SlaveEvent(DevIntrf_t *pIntrf, DEVINTRF_EVT Event, uint8_t *pBuffer, 
 		s_SlaveCount = Length;
 	}
 	return 0;
+}
+
+static int SlaveLifecycleEvent(DevIntrf_t *pIntrf, DEVINTRF_EVT Event, uint8_t *pBuffer, int Length)
+{
+	SPIDev_t *spi;
+	SPIDev_t *next;
+	SlaveAction action;
+
+	SlaveEvent(pIntrf, Event, pBuffer, Length);
+	if (Event != s_ActionEvent || s_SlaveAction == SLAVE_NONE)
+	{
+		return 0;
+	}
+	spi = SPIGetHandle(pIntrf);
+	action = s_SlaveAction;
+	s_SlaveAction = SLAVE_NONE;
+	if (action == SLAVE_DISABLE || action == SLAVE_REENABLE)
+	{
+		SPIDisable(spi);
+		if (action == SLAVE_REENABLE)
+		{
+			SPIEnable(spi);
+		}
+	}
+	else if (action == SLAVE_RESET)
+	{
+		DeviceIntrfReset(pIntrf);
+	}
+	else
+	{
+		SPIPowerOff(spi);
+		if (action != SLAVE_POWER_OFF)
+		{
+			next = action == SLAVE_REOPEN_OTHER || action == SLAVE_MASTER_OTHER ? s_OtherSlave : spi;
+			assert(SPIInit(next, s_ReopenCfg));
+			if (action == SLAVE_REOPEN_DISABLED)
+			{
+				SPIDisable(next);
+			}
+		}
+	}
+	s_CallbackWrites = s_RegisterWrites;
+	return 0;
+}
+
+static void TestSlaveCallbacks(const SPICfg_t *pCfg)
+{
+	SPIDev_t spi = {};
+	SPIDev_t other = {};
+	SPICfg_t cfg = *pCfg;
+	SPICfg_t master = *pCfg;
+	IOPinCfg_t pins[4];
+	uint8_t byte = 0x5a;
+	SPIDev_t *owner;
+	int event;
+	int action;
+	bool initialized;
+	bool expected;
+
+	memcpy(pins, pCfg->pIOPinMap, sizeof(pins));
+	pins[0].PinDir = IOPINDIR_OUTPUT;
+	pins[1].PinDir = IOPINDIR_INPUT;
+	pins[2].PinDir = IOPINDIR_OUTPUT;
+	pins[3].PinDir = IOPINDIR_OUTPUT;
+	pins[3].PinOp = IOPINOP_GPIO;
+	master.pIOPinMap = pins;
+	master.Mode = SPIMODE_MASTER;
+	master.bIntEn = false;
+	master.EvtCB = nullptr;
+	cfg.EvtCB = SlaveLifecycleEvent;
+	s_OtherSlave = &other;
+	for (event = 0; event < 3; event++)
+	{
+		s_ActionEvent = event == 1 ? DEVINTRF_EVT_COMPLETED : DEVINTRF_EVT_STATECHG;
+		for (action = SLAVE_DISABLE; action <= SLAVE_MASTER_OTHER; action++)
+		{
+			if (event != 2)
+			{
+				assert(SPIInit(&spi, &cfg));
+			}
+			s_ReopenCfg = action >= SLAVE_MASTER_SAME ? &master : &cfg;
+			s_SlaveAction = static_cast<SlaveAction>(action);
+			if (event == 2)
+			{
+				initialized = SPIInit(&spi, &cfg);
+				expected = action == SLAVE_RESET || action == SLAVE_REENABLE ||
+					action == SLAVE_REOPEN_SAME || action == SLAVE_MASTER_SAME;
+				assert(initialized == expected);
+			}
+			else if (event == 0)
+			{
+				DeviceIntrfReset(&spi.DevIntrf);
+			}
+			else
+			{
+				s_Regs[SPI_BASE + 0xe4] = 8;
+				s_Regs[SPI_BASE + 0x3c] = 1U << 12;
+				s_Irq();
+			}
+			assert(s_SlaveAction == SLAVE_NONE);
+			assert(s_RegisterWrites == s_CallbackWrites);
+			assert(!s_Masked);
+			owner = action == SLAVE_REOPEN_OTHER || action == SLAVE_MASTER_OTHER ? &other : &spi;
+			if (action == SLAVE_DISABLE || action == SLAVE_POWER_OFF || action == SLAVE_REOPEN_DISABLED)
+			{
+				assert(!s_Irq && ESP32_SPI_CLK_GATE_REG(SPI_BASE) == 0);
+				assert(ESP32_SPI_DMA_INT_ENA_REG(SPI_BASE) == 0);
+				if (action == SLAVE_REOPEN_DISABLED)
+				{
+					assert(SPIGetHandle(&spi.DevIntrf) == &spi);
+					assert(spi.DevIntrf.EnCnt == 0);
+				}
+			}
+			else if (action >= SLAVE_MASTER_SAME)
+			{
+				assert(SPITx(owner, 0, &byte, 1) == 1);
+			}
+			else
+			{
+				assert(s_Irq && SPIGetHandle(&owner->DevIntrf) == owner);
+				s_Regs[SPI_BASE + 0xe4] = 8;
+				s_Regs[SPI_BASE + 0x3c] = 1U << 12;
+				s_SlaveCount = -1;
+				s_Irq();
+				assert(s_SlaveCount == 1);
+			}
+			SPIPowerOff(&spi);
+			SPIPowerOff(&other);
+		}
+	}
+	s_OtherSlave = nullptr;
+	s_ReopenCfg = nullptr;
+}
+
+static void PowerOffDuringIrqInstall(void)
+{
+	SPIPowerOff(s_EnablingSpi);
+}
+
+static void TestSlaveEnable(const SPICfg_t *pCfg)
+{
+	SPIDev_t spi = {};
+	SPIDev_t other = {};
+	SPICfg_t cfg = *pCfg;
+
+	s_IrqFail = true;
+	assert(!SPIInit(&spi, &cfg));
+	assert(SPIGetHandle(&spi.DevIntrf) == nullptr);
+	s_IrqFail = false;
+	assert(SPIInit(&other, &cfg));
+	SPIPowerOff(&other);
+	s_EnablingSpi = &spi;
+	s_IrqProbe = PowerOffDuringIrqInstall;
+	assert(!SPIInit(&spi, &cfg));
+	assert(s_IrqProbe == nullptr && !s_Irq);
+	assert(SPIGetHandle(&spi.DevIntrf) == nullptr);
+	assert(ESP32_SPI_CLK_GATE_REG(SPI_BASE) == 0);
+	assert(SPIInit(&spi, &cfg));
+	SPIPowerOff(&spi);
+	s_EnablingSpi = nullptr;
+}
+
+static void TestSlaveZeroRate(const SPICfg_t *pCfg)
+{
+	SPIDev_t spi = {};
+	SPICfg_t cfg = *pCfg;
+
+	cfg.Rate = 0;
+	assert(SPIInit(&spi, &cfg));
+	assert(SPIGetRate(&spi) == 0);
+	SPIDisable(&spi);
+	SPIEnable(&spi);
+	assert(s_Irq && ESP32_SPI_CLK_GATE_REG(SPI_BASE) != 0);
+	s_Regs[SPI_BASE + 0xe4] = 8;
+	s_Regs[SPI_BASE + 0x3c] = 1U << 12;
+	s_SlaveCount = -1;
+	s_Irq();
+	assert(s_SlaveCount == 1);
+	SPIPowerOff(&spi);
 }
 
 int main()
@@ -485,5 +702,8 @@ int main()
 	s_IrqFail = false;
 	assert(SPIInit(&dev, &cfg));
 	SPIPowerOff(&dev);
+	TestSlaveCallbacks(&cfg);
+	TestSlaveEnable(&cfg);
+	TestSlaveZeroRate(&cfg);
 	return 0;
 }
