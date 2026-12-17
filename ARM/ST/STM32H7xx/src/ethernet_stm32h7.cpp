@@ -93,7 +93,9 @@ static void EthInvalidate(void *pMem, int Len)
 
 static bool EthWaitClear(volatile uint32_t *pReg, uint32_t Mask)
 {
-	for (int n = 0; n < ETH_POLL_US; n++)
+	int n;
+
+	for (n = 0; n < ETH_POLL_US; n++)
 	{
 		if ((*pReg & Mask) == 0)
 		{
@@ -218,14 +220,17 @@ static bool EthStartTx(DevIntrf_t *pDev, uint32_t Addr)
 
 static int EthRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 {
+	EthH7Desc_t *desc;
+	uint32_t status;
+	int count;
+	bool valid;
+	int n;
+
 	(void)pDev;
 
-	for (int n = 0; n < ETH_RING_COUNT; n++)
+	for (n = 0; n < ETH_RING_COUNT; n++)
 	{
-		EthH7Desc_t *desc = &s_EthMem.Rx[s_EthRx];
-		uint32_t status;
-		int count;
-		bool valid;
+		desc = &s_EthMem.Rx[s_EthRx];
 
 		EthInvalidate(desc, sizeof(*desc));
 		status = desc->Word[3];
@@ -385,6 +390,8 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 	uint16_t control = 0x8000;
 	uint8_t mac = 0;
 	uint32_t clock = SystemD2Clock;
+	int i;
+	int n;
 
 	if (pDev == nullptr || pCfg == nullptr || pCfg->DevNo != 0 || pCfg->pIOPinMap == nullptr ||
 		pCfg->NbIOPins != 9 || pCfg->PhyAddr < 0 || pCfg->PhyAddr > 31 ||
@@ -394,7 +401,7 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 	{
 		return false;
 	}
-	for (int i = 0; i < ETHERNET_ADDR_SIZE; i++)
+	for (i = 0; i < ETHERNET_ADDR_SIZE; i++)
 	{
 		mac |= pCfg->MacAddr[i];
 	}
@@ -432,7 +439,7 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 
 		return false;
 	}
-	for (int n = 0; n < 500; n++)
+	for (n = 0; n < 500; n++)
 	{
 		if (EthMdio(0, &control, false) == false)
 		{
@@ -461,7 +468,7 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 	memset(&s_EthMem, 0, sizeof(s_EthMem));
 	s_EthRx = 0;
 	s_EthTx = 0;
-	for (int i = 0; i < ETH_RING_COUNT; i++)
+	for (i = 0; i < ETH_RING_COUNT; i++)
 	{
 		s_EthMem.Rx[i].Word[0] = (uint32_t)(uintptr_t)s_EthMem.RxData[i];
 		s_EthMem.Rx[i].Word[3] = ETH_DESC_OWN | ETH_RX_BUF1V | (pCfg->bIntEn ? ETH_RX_IOC : 0);
