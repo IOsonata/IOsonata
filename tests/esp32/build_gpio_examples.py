@@ -15,7 +15,7 @@ args = parser.parse_args()
 tool = args.tool_prefix
 for chip in ('ESP32C3', 'ESP32C6'):
     names = {'ResetEntry.c', 'iatomic.c', 'timer.cpp', 'timer_esp32.cpp', 'led_gpio.cpp', 'led_ws2812.cpp', 'spi.cpp', 'spi_esp32.cpp', 'pulse_train.c',
-             'esp32xx_irq.c', 'CppRuntimeOverload.cpp', 'uart.cpp',
+             'interrupt_esp32.c', 'CppRuntimeOverload.cpp', 'uart.cpp',
              'uart_esp32.cpp', 'system_esp32_uart_clock.c', 'iopincfg_esp32.c',
              'device.cpp', 'device_intrf.cpp', 'cfifo.c', 'uart_retarget.c', 'stddev.c'}
     if chip in ('ESP32C3', 'ESP32C6'):

@@ -11,7 +11,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 ----------------------------------------------------------------------------*/
 #include "coredev/clock_rate_select.h"
 #include <stdint.h>
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 #include "coredev/interrupt.h"
 #include "coredev/system_core_clock.h"
 

@@ -46,7 +46,7 @@ SOFTWARE.
 #include "coredev/system_core_clock.h"
 #include "system_modem_esp32c6.h"
 #include "phy_esp32.h"
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 #include "bt_phy_esp32.h"
 #include "idelay.h"
 #include "rng_esp32c6.h"

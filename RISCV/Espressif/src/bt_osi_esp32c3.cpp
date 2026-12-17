@@ -37,7 +37,7 @@ SOFTWARE.
 #include "bluetooth/bt_app.h"
 #include "coredev/interrupt.h"
 #include "coredev/system_core_clock.h"
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 #include "rng_esp32c3.h"
 #include "phy_esp32.h"
 #include "bt_phy_esp32.h"

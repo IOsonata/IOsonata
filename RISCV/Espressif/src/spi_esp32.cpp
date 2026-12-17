@@ -46,8 +46,8 @@ SOFTWARE.
 #include "coredev/interrupt.h"
 #include "coredev/system_core_clock.h"
 #include "iopinctrl.h"
-#include "esp32xx_spi.h"
-#include "esp32xx_irq.h"
+#include "spi_esp32.h"
+#include "interrupt_esp32.h"
 
 #define SPI_BASE ESP32_SPI2_BASE
 #define SPI_CPUINT 12U

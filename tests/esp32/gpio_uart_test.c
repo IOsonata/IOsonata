@@ -11,7 +11,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 static uintptr_t DisableInterrupt(void) { return 0; }
 static void EnableInterrupt(uintptr_t State) { (void)State; }
 #include "RISCV/Espressif/src/iopincfg_esp32.c"
-#include "esp32xx_uart.h"
+#include "uart_esp32.h"
 
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
 

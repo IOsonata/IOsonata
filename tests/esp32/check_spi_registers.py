@@ -24,9 +24,9 @@ def check(chip, idf, temporary, prefix):
     caps = (target / 'include/soc/soc_caps.h').read_text()
     pcr = (target / 'register/soc/pcr_reg.h').read_text() if chip not in ('esp32c2', 'esp32c3') else ''
     macros = subprocess.check_output([prefix + 'gcc', '-E', '-dM', '-D' + chip.upper(), '-I' + str(INCLUDE),
-        '-include', 'esp32xx_spi.h', '-x', 'c', '/dev/null'], text=True)
+        '-include', 'spi_esp32.h', '-x', 'c', '/dev/null'], text=True)
     names = re.findall(r'^#define (ESP32_SPI_\w+)(?:\s|\()', macros, re.M)
-    declared = set(re.findall(r'^#\s*define (ESP32_SPI_\w+)', (INCLUDE / 'esp32xx_spi.h').read_text(), re.M))
+    declared = set(re.findall(r'^#\s*define (ESP32_SPI_\w+)', (INCLUDE / 'spi_esp32.h').read_text(), re.M))
     names = [name for name in names if name in declared]
     expected = {}
     aliases = {
@@ -76,7 +76,7 @@ def check(chip, idf, temporary, prefix):
         raise ValueError('Unchecked SPI definitions: ' + str(sorted(unchecked)))
     for language, compiler, suffix in (('c', 'gcc', '.c'), ('c++', 'g++', '.cpp')):
         assertion = '_Static_assert' if language == 'c' else 'static_assert'
-        source = '#include "esp32xx_spi.h"\n'
+        source = '#include "spi_esp32.h"\n'
         source += '\n'.join(f'{assertion}({name} == {value}UL, "{name}");' for name, value in sorted(expected.items()))
         path = temporary / (chip + suffix)
         path.write_text(source + '\n')

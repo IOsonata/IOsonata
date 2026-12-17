@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	esp32xx_i2c.h
+@file	i2c_esp32.h
 
 @brief	ESP32 I2C controller register definitions for the IOsonata
         RISC-V family.
@@ -10,7 +10,7 @@ All five controllers have eight command slots. C2 has 16-byte TX/RX
 FIFOs; C3/C5/C6/C61 have 32-byte TX/RX FIFOs.
 C2/C3 use the local CLK_CONF register; C5/C6/C61 use PCR clock control.
 C6 LP I2C shares the master transfer offsets, with a 16-byte FIFO. Its
-clock controls are defined below; LP pin routing is in esp32xx_gpio.h.
+clock controls are defined below; LP pin routing is in gpio_esp32.h.
 
 @author	Nguyen Hoan Hoang
 @date	May 9, 2026
@@ -40,13 +40,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
-#ifndef __ESP32XX_I2C_H__
-#define __ESP32XX_I2C_H__
+#ifndef __I2C_ESP32_H__
+#define __I2C_ESP32_H__
 
 #include <stdint.h>
 
 #include "esp32xx.h"
-#include "esp32xx_gpio.h"
+#include "gpio_esp32.h"
 
 #ifndef ESP32_REG32
 #define ESP32_REG32(addr)                   (*(volatile uint32_t *)((uintptr_t)(addr)))
@@ -357,4 +357,4 @@ SOFTWARE.
 #define ESP32_LP_I2C_CLK_SEL_Msk (1UL << 30)
 #endif
 
-#endif // __ESP32XX_I2C_H__
+#endif // __I2C_ESP32_H__

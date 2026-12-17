@@ -59,8 +59,8 @@ SOFTWARE.
 #include "coredev/interrupt.h"
 #include "coredev/system_core_clock.h"
 #include "iopinctrl.h"
-#include "esp32xx_i2c.h"
-#include "esp32xx_irq.h"
+#include "i2c_esp32.h"
+#include "interrupt_esp32.h"
 
 #define I2C_CPUINT 13U
 #define I2C_ERRORS (ESP32_I2C_INT_NACK | ESP32_I2C_INT_ARBITRATION_LOST | \

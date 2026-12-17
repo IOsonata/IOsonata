@@ -49,7 +49,7 @@ static void EnableInterrupt(uintptr_t State)
 	s_Masked = State;
 }
 
-#include "esp32xx_uart.h"
+#include "uart_esp32.h"
 #include "coredev/uart.h"
 
 static uint32_t s_Regs[64];

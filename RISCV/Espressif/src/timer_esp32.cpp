@@ -35,7 +35,7 @@ SOFTWARE.
 #include <stddef.h>
 
 #include "esp32xx.h"
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 #include "coredev/interrupt.h"
 #include "coredev/timer.h"
 

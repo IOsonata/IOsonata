@@ -86,9 +86,9 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/Vectors_esp32.c</locationURI>
 		</link>
 		<link>
-			<name>src/esp32xx_irq.c</name>
+			<name>src/interrupt_esp32.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/esp32xx_irq.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/src/interrupt_esp32.c</locationURI>
 		</link>
 		<link>
 			<name>src/uart_esp32.cpp</name>

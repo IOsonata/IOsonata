@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	esp32xx_spi.h
+@file	spi_esp32.h
 
 @brief	ESP32 General-Purpose SPI (GP-SPI2) register definitions for the
         IOsonata RISC-V family.
@@ -40,8 +40,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
-#ifndef __ESP32XX_SPI_H__
-#define __ESP32XX_SPI_H__
+#ifndef __SPI_ESP32_H__
+#define __SPI_ESP32_H__
 
 #include <stdint.h>
 
@@ -386,4 +386,4 @@ SOFTWARE.
 #define ESP32_SPI_DMA_BUF_AFIFO_RST_Msk (1UL << 30)
 #define ESP32_SPI_DMA_RX_AFIFO_RST_Msk (1UL << 29)
 
-#endif // __ESP32XX_SPI_H__
+#endif // __SPI_ESP32_H__

@@ -4,7 +4,7 @@
 @brief  I/O pin configuration for Espressif ESP32 RISC-V targets.
 
 This implementation uses the target-aware GPIO/IO_MUX register helpers from
-esp32xx_gpio.h.  The ESP32-C3/C5/C6 GPIO blocks are not offset-identical, so
+gpio_esp32.h.  The ESP32-C3/C5/C6 GPIO blocks are not offset-identical, so
 active register access must go through the raw offset macros instead of the
 common ESP32_GPIO_Type structure.
 
@@ -52,12 +52,12 @@ SOFTWARE.
 #include "coredev/iopincfg.h"
 #include "coredev/system_core_clock.h"
 
-#include "esp32xx_gpio.h"
-#include "esp32xx_irq.h"
+#include "gpio_esp32.h"
+#include "interrupt_esp32.h"
 
 
 /* Register offsets, field masks, GPIO matrix constants, and interrupt-matrix
- * selection macros are defined in esp32xx_gpio.h.  Keep this source file as
+ * selection macros are defined in gpio_esp32.h.  Keep this source file as
  * implementation only. */
 
 typedef struct __ESP32_GPIO_ISR_SLOT {

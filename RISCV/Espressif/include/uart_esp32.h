@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	esp32xx_uart.h
+@file	uart_esp32.h
 
 @brief	ESP32 UART register definitions for the IOsonata RISC-V family.
 
@@ -53,8 +53,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
-#ifndef __ESP32XX_UART_H__
-#define __ESP32XX_UART_H__
+#ifndef __UART_ESP32_H__
+#define __UART_ESP32_H__
 
 #include <stdint.h>
 
@@ -431,4 +431,4 @@ void Esp32UartClockConfig(int devno, uint32_t Divider);
 }
 #endif
 
-#endif // __ESP32XX_UART_H__
+#endif // __UART_ESP32_H__

@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	esp32xx_pcr.h
+@file	pcr_esp32.h
 
 @brief	ESP32 PCR (Peripheral Clock and Reset) controller register
         definitions for ESP32-C5, ESP32-C6 and ESP32-C61.
@@ -36,8 +36,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
-#ifndef __ESP32XX_PCR_H__
-#define __ESP32XX_PCR_H__
+#ifndef __PCR_ESP32_H__
+#define __PCR_ESP32_H__
 
 #include <stdint.h>
 
@@ -111,4 +111,4 @@ SOFTWARE.
 
 #endif // ESP32C5 || ESP32C6
 
-#endif // __ESP32XX_PCR_H__
+#endif // __PCR_ESP32_H__

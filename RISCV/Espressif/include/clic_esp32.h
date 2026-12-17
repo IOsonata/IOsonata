@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	esp32xx_clic.h
+@file	clic_esp32.h
 
 @brief	ESP32 RISC-V CLIC chip-specific configuration.
 
@@ -13,7 +13,7 @@ C5 and C61 use 16 CPU-local plus 32 external CLIC slots. The interrupt
 matrix routes each peripheral source to an external CPU input; the CLIC
 slot is that input plus 16, not the peripheral source number plus 16.
 Register definitions follow ESP-IDF v5.5.1 for production C5 and C61.
-C2/C3/C6 use INTC, defined in esp32xx_intmtx.h.
+C2/C3/C6 use INTC, defined in intmtx_esp32.h.
 
 @author	Nguyen Hoan Hoang
 @date	May 9, 2026
@@ -43,8 +43,8 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------*/
-#ifndef __ESP32XX_CLIC_H__
-#define __ESP32XX_CLIC_H__
+#ifndef __CLIC_ESP32_H__
+#define __CLIC_ESP32_H__
 
 #include <stdint.h>
 
@@ -91,4 +91,4 @@ IN THE SOFTWARE.
 
 #endif // ESP32C5 || ESP32C61
 
-#endif // __ESP32XX_CLIC_H__
+#endif // __CLIC_ESP32_H__

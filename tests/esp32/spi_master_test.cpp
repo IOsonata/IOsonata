@@ -8,8 +8,8 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include <cstdint>
 #include <map>
 #include <vector>
-#include "esp32xx_spi.h"
-#include "esp32xx_gpio.h"
+#include "spi_esp32.h"
+#include "gpio_esp32.h"
 
 #define __INTERRUPT_H__
 static uintptr_t s_Masked;
@@ -115,7 +115,7 @@ struct Register {
 };
 #undef ESP32_REG32
 #define ESP32_REG32(addr) Register{uintptr_t(addr)}
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 static Esp32IrqHandler s_Irq;
 static bool s_IrqFail;
 bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t Priority, Esp32IrqHandler Handler)

@@ -9,7 +9,7 @@ values and the standard enable sequence are defined by the RISC-V
 "Fast Interrupts" specification and are identical on every compliant
 chip.  Only the base address, total slot count, NLBITS and the offset
 where peripheral interrupts start are chip-specific; those live in
-the chip-level header (e.g. esp32xx_clic.h, gd32vf_clic.h, ...).
+the chip-level header (e.g. clic_esp32.h, gd32vf_clic.h, ...).
 
 CLIC architecture summary:
 
@@ -24,11 +24,11 @@ CLIC architecture summary:
     non-CLIC RISC-V chips.  The CLIC vector table base lives in mtvt.
 
 Per-chip bring-up files set up mtvec / mtvt / NLBITS once at boot.
-This file does not touch them — it only provides the per-slot install
+This file does not touch them: it only provides the per-slot install
 and disable mechanics, which are identical across chips.
 
 Usage:
-    #include "esp32xx_clic.h"   // chip header brings in this one and
+    #include "clic_esp32.h"   // chip header brings in this one and
                                 // defines CLIC_BASE / CLIC_CTRL_BASE /
                                 // CLIC_INT_COUNT / CLIC_NLBITS
 
@@ -160,7 +160,7 @@ static inline uint8_t ClicAttrBuild(CLIC_MODE mode, CLIC_TRIGGER trig)
 /*---------------------------------------------------------------------------
  * Low-level: write attr + ctl directly, clear pending, enable.
  *
- * Caller is responsible for everything else — slot range check, MIE
+ * Caller is responsible for everything else: slot range check, MIE
  * masking, memory fences, and ROM-hook seeding if the chip needs one.
  * Useful when the caller has already computed ATTR (e.g. wants SHV = 1)
  * and CTL.

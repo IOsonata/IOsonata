@@ -606,14 +606,14 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/converters/dac_device.h</locationURI>
 		</link>
 		<link>
-			<name>include/coredev/esp32xx_gpio.h</name>
+			<name>include/coredev/gpio_esp32.h</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/include/esp32xx_gpio.h</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/include/gpio_esp32.h</locationURI>
 		</link>
 		<link>
-			<name>include/coredev/esp32xx_intmtx.h</name>
+			<name>include/coredev/intmtx_esp32.h</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/include/esp32xx_intmtx.h</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/include/intmtx_esp32.h</locationURI>
 		</link>
 		<link>
 			<name>include/coredev/i2c.h</name>
@@ -1291,9 +1291,9 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/converters/adc_nau7802.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/coredev/esp32xx_irq.c</name>
+			<name>src/coredev/interrupt_esp32.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/esp32xx_irq.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/src/interrupt_esp32.c</locationURI>
 		</link>
 		<link>
 			<name>src/coredev/i2c.cpp</name>

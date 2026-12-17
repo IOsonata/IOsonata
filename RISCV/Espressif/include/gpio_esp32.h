@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	esp32xx_gpio.h
+@file	gpio_esp32.h
 
 @brief	ESP32 GPIO/IO_MUX definitions for the IOsonata RISC-V family.
 
@@ -44,8 +44,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
-#ifndef __ESP32XX_GPIO_H__
-#define __ESP32XX_GPIO_H__
+#ifndef __GPIO_ESP32_H__
+#define __GPIO_ESP32_H__
 
 #include <stdint.h>
 #include <stddef.h>
@@ -626,4 +626,4 @@ ESP32_STATIC_ASSERT(offsetof(ESP32_IOMUX_Type, DATE)          == 0x00FCU, iomux_
 #define ESP32_LP_IO_MCU_SEL_Pos 12U
 #endif
 
-#endif // __ESP32XX_GPIO_H__
+#endif // __GPIO_ESP32_H__

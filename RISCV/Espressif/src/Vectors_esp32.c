@@ -3,7 +3,7 @@
 @brief Shared C2 INTC and production C5/C61 CLIC trap dispatch.
 
 C3/C6 retain their existing vector files. This file is linked with
-esp32xx_irq.c on C2/C5/C61. The first IRQ installation initializes the
+interrupt_esp32.c on C2/C5/C61. The first IRQ installation initializes the
 controller and trap entry with MIE masked; startup may initialize it earlier.
 CLIC uses non-vectored slots, so mtvec points to the trap function (MODE=3),
 not to a jump table. C2 uses a 256-byte aligned instruction vector table.
@@ -13,7 +13,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 ----------------------------------------------------------------------------*/
 #include <stdint.h>
 #include <stdbool.h>
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 
 #if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
 

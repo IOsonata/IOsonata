@@ -1297,9 +1297,9 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/coredev/uart.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/coredev/esp32xx_irq.c</name>
+			<name>src/coredev/interrupt_esp32.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/esp32xx_irq.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/src/interrupt_esp32.c</locationURI>
 		</link>
 		<link>
 			<name>src/coredev/iopincfg_esp32.c</name>

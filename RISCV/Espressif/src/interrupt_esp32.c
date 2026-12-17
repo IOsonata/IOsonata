@@ -1,11 +1,11 @@
 /**-------------------------------------------------------------------------
-@file	esp32xx_irq.c
+@file	interrupt_esp32.c
 
 @brief	Cross-chip peripheral interrupt install for the IOsonata ESP32
         RISC-V family.
 
 INTC (C2 / C3 / C6) and CLIC (C5 / C61) implementations of the API declared in
-esp32xx_irq.h.  See the header for the surface and the ownership
+interrupt_esp32.h.  See the header for the surface and the ownership
 semantics.
 
 @author	Nguyen Hoan Hoang
@@ -22,7 +22,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include <stdbool.h>
 
 #include "coredev/interrupt.h"
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 
 static void Esp32IrqFenceIo(void)
 {

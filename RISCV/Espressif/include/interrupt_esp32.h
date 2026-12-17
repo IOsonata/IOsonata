@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	esp32xx_irq.h
+@file	interrupt_esp32.h
 
 @brief	Cross-chip peripheral interrupt install helpers for the IOsonata
         ESP32 RISC-V family.
@@ -43,16 +43,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
-#ifndef __ESP32XX_IRQ_H__
-#define __ESP32XX_IRQ_H__
+#ifndef __INTERRUPT_ESP32_H__
+#define __INTERRUPT_ESP32_H__
 
 #include <stdint.h>
 #include <stdbool.h>
 
 #include "esp32xx.h"
-#include "esp32xx_intmtx.h"
+#include "intmtx_esp32.h"
 #if defined(ESP32C5) || defined(ESP32C61)
-#include "esp32xx_clic.h"
+#include "clic_esp32.h"
 #endif
 
 #ifdef __cplusplus
@@ -102,4 +102,4 @@ bool Esp32DispatchCpuIrq(uint32_t Cause);
 }
 #endif
 
-#endif // __ESP32XX_IRQ_H__
+#endif // __INTERRUPT_ESP32_H__

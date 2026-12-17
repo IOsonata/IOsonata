@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	esp32xx_intmtx.h
+@file	intmtx_esp32.h
 
 @brief	ESP32 Interrupt Matrix / CPU Interrupt Controller definitions
         for the IOsonata RISC-V family.
@@ -12,7 +12,7 @@ defines the per-chip GPIO interrupt source IDs used by iopincfg_esp32.c.
 C2/C3 combine interrupt matrix and INTC registers in one block. C6
 separates matrix routing from INTPRI CPU control. C5/C61 also use the
 matrix, with each destination selecting a CLIC slot at CPU input + 16.
-Their CLIC control registers are defined in esp32xx_clic.h.
+Their CLIC control registers are defined in clic_esp32.h.
 
 Register offsets follow Espressif ESP-IDF v5.5.1 per-chip interrupt_core0,
 interrupt_matrix, intpri and clic register headers.
@@ -45,8 +45,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----------------------------------------------------------------------------*/
-#ifndef __ESP32XX_INTMTX_H__
-#define __ESP32XX_INTMTX_H__
+#ifndef __INTMTX_ESP32_H__
+#define __INTMTX_ESP32_H__
 
 #include <stdint.h>
 
@@ -54,7 +54,7 @@ SOFTWARE.
 
 /*---------------------------------------------------------------------------
  * Memory-mapped 32-bit register helper.  Defined here too so this header
- * is usable independently of esp32xx_gpio.h.
+ * is usable independently of gpio_esp32.h.
  *---------------------------------------------------------------------------*/
 #ifndef ESP32_REG32
 #define ESP32_REG32(addr)                   (*(volatile uint32_t *)((uintptr_t)(addr)))
@@ -171,7 +171,7 @@ SOFTWARE.
 /*---------------------------------------------------------------------------
  * C5: CLIC architecture.  This header provides only the source-map and
  * matrix status registers for C5; CPU-INT control is via CLIC and lives
- * in a separate esp32xx_clic.h (TBD).
+ * in a separate clic_esp32.h (TBD).
  *---------------------------------------------------------------------------*/
 #if defined(ESP32C5)
 
@@ -184,7 +184,7 @@ SOFTWARE.
 #define ESP32_INTMTX_CLOCK_GATE_REG         ESP32_REG32(ESP32_INTMTX_BASE + 0x170U)
 
 /* ESP32_CPU_INT_*_REG intentionally undefined on C5.
- * Use CLIC (esp32xx_clic.h) for per-interrupt enable/priority/level. */
+ * Use CLIC (clic_esp32.h) for per-interrupt enable/priority/level. */
 
 #endif // ESP32C5
 
@@ -227,4 +227,4 @@ SOFTWARE.
 #endif
 #define ESP32_INTMTX_DISABLED_MAP (ESP32_INTMTX_DISABLED_CPU + ESP32_INTMTX_CPU_OFFSET)
 
-#endif // __ESP32XX_INTMTX_H__
+#endif // __INTMTX_ESP32_H__

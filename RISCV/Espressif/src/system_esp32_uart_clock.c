@@ -40,7 +40,7 @@ SOFTWARE.
 #include <stdbool.h>
 
 #include "esp32xx.h"
-#include "esp32xx_uart.h"
+#include "uart_esp32.h"
 
 
 // C2/C3 use SYSTEM; C5/C6/C61 use PCR. Preserve the ROM console.
@@ -99,7 +99,7 @@ void Esp32UartClockConfig(int devno, uint32_t Divider)
 	ESP32_UART_CLK_CONF_REG(base) = clock;
 }
 #else
-#include "esp32xx_pcr.h"
+#include "pcr_esp32.h"
 
 void Esp32UartClockEnable(int devno)
 {

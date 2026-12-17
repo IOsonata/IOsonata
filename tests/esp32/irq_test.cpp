@@ -23,7 +23,7 @@ static void EnableInterrupt(uintptr_t Previous)
 	s_Masked = Previous;
 }
 
-#include "../../RISCV/Espressif/src/esp32xx_irq.c"
+#include "../../RISCV/Espressif/src/interrupt_esp32.c"
 #if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
 #include "../../RISCV/Espressif/src/Vectors_esp32.c"
 #else
