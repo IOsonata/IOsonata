@@ -186,6 +186,28 @@ void Esp32WifiInterruptShutdown(void);
 // Errors remain latched until shutdown and initialization.
 int32_t Esp32WifiInterruptStatus(void);
 
+// Own one Timer device for the archive's software timers and 64-bit clock.
+// The station supplies an unused DevNo through its normal TimerCfg_t. The
+// timer stays running until shutdown; no tick event or extra event handler
+// is used. Initialize before Esp32WifiEventInit and before radio startup.
+struct __Timer_Config;
+bool Esp32WifiTimerInit(Esp32WifiOsi_t *pOsi, const struct __Timer_Config *pCfg);
+bool Esp32WifiTimerShutdown(void);
+
+// Fixed capacity, including initialized timers that are currently disarmed.
+#define ESP32_WIFI_TIMER_COUNT 64
+
+// 0 = ready, -1 = uninitialized, -2 = invalid callback arguments/order,
+// -3 = fixed timer storage exhausted, -4 = hardware trigger refused.
+// Errors remain recorded until shutdown and initialization.
+int32_t Esp32WifiTimerStatus(void);
+
+// Foreground processing/retry, also used during synchronous station waits.
+// At most 32 expired callbacks run per call; overdue periodic expirations
+// remain pending. CheckStatus only requests work through WifiEvtQue.
+void Esp32WifiTimerProcess(void);
+void Esp32WifiTimerCheckStatus(void);
+
 // Private station memory configuration. Blocks are eight-byte aligned and
 // supplied from exclusively owned HP SRAM. Sizes are in nondecreasing order;
 // allocation selects the first pool with a large enough free block. Several

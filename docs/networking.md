@@ -237,9 +237,9 @@ selected. An RC descriptor does not specify the crystal frequency.
 This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
 The remaining station OS callbacks, radio initialization, regulatory tables,
-scanning and association still need integration. The fixed-memory and interrupt
-callbacks below are included in this link check. There is no Wi-Fi application to
-flash yet.
+scanning and association still need integration. The fixed-memory, interrupt and
+timer callbacks below are included in this link check. There is no Wi-Fi
+application to flash yet.
 
 ### ESP32-C6 foreground radio events
 
@@ -268,7 +268,8 @@ selected work queue is full, the radio messages stay in the CFIFO.
 application-queue integration and worker ownership are described above.
 The `AppRun` loop and `AppWait` are unchanged.
 
-Synchronous create, stop and configuration waits service only Wi-Fi messages.
+Synchronous create, stop and configuration waits service Wi-Fi messages and
+pending Wi-Fi timer callbacks.
 They do not dispatch unrelated application callbacks. The archive's current-task
 callback identifies radio dispatch so `ieee80211_ioctl` can recognize calls
 made while handling a radio message. A compatibility tick is one millisecond;
@@ -285,7 +286,7 @@ timer and Bluetooth drivers are unchanged.
 
 The [private callback declarations](../RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_osi_esp32c6.h)
 match ESP-IDF v5.5.1's C6 version-8 table. The station owner must still provide
-the remaining callbacks, including timers, and integrate radio/PHY startup,
+the remaining callbacks and integrate radio/PHY startup,
 regulatory tables, scanning and association. This queue and completion
 implementation does not make the whole station OS table usable yet. The
 processor is included in the managed C6 library, but no station startup
@@ -380,6 +381,75 @@ removal, repeated initialization and conflicts with existing interrupt owners.
 Radio handlers and radio hardware initialization are intercepted; matrix/PLIC
 register storage is modeled. These checks do not validate interrupt latency,
 radio timing or association on a C6 board.
+
+### ESP32-C6 radio software timers
+
+The private [timer adapter](../RISCV/Espressif/src/wifi_timer_esp32c6.cpp) binds
+the five legacy timer callbacks and `_esp_timer_get_time` in the pinned OS table.
+It follows the foreground event pattern above. It creates no RTOS timer task,
+stack or heap allocation and does not change the existing timer driver.
+
+The station passes a normal `TimerCfg_t` to `Esp32WifiTimerInit()`, choosing an
+unused timer DevNo. The configuration has no tick interrupt or additional event
+handler. `TimerInit()` claims that device through the existing driver; an
+occupied device is refused. One trigger serves all software timers. The counter
+stays running until `Esp32WifiTimerShutdown()` calls `TimerPowerOff()`, so its
+high-frequency clock remains requested while the adapter is active. Wi-Fi
+low-power operation is not implemented by this step.
+
+Initialize the interrupt callbacks first, then this timer adapter before
+`Esp32WifiEventInit()` and radio startup. The microsecond clock converts the full
+counter using `TimerTickToTime()` and the actual timer frequency. It does not use
+the 32-bit `TimerGetMicrosecond()` result. Millisecond requests are widened before
+multiplication, including the full uint32 range.
+
+The adapter has 64 fixed records, including initialized but disarmed timers.
+An ETSTimer retains its first callback and argument until `timer_done`, matching
+the pinned [legacy adapter](https://github.com/espressif/esp-idf/blob/fcae32885b0296b32044cb99ecbdc50d98dddb83/components/esp_timer/src/ets_timer_legacy.c).
+Single-shot zero requests run on the next foreground dispatch. Periodic requests
+below 50 microseconds select the pinned implementation's 50-microsecond minimum.
+Periodic deadlines advance by their period; delayed foreground work retains
+missed expirations. Each processing call runs at most 32 callbacks, then queues
+another batch if necessary. Equal deadlines retain insertion order.
+
+Timer creation and deletion run on the foreground owner. Arm/disarm also accept
+calls from the radio interrupt paths. Their saved-state critical sections
+protect the shared 64-bit deadlines and active-list links; the foreground
+dispatcher removes a due entry and copies its callback under the same protection.
+It releases that protection before invoking the callback. Callbacks can disarm,
+rearm or release their own timer. No vendor callback runs inside a timer interrupt.
+
+Only a change to the earliest deadline requests alarm programming. The timer
+interrupt records pending work and requests `WifiEvtQue()`; foreground processing
+programs the next single-shot trigger. An interrupt that changes the earliest
+deadline during alarm programming leaves another work request pending. A full
+event queue retains the work for `WifiCheckStatus()` to retry after the queue
+drains. Synchronous station waits service pending timers through
+`Esp32WifiProcess()` without dispatching unrelated application events.
+
+`Esp32WifiTimerStatus()` reports uninitialized state, invalid arguments/order,
+exhausted records or a refused hardware trigger. Errors stay recorded until
+shutdown and initialization. The station must check the status during startup
+and operation. Stop radio producers before shutdown; shutdown is refused from
+a running timer callback. Queued wake events hold no vendor timer pointer and
+cannot call a released timer. Keep the owner queue until its accepted events
+have been consumed. The station startup/shutdown implementation still needs to
+connect this lifecycle and the remaining OS callbacks.
+
+```sh
+python3 -m pip install unicorn pyelftools
+python3 tests/esp32/run_wifi_timers.py
+```
+
+This check runs the production adapter, C6 Timer driver, interrupt helpers, trap
+handler and application event queue at O0 and Os. It covers deadline ordering,
+cancellation, callback rearming, periodic catch-up, 64-bit time, long millisecond
+requests, fixed-record exhaustion/reuse, occupied timers, full-queue retry,
+synchronous completion waits and an interrupt inserting an earlier deadline
+during alarm programming. Timer Group counters, alarms and clock registers are
+modeled; system clock requests are observed stubs. These checks do not measure
+hardware latency, radio timing or Wi-Fi association. Existing C3/C6 TimerTest
+board results remain unchanged.
 
 ### ESP32-C6 fixed radio memory
 

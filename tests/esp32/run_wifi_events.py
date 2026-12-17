@@ -217,7 +217,7 @@ int test_worker_exec(void)
 '''
 
 
-def build(out, prefix, package, opt, queue_override=False):
+def build(out, prefix, package, opt, queue_override=False, extra_support='', extra_roots=()):
     archive = package / 'esp32c6/libpp.a'
     manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
     expected = manifest['esp32-wifi-lib']['files']['esp32c6/libpp.a']['sha256']
@@ -236,18 +236,26 @@ def build(out, prefix, package, opt, queue_override=False):
         f'.section .text.{name},"ax"\n.global {name}\n{name}:\n ret'
         for name in names) + '\n')
     source = out / 'support.cpp'
-    source.write_text(SUPPORT)
+    source.write_text(SUPPORT + extra_support)
     flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', '-msmall-data-limit=0',
-             '-ffunction-sections', '-fdata-sections', opt,
+             '-ffunction-sections', '-fdata-sections', '-DESP32C6', opt,
+             '-I' + str(ROOT / 'RISCV/include'),
+             '-I' + str(ROOT / 'RISCV/Espressif/include'),
              '-I' + str(ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include'),
              '-I' + str(ROOT / 'include')]
     objects = [obj]
     for path in (source, ROOT / 'RISCV/Espressif/src/wifi_evt_esp32c6.cpp',
+                 ROOT / 'RISCV/Espressif/src/wifi_timer_esp32c6.cpp',
+                 ROOT / 'RISCV/Espressif/src/timer_esp32.cpp',
+                 ROOT / 'RISCV/Espressif/src/interrupt_esp32.c',
+                 ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/src/Vectors_esp32c6.c',
                  ROOT / 'src/app_evt_handler.cpp', ROOT / 'src/app_run.cpp',
                  ROOT / 'src/net/wifi_evt.cpp', stub):
         target = out / (path.stem + '.o')
-        subprocess.run([prefix + 'g++', '-std=gnu++23', '-fno-exceptions', '-fno-rtti',
-                        *flags, '-c', path, '-o', target], check=True)
+        language = ['gcc', '-std=gnu17'] if path.suffix == '.c' else [
+            'g++', '-std=gnu++23', '-fno-exceptions', '-fno-rtti']
+        subprocess.run([prefix + language[0], *language[1:], *flags,
+                        '-c', path, '-o', target], check=True)
         objects.append(target)
     fifo = out / 'cfifo.o'
     subprocess.run([prefix + 'gcc', '-std=gnu17', *flags, '-c', ROOT / 'src/cfifo.c',
@@ -276,7 +284,7 @@ def build(out, prefix, package, opt, queue_override=False):
                     'test_completion_delete', 'test_caller_completion', 'test_current',
                     'test_count', 'test_queue_irq', 'test_queue_receive',
                     'test_public_post', 'test_public_status', 'test_worker_exec',
-                    'test_worker_pending') for v in ('-u', n)],
+                    'test_worker_pending', *extra_roots) for v in ('-u', n)],
                     *objects, '--start-group', *runtime, '--end-group',
                     '-o', elf], check=True)
     return elf

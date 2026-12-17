@@ -132,6 +132,7 @@ void WifiCheckStatus(void)
 	uint32_t state;
 	bool request = false;
 
+	Esp32WifiTimerCheckStatus();
 	if (!s_Active || !s_Queue.Handle)
 	{
 		return;
@@ -574,6 +575,7 @@ bool Esp32WifiProcess(void)
 	uint32_t i;
 	bool pending;
 
+	Esp32WifiTimerProcess();
 	if (!s_Active || s_Dispatch)
 	{
 		return false;
