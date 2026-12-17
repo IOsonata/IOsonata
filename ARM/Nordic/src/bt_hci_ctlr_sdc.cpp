@@ -101,8 +101,13 @@ SOFTWARE.
 #endif
 
 
-// PCD-side controller device pointer, set by BtHciCtlrSdcInit.
+// The controller binding is installed only after sdc_enable succeeds.
 static BtHciCtlrDev_t *s_pBtHciCtlrSdc = nullptr;
+
+bool BtHciCtlrInUse(void)
+{
+	return s_pBtHciCtlrSdc != nullptr;
+}
 
 // SDC HCI calls and MPSL low priority processing must not preempt one
 // another. Mask only that priority and lower; the high-priority radio/timer IRQs
@@ -137,15 +142,15 @@ static void BtHciSdcLeave(uint32_t State)
 	__ISB();
 }
 
-static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData, size_t Len) {
+static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData, size_t Len)
+{
 	// The signature is the generic transmit one. This transport reaches the
 	// controller through the linked library rather than through a device.
 	uint32_t state;
 	int32_t res;
 
-	(void)pDev;
-
-	if (!BtHciSdcEnter(&state))
+	if (pDev == nullptr || pDev != s_pBtHciCtlrSdc ||
+		pDev->Send == nullptr || !BtHciSdcEnter(&state))
 	{
 		return 0;
 	}
@@ -156,11 +161,6 @@ static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData,
 
 void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 {
-	if (pDev == nullptr || pDev->RxHandler == nullptr)
-	{
-		return;
-	}
-
 	// HCI_MSG_BUFFER_MAX_SIZE is what sdc_hci_get documents as the minimum
 	// buffer. It does not cover isochronous channels: enabling ISO requires
 	// HCI_MSG_BUFFER_ISO_MAX_SIZE (or the configured rx_sdu_buffer_size)
@@ -176,15 +176,19 @@ void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 	// real event and route every event into the ACL data path. Use the type
 	// the API asks for.
 	uint8_t mtype = SDC_HCI_MSG_TYPE_NONE;
+	uint32_t state;
+	int32_t res;
+
+	if (pDev == nullptr || pDev != s_pBtHciCtlrSdc || pDev->Send == nullptr)
+	{
+		return;
+	}
 
 	// Drain every queued message. The controller can queue several at once,
 	// for example a command completion followed by an Encryption Change event
 	// during pairing; stopping after one strands the later packets.
-	for (;;)
+	while (pDev == s_pBtHciCtlrSdc && pDev->RxHandler != nullptr)
 	{
-		uint32_t state;
-		int32_t res;
-
 		if (!BtHciSdcEnter(&state))
 		{
 			return;
@@ -197,6 +201,38 @@ void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 		}
 		pDev->RxHandler(pDev, mtype == SDC_HCI_MSG_TYPE_EVT, buf);
 	}
+}
+
+static void BtHciCtlrSdcPowerOff(DevIntrf_t * const pIntrf)
+{
+	BtHciCtlrDev_t *dev = s_pBtHciCtlrSdc;
+	uint32_t state;
+	int32_t res;
+
+	if (dev == nullptr || pIntrf != &dev->DevIntrf || dev->Send == nullptr ||
+		!BtHciSdcEnter(&state))
+	{
+		return;
+	}
+
+	// sdc_disable is synchronous. Flash must remain arbitrated until the
+	// radio has stopped, including when the controller refuses to stop.
+	res = sdc_disable();
+	if (res == 0)
+	{
+		dev->Send = nullptr;
+		dev->SendCommand = nullptr;
+		dev->Receive = nullptr;
+		dev->hRxFifo = nullptr;
+		dev->RxHandler = nullptr;
+		dev->OnWake = nullptr;
+		pIntrf->EnCnt = 0;
+		// Keep the binding reserved while closing the NVM session: aborting
+		// pending NVM work may call its completion handler.
+		MpslNvmArbiterStop();
+		s_pBtHciCtlrSdc = nullptr;
+	}
+	BtHciSdcLeave(state);
 }
 
 // The commands are in groups. The group of a feature is reached only through
@@ -907,20 +943,28 @@ static void BtHciCtlrSdcEventConfig(void)
 // starts from a device that is already wired.
 bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
-	if (pDev == nullptr || pCfg == nullptr)
+	sdc_rand_source_t rand_functions = {
+		.rand_poll = BtStackRandPrioLowGetBlocking
+	};
+	sdc_cfg_t cfg;
+	int32_t res;
+	int32_t ram = 0;
+	int arb;
+	uint32_t state;
+
+	if (pDev == nullptr || pCfg == nullptr || BtHciCtlrInUse())
 	{
 		return false;
 	}
-
-	pDev->Send = BtHciCtlrSendData;		// SDC ACL transmit
-	s_pBtHciCtlrSdc = pDev;
 
 	// MPSL first. sdc_init answers -NRF_EPERM when MPSL is not up, and it used
 	// to run 188 lines ahead of MpslInit, so it had been returning that error
 	// on every boot. The result was assigned and never read, which is why
 	// nothing showed until the result was checked.
 	SDC_INIT_PRINTF("SDC: MpslInit\r\n");
-	if (MpslInit() == false)
+	// MPSL also owns shared clocks and remains initialized after controller
+	// shutdown or a later startup failure. Do not initialize it a second time.
+	if (nRFxMpslActive() == false && MpslInit() == false)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MPSL_INIT, 0);
 		SDC_INIT_PRINTF("MpslInit failed\r\n");
@@ -933,7 +977,7 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	// on a controller that was never initialised, so stop here rather than
 	// carry on and fail somewhere less obvious.
 	SDC_INIT_PRINTF("SDC: sdc_init\r\n");
-	int32_t res = sdc_init(BtStackSdcAssert);
+	res = sdc_init(BtStackSdcAssert);
 	if (res != 0)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, res);
@@ -943,10 +987,6 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	}
 
 	//sdc_hci_cmd_cb_reset();
-
-	sdc_rand_source_t rand_functions = {
-		.rand_poll = BtStackRandPrioLowGetBlocking
-	};
 
 	// Without an entropy source the controller cannot produce the random
 	// numbers pairing and private addresses need. sdc_enable does refuse to
@@ -1015,9 +1055,6 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		}
 		g_pBtHciCtlrCentralSupport();
 	}
-
-    int32_t ram = 0;
-	sdc_cfg_t cfg;
 
 	// Reserve max always. It seems sdc lib is not capable of changing it in runtime
 	cfg.buffer_cfg.rx_packet_size = pCfg->MaxDataLen;
@@ -1242,7 +1279,7 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	// alone. Offer the timeslot session as its arbiter; without this a write
 	// would go straight at the controller while the link is live.
 	SDC_INIT_PRINTF("SDC: MpslNvmArbiterStart\r\n");
-	int arb = MpslNvmArbiterStart();
+	arb = MpslNvmArbiterStart();
 	if (arb != 0)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_ARBITER, (int32_t)arb);
@@ -1255,13 +1292,19 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 
 	SDC_INIT_PRINTF("sdc_enable\r\n");
 
-	uint32_t state;
 	if (!BtHciSdcEnter(&state))
 	{
 		MpslNvmArbiterStop();
 		return false;
 	}
 	res = sdc_enable(BtStackSdcCB, g_BtHciCtlrMemPool.pMem);
+	if (res == 0)
+	{
+		// Bind before unmasking MPSL's low priority callback.
+		s_pBtHciCtlrSdc = pDev;
+		pDev->Send = BtHciCtlrSendData;
+		pDev->DevIntrf.PowerOff = BtHciCtlrSdcPowerOff;
+	}
 	BtHciSdcLeave(state);
 	if (res != 0)
 	{

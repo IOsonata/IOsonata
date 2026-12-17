@@ -49,6 +49,19 @@ int s_GetCalls;
 int32_t s_DataPutResult;
 int s_RxRemaining;
 bool s_InCommand;
+BtHciCtlrDev_t s_Ctlr;
+BtHciCtlrDev_t s_OtherCtlr;
+alignas(CFifo_t) uint8_t s_RxFifoMem[4096];
+alignas(CFifo_t) uint8_t s_OtherRxFifoMem[4096];
+sdc_callback_t s_SdcCallback;
+bool s_MpslActive;
+bool s_ArbiterOpen;
+bool s_FailDisable;
+bool s_NotifyOnEnable;
+int s_RxCalls;
+int s_WakeCalls;
+BtHciCtlrDev_t *s_LastRxDev;
+void (*s_ArbiterStopHook)(void);
 
 int s_Failures = 0;
 int s_Checks = 0;
@@ -107,6 +120,26 @@ int32_t s_CfgRam;
 
 void Reset(void)
 {
+	// Fixtures outlive the controller binding. Release it before clearing the
+	// vendor state, as a real caller must before reusing a controller object.
+	s_Exception = 0;
+	s_Basepri = 0;
+	s_LowPriority = 7;
+	s_PendingIrq = nullptr;
+	s_FailDisable = false;
+	s_ArbiterStopHook = nullptr;
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	DeviceIntrfPowerOff(&s_OtherCtlr.DevIntrf);
+	CHECK(!s_Enabled);
+	CHECK(!s_ArbiterOpen);
+	s_Ctlr.DevIntrf.pDevData = nullptr;
+	s_OtherCtlr.DevIntrf.pDevData = nullptr;
+	s_MpslActive = false;
+	s_SdcCallback = nullptr;
+	s_NotifyOnEnable = false;
+	s_RxCalls = 0;
+	s_WakeCalls = 0;
+	s_LastRxDev = nullptr;
 	BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_NONE, 0);
 	s_Basepri = 0;
 	s_Exception = 0;
@@ -200,7 +233,18 @@ int CountCfg(uint8_t Type)
 
 // --- driving the setup ------------------------------------------------------
 
-uint8_t s_RxFifoMem[4096];
+void OwnerRx(BtHciCtlrDev_t *pDev, bool bEvent, uint8_t *)
+{
+	CHECK(bEvent);
+	CHECK(s_Basepri == 0);
+	s_LastRxDev = pDev;
+	s_RxCalls++;
+}
+
+void OwnerWake(void)
+{
+	s_WakeCalls++;
+}
 
 BtHciCtlrCfg_t MakeCfg(uint16_t Role)
 {
@@ -216,6 +260,8 @@ BtHciCtlrCfg_t MakeCfg(uint16_t Role)
 	cfg.PacketSize = 255;
 	cfg.pRxFifoMem = s_RxFifoMem;
 	cfg.RxFifoMemSize = sizeof(s_RxFifoMem);
+	cfg.RxHandler = OwnerRx;
+	cfg.OnWake = OwnerWake;
 
 	return cfg;
 }
@@ -223,14 +269,7 @@ BtHciCtlrCfg_t MakeCfg(uint16_t Role)
 // Bring up without connection support having asked for the link features.
 bool StartNoConn(BtHciCtlrCfg_t *pCfg)
 {
-	BtHciCtlrDev_t dev = {};
-
-	if (BtHciCtlrInit(&dev, pCfg) == false)
-	{
-		return false;
-	}
-
-	return BtHciCtlrStart(&dev, pCfg);
+	return BtHciCtlrEnable(&s_Ctlr, pCfg);
 }
 
 // Bring up the way an application with links does: connection support asks
@@ -798,12 +837,12 @@ void ReconnectRx(BtHciCtlrDev_t *, bool bEvent, uint8_t *pPacket)
 void TestExtendedConnectionCommand(void)
 {
 	BtHciCtlrCfg_t cfg = MakeCfg(BT_GAP_ROLE_CENTRAL);
-	BtHciCtlrDev_t dev = {};
+	BtHciCtlrDev_t &dev = s_Ctlr;
 	uint8_t parameters[26] = {};
 	int before;
 
 	Reset();
-	CHECK(BtHciCtlrStart(&dev, &cfg));
+	CHECK(BtHciCtlrEnable(&dev, &cfg));
 	before = g_SdcHciCmdCount;
 	CHECK(BtHciCtlrCommand(nullptr, BT_HCI_CMD_CTLR_EXT_CREATE_CONN,
 		parameters, sizeof(parameters), nullptr, 0) == 0);
@@ -820,14 +859,14 @@ void TestExtendedConnectionCommand(void)
 void TestControllerSerialization(void)
 {
 	BtHciCtlrCfg_t cfg = MakeCfg(BT_GAP_ROLE_PERIPHERAL);
-	BtHciCtlrDev_t dev = {};
+	BtHciCtlrDev_t &dev = s_Ctlr;
 	uint8_t data[4] = {};
 	int before;
 
 	Reset();
 	BtHciCtlrPeripheralSupport();
 	BtHciCtlrLinkSupport();
-	CHECK(BtHciCtlrStart(&dev, &cfg));
+	CHECK(BtHciCtlrEnable(&dev, &cfg));
 	g_SdcHciCmdHook = CommandInterrupt;
 	CHECK(BtHciCtlrCommand(nullptr, BT_HCI_CMD_CTLR_SET_PHY, data, sizeof(data), nullptr, 0) == 0);
 	CHECK(s_IrqCalls == 1);
@@ -878,6 +917,181 @@ void TestControllerSerialization(void)
 	CHECK(BtHciCtlrCommand(nullptr, BT_HCI_CMD_CTLR_SET_PHY, data, sizeof(data), nullptr, 0) == 0);
 	CHECK(s_Basepri == 0);
 	g_SdcHciCmdHook = nullptr;
+}
+
+void TestExclusiveOwnerAndRelease(void)
+{
+	BtHciCtlrCfg_t cfg;
+	BtHciCtlrCfg_t otherCfg;
+	DevIntrf_t foreignIntrf = {};
+	decltype(s_Ctlr.Send) send;
+	uint8_t before[sizeof(s_Ctlr)];
+	uint8_t fifoBefore[sizeof(s_RxFifoMem)];
+	uint8_t data[4] = {};
+	int beforeGet;
+	int beforeWake;
+
+	Reset();
+	cfg = MakeCfg(BT_GAP_ROLE_BROADCASTER);
+	otherCfg = cfg;
+	otherCfg.pRxFifoMem = s_OtherRxFifoMem;
+	// A callback pending at enable must find the installed owner.
+	s_NotifyOnEnable = true;
+	s_RxRemaining = 1;
+	CHECK(BtHciCtlrEnable(&s_Ctlr, &cfg));
+	CHECK(s_WakeCalls == 1 && s_RxCalls == 1);
+	CHECK(s_LastRxDev == &s_Ctlr);
+	s_NotifyOnEnable = false;
+	send = s_Ctlr.Send;
+	CHECK(s_Ctlr.Receive(&s_Ctlr, 0, data, sizeof(data)) == sizeof(data));
+	std::memcpy(before, &s_Ctlr, sizeof(before));
+	std::memcpy(fifoBefore, s_RxFifoMem, sizeof(fifoBefore));
+	CHECK(!BtHciCtlrInit(&s_Ctlr, &otherCfg));
+	CHECK(!BtHciCtlrEnable(&s_Ctlr, &otherCfg));
+	CHECK(!BtHciCtlrStart(&s_Ctlr, &otherCfg));
+	CHECK(!BtHciCtlrInit(&s_OtherCtlr, &cfg));
+	CHECK(!BtHciCtlrEnable(&s_OtherCtlr, &cfg));
+	CHECK(!BtHciCtlrStart(&s_OtherCtlr, &otherCfg));
+	CHECK(std::memcmp(before, &s_Ctlr, sizeof(before)) == 0);
+	CHECK(std::memcmp(fifoBefore, s_RxFifoMem, sizeof(fifoBefore)) == 0);
+	CHECK(s_OtherCtlr.Send == nullptr);
+	CHECK(s_OtherCtlr.DevIntrf.pDevData == nullptr);
+	CHECK(s_MpslInitCalls == 1 && s_InitCalls == 1 && s_EnableCalls == 1);
+
+	CHECK(send(&s_Ctlr, data, sizeof(data)) == sizeof(data));
+	CHECK(send(&s_OtherCtlr, data, sizeof(data)) == 0);
+	CHECK(send(nullptr, data, sizeof(data)) == 0);
+	CHECK(s_DataPutCalls == 1);
+	s_RxRemaining = 1;
+	s_OtherCtlr.RxHandler = OwnerRx;
+	beforeGet = s_GetCalls;
+	BtHciCtlrProcess(&s_OtherCtlr);
+	BtHciCtlrProcess(nullptr);
+	CHECK(s_GetCalls == beforeGet && s_RxRemaining == 1);
+	// Copying pDevData must not let a foreign interface stop the owner.
+	foreignIntrf.PowerOff = s_Ctlr.DevIntrf.PowerOff;
+	foreignIntrf.pDevData = &s_Ctlr;
+	DeviceIntrfPowerOff(&foreignIntrf);
+	CHECK(s_DisableCalls == 0 && s_Enabled && s_ArbiterOpen);
+	s_SdcCallback();
+	CHECK(s_LastRxDev == &s_Ctlr && s_RxRemaining == 0);
+
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	CHECK(s_DisableCalls == 1 && s_ArbiterStopCalls == 1);
+	CHECK(!s_Enabled && !s_ArbiterOpen && s_MpslActive);
+	CHECK(s_Ctlr.Send == nullptr && s_Ctlr.Receive == nullptr);
+	CHECK(s_Ctlr.SendCommand == nullptr && s_Ctlr.hRxFifo == nullptr);
+	CHECK(s_Ctlr.RxHandler == nullptr && s_Ctlr.OnWake == nullptr);
+	CHECK(s_Ctlr.DevIntrf.EnCnt == 0);
+	beforeGet = s_GetCalls;
+	beforeWake = s_WakeCalls;
+	s_SdcCallback();
+	BtHciCtlrProcess(&s_Ctlr);
+	CHECK(send(&s_Ctlr, data, sizeof(data)) == 0);
+	CHECK(s_DataPutCalls == 1);
+	CHECK(s_GetCalls == beforeGet && s_WakeCalls == beforeWake);
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	CHECK(s_DisableCalls == 1 && s_ArbiterStopCalls == 1);
+
+	// Reopen with a different device, then reuse the original device.
+	CHECK(BtHciCtlrEnable(&s_OtherCtlr, &otherCfg));
+	CHECK(s_MpslInitCalls == 1);
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	CHECK(s_DisableCalls == 1);
+	s_RxRemaining = 1;
+	s_SdcCallback();
+	CHECK(s_LastRxDev == &s_OtherCtlr);
+	DeviceIntrfPowerOff(&s_OtherCtlr.DevIntrf);
+	CHECK(BtHciCtlrEnable(&s_Ctlr, &cfg));
+	CHECK(s_MpslInitCalls == 1 && s_EnableCalls == 3);
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	CHECK(s_DisableCalls == 3 && s_ArbiterStopCalls == 3);
+}
+
+void TestFailedStartupCanRetry(void)
+{
+	BtHciCtlrCfg_t cfg;
+	int failure;
+
+	for (failure = 0; failure < 7; failure++)
+	{
+		Reset();
+		cfg = MakeCfg(BT_GAP_ROLE_BROADCASTER);
+		s_FailMpslInit = failure == 0;
+		s_FailInit = failure == 1;
+		s_FailRandSource = failure == 2;
+		s_FailCfgType = failure == 3 ? SDC_CFG_TYPE_BUFFER_CFG : 0;
+		s_CfgRam = failure == 4 ? (int32_t)g_BtHciCtlrMemPool.Size + 1 : 0;
+		s_FailArbiter = failure == 5;
+		s_FailEnable = failure == 6;
+		CHECK(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+		CHECK(s_Ctlr.Send == nullptr);
+		CHECK(!s_Enabled && !s_ArbiterOpen && s_DisableCalls == 0);
+		if (s_SdcCallback != nullptr)
+		{
+			s_SdcCallback();
+			CHECK(s_WakeCalls == 0 && s_GetCalls == 0);
+		}
+		DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+		s_FailMpslInit = false;
+		s_FailInit = false;
+		s_FailRandSource = false;
+		s_FailCfgType = 0;
+		s_CfgRam = 0;
+		s_FailArbiter = false;
+		s_FailEnable = false;
+		CHECK(BtHciCtlrEnable(&s_Ctlr, &cfg));
+		CHECK(s_Enabled && s_ArbiterOpen);
+		CHECK(s_MpslInitCalls == (failure == 0 ? 2 : 1));
+		DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+		CHECK(!s_Enabled && !s_ArbiterOpen);
+	}
+}
+
+void ClosingNvmCallback(void)
+{
+	BtHciCtlrCfg_t cfg = MakeCfg(BT_GAP_ROLE_BROADCASTER);
+	int before = s_DisableCalls;
+
+	CHECK(!BtHciCtlrEnable(&s_OtherCtlr, &cfg));
+	CHECK(s_Ctlr.Send == nullptr);
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	CHECK(s_DisableCalls == before);
+}
+
+void TestShutdownPreservesSerialization(void)
+{
+	BtHciCtlrCfg_t cfg;
+	decltype(s_Ctlr.Send) send;
+
+	Reset();
+	cfg = MakeCfg(BT_GAP_ROLE_BROADCASTER);
+	CHECK(BtHciCtlrEnable(&s_Ctlr, &cfg));
+	send = s_Ctlr.Send;
+	// A high-priority ISR cannot interrupt MPSL to stop the controller.
+	s_Exception = 16 + 2;
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	CHECK(s_DisableCalls == 0 && s_ArbiterStopCalls == 0);
+	CHECK(s_Enabled && s_ArbiterOpen && s_Ctlr.Send == send);
+	s_Exception = 0;
+	// A refused disable retains the owner and flash arbitration.
+	s_FailDisable = true;
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	CHECK(s_DisableCalls == 1 && s_ArbiterStopCalls == 0);
+	CHECK(s_Enabled && s_ArbiterOpen && s_Ctlr.Send == send);
+	CHECK(!BtHciCtlrEnable(&s_OtherCtlr, &cfg));
+	CHECK(s_Basepri == 0);
+	s_FailDisable = false;
+	s_ArbiterStopHook = ClosingNvmCallback;
+	s_Basepri = 3 << 5;
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	CHECK(s_DisableCalls == 2 && s_ArbiterStopCalls == 1);
+	CHECK(!s_Enabled && !s_ArbiterOpen);
+	CHECK(s_Basepri == (3 << 5));
+	s_Basepri = 0;
+	s_ArbiterStopHook = nullptr;
+	CHECK(BtHciCtlrEnable(&s_OtherCtlr, &cfg));
+	DeviceIntrfPowerOff(&s_OtherCtlr.DevIntrf);
 }
 
 #ifdef SDC_TEST_NO_FEATURE_MODULES
@@ -964,18 +1178,32 @@ extern "C" int32_t sdc_cfg_set(uint8_t, uint8_t Type, const sdc_cfg_t *pCfg)
 	return s_CfgRam;
 }
 
-extern "C" int32_t sdc_enable(sdc_callback_t, uint8_t *)
+extern "C" int32_t sdc_enable(sdc_callback_t Callback, uint8_t *)
 {
+	CHECK(s_MpslActive);
+	CHECK(s_ArbiterOpen);
 	s_EnableCalls++;
 	s_Enabled = !s_FailEnable;
+	s_SdcCallback = Callback;
+	if (s_Enabled && s_NotifyOnEnable)
+	{
+		s_PendingIrq = Callback;
+	}
 
 	return s_FailEnable ? kVendorRefused : 0;
 }
 
 extern "C" int32_t sdc_disable(void)
 {
-	s_Enabled = false;
+	CHECK(s_Basepri != 0 && s_Basepri <= (s_LowPriority << 5));
+	CHECK(s_ArbiterOpen);
 	s_DisableCalls++;
+	if (s_FailDisable)
+	{
+		return kVendorRefused;
+	}
+	s_Enabled = false;
+	s_RxRemaining = 0;
 	return 0;
 }
 
@@ -1070,20 +1298,36 @@ SDC_SUPPORT_STUB(le_periodic_sync_with_rsp)
 bool MpslInit(void)
 {
 	s_MpslInitCalls++;
+	// nRF52 refuses to register its external MPSL clock sources twice.
+	if (s_FailMpslInit || s_MpslActive)
+	{
+		return false;
+	}
+	s_MpslActive = true;
+	return true;
+}
 
-	return s_FailMpslInit == false;
+bool nRFxMpslActive(void)
+{
+	return s_MpslActive;
 }
 
 extern "C" int MpslNvmArbiterStart(void)
 {
 	s_ArbiterStartCalls++;
-
+	s_ArbiterOpen = !s_FailArbiter;
 	return s_FailArbiter ? -1 : 0;
 }
 
 extern "C" void MpslNvmArbiterStop(void)
 {
+	CHECK(!s_Enabled);
 	s_ArbiterStopCalls++;
+	if (s_ArbiterStopHook != nullptr)
+	{
+		s_ArbiterStopHook();
+	}
+	s_ArbiterOpen = false;
 }
 
 
@@ -1131,9 +1375,14 @@ int main(void)
 	TestPeripheralSupportIsOnRequest();
 	TestBroadcasterDefaultPool();
 	TestPeripheralDefaultPool();
+	TestExclusiveOwnerAndRelease();
+	TestFailedStartupCanRetry();
+	TestShutdownPreservesSerialization();
+	Reset();
 
 #ifdef SDC_TEST_NO_FEATURE_MODULES
 	TestFeatureModulesNotLinked();
+	Reset();
 
 	if (s_Failures != 0)
 	{
@@ -1159,6 +1408,7 @@ int main(void)
 	TestHostStartCommandsAreAnswered();
 	TestExtendedConnectionCommand();
 	TestControllerSerialization();
+	Reset();
 
 	if (s_Failures != 0)
 	{

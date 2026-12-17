@@ -127,6 +127,16 @@ Work queued before release is ignored after reopening, including reuse of the
 same controller object. Run startup and release in the foreground owner,
 serialized with command execution and packet processing.
 
+The Nordic SDC port also permits one active controller binding. It installs
+the receiver and send function only after `sdc_enable()` succeeds, before
+unmasking the MPSL callback. `DeviceIntrfPowerOff()` synchronously disables
+SDC, then closes the NVM arbitration session and releases the binding.
+MPSL remains initialized because it also owns shared clocks; startup retries
+reuse it. Run startup and release in the foreground owner, serialized with
+commands and packet processing. A higher-priority interrupt cannot perform
+the release. If SDC refuses to stop, the binding and NVM arbitration remain
+active.
+
 ## Memory ownership
 
 Protocol and driver paths use static or caller-owned storage. There is no
