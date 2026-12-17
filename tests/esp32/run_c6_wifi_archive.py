@@ -59,7 +59,8 @@ def main():
         out = Path(tmp)
         objects = []
         for src in ('RISCV/Espressif/src/wifi_esp32c6.cpp', 'src/cfifo.c',
-                    'RISCV/Espressif/src/system_esp32_pcr.c', 'RISCV/Espressif/src/phy_esp32.cpp'):
+                    'RISCV/Espressif/src/system_esp32_pcr.c', 'RISCV/Espressif/src/phy_esp32.cpp',
+                    'RISCV/Espressif/src/wifi_evt_esp32c6.cpp'):
             obj = out / (Path(src).stem + '.o')
             compiler = cxx + ['-std=gnu++23', '-fno-exceptions', '-fno-rtti'] if src.endswith('.cpp') else cc
             subprocess.run([*compiler, *flags, '-c', src, '-o', obj], cwd=ROOT, check=True)
@@ -71,7 +72,8 @@ def main():
         frame = symbols(nm, objects[0])
         if any(frame.get(name) != 'U' for name in FRAME):
             sys.exit('Frame driver no longer imports the expected station functions')
-        roots = [name for name, kind in frame.items() if kind == 'T']
+        events = symbols(nm, objects[4])
+        roots = [name for table in (frame, events) for name, kind in table.items() if kind == 'T']
         if not roots:
             sys.exit('Missing frame driver entry points')
         keep = [arg for name in (*roots, *CONTROL) for arg in ('-u', name)]
@@ -82,6 +84,9 @@ def main():
         for name in (*roots, *CONTROL, *FRAME, 'rtc_clk_xtal_freq_get'):
             if linked.get(name) != 'T':
                 sys.exit(f'Missing code for {name}')
+        for name, kind in events.items():
+            if kind == 'U' and linked.get(name, 'U') == 'U':
+                sys.exit(f'Missing Wi-Fi event handler or state: {name}')
         for name in ('s_wifi_queue', 'g_osi_funcs_p', 'pp_task_hdl'):
             if linked.get(name) != 'A':
                 sys.exit(f'Missing ROM data address for {name}')

@@ -208,9 +208,50 @@ counter or changes the clock source. Start the PHY with an external reference
 selected. An RC descriptor does not specify the crystal frequency.
 
 This check does not start the radio. The linked code includes Espressif's
-`ic_create_wifi_task` and `ppTask`. Bare-metal event handling, radio
-initialization, regulatory tables, scanning and association still need
-integration. There is no Wi-Fi application to flash yet.
+`ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
+The station OS callbacks, radio initialization, regulatory tables, scanning
+and association still need integration. There is no Wi-Fi application to
+flash yet.
+
+### ESP32-C6 foreground radio events
+
+The private [foreground processor](../RISCV/Espressif/src/wifi_evt_esp32c6.cpp)
+follows the existing controller pattern: service radio work on the foreground
+owner without creating an RTOS task or switching stacks. Its task-creation
+callback accepts only the pinned archive's `ppTask` entry, acknowledges
+`pp_create_task` and returns. It does not execute the vendor's endless loop.
+
+`Esp32WifiProcess()` receives messages with a zero wait and dispatches at most
+those present on entry, up to the archive's 200-message queue capacity. It
+preserves the archive's handler selection, arguments, pending counters and
+stop order. A stop request drains queued messages before releasing the queue
+and acknowledging the stop. A true return requests another foreground call.
+The archive's assertion events remain fatal.
+
+`pp_post` updates pending counters from the MAC interrupt and foreground. The
+processor uses the same vendor lock only around the counter decrement; handlers
+run after that lock is released. This adds no lock around frame processing.
+The existing peripheral drivers and application loop are unchanged.
+
+The [private callback declarations](../RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_osi_esp32c6.h)
+match ESP-IDF v5.5.1's C6 version-8 table. This is not a completed station OS
+adapter: fixed memory, queue operations, timer and interrupt callbacks, and
+posting/retrying the application event still need to be supplied before radio
+startup. The processor is included in the managed C6 library, but no station
+startup calls it yet.
+
+```sh
+python3 -m pip install unicorn pyelftools
+python3 tests/esp32/run_wifi_events.py
+```
+
+This check executes the actual pinned `ppTask` and `pp_post` instructions on
+RV32 and compares the new processor against them at O0 and Os. It observes
+handler calls without executing their hardware operations. The 47 cases per
+configuration cover message IDs 0-35, default and assertion handling, callback
+arguments, optional callbacks, stop/drain order, all 200 queue entries, work
+arriving during dispatch and the producer's coalescing counters. This validates
+message dispatch, not radio timing, association or over-the-air transfers.
 
 ## nRF71 Wi-Fi
 

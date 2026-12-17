@@ -1,0 +1,191 @@
+/**-------------------------------------------------------------------------
+@file	wifi_osi_esp32c6.h
+
+@brief	ESP32-C6 Wi-Fi archive callbacks and foreground event processing.
+
+@author	Hoang Nguyen Hoan
+@date	Dec. 17, 2026
+
+@license
+
+MIT License
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------*/
+
+#ifndef __WIFI_OSI_ESP32C6_H__
+#define __WIFI_OSI_ESP32C6_H__
+
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+// ESP-IDF v5.5.1, commit fcae32885b0296b32044cb99ecbdc50d98dddb83,
+// components/esp_wifi/include/esp_private/wifi_os_adapter.h, C6 layout.
+// The following ABI structure is from Espressif Systems (Shanghai) CO LTD,
+// Copyright 2018-2023, licensed under Apache-2.0:
+// See RISCV/Espressif/LICENSE-wifi-osi.txt.
+// Target conditionals have been resolved for ESP32-C6 and the type renamed.
+typedef struct Esp32WifiOsi_t {
+	int32_t _version;
+	bool (* _env_is_chip)(void);
+	void (*_set_intr)(int32_t cpu_no, uint32_t intr_source, uint32_t intr_num, int32_t intr_prio);
+	void (*_clear_intr)(uint32_t intr_source, uint32_t intr_num);
+	void (*_set_isr)(int32_t n, void *f, void *arg);
+	void (*_ints_on)(uint32_t mask);
+	void (*_ints_off)(uint32_t mask);
+	bool (* _is_from_isr)(void);
+	void *(* _spin_lock_create)(void);
+	void (* _spin_lock_delete)(void *lock);
+	uint32_t (*_wifi_int_disable)(void *wifi_int_mux);
+	void (*_wifi_int_restore)(void *wifi_int_mux, uint32_t tmp);
+	void (*_task_yield_from_isr)(void);
+	void *(*_semphr_create)(uint32_t max, uint32_t init);
+	void (*_semphr_delete)(void *semphr);
+	int32_t (*_semphr_take)(void *semphr, uint32_t block_time_tick);
+	int32_t (*_semphr_give)(void *semphr);
+	void *(*_wifi_thread_semphr_get)(void);
+	void *(*_mutex_create)(void);
+	void *(*_recursive_mutex_create)(void);
+	void (*_mutex_delete)(void *mutex);
+	int32_t (*_mutex_lock)(void *mutex);
+	int32_t (*_mutex_unlock)(void *mutex);
+	void *(* _queue_create)(uint32_t queue_len, uint32_t item_size);
+	void (* _queue_delete)(void *queue);
+	int32_t (* _queue_send)(void *queue, void *item, uint32_t block_time_tick);
+	int32_t (* _queue_send_from_isr)(void *queue, void *item, void *hptw);
+	int32_t (* _queue_send_to_back)(void *queue, void *item, uint32_t block_time_tick);
+	int32_t (* _queue_send_to_front)(void *queue, void *item, uint32_t block_time_tick);
+	int32_t (* _queue_recv)(void *queue, void *item, uint32_t block_time_tick);
+	uint32_t (* _queue_msg_waiting)(void *queue);
+	void *(* _event_group_create)(void);
+	void (* _event_group_delete)(void *event);
+	uint32_t (* _event_group_set_bits)(void *event, uint32_t bits);
+	uint32_t (* _event_group_clear_bits)(void *event, uint32_t bits);
+	uint32_t (* _event_group_wait_bits)(void *event, uint32_t bits_to_wait_for, int clear_on_exit, int wait_for_all_bits, uint32_t block_time_tick);
+	int32_t (* _task_create_pinned_to_core)(void *task_func, const char *name, uint32_t stack_depth, void *param, uint32_t prio, void *task_handle, uint32_t core_id);
+	int32_t (* _task_create)(void *task_func, const char *name, uint32_t stack_depth, void *param, uint32_t prio, void *task_handle);
+	void (* _task_delete)(void *task_handle);
+	void (* _task_delay)(uint32_t tick);
+	int32_t (* _task_ms_to_tick)(uint32_t ms);
+	void *(* _task_get_current_task)(void);
+	int32_t (* _task_get_max_priority)(void);
+	void *(* _malloc)(size_t size);
+	void (* _free)(void *p);
+	int32_t (* _event_post)(const char* event_base, int32_t event_id, void* event_data, size_t event_data_size, uint32_t ticks_to_wait);
+	uint32_t (* _get_free_heap_size)(void);
+	uint32_t (* _rand)(void);
+	void (* _dport_access_stall_other_cpu_start_wrap)(void);
+	void (* _dport_access_stall_other_cpu_end_wrap)(void);
+	void (* _wifi_apb80m_request)(void);
+	void (* _wifi_apb80m_release)(void);
+	void (* _phy_disable)(void);
+	void (* _phy_enable)(void);
+	int (* _phy_update_country_info)(const char* country);
+	int (* _read_mac)(uint8_t* mac, unsigned int type);
+	void (* _timer_arm)(void *timer, uint32_t tmout, bool repeat);
+	void (* _timer_disarm)(void *timer);
+	void (* _timer_done)(void *ptimer);
+	void (* _timer_setfn)(void *ptimer, void *pfunction, void *parg);
+	void (* _timer_arm_us)(void *ptimer, uint32_t us, bool repeat);
+	void (* _wifi_reset_mac)(void);
+	void (* _wifi_clock_enable)(void);
+	void (* _wifi_clock_disable)(void);
+	void (* _wifi_rtc_enable_iso)(void);
+	void (* _wifi_rtc_disable_iso)(void);
+	int64_t (* _esp_timer_get_time)(void);
+	int (* _nvs_set_i8)(uint32_t handle, const char* key, int8_t value);
+	int (* _nvs_get_i8)(uint32_t handle, const char* key, int8_t* out_value);
+	int (* _nvs_set_u8)(uint32_t handle, const char* key, uint8_t value);
+	int (* _nvs_get_u8)(uint32_t handle, const char* key, uint8_t* out_value);
+	int (* _nvs_set_u16)(uint32_t handle, const char* key, uint16_t value);
+	int (* _nvs_get_u16)(uint32_t handle, const char* key, uint16_t* out_value);
+	int (* _nvs_open)(const char* name, unsigned int open_mode, uint32_t *out_handle);
+	void (* _nvs_close)(uint32_t handle);
+	int (* _nvs_commit)(uint32_t handle);
+	int (* _nvs_set_blob)(uint32_t handle, const char* key, const void* value, size_t length);
+	int (* _nvs_get_blob)(uint32_t handle, const char* key, void* out_value, size_t* length);
+	int (* _nvs_erase_key)(uint32_t handle, const char* key);
+	int (* _get_random)(uint8_t *buf, size_t len);
+	int (* _get_time)(void *t);
+	unsigned long (* _random)(void);
+	uint32_t (* _slowclk_cal_get)(void);
+	void (* _log_write)(unsigned int level, const char* tag, const char* format, ...);
+	void (* _log_writev)(unsigned int level, const char* tag, const char* format, va_list args);
+	uint32_t (* _log_timestamp)(void);
+	void * (* _malloc_internal)(size_t size);
+	void * (* _realloc_internal)(void *ptr, size_t size);
+	void * (* _calloc_internal)(size_t n, size_t size);
+	void * (* _zalloc_internal)(size_t size);
+	void * (* _wifi_malloc)(size_t size);
+	void * (* _wifi_realloc)(void *ptr, size_t size);
+	void * (* _wifi_calloc)(size_t n, size_t size);
+	void * (* _wifi_zalloc)(size_t size);
+	void * (* _wifi_create_queue)(int queue_len, int item_size);
+	void (* _wifi_delete_queue)(void * queue);
+	int (* _coex_init)(void);
+	void (* _coex_deinit)(void);
+	int (* _coex_enable)(void);
+	void (* _coex_disable)(void);
+	uint32_t (* _coex_status_get)(void);
+	void (* _coex_condition_set)(uint32_t type, bool dissatisfy);
+	int (* _coex_wifi_request)(uint32_t event, uint32_t latency, uint32_t duration);
+	int (* _coex_wifi_release)(uint32_t event);
+	int (* _coex_wifi_channel_set)(uint8_t primary, uint8_t secondary);
+	int (* _coex_event_duration_get)(uint32_t event, uint32_t *duration);
+	int (* _coex_pti_get)(uint32_t event, uint8_t *pti);
+	void (* _coex_schm_status_bit_clear)(uint32_t type, uint32_t status);
+	void (* _coex_schm_status_bit_set)(uint32_t type, uint32_t status);
+	int (* _coex_schm_interval_set)(uint32_t interval);
+	uint32_t (* _coex_schm_interval_get)(void);
+	uint8_t (* _coex_schm_curr_period_get)(void);
+	void * (* _coex_schm_curr_phase_get)(void);
+	int (* _coex_schm_process_restart)(void);
+	int (* _coex_schm_register_cb)(int, int (* cb)(int));
+	int (* _coex_register_start_cb)(int (* cb)(void));
+	void (* _regdma_link_set_write_wait_content)(void *, uint32_t, uint32_t);
+	void * (* _sleep_retention_find_link_by_id)(int);
+	int (*_coex_schm_flexible_period_set)(uint8_t);
+	uint8_t (*_coex_schm_flexible_period_get)(void);
+	void * (*_coex_schm_get_phase_by_idx)(int);
+	int32_t _magic;
+} Esp32WifiOsi_t;
+
+// Private callbacks for the station OS adapter. They replace only the
+// ppTask loop, not radio initialization or the remaining OS callbacks.
+// The adapter must provide the complete version-8 table before starting
+// the vendor station. It passes these task callbacks to pp_create_task.
+int Esp32WifiTaskCreate(void *pEntry, const char *pName, uint32_t Stack,
+					   void *pArg, uint32_t Priority, void *pHandle, uint32_t Cpu);
+void Esp32WifiTaskDelete(void *pHandle);
+
+// Run from the foreground owner after the radio queue signals work.
+// Consume at most the messages present on entry (the archive queue holds
+// 200), then return true if more work needs another foreground dispatch.
+// The station adapter must request that dispatch when it enqueues a radio
+// message, and retry a refused application event. Do not call from an ISR.
+// During synchronous station commands the same owner may call this before
+// its application loop starts. Calls must be serialized, as for IpProcess.
+bool Esp32WifiProcess(void);
+
+#endif // __WIFI_OSI_ESP32C6_H__
