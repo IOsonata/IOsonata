@@ -5,8 +5,8 @@
         ESP32 RISC-V family.
 
 All C-series targets route peripheral sources through a matrix to CPU
-inputs. C2/C3/C6 use INTC; C5/C61 add 16 to the CPU input for the CLIC slot.
-CPU inputs are 1..31, excluding the disabled input (6 on C2/C3/C5/C61)
+inputs. C3/C6 use INTC; C5/C61 add 16 to the CPU input for the CLIC slot.
+CPU inputs are 1..31, excluding the disabled input (6 on C3/C5/C61)
 and C6 CPU-local inputs 3, 4 and 7. Priorities are 1..15 on INTC, 1..7 on CLIC.
 
 RouteSource configures hardware while preserving MIE. InstallIrqHandler
@@ -70,7 +70,7 @@ typedef enum {
 	ESP32_IRQ_SHARED = 1,   //!< multiple sources share cpu_int_id; dispatcher routes
 } Esp32IrqMode;
 
-// Keep the historical hook names used by C3/C6 vectors. C2/C5/C61
+// Keep the historical hook names used by C3/C6 vectors. C5/C61
 // implement the same hooks in Vectors_esp32.c. A missing vector provider
 // makes EnableSource fail; the low-level installer leaves missing hooks alone.
 extern void Esp32C3SetCpuIrqHandler   (uint32_t cpu_int_id, Esp32IrqHandler handler) __attribute__((weak));
@@ -91,7 +91,7 @@ bool Esp32EnableSourceIrq(uint32_t source_id, uint32_t cpu_int_id,
 	uint32_t prio, Esp32IrqHandler handler);
 void Esp32DisableSourceIrq(uint32_t source_id, uint32_t cpu_int_id);
 
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 // Shared vectors for new targets. IRQ installation calls initialization once,
 // with MIE masked. Startup may also call it before enabling any peripherals.
 void Esp32InitVectors(void);

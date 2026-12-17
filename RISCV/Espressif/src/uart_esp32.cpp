@@ -3,9 +3,9 @@
 
 @brief	IOsonata UART driver for ESP32 RISC-V (UART0, UART1)
 
-Shared HP UART FIFO transfers for ESP32-C2/C3/C5/C6/C61. Register layout
+Shared HP UART FIFO transfers for ESP32-C3/C5/C6/C61. Register layout
 and peripheral clock selection follow ESP-IDF v5.5.1 per-chip UART headers.
-C2/C5/C61 use the shared Vectors_esp32.c interrupt entry. C3 has hardware validation; C6 has build and host MMIO checks.
+C5/C61 use the shared Vectors_esp32.c interrupt entry. C3 has hardware validation; C6 has build and host MMIO checks.
 
 Pin routing uses the application's IOPinCfg_t map. Peripheral clock/reset
 operations live in system_esp32_uart_clock.c. CPU interrupt routing lives
@@ -174,7 +174,7 @@ static inline void Esp32UartRegUpdate(uint32_t base)
 	{
 	}
 #else
-	// C2/C3 configuration registers synchronize automatically.
+	// C3 configuration registers synchronize automatically.
 	(void)base;
 #endif
 }

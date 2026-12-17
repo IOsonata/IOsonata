@@ -13,7 +13,7 @@ C5 and C61 use 16 CPU-local plus 32 external CLIC slots. The interrupt
 matrix routes each peripheral source to an external CPU input; the CLIC
 slot is that input plus 16, not the peripheral source number plus 16.
 Register definitions follow ESP-IDF v5.5.1 for production C5 and C61.
-C2/C3/C6 use INTC, defined in intmtx_esp32.h.
+C3/C6 use INTC, defined in intmtx_esp32.h.
 
 @author	Nguyen Hoan Hoang
 @date	May 9, 2026

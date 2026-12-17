@@ -46,7 +46,7 @@ entry, vector alignment, IRAM copy address, and stack boundary. It does not
 run IOcomposer or emulate CPU/ROM execution. Host MMIO checks require Linux.
 
 Run `python3 tests/esp32/run_timer.py` for Timer Group and interrupt-routing
-host checks on C2/C3/C5/C6/C61. These checks model register behavior; timer
+host checks on C3/C5/C6/C61. These checks model register behavior; timer
 clock frequency and interrupts still require validation on each board.
 
 Cross-link the timer C and C++ APIs in Debug and Release configurations:

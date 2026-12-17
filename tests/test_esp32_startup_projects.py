@@ -12,7 +12,7 @@ LVGL = ROOT.parent / 'external/lvgl'
 
 class StartupProjects(unittest.TestCase):
     def test_managed_projects(self):
-        for chip in ('ESP32C2', 'ESP32C5', 'ESP32C61'):
+        for chip in ('ESP32C5', 'ESP32C61'):
             for sub in ('lib', 'exemples/UartPrbsTxTest', 'exemples/UartLoopback'):
                 project = BASE / chip / sub / 'ioc'
                 with self.subTest(chip=chip, project=sub):

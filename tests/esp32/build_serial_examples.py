@@ -13,7 +13,7 @@ parser.add_argument('--tool-prefix', default='riscv-none-elf-')
 parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
 tool = args.tool_prefix
-for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
+for chip in ('ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
     names = {'ResetEntry.c', 'iatomic.c', 'timer.cpp', 'timer_esp32.cpp', 'spi.cpp', 'spi_esp32.cpp', 'i2c.cpp', 'i2c_esp32.cpp', 'prbs.c', 'slip_intrf.cpp', 'spi_soft.cpp',
              'interrupt_esp32.c', 'CppRuntimeOverload.cpp', 'uart.cpp',
              'uart_esp32.cpp', 'system_esp32_uart_clock.c', 'iopincfg_esp32.c',
@@ -24,7 +24,7 @@ for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
                       'Vectors_' + chip.lower() + '.c'})
     else:
         names.update({'system_esp32.c', 'Vectors_esp32.c'})
-    names.add('system_esp32_system.c' if chip in ('ESP32C2', 'ESP32C3')
+    names.add('system_esp32_system.c' if chip == 'ESP32C3'
               else 'system_esp32_pcr.c')
     project = BASE / chip / 'lib/ioc'
     selected = []
@@ -56,8 +56,7 @@ for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
         run(tool + 'ar', 'rcs', library, *objects)
         examples = {'UartPrbsRxTest': 'uart/uart_prbs_rx.cpp', 'UartRetarget': 'uart/uart_retarget_demo.cpp', 'UartSlipPrbsTx': 'uart/uart_slip_prbs_tx.cpp', 'UartSlipPrbsRx': 'uart/uart_slip_prbs_rx.cpp', 'I2cMaster': 'i2c/i2c_master_demo.cpp', 'SpiMaster': 'spi/spi_master_demo.cpp'}
         examples['SpiMasterSlave'] = 'spi/spi_master_slave.cpp'
-        if chip != 'ESP32C2':
-            examples['I2cSlave'] = 'i2c/i2c_slave_demo.cpp'
+        examples['I2cSlave'] = 'i2c/i2c_slave_demo.cpp'
         if chip == 'ESP32C6':
             examples['I2cMasterSlave'] = 'i2c/i2c_master_slave.cpp'
         for name, source in examples.items():

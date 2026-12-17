@@ -9,7 +9,7 @@ peripheral interrupt sources to a CPU interrupt level and configuring
 that CPU interrupt's enable, type, priority and threshold.  It also
 defines the per-chip GPIO interrupt source IDs used by iopincfg_esp32.c.
 
-C2/C3 combine interrupt matrix and INTC registers in one block. C6
+C3 combines interrupt matrix and INTC registers in one block. C6
 separates matrix routing from INTPRI CPU control. C5/C61 also use the
 matrix, with each destination selecting a CLIC slot at CPU input + 16.
 Their CLIC control registers are defined in clic_esp32.h.
@@ -71,13 +71,11 @@ SOFTWARE.
  * Per-chip GPIO interrupt source ID.
  *
  * Verified against IDF interrupts.h periph_interrupt_t enum:
- * C2: 13, C3: 16, C5: 31, C6: 30, C61: 27.
+ * C3: 16, C5: 31, C6: 30, C61: 27.
  * The matrix destination CPU input determines the CLIC slot on C5/C61.
  *---------------------------------------------------------------------------*/
 #ifndef ESP32_GPIO_INTR_SOURCE_ID
-#  if defined(ESP32C2)
-#    define ESP32_GPIO_INTR_SOURCE_ID       13U
-#  elif defined(ESP32C61)
+#  if defined(ESP32C61)
 #    define ESP32_GPIO_INTR_SOURCE_ID       27U
 #  elif defined(ESP32C3)
 #    define ESP32_GPIO_INTR_SOURCE_ID       16U
@@ -114,7 +112,7 @@ SOFTWARE.
  * alternative path.
  *===========================================================================*/
 
-#if defined(ESP32C2) || defined(ESP32C3) || defined(ESP32C6) || defined(ESP32C61)
+#if defined(ESP32C3) || defined(ESP32C6) || defined(ESP32C61)
 
 /* Source-map register: route source N to one of the 32 CPU INT lines.
  * Common to C3 and C6: stored at ESP32_INTMTX_BASE + N*4. */
@@ -189,18 +187,7 @@ SOFTWARE.
 #endif // ESP32C5
 
 // Source counts stop before the status/control registers in the matrix.
-#if defined(ESP32C2)
-#define ESP32_INTMTX_NUM_SOURCES 43U
-#define ESP32_INTMTX_INTR_STATUS_0_REG ESP32_REG32(ESP32_INTMTX_BASE + 0x0ACU)
-#define ESP32_INTMTX_INTR_STATUS_1_REG ESP32_REG32(ESP32_INTMTX_BASE + 0x0B0U)
-#define ESP32_INTMTX_CLOCK_GATE_REG ESP32_REG32(ESP32_INTMTX_BASE + 0x0B4U)
-#define ESP32_CPU_INT_ENABLE_REG ESP32_REG32(ESP32_INTMTX_BASE + 0x0B8U)
-#define ESP32_CPU_INT_TYPE_REG ESP32_REG32(ESP32_INTMTX_BASE + 0x0BCU)
-#define ESP32_CPU_INT_CLEAR_REG ESP32_REG32(ESP32_INTMTX_BASE + 0x0C0U)
-#define ESP32_CPU_INT_EIP_STATUS_REG ESP32_REG32(ESP32_INTMTX_BASE + 0x0C4U)
-#define ESP32_CPU_INT_PRI_REG(n) ESP32_REG32(ESP32_INTMTX_BASE + 0x0C8U + (uint32_t)(n) * 4U)
-#define ESP32_CPU_INT_THRESH_REG ESP32_REG32(ESP32_INTMTX_BASE + 0x148U)
-#elif defined(ESP32C3)
+#if defined(ESP32C3)
 #define ESP32_INTMTX_NUM_SOURCES 62U
 #elif defined(ESP32C5)
 #define ESP32_INTMTX_NUM_SOURCES 84U

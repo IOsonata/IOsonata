@@ -12,29 +12,29 @@ the same Debug or Release configuration. Use Release for throughput tests.
 | UartBleCentralDemo | Bluetooth LE central that finds and connects to UARTDemo | C6 |
 | BleSecurityDemo | LE Secure Connections numeric comparison with bonds kept in NVM | C6 |
 | BleRadioTest | Bluetooth controller bring-up through the IOsonata HCI host | C3/C6 |
-| UartLoopback | Binary echo and full-duplex traffic | C2/C3/C5/C6/C61 |
-| UartPrbsTxTest | Continuous PRBS transmission | C2/C3/C5/C6/C61 |
+| UartLoopback | Binary echo and full-duplex traffic | C3/C5/C6/C61 |
+| UartPrbsTxTest | Continuous PRBS transmission | C3/C5/C6/C61 |
 | UartPrbsTxTestTaktOS | Continuous PRBS transmission from a TaktOS thread | C3/C6 |
-| UartPrbsRxTest | Check incoming PRBS and report errors | C2/C3/C5/C6/C61 |
-| UartRetarget | Standard input/output through UART | C2/C3/C5/C6/C61 |
-| UartSlipPrbsTx | PRBS payloads in SLIP frames | C2/C3/C5/C6/C61 |
-| UartSlipPrbsRx | Decode SLIP and check PRBS continuity | C2/C3/C5/C6/C61 |
-| I2cScan | Discover responding slave addresses | C2/C3/C5/C6/C61 |
-| I2cMaster | Write/read verification with the generic I2C slave demo | C2/C3/C5/C6/C61 |
-| SpiLoopback | Verify SPI with MOSI wired to MISO | C2/C3/C5/C6/C61 |
+| UartPrbsRxTest | Check incoming PRBS and report errors | C3/C5/C6/C61 |
+| UartRetarget | Standard input/output through UART | C3/C5/C6/C61 |
+| UartSlipPrbsTx | PRBS payloads in SLIP frames | C3/C5/C6/C61 |
+| UartSlipPrbsRx | Decode SLIP and check PRBS continuity | C3/C5/C6/C61 |
+| I2cScan | Discover responding slave addresses | C3/C5/C6/C61 |
+| I2cMaster | Write/read verification with the generic I2C slave demo | C3/C5/C6/C61 |
+| SpiLoopback | Verify SPI with MOSI wired to MISO | C3/C5/C6/C61 |
 | I2cMasterSlave | LP hardware master and HP slave on one board | C6 |
 | I2cSlave | Interrupt-driven slave memory at address 0x22 | C3/C5/C6/C61 |
-| SpiMasterSlave | SPISoft master and SPI2 slave with four jumpers | C2/C3/C5/C6/C61 |
-| SpiMaster | Command and data transfers with an external SPI peer | C2/C3/C5/C6/C61 |
-| TimerIrqTest | Periodic and single-shot timer interrupts | C2/C3/C5/C6/C61 |
+| SpiMasterSlave | SPISoft master and SPI2 slave with four jumpers | C3/C5/C6/C61 |
+| SpiMaster | Command and data transfers with an external SPI peer | C3/C5/C6/C61 |
+| TimerIrqTest | Periodic and single-shot timer interrupts | C3/C5/C6/C61 |
 | LedDemo | Onboard addressable RGB LED through SPI | C3/C6 |
 | PulseTrain | GPIO output timing on GPIO4/5/6/7 | C3/C6 |
 | CryptoTest | Implemented cryptographic operations | C3/C6 |
-| CorePowerTest | RTC/PMU sleep and wake, static/stack SRAM continuity | C2/C3/C5/C6/C61 |
-| CoreClockTest | Clock source and divider changes, checked against timer interrupts | C2/C3/C5/C6/C61 |
-| TimerTest | Generic timer API on every hardware timer | C2/C3/C5/C6/C61 |
+| CorePowerTest | RTC/PMU sleep and wake, static/stack SRAM continuity | C3/C5/C6/C61 |
+| CoreClockTest | Clock source and divider changes, checked against timer interrupts | C3/C5/C6/C61 |
+| TimerTest | Generic timer API on every hardware timer | C3/C5/C6/C61 |
 | Blinky | Toggle the board LED | C3/C6 |
-| LvglDisplay | LVGL on an SPI display, see [LVGL SPI examples](../../../docs/lvgl-spi-examples.md) | C2/C3/C5/C6/C61 |
+| LvglDisplay | LVGL on an SPI display, see [LVGL SPI examples](../../../docs/lvgl-spi-examples.md) | C3/C5/C6/C61 |
 | NvmRecordDemo | NvmRecord updates with sector collection and power-cycle retention | C6 |
 
 The Bluetooth examples need the Espressif controller and PHY archives. Install
@@ -59,7 +59,7 @@ I2cMaster needs a second MCU running `exemples/i2c/i2c_slave_demo.cpp` at
 address 0x22. Connect SDA GPIO6, SCL GPIO7, and ground; provide external pull-ups.
 It writes and reads 16 bytes at offset 2 and prints PASS or FAIL. C3/C5/C6/C61
 I2cSlave projects provide that peer. Hardware I2C slave mode is implemented
-for C3/C5/C6/C61; C2 has a master-only controller. C6 I2cMasterSlave
+for C3/C5/C6/C61. C6 I2cMasterSlave
 uses its LP master and HP slave on one board. Connect GPIO6 to GPIO4 (SDA)
 and GPIO7 to GPIO5 (SCL). That example enables internal pull-ups on both
 controllers; start with short jumpers and add external pull-ups if needed
@@ -79,12 +79,12 @@ Connect GPIO0 to GPIO1 (CS), GPIO2 to GPIO3 (SCK), GPIO4 to GPIO5 (MOSI), and
 GPIO6 to GPIO7 (MISO). It tests all four SPI modes with 1, 16 and 64-byte
 full-duplex frames, repeated frames and short chip-select frames. Only
 interrupt-driven, non-DMA slave operation is selected. SPI2 slave support is
-shared across C2/C3/C5/C6/C61, with a 64-byte frame limit and a required gap
+shared across C3/C5/C6/C61, with a 64-byte frame limit and a required gap
 between frames for interrupt handling. Use SpiLoopback for hardware-master
 validation. Build results and modeled register tests are not hardware validation.
 
-The C2/C5/C61 slave-test projects use their devkit USB-to-UART console pins:
-C2 TX20/RX19, C5 TX11/RX12, and C61 TX11/RX10. These differ from the
+The C5/C61 slave-test projects use their devkit USB-to-UART console pins:
+C5 TX11/RX12 and C61 TX11/RX10. These differ from the
 GPIO4/5 external-adapter wiring in their earlier bring-up examples.
 
 ## CorePowerTest (ESP32-C3/C6)

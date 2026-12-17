@@ -56,7 +56,7 @@ struct Register {
 #define ESP32_REG32(addr) Register{uintptr_t(addr)}
 #include "../../RISCV/Espressif/src/iopincfg_esp32.c"
 #include "../../RISCV/Espressif/src/interrupt_esp32.c"
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 #include "../../RISCV/Espressif/src/Vectors_esp32.c"
 #else
 static Esp32IrqHandler s_HostHandlers[32];

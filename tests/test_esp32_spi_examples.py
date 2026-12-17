@@ -8,7 +8,7 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / 'RISCV/Espressif/ESP32C'
-CHIPS = ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61')
+CHIPS = ('ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61')
 
 
 class SpiExamples(unittest.TestCase):

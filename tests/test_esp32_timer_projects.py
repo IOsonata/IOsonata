@@ -10,7 +10,7 @@ PORT = ROOT / 'RISCV/Espressif'
 
 class Esp32TimerProjects(unittest.TestCase):
     def test_shared_driver_and_generic_wrapper(self):
-        for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
+        for chip in ('ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
             with self.subTest(chip=chip):
                 project = PORT / 'ESP32C' / chip / 'lib/ioc/.project'
                 links = [x.findtext('locationURI') for x in

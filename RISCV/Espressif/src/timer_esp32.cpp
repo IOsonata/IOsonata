@@ -3,10 +3,6 @@
 
 @brief	ESP32 C-series Timer Group implementation for IOsonata Timer.
 
-C2 also exposes SYSTIMER unit 1 with comparator 2 as DevNo 1. System Core
-keeps unit 0. The independent timer lets applications measure TIMG0 and
-use sDelay through the same Timer API.
-
 @author	IOsonata contributors
 @date	Nov. 8, 2026
 
@@ -44,12 +40,6 @@ SOFTWARE.
 #include "coredev/timer.h"
 
 // Timer Group source IDs and clock selectors: ESP-IDF v5.5.1 soc/hal headers.
-#if defined(ESP32C2)
-#define ESP32_TIMG_COUNT		1
-#define ESP32_TIMER_APB_HZ		40000000UL
-static const uint32_t s_TimerBases[] = { ESP32_TIMG0_BASE };
-static const uint32_t s_TimerSources[] = { 23 };
-#else
 #define ESP32_TIMG_COUNT		2
 #define ESP32_TIMER_APB_HZ		80000000UL
 static const uint32_t s_TimerBases[] = { ESP32_TIMG0_BASE, ESP32_TIMG1_BASE };
@@ -72,8 +62,7 @@ static const uint32_t s_TimerSources[] = { 46, 49 };
 #define ESP32_TIMER_PCR_OFFSET	0x40UL
 #define ESP32_TIMER_PCR_SEL		2UL
 #else
-#error "Timer Group implementation requires ESP32C2/C3/C5/C6/C61"
-#endif
+#error "Timer Group implementation requires ESP32C3/C5/C6/C61"
 #endif
 #define ESP32_TIMER_MIN_DIV		2UL
 #define ESP32_TIMER_MAX_DIV		65536UL
@@ -106,37 +95,6 @@ static const uint32_t s_TimerSources[] = { 46, 49 };
 // the UART or GPIO allocations. Input 6 is the disabled route on most chips.
 #define ESP32_TIMER_CPUINT		10UL
 
-#if defined(ESP32C2)
-#define ESP32_TIMER_DEV_COUNT		(ESP32_TIMG_COUNT + 1)
-#define ESP32_ST_CONF			0x00UL
-#define ESP32_ST_UNIT1_OP		0x08UL
-#define ESP32_ST_UNIT1_LOAD_HI	0x14UL
-#define ESP32_ST_UNIT1_LOAD_LO	0x18UL
-#define ESP32_ST_TARGET2_HI	0x2CUL
-#define ESP32_ST_TARGET2_LO	0x30UL
-#define ESP32_ST_TARGET2_CONF	0x3CUL
-#define ESP32_ST_UNIT1_HI		0x48UL
-#define ESP32_ST_UNIT1_LO		0x4CUL
-#define ESP32_ST_COMP2_LOAD	0x58UL
-#define ESP32_ST_UNIT1_LOAD	0x60UL
-#define ESP32_ST_INT_ENA		0x64UL
-#define ESP32_ST_INT_CLR		0x6CUL
-#define ESP32_ST_INT_ST		0x70UL
-#define ESP32_ST_CLOCK_EN		(1UL << 31)
-#define ESP32_ST_UNIT1_EN		(1UL << 29)
-#define ESP32_ST_UNIT1_STALL	(3UL << 25)
-#define ESP32_ST_TARGET2_EN	(1UL << 22)
-#define ESP32_ST_UPDATE		(1UL << 30)
-#define ESP32_ST_VALID		(1UL << 29)
-#define ESP32_ST_TARGET_UNIT1	(1UL << 31)
-#define ESP32_ST_INT_BIT		(1UL << 2)
-#define ESP32_ST_SOURCE		28UL
-#define ESP32_ST_CPUINT		11UL
-#define ESP32_ST_MAX_TICKS		((1ULL << 52) - 1ULL)
-#else
-#define ESP32_TIMER_DEV_COUNT		ESP32_TIMG_COUNT
-#endif
-
 typedef struct {
 	TimerDev_t *pTimer;
 	uint32_t Base;
@@ -152,26 +110,10 @@ typedef struct {
 
 static Esp32TimerData_t s_Timer[ESP32_TIMG_COUNT];
 
-#if defined(ESP32C2)
-typedef struct {
-	TimerDev_t *pTimer;
-	bool Running;
-	bool TriggerActive;
-	uint64_t TriggerTicks;
-	uint64_t Deadline;
-	TimerTrig_t TriggerInfo;
-} Esp32SysTimerData_t;
-
-static Esp32SysTimerData_t s_SysTimer;
-#endif
-
 
 #define Esp32Reg(Base, Offset) ESP32_REG32((Base) + (Offset))
 
 static void Esp32Tg0Handler(void);
-#if defined(ESP32C2)
-static bool Esp32SysTimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg);
-#endif
 #if ESP32_TIMG_COUNT > 1
 static void Esp32Tg1Handler(void);
 #endif
@@ -185,7 +127,7 @@ static const Esp32IrqHandler s_TimerHandlers[] = {
 
 static void Esp32EnableTimerClock(int DevNo)
 {
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 	uint32_t mask;
 
 	mask = 1UL << (DevNo == 0 ? 13 : 15);
@@ -672,346 +614,6 @@ static void Esp32Tg1Handler(void)
 }
 #endif
 
-#if defined(ESP32C2)
-// Unit 1 and comparator 2 belong to this Timer object. Unit 0 and the other
-// comparators can keep running throughout Init, Reset and PowerOff.
-static bool Esp32SysTimerOwns(TimerDev_t *pTimer)
-{
-	return pTimer != NULL && s_SysTimer.pTimer == pTimer &&
-		pTimer->DevNo == ESP32_TIMG_COUNT;
-}
-
-static uint64_t Esp32SysTimerRead(void)
-{
-	uint64_t count;
-	uint64_t previous;
-	uint32_t high;
-	uint32_t low;
-	TimerDev_t *pTimer = s_SysTimer.pTimer;
-
-	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_UNIT1_OP) = ESP32_ST_UPDATE;
-	while ((Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_UNIT1_OP) & ESP32_ST_VALID) == 0U)
-	{
-	}
-	high = Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_UNIT1_HI) & 0xFFFFFUL;
-	low = Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_UNIT1_LO);
-	count = ((uint64_t)high << 32) | low;
-	previous = pTimer->Rollover | pTimer->LastCount;
-	if (count < (previous & ESP32_ST_MAX_TICKS))
-	{
-		previous += 1ULL << 52;
-	}
-	pTimer->Rollover = (previous & ~ESP32_ST_MAX_TICKS) | ((uint64_t)high << 32);
-	pTimer->LastCount = low;
-	return pTimer->Rollover | low;
-}
-
-static void Esp32SysTimerArm(void)
-{
-	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_CONF) &= ~ESP32_ST_TARGET2_EN;
-	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_TARGET2_CONF) = ESP32_ST_TARGET_UNIT1;
-	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_TARGET2_HI) =
-		(uint32_t)(s_SysTimer.Deadline >> 32) & 0xFFFFFUL;
-	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_TARGET2_LO) = (uint32_t)s_SysTimer.Deadline;
-	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_COMP2_LOAD) = 1U;
-	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_CLR) = ESP32_ST_INT_BIT;
-	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_CONF) |= ESP32_ST_TARGET2_EN;
-}
-
-static void Esp32SysTimerRun(bool Enable)
-{
-	if (Enable)
-	{
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_CLR) = ESP32_ST_INT_BIT;
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_ENA) |= ESP32_ST_INT_BIT;
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_CONF) |= ESP32_ST_UNIT1_EN;
-		s_SysTimer.Running = true;
-		if (s_SysTimer.TriggerActive)
-		{
-			Esp32SysTimerArm();
-		}
-	}
-	else
-	{
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_CONF) &=
-			~(ESP32_ST_UNIT1_EN | ESP32_ST_TARGET2_EN);
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_ENA) &= ~ESP32_ST_INT_BIT;
-		s_SysTimer.Running = false;
-	}
-}
-
-static void Esp32SysTimerDisable(TimerDev_t *pTimer)
-{
-	uintptr_t state;
-
-	state = DisableInterrupt();
-	if (Esp32SysTimerOwns(pTimer) && s_SysTimer.Running)
-	{
-		Esp32SysTimerRun(false);
-		SystemHighFreqClockDisable();
-	}
-	EnableInterrupt(state);
-}
-
-static bool Esp32SysTimerEnable(TimerDev_t *pTimer)
-{
-	uintptr_t state;
-	bool success = false;
-
-	state = DisableInterrupt();
-	if (Esp32SysTimerOwns(pTimer))
-	{
-		success = s_SysTimer.Running;
-		if (!success && (uint64_t)Esp32XtalClockGet() * 2U / 5U == pTimer->Freq)
-		{
-			success = SystemHighFreqClockEnable();
-			if (success)
-			{
-				Esp32SysTimerRun(true);
-			}
-		}
-	}
-	EnableInterrupt(state);
-	return success;
-}
-
-static bool Esp32SysTimerPowerOff(TimerDev_t *pTimer)
-{
-	uintptr_t state;
-	bool success;
-
-	state = DisableInterrupt();
-	success = Esp32SysTimerOwns(pTimer);
-	if (success)
-	{
-		Esp32SysTimerDisable(pTimer);
-		Esp32DisableSourceIrq(ESP32_ST_SOURCE, ESP32_ST_CPUINT);
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_CLR) = ESP32_ST_INT_BIT;
-		s_SysTimer = {};
-		pTimer->PowerOff = NULL;
-	}
-	EnableInterrupt(state);
-	return success;
-}
-
-static void Esp32SysTimerReset(TimerDev_t *pTimer)
-{
-	uintptr_t state;
-	bool running;
-
-	state = DisableInterrupt();
-	if (Esp32SysTimerOwns(pTimer))
-	{
-		running = s_SysTimer.Running;
-		Esp32SysTimerRun(false);
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_UNIT1_LOAD_HI) = 0U;
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_UNIT1_LOAD_LO) = 0U;
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_UNIT1_LOAD) = 1U;
-		pTimer->LastCount = 0U;
-		pTimer->Rollover = 0U;
-		s_SysTimer.Deadline = s_SysTimer.TriggerTicks;
-		if (running)
-		{
-			Esp32SysTimerRun(true);
-		}
-	}
-	EnableInterrupt(state);
-}
-
-static uint64_t Esp32SysTimerCount(TimerDev_t *pTimer)
-{
-	uintptr_t state;
-	uint64_t count;
-
-	state = DisableInterrupt();
-	count = Esp32SysTimerOwns(pTimer) ? Esp32SysTimerRead() : 0U;
-	EnableInterrupt(state);
-	return count;
-}
-
-static uint32_t Esp32SysTimerFrequency(TimerDev_t *pTimer, uint32_t Requested)
-{
-	uintptr_t state;
-	uint32_t frequency = 0U;
-
-	(void)Requested;
-	state = DisableInterrupt();
-	if (Esp32SysTimerOwns(pTimer))
-	{
-		// The divider is fixed at 2.5. Every request selects the same XTAL rate.
-		Esp32SysTimerReset(pTimer);
-		frequency = pTimer->Freq;
-	}
-	EnableInterrupt(state);
-	return frequency;
-}
-
-static int Esp32SysTimerMaxTrigger(TimerDev_t *pTimer)
-{
-	return Esp32SysTimerOwns(pTimer) ? 1 : 0;
-}
-
-static int Esp32SysTimerFindTrigger(TimerDev_t *pTimer)
-{
-	return Esp32SysTimerOwns(pTimer) && !s_SysTimer.TriggerActive ? 0 : -1;
-}
-
-static void Esp32SysTimerDisableTrigger(TimerDev_t *pTimer, int TrigNo)
-{
-	uintptr_t state;
-
-	state = DisableInterrupt();
-	if (Esp32SysTimerOwns(pTimer) && TrigNo == 0)
-	{
-		s_SysTimer.TriggerActive = false;
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_CONF) &= ~ESP32_ST_TARGET2_EN;
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_CLR) = ESP32_ST_INT_BIT;
-	}
-	EnableInterrupt(state);
-}
-
-static uint64_t Esp32SysTimerEnableTrigger(TimerDev_t *pTimer, int TrigNo,
-	uint64_t nsPeriod, TIMER_TRIG_TYPE Type, TimerTrigEvtHandler_t Handler, void *pContext)
-{
-	uintptr_t state;
-	uint64_t ticks;
-	uint64_t actual;
-
-	state = DisableInterrupt();
-	if (!Esp32SysTimerOwns(pTimer) || TrigNo != 0 ||
-		(Type != TIMER_TRIG_TYPE_SINGLE && Type != TIMER_TRIG_TYPE_CONTINUOUS))
-	{
-		EnableInterrupt(state);
-		return 0U;
-	}
-	actual = Esp32PeriodToTicks(pTimer->Freq, nsPeriod, &ticks);
-	if (actual == 0U)
-	{
-		EnableInterrupt(state);
-		return 0U;
-	}
-	if (ticks > ESP32_ST_MAX_TICKS / 2U)
-	{
-		ticks = ESP32_ST_MAX_TICKS / 2U;
-		actual = (ticks / pTimer->Freq) * 1000000000ULL +
-			((ticks % pTimer->Freq) * 1000000000ULL + pTimer->Freq / 2U) / pTimer->Freq;
-	}
-	s_SysTimer.TriggerTicks = ticks;
-	s_SysTimer.Deadline = Esp32SysTimerRead() + ticks;
-	s_SysTimer.TriggerInfo = { Type, actual, Handler, pContext };
-	s_SysTimer.TriggerActive = true;
-	if (s_SysTimer.Running)
-	{
-		Esp32SysTimerArm();
-	}
-	EnableInterrupt(state);
-	return actual;
-}
-
-static void Esp32SysTimerIRQ(void)
-{
-	TimerDev_t *pTimer;
-	TimerTrig_t info;
-	uint64_t now;
-	uint64_t late;
-
-	if ((Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_ST) & ESP32_ST_INT_BIT) == 0U)
-	{
-		return;
-	}
-	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_CLR) = ESP32_ST_INT_BIT;
-	pTimer = s_SysTimer.pTimer;
-	if (pTimer == NULL || !s_SysTimer.Running || !s_SysTimer.TriggerActive)
-	{
-		return;
-	}
-	now = Esp32SysTimerRead();
-	if (now < s_SysTimer.Deadline)
-	{
-		Esp32SysTimerArm();
-		return;
-	}
-	info = s_SysTimer.TriggerInfo;
-	if (info.Type == TIMER_TRIG_TYPE_SINGLE)
-	{
-		s_SysTimer.TriggerActive = false;
-		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_CONF) &= ~ESP32_ST_TARGET2_EN;
-	}
-	else
-	{
-		late = now - s_SysTimer.Deadline;
-		s_SysTimer.Deadline += (late / s_SysTimer.TriggerTicks + 1U) * s_SysTimer.TriggerTicks;
-		Esp32SysTimerArm();
-	}
-	if (info.Handler != NULL)
-	{
-		info.Handler(pTimer, 0, info.pContext);
-	}
-	if (pTimer->EvtHandler != NULL)
-	{
-		pTimer->EvtHandler(pTimer, TIMER_EVT_TRIGGER(0));
-	}
-}
-
-// Called with interrupts masked, after TimerInit checked every timer owner.
-static bool Esp32SysTimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
-{
-	uint32_t frequency;
-	uint32_t config;
-	uint32_t prio;
-	bool success;
-
-	frequency = (uint64_t)Esp32XtalClockGet() * 2U / 5U;
-	config = Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_CONF);
-	if (s_SysTimer.pTimer != NULL || frequency == 0U ||
-		(config & (ESP32_ST_UNIT1_EN | ESP32_ST_TARGET2_EN)) != 0U ||
-		(Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_ENA) & ESP32_ST_INT_BIT) != 0U)
-	{
-		return false;
-	}
-	if (!SystemHighFreqClockEnable())
-	{
-		return false;
-	}
-	prio = pCfg->IntPrio > 0 ? (uint32_t)pCfg->IntPrio : 1U;
-	success = Esp32EnableSourceIrq(ESP32_ST_SOURCE, ESP32_ST_CPUINT, prio, Esp32SysTimerIRQ);
-	// IRQ installation enables global delivery. Finish the timer with the
-	// caller's critical section restored, before enabling its interrupt.
-	DisableInterrupt();
-	if (!success)
-	{
-		SystemHighFreqClockDisable();
-		return false;
-	}
-	// Startup owns the shared clock gate. Never reset the SYSTIMER block.
-	config = Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_CONF);
-	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_CONF) =
-		(config | ESP32_ST_CLOCK_EN) & ~ESP32_ST_UNIT1_STALL;
-	s_SysTimer = {};
-	s_SysTimer.pTimer = pTimer;
-	pTimer->DevNo = pCfg->DevNo;
-	pTimer->Freq = frequency;
-	pTimer->nsPeriod = (1000000000ULL + frequency / 2U) / frequency;
-	pTimer->nsSetup = 0;
-	pTimer->EvtHandler = pCfg->EvtHandler;
-	pTimer->Disable = Esp32SysTimerDisable;
-	pTimer->Enable = Esp32SysTimerEnable;
-	pTimer->PowerOff = Esp32SysTimerPowerOff;
-	pTimer->Reset = Esp32SysTimerReset;
-	pTimer->GetTickCount = Esp32SysTimerCount;
-	pTimer->SetFrequency = Esp32SysTimerFrequency;
-	pTimer->GetMaxTrigger = Esp32SysTimerMaxTrigger;
-	pTimer->FindAvailTrigger = Esp32SysTimerFindTrigger;
-	pTimer->DisableTrigger = Esp32SysTimerDisableTrigger;
-	pTimer->EnableTrigger = Esp32SysTimerEnableTrigger;
-	pTimer->GetTaskEndpoint = NULL;
-	pTimer->ExecuteTask = NULL;
-	Esp32SysTimerReset(pTimer);
-	Esp32SysTimerRun(true);
-	return true;
-}
-#endif
-
 bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 {
 	Esp32TimerData_t *pData;
@@ -1023,17 +625,15 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 	uint32_t cpuint;
 	uint32_t prio;
 	int i;
-#if defined(ESP32C2)
-	bool success;
-#endif
 
 	if (pTimer == NULL || pCfg == NULL || pCfg->DevNo < 0 ||
-		pCfg->DevNo >= ESP32_TIMER_DEV_COUNT || pCfg->bTickInt ||
+		pCfg->DevNo >= ESP32_TIMG_COUNT || pCfg->bTickInt ||
 		pCfg->ClkSrc != TIMER_CLKSRC_DEFAULT)
 	{
 		return false;
 	}
 	state = DisableInterrupt();
+	pData = &s_Timer[pCfg->DevNo];
 	for (i = 0; i < ESP32_TIMG_COUNT; i++)
 	{
 		if (s_Timer[i].pTimer == pTimer)
@@ -1042,28 +642,6 @@ bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 			return false;
 		}
 	}
-#if defined(ESP32C2)
-	if (s_SysTimer.pTimer == pTimer)
-	{
-		if (s_SysTimer.Running || pCfg->DevNo != ESP32_TIMG_COUNT)
-		{
-			EnableInterrupt(state);
-			return false;
-		}
-		Esp32SysTimerPowerOff(pTimer);
-	}
-	if (pCfg->DevNo == ESP32_TIMG_COUNT)
-	{
-		success = Esp32SysTimerInit(pTimer, pCfg);
-		EnableInterrupt(state);
-		if (success)
-		{
-			Esp32GlobalIrqEnable();
-		}
-		return success;
-	}
-#endif
-	pData = &s_Timer[pCfg->DevNo];
 	if (pData->pTimer != NULL)
 	{
 		EnableInterrupt(state);
@@ -1157,7 +735,7 @@ int TimerGetLowFreqDevCount(void)
 
 int TimerGetHighFreqDevCount(void)
 {
-	return ESP32_TIMER_DEV_COUNT;
+	return ESP32_TIMG_COUNT;
 }
 
 int TimerGetHighFreqDevNo(void)

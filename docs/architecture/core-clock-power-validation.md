@@ -268,7 +268,7 @@ table above identifies the exact firmware used for each board measurement.
 | STM32 | F0, F3, F4, G4, H7, L4 and WBA clock register suites passed. The L152RE library, seven examples and register tests passed in Debug and Release. |
 | STM32H753 | NUCLEO-H753ZI CoreClockTest hardware pass with 0 failures. LF/HF sharing, HF timer counting after release and CPU switching (400/200/400 MHz) passed. All four APBs stayed at 100 MHz through three cycles with readable UART output. Before runtime calibration, the largest error across the 100 ms delay checks at both speeds was 0.384%. Measured factors also passed. The earlier near-200 MHz startup request was verified in the register model. [Board test and timings](../../ARM/ST/STM32H7xx/STM32H753/exemples/CoreClockTest/README.md) |
 | SAM4E and RP2 | Host tests passed for the PLL and CPU clock selections. |
-| ESP32-C | C3 and C6 startup register suites passed. The C2, C5 and C61 libraries and UART examples linked in Debug and Release. |
+| ESP32-C | C3 and C6 startup register suites passed. The C5 and C61 libraries and UART examples linked in Debug and Release. |
 
 ### RE01 board results
 

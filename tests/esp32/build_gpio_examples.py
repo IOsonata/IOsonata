@@ -24,7 +24,7 @@ for chip in ('ESP32C3', 'ESP32C6'):
                       'Vectors_' + chip.lower() + '.c'})
     else:
         names.update({'system_esp32.c', 'Vectors_esp32.c'})
-    names.add('system_esp32_system.c' if chip in ('ESP32C2', 'ESP32C3')
+    names.add('system_esp32_system.c' if chip == 'ESP32C3'
               else 'system_esp32_pcr.c')
     project = BASE / chip / 'lib/ioc'
     selected = []

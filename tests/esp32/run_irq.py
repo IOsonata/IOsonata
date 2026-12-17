@@ -6,7 +6,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(prefix='esp32-irq-') as directory:
-    for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
+    for chip in ('ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
         for optimization in ('-O0', '-O2'):
             binary = Path(directory) / (chip + optimization)
             subprocess.run(['g++', '-std=gnu++17', optimization, '-g',
@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='esp32-irq-') as directory:
 
 # Exercise the real UART initializer, clock helper, matrix routing and ISR.
 with tempfile.TemporaryDirectory(prefix='esp32-uart-irq-') as directory:
-    for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
+    for chip in ('ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
         binary = Path(directory) / chip
         subprocess.run(['g++', '-std=gnu++17', '-O2', '-g',
             '-fsanitize=undefined', '-fno-sanitize-recover=all',

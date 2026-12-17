@@ -3,7 +3,7 @@
 
 @brief	Per-chip UART peripheral clock-gating helpers.
 
-C2/C3 use SYSTEM for the peripheral gate and UART CLK_CONF for the
+C3 uses SYSTEM for the peripheral clock enable and UART CLK_CONF for the
 serial clock. C5/C6/C61 use PCR for both; UART CLK_CONF only enables TX/RX.
 The XTAL selector differs between C6 and C5/C61. Preserve UART0's ROM
 console state and reset the other instances before initialization.
@@ -43,8 +43,8 @@ SOFTWARE.
 #include "uart_esp32.h"
 
 
-// C2/C3 use SYSTEM; C5/C6/C61 use PCR. Preserve the ROM console.
-#if defined(ESP32C2) || defined(ESP32C3)
+// C3 uses SYSTEM; C5/C6/C61 use PCR. Preserve the ROM console.
+#if defined(ESP32C3)
 #define SYSTEM_PERIP_CLK_EN0_REG ESP32_REG32(ESP32_SYSTEM_BASE + 0x10U)
 #define SYSTEM_PERIP_RST_EN0_REG ESP32_REG32(ESP32_SYSTEM_BASE + 0x18U)
 

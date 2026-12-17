@@ -3,7 +3,7 @@
 
 @brief	ESP32 GPIO/IO_MUX definitions for the IOsonata RISC-V family.
 
-Covers C2/C3/C5/C6/C61. C61 uses the C5 GPIO matrix layout.  Provides three things:
+Covers C3/C5/C6/C61. C61 uses the C5 GPIO matrix layout.  Provides three things:
   1. Raw register macros (ESP32_GPIO_*_REG32, ESP32_IOMUX_PAD_REG) that
      work uniformly across all supported chips.  Use these in driver
      code that must compile for any chip.
@@ -200,8 +200,8 @@ SOFTWARE.
 /*---------------------------------------------------------------------------
  * GPIO_FUNCn_IN_SEL_CFG and GPIO_FUNCn_OUT_SEL_CFG bit positions and masks.
  *
- * Input selectors: C2/C3 use 5 bits, C6/C61 use 6 bits, C5 uses 7 bits.
- * Output selectors: C2/C3/C6 use 8 bits, C5/C61 use 9 bits.
+ * Input selectors: C3 uses 5 bits, C6/C61 use 6 bits, C5 uses 7 bits.
+ * Output selectors: C3/C6 use 8 bits, C5/C61 use 9 bits.
  * Verified against ESP-IDF v5.4.2 soc/<chip>/register/soc/gpio_reg.h.
  *---------------------------------------------------------------------------*/
 #define ESP32_GPIO_FUNC_IN_SEL_Pos         0U

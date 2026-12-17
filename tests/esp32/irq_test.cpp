@@ -24,7 +24,7 @@ static void EnableInterrupt(uintptr_t Previous)
 }
 
 #include "../../RISCV/Espressif/src/interrupt_esp32.c"
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 #include "../../RISCV/Espressif/src/Vectors_esp32.c"
 #else
 static Esp32IrqHandler s_CpuHandlers[32];
@@ -91,9 +91,7 @@ int main()
 	{
 		ESP32_INTMTX_SOURCE_MAP_REG(source) = ESP32_INTMTX_DISABLED_MAP;
 	}
-#if defined(ESP32C2)
-	uartSource = 18;
-#elif defined(ESP32C3)
+#if defined(ESP32C3)
 	uartSource = 22;
 #elif defined(ESP32C5)
 	uartSource = 48;
@@ -131,7 +129,7 @@ int main()
 	Esp32DisableSourceIrq(uartSource, 8);
 	assert(CpuEnabled(2));
 	assert(ESP32_INTMTX_SOURCE_MAP_REG(uartSource) == 2 + ESP32_INTMTX_CPU_OFFSET);
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 	assert(Esp32DispatchCpuIrq(0x80000000U | (2 + ESP32_INTMTX_CPU_OFFSET)));
 	assert(s_First == 1);
 	assert(!Esp32DispatchCpuIrq(2));
@@ -148,7 +146,7 @@ int main()
 	Esp32InstallIrqHandler(uartSource, 8, Second, ESP32_IRQ_SHARED);
 	assert(Esp32RouteSourceIrq(uartSource, 8, 1));
 	assert(s_CpuHandlers[8] == Esp32C3IntMtxDispatch);
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 	ESP32_INTMTX_INTR_STATUS_0_REG = 1;
 	if (uartSource < 32)
 	{

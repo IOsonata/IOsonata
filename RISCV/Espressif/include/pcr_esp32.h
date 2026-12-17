@@ -4,7 +4,7 @@
 @brief	ESP32 PCR (Peripheral Clock and Reset) controller register
         definitions for ESP32-C5, ESP32-C6 and ESP32-C61.
 
-C2/C3 use SYSTEM instead. The C5/C6/C61 HP UART PCR blocks have a
+C3 uses SYSTEM instead. The C5/C6/C61 HP UART PCR blocks have a
 12-byte stride: bus clock/reset, serial clock, and memory power control.
 C61 adds UART2. XTAL source selectors differ between C6 and C5/C61.
 

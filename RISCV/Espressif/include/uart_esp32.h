@@ -3,7 +3,7 @@
 
 @brief	ESP32 UART register definitions for the IOsonata RISC-V family.
 
-Covers C2 / C3 / C5 / C6 / C61 HP UARTs.  Two layouts share this header:
+Covers C3 / C5 / C6 / C61 HP UARTs.  Two layouts share this header:
 
   * C3:    classic UART layout.  CONF0 at 0x20 is direct R/W; CLK_CONF
            at 0x78; ID register at 0x80; no REG_UPDATE register
@@ -74,10 +74,7 @@ SOFTWARE.
 /*---------------------------------------------------------------------------
  * Per-source-id values.  Verified against IDF interrupts.h.
  *---------------------------------------------------------------------------*/
-#if defined(ESP32C2)
-#  define ESP32_UART_INTR_SOURCE_UART0      17U
-#  define ESP32_UART_INTR_SOURCE_UART1      18U
-#elif defined(ESP32C61)
+#if defined(ESP32C61)
 #  define ESP32_UART_INTR_SOURCE_UART0      40U
 #  define ESP32_UART_INTR_SOURCE_UART1      41U
 #  define ESP32_UART_INTR_SOURCE_UART2      42U
@@ -110,7 +107,7 @@ SOFTWARE.
 /*===========================================================================
  * Layout-divergent offsets.
  *===========================================================================*/
-#if (defined(ESP32C2) || defined(ESP32C3))
+#if defined(ESP32C3)
 // C3 classic layout (no _SYNC suffix; CONF0 directly R/W).
 #  define ESP32_UART_CLKDIV_OFFSET          0x14U
 #  define ESP32_UART_CONF0_OFFSET           0x20U
@@ -248,7 +245,7 @@ SOFTWARE.
 #define ESP32_UART_CONF0_BIT_NUM_Msk        (3UL << ESP32_UART_CONF0_BIT_NUM_Pos)
 #define ESP32_UART_CONF0_STOP_BIT_Pos       4U           //!< 1 / 1.5 / 2 stop bits = 1/2/3.
 #define ESP32_UART_CONF0_STOP_BIT_Msk       (3UL << ESP32_UART_CONF0_STOP_BIT_Pos)
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 #define ESP32_UART_CONF0_TX_FLOW_EN_Pos     15U
 #define ESP32_UART_CONF0_RXFIFO_RST_Pos     17U
 #define ESP32_UART_CONF0_TXFIFO_RST_Pos     18U
@@ -313,7 +310,7 @@ SOFTWARE.
 /*===========================================================================
  * UART_CLK_CONF bit positions (clock source selection and enable).
  *
- * Source selection and core reset fields apply to C2/C3 only.
+ * Source selection and core reset fields apply to C3 only.
  * C5/C6/C61 use PCR; only TX_SCLK_EN and RX_SCLK_EN remain here.
  *===========================================================================*/
 #define ESP32_UART_CLK_CONF_SCLK_DIV_B_Pos   0U
@@ -349,7 +346,7 @@ SOFTWARE.
  *===========================================================================*/
 #define ESP32_UART_ID_REG_UPDATE_Pos        31U
 #define ESP32_UART_ID_REG_UPDATE_Msk        (1UL << ESP32_UART_ID_REG_UPDATE_Pos)
-#if (defined(ESP32C2) || defined(ESP32C3))
+#if defined(ESP32C3)
 #  define ESP32_UART_ID_HIGH_SPEED_Pos      30U
 #  define ESP32_UART_ID_HIGH_SPEED_Msk      (1UL << ESP32_UART_ID_HIGH_SPEED_Pos)
 #endif
@@ -362,7 +359,7 @@ SOFTWARE.
  * the GPIO matrix.  Identical on C5 and C6.  Values verified against
  * IDF gpio_sig_map.h.
  *---------------------------------------------------------------------------*/
-#if (defined(ESP32C2) || defined(ESP32C3))
+#if defined(ESP32C3)
 #define ESP32_U0RXD_IN_IDX                  6U
 #define ESP32_U0TXD_OUT_IDX                 6U
 #define ESP32_U0CTS_IN_IDX                  7U

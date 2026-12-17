@@ -1,6 +1,6 @@
 /**-------------------------------------------------------------------------
 @file startup_clock_test.c
-@brief C2/C3/C5/C61 boot watchdog and clock decoding checks with host MMIO.
+@brief C3/C5/C61 boot watchdog and clock decoding checks with host MMIO.
 @license MIT License
 Copyright (c) 2026 I-SYST inc. All rights reserved.
 ----------------------------------------------------------------------------*/
@@ -9,7 +9,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include <sys/mman.h>
 #include <stdio.h>
 
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 #include "RISCV/Espressif/src/system_esp32_system.c"
 #else
 #include "RISCV/Espressif/src/system_esp32_pcr.c"
@@ -147,33 +147,6 @@ int main(void)
 	TestModemClock();
 	puts("C3 clock and startup MMIO PASS");
 	return 0;
-#elif defined(ESP32C2)
-	root = 0x600C0058;
-	cpu = 0x600C0008;
-	timer = 0x6001F000;
-	REG(root) = 1U << 10;
-	REG(cpu) = 1;
-	SystemCoreClockUpdate();
-	assert(SystemCoreClock == 120000000U);
-	REG(cpu) = 0;
-	SystemCoreClockUpdate();
-	assert(SystemCoreClock == 80000000U);
-	REG(root) = 1;
-	SystemCoreClockUpdate();
-	assert(SystemCoreClock == 20000000U);
-	REG(0x60008084) = (1U << 31) | (1U << 12);
-	REG(timer + 0x48) = (1U << 31) | (1U << 14);
-	REG(0x60020048) = 0x12345678;
-	REG(0x600C0018) = 1U << 29;
-	Esp32SystemInit();
-	assert(REG(root) == 1);
-	assert(REG(0x600C0010) == (1U << 29));
-	assert(REG(0x600C0018) == 0);
-	assert(REG(0x60020048) == 0x12345678);
-	assert(REG(0x60008084) == 0);
-	assert(REG(0x6000809C) == 0);
-	assert(REG(0x600080A0) == (1U << 30));
-	assert(REG(0x600080A4) == 0);
 #else
 #if defined(ESP32C5)
 	root = 0x60096110;

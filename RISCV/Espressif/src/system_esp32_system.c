@@ -7,7 +7,7 @@
 Covers Espressif RISC-V targets that use the legacy SYSTEM (not PCR)
 peripheral for clock and reset control:
 
-    ESP32-C2 and ESP32-C3
+    ESP32-C3
 
 Clock architecture (ESP32-C3 TRM Rev 0.4 section 7, verified against ESP-IDF
 v5.3 hal/esp32c3 clk_tree_ll.h):
@@ -29,7 +29,7 @@ the source, XTAL/RC divider and peripheral clocks unchanged.
 C3 startup selects its performance frequency from g_McuOsc.
 C3 selects the 80 MHz CPU tap by default or 160 MHz when requested, provided
 ROM left the PLL selected. Other root-clock selections and their dividers are
-preserved. C2 preserves the ROM clock setup.
+preserved.
 
 Chip-specific system_espXXXX.c files call Esp32SystemInit() then install
 the trap handler into mtvec.
@@ -151,20 +151,11 @@ SOFTWARE.
  * dim flicker rather than a 9-second reset cycle.
  *---------------------------------------------------------------------*/
 #define RTC_CNTL_BASE               0x60008000UL
-#if defined(ESP32C2)
-#define RTC_CNTL_WDTCONFIG0_REG    (*(volatile uint32_t *)(RTC_CNTL_BASE + 0x0084U))
-#define RTC_CNTL_WDTFEED_REG       (*(volatile uint32_t *)(RTC_CNTL_BASE + 0x0098U))
-#define RTC_CNTL_WDTWPROTECT_REG   (*(volatile uint32_t *)(RTC_CNTL_BASE + 0x009CU))
-#define RTC_CNTL_SWD_CONF_REG      (*(volatile uint32_t *)(RTC_CNTL_BASE + 0x00A0U))
-#define RTC_CNTL_SWD_WPROTECT_REG  (*(volatile uint32_t *)(RTC_CNTL_BASE + 0x00A4U))
-#else
 #define RTC_CNTL_WDTCONFIG0_REG    (*(volatile uint32_t *)(RTC_CNTL_BASE + 0x0090U))
 #define RTC_CNTL_WDTFEED_REG       (*(volatile uint32_t *)(RTC_CNTL_BASE + 0x00A4U))
 #define RTC_CNTL_WDTWPROTECT_REG   (*(volatile uint32_t *)(RTC_CNTL_BASE + 0x00A8U))
 #define RTC_CNTL_SWD_CONF_REG      (*(volatile uint32_t *)(RTC_CNTL_BASE + 0x00ACU))
 #define RTC_CNTL_SWD_WPROTECT_REG  (*(volatile uint32_t *)(RTC_CNTL_BASE + 0x00B0U))
-
-#endif
 
 #define RTC_WDT_WPROTECT_MAGIC      0x50D83AA1UL    /* RTC_CNTL_WDT_WKEY */
 #define RTC_SWD_WPROTECT_MAGIC      0x8F1D312AUL    /* RTC_CNTL_SWD_WKEY - different! */
@@ -268,7 +259,6 @@ static void DisableTimg0Wdt(void)
 	TIMG0_WDTWPROTECT_REG = 0U;
 }
 
-#if !defined(ESP32C2)
 static void DisableTimg1Wdt(void)
 {
 	TIMG1_WDTWPROTECT_REG = TIMG_WDT_WPROTECT_MAGIC;
@@ -276,8 +266,6 @@ static void DisableTimg1Wdt(void)
 	TIMG1_WDTCONFIG0_REG &= ~(TIMG_WDT_EN | TIMG_WDT_FLASHBOOT_MOD_EN);
 	TIMG1_WDTWPROTECT_REG = 0U;
 }
-
-#endif
 
 static void DisableRtcWdt(void)
 {
@@ -296,10 +284,6 @@ static void DisableSuperWdt(void)
 
 static void EnableSysTimer(void)
 {
-#if defined(ESP32C2)
-	*(volatile uint32_t *)(SYSTEM_BASE + 0x10U) |= 1UL << 29;
-	*(volatile uint32_t *)(SYSTEM_BASE + 0x18U) &= ~(1UL << 29);
-#endif
 	SYSTIMER_CONF_REG |= (SYSTIMER_CLK_EN | SYSTIMER_TIMER_UNIT0_WORK_EN);
 }
 
@@ -362,9 +346,7 @@ static void Esp32EnablePerfCounter(void)
 void Esp32SystemInit(void)
 {
 	DisableTimg0Wdt();
-#if !defined(ESP32C2)
 	DisableTimg1Wdt();
-#endif
 	DisableRtcWdt();
 	DisableSuperWdt();
 
@@ -418,11 +400,7 @@ void SystemCoreClockUpdate(void)
 		{
 			uint32_t per = (SYSTEM_CPU_PER_CONF_REG & SYSTEM_CPUPERIOD_SEL_Msk)
 			               >> SYSTEM_CPUPERIOD_SEL_Pos;
-#if defined(ESP32C2)
-			SystemCoreClock = per < 2U ? (per == 1U ? 120000000UL : 80000000UL) : 0U;
-#else
 			SystemCoreClock = per < 2U ? (per == 1U ? 160000000UL : 80000000UL) : 0U;
-#endif
 			break;
 		}
 		case 2U: /* RC_FAST ~17.5 MHz */
@@ -438,7 +416,7 @@ void SystemCoreClockUpdate(void)
 			break;
 	}
 
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 	if (sel == 0U || sel == 2U)
 	{
 		SystemCoreClock /= (SYSTEM_SYSCLK_CONF_REG & 0x3FFU) + 1U;
@@ -465,11 +443,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 		return 0;
 	}
 	SystemCoreClockUpdate();
-#if defined(ESP32C2)
-	return SystemCoreClock > 40000000U ? 40000000U : SystemCoreClock;
-#else
 	return SystemCoreClock > 80000000U ? 80000000U : SystemCoreClock;
-#endif
 }
 
 // APB feeds several devices. A request reports the current bus rate.

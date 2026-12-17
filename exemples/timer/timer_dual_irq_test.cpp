@@ -126,7 +126,6 @@ int main(void)
 	uint32_t stopped[2];
 	uint32_t singleStart[2];
 	uint32_t singleEnd[2];
-	uint32_t frequency;
 	uint64_t period;
 	int failures;
 	int count;
@@ -182,10 +181,8 @@ int main(void)
 	}
 	for (i = 0; i < count; i++)
 	{
-		frequency = TimerGetFrequency(timers[i]);
-		printf("  timer %d: requested %lu Hz, selected %lu Hz\r\n", i,
-			(unsigned long)config.Freq, (unsigned long)frequency);
-		Check("timer frequency reported", frequency != 0U, &failures);
+		Check("timer frequency is 1 MHz",
+			TimerGetFrequency(timers[i]) == 1000000U, &failures);
 		Check("timer has an alarm", TimerGetMaxTrigger(timers[i]) > 0, &failures);
 	}
 	period = s_Timer0.EnableTimerTrigger(0, (uint32_t)100U,

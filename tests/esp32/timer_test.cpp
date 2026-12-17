@@ -13,21 +13,8 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #define __INTERRUPT_H__
 static uintptr_t s_Masked;
 static unsigned s_HfRequests;
-static bool s_HfAvailable = true;
-#if defined(ESP32C2)
-static void TimerWait(void);
-#endif
-#if defined(ESP32C2)
-McuOsc_t g_McuOsc = {
-	.CoreOsc = { .Type = OSC_TYPE_XTAL, .Freq = 40000000U },
-};
-#endif
 bool SystemHighFreqClockEnable(void)
 {
-	if (!s_HfAvailable)
-	{
-		return false;
-	}
 	s_HfRequests++;
 	return true;
 }
@@ -72,27 +59,6 @@ struct Register {
 
 		s_Regs[Address] = Value;
 		base = Address & ~uintptr_t(0xFFF);
-		offset = Address - base;
-#if defined(ESP32C2)
-		if (base == ESP32_SYSTIMER_BASE)
-		{
-			if (offset == 0x08)
-			{
-				s_Regs[Address] |= 1U << 29;
-			}
-			if (offset == 0x60)
-			{
-				s_Regs[base + 0x48] = s_Regs[base + 0x14];
-				s_Regs[base + 0x4C] = s_Regs[base + 0x18];
-			}
-			if (offset == 0x6C)
-			{
-				s_Regs[base + 0x68] &= ~Value;
-				s_Regs[base + 0x70] &= ~Value;
-			}
-			return;
-		}
-#endif
 		if (base != ESP32_TIMG0_BASE
 #ifdef ESP32_TIMG1_BASE
 			&& base != ESP32_TIMG1_BASE
@@ -101,6 +67,7 @@ struct Register {
 		{
 			return;
 		}
+		offset = Address - base;
 		if (offset == 0x0C)
 		{
 			s_Regs[Address] = 0;
@@ -131,7 +98,7 @@ struct Register {
 #define ESP32_REG32(addr) Register{uintptr_t(addr)}
 #include "../../RISCV/Espressif/src/timer_esp32.cpp"
 #include "../../RISCV/Espressif/src/interrupt_esp32.c"
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 #include "../../RISCV/Espressif/src/Vectors_esp32.c"
 #else
 static Esp32IrqHandler s_HostHandlers[32];
@@ -154,18 +121,6 @@ void Esp32C3ClearSourceIrqHandler(uint32_t Source)
 	(void)Source;
 }
 void Esp32C3IntMtxDispatch(void) {}
-#endif
-
-#if defined(ESP32C2)
-bool SystemLowFreqClockEnable(void) { return false; }
-void SystemLowFreqClockDisable(void) {}
-uint32_t SystemHighFreqClockStartTime(void) { return 0; }
-uint32_t SystemLowFreqClockStartTime(void) { return 0; }
-#define IRQ_PRIO_LOW 1
-#define __IDELAY_H__
-#define __WFI TimerWait
-#include "../../src/sdelay.cpp"
-#include "../../src/coredev/timer.cpp"
 #endif
 
 static unsigned s_Events;
@@ -191,257 +146,6 @@ static void SetCount(unsigned DevNo, uint64_t Count)
 	s_Regs[s_TimerBases[DevNo] + 4] = uint32_t(Count);
 	s_Regs[s_TimerBases[DevNo] + 8] = uint32_t(Count >> 32);
 }
-
-#if defined(ESP32C2)
-static void SetSysCount(uint64_t Count)
-{
-	s_Regs[ESP32_SYSTIMER_BASE + 0x48] = uint32_t(Count >> 32) & 0xFFFFFU;
-	s_Regs[ESP32_SYSTIMER_BASE + 0x4C] = uint32_t(Count);
-}
-
-static void FireSysTimer(void)
-{
-	uintptr_t state;
-
-	state = DisableInterrupt();
-	s_Regs[ESP32_SYSTIMER_BASE + 0x70] |= 4U;
-	assert(Esp32DispatchCpuIrq(0x8000000BU));
-	EnableInterrupt(state);
-}
-
-static void TimerWait(void)
-{
-	uint64_t elapsed;
-	uint64_t count;
-
-	assert(s_Masked && s_SDelayTimer.Freq != 0U);
-	if (s_SDelayTimer.DevNo == 1)
-	{
-		assert(s_SysTimer.Running && s_SysTimer.TriggerActive);
-		elapsed = s_SysTimer.TriggerTicks * 1000000ULL / s_SDelayTimer.Freq;
-		SetSysCount(s_SysTimer.Deadline);
-		if (s_Timer[0].Running)
-		{
-			count = Esp32Count(s_Timer[0].pTimer);
-			SetCount(0, count + elapsed * s_Timer[0].pTimer->Freq / 1000000U);
-		}
-		FireSysTimer();
-	}
-	else
-	{
-		assert(s_SDelayTimer.DevNo == 0 && s_Timer[0].TriggerActive);
-		elapsed = s_Timer[0].TriggerTicks * 1000000ULL / s_SDelayTimer.Freq;
-		SetCount(0, s_Timer[0].Deadline);
-		if (s_SysTimer.Running)
-		{
-			count = TimerGetTickCount(s_SysTimer.pTimer);
-			SetSysCount(count + elapsed * s_SysTimer.pTimer->Freq / 1000000U);
-		}
-		Esp32Tg0Handler();
-	}
-}
-
-static void TestSysTimer(void)
-{
-	const uint32_t preserved[] = { 0x4U, 0xCU, 0x10U, 0x1CU, 0x20U, 0x24U, 0x28U,
-		0x34U, 0x38U, 0x40U, 0x44U, 0x50U, 0x54U, 0x5CU };
-	TimerDev_t timer = {};
-	TimerDev_t other = {};
-	TimerDev_t saved;
-	TimerDev_t reference = {};
-	Timer cppTimer;
-	TimerCfg_t cfg = {};
-	std::map<uintptr_t, uint32_t> registers;
-	uint64_t count;
-	uint64_t actual;
-	uint32_t events;
-	uint32_t conf;
-	uintptr_t addr;
-	int i;
-
-	// System Core owns unit 0. Preserve it and the other two comparators.
-	conf = (1U << 31) | (1U << 30) | (1U << 28) | (3U << 23);
-	s_Regs[ESP32_SYSTIMER_BASE] = conf;
-	for (addr = 4; addr <= 0x70; addr += 4)
-	{
-		s_Regs[ESP32_SYSTIMER_BASE + addr] = 0x01234567U + addr;
-	}
-	s_Regs[ESP32_SYSTIMER_BASE + 0x64] = 3U;
-	s_Regs[ESP32_SYSTIMER_BASE + 0x70] = 3U;
-	registers = s_Regs;
-	cfg.DevNo = 1;
-	cfg.Freq = 1000000;
-	cfg.EvtHandler = Event;
-	assert(TimerInit(&timer, &cfg));
-	assert(timer.Freq == 16000000 && timer.nsPeriod == 63 && timer.nsSetup == 0);
-	assert(TimerGetHighFreqDevCount() == 2 && TimerGetMaxTrigger(&timer) == 1);
-	assert(timer.FindAvailTrigger(&timer) == 0);
-	assert(s_Regs[ESP32_INTMTX_BASE + 28 * 4] == 11);
-	assert(TimerGetTickCount(&timer) == 0 && s_HfRequests == 1);
-	saved = timer;
-	registers = s_Regs;
-	assert(!TimerInit(&other, &cfg));
-	assert(!TimerInit(&timer, &cfg));
-	assert(s_Regs == registers && memcmp(&timer, &saved, sizeof(timer)) == 0);
-	cfg.DevNo = 0;
-	assert(!TimerInit(&timer, &cfg));
-	assert(TimerInit(&reference, &cfg));
-	cfg.DevNo = 1;
-	assert(!TimerInit(&reference, &cfg));
-	assert(TimerPowerOff(&reference));
-
-	SetSysCount((1ULL << 32) + 42);
-	assert(TimerGetTickCount(&timer) == (1ULL << 32) + 42);
-	SetSysCount((1ULL << 52) - 2);
-	assert(TimerGetTickCount(&timer) == (1ULL << 52) - 2);
-	SetSysCount(3);
-	assert(TimerGetTickCount(&timer) == (1ULL << 52) + 3);
-	TimerReset(&timer);
-	assert(TimerGetTickCount(&timer) == 0);
-	assert(TimerSetFrequency(&timer, 1) == 16000000);
-	assert(TimerSetFrequency(&timer, UINT32_MAX) == 16000000);
-	assert(TimerSetFrequency(&timer, 0) == 16000000);
-	assert(nsTimerEnableTrigger(&timer, 1, 1000, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 0);
-	assert(nsTimerEnableTrigger(&timer, 0, 0, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 0);
-	assert(nsTimerEnableTrigger(&timer, 0, 1, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 250);
-	TimerDisableTrigger(&timer, 0);
-	actual = nsTimerEnableTrigger(&timer, 0, UINT64_MAX, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr);
-	assert(actual > 0 && actual < UINT64_MAX);
-	assert(s_SysTimer.TriggerTicks < (1ULL << 51));
-	TimerDisableTrigger(&timer, 0);
-
-	events = s_Events;
-	assert(nsTimerEnableTrigger(&timer, 0, 10000000, TIMER_TRIG_TYPE_SINGLE, Trigger, &s_Triggers) == 10000000);
-	assert(timer.FindAvailTrigger(&timer) == -1);
-	assert(s_Regs[ESP32_SYSTIMER_BASE + 0x3C] == 1U << 31);
-	SetSysCount(160000);
-	FireSysTimer();
-	FireSysTimer();
-	assert(s_Events == events + 1 && !s_SysTimer.TriggerActive);
-	assert(!(s_Regs[ESP32_SYSTIMER_BASE] & (1U << 22)));
-	assert(timer.FindAvailTrigger(&timer) == 0);
-	assert(nsTimerEnableTrigger(&timer, 0, 10000000, TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr) == 10000000);
-	SetSysCount(320000);
-	FireSysTimer();
-	assert(s_Events == events + 2 && s_SysTimer.Deadline == 480000);
-	SetSysCount(900000);
-	FireSysTimer();
-	assert(s_Events == events + 3 && s_SysTimer.Deadline == 960000);
-	TimerDisableTrigger(&timer, 0);
-	FireSysTimer();
-	assert(s_Events == events + 3);
-
-	TimerDisable(&timer);
-	TimerDisable(&timer);
-	assert(s_HfRequests == 0);
-	assert((s_Regs[ESP32_SYSTIMER_BASE] & ((1U << 29) | (1U << 22))) == 0);
-	assert(!TimerInit(&other, &cfg));
-	assert(nsTimerEnableTrigger(&timer, 0, 10000000, TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr) == 10000000);
-	assert((s_Regs[ESP32_SYSTIMER_BASE] & (1U << 22)) == 0);
-	assert(TimerSetFrequency(&timer, 1000000) == 16000000 && s_HfRequests == 0);
-	assert(TimerGetTickCount(&timer) == 0);
-	assert(TimerEnable(&timer));
-	assert(TimerEnable(&timer) && s_HfRequests == 1);
-	SetSysCount(160000);
-	FireSysTimer();
-	assert(s_Events == events + 4);
-	TimerDisable(&timer);
-	assert(TimerInit(&timer, &cfg));
-	assert(s_HfRequests == 1 && TimerGetTickCount(&timer) == 0);
-	assert(timer.FindAvailTrigger(&timer) == 0);
-
-	assert(TimerPowerOff(&timer));
-	assert(!TimerPowerOff(&timer) && !TimerEnable(&timer));
-	assert(s_HfRequests == 0);
-	assert(s_Regs[ESP32_SYSTIMER_BASE] == conf);
-	assert(s_Regs[ESP32_SYSTIMER_BASE + 0x64] == 3U);
-	assert(s_Regs[ESP32_SYSTIMER_BASE + 0x70] == 3U);
-	for (i = 0; i < int(sizeof(preserved) / sizeof(preserved[0])); i++)
-	{
-		addr = preserved[i];
-		assert(s_Regs[ESP32_SYSTIMER_BASE + addr] == 0x01234567U + addr);
-	}
-
-	// Refuse an active hardware user or a CPU input routed to another source.
-	for (i = 0; i < 3; i++)
-	{
-		if (i < 2)
-		{
-			s_Regs[ESP32_SYSTIMER_BASE] = conf | (1U << (i == 0 ? 29 : 22));
-		}
-		else
-		{
-			s_Regs[ESP32_SYSTIMER_BASE + 0x64] |= 4U;
-		}
-		registers = s_Regs;
-		assert(!TimerInit(&timer, &cfg) && s_Regs == registers);
-		s_Regs[ESP32_SYSTIMER_BASE] = conf;
-		s_Regs[ESP32_SYSTIMER_BASE + 0x64] = 3U;
-	}
-	s_Regs[ESP32_INTMTX_BASE + 20 * 4] = 11U;
-	registers = s_Regs;
-	assert(!TimerInit(&timer, &cfg));
-	assert(s_HfRequests == 0 && s_SysTimer.pTimer == nullptr && s_Regs == registers);
-	s_Regs[ESP32_INTMTX_BASE + 20 * 4] = ESP32_INTMTX_DISABLED_MAP;
-	s_HfAvailable = false;
-	registers = s_Regs;
-	assert(!TimerInit(&timer, &cfg) && s_HfRequests == 0 && s_Regs == registers);
-	s_HfAvailable = true;
-	g_McuOsc.CoreOsc.Freq = 0;
-	assert(!TimerInit(&timer, &cfg) && s_HfRequests == 0);
-	g_McuOsc.CoreOsc.Freq = 26000000;
-	assert(TimerInit(&timer, &cfg) && timer.Freq == 10400000);
-	SetSysCount(10400000);
-	assert(TimerGetMicrosecond(&timer) == 1000000);
-	TimerDisable(&timer);
-	g_McuOsc.CoreOsc.Freq = 40000000;
-	assert(!TimerEnable(&timer) && s_HfRequests == 0);
-	assert(TimerPowerOff(&timer));
-
-	// A released handle cannot control the next owner.
-	assert(TimerInit(&other, &cfg));
-	registers = s_Regs;
-	TimerDisable(&timer);
-	TimerReset(&timer);
-	assert(!TimerEnable(&timer) && TimerGetTickCount(&timer) == 0);
-	assert(TimerSetFrequency(&timer, 1000) == 0);
-	assert(nsTimerEnableTrigger(&timer, 0, 1000, TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 0);
-	assert(s_Regs == registers && s_HfRequests == 1);
-	assert(TimerPowerOff(&other));
-	assert(cppTimer.Init(cfg));
-	assert(cppTimer.Frequency() == 16000000);
-	assert(cppTimer.EnableTimerTrigger(0, uint32_t(100), TIMER_TRIG_TYPE_CONTINUOUS) == 100);
-	events = s_Events;
-	SetSysCount(1600000);
-	FireSysTimer();
-	assert(s_Events == events + 1);
-	cppTimer.Disable();
-	s_HfAvailable = false;
-	assert(!cppTimer.Enable() && s_HfRequests == 0);
-	s_HfAvailable = true;
-	assert(cppTimer.Enable());
-	assert(cppTimer.PowerOff());
-
-	// Run the production sDelay with each timer held as the reference.
-	for (i = 0; i < 2; i++)
-	{
-		cfg.DevNo = i;
-		assert(TimerInit(&reference, &cfg));
-		count = TimerGetMicrosecond(&reference);
-		assert(sDelay(1));
-		assert(TimerGetMicrosecond(&reference) - count >= 999999);
-		assert(TimerGetMicrosecond(&reference) - count <= 1000001);
-		count = TimerGetMicrosecond(&reference);
-		assert(sDelay(65));
-		assert(TimerGetMicrosecond(&reference) - count >= 64999998);
-		assert(TimerGetMicrosecond(&reference) - count <= 65000002);
-		assert(s_HfRequests == 1);
-		assert(TimerPowerOff(&reference));
-		assert(s_HfRequests == 0);
-	}
-	assert(s_Masked == 0);
-}
-#endif
 
 int main()
 {
@@ -472,10 +176,7 @@ int main()
 		PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	assert(mapped == reinterpret_cast<void *>(ESP32_CLIC_BASE));
 #endif
-#if defined(ESP32C2)
-	assert(ESP32_TIMG_COUNT == 1 && s_TimerSources[0] == 23);
-	assert(ESP32_TIMER_APB_HZ == 40000000);
-#elif defined(ESP32C3)
+#if defined(ESP32C3)
 	assert(s_TimerSources[0] == 32 && s_TimerSources[1] == 34);
 #elif defined(ESP32C5)
 	assert(s_TimerSources[0] == 57 && s_TimerSources[1] == 59);
@@ -491,10 +192,10 @@ int main()
 	{
 		ESP32_INTMTX_SOURCE_MAP_REG(source) = ESP32_INTMTX_DISABLED_MAP;
 	}
-	assert(TimerGetHighFreqDevCount() == ESP32_TIMER_DEV_COUNT);
+	assert(TimerGetHighFreqDevCount() == ESP32_TIMG_COUNT);
 	assert(TimerGetLowFreqDevCount() == 0 && TimerGetHighFreqDevNo() == 0);
 	assert(!TimerInit(nullptr, &cfg));
-	cfg.DevNo = ESP32_TIMER_DEV_COUNT;
+	cfg.DevNo = ESP32_TIMG_COUNT;
 	assert(!TimerInit(&duplicate, &cfg));
 	cfg.Freq = 1000000;
 	cfg.EvtHandler = Event;
@@ -508,7 +209,7 @@ int main()
 		assert(s_Regs[ESP32_INTMTX_BASE + s_TimerSources[dev] * 4] ==
 			ESP32_TIMER_CPUINT + dev + ESP32_INTMTX_CPU_OFFSET);
 		base = s_TimerBases[dev];
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 		assert(s_Regs[ESP32_SYSTEM_BASE + 0x10] & (1U << (dev == 0 ? 13 : 15)));
 		assert(s_Regs[base + 0xFC] & (1U << 30));
 #else
@@ -563,9 +264,7 @@ int main()
 	assert(Esp32ClockSelect(0, &divider) == ESP32_TIMER_APB_HZ / 2);
 	assert(Esp32ClockSelect(1, &divider) == ESP32_TIMER_APB_HZ / ESP32_TIMER_MAX_DIV);
 	// 80 MHz / 2 = 40 MHz, / 3 = 26.67 MHz: 33 MHz must choose / 3.
-#if !defined(ESP32C2)
 	assert(Esp32ClockSelect(33000000, &divider) == 26666666);
-#endif
 	actual = Esp32PeriodToTicks(1000, UINT64_MAX, &ticks);
 	assert(actual > UINT64_MAX - 1000000);
 	assert(ticks <= ESP32_TIMER_MAX_TICKS);
@@ -584,7 +283,4 @@ int main()
 	}
 	assert(s_HfRequests == 0);
 	assert(s_Masked == 0);
-#if defined(ESP32C2)
-	TestSysTimer();
-#endif
 }

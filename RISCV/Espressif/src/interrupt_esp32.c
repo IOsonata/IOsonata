@@ -4,7 +4,7 @@
 @brief	Cross-chip peripheral interrupt install for the IOsonata ESP32
         RISC-V family.
 
-INTC (C2 / C3 / C6) and CLIC (C5 / C61) implementations of the API declared in
+INTC (C3 / C6) and CLIC (C5 / C61) implementations of the API declared in
 interrupt_esp32.h.  See the header for the surface and the ownership
 semantics.
 
@@ -82,7 +82,7 @@ bool Esp32RouteSourceIrq(uint32_t source_id, uint32_t cpu_int_id, uint32_t prio)
 		return false;
 	}
 	state = DisableInterrupt();
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 	Esp32InitVectors();
 #endif
 	if (prio == 0)
@@ -130,7 +130,7 @@ void Esp32InstallIrqHandler(uint32_t source_id, uint32_t cpu_int_id,
 		return;
 	}
 	state = DisableInterrupt();
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 	Esp32InitVectors();
 #endif
 	if (mode == ESP32_IRQ_DIRECT)
@@ -161,7 +161,7 @@ bool Esp32EnableSourceIrq(uint32_t source_id, uint32_t cpu_int_id,
 		return false;
 	}
 	state = DisableInterrupt();
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 	Esp32InitVectors();
 #endif
 	if (Esp32C3SetCpuIrqHandler == 0)

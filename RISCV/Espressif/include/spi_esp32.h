@@ -4,10 +4,10 @@
 @brief	ESP32 General-Purpose SPI (GP-SPI2) register definitions for the
         IOsonata RISC-V family.
 
-Covers GP-SPI2 on C2, C3, C5, C6 and C61. SPI0/SPI1 memory controllers
+Covers GP-SPI2 on C3, C5, C6 and C61. SPI0/SPI1 memory controllers
 are reserved for flash/PSRAM and have a different register layout.
 
-GP-SPI2 is at 0x60024000 on C2/C3 and 0x60081000 on C5/C6/C61.
+GP-SPI2 is at 0x60024000 on C3 and 0x60081000 on C5/C6/C61.
 The register offsets are shared; interrupt sources, GPIO matrix signals and
 peripheral clock registers differ. Definitions are checked against ESP-IDF
 v5.5.1 by tests/esp32/check_spi_registers.py.
@@ -58,9 +58,7 @@ SOFTWARE.
  * provide the no-prefix common alias.
  *---------------------------------------------------------------------------*/
 #ifndef ESP32_SPI2_BASE
-#  if   defined(ESP32C2)
-#    define ESP32_SPI2_BASE                 ESP32C2_SPI2_BASE
-#  elif defined(ESP32C3)
+#  if   defined(ESP32C3)
 #    define ESP32_SPI2_BASE                 ESP32C3_SPI2_BASE
 #  elif defined(ESP32C5)
 #    define ESP32_SPI2_BASE                 ESP32C5_GP_SPI2_BASE
@@ -83,9 +81,7 @@ SOFTWARE.
  * On C5/C6 the source is named ETS_GPSPI2_INTR_SOURCE / ETS_GSPI2_INTR_SOURCE
  * but routes the same GP-SPI2 controller.
  *---------------------------------------------------------------------------*/
-#if defined(ESP32C2)
-#  define ESP32_SPI_INTR_SOURCE_SPI2        16U
-#elif defined(ESP32C3)
+#if defined(ESP32C3)
 #  define ESP32_SPI_INTR_SOURCE_SPI2        19U
 #elif defined(ESP32C6)
 #  define ESP32_SPI_INTR_SOURCE_SPI2        72U
@@ -99,7 +95,7 @@ SOFTWARE.
  * GPIO matrix signal indices for four-wire master operation.
  * Board pin maps select these signals through IOPinCfg().
  *---------------------------------------------------------------------------*/
-#if defined(ESP32C2) || defined(ESP32C3) || defined(ESP32C6)
+#if defined(ESP32C3) || defined(ESP32C6)
 #define ESP32_SPI_SCK_SIGNAL                63U
 #define ESP32_SPI_MISO_SIGNAL               64U
 #define ESP32_SPI_MOSI_SIGNAL               65U
@@ -113,7 +109,7 @@ SOFTWARE.
 #define ESP32_SPI_MOSI_SIGNAL               66U
 #endif
 
-#if defined(ESP32C2) || defined(ESP32C3) || defined(ESP32C6)
+#if defined(ESP32C3) || defined(ESP32C6)
 #define ESP32_SPI_CS_SIGNAL 68U
 #elif defined(ESP32C5)
 #define ESP32_SPI_CS_SIGNAL 61U
@@ -128,7 +124,7 @@ SOFTWARE.
 
 /*---------------------------------------------------------------------------
  * PCR offsets for GP-SPI2 bus clock/reset and functional clock selection.
- * C2/C3 use SYSTEM clock/reset registers instead.
+ * C3 uses SYSTEM clock/reset registers instead.
  *---------------------------------------------------------------------------*/
 #if defined(ESP32C5)
 #define ESP32_SPI_PCR_CONF_OFFSET           0x0C4U
@@ -153,7 +149,7 @@ SOFTWARE.
 #endif
 
 /*===========================================================================
- * GP-SPI register offsets (shared across C2 / C3 / C5 / C6 / C61).
+ * GP-SPI register offsets (shared across C3 / C5 / C6 / C61).
  *===========================================================================*/
 #define ESP32_SPI_CMD_OFFSET                0x000U
 #define ESP32_SPI_ADDR_OFFSET               0x004U
@@ -172,7 +168,7 @@ SOFTWARE.
 #define ESP32_SPI_DMA_INT_CLR_OFFSET        0x038U
 #define ESP32_SPI_DMA_INT_RAW_OFFSET        0x03CU
 #define ESP32_SPI_DMA_INT_ST_OFFSET         0x040U
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C6) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C6) || defined(ESP32C61)
 #define ESP32_SPI_DMA_INT_SET_OFFSET        0x044U      //!< Software-trigger DMA interrupts.
 #endif
 #define ESP32_SPI_W0_OFFSET                 0x098U      //!< First of 16 contiguous data buffer registers.
@@ -203,7 +199,7 @@ SOFTWARE.
 #define ESP32_SPI_DMA_INT_CLR_REG(base)     ESP32_REG32((base) + ESP32_SPI_DMA_INT_CLR_OFFSET)
 #define ESP32_SPI_DMA_INT_RAW_REG(base)     ESP32_REG32((base) + ESP32_SPI_DMA_INT_RAW_OFFSET)
 #define ESP32_SPI_DMA_INT_ST_REG(base)      ESP32_REG32((base) + ESP32_SPI_DMA_INT_ST_OFFSET)
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C6) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C6) || defined(ESP32C61)
 #define ESP32_SPI_DMA_INT_SET_REG(base)      ESP32_REG32((base) + ESP32_SPI_DMA_INT_SET_OFFSET)
 #endif
 #define ESP32_SPI_W_REG(base, n)            ESP32_REG32((base) + ESP32_SPI_W0_OFFSET + ((uint32_t)(n) * 4U))
@@ -376,7 +372,7 @@ SOFTWARE.
 #define ESP32_SPI_CLK_GATE_CLK_EN_Msk       (1UL << ESP32_SPI_CLK_GATE_CLK_EN_Pos)
 #define ESP32_SPI_CLK_GATE_MST_CLK_ACTIVE_Pos  1U
 #define ESP32_SPI_CLK_GATE_MST_CLK_ACTIVE_Msk  (1UL << ESP32_SPI_CLK_GATE_MST_CLK_ACTIVE_Pos)
-#define ESP32_SPI_CLK_GATE_MST_CLK_SEL_Pos     2U        //!< C2/C3: 0 = XTAL, 1 = PLL_F80M; other chips select the source in PCR.
+#define ESP32_SPI_CLK_GATE_MST_CLK_SEL_Pos     2U        //!< C3: 0 = XTAL, 1 = PLL_F80M; other chips select the source in PCR.
 #define ESP32_SPI_CLK_GATE_MST_CLK_SEL_Msk     (1UL << ESP32_SPI_CLK_GATE_MST_CLK_SEL_Pos)
 
 #define ESP32_SPI_SLAVE_MODE_Msk (1UL << 26)
