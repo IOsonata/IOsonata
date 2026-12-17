@@ -23,9 +23,8 @@ iopincfg_esp32.c interprets the value as a GPIO matrix signal index:
     IOPINOP_FUNC0 + n   : route matrix signal n to/from this pin
 
 Direction (IOPinDir_INPUT vs IOPINDIR_OUTPUT) selects which side of the
-matrix is programmed.  esp32xx_uart.h exposes ready-made aliases
-(ESP32_PINOP_U0TXD / U0RXD / U1TXD / etc.) so board files don't have
-to know the raw signal index.
+matrix is programmed.  The board gives the signal index n from the
+GPIO matrix signal table of the chip.
 
 @author	Hoang Nguyen Hoan
 @date	May 2026
@@ -62,18 +61,17 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define CRYPTO_TEST_UART_DEBUG
 
 #include "coredev/iopincfg.h"
-#include "esp32xx_uart.h"
 
 // ESP32-C6 UART console
 #define UART_DEVNO          0
 
 #define UART_RX_PORT        0
 #define UART_RX_PIN         17
-#define UART_RX_PINOP       ESP32_PINOP_U0RXD
+#define UART_RX_PINOP       IOPINOP_FUNC6
 
 #define UART_TX_PORT        0
 #define UART_TX_PIN         16
-#define UART_TX_PINOP       ESP32_PINOP_U0TXD
+#define UART_TX_PINOP       IOPINOP_FUNC6
 
 #define UART_CTS_PORT       -1
 #define UART_CTS_PIN        -1

@@ -2,13 +2,13 @@
 #pragma once
 
 // ESP32-C2 SPI2; see the SPI LCD wiring table.
-#include "esp32xx_spi.h"
+#include "coredev/iopincfg.h"
 #define SPI_DEVNO 0
 #define SPI_RATE 8000000U
 #define LVGL_SPI_DMA false
-#define LCD_SCK 0, 6, ESP32_PINOP_SPI2_SCK
-#define LCD_MISO 0, 7, ESP32_PINOP_SPI2_MISO
-#define LCD_MOSI 0, 2, ESP32_PINOP_SPI2_MOSI
+#define LCD_SCK 0, 6, (IOPINOP_FUNC0 + 63)
+#define LCD_MISO 0, 7, (IOPINOP_FUNC0 + 64)
+#define LCD_MOSI 0, 2, (IOPINOP_FUNC0 + 65)
 #define LCD_CS 0, 3
 #define LCD_DC 0, 4
 
