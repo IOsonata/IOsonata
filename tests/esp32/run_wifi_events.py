@@ -3,7 +3,8 @@
 """Compare C6 foreground Wi-Fi dispatch with the pinned vendor ppTask on RV32.
 
 Requires GNU RISC-V GCC, Python unicorn and pyelftools, and install_esp32_wifi.py.
-Only queue and handler calls are observed. This does not emulate a Wi-Fi radio.
+Also execute the vendor create/post/delete path with the fixed queue and the
+application event queue. Hardware handlers are observed, not emulated.
 """
 import argparse
 from collections import Counter, deque
@@ -31,22 +32,28 @@ HANDLERS = {
 }
 SUPPORT = r'''
 #include "wifi_osi_esp32c6.h"
+#include "app_evt_handler.h"
 extern "C" {
 void ppTask(void *);
+int pp_post(uint32_t, uint32_t);
+int pp_create_task(void);
+int pp_delete_task(void);
+int64_t test_time(void);
+uint32_t config_get_wifi_task_stack_size(void);
 void test_tx(void);
 void test_config(void *);
 void test_timer(void *);
-int32_t test_give(void *) { return 0; }
-int32_t test_receive(void *, void *, uint32_t) { return 0; }
-int32_t test_send(void *, void *, uint32_t) { return 0; }
-int32_t test_send_isr(void *, void *, void *) { return 0; }
-uint32_t test_waiting(void *) { return 0; }
-uint32_t test_lock(void *) { return 0; }
-void test_unlock(void *, uint32_t) {}
-void test_free_queue(void *) {}
-void test_delete(void *p) { Esp32WifiTaskDelete(p); }
-int32_t test_ms_ticks(uint32_t n) { return n; }
-void wifi_log(int, int, int, const char *, ...) {}
+int32_t test_give(void *);
+int32_t test_receive(void *, void *, uint32_t);
+int32_t test_send(void *, void *, uint32_t);
+int32_t test_send_isr(void *, void *, void *);
+uint32_t test_waiting(void *);
+uint32_t test_lock(void *);
+void test_unlock(void *, uint32_t);
+void test_free_queue(void *);
+void test_delete(void *p);
+int32_t test_ms_ticks(uint32_t n);
+void wifi_log(int, int, int, const char *, ...);
 Esp32WifiOsi_t test_ops = {
     ._version = 8,
     ._wifi_int_disable = test_lock,
@@ -58,6 +65,7 @@ Esp32WifiOsi_t test_ops = {
     ._queue_msg_waiting = test_waiting,
     ._task_delete = test_delete,
     ._task_ms_to_tick = test_ms_ticks,
+    ._esp_timer_get_time = test_time,
     ._wifi_delete_queue = test_free_queue,
     ._magic = (int32_t)0xdeadbeaf,
 };
@@ -71,10 +79,67 @@ void *g_intr_lock_mux = (void *)0x5555;
 void (*g_net80211_tx_func)(void) = test_tx;
 void (*g_config_func)(void *) = test_config;
 void (*g_timer_func)(void *) = test_timer;
+uint32_t g_wifi_menuconfig[14];
+uint32_t test_unrelated_count;
+uint32_t test_in_wifi;
+uint32_t test_completed;
+uint32_t test_message[2];
+int32_t test_wake;
+
+int64_t test_time(void) { return 0; }
+uint32_t config_get_wifi_task_stack_size(void) { return 3584; }
+int32_t test_give(void *) { return 0; }
+int32_t test_receive(void *, void *, uint32_t) { return 0; }
+int32_t test_send(void *, void *, uint32_t) { return 0; }
+int32_t test_send_isr(void *, void *, void *) { return 0; }
+uint32_t test_waiting(void *) { return 0; }
+uint32_t test_lock(void *) { return 0; }
+void test_unlock(void *, uint32_t) {}
+void test_free_queue(void *) {}
+void test_delete(void *p) { Esp32WifiTaskDelete(p); }
+int32_t test_ms_ticks(uint32_t n) { return n; }
+void wifi_log(int, int, int, const char *, ...) {}
 int test_create(void *entry, void *handle) {
     return Esp32WifiTaskCreate(entry, "wifi", 3584, nullptr, 23, handle, 0);
 }
 int test_process(void) { return Esp32WifiProcess(); }
+int test_bridge_init(void) {
+	return AppEvtHandlerInit(nullptr, 0) && Esp32WifiEventInit(&test_ops);
+}
+void test_unrelated(uint32_t, void *) { test_unrelated_count++; }
+void test_complete(void *completion) {
+	test_in_wifi = test_ops._task_get_current_task() == pp_task_hdl;
+	test_completed++;
+	test_ops._semphr_give(completion);
+}
+int test_fill_app(void) {
+	int i;
+	for (i = 0; i < APPEVT_HANDLER_QUE_DEFAULT_SIZE; i++) {
+		if (!AppEvtHandlerQue(0, nullptr, test_unrelated)) {
+			break;
+		}
+	}
+	return i;
+}
+int test_app_exec(void) { return AppEvtHandlerExec(); }
+int test_app_pending(void) { return AppEvtHandlerPending(); }
+void *test_completion_create(uint32_t max, uint32_t initial) {
+	return test_ops._semphr_create(max, initial);
+}
+int test_completion_take(void *p, uint32_t wait) { return test_ops._semphr_take(p, wait); }
+int test_completion_give(void *p) { return test_ops._semphr_give(p); }
+void test_completion_delete(void *p) { test_ops._semphr_delete(p); }
+void *test_caller_completion(void) { return test_ops._wifi_thread_semphr_get(); }
+void *test_current(void) { return test_ops._task_get_current_task(); }
+uint32_t test_count(void) { return test_ops._queue_msg_waiting(xphyQueue); }
+int test_queue_irq(uint32_t id, uint32_t arg) {
+	test_message[0] = id;
+	test_message[1] = arg;
+	test_wake = 99;
+	return test_ops._queue_send_from_isr(xphyQueue, test_message, &test_wake);
+}
+int test_queue_receive(void) { return test_ops._queue_recv(xphyQueue, test_message, 0); }
+
 }
 '''
 
@@ -101,21 +166,36 @@ def build(out, prefix, package, opt):
     source.write_text(SUPPORT)
     flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', '-msmall-data-limit=0',
              '-ffunction-sections', '-fdata-sections', opt,
-             '-I' + str(ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include')]
+             '-I' + str(ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include'),
+             '-I' + str(ROOT / 'include')]
     objects = [obj]
-    for path in (source, ROOT / 'RISCV/Espressif/src/wifi_evt_esp32c6.cpp', stub):
+    for path in (source, ROOT / 'RISCV/Espressif/src/wifi_evt_esp32c6.cpp',
+                 ROOT / 'src/app_evt_handler.cpp', ROOT / 'src/app_run.cpp', stub):
         target = out / (path.stem + '.o')
         subprocess.run([prefix + 'g++', '-std=gnu++23', '-fno-exceptions', '-fno-rtti',
                         *flags, '-c', path, '-o', target], check=True)
         objects.append(target)
+    fifo = out / 'cfifo.o'
+    subprocess.run([prefix + 'gcc', '-std=gnu17', *flags, '-c', ROOT / 'src/cfifo.c',
+                    '-o', fifo], check=True)
+    objects.append(fifo)
+    runtime = [subprocess.check_output([prefix + 'gcc', *flags,
+               '-print-file-name=' + name], text=True).strip()
+               for name in ('libc.a', 'libgcc.a')]
     elf = out / 'events.elf'
     # The processor calls real archive handlers on an MCU. For this comparison
     # each handler is intercepted. Unreachable references inside those handlers
     # need no synthetic hardware implementations; fail if execution reaches zero.
     subprocess.run([prefix + 'ld', '--gc-sections', '--no-relax',
                     '--unresolved-symbols=ignore-all', '-Ttext=0x10000', '-Tdata=0x80000',
-                    '-e', 'test_create', '-u', 'ppTask', '-u', 'pp_post', '-u', 'test_process',
-                    *objects, '-o', elf], check=True)
+                    '-e', 'test_create', '-u', 'ppTask', '-u', 'pp_post', '-u', 'pp_create_task',
+                    '-u', 'pp_delete_task', *[v for n in ('test_process', 'test_bridge_init',
+                    'test_fill_app', 'test_app_exec', 'test_app_pending', 'test_complete',
+                    'test_completion_create', 'test_completion_take', 'test_completion_give',
+                    'test_completion_delete', 'test_caller_completion', 'test_current',
+                    'test_count', 'test_queue_irq', 'test_queue_receive') for v in ('-u', n)],
+                    *objects, '--start-group', *runtime, '--end-group',
+                    '-o', elf], check=True)
     return elf
 
 
@@ -249,7 +329,7 @@ class Machine:
         self.cpu.reg_write(UC_RISCV_REG_RA, 0x10000 + 0xff000)
         for index, arg in enumerate(args):
             self.cpu.reg_write(UC_RISCV_REG_A0 + index, arg)
-        self.cpu.emu_start(self.symbols[name], 0, count=100000)
+        self.cpu.emu_start(self.symbols[name], 0, count=1000000)
         assert self.done is not None, (name, hex(self.cpu.reg_read(UC_RISCV_REG_PC)))
         return self.cpu.reg_read(UC_RISCV_REG_A0)
 
@@ -303,6 +383,160 @@ def check(elf):
     return len(cases) + 4
 
 
+class QueueMachine(Machine):
+    """Run the production queue/completion callbacks, CFIFO and app dispatch.
+
+    Only the clock, vendor lock and hardware handlers are intercepted. Queue
+    storage, completion flags and application queue refusals execute on RV32.
+    """
+    def __init__(self, elf):
+        self.now = 0
+        self.logs = []
+        super().__init__(elf, reference=True)
+        for name in ('xphyQueue', 's_wifi_queue', 'pp_task_hdl',
+                     's_pp_task_create_sem', 's_pp_task_del_sem'):
+            self.put(name, 0)
+        self.hooks[self.symbols['test_time']] = 'test_time'
+        assert self.call('test_bridge_init') == 1
+        assert self.call('pp_create_task') == 0
+        assert self.get('pp_task_hdl') and self.get('s_wifi_queue') and self.get('xphyQueue')
+        assert self.get('s_pp_task_create_sem') == 0
+        assert self.call('test_count') == self.call('test_app_pending') == 0
+        self.trace.clear()
+
+    def hook(self, uc, address, size, data):
+        name = self.hooks.get(address)
+        if name == 'test_time':
+            self.now += 250
+            uc.reg_write(UC_RISCV_REG_A0 + 1, self.now >> 32)
+            self.reply(self.now & 0xffffffff)
+        elif name == 'wifi_log':
+            args = [uc.reg_read(UC_RISCV_REG_A0 + i) for i in range(4)]
+            message = bytes(uc.mem_read(args[3], 120)).split(b'\0')[0]
+            assert b'assert' not in message and b'fail' not in message, message
+            self.logs.append(message)
+            self.reply()
+        else:
+            super().hook(uc, address, size, data)
+
+    def drain(self):
+        for unused in range(10):
+            if self.call('test_app_exec') == 0:
+                return
+        raise AssertionError('Application work did not drain')
+
+    def handlers(self):
+        return [event for event in self.trace if event[0] in HANDLERS]
+
+
+def check_queue(elf):
+    machine = QueueMachine(elf)
+    # pp_post must defer hardware work to the application queue. Coalescing
+    # remains in the actual vendor producer, not the queue implementation.
+    assert machine.call('pp_post', 1, 0) == 0
+    assert machine.call('pp_post', 1, 0) == 0
+    assert machine.call('test_count') == 1 and not machine.handlers()
+    machine.drain()
+    assert machine.handlers() == [('ppProcessTxQ', 1)]
+    assert machine.call('test_count') == 0 and not any(machine.counter())
+
+    # A refused app event must be retried by the existing AppCheckStatus path.
+    machine = QueueMachine(elf)
+    assert machine.call('test_fill_app') == 4
+    assert machine.call('pp_post', 25, 0) == 0
+    assert machine.call('test_count') == 1 and not machine.handlers()
+    machine.drain()
+    assert machine.get('test_unrelated_count') == 4
+    assert machine.handlers() == [('wdevProcessRxSucDataAll',)]
+    assert not any(machine.counter())
+
+    # A blocking command services Wi-Fi only, even with unrelated app events
+    # waiting. ioctl's task identity must distinguish dispatch from the caller.
+    machine = QueueMachine(elf)
+    completion = machine.call('test_caller_completion')
+    assert completion and completion == machine.call('test_caller_completion')
+    assert machine.call('test_current') != machine.get('pp_task_hdl')
+    machine.put('g_config_func', machine.symbols['test_complete'])
+    assert machine.call('test_fill_app') == 4
+    assert machine.call('pp_post', 6, completion) == 0
+    assert machine.call('test_completion_take', completion, 0xffffffff) == 1
+    assert machine.get('test_completed') == machine.get('test_in_wifi') == 1
+    assert machine.get('test_unrelated_count') == 0
+    assert machine.call('test_current') != machine.get('pp_task_hdl')
+    machine.drain()
+    assert machine.get('test_unrelated_count') == 4
+    assert machine.get('test_completed') == 1
+
+    # Ordinary stop/start cycles exercise the archive's completion handshakes
+    # and fixed storage reuse, including an app callback queued before stop.
+    machine = QueueMachine(elf)
+    queue = machine.get('xphyQueue')
+    for cycle in range(5):
+        assert machine.call('pp_post', 7, cycle) == 0
+        machine.call('pp_delete_task')
+        assert machine.handlers()[-1] == ('test_timer', cycle)
+        assert machine.get('pp_task_hdl') == machine.get('s_wifi_queue') == 0
+        assert machine.get('s_pp_task_del_sem') == 0
+        assert machine.call('test_count') == 0 and not any(machine.counter())
+        machine.drain()
+        assert machine.call('pp_create_task') == 0
+        assert machine.get('xphyQueue') == queue
+
+    # Exercise all 200 slots and wraparound through the actual IRQ callback.
+    # Read these raw queue messages directly: they did not pass through pp_post
+    # and therefore must not be dispatched against its pending counters.
+    machine = QueueMachine(elf)
+    for cycle in range(2):
+        for index in range(200):
+            assert machine.call('test_queue_irq', index, index + cycle * 200) == 1
+            assert machine.get('test_wake') == 0
+        assert machine.call('test_count') == 200
+        assert machine.call('test_queue_irq', 999, 999) == 0
+        for index in range(200):
+            assert machine.call('test_queue_receive') == 1
+            value = struct.unpack('<II', machine.cpu.mem_read(machine.symbols['test_message'], 8))
+            assert value == (index, index + cycle * 200)
+        assert machine.call('test_queue_receive') == 0
+    machine.drain()
+    assert not machine.handlers()
+
+    # The archive waits up to ten ticks for foreground queue publication.
+    # A full queue can progress without dispatching unrelated app callbacks.
+    machine = QueueMachine(elf)
+    assert machine.call('test_fill_app') == 4
+    for index in range(200):
+        assert machine.call('pp_post', 7, index) == 0
+    assert machine.call('test_count') == 200
+    assert machine.call('pp_post', 6, 201) == 0
+    assert machine.handlers() == [('test_timer', index) for index in range(200)]
+    assert machine.get('test_unrelated_count') == 0
+    machine.drain()
+    assert machine.handlers()[-1] == ('test_config', 201)
+    assert machine.get('test_unrelated_count') == 4 and not any(machine.counter())
+
+    # Fixed binary completions: zero wait, finite timeout, consume-once and
+    # storage reuse. No RTOS counting semaphore behavior is supplied.
+    machine = QueueMachine(elf)
+    assert machine.call('test_completion_create', 2, 0) == 0
+    assert machine.call('test_completion_create', 1, 2) == 0
+    handles = [machine.call('test_completion_create', 1, 0) for unused in range(4)]
+    assert all(handles) and len(set(handles)) == 4
+    assert machine.call('test_completion_create', 1, 0) == 0
+    for handle in handles:
+        assert machine.call('test_completion_take', handle, 0) == 0
+        start = machine.now
+        assert machine.call('test_completion_take', handle, 3) == 0
+        assert machine.now - start >= 3000
+        assert machine.call('test_completion_give', handle) == 1
+        assert machine.call('test_completion_give', handle) == 0
+        assert machine.call('test_completion_take', handle, 0) == 1
+        assert machine.call('test_completion_take', handle, 0) == 0
+        machine.call('test_completion_delete', handle)
+    handle = machine.call('test_completion_create', 1, 1)
+    assert handle in handles and machine.call('test_completion_take', handle, 0) == 1
+    return 7
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', default='riscv-none-elf-')
@@ -313,6 +547,8 @@ def main():
             elf = build(Path(directory), args.prefix, args.package, opt)
             count = check(elf)
             print(f'ESP32-C6 Wi-Fi events {opt}: {count} archive comparisons/checks PASS')
+            count = check_queue(elf)
+            print(f'ESP32-C6 Wi-Fi queue {opt}: {count} integration checks PASS')
 
 
 if __name__ == '__main__':

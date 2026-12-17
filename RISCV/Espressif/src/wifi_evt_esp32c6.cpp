@@ -32,6 +32,8 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include <string.h>
+#include "app_evt_handler.h"
 #include "wifi_osi_esp32c6.h"
 
 // libpp.a c1f74dcf9151ae21b7a3850b90952796a2806358. These symbols
@@ -84,10 +86,351 @@ static_assert(offsetof(Esp32WifiOsi_t, _wifi_int_disable) == 40, "C6 Wi-Fi lock 
 static_assert(offsetof(Esp32WifiOsi_t, _queue_recv) == 116, "C6 Wi-Fi queue ABI");
 static_assert(offsetof(Esp32WifiOsi_t, _wifi_delete_queue) == 380, "C6 Wi-Fi queue ABI");
 
+typedef struct {
+	hCFifo_t Handle;
+	void *pStorage;
+} WifiQueue_t;
+
+typedef struct {
+	bool Used;
+	bool Ready;
+} WifiCompletion_t;
+
+#define WIFI_COMPLETION_COUNT 4
+
+alignas(CFifo_t) static uint8_t s_QueueMem[CFIFO_TOTAL_MEMSIZE(WIFI_MESSAGE_COUNT, sizeof(WifiMessage_t))];
+static WifiQueue_t s_Queue = { nullptr, s_QueueMem };
+static WifiCompletion_t s_Completion[WIFI_COMPLETION_COUNT];
+static WifiCompletion_t s_CallerCompletion;
+static uint8_t s_CallerHandle;
 static bool s_Active;
 static bool s_Stop;
+static bool s_Dispatch;
+static volatile bool s_WorkQueued;
 
-int Esp32WifiTaskCreate(void *pEntry, const char *, uint32_t,
+static void WifiRun(uint32_t Event, void *pContext);
+
+static bool WifiWaitExpired(uint32_t Wait, int64_t Start)
+{
+	return Wait == 0 || (Wait != UINT32_MAX &&
+		(uint64_t)(g_osi_funcs_p->_esp_timer_get_time() - Start) >= (uint64_t)Wait * 1000U);
+}
+
+static void WifiRequestWork(bool bRequest)
+{
+	if (bRequest && !AppEvtHandlerQue(0, nullptr, WifiRun))
+	{
+		// AppEvtHandlerQue records the refusal. AppCheckStatus retries it
+		// after the application queue drains; the radio messages remain here.
+		s_WorkQueued = false;
+	}
+}
+
+void WifiCheckStatus(void)
+{
+	uint32_t state;
+	bool request = false;
+
+	if (!s_Active || !s_Queue.Handle)
+	{
+		return;
+	}
+	state = g_osi_funcs_p->_wifi_int_disable(g_intr_lock_mux);
+	if (!s_WorkQueued && CFifoUsed(s_Queue.Handle))
+	{
+		s_WorkQueued = true;
+		request = true;
+	}
+	g_osi_funcs_p->_wifi_int_restore(g_intr_lock_mux, state);
+	WifiRequestWork(request);
+}
+
+static void WifiRun(uint32_t, void *)
+{
+	Esp32WifiProcess();
+	s_WorkQueued = false;
+	WifiCheckStatus();
+}
+
+static void *WifiQueueCreate(int Count, int Size)
+{
+	if (s_Queue.Handle || Count != WIFI_MESSAGE_COUNT || Size != sizeof(WifiMessage_t))
+	{
+		return nullptr;
+	}
+	s_Queue.Handle = CFifoInit(s_QueueMem, sizeof(s_QueueMem), sizeof(WifiMessage_t), true);
+
+	// ESP-IDF wifi_static_queue_t starts with the queue handle, followed
+	// by its storage pointer. pp_create_task copies that handle to xphyQueue.
+	return s_Queue.Handle ? &s_Queue : nullptr;
+}
+
+static void WifiQueueDelete(void *pQueue)
+{
+	if (pQueue == &s_Queue)
+	{
+		// The station owner has stopped radio producers before deleting it.
+		// Keep an already queued WifiRun until the application consumes it.
+		s_Queue.Handle = nullptr;
+	}
+}
+
+static int32_t WifiQueueSend(void *pQueue, void *pMessage, uint32_t Wait)
+{
+	int64_t start = 0;
+	uint32_t state;
+	void *slot;
+	bool request;
+
+	if (!s_Queue.Handle || pQueue != s_Queue.Handle || !pMessage)
+	{
+		return 0;
+	}
+	if (Wait && Wait != UINT32_MAX)
+	{
+		start = g_osi_funcs_p->_esp_timer_get_time();
+	}
+	while (1)
+	{
+		request = false;
+		// MAC interrupts and foreground pp_post calls share this producer.
+		// Only the eight-byte copy/publication and work reservation are locked.
+		state = g_osi_funcs_p->_wifi_int_disable(g_intr_lock_mux);
+		slot = CFifoResv(s_Queue.Handle);
+		if (slot)
+		{
+			memcpy(slot, pMessage, sizeof(WifiMessage_t));
+			CFifoPut(s_Queue.Handle);
+			if (s_Active && !s_WorkQueued)
+			{
+				s_WorkQueued = true;
+				request = true;
+			}
+		}
+		g_osi_funcs_p->_wifi_int_restore(g_intr_lock_mux, state);
+		WifiRequestWork(request);
+		if (slot)
+		{
+			return 1;
+		}
+		if (WifiWaitExpired(Wait, start))
+		{
+			return 0;
+		}
+		// Only the foreground sender may wait for queue space. Service Wi-Fi
+		// on this owner, never the application's unrelated event handlers.
+		Esp32WifiProcess();
+	}
+}
+
+static int32_t WifiQueueSendIrq(void *pQueue, void *pMessage, void *pWake)
+{
+	if (pWake)
+	{
+		*(int32_t *)pWake = 0;
+	}
+
+	return WifiQueueSend(pQueue, pMessage, 0);
+}
+
+static int32_t WifiQueueReceive(void *pQueue, void *pMessage, uint32_t Wait)
+{
+	const void *slot;
+
+	// The only consumer is Esp32WifiProcess, which always uses zero wait.
+	if (!s_Queue.Handle || pQueue != s_Queue.Handle || !pMessage || Wait)
+	{
+		return 0;
+	}
+	slot = CFifoPeek(s_Queue.Handle);
+	if (!slot)
+	{
+		return 0;
+	}
+	// Copy before releasing the slot. An IRQ producer can then reuse it.
+	memcpy(pMessage, slot, sizeof(WifiMessage_t));
+	CFifoRelease(s_Queue.Handle, 1);
+
+	return 1;
+}
+
+static uint32_t WifiQueueWaiting(void *pQueue)
+{
+	return s_Queue.Handle && pQueue == s_Queue.Handle ? CFifoUsed(s_Queue.Handle) : 0;
+}
+
+static WifiCompletion_t *WifiCompletion(void *pHandle)
+{
+	unsigned i;
+
+	if (pHandle == &s_CallerCompletion)
+	{
+		return &s_CallerCompletion;
+	}
+	for (i = 0; i < WIFI_COMPLETION_COUNT; i++)
+	{
+		if (pHandle == &s_Completion[i] && s_Completion[i].Used)
+		{
+			return &s_Completion[i];
+		}
+	}
+
+	return nullptr;
+}
+
+static void *WifiCompletionCreate(uint32_t Max, uint32_t Initial)
+{
+	unsigned i;
+
+	// The pinned create/stop handshakes request binary completions (1, 0).
+	// This is not an implementation of RTOS counting semaphores.
+	if (Max != 1 || Initial > 1)
+	{
+		return nullptr;
+	}
+	for (i = 0; i < WIFI_COMPLETION_COUNT; i++)
+	{
+		if (!s_Completion[i].Used)
+		{
+			s_Completion[i].Used = true;
+			s_Completion[i].Ready = Initial != 0;
+			return &s_Completion[i];
+		}
+	}
+
+	return nullptr;
+}
+
+static void WifiCompletionDelete(void *pHandle)
+{
+	WifiCompletion_t *completion = WifiCompletion(pHandle);
+
+	if (completion)
+	{
+		completion->Used = false;
+		completion->Ready = false;
+	}
+}
+
+static int32_t WifiCompletionGive(void *pHandle)
+{
+	WifiCompletion_t *completion = WifiCompletion(pHandle);
+	bool ready;
+
+	if (!completion)
+	{
+		return 0;
+	}
+	// Start, stop and configuration completions are given by this same
+	// foreground owner. Interrupts only post radio messages to its FIFO.
+	ready = completion->Ready;
+	completion->Ready = true;
+
+	return !ready;
+}
+
+static int32_t WifiCompletionTake(void *pHandle, uint32_t Wait)
+{
+	WifiCompletion_t *completion = WifiCompletion(pHandle);
+	int64_t start = 0;
+	bool ready;
+
+	if (!completion)
+	{
+		return 0;
+	}
+	if (Wait && Wait != UINT32_MAX)
+	{
+		start = g_osi_funcs_p->_esp_timer_get_time();
+	}
+	while (1)
+	{
+		ready = completion->Ready;
+		completion->Ready = false;
+		if (ready)
+		{
+			return 1;
+		}
+		if (WifiWaitExpired(Wait, start))
+		{
+			return 0;
+		}
+		Esp32WifiProcess();
+	}
+}
+
+static void *WifiCallerCompletion(void)
+{
+	return &s_CallerCompletion;
+}
+
+static void *WifiCurrentTask(void)
+{
+	// ieee80211_ioctl uses this identity to recognize calls made while
+	// handling a radio message and avoid waiting on its own queue.
+	return s_Dispatch ? (void *)&s_Active : &s_CallerHandle;
+}
+
+static int32_t WifiMaxPriority(void)
+{
+	// ESP-IDF v5.5.1 configMAX_PRIORITIES. pp_create_task uses this to
+	// request/report priority 23; no scheduler or priority is created here.
+	return 25;
+}
+
+static int32_t WifiMilliseconds(uint32_t Milliseconds)
+{
+	// One compatibility tick is one millisecond throughout these callbacks.
+	return Milliseconds;
+}
+
+static void WifiDelay(uint32_t Ticks)
+{
+	int64_t start = g_osi_funcs_p->_esp_timer_get_time();
+
+	do
+	{
+		Esp32WifiProcess();
+	} while ((uint64_t)(g_osi_funcs_p->_esp_timer_get_time() - start) < (uint64_t)Ticks * 1000U);
+}
+
+bool Esp32WifiEventInit(Esp32WifiOsi_t *pOsi)
+{
+	unsigned i;
+
+	if (!pOsi || !pOsi->_wifi_int_disable || !pOsi->_wifi_int_restore ||
+		!pOsi->_esp_timer_get_time || s_Active || s_Queue.Handle)
+	{
+		return false;
+	}
+	for (i = 0; i < WIFI_COMPLETION_COUNT; i++)
+	{
+		s_Completion[i] = {};
+	}
+	s_CallerCompletion = { true, false };
+	pOsi->_semphr_create = WifiCompletionCreate;
+	pOsi->_semphr_delete = WifiCompletionDelete;
+	pOsi->_semphr_take = WifiCompletionTake;
+	pOsi->_semphr_give = WifiCompletionGive;
+	pOsi->_wifi_thread_semphr_get = WifiCallerCompletion;
+	pOsi->_queue_send = WifiQueueSend;
+	pOsi->_queue_send_from_isr = WifiQueueSendIrq;
+	pOsi->_queue_send_to_back = WifiQueueSend;
+	pOsi->_queue_recv = WifiQueueReceive;
+	pOsi->_queue_msg_waiting = WifiQueueWaiting;
+	pOsi->_task_create_pinned_to_core = Esp32WifiTaskCreate;
+	pOsi->_task_delete = Esp32WifiTaskDelete;
+	pOsi->_task_delay = WifiDelay;
+	pOsi->_task_ms_to_tick = WifiMilliseconds;
+	pOsi->_task_get_current_task = WifiCurrentTask;
+	pOsi->_task_get_max_priority = WifiMaxPriority;
+	pOsi->_wifi_create_queue = WifiQueueCreate;
+	pOsi->_wifi_delete_queue = WifiQueueDelete;
+
+	return true;
+}
+
+int32_t Esp32WifiTaskCreate(void *pEntry, const char *, uint32_t,
 					   void *, uint32_t, void *pHandle, uint32_t)
 {
 	void **handle = (void **)pHandle;
@@ -103,6 +446,7 @@ int Esp32WifiTaskCreate(void *pEntry, const char *, uint32_t,
 	s_Active = true;
 	*handle = &s_Active;
 	g_osi_funcs_p->_semphr_give(s_pp_task_create_sem);
+	WifiCheckStatus();
 
 	return 1;
 }
@@ -227,11 +571,13 @@ bool Esp32WifiProcess(void)
 	WifiMessage_t msg;
 	uint32_t count;
 	uint32_t i;
+	bool pending;
 
-	if (!s_Active)
+	if (!s_Active || s_Dispatch)
 	{
 		return false;
 	}
+	s_Dispatch = true;
 	count = g_osi_funcs_p->_queue_msg_waiting(xphyQueue);
 	if (count > WIFI_MESSAGE_COUNT)
 	{
@@ -246,11 +592,8 @@ bool Esp32WifiProcess(void)
 		WifiDispatch(&msg);
 	}
 
-	if (g_osi_funcs_p->_queue_msg_waiting(xphyQueue))
-	{
-		return true;
-	}
-	if (s_Stop)
+	pending = g_osi_funcs_p->_queue_msg_waiting(xphyQueue) != 0;
+	if (!pending && s_Stop)
 	{
 		// ppTask drains messages already queued after the stop request before
 		// releasing the queue and acknowledging pp_delete_task.
@@ -264,5 +607,7 @@ bool Esp32WifiProcess(void)
 		g_osi_funcs_p->_task_delete(nullptr);
 	}
 
-	return false;
+	s_Dispatch = false;
+
+	return pending;
 }

@@ -198,7 +198,8 @@ unnecessary. For offline installation, pass `--source DIR` with the three
 checkouts named `esp32-wifi-lib`, `esp-phy-lib` and `esp-idf` under DIR at
 the revisions listed in the manifest.
 
-The test compiles the IOsonata frame driver, CFifo and system clock code.
+The test compiles the IOsonata frame driver, foreground radio processor,
+application event queue, CFifo, shared PHY callback and system clock code.
 A relocatable link checks the frame, station control and ROM symbols and
 prints remaining imports. Both radios use the [shared PHY callback](../RISCV/Espressif/src/phy_esp32.cpp).
 Espressif's `phy_get_xtal_freq` uses the reference frequency in MHz to select
@@ -209,7 +210,7 @@ selected. An RC descriptor does not specify the crystal frequency.
 
 This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
-The station OS callbacks, radio initialization, regulatory tables, scanning
+The remaining station OS callbacks, radio initialization, regulatory tables, scanning
 and association still need integration. There is no Wi-Fi application to
 flash yet.
 
@@ -228,17 +229,41 @@ stop order. A stop request drains queued messages before releasing the queue
 and acknowledging the stop. A true return requests another foreground call.
 The archive's assertion events remain fatal.
 
-`pp_post` updates pending counters from the MAC interrupt and foreground. The
-processor uses the same vendor lock only around the counter decrement; handlers
-run after that lock is released. This adds no lock around frame processing.
-The existing peripheral drivers and application loop are unchanged.
+`Esp32WifiEventInit()` supplies one fixed CFIFO holding 200 eight-byte messages,
+four binary completion slots and one foreground caller completion. It binds the
+queue, completion and task callbacks used by `pp_create_task`, `pp_post` and
+`pp_delete_task`. The archive's queue wrapper retains its expected handle and
+storage fields. No task, stack or heap allocation is created.
+
+The queue posts radio work through `AppEvtHandlerQue`, following the existing
+IP and Bluetooth foreground pattern. If the application queue is full, the
+radio messages stay in the CFIFO. `WifiCheckStatus()` retries the application
+event after that queue drains. The default `AppCheckStatus()` includes this
+optional check; applications overriding it must include the Wi-Fi check too.
+The `AppRun` loop and `AppWait` are unchanged.
+
+Synchronous create, stop and configuration waits service only Wi-Fi messages.
+They do not dispatch unrelated application callbacks. The archive's current-task
+callback identifies radio dispatch so `ieee80211_ioctl` can recognize calls
+made while handling a radio message. A compatibility tick is one millisecond;
+the station owner must supply a monotonic microsecond clock before binding
+these callbacks.
+
+`pp_post` publishes messages from both MAC interrupts and the foreground. Those
+producers share a short lock around the eight-byte copy, FIFO publication and
+application-work reservation. The single foreground consumer needs no such
+lock. The processor retains the vendor lock around the pending-counter
+decrement, then releases it before calling a handler. Binary completions belong
+to the foreground owner and use no interrupt masking. Existing UART, I2C, SPI,
+timer and Bluetooth drivers are unchanged.
 
 The [private callback declarations](../RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_osi_esp32c6.h)
-match ESP-IDF v5.5.1's C6 version-8 table. This is not a completed station OS
-adapter: fixed memory, queue operations, timer and interrupt callbacks, and
-posting/retrying the application event still need to be supplied before radio
-startup. The processor is included in the managed C6 library, but no station
-startup calls it yet.
+match ESP-IDF v5.5.1's C6 version-8 table. The station owner must still provide
+the remaining callbacks, including fixed memory allocation, timers and interrupt
+routing, and integrate radio/PHY startup, regulatory tables, scanning and
+association. This queue and completion implementation does not make the whole
+station OS table usable yet. The processor is included in the managed C6
+library, but no station startup calls it yet.
 
 ```sh
 python3 -m pip install unicorn pyelftools
@@ -246,12 +271,19 @@ python3 tests/esp32/run_wifi_events.py
 ```
 
 This check executes the actual pinned `ppTask` and `pp_post` instructions on
-RV32 and compares the new processor against them at O0 and Os. It observes
+RV32 and compares the foreground processor against them at O0 and Os. It observes
 handler calls without executing their hardware operations. The 47 cases per
 configuration cover message IDs 0-35, default and assertion handling, callback
 arguments, optional callbacks, stop/drain order, all 200 queue entries, work
-arriving during dispatch and the producer's coalescing counters. This validates
-message dispatch, not radio timing, association or over-the-air transfers.
+arriving during dispatch and the producer's coalescing counters. Seven additional
+integration checks execute the archive's `pp_create_task`, `pp_post` and
+`pp_delete_task` with the production queue/completion callbacks, CFIFO and
+application event queue. They cover deferred dispatch, retry after application
+queue refusal, synchronous command completion without unrelated callbacks,
+repeated start/stop, queue capacity and wraparound, progress from a full queue,
+and binary completion timeout/reuse. The clock, interrupt lock and hardware
+handlers are modeled. These checks do not validate radio timing, association or
+over-the-air transfers.
 
 ## nRF71 Wi-Fi
 

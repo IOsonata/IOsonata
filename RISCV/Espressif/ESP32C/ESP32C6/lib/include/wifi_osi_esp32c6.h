@@ -171,19 +171,30 @@ typedef struct Esp32WifiOsi_t {
 	int32_t _magic;
 } Esp32WifiOsi_t;
 
+// Bind the radio queue, binary completion and task callbacks used by the
+// pinned pp_create_task, pp_post and pp_delete_task. Other fields are left
+// unchanged. The owner supplies the interrupt lock and monotonic microsecond
+// clock callbacks first, and completes the remaining OS table before radio
+// initialization. Init and shutdown run on the single foreground owner.
+bool Esp32WifiEventInit(Esp32WifiOsi_t *pOsi);
+
+// Optional subsystem retry called by the default AppCheckStatus. An
+// application overriding AppCheckStatus must include this check for Wi-Fi.
+extern "C" void WifiCheckStatus(void);
+
 // Private callbacks for the station OS adapter. They replace only the
 // ppTask loop, not radio initialization or the remaining OS callbacks.
 // The adapter must provide the complete version-8 table before starting
 // the vendor station. It passes these task callbacks to pp_create_task.
-int Esp32WifiTaskCreate(void *pEntry, const char *pName, uint32_t Stack,
+int32_t Esp32WifiTaskCreate(void *pEntry, const char *pName, uint32_t Stack,
 					   void *pArg, uint32_t Priority, void *pHandle, uint32_t Cpu);
 void Esp32WifiTaskDelete(void *pHandle);
 
 // Run from the foreground owner after the radio queue signals work.
 // Consume at most the messages present on entry (the archive queue holds
 // 200), then return true if more work needs another foreground dispatch.
-// The station adapter must request that dispatch when it enqueues a radio
-// message, and retry a refused application event. Do not call from an ISR.
+// The radio queue callbacks request that dispatch through AppEvtHandlerQue;
+// WifiCheckStatus retries a refused application event. Do not call from an ISR.
 // During synchronous station commands the same owner may call this before
 // its application loop starts. Calls must be serialized, as for IpProcess.
 bool Esp32WifiProcess(void);

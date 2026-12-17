@@ -51,6 +51,7 @@ extern "C" void BtAppCheckStatus(void) APP_OPTIONAL_SYMBOL;
 extern "C" void LteCheckStatus(void) APP_OPTIONAL_SYMBOL;
 extern "C" void GnssCheckStatus(void) APP_OPTIONAL_SYMBOL;
 extern "C" void IpCheckStatus(void) APP_OPTIONAL_SYMBOL;
+extern "C" void WifiCheckStatus(void) APP_OPTIONAL_SYMBOL;
 
 #undef APP_OPTIONAL_SYMBOL
 
@@ -71,6 +72,10 @@ __attribute__((weak)) bool AppCheckStatus(void)
 	if (GnssCheckStatus != nullptr)
 	{
 		GnssCheckStatus();
+	}
+	if (WifiCheckStatus != nullptr)
+	{
+		WifiCheckStatus();
 	}
 	if (IpCheckStatus != nullptr)
 	{
