@@ -190,6 +190,13 @@ int32_t Esp32WifiInterruptStatus(void);
 // No Timer device, trigger or interrupt is allocated for elapsed-time checks.
 int64_t Esp32WifiTime(void);
 
+// Bind chip identification, factory station/SoftAP MAC addresses, elapsed
+// time and the pinned C6 adapter's empty DPORT/RTC-isolation callbacks.
+// Call after SystemInit on the station owner, before radio startup. Time is
+// since boot, not a calendar clock. No timer, radio or interrupt is claimed.
+// Other OS callbacks and the version/magic remain the station owner's job.
+bool Esp32WifiSystemInit(Esp32WifiOsi_t *pOsi);
+
 // Own one Timer device for the archive's scheduled callbacks.
 // The station supplies an unused DevNo through its normal TimerCfg_t. The
 // timer stays running until shutdown; no tick event or extra event handler

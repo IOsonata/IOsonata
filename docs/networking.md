@@ -237,9 +237,37 @@ selected. An RC descriptor does not specify the crystal frequency.
 This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
 The remaining station OS callbacks, radio initialization, regulatory tables,
-scanning and association still need integration. The fixed-memory, interrupt and
-timer callbacks below are included in this link check. There is no Wi-Fi
+scanning and association still need integration. The identity/time, fixed-memory,
+interrupt and timer callbacks below are included in this link check. There is no Wi-Fi
 application to flash yet.
+
+### ESP32-C6 identity and elapsed time
+
+The private [system callbacks](../RISCV/Espressif/src/wifi_sys_esp32c6.cpp)
+follow the existing C6 adapter pattern. `Esp32WifiSystemInit()` binds nine
+entries after `SystemInit()`, before station initialization. It reports real
+chip operation and reads the factory MAC from eFuse in network byte order.
+The pinned archive's `wifi_init_process` requests both station and SoftAP
+addresses: station uses the factory address; SoftAP increments its last byte,
+matching Espressif's four-address allocation. Other address types return
+unsupported. This does not implement SoftAP operation.
+
+Both time formats use `Esp32WifiTime()` and the already running SYSTIMER
+counter. `_get_time` writes the pinned supplicant ABI's 64-bit seconds and
+32-bit microseconds fields; `_log_timestamp` returns 32-bit milliseconds with
+normal wrap. These are elapsed times since boot, not calendar time. No Timer
+device, alarm, callback or interrupt mask is added. The DPORT stall and RTC
+isolation entries are empty, as in the pinned C6 adapter; radio power and
+clock control remain separate.
+
+Run `python3 tests/esp32/run_wifi_system.py` with the RISC-V toolchain, Unicorn
+and pyelftools. It executes the production callbacks and counter reads at O0
+and Os, checking MAC byte order, the AP byte increment, unsupported types,
+ABI layout, second boundaries, 32-bit timestamp wrap, full counter width and
+preservation of enabled/disabled interrupt state. It links without a Timer
+driver or unresolved-symbol suppression. eFuse and SYSTIMER registers are
+modeled; radio startup and board timing are not exercised. RNG, logging,
+station notifications and radio/PHY integration remain pending.
 
 ### ESP32-C6 foreground radio events
 
