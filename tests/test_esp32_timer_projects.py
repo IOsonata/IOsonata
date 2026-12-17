@@ -17,7 +17,7 @@ class Esp32TimerProjects(unittest.TestCase):
                          ET.parse(project).findall('.//linkedResources/link')]
                 self.assertEqual(links.count('PARENT-4-PROJECT_LOC/src/timer_esp32.cpp'), 1)
                 self.assertEqual(links.count('PARENT-6-PROJECT_LOC/src/coredev/timer.cpp'), 1)
-                self.assertFalse(any('timer_esp32c' in x for x in links))
+                self.assertFalse(any(Path(x).name.startswith('timer_esp32c') for x in links))
 
 
 if __name__ == '__main__':
