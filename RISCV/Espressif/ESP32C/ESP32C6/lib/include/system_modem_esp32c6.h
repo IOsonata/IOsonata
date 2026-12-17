@@ -49,6 +49,16 @@ void Esp32C6ModemRamDisable(void);
 void Esp32C6ModemCalibrationEnd(void);
 void Esp32C6ModemReset(bool ColdStart);
 
+// Wi-Fi has separate MAC/baseband and PHY requests. Shared modem clocks
+// remain held until Bluetooth and both Wi-Fi requests have been released.
+// Calls are serialized by the foreground radio owner; no IRQ masking is used.
+void Esp32C6WifiPhyClockEnable(void);
+void Esp32C6WifiPhyClockDisable(void);
+void Esp32C6WifiPhyCalibrationEnd(void);
+void Esp32C6WifiClockEnable(void);
+void Esp32C6WifiClockDisable(void);
+void Esp32C6WifiReset(void);
+
 #ifdef __cplusplus
 }
 #endif

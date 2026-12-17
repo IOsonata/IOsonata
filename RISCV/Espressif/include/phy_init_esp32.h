@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	bt_phy_init_esp32.h
+@file	phy_init_esp32.h
 
 @brief	Default RF calibration data for ESP32-C3 and ESP32-C6.
 
@@ -14,8 +14,8 @@
  * Default calibration tables from ESP-IDF v5.5.1, esp_phy/CHIP/phy_init_data.c,
  * evaluated with the vendor default maximum Wi-Fi TX power of 20 dBm.
  */
-#ifndef IOSONATA_BT_PHY_INIT_ESP32_H
-#define IOSONATA_BT_PHY_INIT_ESP32_H
+#ifndef IOSONATA_PHY_INIT_ESP32_H
+#define IOSONATA_PHY_INIT_ESP32_H
 
 #include <stdint.h>
 

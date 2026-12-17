@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	phy_esp32.h
 
-@brief	ESP32 radio PHY crystal reference for Bluetooth and Wi-Fi.
+@brief	Shared ESP32 radio RF calibration, lifetime and crystal reference.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 16, 2026
@@ -38,5 +38,13 @@ SOFTWARE.
 // Crystal frequency in MHz from the configured oscillator, 0 when the high
 // frequency source is not a crystal. The C6 libphy.a calls it by this name.
 extern "C" int rtc_clk_xtal_freq_get(void);
+
+// The controller holds its System Core radio clocks before Enable and until
+// after Disable. All radio startup/shutdown calls share the foreground owner.
+// Calibrate once while any controller holds the RF. The last Disable closes
+// the RF before that controller releases its clocks. No storage is allocated.
+void Esp32PhyEnable(void);
+int Esp32PhyCalibrate(void);
+void Esp32PhyDisable(void);
 
 #endif // __PHY_ESP32_H__

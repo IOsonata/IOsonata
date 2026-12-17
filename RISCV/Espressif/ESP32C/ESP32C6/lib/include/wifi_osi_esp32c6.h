@@ -197,6 +197,23 @@ int64_t Esp32WifiTime(void);
 // Other OS callbacks and the version/magic remain the station owner's job.
 bool Esp32WifiSystemInit(Esp32WifiOsi_t *pOsi);
 
+// Bind the PHY, country-table, MAC clock and MAC reset callbacks. Startup,
+// commands and shutdown share the foreground station owner. Init acquires no
+// hardware. The PHY and MAC callbacks each hold the System Core HF root while
+// active; RF calibration/lifetime is shared with the Bluetooth controller.
+// This does not implement radio coexistence or modem sleep.
+bool Esp32WifiRadioInit(Esp32WifiOsi_t *pOsi);
+
+// The vendor enable callbacks return void. The station must check this after
+// each vendor startup/command and unwind on failure: 0 = ready, -1 = not bound,
+// -2 = HF crystal unavailable, -3 = RF calibration failed. Errors stay latched
+// until shutdown and initialization. Ready does not mean associated.
+int32_t Esp32WifiRadioStatus(void);
+
+// Call only after the vendor radio has stopped and callbacks are quiescent.
+// Release outstanding PHY/MAC requests, including failed-startup cleanup.
+void Esp32WifiRadioShutdown(void);
+
 // Own one Timer device for the archive's scheduled callbacks.
 // The station supplies an unused DevNo through its normal TimerCfg_t. The
 // timer stays running until shutdown; no tick event or extra event handler

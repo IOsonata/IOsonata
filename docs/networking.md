@@ -225,7 +225,7 @@ checkouts named `esp32-wifi-lib`, `esp-phy-lib` and `esp-idf` under DIR at
 the revisions listed in the manifest.
 
 The test compiles the IOsonata frame driver, foreground radio processor,
-application event queue, CFifo, shared PHY callback and system clock code.
+application event queue, CFifo, shared PHY and system clock code.
 A relocatable link checks the frame, station control and ROM symbols and
 prints remaining imports. Both radios use the [shared PHY callback](../RISCV/Espressif/src/phy_esp32.cpp).
 Espressif's `phy_get_xtal_freq` uses the reference frequency in MHz to select
@@ -238,7 +238,7 @@ This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
 The remaining station OS callbacks, radio initialization, regulatory tables,
 scanning and association still need integration. The identity/time, fixed-memory,
-interrupt and timer callbacks below are included in this link check. There is no Wi-Fi
+interrupt, timer and PHY/MAC callbacks below are included in this link check. There is no Wi-Fi
 application to flash yet.
 
 ### ESP32-C6 identity and elapsed time
@@ -267,7 +267,51 @@ ABI layout, second boundaries, 32-bit timestamp wrap, full counter width and
 preservation of enabled/disabled interrupt state. It links without a Timer
 driver or unresolved-symbol suppression. eFuse and SYSTIMER registers are
 modeled; radio startup and board timing are not exercised. RNG, logging,
-station notifications and radio/PHY integration remain pending.
+station notifications and station startup remain pending.
+
+### ESP32-C6 PHY and MAC clocks
+
+The private [radio callbacks](../RISCV/Espressif/src/wifi_phy_esp32c6.cpp)
+bind PHY enable/disable, the compiled country-table callback, MAC clock
+requests and MAC reset through `Esp32WifiRadioInit()`. Binding acquires no
+hardware. Calls run on the same foreground owner as station initialization
+and commands. Each active PHY or MAC request holds the existing System Core
+HF root and requires an external crystal. CPU/APB clocks are not changed.
+
+RF calibration and its static record now reside in the
+[shared PHY](../RISCV/Espressif/src/phy_esp32.cpp), used by both Bluetooth and
+Wi-Fi. The C3/C6 calibration tables, calibration mode and Bluetooth startup
+order are unchanged. The first radio calibrates; the last radio release
+closes RF before releasing its clocks. This prevents one radio's teardown
+from closing RF held by the other. It does not implement RF coexistence.
+
+[System Core](../RISCV/Espressif/src/system_esp32_pcr.c) owns the C6 clock
+registers. Wi-Fi MAC/baseband gates and Bluetooth gates have separate owners;
+shared front-end, analog I2C and PMU settings remain held until all requests
+are released. Calibration clock release preserves a live Wi-Fi MAC request.
+Wi-Fi MAC reset pulses only its reset bit. These callbacks add no Timer device
+or interrupt masking; HF ownership uses the existing System Core functions.
+
+The vendor enable callbacks return void, so the station must check
+`Esp32WifiRadioStatus()` after vendor startup and commands, then unwind on
+failure. Status is 0 when ready, -1 before binding, -2 when the HF crystal is
+unavailable, and -3 when calibration fails. Errors stay latched until shutdown
+and initialization. After stopping the vendor and quiescing its callbacks,
+`Esp32WifiRadioShutdown()` releases outstanding requests from failed startup.
+
+This build uses one compiled default PHY table, as in the pinned vendor
+configuration with multiple PHY initialization tables disabled. Its country
+callback therefore returns success without replacing that table. Station
+regulatory channel and TX-power configuration, modem sleep and coexistence
+remain pending; these callbacks do not make a complete station.
+
+Run `python3 tests/esp32/run_wifi_phy.py` with the RISC-V toolchain, Unicorn
+and pyelftools. It runs the production Wi-Fi callbacks, Bluetooth PHY wrapper,
+shared PHY and System Core clock code at O0 and Os. Checks cover callback ABI,
+clock/RF release order, existing register preservation, repeated requests,
+calibration failure, HF/RC rejection and MAC reset. Vendor RF functions and
+MMIO are modeled; actual RF calibration and board operation are not tested.
+The existing C3 controller and C3/C6 startup-clock tests remain unchanged.
 
 ### ESP32-C6 foreground radio events
 

@@ -210,7 +210,15 @@ static struct {
 #define MODEM_ACTIVE_MAP 0x44444000U
 #define MODEM_LP_ACTIVE_MAP 0x44400000U
 #define MODEM_BT_CLOCKS 0x7E400000U
-#define MODEM_FE_CLOCKS 0x7E000U
+#define MODEM_SHARED_FE_CLOCKS 0x1E000U
+#define MODEM_BT_BB_CLOCKS 0x60000U
+#define MODEM_WIFI_CLOCKS 0x7FFU
+#define MODEM_CLIENT_BT 1U
+#define MODEM_CLIENT_WIFI_PHY 2U
+#define MODEM_CLIENT_WIFI_MAC 4U
+
+static uint32_t s_ModemClients;
+static uint32_t s_ModemCalibration;
 
 #endif
 
@@ -577,8 +585,14 @@ static void ModemPmuUpdate(void)
 	MODEM_REG(ESP32_PMU_BASE + 0xD0U) = 1U << 28;
 }
 
-void Esp32ModemClockEnable(void)
+static void ModemClockEnable(uint32_t Client)
 {
+	if (s_ModemClients)
+	{
+		s_ModemClients |= Client;
+		return;
+	}
+	s_ModemClients = Client;
 	s_Modem.Active = MODEM_PMU_ACTIVE;
 	s_Modem.Map = MODEM_CLK_MAP;
 	s_Modem.LpMap = MODEM_LP_CLOCK_MAP;
@@ -595,31 +609,119 @@ void Esp32ModemClockEnable(void)
 	MODEM_LP_CLOCK_MAP |= MODEM_LP_ACTIVE_MAP;
 	ModemPmuUpdate();
 
-	/* Analog I2C, coexistence, baseband, security and radio front end. */
+	/* Shared analog I2C, coexistence and radio front end. */
 	MODEM_I2C_CLK |= 1U;
 	MODEM_LP_CLOCK |= 6U;
-	MODEM_CLK_CONF |= MODEM_BT_CLOCKS;
-	MODEM_CLK_CONF1 |= MODEM_FE_CLOCKS | MODEM_CAL_CLOCKS;
+	MODEM_CLK_CONF1 |= MODEM_SHARED_FE_CLOCKS;
 	MODEM_RNG_CLOCK |= MODEM_RNG_ENABLE;
 }
 
-void Esp32C6ModemCalibrationEnd(void)
+static void ModemCalibrationEnd(uint32_t Client)
 {
-	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_CAL_CLOCKS, s_Modem.Clk1);
+	uint32_t clocks;
+
+	s_ModemCalibration &= ~Client;
+	clocks = s_Modem.Clk1;
+	if (s_ModemCalibration || (s_ModemClients & MODEM_CLIENT_WIFI_MAC))
+	{
+		clocks |= MODEM_CAL_CLOCKS;
+	}
+	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_CAL_CLOCKS, clocks);
 }
 
-void Esp32ModemClockDisable(void)
+static void ModemClockDisable(uint32_t Client)
 {
-	ModemFieldSet(&MODEM_LP_TIMER, 0xFFFFU, s_Modem.Timer);
+	s_ModemClients &= ~Client;
+	if (s_ModemClients)
+	{
+		return;
+	}
 	ModemFieldSet(&MODEM_RNG_CLOCK, MODEM_RNG_ENABLE, s_Modem.Rng);
-	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_FE_CLOCKS, s_Modem.Clk1);
-	ModemFieldSet(&MODEM_CLK_CONF, MODEM_BT_CLOCKS, s_Modem.Clk);
-	ModemFieldSet(&MODEM_LP_CLOCK, 15U, s_Modem.Lp);
+	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_SHARED_FE_CLOCKS, s_Modem.Clk1);
+	ModemFieldSet(&MODEM_LP_CLOCK, 6U, s_Modem.Lp);
 	ModemFieldSet(&MODEM_I2C_CLK, 1U, s_Modem.I2c);
 	ModemFieldSet(&MODEM_LP_CLOCK_MAP, MODEM_LP_ACTIVE_MAP | MODEM_WIFIPWR_ACTIVE, s_Modem.LpMap);
 	ModemFieldSet(&MODEM_CLK_MAP, MODEM_ACTIVE_MAP, s_Modem.Map);
 	ModemFieldSet(&MODEM_PMU_ACTIVE, 3U << 30, s_Modem.Active);
 	ModemPmuUpdate();
+}
+
+void Esp32ModemClockEnable(void)
+{
+	ModemClockEnable(MODEM_CLIENT_BT);
+	s_ModemCalibration |= MODEM_CLIENT_BT;
+	MODEM_CLK_CONF |= MODEM_BT_CLOCKS;
+	MODEM_CLK_CONF1 |= MODEM_BT_BB_CLOCKS | MODEM_CAL_CLOCKS;
+}
+
+void Esp32C6ModemCalibrationEnd(void)
+{
+	ModemCalibrationEnd(MODEM_CLIENT_BT);
+}
+
+void Esp32ModemClockDisable(void)
+{
+	if (!(s_ModemClients & MODEM_CLIENT_BT))
+	{
+		return;
+	}
+	ModemCalibrationEnd(MODEM_CLIENT_BT);
+	ModemFieldSet(&MODEM_LP_TIMER, 0xFFFFU, s_Modem.Timer);
+	ModemFieldSet(&MODEM_CLK_CONF, MODEM_BT_CLOCKS, s_Modem.Clk);
+	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_BT_BB_CLOCKS, s_Modem.Clk1);
+	ModemFieldSet(&MODEM_LP_CLOCK, MODEM_LP_TIMER_EN | MODEM_WIFIPWR_EN, s_Modem.Lp);
+	ModemFieldSet(&MODEM_LP_CLOCK_MAP, MODEM_WIFIPWR_ACTIVE, s_Modem.LpMap);
+	ModemClockDisable(MODEM_CLIENT_BT);
+}
+
+void Esp32C6WifiPhyClockEnable(void)
+{
+	ModemClockEnable(MODEM_CLIENT_WIFI_PHY);
+	s_ModemCalibration |= MODEM_CLIENT_WIFI_PHY;
+	MODEM_CLK_CONF1 |= MODEM_CAL_CLOCKS;
+}
+
+void Esp32C6WifiPhyCalibrationEnd(void)
+{
+	ModemCalibrationEnd(MODEM_CLIENT_WIFI_PHY);
+}
+
+void Esp32C6WifiPhyClockDisable(void)
+{
+	if (s_ModemClients & MODEM_CLIENT_WIFI_PHY)
+	{
+		ModemCalibrationEnd(MODEM_CLIENT_WIFI_PHY);
+		ModemClockDisable(MODEM_CLIENT_WIFI_PHY);
+	}
+}
+
+void Esp32C6WifiClockEnable(void)
+{
+	ModemClockEnable(MODEM_CLIENT_WIFI_MAC);
+	MODEM_CLK_CONF1 |= MODEM_WIFI_CLOCKS;
+}
+
+void Esp32C6WifiClockDisable(void)
+{
+	uint32_t clocks;
+
+	if (!(s_ModemClients & MODEM_CLIENT_WIFI_MAC))
+	{
+		return;
+	}
+	clocks = s_Modem.Clk1;
+	if (s_ModemCalibration)
+	{
+		clocks |= MODEM_CAL_CLOCKS;
+	}
+	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_WIFI_CLOCKS, clocks);
+	ModemClockDisable(MODEM_CLIENT_WIFI_MAC);
+}
+
+void Esp32C6WifiReset(void)
+{
+	MODEM_RESET |= 1U << 10;
+	MODEM_RESET &= ~(1U << 10);
 }
 
 void Esp32C6ModemReset(bool ColdStart)

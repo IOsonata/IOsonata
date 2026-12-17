@@ -42,33 +42,14 @@ SOFTWARE.
 #include "system_modem_esp32.h"
 #include "phy_esp32.h"
 #include "bt_phy_esp32.h"
-#include "bt_phy_init_esp32.h"
-
-// ESP-IDF v5.5.1 esp_phy_init.h and esp_private/phy.h
-#define PHY_RF_CAL_FULL				2
-#define ESP_CAL_DATA_CHECK_FAIL		1
 
 #define REG32(Addr)		(*(volatile uint32_t *)(Addr))
 #define EFUSE_MAC_LOW	REG32(ESP32_EFUSE_BASE + 0x44U)
 #define EFUSE_MAC_HIGH	REG32(ESP32_EFUSE_BASE + 0x48U)
 
-typedef struct {
-	uint8_t Version[4];
-	uint8_t Mac[6];
-	uint8_t Calibration[1894];
-} Esp32PhyCalibration_t;
+extern "C" char *get_phy_version_str(void);
 
-extern "C" {
-void phy_init_param_set(uint8_t mode);
-void phy_bbpll_en_usb(bool enable);
-int register_chipv7_phy(const uint8_t *init, Esp32PhyCalibration_t *cal, int mode);
-void phy_close_rf(void);
-char *get_phy_version_str(void);
-}
-
-static Esp32PhyCalibration_t s_Calibration __attribute__((aligned(4)));
 static unsigned s_PhyUsers;
-static bool s_Calibrated;
 
 bool Esp32BtPhyEnable(void)
 {
@@ -88,6 +69,7 @@ bool Esp32BtPhyEnable(void)
 		return false;
 	}
 	Esp32ModemClockEnable();
+	Esp32PhyEnable();
 	s_PhyUsers = 1;
 
 	return true;
@@ -95,33 +77,7 @@ bool Esp32BtPhyEnable(void)
 
 int Esp32BtPhyCalibrate(void)
 {
-	uint32_t lo = EFUSE_MAC_LOW;
-	uint32_t hi = EFUSE_MAC_HIGH;
-	int status;
-
-	if (s_Calibrated)
-	{
-		return 0;
-	}
-	s_Calibration.Mac[0] = hi >> 8;
-	s_Calibration.Mac[1] = hi;
-	s_Calibration.Mac[2] = lo >> 24;
-	s_Calibration.Mac[3] = lo >> 16;
-	s_Calibration.Mac[4] = lo >> 8;
-	s_Calibration.Mac[5] = lo;
-
-	phy_init_param_set(1);
-	phy_bbpll_en_usb(true);
-	status = register_chipv7_phy(s_PhyInit, &s_Calibration, PHY_RF_CAL_FULL);
-	// The check applies to the input calibration record. On cold boot no
-	// saved record is supplied and full calibration produces a new one.
-	if (status != 0 && status != ESP_CAL_DATA_CHECK_FAIL)
-	{
-		return status;
-	}
-	s_Calibrated = true;
-
-	return 0;
+	return Esp32PhyCalibrate();
 }
 
 void Esp32BtPhyDisable(void)
@@ -135,11 +91,7 @@ void Esp32BtPhyDisable(void)
 	{
 		return;
 	}
-	if (s_Calibrated)
-	{
-		phy_close_rf();
-		s_Calibrated = false;
-	}
+	Esp32PhyDisable();
 	Esp32ModemClockDisable();
 	SystemHighFreqClockDisable();
 }
