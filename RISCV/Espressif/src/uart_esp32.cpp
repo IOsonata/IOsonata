@@ -95,8 +95,6 @@ typedef struct {
 	const IOPinCfg_t *pIOPinMap;
 	int          NbIOPins;
 	uint32_t     SavedInterrupts;
-	uint32_t     Generation;
-	uint32_t     InitGeneration;
 	uint8_t      RxFifoMem[ESP32_UART_CFIFO_SIZE];
 	uint8_t      TxFifoMem[ESP32_UART_CFIFO_SIZE];
 	volatile bool bEnabled;
@@ -128,34 +126,6 @@ volatile uint32_t g_Esp32C3UartDbgUart0St;
 volatile uint32_t g_Esp32C3UartDbgUart1Raw;
 volatile uint32_t g_Esp32C3UartDbgUart1Ena;
 volatile uint32_t g_Esp32C3UartDbgUart1St;
-
-static ESP32_UARTDEV *Esp32UartHandle(DevIntrf_t *pIntrf)
-{
-	int i;
-
-	if (pIntrf == nullptr)
-	{
-		return nullptr;
-	}
-	for (i = 0; i < s_NbUartDev; i++)
-	{
-		if (s_Esp32UartDev[i].pUartDev &&
-			pIntrf == &s_Esp32UartDev[i].pUartDev->DevIntrf &&
-			pIntrf->pDevData == &s_Esp32UartDev[i])
-		{
-			return &s_Esp32UartDev[i];
-		}
-	}
-	return nullptr;
-}
-
-static void *Esp32UartGetHandle(DevIntrf_t *pIntrf)
-{
-	ESP32_UARTDEV *dev;
-
-	dev = Esp32UartHandle(pIntrf);
-	return dev ? dev->pUartDev : nullptr;
-}
 
 static void Esp32UartDebugSnapshot(void)
 {
@@ -280,10 +250,16 @@ static uint32_t Esp32UartSetBaud(ESP32_UARTDEV *dev, uint32_t baud)
 	return bestRate;
 }
 
-static bool Esp32UartIntMtxEnable(uint32_t source, uint32_t cpu_int_id,
-	uint32_t priority, Esp32IrqHandler handler)
+static bool Esp32UartIntMtxEnable(uint32_t source, uint32_t cpu_int_id, Esp32IrqHandler handler)
 {
-	return Esp32EnableSourceIrq(source, cpu_int_id, priority, handler);
+	if (!Esp32EnableSourceIrq(source, cpu_int_id, UART_CPU_INT_PRIO, handler))
+	{
+		return false;
+	}
+#if defined(ESP32C3) || defined(ESP32C6)
+	Esp32UartDebugSnapshot();
+#endif
+	return true;
 }
 
 /*---------------------------------------------------------------------------
@@ -317,24 +293,22 @@ static bool Esp32UartTxFill(ESP32_UARTDEV *pDev)
 	return CFifoUsed(fifo) == 0;
 }
 
-static void Esp32UartIRQWork(ESP32_UARTDEV *pDev)
+static void Esp32UartIRQHandler(ESP32_UARTDEV *pDev)
 {
 	UARTDev_t *udev;
 	uint32_t base;
 	uint32_t st;
-	uint32_t generation;
 	uint8_t *p;
 	int available;
 	int len;
 	int i;
 
-	if (!pDev->bEnabled || pDev->pUartDev == nullptr)
+	if (!pDev->bEnabled)
 	{
 		return;
 	}
 	base = pDev->Base;
 	udev = pDev->pUartDev;
-	generation = pDev->Generation;
 	st = ESP32_UART_INT_ST_REG(base);
 
 	if (st & ESP32_UART_INT_RXFIFO_OVF)
@@ -392,8 +366,7 @@ static void Esp32UartIRQWork(ESP32_UARTDEV *pDev)
 		{
 			udev->DevIntrf.EvtCB(&udev->DevIntrf, DEVINTRF_EVT_RX_DATA, nullptr,
 				CFifoUsed(udev->hRxFifo));
-			DisableInterrupt();
-			if (!pDev->bEnabled || pDev->pUartDev != udev || pDev->Generation != generation)
+			if (!pDev->bEnabled)
 			{
 				return;
 			}
@@ -409,8 +382,7 @@ static void Esp32UartIRQWork(ESP32_UARTDEV *pDev)
 			if (udev->DevIntrf.EvtCB != nullptr)
 			{
 				udev->DevIntrf.EvtCB(&udev->DevIntrf, DEVINTRF_EVT_TX_READY, nullptr, 0);
-				DisableInterrupt();
-				if (!pDev->bEnabled || pDev->pUartDev != udev || pDev->Generation != generation)
+				if (!pDev->bEnabled)
 				{
 					return;
 				}
@@ -418,15 +390,6 @@ static void Esp32UartIRQWork(ESP32_UARTDEV *pDev)
 		}
 		ESP32_UART_INT_CLR_REG(base) = ESP32_UART_INT_TXFIFO_EMPTY;
 	}
-}
-
-static void Esp32UartIRQHandler(ESP32_UARTDEV *pDev)
-{
-	uintptr_t state;
-
-	state = DisableInterrupt();
-	Esp32UartIRQWork(pDev);
-	EnableInterrupt(state);
 }
 
 /*---------------------------------------------------------------------------
@@ -465,41 +428,35 @@ static uint32_t Esp32UartGetRate(DevIntrf_t * const pDev)
 {
 	ESP32_UARTDEV *dev;
 
-	dev = Esp32UartHandle(pDev);
-	return dev ? dev->pUartDev->Rate : 0U;
+	dev = (ESP32_UARTDEV *)pDev->pDevData;
+	return dev->pUartDev != nullptr ? dev->pUartDev->Rate : 0U;
 }
 
 static uint32_t Esp32UartSetRate(DevIntrf_t * const pDev, uint32_t Rate)
 {
 	ESP32_UARTDEV *dev;
-	uintptr_t state;
 
-	state = DisableInterrupt();
-	dev = Esp32UartHandle(pDev);
-	if (dev == nullptr || !dev->bEnabled)
+	dev = (ESP32_UARTDEV *)pDev->pDevData;
+	if (!dev->bEnabled)
 	{
-		EnableInterrupt(state);
 		return 0;
 	}
 	Rate = Esp32UartSetBaud(dev, Rate);
-	if (Rate != 0)
+	if (Rate == 0)
 	{
-		Esp32UartRegUpdate(dev->Base);
-		dev->pUartDev->Rate = Rate;
+		return 0;
 	}
-	EnableInterrupt(state);
+	Esp32UartRegUpdate(dev->Base);
+	dev->pUartDev->Rate = Rate;
 	return Rate;
 }
 
 static void Esp32UartEnable(DevIntrf_t * const pDev)
 {
-	ESP32_UARTDEV *dev;
-	uintptr_t state;
+	ESP32_UARTDEV *dev = (ESP32_UARTDEV *)pDev->pDevData;
+	uintptr_t state = DisableInterrupt();
 
-	state = DisableInterrupt();
-	dev = Esp32UartHandle(pDev);
-
-	if (dev && !dev->bEnabled)
+	if (!dev->bEnabled && dev->pUartDev != nullptr)
 	{
 		Esp32UartClockEnable(dev->DevNo);
 		dev->bEnabled = true;
@@ -510,20 +467,16 @@ static void Esp32UartEnable(DevIntrf_t * const pDev)
 
 static void Esp32UartDisable(DevIntrf_t * const pDev)
 {
-	ESP32_UARTDEV *dev;
-	uintptr_t state;
-
-	state = DisableInterrupt();
-	dev = Esp32UartHandle(pDev);
+	ESP32_UARTDEV *dev = (ESP32_UARTDEV *)pDev->pDevData;
+	uintptr_t state = DisableInterrupt();
 
 	// The application must finish TX and stop the peer before suspending.
 	// Keep configuration, pending events and FIFOs for the matching Enable.
-	if (dev && dev->bEnabled)
+	if (dev->bEnabled)
 	{
 		dev->SavedInterrupts = ESP32_UART_INT_ENA_REG(dev->Base);
 		ESP32_UART_INT_ENA_REG(dev->Base) = 0U;
 		dev->bEnabled = false;
-		dev->Generation++;
 		Esp32UartClockDisable(dev->DevNo);
 	}
 	EnableInterrupt(state);
@@ -531,21 +484,15 @@ static void Esp32UartDisable(DevIntrf_t * const pDev)
 
 static void Esp32UartPowerOff(DevIntrf_t * const pDev)
 {
-	ESP32_UARTDEV *dev;
-	uintptr_t state;
-	uint32_t source;
-	uint32_t cpu;
+	ESP32_UARTDEV *dev = (ESP32_UARTDEV *)pDev->pDevData;
+	uintptr_t state = DisableInterrupt();
 
-	state = DisableInterrupt();
-	dev = Esp32UartHandle(pDev);
-
-	if (dev)
+	if (dev->pUartDev != nullptr)
 	{
 		// The bus must run while clearing FIFOs, including after Disable.
 		Esp32UartClockEnable(dev->DevNo);
 		ESP32_UART_INT_ENA_REG(dev->Base) = 0U;
 		dev->bEnabled = false;
-		dev->Generation++;
 		ESP32_UART_CONF0_REG(dev->Base) |= ESP32_UART_CONF0_RXFIFO_RST_Msk |
 			ESP32_UART_CONF0_TXFIFO_RST_Msk;
 		Esp32UartRegUpdate(dev->Base);
@@ -556,9 +503,9 @@ static void Esp32UartPowerOff(DevIntrf_t * const pDev)
 		Esp32UartClockDisable(dev->DevNo);
 		if (pDev->bIntEn)
 		{
-			source = dev->DevNo == 0 ? ESP32_UART_INTR_SOURCE_UART0 :
+			uint32_t source = dev->DevNo == 0 ? ESP32_UART_INTR_SOURCE_UART0 :
 				ESP32_UART_INTR_SOURCE_UART1;
-			cpu = dev->DevNo == 0 ? UART0_CPU_INT_LEVEL : UART1_CPU_INT_LEVEL;
+			uint32_t cpu = dev->DevNo == 0 ? UART0_CPU_INT_LEVEL : UART1_CPU_INT_LEVEL;
 #if defined(ESP32C61)
 			if (dev->DevNo == 2)
 			{
@@ -573,8 +520,6 @@ static void Esp32UartPowerOff(DevIntrf_t * const pDev)
 		CFifoFlush(dev->pUartDev->hTxFifo);
 		dev->pUartDev = nullptr;
 		dev->SavedInterrupts = 0U;
-		pDev->pDevData = nullptr;
-		pDev->EnCnt = 0;
 	}
 	EnableInterrupt(state);
 }
@@ -586,11 +531,8 @@ static void Esp32UartReset(DevIntrf_t * const pDev)
 
 static bool Esp32UartStartRx(DevIntrf_t * const pDev, uint32_t DevAddr)
 {
-	ESP32_UARTDEV *dev;
-
 	(void)DevAddr;
-	dev = Esp32UartHandle(pDev);
-	return dev && dev->bEnabled;
+	return ((ESP32_UARTDEV *)pDev->pDevData)->bEnabled;
 }
 
 static void Esp32UartStopRx(DevIntrf_t * const pDev)
@@ -600,11 +542,8 @@ static void Esp32UartStopRx(DevIntrf_t * const pDev)
 
 static bool Esp32UartStartTx(DevIntrf_t * const pDev, uint32_t DevAddr)
 {
-	ESP32_UARTDEV *dev;
-
 	(void)DevAddr;
-	dev = Esp32UartHandle(pDev);
-	return dev && dev->bEnabled;
+	return ((ESP32_UARTDEV *)pDev->pDevData)->bEnabled;
 }
 
 static void Esp32UartStopTx(DevIntrf_t * const pDev)
@@ -619,91 +558,73 @@ static int Esp32UartRxData(DevIntrf_t * const pDev, uint8_t *pBuff, int BuffLen)
 	hCFifo_t fifo;
 	uint8_t *p;
 	uintptr_t state;
-	uint32_t generation;
 	int cnt;
 	int len;
-	int i;
 
 	if (pBuff == nullptr || BuffLen <= 0)
 	{
 		return 0;
 	}
-	state = DisableInterrupt();
-	dev = Esp32UartHandle(pDev);
-	if (dev == nullptr || !dev->bEnabled)
+
+	dev = (ESP32_UARTDEV *)pDev->pDevData;
+	if (!dev->bEnabled)
 	{
-		EnableInterrupt(state);
 		return 0;
 	}
 	udev = dev->pUartDev;
 	fifo = udev->hRxFifo;
-	generation = dev->Generation;
-	EnableInterrupt(state);
 	cnt = 0;
-	while (cnt < BuffLen)
+
+	if (pDev->bIntEn)
 	{
-		state = DisableInterrupt();
-		if (!dev->bEnabled || dev->pUartDev != udev || dev->Generation != generation)
+		while (cnt < BuffLen)
 		{
-			EnableInterrupt(state);
-			break;
-		}
-		len = BuffLen - cnt;
-		if (len > ESP32_UART_COPY_MAX)
-		{
-			len = ESP32_UART_COPY_MAX;
-		}
-		if (pDev->bIntEn)
-		{
+			len = BuffLen - cnt;
+			if (len > ESP32_UART_COPY_MAX)
+			{
+				len = ESP32_UART_COPY_MAX;
+			}
+			state = DisableInterrupt();
 			p = CFifoGetMultiple(fifo, &len);
 			if (p != nullptr)
 			{
 				memcpy(pBuff + cnt, p, len);
 			}
-			else
+			EnableInterrupt(state);
+			if (p == nullptr)
 			{
-				len = 0;
+				break;
 			}
-			udev->bRxReady = CFifoUsed(fifo) > 0;
+			cnt += len;
 		}
-		else
+		// Clear first so a later RX interrupt cannot be overwritten by
+		// a stale empty result from the foreground reader.
+		udev->bRxReady = false;
+		if (CFifoUsed(fifo) > 0)
 		{
-			if (len > (int)Esp32UartRxAvail(dev->Base))
-			{
-				len = Esp32UartRxAvail(dev->Base);
-			}
-			for (i = 0; i < len; i++)
-			{
-				pBuff[cnt + i] = (uint8_t)ESP32_UART_FIFO_REG(dev->Base);
-			}
+			udev->bRxReady = true;
 		}
-		cnt += len;
-		EnableInterrupt(state);
-		if (len == 0)
+	}
+	else
+	{
+		while (cnt < BuffLen && Esp32UartRxAvail(dev->Base) > 0U)
 		{
-			break;
+			pBuff[cnt] = (uint8_t)ESP32_UART_FIFO_REG(dev->Base);
+			cnt++;
 		}
 	}
 	return cnt;
 }
 
 // Polling mode: straight into the hardware TX FIFO, waiting for room
-__attribute__((noinline)) static int Esp32UartPollTx(ESP32_UARTDEV *pDev,
-	UARTDev_t *pOwner, uint32_t Generation, uint8_t const *pData, int DataLen)
+__attribute__((noinline)) static int Esp32UartPollTx(ESP32_UARTDEV *pDev, uint8_t const *pData, int DataLen)
 {
-	uintptr_t state;
 	int cnt;
 	int space;
 
 	cnt = 0;
 	while (DataLen > 0)
 	{
-		state = DisableInterrupt();
-		if (!pDev->bEnabled || pDev->pUartDev != pOwner || pDev->Generation != Generation)
-		{
-			EnableInterrupt(state);
-			break;
-		}
 		space = ESP32_UART_HW_FIFO_LEN -
 			((ESP32_UART_STATUS_REG(pDev->Base) & ESP32_UART_STATUS_TXFIFO_CNT_Msk) >>
 			ESP32_UART_STATUS_TXFIFO_CNT_Pos);
@@ -715,8 +636,6 @@ __attribute__((noinline)) static int Esp32UartPollTx(ESP32_UARTDEV *pDev,
 			space--;
 			cnt++;
 		}
-		// A full FIFO waits with the caller's interrupt state restored.
-		EnableInterrupt(state);
 	}
 	return cnt;
 }
@@ -726,25 +645,21 @@ __attribute__((noinline)) static int Esp32UartPollTx(ESP32_UARTDEV *pDev,
 // pieces of at most ESP32_UART_COPY_MAX bytes, as in the Nordic UART driver.
 // Not inlined in TxData, which keeps the one byte path short. Returns the
 // number of bytes put.
-__attribute__((noinline)) static int Esp32UartTxPut(ESP32_UARTDEV *pDev,
-	UARTDev_t *udev, uint32_t Generation, uint8_t const *pData, int DataLen)
+__attribute__((noinline)) static int Esp32UartTxPut(ESP32_UARTDEV *pDev, uint8_t const *pData, int DataLen)
 {
+	UARTDev_t *udev;
 	uintptr_t state;
 	uint32_t dropped;
 	uint8_t *p;
 	int cnt;
 	int len;
 
+	udev = pDev->pUartDev;
 	cnt = 0;
 	while (DataLen > 0)
 	{
 		len = DataLen < ESP32_UART_COPY_MAX ? DataLen : ESP32_UART_COPY_MAX;
 		state = DisableInterrupt();
-		if (!pDev->bEnabled || pDev->pUartDev != udev || pDev->Generation != Generation)
-		{
-			EnableInterrupt(state);
-			break;
-		}
 		dropped = udev->hTxFifo->DropCnt;
 		p = CFifoPutMultiple(udev->hTxFifo, &len);
 		if (p != nullptr)
@@ -770,50 +685,40 @@ static int Esp32UartTxData(DevIntrf_t * const pDev, uint8_t const *pData, int Da
 	UARTDev_t *udev;
 	uintptr_t state;
 	uint32_t dropped;
-	uint32_t generation;
 	int len;
 	int retry;
-	int cnt;
-	bool interruptMode;
+	int cnt = 0;
 
 	if (pData == nullptr || DataLen <= 0)
 	{
 		return 0;
 	}
-	state = DisableInterrupt();
-	dev = Esp32UartHandle(pDev);
-	if (dev == nullptr || !dev->bEnabled)
+
+	dev = (ESP32_UARTDEV *)pDev->pDevData;
+	if (!dev->bEnabled)
 	{
-		EnableInterrupt(state);
 		return 0;
 	}
 	udev = dev->pUartDev;
-	generation = dev->Generation;
-	interruptMode = pDev->bIntEn;
-	retry = pDev->MaxRetry > 0 ? pDev->MaxRetry : 1;
-	EnableInterrupt(state);
-	if (!interruptMode)
+	if (!pDev->bIntEn)
 	{
-		return Esp32UartPollTx(dev, udev, generation, pData, DataLen);
+		return Esp32UartPollTx(dev, pData, DataLen);
 	}
-	cnt = 0;
+
+	retry = pDev->MaxRetry > 0 ? pDev->MaxRetry : 1;
 	while (DataLen > 0 && retry-- > 0)
 	{
+		// The data goes in the TX CFIFO first. CFifoPutByte writes the byte
+		// before it is published. CFIFO owns full-buffer policy.
 		if (DataLen == 1)
 		{
-			state = DisableInterrupt();
-			if (!dev->bEnabled || dev->pUartDev != udev || dev->Generation != generation)
-			{
-				EnableInterrupt(state);
-				break;
-			}
 			if (CFifoIsBlocking(udev->hTxFifo))
 			{
 				len = CFifoPutByte(udev->hTxFifo, *pData) ? 1 : 0;
 			}
 			else
 			{
-				// A full non-blocking FIFO drops its oldest byte.
+				// A full non-blocking FIFO drops its oldest byte
 				dropped = udev->hTxFifo->DropCnt;
 				len = CFifoPutByte(udev->hTxFifo, *pData) ? 1 : 0;
 				udev->TxDropCnt += udev->hTxFifo->DropCnt - dropped;
@@ -821,26 +726,28 @@ static int Esp32UartTxData(DevIntrf_t * const pDev, uint8_t const *pData, int Da
 		}
 		else
 		{
-			len = Esp32UartTxPut(dev, udev, generation, pData, DataLen);
-			state = DisableInterrupt();
+			len = Esp32UartTxPut(dev, pData, DataLen);
 		}
 		pData += len;
 		DataLen -= len;
 		cnt += len;
-		if (!dev->bEnabled || dev->pUartDev != udev || dev->Generation != generation)
+
+		// Then start TX if it is ready: the hardware FIFO takes what it has
+		// room for. Only bytes left in the CFIFO need the TX empty interrupt,
+		// otherwise TX stays ready and the hardware FIFO drains by itself.
+		// Arming it with nothing left to send would take one interrupt per
+		// call when the CPU fills the FIFO slower than the line empties it.
+		if (udev->bTxReady)
 		{
+			state = DisableInterrupt();
+			if (udev->bTxReady && !Esp32UartTxFill(dev))
+			{
+				udev->bTxReady = false;
+				ESP32_UART_INT_CLR_REG(dev->Base) = ESP32_UART_INT_TXFIFO_EMPTY;
+				ESP32_UART_INT_ENA_REG(dev->Base) |= ESP32_UART_INT_TXFIFO_EMPTY;
+			}
 			EnableInterrupt(state);
-			break;
 		}
-		// Start TX from the software FIFO. Only a remaining backlog needs
-		// the TX-empty interrupt; a slow byte producer keeps TX ready.
-		if (udev->bTxReady && !Esp32UartTxFill(dev))
-		{
-			udev->bTxReady = false;
-			ESP32_UART_INT_CLR_REG(dev->Base) = ESP32_UART_INT_TXFIFO_EMPTY;
-			ESP32_UART_INT_ENA_REG(dev->Base) |= ESP32_UART_INT_TXFIFO_EMPTY;
-		}
-		EnableInterrupt(state);
 	}
 	return cnt;
 }
@@ -859,9 +766,6 @@ bool UARTInit(UARTDev_t * const pDev, const UARTCfg_t *pCfg)
 	int devno;
 	int bn;
 	bool irqOk;
-	uintptr_t state;
-	uint32_t generation;
-	int i;
 
 	if (pDev == nullptr || pCfg == nullptr)
 	{
@@ -886,43 +790,10 @@ bool UARTInit(UARTDev_t * const pDev, const UARTCfg_t *pCfg)
 		return false;
 	}
 
-	if ((pCfg->pRxMem && (pCfg->RxMemSize < (int)CFIFO_MEMSIZE(1) ||
-		((uintptr_t)pCfg->pRxMem & 3U))) ||
-		(pCfg->pTxMem && (pCfg->TxMemSize < (int)CFIFO_MEMSIZE(1) ||
-		((uintptr_t)pCfg->pTxMem & 3U))) || Esp32XtalClockGet() == 0)
-	{
-		return false;
-	}
 	devno = pCfg->DevNo;
 	dev = &s_Esp32UartDev[devno];
 	base = dev->Base;
-	state = DisableInterrupt();
-	if (dev->pUartDev != nullptr && dev->pUartDev != pDev)
-	{
-		EnableInterrupt(state);
-		return false;
-	}
-	for (i = 0; i < s_NbUartDev; i++)
-	{
-		if (i != devno && s_Esp32UartDev[i].pUartDev == pDev)
-		{
-			EnableInterrupt(state);
-			return false;
-		}
-	}
-	if (dev->pUartDev == pDev)
-	{
-		if (pDev->DevIntrf.EnCnt > 1 || atomic_flag_test_and_set(&pDev->DevIntrf.bBusy))
-		{
-			EnableInterrupt(state);
-			return false;
-		}
-		atomic_flag_clear(&pDev->DevIntrf.bBusy);
-		Esp32UartPowerOff(&pDev->DevIntrf);
-	}
-	dev->Generation++;
-	generation = dev->Generation;
-	dev->InitGeneration = generation;
+
 	pDev->DevIntrf.pDevData = dev;
 	dev->pUartDev = pDev;
 	dev->pIOPinMap = (const IOPinCfg_t *)pCfg->pIOPinMap;
@@ -936,10 +807,6 @@ bool UARTInit(UARTDev_t * const pDev, const UARTCfg_t *pCfg)
 	rate = Esp32UartSetBaud(dev, (uint32_t)pCfg->Rate);
 	if (rate == 0)
 	{
-		Esp32UartClockDisable(devno);
-		dev->pUartDev = nullptr;
-		pDev->DevIntrf.pDevData = nullptr;
-		EnableInterrupt(state);
 		return false;
 	}
 
@@ -1034,9 +901,9 @@ bool UARTInit(UARTDev_t * const pDev, const UARTCfg_t *pCfg)
 	}
 
 	pDev->Rate         = rate;
-	pDev->DataBits     = bn;
+	pDev->DataBits     = pCfg->DataBits;
 	pDev->Parity       = pCfg->Parity;
-	pDev->StopBits     = pCfg->StopBits >= 2 ? 2 : 1;
+	pDev->StopBits     = pCfg->StopBits;
 	pDev->FlowControl  = pCfg->FlowControl;
 	pDev->Mode         = pCfg->Mode;
 	pDev->Duplex       = pCfg->Duplex;
@@ -1051,10 +918,6 @@ bool UARTInit(UARTDev_t * const pDev, const UARTCfg_t *pCfg)
 
 	pDev->DevIntrf.Type     = DEVINTRF_TYPE_UART;
 	pDev->DevIntrf.bIntEn   = pCfg->bIntMode;
-	pDev->DevIntrf.IntPrio  = pCfg->IntPrio > 0 ? pCfg->IntPrio : UART_CPU_INT_PRIO;
-	pDev->DevIntrf.bDma     = false;
-	pDev->DevIntrf.bNoStop  = false;
-	pDev->DevIntrf.bTxReady = true;
 	pDev->DevIntrf.MaxRetry = UART_RETRY_MAX;
 	pDev->DevIntrf.EnCnt    = 1;
 	pDev->DevIntrf.Disable  = Esp32UartDisable;
@@ -1068,8 +931,6 @@ bool UARTInit(UARTDev_t * const pDev, const UARTCfg_t *pCfg)
 	pDev->DevIntrf.StopRx   = Esp32UartStopRx;
 	pDev->DevIntrf.StartTx  = Esp32UartStartTx;
 	pDev->DevIntrf.TxData   = Esp32UartTxData;
-	pDev->DevIntrf.TxSrData = nullptr;
-	pDev->DevIntrf.GetHandle = Esp32UartGetHandle;
 	pDev->DevIntrf.StopTx   = Esp32UartStopTx;
 	atomic_flag_clear(&pDev->DevIntrf.bBusy);
 
@@ -1087,39 +948,27 @@ bool UARTInit(UARTDev_t * const pDev, const UARTCfg_t *pCfg)
 
 		if (devno == 0)
 		{
-			irqOk = Esp32UartIntMtxEnable(ESP32_UART_INTR_SOURCE_UART0, UART0_CPU_INT_LEVEL, pDev->DevIntrf.IntPrio, UART0_IRQHandler);
+			irqOk = Esp32UartIntMtxEnable(ESP32_UART_INTR_SOURCE_UART0, UART0_CPU_INT_LEVEL, UART0_IRQHandler);
 		}
 		else if (devno == 1)
 		{
-			irqOk = Esp32UartIntMtxEnable(ESP32_UART_INTR_SOURCE_UART1, UART1_CPU_INT_LEVEL, pDev->DevIntrf.IntPrio, UART1_IRQHandler);
+			irqOk = Esp32UartIntMtxEnable(ESP32_UART_INTR_SOURCE_UART1, UART1_CPU_INT_LEVEL, UART1_IRQHandler);
 		}
 #if defined(ESP32C61)
 		else
 		{
-			irqOk = Esp32UartIntMtxEnable(ESP32_UART_INTR_SOURCE_UART2, 8U, pDev->DevIntrf.IntPrio, UART2_IRQHandler);
+			irqOk = Esp32UartIntMtxEnable(ESP32_UART_INTR_SOURCE_UART2, 8U, UART2_IRQHandler);
 		}
 #endif
-		DisableInterrupt();
-		if (dev->pUartDev != pDev || dev->Generation != generation || !dev->bEnabled)
-		{
-			// Only clean up this initialization. A callback's replacement or
-			// resumed instance belongs to that callback.
-			if (dev->pUartDev == pDev && dev->InitGeneration == generation && !dev->bEnabled)
-			{
-				Esp32UartPowerOff(&pDev->DevIntrf);
-			}
-			EnableInterrupt(state);
-			return false;
-		}
 		if (!irqOk)
 		{
-			Esp32UartPowerOff(&pDev->DevIntrf);
-			EnableInterrupt(state);
+			ESP32_UART_INT_ENA_REG(base) = 0;
+			dev->bEnabled = false;
+			dev->pUartDev = nullptr;
 			return false;
 		}
-		Esp32UartDebugSnapshot();
 	}
-	EnableInterrupt(state);
+
 	return true;
 }
 

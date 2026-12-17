@@ -54,8 +54,6 @@ SOFTWARE.
 
 typedef struct {
 	SPIDev_t *pOwner;
-	// A reinitialization can reuse the same SPIDev_t address.
-	uint32_t InitGeneration;
 	uint32_t Clock;
 	bool bEnabled;
 	bool bOpen;
@@ -66,8 +64,6 @@ typedef struct {
 } Esp32SpiDev_t;
 
 static Esp32SpiDev_t s_Spi;
-// Init, Disable, slave Reset and PowerOff invalidate the current frame.
-static uint32_t s_SpiGeneration;
 
 static void Esp32SpiSlaveArm(Esp32SpiDev_t *pDev);
 static void Esp32SpiDisable(DevIntrf_t *pIntrf);
@@ -262,13 +258,9 @@ static bool Esp32SpiWait(Esp32SpiDev_t *pDev, uint32_t Mask, int Bytes)
 	uint64_t budget;
 	uint32_t loops;
 
-	// Configuration updates do not depend on the slave's nominal data rate.
-	// Only master data transfers need wire time in addition to polling time.
-	budget = SystemCoreClockGet() / 10U + 1U;
-	if (Bytes > 0)
-	{
-		budget += (uint64_t)SystemCoreClockGet() * (Bytes * 8U + 1U) / pDev->pOwner->Cfg.Rate;
-	}
+	// Include wire time and a conservative CPU polling allowance.
+	budget = (uint64_t)SystemCoreClockGet() * (Bytes * 8U + 1U) / pDev->pOwner->Cfg.Rate;
+	budget += SystemCoreClockGet() / 10U + 1U;
 	loops = budget > UINT32_MAX ? UINT32_MAX : (uint32_t)budget;
 	while (loops-- > 0)
 	{
@@ -285,20 +277,15 @@ static void Esp32SpiStop(DevIntrf_t *pIntrf)
 {
 	Esp32SpiDev_t *dev;
 	const IOPinCfg_t *pin;
-	uintptr_t state;
 
-	state = DisableInterrupt();
 	dev = Esp32SpiHandle(pIntrf);
 	if (dev == NULL || !dev->bEnabled)
 	{
-		EnableInterrupt(state);
 		return;
 	}
 	if (dev->bSlave)
 	{
-		s_SpiGeneration++;
 		Esp32SpiSlaveArm(dev);
-		EnableInterrupt(state);
 		return;
 	}
 	if (dev->bError)
@@ -315,7 +302,6 @@ static void Esp32SpiStop(DevIntrf_t *pIntrf)
 	dev->bError = false;
 	dev->pOwner->CurDevCs = -1;
 	pIntrf->bTxReady = true;
-	EnableInterrupt(state);
 }
 
 static bool Esp32SpiStart(DevIntrf_t *pIntrf, uint32_t DevCs)
@@ -445,33 +431,18 @@ static int Esp32SpiTxData(DevIntrf_t *pIntrf, const uint8_t *pData, int Length)
 static void Esp32SpiSlaveArm(Esp32SpiDev_t *pDev)
 {
 	SPIDev_t *spi;
-	uintptr_t state;
-	uint32_t generation;
 	uint32_t word;
 	uint8_t value;
 	int i;
 	int j;
 
-	state = DisableInterrupt();
 	spi = pDev->pOwner;
-	generation = s_SpiGeneration;
-	if (spi == NULL || !pDev->bEnabled || !pDev->bSlave)
-	{
-		EnableInterrupt(state);
-		return;
-	}
 	ESP32_SPI_DMA_INT_ENA_REG(SPI_BASE) = 0;
 	ESP32_SPI_SLAVE_REG(SPI_BASE) |= ESP32_SPI_SLAVE_SOFT_RESET_Msk;
 	ESP32_SPI_SLAVE_REG(SPI_BASE) &= ~ESP32_SPI_SLAVE_SOFT_RESET_Msk;
 	if (spi->Cfg.EvtCB)
 	{
 		spi->Cfg.EvtCB(&spi->DevIntrf, DEVINTRF_EVT_STATECHG, NULL, 0);
-	}
-	DisableInterrupt();
-	if (pDev->pOwner != spi || generation != s_SpiGeneration || !pDev->bEnabled || !pDev->bSlave)
-	{
-		EnableInterrupt(state);
-		return;
 	}
 	pDev->pSlaveRx = spi->pRxBuff[0];
 	pDev->SlaveRxSize = spi->RxBuffLen[0];
@@ -499,31 +470,25 @@ static void Esp32SpiSlaveArm(Esp32SpiDev_t *pDev)
 	ESP32_SPI_DMA_INT_CLR_REG(SPI_BASE) = UINT32_MAX;
 	ESP32_SPI_DMA_INT_ENA_REG(SPI_BASE) = ESP32_SPI_DMA_INT_TRANS_DONE;
 	ESP32_SPI_CMD_REG(SPI_BASE) = ESP32_SPI_CMD_USR_Msk;
-	EnableInterrupt(state);
 }
 
 static void Esp32SpiSlaveIrq(void)
 {
 	Esp32SpiDev_t *dev;
 	SPIDev_t *spi;
-	uintptr_t state;
-	uint32_t generation;
 	uint32_t bits;
 	uint32_t word;
 	int count;
 	int copy;
 	int i;
 
-	state = DisableInterrupt();
 	dev = &s_Spi;
 	if (!dev->pOwner || !dev->bEnabled || !dev->bSlave ||
 		!(ESP32_SPI_DMA_INT_RAW_REG(SPI_BASE) & ESP32_SPI_DMA_INT_TRANS_DONE))
 	{
-		EnableInterrupt(state);
 		return;
 	}
 	spi = dev->pOwner;
-	generation = s_SpiGeneration;
 	ESP32_SPI_DMA_INT_ENA_REG(SPI_BASE) = 0;
 	ESP32_SPI_DMA_INT_CLR_REG(SPI_BASE) = ESP32_SPI_DMA_INT_TRANS_DONE;
 	bits = ESP32_SPI_SLAVE1_REG(SPI_BASE) & ESP32_SPI_SLAVE_DATA_BITLEN_Msk;
@@ -544,39 +509,30 @@ static void Esp32SpiSlaveIrq(void)
 			bits % 8U || count > (int)ESP32_SPI_W_FIFO_BYTES ||
 			(dev->pSlaveRx && count > dev->SlaveRxSize) ? -1 : count);
 	}
-	DisableInterrupt();
-	if (dev->pOwner == spi && generation == s_SpiGeneration && dev->bEnabled && dev->bSlave)
+	if (dev->bEnabled)
 	{
 		Esp32SpiSlaveArm(dev);
 	}
-	EnableInterrupt(state);
 }
 
 
-static void Esp32SpiEnableDev(DevIntrf_t *pIntrf, uint32_t Generation)
+static void Esp32SpiEnable(DevIntrf_t *pIntrf)
 {
 	Esp32SpiDev_t *dev;
-	SPIDev_t *spi;
 	const IOPinCfg_t *pins;
-	uintptr_t state;
-	bool irqEnabled = false;
 	int i;
 
-	state = DisableInterrupt();
 	dev = Esp32SpiHandle(pIntrf);
-	if (dev == NULL || dev->bEnabled || Generation != s_SpiGeneration)
+	if (dev == NULL || dev->bEnabled)
 	{
-		EnableInterrupt(state);
 		return;
 	}
-	spi = dev->pOwner;
 	Esp32SpiConfigure(dev);
 	// Commit the idle clock level before connecting SCK to the pad.
 	ESP32_SPI_CMD_REG(SPI_BASE) = ESP32_SPI_CMD_UPDATE_Msk;
 	if (!Esp32SpiWait(dev, ESP32_SPI_CMD_UPDATE_Msk, 0))
 	{
 		Esp32SpiClock(false);
-		EnableInterrupt(state);
 		return;
 	}
 	pins = dev->pOwner->Cfg.pIOPinMap;
@@ -592,48 +548,27 @@ static void Esp32SpiEnableDev(DevIntrf_t *pIntrf, uint32_t Generation)
 	dev->bEnabled = true;
 	if (dev->bSlave)
 	{
-		irqEnabled = Esp32EnableSourceIrq(ESP32_SPI_INTR_SOURCE_SPI2, SPI_CPUINT,
-			spi->Cfg.IntPrio, Esp32SpiSlaveIrq);
-		DisableInterrupt();
-		if (dev->pOwner == spi && Generation == s_SpiGeneration && dev->bEnabled)
+		if (!Esp32EnableSourceIrq(ESP32_SPI_INTR_SOURCE_SPI2, SPI_CPUINT,
+			dev->pOwner->Cfg.IntPrio, Esp32SpiSlaveIrq))
 		{
-			if (irqEnabled)
-			{
-				Esp32SpiSlaveArm(dev);
-			}
-			else
-			{
-				Esp32SpiDisable(pIntrf);
-			}
+			Esp32SpiDisable(pIntrf);
+			return;
 		}
+		Esp32SpiSlaveArm(dev);
 	}
-	EnableInterrupt(state);
-	if (irqEnabled)
-	{
-		Esp32GlobalIrqEnable();
-	}
-}
-
-static void Esp32SpiEnable(DevIntrf_t *pIntrf)
-{
-	Esp32SpiEnableDev(pIntrf, s_SpiGeneration);
 }
 
 static void Esp32SpiDisable(DevIntrf_t *pIntrf)
 {
 	Esp32SpiDev_t *dev;
 	const IOPinCfg_t *pins;
-	uintptr_t state;
 	int i;
 
-	state = DisableInterrupt();
 	dev = Esp32SpiHandle(pIntrf);
 	if (dev == NULL || !dev->bEnabled)
 	{
-		EnableInterrupt(state);
 		return;
 	}
-	s_SpiGeneration++;
 	if (dev->bSlave)
 	{
 		ESP32_SPI_DMA_INT_ENA_REG(SPI_BASE) = 0;
@@ -653,23 +588,17 @@ static void Esp32SpiDisable(DevIntrf_t *pIntrf)
 	}
 	Esp32SpiClock(false);
 	dev->bEnabled = false;
-	EnableInterrupt(state);
 }
 
 static void Esp32SpiPowerOff(DevIntrf_t *pIntrf)
 {
-	uintptr_t state;
-
-	state = DisableInterrupt();
 	if (Esp32SpiHandle(pIntrf))
 	{
 		Esp32SpiDisable(pIntrf);
-		s_SpiGeneration++;
 		s_Spi.pOwner = NULL;
 		pIntrf->pDevData = NULL;
 		pIntrf->EnCnt = 0;
 	}
-	EnableInterrupt(state);
 }
 
 static void *Esp32SpiGetHandle(DevIntrf_t *pIntrf)
@@ -692,12 +621,10 @@ bool SPIInit(SPIDev_t * const pDev, const SPICfg_t *pCfg)
 	DevIntrf_t *intrf;
 	const IOPinCfg_t *pins;
 	uintptr_t state;
-	uint32_t generation;
 	uint32_t used;
 	uint32_t mask;
 	int op;
 	bool slave;
-	bool success;
 	IOPINDIR dir;
 	int i;
 
@@ -754,8 +681,7 @@ bool SPIInit(SPIDev_t * const pDev, const SPICfg_t *pCfg)
 	}
 	s_Spi.pOwner = pDev;
 	s_Spi.bSlave = slave;
-	generation = ++s_SpiGeneration;
-	s_Spi.InitGeneration = generation;
+	EnableInterrupt(state);
 	pDev->Cfg = *pCfg;
 	pDev->FirstRdData = -1;
 	pDev->CurDevCs = -1;
@@ -788,14 +714,11 @@ bool SPIInit(SPIDev_t * const pDev, const SPICfg_t *pCfg)
 	intrf->TxSrData = Esp32SpiTxData;
 	intrf->GetHandle = Esp32SpiGetHandle;
 	Esp32SpiSetRate(intrf, pCfg->Rate);
-	EnableInterrupt(state);
-	Esp32SpiEnableDev(intrf, generation);
-	state = DisableInterrupt();
-	success = s_Spi.pOwner == pDev && s_Spi.bEnabled;
-	if (!success && s_Spi.pOwner == pDev && s_Spi.InitGeneration == generation)
+	Esp32SpiEnable(intrf);
+	if (!s_Spi.bEnabled)
 	{
 		Esp32SpiPowerOff(intrf);
+		return false;
 	}
-	EnableInterrupt(state);
-	return success;
+	return true;
 }

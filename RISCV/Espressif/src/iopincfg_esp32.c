@@ -64,7 +64,6 @@ typedef struct __ESP32_GPIO_ISR_SLOT {
 	IOPinEvtHandler_t Handler;
 	void *Context;
 	int IntNo;
-	uint32_t Generation;
 } ESP32_GPIO_ISR_SLOT;
 
 #if defined(ESP32C3) || defined(ESP32C6)
@@ -208,7 +207,6 @@ __attribute__((section(".iram.text"), used))
 void ESP32_GPIO_IRQHandler(void)
 {
 	uint32_t pending;
-	uint32_t generation[ESP32_GPIO_PIN_COUNT];
 	uint32_t pin;
 	uint32_t mask;
 	IOPinEvtHandler_t cb;
@@ -220,10 +218,6 @@ void ESP32_GPIO_IRQHandler(void)
 		return;
 	}
 
-	for (pin = 0U; pin < ESP32_GPIO_PIN_COUNT; pin++)
-	{
-		generation[pin] = s_GpioIsr[pin].Generation;
-	}
 	g_Esp32GpioIrqCount++;
 	g_Esp32GpioLastPending = pending;
 
@@ -232,7 +226,7 @@ void ESP32_GPIO_IRQHandler(void)
 	for (pin = 0U; pin < ESP32_GPIO_PIN_COUNT; pin++)
 	{
 		mask = 1UL << pin;
-		if ((pending & mask) == 0U || generation[pin] != s_GpioIsr[pin].Generation)
+		if ((pending & mask) == 0U)
 		{
 			continue;
 		}
@@ -517,7 +511,6 @@ static void ESP32ReleasePinInterrupt(uint32_t Pin)
 #endif
 	ESP32GpioDisablePinInterrupt(Pin);
 	s_GpioIntEnableMask &= ~ESP32PinMask(Pin);
-	s_GpioIsr[Pin].Generation++;
 	s_GpioIsr[Pin].Handler = 0;
 	s_GpioIsr[Pin].Context = 0;
 	s_GpioIsr[Pin].IntNo = 0;
@@ -610,7 +603,6 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio,
 #endif
 	mask = ESP32PinMask(PinNo);
 	ESP32GpioDisablePinInterrupt(PinNo);
-	s_GpioIsr[PinNo].Generation++;
 	s_GpioIsr[PinNo].Handler = pEvtCB;
 	s_GpioIsr[PinNo].Context = pCtx;
 	s_GpioIsr[PinNo].IntNo = intNo;

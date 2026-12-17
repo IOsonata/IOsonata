@@ -9,19 +9,6 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include <map>
 #include <sys/mman.h>
 #include "esp32xx.h"
-#include "coredev/timer.h"
-
-struct TimerCallbackData {
-	TimerDev_t *pNext;
-	const TimerCfg_t *pCfg;
-};
-
-static void (*s_InterruptProbe)(void);
-static void (*s_BeforeMaskProbe)(void);
-static TimerDev_t *s_InitializingTimer;
-static const TimerCfg_t *s_InitializingCfg;
-static TimerDev_t *s_InterruptedTimer;
-static TimerCallbackData s_InterruptedCallback;
 
 #define __INTERRUPT_H__
 static uintptr_t s_Masked;
@@ -60,17 +47,8 @@ uint32_t SystemPeriphClockGet(int Idx)
 static uintptr_t DisableInterrupt()
 {
 	uintptr_t previous;
-	void (*probe)(void);
 
 	previous = s_Masked;
-	probe = s_BeforeMaskProbe;
-	if (previous == 0 && probe != nullptr)
-	{
-		// Deliver a pending IRQ just before the caller masks interrupts.
-		s_BeforeMaskProbe = nullptr;
-		s_Masked = 1;
-		probe();
-	}
 	s_Masked = 1;
 	return previous;
 }
@@ -92,7 +70,6 @@ struct Register {
 		uintptr_t base;
 		unsigned offset;
 
-		assert(Address >= 0x1000);
 		s_Regs[Address] = Value;
 		base = Address & ~uintptr_t(0xFFF);
 		offset = Address - base;
@@ -153,30 +130,7 @@ struct Register {
 };
 #define ESP32_REG32(addr) Register{uintptr_t(addr)}
 #include "../../RISCV/Espressif/src/timer_esp32.cpp"
-#define Esp32EnableSourceIrq Esp32EnableSourceIrqHardware
 #include "../../RISCV/Espressif/src/interrupt_esp32.c"
-#undef Esp32EnableSourceIrq
-
-bool Esp32EnableSourceIrq(uint32_t Source, uint32_t CpuInt,
-	uint32_t Priority, Esp32IrqHandler Handler)
-{
-	bool success;
-	void (*probe)(void);
-	uintptr_t state;
-
-	success = Esp32EnableSourceIrqHardware(Source, CpuInt, Priority, Handler);
-	probe = s_InterruptProbe;
-	if (success && probe != nullptr)
-	{
-		// The production helper enables MIE before returning to TimerInit.
-		s_InterruptProbe = nullptr;
-		state = s_Masked;
-		s_Masked = 1;
-		probe();
-		s_Masked = state;
-	}
-	return success;
-}
 #if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
 #include "../../RISCV/Espressif/src/Vectors_esp32.c"
 #else
@@ -236,189 +190,6 @@ static void SetCount(unsigned DevNo, uint64_t Count)
 {
 	s_Regs[s_TimerBases[DevNo] + 4] = uint32_t(Count);
 	s_Regs[s_TimerBases[DevNo] + 8] = uint32_t(Count >> 32);
-}
-
-static void ProbeInitializingTimer(void)
-{
-	TimerDev_t other = {};
-
-	assert(!TimerInit(&other, s_InitializingCfg));
-	assert(!TimerInit(s_InitializingTimer, s_InitializingCfg));
-	assert(!TimerPowerOff(s_InitializingTimer));
-	assert(!TimerEnable(s_InitializingTimer));
-	TimerDisable(s_InitializingTimer);
-	TimerReset(s_InitializingTimer);
-	assert(TimerGetTickCount(s_InitializingTimer) == 0);
-	assert(TimerSetFrequency(s_InitializingTimer, 2000000) == 0);
-	TimerDisableTrigger(s_InitializingTimer, 0);
-	assert(nsTimerEnableTrigger(s_InitializingTimer, 0, 1000000,
-		TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 0);
-	assert(s_HfRequests == 1);
-}
-
-static void TestInitOwnership(int DevNo)
-{
-	TimerDev_t timer = {};
-	TimerCfg_t cfg = {};
-
-	cfg.DevNo = DevNo;
-	cfg.Freq = 1000000;
-	// A refused IRQ route must release the timer reservation and HF clock.
-	ESP32_INTMTX_SOURCE_MAP_REG(0) = ESP32_TIMER_CPUINT + DevNo + ESP32_INTMTX_CPU_OFFSET;
-	assert(!TimerInit(&timer, &cfg));
-	assert(!TimerPowerOff(&timer) && s_HfRequests == 0);
-	assert(ESP32_INTMTX_SOURCE_MAP_REG(0) == ESP32_TIMER_CPUINT + DevNo + ESP32_INTMTX_CPU_OFFSET);
-	ESP32_INTMTX_SOURCE_MAP_REG(0) = ESP32_INTMTX_DISABLED_MAP;
-	assert(TimerInit(&timer, &cfg));
-	assert(TimerPowerOff(&timer));
-	s_InitializingTimer = &timer;
-	s_InitializingCfg = &cfg;
-	s_InterruptProbe = ProbeInitializingTimer;
-	assert(TimerInit(&timer, &cfg));
-	assert(s_InterruptProbe == nullptr && s_HfRequests == 1);
-	assert(TimerGetTickCount(&timer) == 0);
-	assert(TimerEnable(&timer));
-	assert(TimerPowerOff(&timer));
-	assert(s_HfRequests == 0);
-	s_InitializingTimer = nullptr;
-	s_InitializingCfg = nullptr;
-}
-
-static void PowerOffFromTrigger(TimerDev_t *pTimer, int TrigNo, void *pContext)
-{
-	TimerCallbackData *pData = static_cast<TimerCallbackData *>(pContext);
-
-	assert(TrigNo == 0);
-	assert(TimerPowerOff(pTimer));
-	if (pData->pNext != nullptr)
-	{
-		assert(TimerInit(pData->pNext, pData->pCfg));
-	}
-}
-
-static void TestTriggerPowerOff(void)
-{
-	TimerDev_t timer = {};
-	TimerDev_t other = {};
-	TimerCfg_t cfg = {};
-	TimerCallbackData data = {};
-	unsigned events;
-	uintptr_t state;
-	int dev;
-	int reopen;
-	int type;
-
-	cfg.Freq = 1000000;
-	cfg.EvtHandler = Event;
-	data.pCfg = &cfg;
-	for (dev = 0; dev < ESP32_TIMG_COUNT; dev++)
-	{
-		cfg.DevNo = dev;
-		for (type = TIMER_TRIG_TYPE_SINGLE; type <= TIMER_TRIG_TYPE_CONTINUOUS; type++)
-		{
-			for (reopen = 0; reopen < 3; reopen++)
-			{
-				data.pNext = reopen == 0 ? nullptr : reopen == 1 ? &timer : &other;
-				assert(TimerInit(&timer, &cfg));
-				events = s_Events;
-				assert(nsTimerEnableTrigger(&timer, 0, 1000000, static_cast<TIMER_TRIG_TYPE>(type),
-					PowerOffFromTrigger, &data) == 1000000);
-				SetCount(dev, 1000);
-				state = DisableInterrupt();
-				s_TimerHandlers[dev]();
-				EnableInterrupt(state);
-				assert(s_Events == events);
-				if (data.pNext != nullptr)
-				{
-					assert(s_HfRequests == 1);
-					assert(TimerGetTickCount(data.pNext) == 0);
-					assert(nsTimerEnableTrigger(data.pNext, 0, 1000000,
-						TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 1000000);
-					SetCount(dev, 1000);
-					s_TimerHandlers[dev]();
-					assert(s_Events == events + 1);
-					assert(TimerPowerOff(data.pNext));
-				}
-				s_TimerHandlers[dev]();
-				assert(s_HfRequests == 0);
-			}
-		}
-	}
-}
-
-static void PowerOffBeforeMask(void)
-{
-	assert(TimerPowerOff(s_InterruptedTimer));
-	if (s_InterruptedCallback.pNext != nullptr)
-	{
-		assert(TimerInit(s_InterruptedCallback.pNext, s_InterruptedCallback.pCfg));
-		SetCount(s_InterruptedCallback.pCfg->DevNo, 123);
-		assert(nsTimerEnableTrigger(s_InterruptedCallback.pNext, 0, 1000000,
-			TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 1000000);
-	}
-}
-
-static void TestInterruptedOperations(void)
-{
-	TimerDev_t timer = {};
-	TimerDev_t other = {};
-	TimerCfg_t cfg = {};
-	int dev;
-	int reopen;
-	int operation;
-
-	cfg.Freq = 1000000;
-	s_InterruptedTimer = &timer;
-	s_InterruptedCallback.pCfg = &cfg;
-	for (dev = 0; dev < ESP32_TIMG_COUNT; dev++)
-	{
-		cfg.DevNo = dev;
-		for (reopen = 0; reopen < 2; reopen++)
-		{
-			s_InterruptedCallback.pNext = reopen != 0 ? &other : nullptr;
-			for (operation = 0; operation < 7; operation++)
-			{
-				assert(TimerInit(&timer, &cfg));
-				s_BeforeMaskProbe = PowerOffBeforeMask;
-				switch (operation)
-				{
-					case 0:
-						assert(TimerGetTickCount(&timer) == 0);
-						break;
-					case 1:
-						TimerReset(&timer);
-						break;
-					case 2:
-						TimerDisable(&timer);
-						break;
-					case 3:
-						assert(!TimerEnable(&timer));
-						break;
-					case 4:
-						assert(TimerSetFrequency(&timer, 2000000) == 0);
-						break;
-					case 5:
-						TimerDisableTrigger(&timer, 0);
-						break;
-					case 6:
-						assert(nsTimerEnableTrigger(&timer, 0, 2000000,
-							TIMER_TRIG_TYPE_SINGLE, nullptr, nullptr) == 0);
-						break;
-				}
-				assert(s_BeforeMaskProbe == nullptr && s_Masked == 0);
-				if (reopen != 0)
-				{
-					assert(s_HfRequests == 1);
-					assert(TimerGetTickCount(&other) == 123 && other.Freq == 1000000);
-					assert(other.FindAvailTrigger(&other) == -1);
-					assert(TimerPowerOff(&other));
-				}
-				assert(s_HfRequests == 0);
-			}
-		}
-	}
-	s_InterruptedTimer = nullptr;
-	s_InterruptedCallback = {};
 }
 
 #if defined(ESP32C2)
@@ -831,10 +602,4 @@ int main()
 #if defined(ESP32C2)
 	TestSysTimer();
 #endif
-	TestTriggerPowerOff();
-	TestInterruptedOperations();
-	for (dev = 0; dev < ESP32_TIMER_DEV_COUNT; dev++)
-	{
-		TestInitOwnership(dev);
-	}
 }
