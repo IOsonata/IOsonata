@@ -56,8 +56,6 @@ void Esp32C6OsiAbort(void);
 int Esp32C6OsiInit(uint8_t Links, uint8_t Buffers, uint16_t DataLen, int8_t Power);
 void Esp32C6OsiCheckStatus(void);
 
-extern "C" bool r_ble_ll_ctrl_is_inited_check(void);
-
 static bool s_Owned;
 
 static int ReceiveEvent(uint8_t *pEvt, void *)
@@ -82,21 +80,12 @@ static int ReceiveAcl(os_mbuf *pAcl, void *)
 	return res;
 }
 
-bool Esp32BtControllerInUse(void)
-{
-	return s_Owned || r_ble_ll_ctrl_is_inited_check();
-}
-
 int Esp32BtControllerStart(BtHciCtlrDev_t *pDev, const BtHciCtlrCfg_t *pCfg)
 {
 	uint16_t links = (pCfg->Role & BT_GAP_ROLE_PERIPHERAL) ? pCfg->CentralDevMax : 0;
 	uint8_t buffers = pCfg->TxPktCount > pCfg->RxPktCount ? pCfg->TxPktCount : pCfg->RxPktCount;
 	int status;
 
-	if (Esp32BtControllerInUse())
-	{
-		return -19;
-	}
 	if (pCfg->Role & BT_GAP_ROLE_CENTRAL)
 	{
 		if (!pCfg->PeriphDevMax)

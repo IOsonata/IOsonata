@@ -66,7 +66,6 @@ static unsigned s_FreedEvt;
 static unsigned s_FreedAcl;
 static bool s_AppendError;
 static bool s_Aborted;
-static bool s_Foreign;
 static void *s_CtlrCtx;
 #endif
 
@@ -207,11 +206,6 @@ static int Deliver(uint8_t Type, const uint8_t *pData, uint16_t Len)
 }
 
 #else
-extern "C" bool r_ble_ll_ctrl_is_inited_check(void)
-{
-	return s_Foreign;
-}
-
 int Esp32C6OsiInit(uint8_t links, uint8_t buffers, uint16_t len, int8_t power)
 {
 	assert(links == 0 && buffers == 4 && len == 251 && power == 0);
@@ -374,12 +368,6 @@ int main()
 	TestC3ColdStart();
 #endif
 	s_Ready = true;
-#if !defined(ESP32C3)
-	s_Foreign = true;
-	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
-	assert(!s_EvtCb && !s_AclCb && !s_SubmitCount);
-	s_Foreign = false;
-#endif
 #if defined(ESP32C3)
 	s_Refuse = true;
 	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));

@@ -52,7 +52,6 @@ static bool s_Queued;
 static volatile bool s_RxRetry;
 static uint8_t s_ResetStatus;
 static bool s_ResetDone;
-static uint32_t s_RxTicket;
 alignas(uint64_t) static uint8_t s_KeyAgreeMem[CRYPTO_UECC_MEMSIZE];
 
 static void ReceivePending(uint32_t EvtId, void *pCtx);
@@ -60,19 +59,13 @@ static void CommandWait(const volatile bool *pDone);
 static size_t SendAcl(BtHciCtlrDev_t * const pDev, void * const pData, size_t Len);
 static size_t SendCommand(BtHciCtlrDev_t * const pDev, void * const pData, size_t Len);
 
-bool BtHciCtlrInUse(void)
-{
-	return s_pBtHciCtlr != nullptr || Esp32BtControllerInUse();
-}
-
 static void QueueReceive(void)
 {
 	uintptr_t state = DisableInterrupt();
 
 	if (s_pBtHciCtlr && !s_Queued && CFifoPeek(s_pBtHciCtlr->hRxFifo))
 	{
-		s_RxTicket++;
-		s_Queued = BtEvtQue(s_RxTicket, s_pBtHciCtlr, ReceivePending);
+		s_Queued = BtEvtQue(0, s_pBtHciCtlr, ReceivePending);
 		s_RxRetry = !s_Queued;
 	}
 	EnableInterrupt(state);
@@ -102,12 +95,8 @@ void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 	}
 }
 
-static void ReceivePending(uint32_t Ticket, void *pCtx)
+static void ReceivePending(uint32_t, void *pCtx)
 {
-	if (Ticket != s_RxTicket || pCtx != s_pBtHciCtlr)
-	{
-		return;
-	}
 	BtHciCtlrProcess((BtHciCtlrDev_t *)pCtx);
 	s_Queued = false;
 	QueueReceive();
@@ -284,7 +273,6 @@ static void ControllerPowerOff(DevIntrf_t * const pIntrf)
 	if (stop)
 	{
 		s_pBtHciCtlr = nullptr;
-		s_RxTicket++;
 		s_Queued = false;
 		s_RxRetry = false;
 		DetachController(dev);
@@ -300,7 +288,7 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
 	int status;
 
-	if (!pDev || !pCfg || !pDev->RxHandler || BtHciCtlrInUse())
+	if (!pDev || !pCfg || !pDev->RxHandler || s_pBtHciCtlr)
 	{
 		return false;
 	}

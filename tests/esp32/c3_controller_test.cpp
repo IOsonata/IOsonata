@@ -49,7 +49,6 @@ BtIp_t *r_ip_funcs_p = &s_Ip;
 static BtOsi_t *s_Api;
 static Esp32IrqHandler s_Irq;
 static void *s_Ack;
-void *g_rw_init_sem;
 static void *s_Work;
 static void *s_Queue;
 static void *s_Handle;
@@ -222,7 +221,6 @@ int btdm_controller_init(BtConfig_t *pCfg)
 	EFUSE_MAC_HIGH = 0x1234;
 	assert(!s_Api->_read_efuse_mac(mac) && mac[0] == 0x12 && mac[5] == 0x12);
 	s_Ack = s_Api->_semphr_create(1, 0);
-	g_rw_init_sem = s_Ack;
 	s_Queue = s_Api->_queue_create(5, sizeof(BtMsg_t));
 	s_Work = s_Api->_semphr_create(1, 0);
 	assert(s_Api->_semphr_create(1, 1));
@@ -235,7 +233,6 @@ void btdm_controller_deinit(void)
 {
 	Transition(8);
 	assert(!s_Api->_interrupt_free(s_Handle));
-	g_rw_init_sem = nullptr;
 }
 
 void sdk_config_extend_set_pll_track(bool Enable)
@@ -282,16 +279,6 @@ void TestC3ColdStart(void)
 	assert(s_Api->_get_time_us() == 30000000);
 	s_SysTimer = 16ULL * 3600000000ULL + 15U;
 	assert(s_Api->_get_time_us() == 3600000000LL);
-	s_Enabled = true;
-	assert(!Esp32C3ControllerStart());
-	assert(BtHciCtlrErrorValueGet() == -19);
-	Esp32C3ControllerStop();
-	assert(!s_Hf && s_Enabled);
-	s_Enabled = false;
-	g_rw_init_sem = &s_Enabled;
-	assert(!Esp32C3ControllerStart());
-	assert(g_rw_init_sem == &s_Enabled && !s_Hf && !s_Irq && !s_Modem);
-	g_rw_init_sem = nullptr;
 	s_Failure = 0;
 }
 

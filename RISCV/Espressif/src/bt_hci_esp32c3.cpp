@@ -48,7 +48,6 @@ bool API_vhci_host_check_send_available(void);
 void API_vhci_host_send_packet(uint8_t *pData, uint16_t Len);
 }
 
-bool Esp32C3ControllerInUse(void);
 bool Esp32C3ControllerStart(void);
 void Esp32C3ControllerStop(void);
 void Esp32C3ControllerProcess(void);
@@ -75,11 +74,6 @@ static int Receive(uint8_t *pData, uint16_t Len)
 		return -1;
 	}
 	return Esp32BtHciReceive(pData[0] == BT_HCI_H4_PKT_EVT, pData + 1, Len - 1);
-}
-
-bool Esp32BtControllerInUse(void)
-{
-	return s_Owned || Esp32C3ControllerInUse();
 }
 
 int Esp32BtControllerStart(BtHciCtlrDev_t *, const BtHciCtlrCfg_t *pCfg)

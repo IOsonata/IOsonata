@@ -519,9 +519,8 @@ build/bt_app_esp32c6_test
 The controller tests cover initialization failure, HCI Reset, ACL transfer,
 packet ownership, burst limits and queue retries. The C3 tests run the
 controller and PHY code with simulated registers and vendor callbacks.
-They exercise a cold start, refusal of both enabled and initialized-but-disabled
-foreign controllers, startup failures, scheduler ordering between messages,
-deferred radio work and shutdown. Both controller tests verify use of a
+They exercise a cold start, startup failures, scheduler ordering between
+messages, deferred radio work and shutdown. Both controller tests verify use of a
 caller-provided receive FIFO and retry after queue refusal. The C6 application
 test injects three connections, reads the GAP device name via ATT over ACL on
 each link and checks that disconnect restarts
@@ -550,8 +549,7 @@ two links it releases one record and immediately enables connectable
 advertising five times. The two-link test keeps the other record occupied.
 It also drives the RTC interrupt
 through the installed controller handler and checks rearming, cancellation,
-slot reuse and deferred dispatch. It refuses a foreign initialized controller
-without changing clocks or RAM. Shutdown is checked with pending work and an
+slot reuse and deferred dispatch. Shutdown is checked with pending work and an
 active callout: the archive must be disabled and deinitialized before the
 port releases its resources; repeated shutdown must be harmless.
 Each successful enable checks the addresses of all three advertising descriptors

@@ -868,10 +868,6 @@ static int ControllerInit(void)
 	unsigned i;
 	int res;
 
-	if (r_ble_ll_ctrl_is_inited_check())
-	{
-		return -19;
-	}
 	s_Stopping = false;
 	s_PoolSize = sizeof(BtRadioMem_t);
 	if (!mem || ((uintptr_t)mem & 7U) || g_BtHciCtlrMemPool.Size < sizeof(BtRadioMem_t))

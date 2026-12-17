@@ -38,7 +38,6 @@ SOFTWARE.
 
 // One chip implementation is selected by the managed library project.
 // These functions keep the vendor transport below the common controller.
-bool Esp32BtControllerInUse(void);
 int Esp32BtControllerStart(BtHciCtlrDev_t *pDev, const BtHciCtlrCfg_t *pCfg);
 void Esp32BtControllerStop(void);
 size_t Esp32BtControllerSend(bool bCommand, const uint8_t *pData, size_t Len);

@@ -142,7 +142,6 @@ void phy_close_rf(void)
 
 // libble_app.a host side transport, used here in place of the controller port
 extern "C" {
-void r_ble_ll_ctrl_state_set(uint8_t State);
 void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *evt_arg,
 							int (*acl)(struct os_mbuf *, void *), void *acl_arg);
 uint8_t *r_ble_hci_trans_buf_alloc(int type);
@@ -397,16 +396,6 @@ static int Test(void)
 	{
 		return 22;
 	}
-	// Refuse a foreign initialized controller before touching clocks, RAM,
-	// callback tables or the diagnostic state of this port.
-	r_ble_ll_ctrl_state_set(1);
-	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -19 || !r_ble_ll_ctrl_is_inited_check() ||
-		s_HfUsers || s_IrqMask || s_Status || s_PoolSize || MODEM_LP_CLOCK ||
-		REG32(0x60099000U) != 1 || REG32(0x60098010U) != 3)
-	{
-		return 62;
-	}
-	r_ble_ll_ctrl_state_set(0);
 	if (g_BtHciCtlrMemPool.Size < sizeof(BtRadioMem_t) || ((uintptr_t)g_BtHciCtlrMemPool.pMem & 7U))
 	{
 		if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -18 ||

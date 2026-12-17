@@ -58,8 +58,6 @@ void ble_base_funcs_reset(void);
 void ble_42_adv_funcs_reset(void);
 void ble_ext_adv_funcs_reset(void);
 void rw_schedule(void);
-// Pinned C3 ROM initialization marker, also checked by btdm_controller_init.
-extern void *g_rw_init_sem;
 void ble_txpwr_set_inter(uint8_t, uint8_t, uint8_t);
 void esp_rom_delay_us(uint32_t);
 // System Core, SYSTIMER unit 0 at 16 MHz
@@ -101,7 +99,6 @@ static volatile bool s_Active;
 static volatile bool s_Failed;
 static volatile bool s_Dispatch;
 static bool s_WorkQueued;
-static uint32_t s_WorkTicket;
 static uintptr_t s_State;
 static unsigned s_Depth;
 static volatile unsigned s_Isr;
@@ -168,7 +165,7 @@ static int ReadMac(uint8_t *pMac);
 static int Init(void);
 static void Shutdown(void);
 static void WorkQueue(void);
-static void WorkPending(uint32_t Ticket, void *pCtx);
+static void WorkPending(uint32_t EvtId, void *pCtx);
 static int Random(void);
 static void ControllerAssert(void);
 void Esp32C3ControllerProcess(void);
@@ -421,15 +418,14 @@ static void WorkQueue(void)
 
 	if (s_Active && !s_Failed && !s_WorkQueued && s_Flags[WORK])
 	{
-		s_WorkTicket++;
-		s_WorkQueued = BtEvtQue(s_WorkTicket, nullptr, WorkPending);
+		s_WorkQueued = BtEvtQue(0, nullptr, WorkPending);
 	}
 	EnableInterrupt(state);
 }
 
-static void WorkPending(uint32_t Ticket, void *)
+static void WorkPending(uint32_t, void *)
 {
-	if (Ticket == s_WorkTicket && s_Active)
+	if (s_Active)
 	{
 		s_WorkQueued = false;
 		Esp32C3ControllerProcess();
@@ -681,7 +677,6 @@ static int Init(void)
 static void Shutdown(void)
 {
 	s_Active = false;
-	s_WorkTicket++;
 	s_WorkQueued = false;
 	if (s_Initialized)
 	{
@@ -701,21 +696,11 @@ void Esp32C3ControllerStop(void)
 	}
 }
 
-bool Esp32C3ControllerInUse(void)
-{
-	return s_Active || s_Initialized || g_rw_init_sem != nullptr || btdm_controller_is_enabled();
-}
-
 bool Esp32C3ControllerStart(void)
 {
 	int status;
 	BtHciCtlrError_t error = BT_HCI_CTLR_ERROR_CTLR_INIT;
 
-	if (Esp32C3ControllerInUse())
-	{
-		BtHciCtlrErrorSet(error, -19);
-		return false;
-	}
 	if (!g_BtHciCtlrMemPool.pMem || ((uintptr_t)g_BtHciCtlrMemPool.pMem & 7U) ||
 		g_BtHciCtlrMemPool.Size < BT_UNIT)
 	{
