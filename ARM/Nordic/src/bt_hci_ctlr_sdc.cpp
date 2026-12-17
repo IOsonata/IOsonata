@@ -34,7 +34,6 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 #include <memory.h>
-#include <new>
 
 // ---- SDC controller bring-up ----
 
@@ -102,85 +101,8 @@ SOFTWARE.
 #endif
 
 
-// The controller binding is installed only after sdc_enable succeeds.
+// PCD-side controller device pointer, set by BtHciCtlrSdcInit.
 static BtHciCtlrDev_t *s_pBtHciCtlrSdc = nullptr;
-
-// The commands are in groups. The group of a feature is reached only through
-// a pointer that the support function of that feature sets, so that an
-// application without links, scanning or periodic advertising does not
-// link the controller code behind those commands. A command of a group
-// that is not installed is answered as an unknown command.
-#define BT_HCI_CMD_SDC_NOT_FOUND		INT32_MIN
-
-typedef int32_t (*BtHciCmdSdcGroup_t)(uint16_t OpCode, const void *pParam, void *pRet, uint8_t RetLen);
-
-static BtHciCmdSdcGroup_t s_pBtHciCmdSdcLink = nullptr;
-static BtHciCmdSdcGroup_t s_pBtHciCmdSdcScan = nullptr;
-static BtHciCmdSdcGroup_t s_pBtHciCmdSdcPadv = nullptr;
-
-static void (*s_pBtHciCtlrSdcPeripheral)(void) = nullptr;
-
-// Buffer sizing for periodic advertising resources. These are counts
-// and a data length, not switches: the resources themselves are allocated only
-// when the application asks for a non zero set or sync count.
-//
-// Two response transmit buffers let one be filled while the other is on air.
-// The data size is the largest a single subevent response holds, 7.8.126.
-// The receive counts are one periodic advertising event's worth, since a report
-// is consumed before the next event.
-#define BT_SDC_PAWR_TX_BUFFER_COUNT		2
-#define BT_SDC_PAWR_TX_DATA_SIZE		251
-#define BT_SDC_PAWR_RX_BUFFER_COUNT		2
-#define BT_SDC_PSYNC_BUFFER_COUNT		2
-
-// The pool the whole controller configuration is carved out of. Periodic
-// advertising grows what sdc_cfg_set asks for, and the check below reports the
-// number it wants when this is too small, so a device that turns the feature on
-// finds out here rather than on air.
-//
-// UART over BLE requires 12496 bytes with the standard ACL buffers on the
-// tested SDK. The 16 KB default covers that configuration. Larger link or
-// periodic configurations can provide g_BtHciCtlrMemPool in target sources;
-// generic examples do not need controller-specific storage.
-// BtHciCtlrMemPoolSizeNeeded reports the actual SDK requirement, which is
-// checked before sdc_enable below.
-alignas(8) static uint8_t s_BtStackSdcMemPool[BT_HCI_CTLR_MEMPOOL_DEFAULT_SIZE];
-
-extern "C" __attribute__((weak)) const BtHciCtlrMemPool_t g_BtHciCtlrMemPool = {
-	s_BtStackSdcMemPool, sizeof(s_BtStackSdcMemPool)
-};
-
-// Pool size the last controller configuration asked for
-static int32_t s_BtStackSdcMemNeeded = 0;
-
-// Link-time reference to the scan module. Declared weak here so that it does
-// not pull the module in: it is defined when the application calls
-// BtAppScanInit, BtAppScan or BtAppScanStop, and unresolved otherwise.
-extern "C" __attribute__((weak)) void (* const g_pBtHciCtlrCentralSupport)(void);
-
-// Same link-time reference for the periodic advertising module, defined when
-// the application calls BtPadvInit.
-extern "C" __attribute__((weak)) void (* const g_pBtHciCtlrPeriodicAdvSupport)(void);
-
-// Millisecond clock of the host, from the low frequency timer this port
-// runs beside the controller. The SMP and GATT transaction timeouts read it
-// through BtSmpMsTick and BtGattMsTick, declared in bt_smp.h and bt_gatt.h,
-// whose library defaults return 0 and leave the timeouts inert. Only a link
-// needs the clock, so the timer starts with connection support below.
-static TimerDev_t s_BtHciCtlrSdcTimer;
-
-const static TimerCfg_t s_BtHciCtlrSdcTimerCfg = {
-	.DevNo = 1,
-	.ClkSrc = TIMER_CLKSRC_DEFAULT,
-	.Freq = 0,			// 0 => Default frequency
-	.IntPrio = 6,
-	.EvtHandler = nullptr
-};
-
-bool BtHciCtlrInUse(void)
-{
-	return s_pBtHciCtlrSdc != nullptr;
-}
 
 // SDC HCI calls and MPSL low priority processing must not preempt one
 // another. Mask only that priority and lower; the high-priority radio/timer IRQs
@@ -215,15 +137,15 @@ static void BtHciSdcLeave(uint32_t State)
 	__ISB();
 }
 
-static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData, size_t Len)
-{
+static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData, size_t Len) {
 	// The signature is the generic transmit one. This transport reaches the
 	// controller through the linked library rather than through a device.
 	uint32_t state;
 	int32_t res;
 
-	if (pDev == nullptr || pDev != s_pBtHciCtlrSdc ||
-		pDev->Send == nullptr || !BtHciSdcEnter(&state))
+	(void)pDev;
+
+	if (!BtHciSdcEnter(&state))
 	{
 		return 0;
 	}
@@ -234,6 +156,11 @@ static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData,
 
 void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 {
+	if (pDev == nullptr || pDev->RxHandler == nullptr)
+	{
+		return;
+	}
+
 	// HCI_MSG_BUFFER_MAX_SIZE is what sdc_hci_get documents as the minimum
 	// buffer. It does not cover isochronous channels: enabling ISO requires
 	// HCI_MSG_BUFFER_ISO_MAX_SIZE (or the configured rx_sdu_buffer_size)
@@ -249,19 +176,15 @@ void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 	// real event and route every event into the ACL data path. Use the type
 	// the API asks for.
 	uint8_t mtype = SDC_HCI_MSG_TYPE_NONE;
-	uint32_t state;
-	int32_t res;
-
-	if (pDev == nullptr || pDev != s_pBtHciCtlrSdc || pDev->Send == nullptr)
-	{
-		return;
-	}
 
 	// Drain every queued message. The controller can queue several at once,
 	// for example a command completion followed by an Encryption Change event
 	// during pairing; stopping after one strands the later packets.
-	while (pDev == s_pBtHciCtlrSdc && pDev->RxHandler != nullptr)
+	for (;;)
 	{
+		uint32_t state;
+		int32_t res;
+
 		if (!BtHciSdcEnter(&state))
 		{
 			return;
@@ -276,45 +199,22 @@ void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 	}
 }
 
-static void BtHciCtlrSdcPowerOff(DevIntrf_t * const pIntrf)
-{
-	BtHciCtlrDev_t *dev = s_pBtHciCtlrSdc;
-	uint32_t state;
-	int32_t res;
+// The commands are in groups. The group of a feature is reached only through
+// a pointer that the support function of that feature sets, so that an
+// application without links, scanning or periodic advertising does not
+// link the controller code behind those commands. A command of a group
+// that is not installed is answered as an unknown command.
+#define BT_HCI_CMD_SDC_NOT_FOUND		INT32_MIN
 
-	if (dev == nullptr || pIntrf != &dev->DevIntrf || dev->Send == nullptr ||
-		!BtHciSdcEnter(&state))
-	{
-		return;
-	}
+typedef int32_t (*BtHciCmdSdcGroup_t)(uint16_t OpCode, const void *pParam, void *pRet, uint8_t RetLen);
 
-	// sdc_disable is synchronous. Flash must remain arbitrated until the
-	// radio has stopped, including when the controller refuses to stop.
-	res = sdc_disable();
-	if (res == 0)
-	{
-		dev->Send = nullptr;
-		dev->SendCommand = nullptr;
-		dev->Receive = nullptr;
-		dev->hRxFifo = nullptr;
-		dev->RxHandler = nullptr;
-		dev->OnWake = nullptr;
-		pIntrf->EnCnt = 0;
-		// Keep the binding reserved while closing the NVM session: aborting
-		// pending NVM work may call its completion handler.
-		MpslNvmArbiterStop();
-		s_pBtHciCtlrSdc = nullptr;
-	}
-	BtHciSdcLeave(state);
-}
+static BtHciCmdSdcGroup_t s_pBtHciCmdSdcLink = nullptr;
+static BtHciCmdSdcGroup_t s_pBtHciCmdSdcScan = nullptr;
+static BtHciCmdSdcGroup_t s_pBtHciCmdSdcPadv = nullptr;
 
 // Commands of a link, installed by BtHciCtlrLinkSupport
 static int32_t BtHciCmdSdcLink(uint16_t OpCode, const void *pParam, void *pRet, uint8_t RetLen)
 {
-	sdc_hci_cmd_le_long_term_key_request_reply_return_t keyReply;
-	sdc_hci_cmd_le_long_term_key_request_negative_reply_return_t keyNegativeReply;
-	sdc_hci_cmd_le_read_phy_return_t phy;
-	sdc_hci_cmd_le_set_data_length_return_t dataLength;
 	int32_t res;
 
 	switch (OpCode)
@@ -325,23 +225,26 @@ static int32_t BtHciCmdSdcLink(uint16_t OpCode, const void *pParam, void *pRet, 
 
 		case BT_HCI_CMD_CTLR_LONGTERM_KEY_REQUEST_REPLY:
 			{
-				res = sdc_hci_cmd_le_long_term_key_request_reply((const sdc_hci_cmd_le_long_term_key_request_reply_t*)pParam, &keyReply);
+				sdc_hci_cmd_le_long_term_key_request_reply_return_t r;
+				res = sdc_hci_cmd_le_long_term_key_request_reply((const sdc_hci_cmd_le_long_term_key_request_reply_t*)pParam, &r);
 			}
 			break;
 
 		case BT_HCI_CMD_CTLR_LONGTERM_KEY_REQUEST_NEG_REPLY:
 			{
-				res = sdc_hci_cmd_le_long_term_key_request_negative_reply((const sdc_hci_cmd_le_long_term_key_request_negative_reply_t*)pParam, &keyNegativeReply);
+				sdc_hci_cmd_le_long_term_key_request_negative_reply_return_t r;
+				res = sdc_hci_cmd_le_long_term_key_request_negative_reply((const sdc_hci_cmd_le_long_term_key_request_negative_reply_t*)pParam, &r);
 			}
 			break;
 
 		// Link procedures bt_gap_hci runs on an established connection.
 		case BT_HCI_CMD_CTLR_READ_PHY:
 			{
-				res = sdc_hci_cmd_le_read_phy((const sdc_hci_cmd_le_read_phy_t*)pParam, &phy);
+				sdc_hci_cmd_le_read_phy_return_t r;
+				res = sdc_hci_cmd_le_read_phy((const sdc_hci_cmd_le_read_phy_t*)pParam, &r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &phy, RetLen < sizeof(phy) ? RetLen : sizeof(phy));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -352,10 +255,11 @@ static int32_t BtHciCmdSdcLink(uint16_t OpCode, const void *pParam, void *pRet, 
 
 		case BT_HCI_CMD_CTLR_SET_DATA_LEN:
 			{
-				res = sdc_hci_cmd_le_set_data_length((const sdc_hci_cmd_le_set_data_length_t*)pParam, &dataLength);
+				sdc_hci_cmd_le_set_data_length_return_t r;
+				res = sdc_hci_cmd_le_set_data_length((const sdc_hci_cmd_le_set_data_length_t*)pParam, &r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &dataLength, RetLen < sizeof(dataLength) ? RetLen : sizeof(dataLength));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -375,9 +279,6 @@ static int32_t BtHciCmdSdcLink(uint16_t OpCode, const void *pParam, void *pRet, 
 // by BtHciCtlrCentralSupport
 static int32_t BtHciCmdSdcScan(uint16_t OpCode, const void *pParam, void *pRet, uint8_t RetLen)
 {
-	sdc_hci_cmd_le_read_periodic_adv_list_size_return_t listSize;
-	sdc_hci_cmd_le_set_periodic_adv_response_data_return_t responseData;
-	sdc_hci_cmd_le_set_periodic_sync_subevent_return_t syncSubevent;
 	int32_t res;
 
 	switch (OpCode)
@@ -411,10 +312,11 @@ static int32_t BtHciCmdSdcScan(uint16_t OpCode, const void *pParam, void *pRet, 
 
 		case BT_HCI_CMD_CTLR_PERIODIC_ADV_LIST_READ_SIZE:
 			{
-				res = sdc_hci_cmd_le_read_periodic_adv_list_size(&listSize);
+				sdc_hci_cmd_le_read_periodic_adv_list_size_return_t r;
+				res = sdc_hci_cmd_le_read_periodic_adv_list_size(&r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &listSize, RetLen < sizeof(listSize) ? RetLen : sizeof(listSize));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -425,20 +327,22 @@ static int32_t BtHciCmdSdcScan(uint16_t OpCode, const void *pParam, void *pRet, 
 
 		case BT_HCI_CMD_CTLR_SET_PERIODIC_ADV_RESPONSE_DATA:
 			{
-				res = sdc_hci_cmd_le_set_periodic_adv_response_data((const sdc_hci_cmd_le_set_periodic_adv_response_data_t*)pParam, &responseData);
+				sdc_hci_cmd_le_set_periodic_adv_response_data_return_t r;
+				res = sdc_hci_cmd_le_set_periodic_adv_response_data((const sdc_hci_cmd_le_set_periodic_adv_response_data_t*)pParam, &r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &responseData, RetLen < sizeof(responseData) ? RetLen : sizeof(responseData));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
 
 		case BT_HCI_CMD_CTLR_SET_PERIODIC_SYNC_SUBEVENT:
 			{
-				res = sdc_hci_cmd_le_set_periodic_sync_subevent((const sdc_hci_cmd_le_set_periodic_sync_subevent_t*)pParam, &syncSubevent);
+				sdc_hci_cmd_le_set_periodic_sync_subevent_return_t r;
+				res = sdc_hci_cmd_le_set_periodic_sync_subevent((const sdc_hci_cmd_le_set_periodic_sync_subevent_t*)pParam, &r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &syncSubevent, RetLen < sizeof(syncSubevent) ? RetLen : sizeof(syncSubevent));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -469,8 +373,6 @@ static int32_t BtHciCmdSdcScan(uint16_t OpCode, const void *pParam, void *pRet, 
 // Commands of periodic advertising, installed by BtHciCtlrPeriodicAdvSupport
 static int32_t BtHciCmdSdcPadv(uint16_t OpCode, const void *pParam, void *pRet, uint8_t RetLen)
 {
-	sdc_hci_cmd_le_set_periodic_adv_params_v2_return_t advParams;
-	sdc_hci_cmd_le_set_periodic_adv_subevent_data_return_t subeventData;
 	int32_t res;
 
 	switch (OpCode)
@@ -498,20 +400,22 @@ static int32_t BtHciCmdSdcPadv(uint16_t OpCode, const void *pParam, void *pRet, 
 		// back since it is the one they asked for.
 		case BT_HCI_CMD_CTLR_SET_PERIODIC_ADV_PARAM_V2:
 			{
-				res = sdc_hci_cmd_le_set_periodic_adv_params_v2((const sdc_hci_cmd_le_set_periodic_adv_params_v2_t*)pParam, &advParams);
+				sdc_hci_cmd_le_set_periodic_adv_params_v2_return_t r;
+				res = sdc_hci_cmd_le_set_periodic_adv_params_v2((const sdc_hci_cmd_le_set_periodic_adv_params_v2_t*)pParam, &r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &advParams, RetLen < sizeof(advParams) ? RetLen : sizeof(advParams));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
 
 		case BT_HCI_CMD_CTLR_SET_PERIODIC_ADV_SUBEVENT_DATA:
 			{
-				res = sdc_hci_cmd_le_set_periodic_adv_subevent_data((const sdc_hci_cmd_le_set_periodic_adv_subevent_data_t*)pParam, &subeventData);
+				sdc_hci_cmd_le_set_periodic_adv_subevent_data_return_t r;
+				res = sdc_hci_cmd_le_set_periodic_adv_subevent_data((const sdc_hci_cmd_le_set_periodic_adv_subevent_data_t*)pParam, &r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &subeventData, RetLen < sizeof(subeventData) ? RetLen : sizeof(subeventData));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -531,37 +435,23 @@ static int32_t BtHciCmdSdcPadv(uint16_t OpCode, const void *pParam, void *pRet, 
 // only by a controller behind a link.
 static uint8_t BtHciSdcCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void *pParam, uint8_t ParamLen, void *pRet, uint8_t RetLen)
 {
-	// Only one response is used per command. Share its stack storage; the
-	// placement construction selects a typed response without allocating memory.
-	union {
-		sdc_hci_cmd_le_set_ext_adv_params_return_t advParams;
-		sdc_hci_cmd_le_set_ext_adv_params_v2_return_t advParamsV2;
-		sdc_hci_cmd_le_read_max_data_length_return_t maxDataLength;
-		sdc_hci_cmd_le_encrypt_return_t encrypted;
-		sdc_hci_cmd_le_rand_return_t random;
-		sdc_hci_cmd_le_read_buffer_size_return_t bufferSize;
-		sdc_hci_cmd_ip_read_bd_addr_return_t bdAddr;
-		uint8_t addr[6];
-	} ret;
-	uint64_t mac;
-	int32_t res;
-	int i;
-
 	// The wrappers below take the parameter block whole and know its length
 	// from its type, and they reach the controller through the linked library,
 	// so neither the device nor the length is read here.
 	(void)pDev;
 	(void)ParamLen;
 
+	int32_t res;
+
 	switch (OpCode)
 	{
 		case BT_HCI_CMD_CTLR_SET_EXT_ADV_PARAM:
 			{
-				new (&ret.advParams) sdc_hci_cmd_le_set_ext_adv_params_return_t;
-				res = sdc_hci_cmd_le_set_ext_adv_params((const sdc_hci_cmd_le_set_ext_adv_params_t*)pParam, &ret.advParams);
+				sdc_hci_cmd_le_set_ext_adv_params_return_t r;
+				res = sdc_hci_cmd_le_set_ext_adv_params((const sdc_hci_cmd_le_set_ext_adv_params_t*)pParam, &r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &ret.advParams, RetLen < sizeof(ret.advParams) ? RetLen : sizeof(ret.advParams));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -570,11 +460,11 @@ static uint8_t BtHciSdcCommand(BtHciDevice_t * const pDev, uint16_t OpCode, cons
 		// like [v1] it returns the selected transmit power.
 		case BT_HCI_CMD_CTLR_SET_EXT_ADV_PARAM_V2:
 			{
-				new (&ret.advParamsV2) sdc_hci_cmd_le_set_ext_adv_params_v2_return_t;
-				res = sdc_hci_cmd_le_set_ext_adv_params_v2((const sdc_hci_cmd_le_set_ext_adv_params_v2_t*)pParam, &ret.advParamsV2);
+				sdc_hci_cmd_le_set_ext_adv_params_v2_return_t r;
+				res = sdc_hci_cmd_le_set_ext_adv_params_v2((const sdc_hci_cmd_le_set_ext_adv_params_v2_t*)pParam, &r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &ret.advParamsV2, RetLen < sizeof(ret.advParamsV2) ? RetLen : sizeof(ret.advParamsV2));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -605,11 +495,11 @@ static uint8_t BtHciSdcCommand(BtHciDevice_t * const pDev, uint16_t OpCode, cons
 
 		case BT_HCI_CMD_CTLR_READ_MAX_DATA_LEN:
 			{
-				new (&ret.maxDataLength) sdc_hci_cmd_le_read_max_data_length_return_t;
-				res = sdc_hci_cmd_le_read_max_data_length(&ret.maxDataLength);
+				sdc_hci_cmd_le_read_max_data_length_return_t r;
+				res = sdc_hci_cmd_le_read_max_data_length(&r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &ret.maxDataLength, RetLen < sizeof(ret.maxDataLength) ? RetLen : sizeof(ret.maxDataLength));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -632,22 +522,22 @@ static uint8_t BtHciSdcCommand(BtHciDevice_t * const pDev, uint16_t OpCode, cons
 
 		case BT_HCI_CMD_CTLR_ENCRYPT:
 			{
-				new (&ret.encrypted) sdc_hci_cmd_le_encrypt_return_t;
-				res = sdc_hci_cmd_le_encrypt((const sdc_hci_cmd_le_encrypt_t*)pParam, &ret.encrypted);
+				sdc_hci_cmd_le_encrypt_return_t r;
+				res = sdc_hci_cmd_le_encrypt((const sdc_hci_cmd_le_encrypt_t*)pParam, &r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &ret.encrypted, RetLen < sizeof(ret.encrypted) ? RetLen : sizeof(ret.encrypted));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
 
 		case BT_HCI_CMD_CTLR_RAND:
 			{
-				new (&ret.random) sdc_hci_cmd_le_rand_return_t;
-				res = sdc_hci_cmd_le_rand(&ret.random);
+				sdc_hci_cmd_le_rand_return_t r;
+				res = sdc_hci_cmd_le_rand(&r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &ret.random, RetLen < sizeof(ret.random) ? RetLen : sizeof(ret.random));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -657,11 +547,11 @@ static uint8_t BtHciSdcCommand(BtHciDevice_t * const pDev, uint16_t OpCode, cons
 				// What the controller was configured with above, so the host
 				// sizes its ACL fragmentation and credits from the same source
 				// whatever controller it runs on.
-				new (&ret.bufferSize) sdc_hci_cmd_le_read_buffer_size_return_t;
-				res = sdc_hci_cmd_le_read_buffer_size(&ret.bufferSize);
+				sdc_hci_cmd_le_read_buffer_size_return_t r;
+				res = sdc_hci_cmd_le_read_buffer_size(&r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &ret.bufferSize, RetLen < sizeof(ret.bufferSize) ? RetLen : sizeof(ret.bufferSize));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -673,14 +563,15 @@ static uint8_t BtHciSdcCommand(BtHciDevice_t * const pDev, uint16_t OpCode, cons
 				// address, the one every nRF5x build has advertised with. The
 				// same answer HciController gives to this I-SYST command, so
 				// the host asks the one question of every controller.
-				mac = nrf_get_mac_address();
-				for (i = 0; i < 6; i++)
+				uint64_t mac = nrf_get_mac_address();
+				uint8_t addr[6];
+				for (int i = 0; i < 6; i++)
 				{
-					ret.addr[i] = (uint8_t)(mac >> (8 * i));
+					addr[i] = (uint8_t)(mac >> (8 * i));
 				}
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, ret.addr, RetLen < sizeof(ret.addr) ? RetLen : sizeof(ret.addr));
+					memcpy(pRet, addr, RetLen < sizeof(addr) ? RetLen : sizeof(addr));
 				}
 				res = 0;
 			}
@@ -691,11 +582,11 @@ static uint8_t BtHciSdcCommand(BtHciDevice_t * const pDev, uint16_t OpCode, cons
 				// The public address, which the controller has only when one
 				// was programmed into it; all zeros otherwise, and the host
 				// falls back on the static address above.
-				new (&ret.bdAddr) sdc_hci_cmd_ip_read_bd_addr_return_t;
-				res = sdc_hci_cmd_ip_read_bd_addr(&ret.bdAddr);
+				sdc_hci_cmd_ip_read_bd_addr_return_t r;
+				res = sdc_hci_cmd_ip_read_bd_addr(&r);
 				if (pRet != nullptr && RetLen > 0)
 				{
-					memcpy(pRet, &ret.bdAddr, RetLen < sizeof(ret.bdAddr) ? RetLen : sizeof(ret.bdAddr));
+					memcpy(pRet, &r, RetLen < sizeof(r) ? RetLen : sizeof(r));
 				}
 			}
 			break;
@@ -744,10 +635,52 @@ uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void
 	return res;
 }
 
+// Buffer sizing for the periodic advertising resources above. These are counts
+// and a data length, not switches: the resources themselves are allocated only
+// when the application asks for a non zero set or sync count.
+//
+// Two response transmit buffers let one be filled while the other is on air.
+// The data size is the largest a single subevent response holds, 7.8.126.
+// The receive counts are one periodic advertising event's worth, since a report
+// is consumed before the next event.
+#define BT_SDC_PAWR_TX_BUFFER_COUNT		2
+#define BT_SDC_PAWR_TX_DATA_SIZE		251
+#define BT_SDC_PAWR_RX_BUFFER_COUNT		2
+#define BT_SDC_PSYNC_BUFFER_COUNT		2
+
+// The pool the whole controller configuration is carved out of. Periodic
+// advertising grows what sdc_cfg_set asks for, and the check below reports the
+// number it wants when this is too small, so a device that turns the feature on
+// finds out here rather than on air.
+//
+// UART over BLE requires 12496 bytes with the standard ACL buffers on the
+// tested SDK. The 16 KB default covers that configuration. Larger link or
+// periodic configurations can provide g_BtHciCtlrMemPool in target sources;
+// generic examples do not need controller-specific storage.
+// BtHciCtlrMemPoolSizeNeeded reports the actual SDK requirement, which is
+// checked before sdc_enable below.
+alignas(8) static uint8_t s_BtStackSdcMemPool[BT_HCI_CTLR_MEMPOOL_DEFAULT_SIZE];
+
+extern "C" __attribute__((weak)) const BtHciCtlrMemPool_t g_BtHciCtlrMemPool = {
+	s_BtStackSdcMemPool, sizeof(s_BtStackSdcMemPool)
+};
+
+// Pool size the last controller configuration asked for
+static int32_t s_BtStackSdcMemNeeded = 0;
+
 int32_t BtHciCtlrMemPoolSizeNeeded(void)
 {
 	return s_BtStackSdcMemNeeded;
 }
+
+// Link-time reference to the scan module. Declared weak here so that it does
+// not pull the module in: it is defined when the application calls
+// BtAppScanInit, BtAppScan or BtAppScanStop, and unresolved otherwise.
+extern "C" __attribute__((weak)) void (* const g_pBtHciCtlrCentralSupport)(void);
+
+// Same link-time reference for the periodic advertising module, defined when
+// the application calls BtPadvInit.
+extern "C" __attribute__((weak)) void (* const g_pBtHciCtlrPeriodicAdvSupport)(void);
 
 // Enable periodic advertising in the controller. Has to run before the
 // controller is configured and after sdc_support_ext_adv.
@@ -765,7 +698,7 @@ void BtHciCtlrPeriodicAdvSupport(void)
 }
 
 // Peripheral link features of the controller. Reached only through the
-// registered callback, which BtHciCtlrPeripheralSupport sets, so a build that
+// pointer below, which BtHciCtlrPeripheralSupport sets, so that a build that
 // never has a link does not reference this part of the controller library.
 static void BtHciCtlrSdcPeripheralSupport(void)
 {
@@ -776,10 +709,27 @@ static void BtHciCtlrSdcPeripheralSupport(void)
 	sdc_support_le_conn_cte_rsp_peripheral();
 }
 
+static void (*s_pBtHciCtlrSdcPeripheral)(void) = nullptr;
+
 void BtHciCtlrPeripheralSupport(void)
 {
 	s_pBtHciCtlrSdcPeripheral = BtHciCtlrSdcPeripheralSupport;
 }
+
+// Millisecond clock of the host, from the low frequency timer this port
+// runs beside the controller. The SMP and GATT transaction timeouts read it
+// through BtSmpMsTick and BtGattMsTick, declared in bt_smp.h and bt_gatt.h,
+// whose library defaults return 0 and leave the timeouts inert. Only a link
+// needs the clock, so the timer starts with connection support below.
+static TimerDev_t s_BtHciCtlrSdcTimer;
+
+const static TimerCfg_t s_BtHciCtlrSdcTimerCfg = {
+	.DevNo = 1,
+	.ClkSrc = TIMER_CLKSRC_DEFAULT,
+	.Freq = 0,			// 0 => Default frequency
+	.IntPrio = 6,
+	.EvtHandler = nullptr
+};
 
 uint32_t BtSmpMsTick(void)
 {
@@ -957,28 +907,20 @@ static void BtHciCtlrSdcEventConfig(void)
 // starts from a device that is already wired.
 bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
-	sdc_rand_source_t rand_functions = {
-		.rand_poll = BtStackRandPrioLowGetBlocking
-	};
-	sdc_cfg_t cfg;
-	int32_t res;
-	int32_t ram = 0;
-	int arb;
-	uint32_t state;
-
-	if (pDev == nullptr || pCfg == nullptr || BtHciCtlrInUse())
+	if (pDev == nullptr || pCfg == nullptr)
 	{
 		return false;
 	}
+
+	pDev->Send = BtHciCtlrSendData;		// SDC ACL transmit
+	s_pBtHciCtlrSdc = pDev;
 
 	// MPSL first. sdc_init answers -NRF_EPERM when MPSL is not up, and it used
 	// to run 188 lines ahead of MpslInit, so it had been returning that error
 	// on every boot. The result was assigned and never read, which is why
 	// nothing showed until the result was checked.
 	SDC_INIT_PRINTF("SDC: MpslInit\r\n");
-	// MPSL also owns shared clocks and remains initialized after controller
-	// shutdown or a later startup failure. Do not initialize it a second time.
-	if (nRFxMpslActive() == false && MpslInit() == false)
+	if (MpslInit() == false)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MPSL_INIT, 0);
 		SDC_INIT_PRINTF("MpslInit failed\r\n");
@@ -991,7 +933,7 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	// on a controller that was never initialised, so stop here rather than
 	// carry on and fail somewhere less obvious.
 	SDC_INIT_PRINTF("SDC: sdc_init\r\n");
-	res = sdc_init(BtStackSdcAssert);
+	int32_t res = sdc_init(BtStackSdcAssert);
 	if (res != 0)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, res);
@@ -1001,6 +943,10 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	}
 
 	//sdc_hci_cmd_cb_reset();
+
+	sdc_rand_source_t rand_functions = {
+		.rand_poll = BtStackRandPrioLowGetBlocking
+	};
 
 	// Without an entropy source the controller cannot produce the random
 	// numbers pairing and private addresses need. sdc_enable does refuse to
@@ -1069,6 +1015,9 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		}
 		g_pBtHciCtlrCentralSupport();
 	}
+
+    int32_t ram = 0;
+	sdc_cfg_t cfg;
 
 	// Reserve max always. It seems sdc lib is not capable of changing it in runtime
 	cfg.buffer_cfg.rx_packet_size = pCfg->MaxDataLen;
@@ -1293,7 +1242,7 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	// alone. Offer the timeslot session as its arbiter; without this a write
 	// would go straight at the controller while the link is live.
 	SDC_INIT_PRINTF("SDC: MpslNvmArbiterStart\r\n");
-	arb = MpslNvmArbiterStart();
+	int arb = MpslNvmArbiterStart();
 	if (arb != 0)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_ARBITER, (int32_t)arb);
@@ -1306,19 +1255,13 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 
 	SDC_INIT_PRINTF("sdc_enable\r\n");
 
+	uint32_t state;
 	if (!BtHciSdcEnter(&state))
 	{
 		MpslNvmArbiterStop();
 		return false;
 	}
 	res = sdc_enable(BtStackSdcCB, g_BtHciCtlrMemPool.pMem);
-	if (res == 0)
-	{
-		// Bind before unmasking MPSL's low priority callback.
-		s_pBtHciCtlrSdc = pDev;
-		pDev->Send = BtHciCtlrSendData;
-		pDev->DevIntrf.PowerOff = BtHciCtlrSdcPowerOff;
-	}
 	BtHciSdcLeave(state);
 	if (res != 0)
 	{
