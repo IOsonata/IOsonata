@@ -17,10 +17,12 @@ import subprocess
 import tempfile
 
 from elftools.elf.elffile import ELFFile
-from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_CODE
+from unicorn import (Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_CODE,
+                     UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE)
 from unicorn.riscv_const import UC_RISCV_REG_A0, UC_RISCV_REG_PC, UC_RISCV_REG_RA, UC_RISCV_REG_SP
 
 ROOT = Path(__file__).resolve().parents[2]
+SYSTIMER = 0x6000a000
 HANDLERS = {
     'ppProcessTxQ': 1, 'ppProcTxDone': 1, 'ppRxPkt': 0, 'ppResortTxAMPDU': 1,
     'ppProcessRxPktHdr': 1, 'pp_timer_do_process': 1, 'lmacProcessTxTimeout': 0,
@@ -105,8 +107,11 @@ int test_create(void *entry, void *handle) {
 }
 int test_process(void) { return Esp32WifiProcess(); }
 int test_bridge_init(void) {
+	test_ops._esp_timer_get_time = nullptr;
 	return AppEvtHandlerInit(nullptr, 0) && Esp32WifiEventInit(&test_ops);
 }
+int64_t test_clock(void) { return test_ops._esp_timer_get_time(); }
+void test_delay(uint32_t ticks) { test_ops._task_delay(ticks); }
 void test_unrelated(uint32_t, void *) { test_unrelated_count++; }
 void test_complete(void *completion) {
 	test_in_wifi = test_ops._task_get_current_task() == pp_task_hdl;
@@ -217,7 +222,8 @@ int test_worker_exec(void)
 '''
 
 
-def build(out, prefix, package, opt, queue_override=False, extra_support='', extra_roots=()):
+def build(out, prefix, package, opt, queue_override=False, extra_support='', extra_roots=(),
+          with_timers=False):
     archive = package / 'esp32c6/libpp.a'
     manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
     expected = manifest['esp32-wifi-lib']['files']['esp32c6/libpp.a']['sha256']
@@ -244,13 +250,15 @@ def build(out, prefix, package, opt, queue_override=False, extra_support='', ext
              '-I' + str(ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include'),
              '-I' + str(ROOT / 'include')]
     objects = [obj]
-    for path in (source, ROOT / 'RISCV/Espressif/src/wifi_evt_esp32c6.cpp',
-                 ROOT / 'RISCV/Espressif/src/wifi_timer_esp32c6.cpp',
-                 ROOT / 'RISCV/Espressif/src/timer_esp32.cpp',
-                 ROOT / 'RISCV/Espressif/src/interrupt_esp32.c',
-                 ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/src/Vectors_esp32c6.c',
-                 ROOT / 'src/app_evt_handler.cpp', ROOT / 'src/app_run.cpp',
-                 ROOT / 'src/net/wifi_evt.cpp', stub):
+    sources = [source, ROOT / 'RISCV/Espressif/src/wifi_evt_esp32c6.cpp',
+               ROOT / 'RISCV/Espressif/src/interrupt_esp32.c',
+               ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/src/Vectors_esp32c6.c',
+               ROOT / 'src/app_evt_handler.cpp', ROOT / 'src/app_run.cpp',
+               ROOT / 'src/net/wifi_evt.cpp', stub]
+    if with_timers:
+        sources.extend([ROOT / 'RISCV/Espressif/src/wifi_timer_esp32c6.cpp',
+                        ROOT / 'RISCV/Espressif/src/timer_esp32.cpp'])
+    for path in sources:
         target = out / (path.stem + '.o')
         language = ['gcc', '-std=gnu17'] if path.suffix == '.c' else [
             'g++', '-std=gnu++23', '-fno-exceptions', '-fno-rtti']
@@ -282,7 +290,7 @@ def build(out, prefix, package, opt, queue_override=False, extra_support='', ext
                     'test_fill_app', 'test_app_exec', 'test_app_pending', 'test_complete',
                     'test_completion_create', 'test_completion_take', 'test_completion_give',
                     'test_completion_delete', 'test_caller_completion', 'test_current',
-                    'test_count', 'test_queue_irq', 'test_queue_receive',
+                    'test_count', 'test_queue_irq', 'test_queue_receive', 'test_clock', 'test_delay',
                     'test_public_post', 'test_public_status', 'test_worker_exec',
                     'test_worker_pending', *extra_roots) for v in ('-u', n)],
                     *objects, '--start-group', *runtime, '--end-group',
@@ -477,17 +485,22 @@ def check(elf):
 class QueueMachine(Machine):
     """Run the production queue/completion callbacks, CFIFO and app dispatch.
 
-    Only the clock, vendor lock and hardware handlers are intercepted. Queue
-    storage, completion flags and application queue refusals execute on RV32.
+    The existing SYSTIMER counter is modeled. Vendor locks and radio handlers
+    are intercepted; clock reads, queues and completion waits execute on RV32.
     """
     def __init__(self, elf):
         self.now = 0
+        self.clock_step = 250
+        self.snapshots = 0
+        self.recapture = None
         self.logs = []
         super().__init__(elf, reference=True)
+        self.cpu.mem_map(SYSTIMER, 0x1000)
+        self.cpu.hook_add(UC_HOOK_MEM_READ, self.clock_read, begin=SYSTIMER, end=SYSTIMER + 0xfff)
+        self.cpu.hook_add(UC_HOOK_MEM_WRITE, self.clock_write, begin=SYSTIMER, end=SYSTIMER + 0xfff)
         for name in ('xphyQueue', 's_wifi_queue', 'pp_task_hdl',
                      's_pp_task_create_sem', 's_pp_task_del_sem'):
             self.put(name, 0)
-        self.hooks[self.symbols['test_time']] = 'test_time'
         assert self.call('test_bridge_init') == 1
         assert self.call('pp_create_task') == 0
         assert self.get('pp_task_hdl') and self.get('s_wifi_queue') and self.get('xphyQueue')
@@ -497,11 +510,7 @@ class QueueMachine(Machine):
 
     def hook(self, uc, address, size, data):
         name = self.hooks.get(address)
-        if name == 'test_time':
-            self.now += 250
-            uc.reg_write(UC_RISCV_REG_A0 + 1, self.now >> 32)
-            self.reply(self.now & 0xffffffff)
-        elif name == 'wifi_log':
+        if name == 'wifi_log':
             args = [uc.reg_read(UC_RISCV_REG_A0 + i) for i in range(4)]
             message = bytes(uc.mem_read(args[3], 120)).split(b'\0')[0]
             assert b'assert' not in message and b'fail' not in message, message
@@ -509,6 +518,29 @@ class QueueMachine(Machine):
             self.reply()
         else:
             super().hook(uc, address, size, data)
+
+    def capture(self):
+        ticks = self.now * 16
+        self.cpu.mem_write(SYSTIMER + 0x40, struct.pack('<II', ticks >> 32, ticks & 0xffffffff))
+
+    def clock_write(self, uc, access, address, size, value, data):
+        # Snapshot only: no counter reset, alarm, clock or interrupt setup.
+        assert address == SYSTIMER + 4 and size == 4 and value == 1 << 30
+        self.now += self.clock_step
+        self.snapshots += 1
+        self.capture()
+
+    def clock_read(self, uc, access, address, size, value, data):
+        if address == SYSTIMER + 4:
+            uc.mem_write(address, struct.pack('<I', 1 << 29))
+        elif address == SYSTIMER + 0x44 and self.recapture is not None:
+            # Another reader captured the counter between the two word reads.
+            self.now, self.recapture = self.recapture, None
+            self.capture()
+
+    def clock(self):
+        low = self.call('test_clock')
+        return low | self.cpu.reg_read(UC_RISCV_REG_A0 + 1) << 32
 
     def drain(self):
         for unused in range(10):
@@ -628,6 +660,35 @@ def check_queue(elf):
     return 7
 
 
+def check_clock(elf):
+    machine = QueueMachine(elf)
+    # The timeout-only image contains neither the scheduled adapter nor a
+    # Timer driver. Timer Group registers are deliberately not mapped.
+    assert not any('TimerInit' in name or 'TimerEnableTrigger' in name
+                   or 'Esp32WifiTimerProcess' in name for name in machine.symbols)
+    machine.clock_step = 0
+    for now in (0, (1 << 28) - 1, 1 << 28, (1 << 32) + 123, (1 << 40) + 456):
+        machine.now = now
+        assert machine.clock() == now
+    machine.now = (1 << 28) - 1
+    machine.recapture = (1 << 28) + 1
+    assert machine.clock() == (1 << 28) + 1
+
+    completion = machine.call('test_completion_create', 1, 0)
+    before = machine.snapshots
+    assert machine.call('test_completion_take', completion, 0) == 0
+    assert machine.snapshots == before
+    machine.clock_step = 250
+    for start in ((1 << 28) - 1000, (1 << 32) - 1000):
+        machine.now = start
+        assert machine.call('test_completion_take', completion, 3) == 0
+        assert 3000 <= machine.now - start <= 3500
+    start = machine.now
+    machine.call('test_delay', 2)
+    assert 2000 <= machine.now - start <= 2500
+    return 4
+
+
 def check_public(elf, queue_override=False):
     machine = QueueMachine(elf)
     assert machine.call('test_public_post') == 1
@@ -698,6 +759,8 @@ def main():
             print(f'ESP32-C6 Wi-Fi events {opt}: {count} archive comparisons/checks PASS')
             count = check_queue(elf)
             print(f'ESP32-C6 Wi-Fi queue {opt}: {count} integration checks PASS')
+            count = check_clock(elf)
+            print(f'ESP32-C6 Wi-Fi elapsed time {opt}: {count} checks without Timer driver PASS')
             count = check_public(elf)
             print(f'Wi-Fi public C interface {opt}: {count} default queue check PASS')
             elf = build(Path(directory), args.prefix, args.package, opt, queue_override=True)

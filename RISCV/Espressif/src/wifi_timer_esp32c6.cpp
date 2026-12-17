@@ -85,11 +85,6 @@ static void Fault(int32_t Error)
 	}
 }
 
-static int64_t Time(void)
-{
-	return s_Ready ? TimerTickToTime(&s_Clock, TimerGetTickCount(&s_Clock), 1000000) : 0;
-}
-
 static WifiTimer_t *Find(void *pTimer)
 {
 	WifiEtsTimer_t *ets = (WifiEtsTimer_t *)pTimer;
@@ -211,7 +206,7 @@ static void Arm(void *pTimer, uint64_t Microseconds, bool Repeat)
 	WifiTimer_t *timer;
 	WifiTimer_t *first;
 	uintptr_t state;
-	uint64_t now = Time();
+	uint64_t now = Esp32WifiTime();
 	uint64_t deadline;
 
 	// Match the pinned esp_timer implementation's periodic minimum, including
@@ -321,7 +316,7 @@ void Esp32WifiTimerProcess(void)
 	TimerDisableTrigger(&s_Clock, 0);
 	for (count = 0; count < WIFI_TIMER_DISPATCH_MAX; count++)
 	{
-		now = Time();
+		now = Esp32WifiTime();
 		state = DisableInterrupt();
 		timer = s_pFirst;
 		if (!timer || timer->Deadline > now)
@@ -351,7 +346,7 @@ void Esp32WifiTimerProcess(void)
 	EnableInterrupt(state);
 	if (alarm)
 	{
-		now = Time();
+		now = Esp32WifiTime();
 		if (deadline <= now)
 		{
 			s_Pending = true;
@@ -394,7 +389,7 @@ bool Esp32WifiTimerInit(Esp32WifiOsi_t *pOsi, const TimerCfg_t *pCfg)
 	pOsi->_timer_disarm = Disarm;
 	pOsi->_timer_done = Done;
 	pOsi->_timer_setfn = SetFunction;
-	pOsi->_esp_timer_get_time = Time;
+	pOsi->_esp_timer_get_time = Esp32WifiTime;
 	return true;
 }
 

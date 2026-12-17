@@ -272,9 +272,20 @@ Synchronous create, stop and configuration waits service Wi-Fi messages and
 pending Wi-Fi timer callbacks.
 They do not dispatch unrelated application callbacks. The archive's current-task
 callback identifies radio dispatch so `ieee80211_ioctl` can recognize calls
-made while handling a radio message. A compatibility tick is one millisecond;
-the station owner must supply a monotonic microsecond clock before binding
-these callbacks.
+made while handling a radio message. A compatibility tick is one millisecond.
+`Esp32WifiEventInit()` binds `_esp_timer_get_time` to the C6 SYSTIMER unit 0
+counter already running after `SystemInit()`. It reads the full 52-bit count
+at 16 MHz and converts it to 64-bit microseconds. The counter uses the crystal
+independently of CPU frequency. A repeated high-word read handles another
+reader capturing a newer count during the read, without masking interrupts.
+
+Queue/completion timeouts and task delays compare elapsed time from that
+counter. They allocate no `TimerDev`, trigger, interrupt or callback. The
+scheduled callback adapter is an optional link dependency of this foreground
+processor; linking simple waits alone does not pull in the Timer driver.
+The complete station still needs the vendor's separately scheduled protocol
+callbacks, described below. Removing a clock dependency from a synchronous
+wait does not supply a wake event for an asynchronous protocol deadline.
 
 `pp_post` publishes messages from both MAC interrupts and the foreground. Those
 producers share a short lock around the eight-byte copy, FIFO publication and
@@ -385,7 +396,9 @@ radio timing or association on a C6 board.
 ### ESP32-C6 radio software timers
 
 The private [timer adapter](../RISCV/Espressif/src/wifi_timer_esp32c6.cpp) binds
-the five legacy timer callbacks and `_esp_timer_get_time` in the pinned OS table.
+the five legacy timer callbacks in the pinned OS table. Its
+`_esp_timer_get_time` binding uses the same existing SYSTIMER counter as the
+foreground processor, independently of the Timer device lifetime.
 It follows the foreground event pattern above. It creates no RTOS timer task,
 stack or heap allocation and does not change the existing timer driver.
 
@@ -397,11 +410,11 @@ stays running until `Esp32WifiTimerShutdown()` calls `TimerPowerOff()`, so its
 high-frequency clock remains requested while the adapter is active. Wi-Fi
 low-power operation is not implemented by this step.
 
-Initialize the interrupt callbacks first, then this timer adapter before
-`Esp32WifiEventInit()` and radio startup. The microsecond clock converts the full
-counter using `TimerTickToTime()` and the actual timer frequency. It does not use
-the 32-bit `TimerGetMicrosecond()` result. Millisecond requests are widened before
-multiplication, including the full uint32 range.
+Initialize the interrupt callbacks first and the event and timer adapters
+before radio startup. The event adapter and simple elapsed-time checks do not
+require timer initialization. The Timer device provides the wake interrupt
+for scheduled callbacks; deadline timestamps come from SYSTIMER. Millisecond
+requests are widened before multiplication, including the full uint32 range.
 
 The adapter has 64 fixed records, including initialized but disarmed timers.
 An ETSTimer retains its first callback and argument until `timer_done`, matching

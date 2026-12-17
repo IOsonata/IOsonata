@@ -186,10 +186,15 @@ void Esp32WifiInterruptShutdown(void);
 // Errors remain latched until shutdown and initialization.
 int32_t Esp32WifiInterruptStatus(void);
 
-// Own one Timer device for the archive's software timers and 64-bit clock.
+// Read microseconds from the SYSTIMER counter already running after SystemInit.
+// No Timer device, trigger or interrupt is allocated for elapsed-time checks.
+int64_t Esp32WifiTime(void);
+
+// Own one Timer device for the archive's scheduled callbacks.
 // The station supplies an unused DevNo through its normal TimerCfg_t. The
 // timer stays running until shutdown; no tick event or extra event handler
-// is used. Initialize before Esp32WifiEventInit and before radio startup.
+// is used. Initialize before radio startup. EventInit and simple wait timeouts
+// do not require this adapter. Both initializers bind the same SYSTIMER clock.
 struct __Timer_Config;
 bool Esp32WifiTimerInit(Esp32WifiOsi_t *pOsi, const struct __Timer_Config *pCfg);
 bool Esp32WifiTimerShutdown(void);
@@ -231,11 +236,11 @@ typedef struct {
 bool Esp32WifiMemoryInit(Esp32WifiOsi_t *pOsi,
 						 const Esp32WifiMemPool_t *pPools, uint32_t Count);
 
-// Bind the radio queue, binary completion and task callbacks used by the
-// pinned pp_create_task, pp_post and pp_delete_task. Other fields are left
-// unchanged. The owner supplies the interrupt lock and monotonic microsecond
-// clock callbacks first, and completes the remaining OS table before radio
-// initialization. Init and shutdown run on the single foreground owner.
+// Bind the radio queue, binary completion, task and elapsed-time callbacks used
+// by the pinned pp_create_task, pp_post and pp_delete_task. The clock reads the
+// existing SYSTIMER counter. The owner supplies the interrupt lock callbacks
+// first and completes the remaining OS table before radio initialization.
+// Init and shutdown run on the single foreground owner.
 bool Esp32WifiEventInit(Esp32WifiOsi_t *pOsi);
 
 // Private callbacks for the station OS adapter. They replace only the

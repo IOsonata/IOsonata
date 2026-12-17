@@ -34,8 +34,21 @@ SOFTWARE.
 
 #include <string.h>
 #include "cfifo.h"
+#include "esp32xx.h"
 #include "net/wifi.h"
 #include "wifi_osi_esp32c6.h"
+
+// Reading elapsed time does not pull the scheduled callback adapter or a
+// Timer device into the application. The station links that adapter when it
+// initializes the archive's separate arm/disarm callbacks.
+void Esp32WifiTimerProcess(void) __attribute__((weak));
+void Esp32WifiTimerCheckStatus(void) __attribute__((weak));
+
+#define WIFI_SYSTIMER_OP_REG (*(volatile uint32_t *)(ESP32_SYSTIMER_BASE + 0x004UL))
+#define WIFI_SYSTIMER_HI_REG (*(volatile uint32_t *)(ESP32_SYSTIMER_BASE + 0x040UL))
+#define WIFI_SYSTIMER_LO_REG (*(volatile uint32_t *)(ESP32_SYSTIMER_BASE + 0x044UL))
+#define WIFI_SYSTIMER_UPDATE (1UL << 30)
+#define WIFI_SYSTIMER_VALID (1UL << 29)
 
 // libpp.a c1f74dcf9151ae21b7a3850b90952796a2806358. These symbols
 // and message IDs are private to this pinned archive, not a generic Wi-Fi API.
@@ -111,6 +124,28 @@ static volatile bool s_WorkQueued;
 
 static void WifiRun(uint32_t Event, void *pContext);
 
+int64_t Esp32WifiTime(void)
+{
+	uint32_t hi;
+	uint32_t lo;
+
+	// SystemInit already runs SYSTIMER unit 0 at 16 MHz from the crystal.
+	// Capture its count without claiming a Timer device or programming an
+	// alarm. A reader in an interrupt can replace the capture, so retry if
+	// the high word changed between reads, as in the C3 controller clock.
+	WIFI_SYSTIMER_OP_REG = WIFI_SYSTIMER_UPDATE;
+	while (!(WIFI_SYSTIMER_OP_REG & WIFI_SYSTIMER_VALID))
+	{
+	}
+	do
+	{
+		hi = WIFI_SYSTIMER_HI_REG;
+		lo = WIFI_SYSTIMER_LO_REG;
+	} while (hi != WIFI_SYSTIMER_HI_REG);
+
+	return (((uint64_t)(hi & 0xFFFFFUL) << 32) | lo) >> 4;
+}
+
 static bool WifiWaitExpired(uint32_t Wait, int64_t Start)
 {
 	return Wait == 0 || (Wait != UINT32_MAX &&
@@ -132,7 +167,10 @@ void WifiCheckStatus(void)
 	uint32_t state;
 	bool request = false;
 
-	Esp32WifiTimerCheckStatus();
+	if (Esp32WifiTimerCheckStatus != nullptr)
+	{
+		Esp32WifiTimerCheckStatus();
+	}
 	if (!s_Active || !s_Queue.Handle)
 	{
 		return;
@@ -401,7 +439,7 @@ bool Esp32WifiEventInit(Esp32WifiOsi_t *pOsi)
 	unsigned i;
 
 	if (!pOsi || !pOsi->_wifi_int_disable || !pOsi->_wifi_int_restore ||
-		!pOsi->_esp_timer_get_time || s_Active || s_Queue.Handle)
+		s_Active || s_Queue.Handle)
 	{
 		return false;
 	}
@@ -410,6 +448,7 @@ bool Esp32WifiEventInit(Esp32WifiOsi_t *pOsi)
 		s_Completion[i] = {};
 	}
 	s_CallerCompletion = { true, false };
+	pOsi->_esp_timer_get_time = Esp32WifiTime;
 	pOsi->_semphr_create = WifiCompletionCreate;
 	pOsi->_semphr_delete = WifiCompletionDelete;
 	pOsi->_semphr_take = WifiCompletionTake;
@@ -575,7 +614,10 @@ bool Esp32WifiProcess(void)
 	uint32_t i;
 	bool pending;
 
-	Esp32WifiTimerProcess();
+	if (Esp32WifiTimerProcess != nullptr)
+	{
+		Esp32WifiTimerProcess();
+	}
 	if (!s_Active || s_Dispatch)
 	{
 		return false;

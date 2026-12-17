@@ -134,6 +134,8 @@ class Machine:
             cpu.emu_stop()
 
     def read(self, cpu, access, address, size, value, _):
+        if address == events.SYSTIMER + 4:
+            cpu.mem_write(address, struct.pack('<I', 1 << 29))
         for i, base in enumerate(TIMG):
             if address == base + 0xc:
                 config = self.word(base)
@@ -143,6 +145,11 @@ class Machine:
                 cpu.mem_write(address, bytes(4))
 
     def write(self, cpu, access, address, size, value, _):
+        if address == events.SYSTIMER + 4:
+            assert value == 1 << 30
+            ticks = self.now * 16
+            cpu.mem_write(events.SYSTIMER + 0x40,
+                          struct.pack('<II', ticks >> 32, ticks & 0xffffffff))
         for i, base in enumerate(TIMG):
             if address == base + 0x20:
                 self.origin[i] = self.now
@@ -398,7 +405,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='wifi-timers-') as directory:
         for opt in ('-O0', '-Os'):
             elf = events.build(Path(directory), args.prefix, args.package, opt,
-                               extra_support=SUPPORT, extra_roots=ROOTS)
+                               extra_support=SUPPORT, extra_roots=ROOTS, with_timers=True)
             check(elf)
             print(f'ESP32-C6 Wi-Fi timers {opt}: Timer/IRQ, deadlines, foreground delivery and lifetime PASS')
 
