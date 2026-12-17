@@ -226,8 +226,8 @@ system-clock-timer-lifecycle.md.
 Before that change, the RISC-V counter model passed 108 cases covering
 zero, fractional MHz, counter wrap and long durations. The header compiled
 for RV32, RV32E and RV64, with and without CSR use. C3/C6 CoreClockTest and
-R9A02 CoreClockTest/CorePowerTest relinked in Debug and Release. C2/C5/C61
-startup and GPIO/UART host checks passed, along with 24 C/C++ UART demo
+R9A02 CoreClockTest/CorePowerTest relinked in Debug and Release. C5/C61
+startup and GPIO/UART host checks passed, along with their C/C++ UART demo
 links. These do not establish hardware support or measured timing on those
 additional chips.
 

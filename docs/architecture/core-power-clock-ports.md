@@ -1394,10 +1394,10 @@ Validation for this batch:
   C6 11395/480/1600 bytes.
 - 24 existing ESP32 Python checks pass, including extended C3/C6 clock MMIO
   checks at O0 and Os.
-- GPIO interrupt/wake ownership and input-routing checks pass for all five
-  C-series variants at O0 and O2. C2/C5/C61 startup clock checks also pass.
-- The existing serial-example build script links 80 Debug/Release example
-  configurations across C2/C3/C5/C6/C61.
+- GPIO interrupt/wake ownership and input-routing checks pass for C3/C5/C6/C61
+  at O0 and O2. C5/C61 startup clock checks also pass.
+- The existing serial-example build script links the Debug/Release example
+  configurations for C3/C5/C6/C61.
 - Temporary C3/C6 MMIO checks verify reset mapping, repeated reads, unsupported
   retention results and preservation of the interrupt mask around CPU sleep.
 - No board execution or sleep-current measurement was performed. Hardware
@@ -1435,7 +1435,7 @@ Validation:
 - 24 ESP32 Python checks pass. The clock model covers C3 default/160 MHz
   startup, C6 CPU-divider choices, non-PLL entry, invalid source handling and
   the MHz value passed to the ROM function.
-- C2/C5/C61 clock checks pass at O0 and Os. All 80 serial-example builds pass.
+- C5/C61 clock checks pass at O0 and Os. The C3/C5/C6/C61 serial-example builds pass.
 - These are compiler/linker and host-register checks, not board execution.
 
 Runtime root-clock switching, low-frequency oscillator startup/calibration and
