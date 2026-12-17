@@ -92,7 +92,6 @@ static void BtHciCtlrUartRxReady(BtHciUartDev_t * const pDev)
 BtHciH4Dev_t *BtHciCtlrH4Open(uint8_t *pPktMem, uint32_t PktMemSize)
 {
 	UARTCfg_t ucfg = g_BtHciUartCfg;
-	BtHciUartCfg_t hcicfg = {};
 
 	if (ucfg.pRxMem == nullptr)
 	{
@@ -105,6 +104,7 @@ BtHciH4Dev_t *BtHciCtlrH4Open(uint8_t *pPktMem, uint32_t PktMemSize)
 		ucfg.TxMemSize = sizeof(s_BtHciCtlrUartTxMem);
 	}
 
+	BtHciUartCfg_t hcicfg = {};
 	hcicfg.pUartCfg = &ucfg;
 	hcicfg.pPktMem = pPktMem;
 	hcicfg.PktMemSize = PktMemSize;
@@ -118,16 +118,4 @@ BtHciH4Dev_t *BtHciCtlrH4Open(uint8_t *pPktMem, uint32_t PktMemSize)
 	}
 
 	return &s_BtHciUart.H4;
-}
-
-void BtHciCtlrH4Close(BtHciH4Dev_t *pLink)
-{
-	if (pLink != &s_BtHciUart.H4)
-	{
-		return;
-	}
-	s_BtHciUart.RxReady = nullptr;
-	s_BtHciUart.CmdRspHandler = nullptr;
-	s_BtHciUart.RxHandler = nullptr;
-	UARTDisable(&s_BtHciUart.Uart);
 }

@@ -52,33 +52,6 @@ SOFTWARE.
 #include "syslog.h"
 #include "bt_test_harness.h"
 
-// The UART of the application
-const UARTCfg_t g_BtHciUartCfg = {
-	.DevNo = 2,
-	.pIOPinMap = nullptr,
-	.NbIOPins = 0,
-	.Rate = 1000000,
-	.DataBits = 8,
-	.Parity = UART_PARITY_NONE,
-	.StopBits = 1,
-	.FlowControl = UART_FLWCTRL_HW,
-	.bIntMode = true,
-	.IntPrio = 6,
-	.EvtCB = nullptr,
-	.bFifoBlocking = true,
-	.RxMemSize = 0,
-	.pRxMem = nullptr,
-	.TxMemSize = 0,
-	.pTxMem = nullptr,
-	.bDMAMode = true,
-	.bIrDAMode = false,
-	.bIrDAInvert = false,
-	.bIrDAFixPulse = false,
-	.IrDAPulseDiv = 0,
-	.Duplex = UART_DUPLEX_FULL,
-	.Mode = UART_MODE_UART,
-};
-
 namespace {
 
 bttest::Context s_Ctx("bt_hci_h4_ctlr_test");
@@ -91,29 +64,10 @@ size_t s_RxPos;
 std::vector<uint8_t> s_Tx;
 size_t s_TxPktStart;
 int s_UartInitCount;
-int s_UartDisableCount;
-bool s_UartInitFail;
 UARTCfg_t s_UartCfg;
 
 // Responses handed out in order, one per command sent
 std::vector<std::vector<uint8_t>> s_CmdRsp;
-
-// What the host would see: the received packets of its RxHandler
-struct RxPkt {
-	bool bIsEvent;
-	std::vector<uint8_t> Data;
-};
-
-std::vector<RxPkt> s_RxPkts;
-BtHciDevice_t s_Hci;
-BtHciCtlrDev_t s_Ctlr;
-
-// The Bluetooth work queue of the application, one slot, refusable
-BtEvtQueHandler_t s_Queued;
-uint32_t s_QueuedEvt;
-void *s_QueuedCtx;
-bool s_bQueueRefuse;
-int s_QueueCount;
 
 void Script(const std::vector<uint8_t> &Bytes)
 {
@@ -124,10 +78,7 @@ bool FakeStartRx(DevIntrf_t * const, uint32_t) { return true; }
 void FakeStopRx(DevIntrf_t * const) {}
 bool FakeStartTx(DevIntrf_t * const, uint32_t) { return true; }
 void FakeStopTx(DevIntrf_t * const) {}
-void FakeDisable(DevIntrf_t * const)
-{
-	s_UartDisableCount++;
-}
+void FakeDisable(DevIntrf_t * const) {}
 
 int FakeRxData(DevIntrf_t * const, uint8_t *pBuff, int BuffLen)
 {
@@ -136,10 +87,7 @@ int FakeRxData(DevIntrf_t * const, uint8_t *pBuff, int BuffLen)
 	{
 		n = (size_t)BuffLen;
 	}
-	if (n > 0)
-	{
-		std::memcpy(pBuff, s_Rx.data() + s_RxPos, n);
-	}
+	std::memcpy(pBuff, s_Rx.data() + s_RxPos, n);
 	s_RxPos += n;
 
 	return (int)n;
@@ -169,13 +117,21 @@ std::vector<uint8_t> CmdComplete(uint16_t OpCode, uint8_t Status, std::vector<ui
 	return v;
 }
 
+// What the host would see: the received packets of its RxHandler
+struct RxPkt {
+	bool bIsEvent;
+	std::vector<uint8_t> Data;
+};
+
+std::vector<RxPkt> s_RxPkts;
+BtHciDevice_t s_Hci;
+BtHciCtlrDev_t s_Ctlr;
+
 // Routes as the host does: an event through BtHciProcessEvent, which is where
 // a Command Complete or Command Status finishes the waiting command; the rest
 // is recorded here
 void RxHandler(BtHciCtlrDev_t * const, bool bIsEvent, uint8_t *pPacket)
 {
-	size_t len;
-
 	if (bIsEvent)
 	{
 		BtHciProcessEvent(&s_Hci, (BtHciEvtPacket_t*)pPacket);
@@ -184,23 +140,22 @@ void RxHandler(BtHciCtlrDev_t * const, bool bIsEvent, uint8_t *pPacket)
 			return;
 		}
 	}
-	len = bIsEvent ? 2U + pPacket[1] : 4U + (pPacket[2] | (pPacket[3] << 8));
+	size_t len = bIsEvent ? 2U + pPacket[1] : 4U + (pPacket[2] | (pPacket[3] << 8));
 	s_RxPkts.push_back({bIsEvent, std::vector<uint8_t>(pPacket, pPacket + len)});
 }
 
+// The Bluetooth work queue of the application, one slot, refusable
+BtEvtQueHandler_t s_Queued;
+bool s_bQueueRefuse;
+int s_QueueCount;
+
 void RunQueue()
 {
-	BtEvtQueHandler_t h;
-	uint32_t evt;
-	void *ctx;
-
 	while (s_Queued != nullptr)
 	{
-		h = s_Queued;
-		evt = s_QueuedEvt;
-		ctx = s_QueuedCtx;
+		BtEvtQueHandler_t h = s_Queued;
 		s_Queued = nullptr;
-		h(evt, ctx);
+		h(0, nullptr);
 	}
 }
 
@@ -235,17 +190,11 @@ std::vector<uint16_t> SentOpcodes()
 
 void Reset()
 {
-	if (s_Ctlr.DevIntrf.PowerOff != nullptr)
-	{
-		DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
-	}
 	s_Rx.clear();
 	s_RxPos = 0;
 	s_Tx.clear();
 	s_TxPktStart = 0;
 	s_UartInitCount = 0;
-	s_UartDisableCount = 0;
-	s_UartInitFail = false;
 	std::memset(&s_UartCfg, 0, sizeof(s_UartCfg));
 	s_CmdRsp.clear();
 	s_RxPkts.clear();
@@ -272,8 +221,6 @@ bool Enable()
 
 static void TestStartResetsTheController()
 {
-	std::vector<uint16_t> sent;
-
 	Reset();
 
 	// Noise from the controller start ahead of the first response
@@ -288,7 +235,7 @@ static void TestStartResetsTheController()
 	CHECK(s_UartCfg.RxMemSize == CFIFO_MEMSIZE(2048));
 	CHECK(s_UartCfg.bIntMode && s_UartCfg.bFifoBlocking);
 
-	sent = SentOpcodes();
+	std::vector<uint16_t> sent = SentOpcodes();
 	CHECK(sent.size() == 1 && sent[0] == BT_HCI_CMD_BASEBAND_RESET);
 	CHECK(s_Hci.CmdCredit == 1);
 	CHECK(s_Ctlr.Send != nullptr);
@@ -297,16 +244,13 @@ static void TestStartResetsTheController()
 
 static void TestCommandRoundTrip()
 {
-	uint8_t ret[3] = {0};
-	uint8_t addr[6] = {1, 2, 3, 4, 5, 6};
-	size_t before;
-
 	Reset();
 	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_BASEBAND_RESET, 0));
 	CHECK(Enable());
 
 	// LE Read Buffer Size: length 251, 3 packets
 	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_CTLR_READ_BUFF_SIZE, 0, {0xFB, 0x00, 0x03}));
+	uint8_t ret[3] = {0};
 	CHECK(BtHciCtlrCommand(&s_Hci, BT_HCI_CMD_CTLR_READ_BUFF_SIZE, nullptr, 0, ret, sizeof(ret)) == 0);
 	CHECK(ret[0] == 0xFB && ret[1] == 0 && ret[2] == 3);
 
@@ -315,8 +259,9 @@ static void TestCommandRoundTrip()
 	CHECK(BtHciCtlrCommand(&s_Hci, BT_HCI_CMD_CTLR_RAND, nullptr, 0, nullptr, 0) == BT_HCI_ERR_UNKNOWN_COMMAND);
 
 	// Parameters go out as given
+	uint8_t addr[6] = {1, 2, 3, 4, 5, 6};
 	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_CTLR_SET_RANDOM_ADDR, 0));
-	before = s_Tx.size();
+	size_t before = s_Tx.size();
 	CHECK(BtHciCtlrCommand(&s_Hci, BT_HCI_CMD_CTLR_SET_RANDOM_ADDR, addr, sizeof(addr), nullptr, 0) == 0);
 	CHECK(s_Tx.size() == before + 4 + 6);
 	CHECK(Opcode(before) == BT_HCI_CMD_CTLR_SET_RANDOM_ADDR);
@@ -325,15 +270,13 @@ static void TestCommandRoundTrip()
 
 static void TestSendIsAnAclPacket()
 {
-	// ACL header: handle 0x0040, length 3, then the payload
-	uint8_t acl[7] = {0x40, 0x00, 0x03, 0x00, 0xAA, 0xBB, 0xCC};
-	size_t before;
-
 	Reset();
 	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_BASEBAND_RESET, 0));
 	CHECK(Enable());
 
-	before = s_Tx.size();
+	// ACL header: handle 0x0040, length 3, then the payload
+	uint8_t acl[7] = {0x40, 0x00, 0x03, 0x00, 0xAA, 0xBB, 0xCC};
+	size_t before = s_Tx.size();
 	CHECK(s_Ctlr.Send(&s_Ctlr, acl, sizeof(acl)) == sizeof(acl));
 	CHECK(s_Tx.size() == before + 1 + sizeof(acl));
 	CHECK(s_Tx[before] == BT_HCI_UART_PKT_ACL);
@@ -393,8 +336,6 @@ static void TestRefusedQueueIsRetriedFromCheckStatus()
 
 static void TestCommandResponseIsNotQueued()
 {
-	uint8_t rnd[8] = {0};
-
 	Reset();
 	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_BASEBAND_RESET, 0));
 	CHECK(Enable());
@@ -403,6 +344,7 @@ static void TestCommandResponseIsNotQueued()
 	// handled by the command, the event stays for the queue
 	Script({BT_HCI_UART_PKT_EVT, BT_HCI_EVT_DISCONN_COMPLETE, 4, 0, 0x40, 0x00, 0x13});
 	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_CTLR_RAND, 0, {1, 2, 3, 4, 5, 6, 7, 8}));
+	uint8_t rnd[8] = {0};
 	CHECK(BtHciCtlrCommand(&s_Hci, BT_HCI_CMD_CTLR_RAND, nullptr, 0, rnd, sizeof(rnd)) == 0);
 	CHECK(rnd[0] == 1 && rnd[7] == 8);
 	CHECK(s_RxPkts.empty());
@@ -414,121 +356,17 @@ static void TestCommandResponseIsNotQueued()
 
 static void TestSilentControllerStopsTheStart()
 {
-	std::vector<uint16_t> sent;
-	uint16_t op;
-	size_t i;
-
 	Reset();
 
 	// No response to any reset: the start fails after its retries, and the
 	// host learns it from BtHciCtlrEnable rather than at the first command
 	CHECK(Enable() == false);
-	sent = SentOpcodes();
+	std::vector<uint16_t> sent = SentOpcodes();
 	CHECK(sent.size() == BT_HCI_H4_CTLR_RESET_TRY);
-	for (i = 0; i < sent.size(); i++)
+	for (uint16_t op : sent)
 	{
-		op = sent[i];
 		CHECK(op == BT_HCI_CMD_BASEBAND_RESET);
 	}
-	CHECK(s_UartDisableCount == 1 && s_Ctlr.DevIntrf.EnCnt == 0);
-	CHECK(s_Ctlr.Send == nullptr && s_Ctlr.RxHandler == nullptr);
-	CHECK(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_INIT);
-	CHECK(BtHciCtlrErrorValueGet() == BT_HCI_H4_ERR_TIMEOUT);
-
-	// The failed start released ownership and can be retried.
-	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_BASEBAND_RESET, 0));
-	CHECK(Enable());
-	CHECK(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_NONE);
-}
-
-static void TestSecondOwnerIsRefused()
-{
-	BtHciCtlrDev_t second = {};
-	BtHciCtlrCfg_t cfg = {};
-	alignas(CFifo_t) uint8_t fifo[BTHCICTLR_PKT_CFIFO_TOTAL_MEMSIZE(1, 64)];
-	uint8_t acl[5] = {0x40, 0, 1, 0, 0x55};
-	size_t sent;
-
-	Reset();
-	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_BASEBAND_RESET, 0));
-	CHECK(Enable());
-	Script({BT_HCI_UART_PKT_EVT, BT_HCI_EVT_DISCONN_COMPLETE, 4, 0, 0x40, 0, 0x13});
-	BtHciH4CtlrRxReady();
-
-	std::memset(fifo, 0xA5, sizeof(fifo));
-	cfg.PacketSize = 64;
-	cfg.pRxFifoMem = fifo;
-	cfg.RxFifoMemSize = sizeof(fifo);
-	cfg.RxHandler = RxHandler;
-	CHECK(BtHciCtlrEnable(&second, &cfg) == false);
-	CHECK(second.Send == nullptr && second.RxHandler == nullptr && fifo[0] == 0xA5);
-	CHECK(BtHciCtlrEnable(&s_Ctlr, &cfg) == false);
-	CHECK(BtHciCtlrStart(&second, &cfg) == false);
-	CHECK(s_UartInitCount == 1 && s_Ctlr.RxHandler == RxHandler);
-	CHECK(s_Ctlr.Send != nullptr);
-
-	sent = s_Tx.size();
-	CHECK(s_Ctlr.Send(&second, acl, sizeof(acl)) == 0 && s_Tx.size() == sent);
-	BtHciCtlrProcess(&second);
-	CHECK(s_RxPkts.empty());
-	s_Ctlr.DevIntrf.PowerOff(&second.DevIntrf);
-	CHECK(s_UartDisableCount == 0);
-	RunQueue();
-	CHECK(s_RxPkts.size() == 1 && s_RxPkts[0].Data[0] == BT_HCI_EVT_DISCONN_COMPLETE);
-	CHECK(s_Ctlr.Send(&s_Ctlr, acl, sizeof(acl)) == sizeof(acl));
-}
-
-static void TestPowerOffInvalidatesQueuedWork()
-{
-	BtEvtQueHandler_t old;
-	uint32_t evt;
-	void *ctx;
-	uint8_t acl[5] = {0x40, 0, 1, 0, 0x55};
-	size_t (*send)(BtHciCtlrDev_t * const, void * const, size_t);
-
-	Reset();
-	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_BASEBAND_RESET, 0));
-	CHECK(Enable());
-	Script({BT_HCI_UART_PKT_EVT, BT_HCI_EVT_DISCONN_COMPLETE, 4, 0, 0x40, 0, 0x13});
-	BtHciH4CtlrRxReady();
-	old = s_Queued;
-	evt = s_QueuedEvt;
-	ctx = s_QueuedCtx;
-	s_Queued = nullptr;
-	send = s_Ctlr.Send;
-	CHECK(old != nullptr);
-	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
-	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
-	CHECK(s_UartDisableCount == 1 && s_Ctlr.DevIntrf.EnCnt == 0);
-	CHECK(s_Ctlr.Send == nullptr && s_Ctlr.RxHandler == nullptr);
-	CHECK(send(&s_Ctlr, acl, sizeof(acl)) == 0);
-	CHECK(BtHciCtlrCommand(&s_Hci, BT_HCI_CMD_BASEBAND_RESET, nullptr, 0, nullptr, 0) ==
-		BT_HCI_ERR_INVALID_COMMAND_PARAM);
-	BtHciH4CtlrRxReady();
-	CHECK(s_Queued == nullptr);
-	old(evt, ctx);
-	CHECK(s_RxPkts.empty());
-
-	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_BASEBAND_RESET, 0));
-	CHECK(Enable());
-	Script({BT_HCI_UART_PKT_EVT, BT_HCI_EVT_DISCONN_COMPLETE, 4, 0, 0x41, 0, 0x13});
-	BtHciH4CtlrRxReady();
-	old(evt, ctx);
-	CHECK(s_RxPkts.empty() && s_Queued != nullptr);
-	RunQueue();
-	CHECK(s_RxPkts.size() == 1 && s_RxPkts[0].Data[3] == 0x41);
-}
-
-static void TestOpenFailureCanRetry()
-{
-	Reset();
-	s_UartInitFail = true;
-	CHECK(Enable() == false);
-	CHECK(s_UartInitCount == 1 && s_UartDisableCount == 0);
-	s_UartInitFail = false;
-	s_CmdRsp.push_back(CmdComplete(BT_HCI_CMD_BASEBAND_RESET, 0));
-	CHECK(Enable());
-	CHECK(s_UartInitCount == 2);
 }
 
 static void TestFeatureSupportIsANoOp()
@@ -545,14 +383,37 @@ static void TestFeatureSupportIsANoOp()
 
 } // namespace
 
+// The UART of the application
+const UARTCfg_t g_BtHciUartCfg = {
+	.DevNo = 2,
+	.pIOPinMap = nullptr,
+	.NbIOPins = 0,
+	.Rate = 1000000,
+	.DataBits = 8,
+	.Parity = UART_PARITY_NONE,
+	.StopBits = 1,
+	.FlowControl = UART_FLWCTRL_HW,
+	.bIntMode = true,
+	.IntPrio = 6,
+	.EvtCB = nullptr,
+	.bFifoBlocking = true,
+	.RxMemSize = 0,
+	.pRxMem = nullptr,
+	.TxMemSize = 0,
+	.pTxMem = nullptr,
+	.bDMAMode = true,
+	.bIrDAMode = false,
+	.bIrDAInvert = false,
+	.bIrDAFixPulse = false,
+	.IrDAPulseDiv = 0,
+	.Duplex = UART_DUPLEX_FULL,
+	.Mode = UART_MODE_UART,
+};
+
 // UART init, replaces the target driver
 bool UARTInit(UARTDev_t * const pDev, const UARTCfg_t *pCfg)
 {
 	s_UartInitCount++;
-	if (s_UartInitFail)
-	{
-		return false;
-	}
 	s_UartCfg = *pCfg;
 
 	pDev->DevIntrf.pDevData = pDev;
@@ -579,15 +440,13 @@ BtHciDevice_t *BtAppHciDevice(void)
 	return &s_Hci;
 }
 
-bool BtEvtQue(uint32_t Evt, void *pCtx, BtEvtQueHandler_t Handler)
+bool BtEvtQue(uint32_t, void *, BtEvtQueHandler_t Handler)
 {
 	if (s_bQueueRefuse || s_Queued != nullptr)
 	{
 		return false;
 	}
 	s_Queued = Handler;
-	s_QueuedEvt = Evt;
-	s_QueuedCtx = pCtx;
 	s_QueueCount++;
 	return true;
 }
@@ -622,9 +481,6 @@ int main()
 	TestRefusedQueueIsRetriedFromCheckStatus();
 	TestCommandResponseIsNotQueued();
 	TestSilentControllerStopsTheStart();
-	TestSecondOwnerIsRefused();
-	TestPowerOffInvalidatesQueuedWork();
-	TestOpenFailureCanRetry();
 	TestFeatureSupportIsANoOp();
 
 	return s_Ctx.Finish();

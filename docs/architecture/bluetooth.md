@@ -117,16 +117,6 @@ referenced by the final program. Reserved counts and linked support must
 agree; unsupported or missing resources should be diagnosed at startup,
 rather than hidden by larger unconditional pools.
 
-The H4 controller port permits one active controller binding. A second
-`BtHciCtlrInit()` or `BtHciCtlrEnable()` is refused before changing the active
-receiver, transport or caller-supplied FIFO. The owner releases the binding
-through `DeviceIntrfPowerOff()`. UART and IPC transports disable their local
-receive path and detach callbacks; this does not power down the remote radio.
-A failed HCI Reset releases the same resources, so startup can be retried.
-Work queued before release is ignored after reopening, including reuse of the
-same controller object. Run startup and release in the foreground owner,
-serialized with command execution and packet processing.
-
 ## Memory ownership
 
 Protocol and driver paths use static or caller-owned storage. There is no

@@ -57,7 +57,6 @@ TEST_NAMES := \
 	bt_hci_usb_test \
 	bt_hci_uart_test \
 	bt_hci_h4_ctlr_test \
-	bt_hci_ctlr_ipc_test \
 	bt_app_esp32c3_test \
 	bt_bond_esp32c6_test \
 	bt_app_esp32c6_central_test \
@@ -206,22 +205,6 @@ bt_hci_h4_ctlr_test_SOURCES := \
 	$(ROOT)/src/device.cpp \
 	$(ROOT)/src/device_intrf.cpp
 bt_hci_h4_ctlr_test_EXTRA := $(CFIFO_OBJ)
-
-bt_hci_ctlr_ipc_test_CPPFLAGS := -I$(ROOT)/tests/dfu/hostport
-bt_hci_ctlr_ipc_test_SOURCES := \
-	bt_hci_ctlr_ipc_test.cpp \
-	$(ROOT)/src/bluetooth/bt_hci_ctlr_ipc.cpp \
-	$(ROOT)/src/bluetooth/bt_hci_ipc.cpp \
-	$(ROOT)/src/bluetooth/bt_hci_h4.cpp \
-	$(ROOT)/src/ipc/ipc_intrf.cpp \
-	$(ROOT)/src/device_intrf.cpp
-bt_hci_ctlr_ipc_test_EXTRA := $(CFIFO_OBJ)
-bt_hci_ctlr_ipc_test_DEPS := \
-	$(ROOT)/include/bluetooth/bt_hci_h4_ctlr.h \
-	$(ROOT)/include/bluetooth/bt_hci_ipc.h \
-	$(ROOT)/include/bluetooth/bt_hci_h4.h \
-	$(ROOT)/include/ipc/ipc_intrf.h \
-	$(ROOT)/tests/dfu/hostport/idelay.h
 
 ESP_BT_DIR := $(ROOT)/RISCV/Espressif
 ESP_BT_C3 := ../../esp32/c3_controller_test.cpp \

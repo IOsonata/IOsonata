@@ -44,10 +44,6 @@ SOFTWARE.
 #include <memory.h>
 #include "istddef.h"
 
-// A port with one exclusive controller can refuse initialization before
-// the interface table or caller-supplied FIFO is written.
-extern bool BtHciCtlrInUse(void) __attribute__((weak));
-
 // RX packet fifo. Holds controller->host packets until BtHciCtlrProcess drains
 // them to RxHandler. Sized for BT_HCI_CTLR_MTU_MAX sized packets.
 #define BTHCICTLR_FIFO_MEM_SIZE			BTHCICTLR_PKT_CFIFO_TOTAL_MEMSIZE(4, BT_HCI_CTLR_MTU_MAX)
@@ -170,11 +166,6 @@ bool BtHciCtlrRxFifoInit(BtHciCtlrDev_t * const pDev)
 bool BtHciCtlrInit(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
 	if (pDev == nullptr || pCfg == nullptr)
-	{
-		return false;
-	}
-
-	if (BtHciCtlrInUse != nullptr && BtHciCtlrInUse())
 	{
 		return false;
 	}
