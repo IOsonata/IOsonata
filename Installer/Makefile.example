@@ -130,7 +130,10 @@ flash: $(TARGET).hex
 #   RISCV_ESPRESSIF, RISCV_NORDIC, RISCV_RENESAS
 #
 # External libraries:
-#   NRFX_ROOT, SDK_NRFXLIB_ROOT, NRF5_SDK_ROOT, NRF5_SDK_MESH_ROOT
+#   NRFX_ROOT, SDK_NRFXLIB_ROOT, SDK_NRFXLIB_NRF52_ROOT
+#   NRF5_SDK_ROOT, NRF5_SDK_MESH_ROOT
+#   Use SDK_NRFXLIB_NRF52_ROOT for nRF52 SDC headers and archives.
+#   SDK_NRFXLIB_ROOT selects the default main checkout for nRF53 and later.
 #   BSEC_ROOT, FUSION_ROOT, LVGL_ROOT
 #
 # Modules:

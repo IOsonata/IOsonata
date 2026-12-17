@@ -22,14 +22,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nrfx", type=Path, help="installed nrfx directory")
     parser.add_argument("--nrf5-sdk", type=Path, help="installed nRF5_SDK directory")
-    parser.add_argument("--nrfxlib", type=Path, help="installed sdk-nrfxlib directory")
+    parser.add_argument("--nrfxlib", type=Path, help="installed nRF52 sdk-nrfxlib_3.4 directory")
     parser.add_argument("--compiler", default="arm-none-eabi-g++", help="Arm GNU C++ compiler")
     args = parser.parse_args()
 
     ext = ROOT.parent / "external"
     nrfx = (args.nrfx or sdk_path("NRFX_HOME", ext / "nrfx")).resolve()
     sdk = (args.nrf5_sdk or sdk_path("NRF5_SDK_HOME", ext / "nRF5_SDK")).resolve()
-    nrfxlib = (args.nrfxlib or sdk_path("NRFXLIB_HOME", ext / "sdk-nrfxlib")).resolve()
+    nrfxlib = (args.nrfxlib or sdk_path("NRFXLIB_NRF52_HOME", ext / "sdk-nrfxlib_3.4")).resolve()
     mdk = nrfx / "bsp/stable/mdk"
     cmsis = ROOT / "ARM/CMSIS/Core/Include"
     driver = ROOT / "ARM/Nordic/nRF52/src/pei_nrf52.cpp"

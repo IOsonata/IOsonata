@@ -132,14 +132,16 @@ class BenchmarkReport:
 # Plugin reads it to filter pre-fetch RAG results by project MCU.
 # ──────────────────────────────────────────────────────────────────────────
 SDK_MCU_TARGETS: Dict[str, List[str]] = {
-    # Nordic – nRF52 series (legacy SoftDevice)
+    # Nordic - nRF52 series (SoftDevice and SDC)
     "nRF5_SDK":              ["nRF52"],
     "nRF5_SDK_Mesh":         ["nRF52"],
+    "sdk-nrfxlib_3.4":         ["nRF52"],
     # Nordic – nRF54L series (bare-metal)
     "sdk-nrf-bm":            ["nRF54L"],
-    # Nordic – all families
+    # Nordic - nRF53 and later
+    "sdk-nrfxlib":           ["nRF53", "nRF54", "nRF71", "nRF91"],
+    # Nordic - all families
     "nrfx":                  ["nRF"],
-    "sdk-nrfxlib":           ["nRF"],
     "sdk-oberon-psa-crypto": ["nRF"],
     "sdk-mbedtls":           ["nRF"],
 }

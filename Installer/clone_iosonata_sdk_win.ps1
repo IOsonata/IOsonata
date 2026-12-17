@@ -164,6 +164,49 @@ function Sync-PinnedRepository {
     Invoke-Git clone --depth=1 --branch $Ref $Url $Target
 }
 
+# nRF52 follows the newest stable v3.4.x tag, never main or a release candidate.
+function Sync-NrfxlibNrf52 {
+	$Url = "https://github.com/nrfconnect/sdk-nrfxlib.git"
+	$Target = Join-Path $EXT "sdk-nrfxlib_3.4"
+	$tags = @(Invoke-Git ls-remote --tags --refs --sort=-version:refname $Url 'refs/tags/v3.4.*')
+	$Ref = $tags | ForEach-Object {
+		if ($_ -cmatch '^\S+\s+refs/tags/(v3\.4\.[0-9]+)$') {
+			$Matches[1]
+		}
+	} | Select-Object -First 1
+	if (-not $Ref) {
+		throw "No stable v3.4.x nrfxlib tag found; checkout preserved: $Target"
+	}
+
+	if ((-not (Test-Path -LiteralPath $Target)) -or ($Mode -eq 'force')) {
+		Sync-PinnedRepository -Url $Url -Target $Target -Ref $Ref
+		return
+	}
+	$item = Get-Item -LiteralPath $Target -Force
+	if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+		(-not (Test-Path -LiteralPath (Join-Path $Target '.git')))) {
+		throw "Expected an nRF52 Git checkout; preserved: $Target"
+	}
+	$changes = @(Invoke-Git -C $Target status --porcelain --untracked-files=all --ignore-submodules=none)
+	if ($changes.Count -ne 0) {
+		throw "Local changes found; nrfxlib checkout preserved: $Target. Resolve them before updating."
+	}
+	$branch = Invoke-Git -C $Target branch --show-current
+	$current = @(Invoke-Git -C $Target tag --points-at HEAD --list 'v3.4.*' --sort=-version:refname) |
+		Where-Object { $_ -cmatch '^v3\.4\.[0-9]+$' } | Select-Object -First 1
+	if ($branch -or (-not $current)) {
+		throw "Expected a detached stable v3.4.x release; checkout preserved: $Target. Select a release tag to enable updates."
+	}
+	if ($current -eq $Ref) {
+		Write-Host "Keeping $Target at latest v3.4.x release $Ref"
+		return
+	}
+
+	Write-Host "Updating $Target from $current to $Ref ..."
+	Invoke-Git -C $Target fetch --depth=1 --no-tags $Url "refs/tags/${Ref}:refs/tags/$Ref"
+	Invoke-Git -C $Target checkout --detach --no-overwrite-ignore $Ref
+}
+
 # STM32CubeWBA holds the platform files of the ST BLE link layer that the
 # STM32WBA examples build. Only their platform and utility folders are checked
 # out. IOsonata does not require separate HAL or CMSIS downloads.
@@ -285,6 +328,9 @@ foreach ($repo in $repos.GetEnumerator()) {
 }
 
 # ---------------------------------------------------------
+# nRF52 SDC follows stable v3.4.x releases alongside the default main checkout.
+Sync-NrfxlibNrf52
+
 # Preserve current shared SDKs while installing example-specific revisions.
 Sync-PinnedCommitRepository -Url "https://github.com/raspberrypi/pico-sdk.git" -Target "$EXT\pico-sdk" -Commit "a1438dff1d38bd9c65dbd693f0e5db4b9ae91779"
 Sync-PinnedCommitRepository -Url "https://github.com/hathach/tinyusb.git" -Target "$EXT\tinyusb_lm20" -Commit "064afa3774cbbb2093d6af9805bdaa15b4e0f751"
@@ -366,6 +412,7 @@ EXTERNAL_ROOT = `$(IOCOMPOSER_HOME)/external
 NRFX_ROOT = `$(EXTERNAL_ROOT)/nrfx
 SDK_NRF_BM_ROOT = `$(EXTERNAL_ROOT)/sdk-nrf-bm
 SDK_NRFXLIB_ROOT = `$(EXTERNAL_ROOT)/sdk-nrfxlib
+SDK_NRFXLIB_NRF52_ROOT = `$(EXTERNAL_ROOT)/sdk-nrfxlib_3.4
 NRF5_SDK_ROOT = `$(EXTERNAL_ROOT)/nRF5_SDK
 NRF5_SDK_MESH_ROOT = `$(EXTERNAL_ROOT)/nRF5_SDK_Mesh
 BSEC_ROOT = `$(EXTERNAL_ROOT)/BSEC
@@ -414,6 +461,7 @@ endif
 
 export NRFX_HOME := `$(NRFX_ROOT)
 export NRFXLIB_HOME := `$(SDK_NRFXLIB_ROOT)
+export NRFXLIB_NRF52_HOME := `$(SDK_NRFXLIB_NRF52_ROOT)
 export NRF5_SDK_HOME := `$(NRF5_SDK_ROOT)
 export NRF5_SDK_MESH_HOME := `$(NRF5_SDK_MESH_ROOT)
 export BSEC_HOME := `$(BSEC_ROOT)
@@ -583,7 +631,8 @@ Write-Host "Cloned repositories:" -ForegroundColor White
 Write-Host "  - IOsonata"
 Write-Host "  - nrfx"
 Write-Host "  - sdk-nrf-bm"
-Write-Host "  - sdk-nrfxlib"
+Write-Host "  - sdk-nrfxlib (main, nRF53 and later)"
+Write-Host "  - sdk-nrfxlib_3.4 (latest stable v3.4.x, nRF52)"
 Write-Host "  - nRF5_SDK"
 Write-Host "  - nRF5_SDK_Mesh"
 Write-Host "  - BSEC"

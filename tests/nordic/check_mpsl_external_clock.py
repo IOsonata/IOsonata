@@ -14,6 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_NRFXLIB = ROOT.parent / "external/sdk-nrfxlib"
+DEFAULT_NRFXLIB_NRF52 = ROOT.parent / "external/sdk-nrfxlib_3.4"
 REGISTER = "mpsl_clock_ctrl_source_register"
 UNREGISTER = "mpsl_clock_ctrl_source_unregister"
 REQUIRED = (
@@ -45,12 +46,14 @@ def find_nm(explicit):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--nrfxlib", type=Path, default=DEFAULT_NRFXLIB)
+    parser.add_argument("--nrfxlib", type=Path,
+                        help="SDK directory; defaults to sdk-nrfxlib_3.4 for nrf52, sdk-nrfxlib otherwise")
     parser.add_argument("--target", default="nrf52")
     parser.add_argument("--nm", help="Path to arm-none-eabi-nm")
     args = parser.parse_args()
 
-    sdk = args.nrfxlib.expanduser().resolve()
+    default_sdk = DEFAULT_NRFXLIB_NRF52 if args.target.startswith("nrf52") else DEFAULT_NRFXLIB
+    sdk = (args.nrfxlib or default_sdk).expanduser().resolve()
     include = sdk / "mpsl/include"
     if not include.is_dir():
         print("MPSL INCLUDE DIRECTORY NOT FOUND:", include)

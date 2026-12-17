@@ -143,12 +143,12 @@ static const mpsl_clock_hfclk_ctrl_source_t s_MpslExternalHf = {
 #include "idelay.h"
 #include "storage/nvm_mcu_intrf.h"
 #include "nvm_timeslot_op.h"
+#include "syslog.h"
 
 /******** For DEBUG ************/
 //#define DEBUG_ENABLE
 
 #ifdef DEBUG_ENABLE
-#include "syslog.h"
 #define DEBUG_PRINTF(...)		SysLogPrintf(SysLogGet(), __VA_ARGS__)
 #else
 #define DEBUG_PRINTF(...)
@@ -323,6 +323,35 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 	return &s_NvmRetParam;
 }
 
+// Error traces use the existing counters, which are cumulative since boot.
+// Never format or transmit from the timeslot callback or another interrupt.
+static void NvmLogFailure(const char *pPhase, int Result, int32_t Raw,
+		uint32_t BudgetUs)
+{
+	uint32_t lengthUs;
+	uint32_t starts;
+	uint32_t blocked;
+	uint32_t other;
+	uint32_t abnormal;
+
+	if (__get_IPSR() != 0U)
+	{
+		return;
+	}
+	// Snapshot before SysLog can start UART transfers and their interrupts.
+	lengthUs = s_NvmNextReq.params.earliest.length_us;
+	starts = s_NvmSigStart;
+	blocked = s_NvmSigBlocked;
+	other = s_NvmSigOther;
+	abnormal = s_NvmSigAbnormal;
+	SysLogPrintf(SysLogGet(), "MPSL nvm: %s res=%d raw=%ld budget=%lu len=%lu\r\n",
+		pPhase, Result, (long)Raw, (unsigned long)BudgetUs,
+		(unsigned long)lengthUs);
+	SysLogPrintf(SysLogGet(), "MPSL nvm: totals start=%lu blocked=%lu other=%lu abnormal=%lu\r\n",
+		(unsigned long)starts, (unsigned long)blocked,
+		(unsigned long)other, (unsigned long)abnormal);
+}
+
 // What the memory interface calls. One operation at a time, which the
 // interface already serialises through its own busy latch.
 static int NvmArbiterRun(void *pRequest)
@@ -354,6 +383,7 @@ static int NvmArbiterRun(void *pRequest)
 	if (r != 0)
 	{
 		s_pNvmOp = nullptr;
+		NvmLogFailure("request", -EIO, r, pOp->StepBudgetUs);
 
 		return -EIO;
 	}
@@ -374,10 +404,7 @@ static int NvmArbiterRun(void *pRequest)
 			// and ends its window without touching anything of ours.
 			s_pNvmOp = nullptr;
 
-			DEBUG_PRINTF("MPSL nvm: timeout, start %lu blocked %lu other %lu\r\n",
-						 (unsigned long)s_NvmSigStart,
-						 (unsigned long)s_NvmSigBlocked,
-						 (unsigned long)s_NvmSigOther);
+			NvmLogFailure("timeout", -ETIMEDOUT, r, pOp->StepBudgetUs);
 
 			return -ETIMEDOUT;
 		}
@@ -389,8 +416,7 @@ static int NvmArbiterRun(void *pRequest)
 
 	if (result != 0)
 	{
-		DEBUG_PRINTF("MPSL nvm: failed %d, abnormal signal %lu\r\n",
-					 result, (unsigned long)s_NvmSigAbnormal);
+		NvmLogFailure("complete", result, r, pOp->StepBudgetUs);
 	}
 
 	return result;
