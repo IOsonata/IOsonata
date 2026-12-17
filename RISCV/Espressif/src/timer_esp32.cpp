@@ -163,7 +163,6 @@ typedef struct {
 } Esp32SysTimerData_t;
 
 static Esp32SysTimerData_t s_SysTimer;
-static uint32_t s_SysTimerGeneration;
 #endif
 
 
@@ -789,7 +788,6 @@ static bool Esp32SysTimerPowerOff(TimerDev_t *pTimer)
 		Esp32DisableSourceIrq(ESP32_ST_SOURCE, ESP32_ST_CPUINT);
 		Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_CLR) = ESP32_ST_INT_BIT;
 		s_SysTimer = {};
-		s_SysTimerGeneration++;
 		pTimer->PowerOff = NULL;
 	}
 	EnableInterrupt(state);
@@ -914,10 +912,8 @@ static void Esp32SysTimerIRQ(void)
 {
 	TimerDev_t *pTimer;
 	TimerTrig_t info;
-	TimerEvtHandler_t event;
 	uint64_t now;
 	uint64_t late;
-	uint32_t generation;
 
 	if ((Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_INT_ST) & ESP32_ST_INT_BIT) == 0U)
 	{
@@ -936,8 +932,6 @@ static void Esp32SysTimerIRQ(void)
 		return;
 	}
 	info = s_SysTimer.TriggerInfo;
-	event = pTimer->EvtHandler;
-	generation = s_SysTimerGeneration;
 	if (info.Type == TIMER_TRIG_TYPE_SINGLE)
 	{
 		s_SysTimer.TriggerActive = false;
@@ -953,9 +947,9 @@ static void Esp32SysTimerIRQ(void)
 	{
 		info.Handler(pTimer, 0, info.pContext);
 	}
-	if (event != NULL && s_SysTimer.pTimer == pTimer && generation == s_SysTimerGeneration)
+	if (pTimer->EvtHandler != NULL)
 	{
-		event(pTimer, TIMER_EVT_TRIGGER(0));
+		pTimer->EvtHandler(pTimer, TIMER_EVT_TRIGGER(0));
 	}
 }
 
@@ -994,7 +988,6 @@ static bool Esp32SysTimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 	Esp32Reg(ESP32_SYSTIMER_BASE, ESP32_ST_CONF) =
 		(config | ESP32_ST_CLOCK_EN) & ~ESP32_ST_UNIT1_STALL;
 	s_SysTimer = {};
-	s_SysTimerGeneration++;
 	s_SysTimer.pTimer = pTimer;
 	pTimer->DevNo = pCfg->DevNo;
 	pTimer->Freq = frequency;

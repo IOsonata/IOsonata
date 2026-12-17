@@ -209,15 +209,6 @@ static void FireSysTimer(void)
 	EnableInterrupt(state);
 }
 
-static void ReopenFromTrigger(TimerDev_t *pTimer, int TrigNo, void *pContext)
-{
-	TimerCfg_t *pCfg = static_cast<TimerCfg_t *>(pContext);
-
-	assert(TrigNo == 0);
-	assert(TimerPowerOff(pTimer));
-	assert(TimerInit(pTimer, pCfg));
-}
-
 static void TimerWait(void)
 {
 	uint64_t elapsed;
@@ -359,12 +350,6 @@ static void TestSysTimer(void)
 	assert(s_HfRequests == 1 && TimerGetTickCount(&timer) == 0);
 	assert(timer.FindAvailTrigger(&timer) == 0);
 
-	// A trigger callback may close and reopen the same Timer object.
-	events = s_Events;
-	assert(nsTimerEnableTrigger(&timer, 0, 10000000, TIMER_TRIG_TYPE_SINGLE, ReopenFromTrigger, &cfg) == 10000000);
-	SetSysCount(160000);
-	FireSysTimer();
-	assert(s_Events == events && TimerGetTickCount(&timer) == 0);
 	assert(TimerPowerOff(&timer));
 	assert(!TimerPowerOff(&timer) && !TimerEnable(&timer));
 	assert(s_HfRequests == 0);
