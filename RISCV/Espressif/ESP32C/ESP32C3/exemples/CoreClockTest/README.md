@@ -1,7 +1,7 @@
-# CorePowerTest — generic MCU test
+# CoreClockTest — generic MCU test
 
 > **Release 0.14 migration:** This Eclipse managed project now compiles the shared
-> `exemples/misc/core_power_test.cpp` test. The legacy demo instructions below
+> `exemples/misc/core_clock_test.cpp` test. The legacy demo instructions below
 > are historical reference only; they do **not** describe the current test flow.
 > Check `src/board.h` for this board's UART, oscillator, timer and wake-pin setup.
 > Use the generic test output and capability reporting to determine supported
@@ -9,77 +9,104 @@
 
 ## Historical demo notes (pre-migration)
 
-# ESP32-C3 CorePowerTest
+# ESP32-C3 CoreClockTest
 
-undefinedThis project targets ESP32-C3-DevKitM-1. Import `ioc` as an existing Eclipse
-managed project. Build the ESP32C3 library and CorePowerTest in the same
-configuration. UART0 uses TX21/RX20 at 1,000,000 baud, 8N1, through the board's
-USB-to-UART bridge. Open the terminal before resetting the board.
+## Current clock-only configuration
 
-The default board configuration selects resumable Light-sleep:
+The current project cycles XTAL, calibrated RC_FAST and XTAL
+restoration, changes the supported CPU/APB divider, selects RC_SLOW,
+and checks timer IRQs, both delays and normal UART RX through
+GPIO20/GPIO21 at 1 Mbaud. It does not enter Light-sleep and has
+one startup UART RX prompt, not ten wake-related prompts.
+CorePowerTest exercises BOOT/GPIO9 Light-sleep and optional
+GPIO3 Deep-sleep; those tests remain separate.
 
-- `WAKE_BUT_PIN` is 9, the BOOT button.
-- `POWER_DEMO_RESUME_WAKE` is 1.
-- `POWER_DEMO_STANDBY_RAM_TEST` is 1.
+The demo split has not been compiled or retested on this board.
+CoreClockTest results from before the split remain historical below.
 
-Release BOOT before reset. After each `Entering Standby` line, press and release
-BOOT. The application should resume, increment the wake count and report
-`SRAM sample PASS: 128 static + 128 stack bytes`. Repeat at least five times.
-UART output is drained before Disable; Enable restores the UART after wake.
+## Historical combined clock/sleep configuration and board results
 
-For reset-on-wake Deep-sleep, change `WAKE_BUT_PIN` to 3 and
-`POWER_DEMO_RESUME_WAKE` to 0. Connect a momentary switch between a board header
-labelled GPIO3 and GND; do not interpret 3 as the header position number.
-Release the switch before reset and between wakes. After `Power off, press the
-button to wake up`, connect GPIO3 to GND briefly. GPIO9 cannot wake Deep-sleep.
-The application should restart and report reset reason 0x100. A start count of
-1 is expected because this port exposes no retention registers. UART PowerOff
-releases its pins and interrupt route before MCU Deep-sleep; startup initializes
-it again. No watchdog is enabled by the demo.
+The material below describes previous combined CoreClockTest builds,
+including historical nine-wake and ten-RX-prompt runs. Their
+instructions for CLOCK_DEMO_WAKE_PIN and post-wake receive no
+longer apply to current CoreClockTest.
 
-C3 hardware completed six consecutive Light-sleep wakes with both SRAM samples
-passing. After the wake-pad and status-clearing correction, four consecutive
-Deep-sleep GPIO3 wakes restarted with reset reason 0x100. The board remained
-asleep until GPIO3 was connected to GND. Repeated dots on the UART remain
-unexplained; sleep current has not been measured. The SRAM samples apply
-to Light-sleep only. Returning from SystemSleep can also follow its WFI fallback
-and does not establish sleep current.
+Import `ioc` as an existing Eclipse managed project. Build the ESP32C3 library
+and CoreClockTest in the same Debug or Release configuration. Both configurations
+log through UART0 TX21/RX20 at 1,000,000 baud, 8N1. No debugger is required.
 
-Build validation used RISC-V GNU 15.2.0 with source lists and settings from the
-Eclipse managed projects, through command-line compiler invocations. All 204
-C3 library sources compiled in Debug and Release. Both demo modes linked after
-the wake-pad correction. The existing GPIO host checks passed for C3, C5, C6
-and C61 at O0 and O2 with undefined-behavior sanitization. These checks do
-not simulate pad power loss or replace the board retest.
+The demo runs three cycles of XTAL 40 MHz, RC_FAST and XTAL restoration.
+Each source exercises dividers 1, 2, 4 and 1. On C3 these divide CPU and APB
+together. A stopped Timer Group counter is restarted after each change to
+check msDelay(250), nsDelay(250000000) and 10 ms periodic interrupts. Delay calculations use
+frequency in Hz so fractional MHz from the C3 divider is preserved.
 
-| Mode | Build | text | data | bss |
-| --- | --- | ---: | ---: | ---: |
-| Light-sleep | Debug | 34352 | 576 | 2224 |
-| Light-sleep | Release | 13641 | 480 | 1624 |
-| Deep-sleep | Debug | 40168 | 616 | 4076 |
-| Deep-sleep | Release | 19171 | 596 | 3808 |
+RC_FAST is measured against XTAL through the RTC divide-by-256 calibration
+input before the CPU source changes. A timeout leaves the CPU on its previous
+source. CPU/APB readback and delays use the measured frequency. The timer and
+delay checks do not independently measure oscillator accuracy.
+The LF step selects and measures RC_SLOW. RC32K is not offered by this C3
+implementation, and an external 32 kHz crystal is not assumed.
 
-For the Deep-sleep retest, leave GPIO3 disconnected from GND after reset. The
-board should stay asleep until GPIO3 is connected to GND briefly, then restart
-once with reset reason 0x100. Release GPIO3 before the next sleep. Repeat at
-least five times. A continuous reset loop is a failure.
+At each `Entering sleep; press BOOT to resume` prompt, press and release BOOT
+(GPIO9). The demo checks clock descriptors, frequency readback, timer counts
+and interrupts after Light-sleep. There are nine sleep prompts across three
+cycles. Comment out `CLOCK_DEMO_WAKE_PIN` in `src/board.h` and set `CLOCK_DEMO_UART_RX_TEST` to 0 for an automatic
+clock-only run. The expected final line is `CoreClockTest complete: 0 failures`.
+No watchdog is enabled by the demo.
 
-The committed board configuration remains Light-sleep with BOOT/GPIO9.
+Debug and Release compile all 204 C3 library sources and link the demo with
+RISC-V GNU 15.2.0, using the managed source lists and compiler settings.
+This is a command-line compile/link check, not an Eclipse invocation.
 
-## Power/clock review 0.14
+The board run after 04d1522a8 completed three cycles and nine Light-sleep
+wakes with zero failures. XTAL and calibrated RC_FAST, shared CPU/APB dividers,
+RC_SLOW selection, clock restoration, delays and timer interrupts passed.
+RC_FAST measured 20,805,079-20,810,365 Hz. The 250 ms samples measured
+250,065-252,360 us with 25 interrupts. These checks use the on-chip clock
+references; they are not external frequency measurements.
 
-CorePowerTest is the only demo for the configured Light-sleep and
-Deep-sleep paths. In the resumable Light-sleep profile it now prints
-`UART rate after resume: PASS/FAIL` and
-`CPU/APB clock after resume: PASS/FAIL` in addition to the existing
-SRAM and repeated wake checks. The rate check reads the driver
-configuration; the following UART output exercises the TX path.
-Neither check establishes PMU entry or current consumption.
+Startup gates unused peripherals and clears unused reset-default RTC wake
+enables. RC_FAST power and digital output are enabled before calibration.
+A failed calibration leaves the previous CPU source selected.
+UART RX after clock changes and sleep-current measurements remain untested.
+The dots before startup output remain unexplained.
 
-The code change has not yet been compiled or retested on C3.
-Earlier hardware observations above remain valid for the
-specific configurations exercised at that time.
+The default run now also checks polling UART receive. At each
+`UART RX: send U within 30 s` prompt, send uppercase `U` (then Enter if the
+terminal buffers a line). There are ten receive prompts: one at startup and
+one after each of nine BOOT wakes. Receive timeout counts as a failure and
+the demo continues. Do not send continuously while UART is disabled for sleep.
+These checks use the existing generic CoreClockTest receive function; interrupt
+and DMA receive modes are not enabled.
 
-## Sleep entry
+Rebuild both the library and demo to include the shared RISC-V delay changes.
+The header uses the port's cycle counter and current CPU frequency for both
+delay units. The receive-enabled hardware run is recorded below.
 
-The caller drains the UART before sleep. An active Timer Group request keeps its clock running during CPU interrupt wait. When peripheral clocks allow Light-sleep, the port arms the GPIO wake source and restores the GPIO interrupt configuration after wake.
+Receive-enabled command-line build sizes:
+
+| Build | text | data | bss |
+| --- | ---: | ---: | ---: |
+| Debug | 50720 | 608 | 2764 |
+| Release | 24768 | 596 | 2760 |
+
+## Receive-enabled hardware run, November 17, 2026
+
+The maintainer completed three XTAL / RC_FAST / XTAL-restore cycles with
+`CoreClockTest complete: 0 failures`, following the C++11 initialization fix.
+The submitted log does not identify Debug or Release.
+
+- All nine BOOT Light-sleep wakes restored CPU/APB clocks and LF descriptors.
+- All ten polling UART receive prompts passed: startup and after every wake.
+- All 36 APB requests and nine post-wake APB restorations passed.
+- msDelay: 45 samples, 250018-250478 us for a 250 ms request.
+- nsDelay: 45 samples, 250018-250137 us for a 250 ms request.
+- Every delay sample reported 25 timer interrupts.
+- RC_FAST measured 20811686-20815652 Hz; RC_SLOW measured 135730-136293 Hz.
+
+The largest observed delay error was 0.1912 percent. These checks validate
+clock changes, timer operation and polling UART receive across repeated sleep;
+they do not measure sleep current, absolute oscillator accuracy, interrupt/DMA
+UART receive, or short nanosecond pulses. Dots preceding startup remain
+unexplained; the three-cycle run itself completed without a reported failure.
