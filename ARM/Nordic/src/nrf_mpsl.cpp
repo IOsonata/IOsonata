@@ -173,16 +173,26 @@ static const mpsl_clock_hfclk_ctrl_source_t s_MpslExternalHf = {
 #define MPSL_NVM_TIMEOUT_MS			2000
 #endif
 
+#if defined(NRF54L_SERIES)
+#define MPSL_NVM_IRQn				SWI00_IRQn
+#else
+#define MPSL_NVM_IRQn				MPSL_LOW_PRIO_IRQn
+#endif
+
 // Session memory, word aligned as MPSL requires. One session.
 static uint8_t __attribute__((aligned(4))) s_NvmSessionMem[MPSL_TIMESLOT_CONTEXT_SIZE];
 static mpsl_timeslot_session_id_t s_NvmSessionId;
-static bool s_bNvmSessionOpen = false;
+static volatile bool s_bNvmSessionOpen = false;
 
 // The operation in flight and how it ended. Written in the timeslot callback,
 // read by the caller waiting on it.
 static NvmTimeslotOp_t * volatile s_pNvmOp = nullptr;
 static volatile bool s_bNvmDone = false;
 static volatile int s_NvmResult = 0;
+static volatile bool s_bNvmSessionIdle = false;
+static volatile bool s_bNvmRequestPending = false;
+static volatile uint32_t s_NvmBudgetUs;
+static volatile int32_t s_NvmRequestResult;
 
 // Handed back to MPSL, which reads it after the callback returns.
 static mpsl_timeslot_signal_return_param_t s_NvmRetParam;
@@ -225,9 +235,8 @@ static void NvmBuildReq(mpsl_timeslot_request_t *pReq, uint32_t LengthUs)
 	pReq->params.earliest.timeout_us = MPSL_TIMESLOT_EARLIEST_TIMEOUT_MAX_US;
 }
 
-// Detach the operation and report it, if it asked to be reported. Runs where
-// the operation finished, which for a granted window is timeslot priority, so
-// it does nothing but hand the result over.
+// Report completion only after the session is idle. Finishing the memory
+// step does not yet permit another timeslot request for the next chunk.
 static void NvmOpFinish(int Res)
 {
 	NvmTimeslotOp_t *op = s_pNvmOp;
@@ -238,14 +247,19 @@ static void NvmOpFinish(int Res)
 	}
 
 	s_pNvmOp = nullptr;
+	s_bNvmRequestPending = false;
+	s_NvmResult = Res;
+	s_bNvmDone = true;
 
 	if (op->Done != nullptr)
 	{
 		op->Done(op->pCtx, Res);
 	}
+	__SEV();
 }
 
-// Runs at timeslot priority with the radio idle. Short, no blocking calls,
+// START runs at timeslot priority with the radio idle; session notifications
+// run in MPSL low-priority processing. Keep both short and nonblocking, with
 // nothing that touches RADIO or TIMER0.
 static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 		mpsl_timeslot_session_id_t SessionId, uint32_t Signal)
@@ -253,6 +267,7 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 	uint32_t remainUs;
 
 	(void)SessionId;
+	s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_NONE;
 
 	switch (Signal)
 	{
@@ -267,38 +282,33 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 				remainUs = s_pNvmOp->Step(s_pNvmOp->pCtx);
 			}
 
-			if (remainUs == 0)
+			if (remainUs != 0)
 			{
-				s_NvmResult = 0;
-				s_bNvmDone = true;
-				NvmOpFinish(0);
-				s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_END;
+				// EARLIEST is forbidden inside a timeslot. End this one;
+				// low-priority processing requests the next after IDLE.
+				s_NvmBudgetUs = remainUs;
+				s_bNvmRequestPending = true;
 			}
-			else
-			{
-				// More to do, an nRF52 page erase for one. Ask for another
-				// window to carry on in.
-				NvmBuildReq(&s_NvmNextReq, remainUs);
-				s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_REQUEST;
-				s_NvmRetParam.params.request.p_next = &s_NvmNextReq;
-			}
+			s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_END;
 			break;
 		}
 
 		case MPSL_TIMESLOT_SIGNAL_BLOCKED:
 		case MPSL_TIMESLOT_SIGNAL_CANCELLED:
 			s_NvmSigBlocked = s_NvmSigBlocked + 1;
-			// Could not be scheduled. Ask again; if it keeps failing the
-			// caller gives up on its own bounded wait.
-			NvmBuildReq(&s_NvmNextReq, s_pNvmOp != nullptr ?
-						s_pNvmOp->StepBudgetUs : MPSL_TIMESLOT_LENGTH_MIN_US);
-			s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_REQUEST;
-			s_NvmRetParam.params.request.p_next = &s_NvmNextReq;
+			// Low-priority signals must return NONE. Retain the request
+			// for the next idle session instead of returning REQUEST.
+			s_bNvmRequestPending = s_pNvmOp != nullptr;
 			break;
 
 		case MPSL_TIMESLOT_SIGNAL_SESSION_IDLE:
+			s_bNvmSessionIdle = true;
+			break;
+
 		case MPSL_TIMESLOT_SIGNAL_SESSION_CLOSED:
-			s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_NONE;
+			s_bNvmSessionOpen = false;
+			s_bNvmSessionIdle = false;
+			NvmOpFinish(-ECANCELED);
 			break;
 
 		case MPSL_TIMESLOT_SIGNAL_OVERSTAYED:
@@ -307,20 +317,45 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 			s_NvmSigOther = s_NvmSigOther + 1;
 			s_NvmSigAbnormal = Signal;
 			s_NvmResult = -EIO;
-			s_bNvmDone = true;
-			NvmOpFinish(-EIO);
-			s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_END;
+			s_bNvmRequestPending = false;
 			break;
 	}
 
-	// Wake the waiter: this is a higher priority context, so its WFE needs
-	// the event set explicitly.
-	if (s_bNvmDone)
-	{
-		__SEV();
-	}
-
 	return &s_NvmRetParam;
+}
+
+// Called by the existing MPSL low-priority IRQ after library processing
+// returns. Requests are serialized with that processing, outside the signal
+// callback and outside a granted slot. No application event loop is run here.
+static void NvmProcess(void)
+{
+	int32_t result;
+
+	if (s_pNvmOp == nullptr || s_bNvmSessionIdle == false)
+	{
+		return;
+	}
+	if (s_bNvmRequestPending == false)
+	{
+		NvmOpFinish(s_NvmResult);
+		return;
+	}
+	NvmBuildReq(&s_NvmNextReq, s_NvmBudgetUs);
+	s_bNvmRequestPending = false;
+	s_bNvmSessionIdle = false;
+	result = mpsl_timeslot_request(s_NvmSessionId, &s_NvmNextReq);
+	s_NvmRequestResult = result;
+	if (result == -NRF_EAGAIN)
+	{
+		// MPSL has not completed the idle transition yet. Its IDLE
+		// signal resumes the request; the synchronous wait stays bounded.
+		s_bNvmRequestPending = true;
+	}
+	else if (result != 0)
+	{
+		s_bNvmSessionIdle = true;
+		NvmOpFinish(-EIO);
+	}
 }
 
 // Error traces use the existing counters, which are cumulative since boot.
@@ -357,7 +392,6 @@ static void NvmLogFailure(const char *pPhase, int Result, int32_t Raw,
 static int NvmArbiterRun(void *pRequest)
 {
 	NvmTimeslotOp_t *pOp;
-	int32_t r;
 	uint32_t elapsed;
 	int result;
 
@@ -371,27 +405,25 @@ static int NvmArbiterRun(void *pRequest)
 	{
 		return -ENODEV;
 	}
+	if (s_pNvmOp != nullptr || s_bNvmSessionIdle == false)
+	{
+		// Includes a late grant still draining after a previous timeout.
+		return -EBUSY;
+	}
 
 	s_bNvmDone = false;
 	s_NvmResult = 0;
-	s_pNvmOp = pOp;
+	s_NvmRequestResult = 0;
+	s_NvmBudgetUs = pOp->StepBudgetUs;
+	s_bNvmRequestPending = true;
 	__DMB();
-
-	NvmBuildReq(&s_NvmNextReq, pOp->StepBudgetUs);
-
-	r = mpsl_timeslot_request(s_NvmSessionId, &s_NvmNextReq);
-	if (r != 0)
-	{
-		s_pNvmOp = nullptr;
-		NvmLogFailure("request", -EIO, r, pOp->StepBudgetUs);
-
-		return -EIO;
-	}
+	s_pNvmOp = pOp;
+	NVIC_SetPendingIRQ(MPSL_NVM_IRQn);
 
 	if (pOp->Done != nullptr)
 	{
-		// Under way. The signal handler runs it and reports it, so the
-		// caller is not held while the memory works.
+		// Under way. Low-priority processing reports completion after
+		// session IDLE, so the caller is not held while the memory works.
 		return NVM_INTRF_OP_STARTED;
 	}
 
@@ -400,11 +432,12 @@ static int NvmArbiterRun(void *pRequest)
 	{
 		if (elapsed >= MPSL_NVM_TIMEOUT_MS * 1000UL)
 		{
-			// Detach first: a late grant then finds no work, reports done
-			// and ends its window without touching anything of ours.
+			// Detach first: a late grant finds no work and ends its window
+			// without touching the caller's operation or context.
 			s_pNvmOp = nullptr;
+			s_bNvmRequestPending = false;
 
-			NvmLogFailure("timeout", -ETIMEDOUT, r, pOp->StepBudgetUs);
+			NvmLogFailure("timeout", -ETIMEDOUT, s_NvmRequestResult, pOp->StepBudgetUs);
 
 			return -ETIMEDOUT;
 		}
@@ -416,7 +449,8 @@ static int NvmArbiterRun(void *pRequest)
 
 	if (result != 0)
 	{
-		NvmLogFailure("complete", result, r, pOp->StepBudgetUs);
+		NvmLogFailure(s_NvmRequestResult != 0 ? "request" : "complete",
+			result, s_NvmRequestResult, pOp->StepBudgetUs);
 	}
 
 	return result;
@@ -453,6 +487,7 @@ int MpslNvmArbiterStart(void)
 	}
 
 	s_bNvmSessionOpen = true;
+	s_bNvmSessionIdle = true;
 
 	NvmMcuIntrfSetArbiter(NvmArbiterRun);
 
@@ -482,6 +517,7 @@ void MpslNvmArbiterStop(void)
 	(void)mpsl_timeslot_session_close(s_NvmSessionId);
 
 	s_bNvmSessionOpen = false;
+	s_bNvmSessionIdle = false;
 }
 
 static void MpslAssert(const char * const file, const uint32_t line)
@@ -709,6 +745,7 @@ void MPSL_LOW_PRIO_IRQHandler(void)
 {
 	DEBUG_PRINTF("mpsl_low_priority_process\r\n");
 	mpsl_low_priority_process();
+	NvmProcess();
 }
 
 #ifdef NRF54L_SERIES
