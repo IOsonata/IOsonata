@@ -8,8 +8,6 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #define __BOARD_H__
 
 #include "coredev/iopincfg.h"
-#include "coredev/timer.h"
-#include "esp32c2.h"
 
 #define UART_DEVNO 0
 #define UART_BAUDRATE 1000000
@@ -19,32 +17,5 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #define UART_TX_PIN 4
 #define UART_RX_PINOP IOPINOP_FUNC6
 #define UART_TX_PINOP IOPINOP_FUNC6
-
-// On this 40 MHz XTAL board SYSTIMER runs at 16 MHz. Use unit 0 as the
-// reference so the only Timer Group timer stays available for sDelay.
-static inline uint64_t TimerTestSysTickCount(TimerDev_t * const pTimer)
-{
-	volatile uint32_t * const regs = (volatile uint32_t *)ESP32_SYSTIMER_BASE;
-	uint32_t high;
-	uint32_t low;
-
-	(void)pTimer;
-	regs[0x04U / 4U] = 1UL << 30;
-	while ((regs[0x04U / 4U] & (1UL << 29)) == 0U)
-	{
-	}
-	high = regs[0x40U / 4U];
-	low = regs[0x44U / 4U];
-	return ((uint64_t)high << 32) | low;
-}
-
-static inline bool TimerTestBoardRefInit(TimerDev_t * const pTimer)
-{
-	pTimer->GetTickCount = TimerTestSysTickCount;
-	pTimer->Freq = 16000000U;
-	return true;
-}
-
-#define TIMER_TEST_REF_INIT TimerTestBoardRefInit
 
 #endif // __BOARD_H__

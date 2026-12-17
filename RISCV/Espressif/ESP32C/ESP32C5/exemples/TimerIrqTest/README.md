@@ -18,9 +18,10 @@ It discovers the available high-frequency timers through the generic API:
 - Each timer is restarted through the C API for a 120 ms single-shot alarm.
   Each must fire exactly once and remain quiet afterward.
 
-C2 runs the single-timer path; C3/C5/C6/C61 run both timers. The single-timer
-path also exercises the C API through the existing Timer object's conversion
-to `TimerDev_t *`. No second initializer or extra hardware timer is needed.
+All five targets run both timers. C2 uses TIMG0 and SYSTIMER unit 1;
+C3/C5/C6/C61 use their two Timer Group counters. The test prints the
+frequency selected by each timer: C2 SYSTIMER has a fixed XTAL / 2.5 rate
+and cannot select the requested 1 MHz. Alarm periods use the reported rate.
 
 Expected final output: `PASS: 0 failed`. The test takes about four seconds.
 Debug and Release both report through UART; no LED or semihosting is used.
