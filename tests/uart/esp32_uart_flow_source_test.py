@@ -105,7 +105,7 @@ class Esp32UartFlowTests(unittest.TestCase):
         self.assertLess(rx.index("p = CFifoGetMultiple(fifo, &len);"),
                         rx.index("memcpy(pBuff + cnt, p, len);"))
         self.assertLess(rx.index("memcpy(pBuff + cnt, p, len);"),
-                        rx.index("EnableInterrupt(state);"))
+                        rx.index("EnableInterrupt(state);", rx.index("memcpy(pBuff + cnt, p, len);")))
 
     def test_tx_queues_then_starts_arming_only_for_queued_bytes(self):
         put = section(self.transfer, "static int Esp32UartTxPut(",
@@ -113,12 +113,12 @@ class Esp32UartFlowTests(unittest.TestCase):
         self.assertLess(put.index("state = DisableInterrupt();"),
                         put.index("p = CFifoPutMultiple(udev->hTxFifo, &len);"))
         self.assertLess(put.index("memcpy(p, pData, len);"),
-                        put.index("EnableInterrupt(state);"))
+                        put.index("EnableInterrupt(state);", put.index("memcpy(p, pData, len);")))
         self.assertIn("udev->TxDropCnt += udev->hTxFifo->DropCnt - dropped;", put)
 
         tx = self.transfer[self.transfer.index("static int Esp32UartTxData("):]
-        self.assertIn("return Esp32UartPollTx(dev, pData, DataLen);", tx)
-        self.assertIn("len = Esp32UartTxPut(dev, pData, DataLen);", tx)
+        self.assertIn("return Esp32UartPollTx(dev, udev, generation, pData, DataLen);", tx)
+        self.assertIn("len = Esp32UartTxPut(dev, udev, generation, pData, DataLen);", tx)
         # CFIFO first, then start; the TX empty interrupt only for bytes the
         # hardware FIFO could not take
         self.assertLess(tx.index("CFifoPutByte(udev->hTxFifo, *pData)"),

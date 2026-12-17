@@ -14,7 +14,15 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 McuOsc_t g_McuOsc = {};
 
 #define __INTERRUPT_H__
+#include "interrupt_esp32.h"
 static uintptr_t s_Masked;
+static std::map<uintptr_t, uint32_t> s_Regs;
+static unsigned s_First;
+static unsigned s_Second;
+static unsigned s_Other;
+#if defined(ESP32C3) || defined(ESP32C6)
+static Esp32IrqHandler s_HostHandlers[32];
+#endif
 static uintptr_t DisableInterrupt()
 {
 	uintptr_t previous;
@@ -27,7 +35,6 @@ static void EnableInterrupt(uintptr_t Previous)
 {
 	s_Masked = Previous;
 }
-static std::map<uintptr_t, uint32_t> s_Regs;
 struct Register {
 	uintptr_t Address;
 	operator uint32_t() const
@@ -59,7 +66,6 @@ struct Register {
 #if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
 #include "../../RISCV/Espressif/src/Vectors_esp32.c"
 #else
-static Esp32IrqHandler s_HostHandlers[32];
 void Esp32C3SetCpuIrqHandler(uint32_t Cpu, Esp32IrqHandler Handler)
 {
 	assert(s_Masked);
@@ -81,9 +87,6 @@ void Esp32C3ClearSourceIrqHandler(uint32_t Source)
 void Esp32C3IntMtxDispatch(void) {}
 #endif
 
-static unsigned s_First;
-static unsigned s_Second;
-static unsigned s_Other;
 static void Other(int IntNo, void *pContext)
 {
 	assert(IntNo == 7 && pContext == &s_Other);
@@ -99,6 +102,12 @@ static void Second(int IntNo, void *pContext)
 	assert(IntNo == 42 && pContext == &s_Second);
 	s_Second++;
 }
+static void ReplaceOther(int IntNo, void *pContext)
+{
+	assert(IntNo == 42 && pContext == &s_First);
+	IOPinDisableInterrupt(7);
+	assert(IOPinEnableInterrupt(7, 2, 0, 5, IOPINSENSE_TOGGLE, Other, &s_Other));
+}
 static void Edge(unsigned Pin)
 {
 	uintptr_t state;
@@ -112,6 +121,9 @@ int main()
 {
 	unsigned source;
 	uint32_t before;
+#if defined(ESP32C3)
+	unsigned cycle;
+#endif
 #if defined(ESP32C5) || defined(ESP32C61)
 	void *mapped;
 
@@ -149,6 +161,16 @@ int main()
 	assert((uint32_t(ESP32_GPIO_PIN_REG32(4)) & ESP32_GPIO_PIN_INT_ENA_Msk) == 0);
 	Edge(4);
 	assert(s_Second == 1);
+	// A callback can replace another pin while both have pending edges.
+	assert(IOPinEnableInterrupt(42, 2, 0, 4, IOPINSENSE_TOGGLE, ReplaceOther, &s_First));
+	assert(IOPinEnableInterrupt(7, 2, 0, 5, IOPINSENSE_TOGGLE, Other, &s_Other));
+	s_Regs[ESP32_GPIO_BASE + ESP32_GPIO_STATUS_REG_OFFSET] |= 1U << 5;
+	Edge(4);
+	assert(s_Other == 1);
+	Edge(5);
+	assert(s_Other == 2);
+	IOPinDisableInterrupt(42);
+	IOPinDisableInterrupt(7);
 	// Disabling by physical pin must also release a custom interrupt number.
 	assert(IOPinEnableInterrupt(42, 2, 0, 5, IOPINSENSE_LOW_TRANSITION, First, &s_First));
 	IOPinDisable(0, 5);
@@ -226,7 +248,7 @@ int main()
 	assert(uint32_t(ESP32_GPIO_PIN_REG32(3)) & ESP32_GPIO_PIN_WAKEUP_ENABLE_Msk);
 	Esp32LightWakeRestore();
 	before = ESP32_IOMUX_PAD_REG(3);
-	for (unsigned cycle = 0; cycle < 3; cycle++)
+	for (cycle = 0; cycle < 3; cycle++)
 	{
 		assert(Esp32DeepWakePrepare());
 		assert(uint32_t(ESP32_REG32(0x600080D0UL)) == ((1U << 1) | (1U << 3)));

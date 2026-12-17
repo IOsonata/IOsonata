@@ -12,14 +12,11 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include "i2c_esp32.h"
 
 #define __INTERRUPT_H__
+#include "coredev/i2c.h"
+#include "interrupt_esp32.h"
 static uintptr_t s_Masked;
-static uintptr_t DisableInterrupt()
-{
-	uintptr_t state = s_Masked;
-	s_Masked = 1;
-	return state;
-}
-static void EnableInterrupt(uintptr_t State) { s_Masked = State; }
+static unsigned s_Writes;
+static void (*s_OnIrqEnable)();
 static std::map<uintptr_t, uint32_t> s_Regs;
 static std::deque<uint8_t> s_Tx;
 static std::deque<uint8_t> s_Rx;
@@ -38,7 +35,31 @@ static bool s_SlaveShiftActive;
 static bool s_SlaveShiftValid;
 static uint8_t s_SlaveShift;
 static unsigned s_TransmitOnFill;
+static Esp32IrqHandler s_Irq;
+static bool s_IrqFail;
+McuOsc_t g_McuOsc = {};
+static unsigned s_PinConfigs;
+#if !defined(ESP32C2)
+static uint8_t s_SlaveRx[64];
+static uint8_t s_SlaveTx[64];
+static int s_SlaveCount;
+static int s_Previous;
+static int s_Action;
+static DEVINTRF_EVT s_ActionEvent;
+static unsigned s_AfterCallback;
+static I2CDev_t s_Replacement;
+static I2CDev_t *s_Opening;
+#endif
 
+uint32_t SystemCoreClockGet() { return 1000; }
+
+static uintptr_t DisableInterrupt()
+{
+	uintptr_t state = s_Masked;
+	s_Masked = 1;
+	return state;
+}
+static void EnableInterrupt(uintptr_t State) { s_Masked = State; }
 static void SlavePrefetch()
 {
 	if (s_SlaveShiftActive && !s_SlaveShiftValid && !s_Tx.empty())
@@ -154,6 +175,7 @@ struct Register {
 	}
 	void operator=(uint32_t Value)
 	{
+		s_Writes++;
 		s_Regs[Address] = Value;
 		if (Address == s_ModelBase + 0x24)
 		{
@@ -201,8 +223,6 @@ struct Register {
 #undef ESP32_REG32
 #define ESP32_REG32(addr) Register{uintptr_t(addr)}
 #include "interrupt_esp32.h"
-static Esp32IrqHandler s_Irq;
-static bool s_IrqFail;
 bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t Priority, Esp32IrqHandler Handler)
 {
 	(void)Source;
@@ -213,6 +233,11 @@ bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t Priority, Esp3
 		return false;
 	}
 	s_Irq = Handler;
+	s_Masked = 0;
+	if (s_OnIrqEnable)
+	{
+		s_OnIrqEnable();
+	}
 	return true;
 }
 void Esp32DisableSourceIrq(uint32_t Source, uint32_t Cpu)
@@ -224,9 +249,6 @@ void Esp32DisableSourceIrq(uint32_t Source, uint32_t Cpu)
 #include "../../RISCV/Espressif/src/i2c_esp32.cpp"
 #include "../../src/device_intrf.cpp"
 
-McuOsc_t g_McuOsc = {};
-uint32_t SystemCoreClockGet() { return 1000; }
-static unsigned s_PinConfigs;
 void IOPinConfig(int Port, int Pin, int Op, IOPINDIR Dir, IOPINRES Res, IOPINTYPE Type)
 {
 	assert(Port == 0);
@@ -305,15 +327,51 @@ static void CheckRates(DevIntrf_t *pIntrf)
 	}
 }
 #if !defined(ESP32C2)
-static uint8_t s_SlaveRx[64];
-static uint8_t s_SlaveTx[64];
-static int s_SlaveCount;
-static int s_Previous;
+static void ChangeOwner(I2CDev_t *pDev)
+{
+	I2CCfg_t cfg = pDev->Cfg;
+	int action = s_Action;
+
+	s_Action = 0;
+	s_OnIrqEnable = NULL;
+	if (action == 1)
+	{
+		I2CDisable(pDev);
+	}
+	else if (action == 2)
+	{
+		I2CPowerOff(pDev);
+	}
+	else if (action == 3)
+	{
+		pDev->DevIntrf.Reset(&pDev->DevIntrf);
+	}
+	else
+	{
+		I2CPowerOff(pDev);
+		if (action == 6)
+		{
+			cfg.Mode = I2CMODE_MASTER;
+			cfg.bIntEn = false;
+		}
+		assert(I2CInit(action == 5 ? &s_Replacement : pDev, &cfg));
+	}
+	s_AfterCallback = s_Writes;
+}
+static void InterruptOpening()
+{
+	ChangeOwner(s_Opening);
+}
 static int SlaveEvent(DevIntrf_t *pIntrf, DEVINTRF_EVT Event, uint8_t *pBuffer, int Length)
 {
 	I2CDev_t *dev = (I2CDev_t *)pIntrf->GetHandle(pIntrf);
 
 	(void)pBuffer;
+	if (s_Action && Event == s_ActionEvent)
+	{
+		ChangeOwner(dev);
+		return 0;
+	}
 	if (Event == DEVINTRF_EVT_WRITE_RQST)
 	{
 		dev->pTRBuff[0] = s_SlaveRx;
@@ -333,6 +391,8 @@ static int SlaveEvent(DevIntrf_t *pIntrf, DEVINTRF_EVT Event, uint8_t *pBuffer, 
 }
 static void SlaveIrq(uint32_t Status, uint32_t State)
 {
+	uintptr_t masked;
+
 	s_Regs[ESP32_I2C0_BASE + 0x2c] = Status;
 	s_Regs[ESP32_I2C0_BASE + 8] = State;
 	assert(s_Irq);
@@ -341,7 +401,9 @@ static void SlaveIrq(uint32_t Status, uint32_t State)
 		s_SlaveShiftActive = true;
 		SlavePrefetch();
 	}
+	masked = DisableInterrupt();
 	s_Irq();
+	EnableInterrupt(masked);
 	if ((Status & (1U << 7)) && !(Status & (1U << 16)))
 	{
 		s_SlaveShiftActive = false;
@@ -364,6 +426,10 @@ int main()
 	unsigned i;
 	unsigned runs;
 	uint32_t rate;
+#if !defined(ESP32C2)
+	unsigned event;
+	int action;
+#endif
 
 	g_McuOsc.CoreOsc.Freq = 40000000;
 	cfg.pIOPinMap = pins;
@@ -610,6 +676,45 @@ int main()
 	s_IrqFail = false;
 	assert(I2CInit(&dev, &cfg));
 	dev.DevIntrf.PowerOff(&dev.DevIntrf);
+	// Callback lifecycle changes must end the old interrupt, including when
+	// the same I2CDev_t address is reused for a fresh slave or a master.
+	for (event = 0; event < 4; event++)
+	{
+		for (action = 1; action <= 6; action++)
+		{
+			assert(I2CInit(&dev, &cfg));
+			s_ActionEvent = event == 0 ? DEVINTRF_EVT_READ_RQST :
+				(event == 3 ? DEVINTRF_EVT_COMPLETED : DEVINTRF_EVT_WRITE_RQST);
+			if (event == 3)
+			{
+				SlaveIrq(1U << 16, 2);
+			}
+			s_Action = action;
+			if (event == 2)
+			{
+				s_Rx = {0x42};
+			}
+			SlaveIrq(event >= 2 ? 1U << 7 : 1U << 16, event == 0 || event == 3 ? 2 : 0);
+			assert(s_Action == 0);
+			assert(s_Writes == s_AfterCallback);
+			I2CPowerOff(action == 5 ? &s_Replacement : &dev);
+		}
+	}
+	// The IRQ installer enables interrupts while Init/Enable is on the stack.
+	for (action = 1; action <= 6; action++)
+	{
+		s_Action = action;
+		s_Opening = &dev;
+		s_OnIrqEnable = InterruptOpening;
+		assert(!I2CInit(&dev, &cfg));
+		assert(s_Action == 0);
+		if (action >= 3)
+		{
+			assert(s_Writes == s_AfterCallback);
+			assert(I2CGetDevHandle(action == 5 ? &s_Replacement.DevIntrf : &dev.DevIntrf));
+		}
+		I2CPowerOff(action == 5 ? &s_Replacement : &dev);
+	}
 #endif
 #if defined(ESP32C6)
 	// Keep the HP slave active while LP master transactions and recovery run.

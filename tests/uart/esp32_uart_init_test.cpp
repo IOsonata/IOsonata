@@ -6,6 +6,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 ----------------------------------------------------------------------------*/
 #include <cassert>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <vector>
 #include <utility>
@@ -15,11 +16,59 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #endif
 
 #define __INTERRUPT_H__
-static uintptr_t DisableInterrupt() { return 0; }
-static void EnableInterrupt(uintptr_t State) { (void)State; }
-
+#include "coredev/uart.h"
+#include "coredev/system_core_clock.h"
+#include "interrupt_esp32.h"
+static uintptr_t s_Masked;
+static void (*s_OnIrqEnable)();
+static void (*s_OnUnmask)();
+static bool s_IrqFail;
+static unsigned s_Priority;
 static std::map<uintptr_t, uint32_t> s_Regs;
 static std::vector<std::pair<uintptr_t, uint32_t>> s_Writes;
+McuOsc_t g_McuOsc;
+// These symbols replace the counters defined by the C vector module.
+extern "C" {
+volatile uint32_t g_Esp32C3Uart0IrqCount;
+volatile uint32_t g_Esp32C3Uart1IrqCount;
+}
+static uint32_t s_Source;
+static unsigned s_PinCalls;
+static unsigned s_PinDisableCalls;
+static UARTDev_t s_Replacement;
+static UARTDev_t *s_Opening;
+static UARTCfg_t s_CallbackConfig;
+static int s_Action;
+static unsigned s_AfterCallback;
+static DEVINTRF_EVT s_ActionEvent;
+static bool s_AddReceived;
+#ifdef ESP32_UART_REAL_IRQ
+static unsigned s_Events;
+#if defined(ESP32C3) || defined(ESP32C6)
+static Esp32IrqHandler s_HostHandlers[32];
+#endif
+#endif
+
+static uintptr_t DisableInterrupt()
+{
+	uintptr_t state = s_Masked;
+
+	s_Masked = 1;
+	return state;
+}
+static void EnableInterrupt(uintptr_t State)
+{
+	void (*callback)();
+
+	s_Masked = State;
+	if (!State && s_OnUnmask)
+	{
+		callback = s_OnUnmask;
+		s_OnUnmask = nullptr;
+		callback();
+	}
+}
+
 struct Register {
 	uintptr_t Address;
 	operator uint32_t() const
@@ -44,16 +93,11 @@ struct Register {
 	void operator|=(uint64_t Value) { *this = uint32_t(*this) | Value; }
 	void operator&=(uint64_t Value) { *this = uint32_t(*this) & Value; }
 };
+#undef ESP32_REG32
 #define ESP32_REG32(addr) Register{uintptr_t(addr)}
 #include "../../RISCV/Espressif/src/uart_esp32.cpp"
 #include "../../RISCV/Espressif/src/system_esp32_uart_clock.c"
 
-McuOsc_t g_McuOsc;
-volatile uint32_t g_Esp32C3Uart0IrqCount;
-volatile uint32_t g_Esp32C3Uart1IrqCount;
-static uint32_t s_Source;
-static unsigned s_PinCalls;
-static unsigned s_PinDisableCalls;
 void IOPinConfig(int Port, int Pin, int Op, IOPINDIR Dir, IOPINRES Res, IOPINTYPE Type)
 {
 	(void)Port;
@@ -81,6 +125,16 @@ bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t Priority,
 {
 	assert(Cpu > 0 && Priority > 0 && Handler != nullptr);
 	s_Source = Source;
+	s_Priority = Priority;
+	if (s_IrqFail)
+	{
+		return false;
+	}
+	s_Masked = 0;
+	if (s_OnIrqEnable)
+	{
+		s_OnIrqEnable();
+	}
 	return true;
 }
 #else
@@ -88,7 +142,6 @@ bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t Priority,
 #if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
 #include "../../RISCV/Espressif/src/Vectors_esp32.c"
 #else
-static Esp32IrqHandler s_HostHandlers[32];
 void Esp32C3SetCpuIrqHandler(uint32_t Cpu, Esp32IrqHandler Handler)
 {
 	s_HostHandlers[Cpu] = Handler;
@@ -102,7 +155,6 @@ void Esp32C3SetSourceIrqHandler(uint32_t Source, Esp32IrqHandler Handler)
 void Esp32C3ClearSourceIrqHandler(uint32_t Source) { (void)Source; }
 void Esp32C3IntMtxDispatch(void) {}
 #endif
-static unsigned s_Events;
 static int Event(DevIntrf_t *pDev, DEVINTRF_EVT Evt, uint8_t *pBuffer, int Size)
 {
 	(void)pDev;
@@ -145,6 +197,10 @@ static void CheckPower(UARTDev_t *pDev, const UARTCfg_t *pCfg)
 	uint8_t data = 0x5AU;
 	uint32_t interrupts = ESP32_UART_INT_ENA_REG(base);
 	uint32_t divider = ESP32_UART_CLKDIV_REG(base);
+	std::map<uintptr_t, uint32_t> saved;
+	unsigned writes;
+	unsigned pins;
+	unsigned i;
 
 	// Extra owners postpone shutdown until the last release.
 	UARTEnable(pDev);
@@ -152,7 +208,7 @@ static void CheckPower(UARTDev_t *pDev, const UARTCfg_t *pCfg)
 	assert(dev->bEnabled);
 	assert(CFifoPutByte(pDev->hRxFifo, data));
 	assert(CFifoPutByte(pDev->hTxFifo, data));
-	for (unsigned i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 	{
 		UARTDisable(pDev);
 		assert(!dev->bEnabled);
@@ -164,8 +220,8 @@ static void CheckPower(UARTDev_t *pDev, const UARTCfg_t *pCfg)
 		assert((ESP32_PCR_UART_CONF_REG(dev->DevNo) & ESP32_PCR_UART_CONF_CLK_EN_Msk) == 0U);
 		assert((ESP32_PCR_UART_SCLK_CONF_REG(dev->DevNo) & ESP32_PCR_UART_SCLK_EN_Msk) == 0U);
 #endif
-		auto saved = s_Regs;
-		unsigned writes = s_Writes.size();
+		saved = s_Regs;
+		writes = s_Writes.size();
 		UARTDisable(pDev);
 		assert(Esp32UartTxData(&pDev->DevIntrf, &data, 1) == 0);
 		assert(Esp32UartRxData(&pDev->DevIntrf, &data, 1) == 0);
@@ -188,18 +244,187 @@ static void CheckPower(UARTDev_t *pDev, const UARTCfg_t *pCfg)
 	}
 	// PowerOff also works after Disable and cannot be undone by Enable.
 	UARTDisable(pDev);
-	unsigned pins = s_PinDisableCalls;
+	pins = s_PinDisableCalls;
 	UARTPowerOff(pDev);
 	assert(s_PinDisableCalls == pins + pCfg->NbIOPins);
 	assert(UARTGetInstance(pCfg->DevNo) == nullptr);
 	assert(CFifoUsed(pDev->hRxFifo) == 0 && CFifoUsed(pDev->hTxFifo) == 0);
-	unsigned writes = s_Writes.size();
+	writes = s_Writes.size();
 	UARTPowerOff(pDev);
 	UARTEnable(pDev);
 	assert(!dev->bEnabled && s_Writes.size() == writes);
 	assert(UARTGetRate(pDev) == 0);
 	assert(UARTInit(pDev, pCfg));
 	assert(dev->bEnabled && UARTGetInstance(pCfg->DevNo) == pDev);
+}
+
+static void ChangeOwner(UARTDev_t *pDev)
+{
+	int action = s_Action;
+
+	s_Action = 0;
+	s_OnIrqEnable = nullptr;
+	if (action == 1)
+	{
+		UARTDisable(pDev);
+	}
+	else if (action == 2)
+	{
+		UARTPowerOff(pDev);
+	}
+	else if (action == 3)
+	{
+		UARTDisable(pDev);
+		UARTEnable(pDev);
+	}
+	else
+	{
+		if (action != 6)
+		{
+			UARTPowerOff(pDev);
+		}
+		assert(UARTInit(action == 5 ? &s_Replacement : pDev, &s_CallbackConfig));
+	}
+	if (s_AddReceived)
+	{
+		assert(CFifoPutByte((action == 5 ? &s_Replacement : pDev)->hRxFifo, 0xa5));
+	}
+	s_AfterCallback = s_Writes.size();
+}
+static int LifecycleEvent(DevIntrf_t *pIntrf, DEVINTRF_EVT Event, uint8_t *pBuffer, int Length)
+{
+	(void)pBuffer;
+	(void)Length;
+	assert(s_Action && Event == s_ActionEvent);
+	ChangeOwner((UARTDev_t *)pIntrf->GetHandle(pIntrf));
+	return 0;
+}
+static void InterruptOpening()
+{
+	ChangeOwner(s_Opening);
+}
+static void CheckLifecycle(UARTCfg_t Cfg)
+{
+	UARTDev_t dev = {};
+	UARTDev_t other = {};
+	UARTDev_t stale = {};
+	uint8_t memory[CFIFO_MEMSIZE(2)] __attribute__((aligned(4)));
+	uint8_t data = 0x5a;
+	uint8_t buffer[256] = {};
+	unsigned writes;
+	int action;
+	int event;
+
+	Cfg.DevNo = 0;
+	Cfg.bIntMode = true;
+	Cfg.IntPrio = 4;
+	Cfg.EvtCB = nullptr;
+	assert(UARTInit(&dev, &Cfg));
+	writes = s_Writes.size();
+	assert(!UARTInit(&other, &Cfg));
+	Cfg.DevNo = 1;
+	assert(!UARTInit(&dev, &Cfg));
+	Cfg.DevNo = 0;
+	UARTEnable(&dev);
+	assert(!UARTInit(&dev, &Cfg));
+	UARTDisable(&dev);
+	assert(s_Writes.size() == writes);
+	assert(UARTGetDevHandle(&dev.DevIntrf) == &dev);
+	assert(dev.DevIntrf.TxSrData == nullptr);
+#ifndef ESP32_UART_REAL_IRQ
+	assert(s_Priority == 4);
+#endif
+	// Reject invalid caller memory before changing the existing UART.
+	Cfg.pRxMem = memory;
+	Cfg.RxMemSize = sizeof(CFifo_t);
+	assert(!UARTInit(&dev, &Cfg));
+	Cfg.pRxMem = memory + 1;
+	Cfg.RxMemSize = CFIFO_MEMSIZE(1);
+	assert(!UARTInit(&dev, &Cfg));
+	assert(s_Writes.size() == writes);
+	Cfg.pRxMem = nullptr;
+	Cfg.RxMemSize = 0;
+	std::memcpy(&stale, &dev, sizeof(stale));
+	UARTPowerOff(&dev);
+	assert(UARTInit(&other, &Cfg));
+	writes = s_Writes.size();
+	UARTPowerOff(&dev);
+	UARTEnable(&dev);
+	UARTDisable(&stale);
+	UARTPowerOff(&stale);
+	assert(UARTGetRate(&stale) == 0);
+	assert(UARTSetRate(&stale, 9600) == 0);
+	assert(UARTGetDevHandle(&stale.DevIntrf) == nullptr);
+	assert(stale.DevIntrf.RxData(&stale.DevIntrf, &data, 1) == 0);
+	assert(stale.DevIntrf.TxData(&stale.DevIntrf, &data, 1) == 0);
+	assert(!stale.DevIntrf.StartRx(&stale.DevIntrf, 0));
+	assert(!stale.DevIntrf.StartTx(&stale.DevIntrf, 0));
+	assert(s_Writes.size() == writes && UARTGetInstance(0) == &other);
+	UARTPowerOff(&other);
+	// Reopening from an interrupt between foreground FIFO chunks must not
+	// let the old operation consume or append bytes in the replacement FIFO.
+	s_CallbackConfig = Cfg;
+	for (action = 4; action <= 5; action++)
+	{
+		assert(UARTInit(&dev, &Cfg));
+		assert(CFifoPutByte(dev.hRxFifo, 0x12));
+		s_Opening = &dev;
+		s_Action = action;
+		s_AddReceived = true;
+		s_OnUnmask = InterruptOpening;
+		dev.DevIntrf.RxData(&dev.DevIntrf, buffer, sizeof(buffer));
+		assert(s_Action == 0);
+		assert(CFifoUsed((action == 5 ? &s_Replacement : &dev)->hRxFifo) == 1);
+		s_AddReceived = false;
+		UARTPowerOff(action == 5 ? &s_Replacement : &dev);
+		assert(UARTInit(&dev, &Cfg));
+		s_Action = action;
+		s_OnUnmask = InterruptOpening;
+		dev.DevIntrf.TxData(&dev.DevIntrf, buffer, sizeof(buffer));
+		assert(s_Action == 0 && s_Writes.size() == s_AfterCallback);
+		assert(CFifoUsed((action == 5 ? &s_Replacement : &dev)->hTxFifo) == 0);
+		UARTPowerOff(action == 5 ? &s_Replacement : &dev);
+	}
+	Cfg.EvtCB = LifecycleEvent;
+	s_CallbackConfig = Cfg;
+	for (event = 0; event < 2; event++)
+	{
+		for (action = 1; action <= 6; action++)
+		{
+			assert(UARTInit(&dev, &Cfg));
+			s_Action = action;
+			s_ActionEvent = event == 0 ? DEVINTRF_EVT_RX_DATA : DEVINTRF_EVT_TX_READY;
+			s_Regs[ESP32_UART0_BASE + 0x08] = ESP32_UART_INT_TXFIFO_EMPTY |
+				(event == 0 ? ESP32_UART_INT_RXFIFO_TOUT : 0);
+			Esp32UartIRQHandler(&s_Esp32UartDev[0]);
+			assert(s_Action == 0 && s_Writes.size() == s_AfterCallback);
+			UARTPowerOff(action == 5 ? &s_Replacement : &dev);
+		}
+	}
+#ifndef ESP32_UART_REAL_IRQ
+	for (action = 1; action <= 6; action++)
+	{
+		s_Action = action;
+		s_Opening = &dev;
+		s_OnIrqEnable = InterruptOpening;
+		assert(!UARTInit(&dev, &Cfg));
+		assert(s_Action == 0);
+		if (action >= 3)
+		{
+			assert(s_Writes.size() == s_AfterCallback);
+			assert(UARTGetInstance(0) == (action == 5 ? &s_Replacement : &dev));
+		}
+		UARTPowerOff(action == 5 ? &s_Replacement : &dev);
+	}
+	s_IrqFail = true;
+	assert(!UARTInit(&dev, &Cfg));
+	assert(UARTGetInstance(0) == nullptr && dev.DevIntrf.pDevData == nullptr);
+	assert(s_Regs[ESP32_UART0_BASE + 0x0c] == 0);
+	s_IrqFail = false;
+	assert(UARTInit(&dev, &Cfg));
+	UARTPowerOff(&dev);
+#endif
+	assert(!s_Masked);
 }
 
 int main()
@@ -230,7 +455,7 @@ int main()
 	cfg.StopBits = 1;
 	cfg.Parity = UART_PARITY_NONE;
 	cfg.bFifoBlocking = true;
-		cfg.bIntMode = true;
+	cfg.bIntMode = true;
 	for (instance = 0; instance < ESP32_HP_UART_COUNT; instance++)
 	{
 		s_Regs.clear();
@@ -290,6 +515,7 @@ int main()
 		assert(Esp32UartSetRate(&dev.DevIntrf, UINT32_MAX) == 40000000);
 		assert(Esp32UartSetRate(&dev.DevIntrf, 1) >= 2);
 		CheckPower(&dev, &cfg);
+		UARTPowerOff(&dev);
 	}
 	// C2 boards may use a 26 MHz crystal. Use the configured oscillator.
 	g_McuOsc.CoreOsc.Freq = 26000000;
@@ -323,5 +549,6 @@ int main()
 	CheckPower(&dev, &cfg);
 	UARTPowerOff(&dev);
 	assert(!s_Esp32UartDev[0].bEnabled);
+	CheckLifecycle(cfg);
 	return 0;
 }

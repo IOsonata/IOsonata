@@ -73,6 +73,8 @@ typedef struct {
 	I2CDev_t *pOwner;
 	uint32_t Divider;
 	uint32_t HalfCycle;
+	uint32_t Generation;
+	uint32_t InitGeneration;
 	bool bEnabled;
 	bool bOpen;
 	bool bRx;
@@ -92,6 +94,7 @@ static Esp32I2cDev_t s_I2c[] = {
 };
 
 static void Esp32I2cEnable(DevIntrf_t *pIntrf);
+static void Esp32I2cEnableDev(DevIntrf_t *pIntrf, uint32_t Generation);
 static void Esp32I2cDisable(DevIntrf_t *pIntrf);
 
 static Esp32I2cDev_t *Esp32I2cHandle(DevIntrf_t *pIntrf)
@@ -382,14 +385,15 @@ static void Esp32I2cStop(DevIntrf_t *pIntrf)
 	{
 		if (dev->bSlave)
 		{
+			dev->bError = false;
 			Esp32I2cDisable(pIntrf);
 			Esp32I2cEnable(pIntrf);
 		}
 		else
 		{
 			Esp32I2cFinish(dev);
+			dev->bError = false;
 		}
-		dev->bError = false;
 	}
 }
 
@@ -621,26 +625,27 @@ static void Esp32I2cSlaveComplete(Esp32I2cDev_t *pDev)
 		ESP32_I2C_INT_ENA_REG(pDev->Base) &= ~(ESP32_I2C_INT_TXFIFO_WM |
 			ESP32_I2C_INT_BYTE_TRANS_DONE | ESP32_I2C_INT_NACK);
 	}
+	if (!pDev->bRx)
+	{
+		ESP32_I2C_FIFO_CONF_REG(pDev->Base) |= ESP32_I2C_FIFO_CONF_TX_FIFO_RST_Msk;
+		ESP32_I2C_FIFO_CONF_REG(pDev->Base) &= ~ESP32_I2C_FIFO_CONF_TX_FIFO_RST_Msk;
+	}
 	pDev->bOpen = false;
 	if (i2c->Cfg.EvtCB)
 	{
 		i2c->Cfg.EvtCB(&i2c->DevIntrf, DEVINTRF_EVT_COMPLETED,
 			pDev->bRx ? i2c->pTRBuff[0] : i2c->pRRData[0], pDev->bError ? -1 : pDev->SlaveCount);
 	}
-	if (!pDev->bRx)
-	{
-		ESP32_I2C_FIFO_CONF_REG(pDev->Base) |= ESP32_I2C_FIFO_CONF_TX_FIFO_RST_Msk;
-		ESP32_I2C_FIFO_CONF_REG(pDev->Base) &= ~ESP32_I2C_FIFO_CONF_TX_FIFO_RST_Msk;
-	}
 }
 
-static void Esp32I2cSlaveIrq(void)
+static void Esp32I2cSlaveIrqWork(void)
 {
 	Esp32I2cDev_t *dev;
 	I2CDev_t *i2c;
 	uint32_t status;
 	uint32_t state;
 	uint32_t cause;
+	uint32_t generation;
 	bool readRequest;
 	int previous;
 
@@ -650,6 +655,7 @@ static void Esp32I2cSlaveIrq(void)
 		return;
 	}
 	i2c = dev->pOwner;
+	generation = dev->Generation;
 	status = ESP32_I2C_INT_STATUS_REG(dev->Base);
 	state = ESP32_I2C_SR_REG(dev->Base);
 	ESP32_I2C_INT_CLR_REG(dev->Base) = status;
@@ -672,6 +678,11 @@ static void Esp32I2cSlaveIrq(void)
 			i2c->Cfg.EvtCB(&i2c->DevIntrf, DEVINTRF_EVT_WRITE_RQST,
 				i2c->pTRBuff[0], 0);
 		}
+		DisableInterrupt();
+		if (dev->pOwner != i2c || !dev->bEnabled || dev->Generation != generation)
+		{
+			return;
+		}
 	}
 	if (status & ESP32_I2C_INT_RXFIFO_OVF)
 	{
@@ -689,6 +700,11 @@ static void Esp32I2cSlaveIrq(void)
 	if ((status & ESP32_I2C_INT_TRANS_COMPLETE) && !readRequest)
 	{
 		Esp32I2cSlaveComplete(dev);
+		DisableInterrupt();
+		if (dev->pOwner != i2c || !dev->bEnabled || dev->Generation != generation)
+		{
+			return;
+		}
 		ESP32_I2C_INT_ENA_REG(dev->Base) &= ~ESP32_I2C_INT_TXFIFO_WM;
 	}
 	if (status & ESP32_I2C_INT_SLAVE_STRETCH)
@@ -712,6 +728,11 @@ static void Esp32I2cSlaveIrq(void)
 				i2c->Cfg.EvtCB(&i2c->DevIntrf,
 					dev->bRx ? DEVINTRF_EVT_WRITE_RQST : DEVINTRF_EVT_READ_RQST,
 					i2c->pTRBuff[0], previous);
+			}
+			DisableInterrupt();
+			if (dev->pOwner != i2c || !dev->bEnabled || dev->Generation != generation)
+			{
+				return;
 			}
 			if (!dev->bRx)
 			{
@@ -755,16 +776,29 @@ static void Esp32I2cSlaveIrq(void)
 		}
 	}
 }
+static void Esp32I2cSlaveIrq(void)
+{
+	uintptr_t state;
+
+	state = DisableInterrupt();
+	Esp32I2cSlaveIrqWork();
+	EnableInterrupt(state);
+}
 #endif
 
-
-static void Esp32I2cEnable(DevIntrf_t *pIntrf)
+static void Esp32I2cEnableDev(DevIntrf_t *pIntrf, uint32_t Generation)
 {
 	Esp32I2cDev_t *dev;
+	uintptr_t state;
+#if !defined(ESP32C2)
+	bool irqOk;
+#endif
 
+	state = DisableInterrupt();
 	dev = Esp32I2cHandle(pIntrf);
-	if (dev == NULL || dev->bEnabled)
+	if (dev == NULL || dev->bEnabled || dev->Generation != Generation)
 	{
+		EnableInterrupt(state);
 		return;
 	}
 	Esp32I2cClock(dev, true);
@@ -806,16 +840,41 @@ static void Esp32I2cEnable(DevIntrf_t *pIntrf)
 		ESP32_I2C_SCL_STRETCH_CONF_REG(dev->Base) = 0x3ffU | ESP32_I2C_SLAVE_STRETCH_EN_Msk;
 		ESP32_I2C_TO_REG(dev->Base) = 0;
 		ESP32_I2C_CTR_REG(dev->Base) |= ESP32_I2C_CTR_CONF_UPGATE_Msk;
-		if (!Esp32EnableSourceIrq(ESP32_I2C_INTR_SOURCE_I2C0, I2C_CPUINT,
-			dev->pOwner->Cfg.IntPrio, Esp32I2cSlaveIrq))
+		irqOk = Esp32EnableSourceIrq(ESP32_I2C_INTR_SOURCE_I2C0, I2C_CPUINT,
+			dev->pOwner->Cfg.IntPrio, Esp32I2cSlaveIrq);
+		// Installing a source enables CPU interrupts. A callback may close,
+		// reset or replace this owner before the installer returns.
+		DisableInterrupt();
+		if (Esp32I2cHandle(pIntrf) != dev || dev->Generation != Generation || !dev->bEnabled)
+		{
+			EnableInterrupt(state);
+			return;
+		}
+		if (!irqOk)
 		{
 			Esp32I2cDisable(pIntrf);
+			EnableInterrupt(state);
 			return;
 		}
 		ESP32_I2C_INT_ENA_REG(dev->Base) = ESP32_I2C_INT_SLAVE_STRETCH |
 			ESP32_I2C_INT_TRANS_COMPLETE | ESP32_I2C_INT_RXFIFO_WM | ESP32_I2C_INT_RXFIFO_OVF;
 	}
 #endif
+	EnableInterrupt(state);
+}
+
+static void Esp32I2cEnable(DevIntrf_t *pIntrf)
+{
+	Esp32I2cDev_t *dev;
+	uintptr_t state;
+
+	state = DisableInterrupt();
+	dev = Esp32I2cHandle(pIntrf);
+	if (dev)
+	{
+		Esp32I2cEnableDev(pIntrf, dev->Generation);
+	}
+	EnableInterrupt(state);
 }
 
 static void Esp32I2cDisable(DevIntrf_t *pIntrf)
@@ -823,18 +882,31 @@ static void Esp32I2cDisable(DevIntrf_t *pIntrf)
 	Esp32I2cDev_t *dev;
 	const IOPinCfg_t *pins;
 	int i;
+	uintptr_t state;
 
 	dev = Esp32I2cHandle(pIntrf);
 	if (dev == NULL || !dev->bEnabled)
 	{
 		return;
 	}
+	if (!dev->bSlave)
+	{
+		Esp32I2cFinish(dev);
+	}
+	state = DisableInterrupt();
+	dev = Esp32I2cHandle(pIntrf);
+	if (dev == NULL || !dev->bEnabled)
+	{
+		EnableInterrupt(state);
+		return;
+	}
+	dev->Generation++;
 	ESP32_I2C_INT_ENA_REG(dev->Base) = 0;
 	if (dev->bSlave)
 	{
 		Esp32DisableSourceIrq(ESP32_I2C_INTR_SOURCE_I2C0, I2C_CPUINT);
+		Esp32I2cFinish(dev);
 	}
-	Esp32I2cFinish(dev);
 	pins = dev->pOwner->Cfg.pIOPinMap;
 	for (i = 0; i < 2; i++)
 	{
@@ -842,6 +914,7 @@ static void Esp32I2cDisable(DevIntrf_t *pIntrf)
 	}
 	Esp32I2cClock(dev, false);
 	dev->bEnabled = false;
+	EnableInterrupt(state);
 }
 
 static void Esp32I2cReset(DevIntrf_t *pIntrf)
@@ -853,29 +926,34 @@ static void Esp32I2cReset(DevIntrf_t *pIntrf)
 	{
 		if (dev->bSlave)
 		{
+			dev->bError = false;
 			Esp32I2cDisable(pIntrf);
 			Esp32I2cEnable(pIntrf);
 		}
 		else
 		{
 			Esp32I2cFinish(dev);
+			dev->bError = false;
 		}
-		dev->bError = false;
 	}
 }
 
 static void Esp32I2cPowerOff(DevIntrf_t *pIntrf)
 {
 	Esp32I2cDev_t *dev;
+	uintptr_t state;
 
+	Esp32I2cDisable(pIntrf);
+	state = DisableInterrupt();
 	dev = Esp32I2cHandle(pIntrf);
 	if (dev)
 	{
-		Esp32I2cDisable(pIntrf);
+		dev->Generation++;
 		dev->pOwner = NULL;
 		pIntrf->pDevData = NULL;
 		pIntrf->EnCnt = 0;
 	}
+	EnableInterrupt(state);
 }
 
 static void *Esp32I2cGetHandle(DevIntrf_t *pIntrf)
@@ -893,6 +971,8 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfg)
 	int op;
 	const IOPinCfg_t *pins;
 	uintptr_t state;
+	uint32_t generation;
+	bool success;
 	int i;
 
 	if (pDev == NULL || pCfg == NULL || pCfg->DevNo < 0 ||
@@ -961,8 +1041,10 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfg)
 		}
 	}
 	dev->pOwner = pDev;
+	dev->Generation++;
+	generation = dev->Generation;
+	dev->InitGeneration = generation;
 	dev->bSlave = pCfg->Mode == I2CMODE_SLAVE;
-	EnableInterrupt(state);
 	pDev->Cfg = *pCfg;
 	intrf = &pDev->DevIntrf;
 	intrf->pDevData = dev;
@@ -993,13 +1075,16 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfg)
 	if (Esp32I2cSetRate(intrf, pCfg->Rate) == 0)
 	{
 		Esp32I2cPowerOff(intrf);
+		EnableInterrupt(state);
 		return false;
 	}
-	Esp32I2cEnable(intrf);
-	if (!dev->bEnabled)
+	Esp32I2cEnableDev(intrf, generation);
+	DisableInterrupt();
+	success = dev->pOwner == pDev && dev->bEnabled && dev->Generation == generation;
+	if (!success && dev->pOwner == pDev && dev->InitGeneration == generation && !dev->bEnabled)
 	{
 		Esp32I2cPowerOff(intrf);
-		return false;
 	}
-	return true;
+	EnableInterrupt(state);
+	return success;
 }
