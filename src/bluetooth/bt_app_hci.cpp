@@ -143,71 +143,8 @@ static struct {
 	.ConnLedActLevel = 0,
 };
 
-bool BtInitialized(void)
-{
-	return s_BtAppData.bInitialized;
-}
-
-// Called by the peer module and this host's event handlers.
-void BtAppConnLedOff(void)
-{
-	if (s_BtAppData.ConnLedPort < 0 || s_BtAppData.ConnLedPin < 0)
-	{
-		return;
-	}
-	if (s_BtAppData.ConnLedActLevel)
-	{
-		IOPinClear(s_BtAppData.ConnLedPort, s_BtAppData.ConnLedPin);
-	}
-	else
-	{
-		IOPinSet(s_BtAppData.ConnLedPort, s_BtAppData.ConnLedPin);
-	}
-}
-
-void BtAppConnLedOn(void)
-{
-	if (s_BtAppData.ConnLedPort < 0 || s_BtAppData.ConnLedPin < 0)
-	{
-		return;
-	}
-	if (s_BtAppData.ConnLedActLevel)
-	{
-		IOPinSet(s_BtAppData.ConnLedPort, s_BtAppData.ConnLedPin);
-	}
-	else
-	{
-		IOPinClear(s_BtAppData.ConnLedPort, s_BtAppData.ConnLedPin);
-	}
-}
-
 // A connection/init event must not force the optional scan object into the image.
 extern void BtScanEnded(void) __attribute__((weak));
-
-static void BtAppScanEnded(void)
-{
-	if (BtScanEnded != nullptr)
-	{
-		BtScanEnded();
-	}
-}
-
-// Internal security operations; they do not link the optional security module.
-BTGAP_SECTYPE BtAppSecConfigGet(uint8_t *pExchg)
-{
-	*pExchg = s_BtAppData.SecExchg;
-	return s_BtAppData.SecType;
-}
-
-bool BtAppSecIsStarted(void)
-{
-	return s_BtAppData.bSecInit;
-}
-
-void BtAppSecStarted(void)
-{
-	s_BtAppData.bSecInit = true;
-}
 
 void BtAppEvtHandler(BtHciDevice_t * const pDev, uint32_t Evt);
 void BtAppConnected(uint16_t ConnHdl, uint8_t Role, uint8_t AddrType, uint8_t PeerAddr[6]);
@@ -261,6 +198,87 @@ static const BtAppCfg_t *s_pBtAppCfg = nullptr;
 static uint8_t s_BtSmpLocalAddr[6] = {0};
 static uint8_t s_BtSmpLocalAddrType = 0;
 
+// Security and DFU modules stay optional until the application uses them.
+extern "C" void BtSmpCheckStatus(void) __attribute__((weak));
+extern "C" void BtSmpBondNvmCheckStatus(void) __attribute__((weak));
+extern void BtDfuSmpCheckStatus(void) __attribute__((weak));
+extern void BtHciTxCheckStatus(BtHciDevice_t *pDev) __attribute__((weak));
+// Bluetooth Mesh node, linked when the application calls BtMeshInit.
+extern "C" void BtMeshCheckStatus(void) __attribute__((weak));
+
+static void BtAppHciDiscoveryRetry(void);
+static bool BtAppHciSrvcDone(const BtAppCfg_t *pCfg);
+
+static const BtAppHciConn_t s_BtAppHciConn = {
+	.AclData = BtHciProcessData,
+	.Tick = BtGattIndicationTimeoutCheck,
+	.DiscoveryRetry = BtAppHciDiscoveryRetry,
+	.SrvcDone = BtAppHciSrvcDone,
+};
+
+bool BtInitialized(void)
+{
+	return s_BtAppData.bInitialized;
+}
+
+// Called by the peer module and this host's event handlers.
+void BtAppConnLedOff(void)
+{
+	if (s_BtAppData.ConnLedPort < 0 || s_BtAppData.ConnLedPin < 0)
+	{
+		return;
+	}
+	if (s_BtAppData.ConnLedActLevel)
+	{
+		IOPinClear(s_BtAppData.ConnLedPort, s_BtAppData.ConnLedPin);
+	}
+	else
+	{
+		IOPinSet(s_BtAppData.ConnLedPort, s_BtAppData.ConnLedPin);
+	}
+}
+
+void BtAppConnLedOn(void)
+{
+	if (s_BtAppData.ConnLedPort < 0 || s_BtAppData.ConnLedPin < 0)
+	{
+		return;
+	}
+	if (s_BtAppData.ConnLedActLevel)
+	{
+		IOPinSet(s_BtAppData.ConnLedPort, s_BtAppData.ConnLedPin);
+	}
+	else
+	{
+		IOPinClear(s_BtAppData.ConnLedPort, s_BtAppData.ConnLedPin);
+	}
+}
+
+static void BtAppScanEnded(void)
+{
+	if (BtScanEnded != nullptr)
+	{
+		BtScanEnded();
+	}
+}
+
+// Internal security operations; they do not link the optional security module.
+BTGAP_SECTYPE BtAppSecConfigGet(uint8_t *pExchg)
+{
+	*pExchg = s_BtAppData.SecExchg;
+	return s_BtAppData.SecType;
+}
+
+bool BtAppSecIsStarted(void)
+{
+	return s_BtAppData.bSecInit;
+}
+
+void BtAppSecStarted(void)
+{
+	s_BtAppData.bSecInit = true;
+}
+
 static uint32_t BtAppSendData(void *pData, uint32_t Len)
 {
 	if (s_BtHciCtlr.Send == nullptr)
@@ -307,21 +325,18 @@ void BtGattIndicationTimeout(uint16_t ConnHdl)
 	BtHciCommand(&s_BtHciDev, BT_HCI_CMD_LINKCTRL_DISCONNECT, param, sizeof(param), NULL, 0);
 }
 
-// Security and DFU modules stay optional until the application uses them.
-extern "C" void BtSmpCheckStatus(void) __attribute__((weak));
-extern "C" void BtSmpBondNvmCheckStatus(void) __attribute__((weak));
-extern void BtDfuSmpCheckStatus(void) __attribute__((weak));
-extern void BtHciTxCheckStatus(BtHciDevice_t *pDev) __attribute__((weak));
-// Bluetooth Mesh node, linked when the application calls BtMeshInit.
-extern "C" void BtMeshCheckStatus(void) __attribute__((weak));
-
 // Called from the application status check (AppRun when its queue is empty,
 // the Bluetooth worker of an RTOS before it blocks). Retries the work the
 // Bluetooth queue refused and runs the link checks.
 void BtAppCheckStatus(void)
 {
+	uint32_t ms;
+
 	BtHciCtlrCheckStatus();
-	if (BtHciTxCheckStatus) BtHciTxCheckStatus(&s_BtHciDev);
+	if (BtHciTxCheckStatus)
+	{
+		BtHciTxCheckStatus(&s_BtHciDev);
+	}
 	if (s_pBtAppHciConn != nullptr)
 	{
 		s_pBtAppHciConn->DiscoveryRetry();
@@ -330,7 +345,7 @@ void BtAppCheckStatus(void)
 	// Once a second when a millisecond clock is available, each pass when it
 	// is not: without a clock the timeouts these checks serve are inert and
 	// what remains of them is cheap.
-	uint32_t ms = BtSmpMsTick();
+	ms = BtSmpMsTick();
 	if (ms == 0 || (uint32_t)(ms - s_BtAppTickMs) >= BT_APP_HCI_TICK_MSEC)
 	{
 		s_BtAppTickMs = ms;
@@ -384,6 +399,7 @@ void BtAppEvtHandler(BtHciDevice_t * const pDev, uint32_t Evt)
 static bool BtAppCanAcceptCentral(void)
 {
 	uint16_t count = BtPeerCount();
+	uint16_t i;
 	int centrals = 0;
 	bool freeSlot = false;
 	const BtDevice_t *pPeer;
@@ -393,7 +409,7 @@ static bool BtAppCanAcceptCentral(void)
 		return false;
 	}
 
-	for (uint16_t i = 0; i < count; i++)
+	for (i = 0; i < count; i++)
 	{
 		pPeer = BtPeerSlot(i);
 		if (pPeer == nullptr)
@@ -514,9 +530,10 @@ void BtAppHciMtuExchanged(uint16_t ConnHdl)
 static void BtAppHciDiscoveryRetry(void)
 {
 	uint16_t count = BtPeerCount();
+	uint16_t i;
 	BtDevice_t *pPeer;
 
-	for (uint16_t i = 0; i < count; i++)
+	for (i = 0; i < count; i++)
 	{
 		pPeer = BtPeerSlot(i);
 		if (pPeer != nullptr && pPeer->Conn.Hdl != BT_CONN_HDL_INVALID &&
@@ -559,6 +576,9 @@ void BtAppEnterDfu()
 
 void BtAppDisconnectConn(uint16_t ConnHdl)
 {
+	uint8_t param[3];
+	uint8_t rc;
+
 	if (ConnHdl == BT_CONN_HDL_INVALID)
 	{
 		DEBUG_PRINTF("BtAppDisconnect: invalid handle\r\n");
@@ -567,12 +587,11 @@ void BtAppDisconnectConn(uint16_t ConnHdl)
 
 	// HCI Disconnect, Link Control OGF=0x01/OCF=0x0006.
 	// Reason 0x13 = Remote User Terminated Connection.
-	uint8_t param[3];
 	param[0] = (uint8_t)(ConnHdl & 0xFF);
 	param[1] = (uint8_t)(ConnHdl >> 8);
 	param[2] = 0x13;
 
-	uint8_t rc = BtHciCommand(&s_BtHciDev, BT_HCI_CMD_LINKCTRL_DISCONNECT, param, sizeof(param), NULL, 0);
+	rc = BtHciCommand(&s_BtHciDev, BT_HCI_CMD_LINKCTRL_DISCONNECT, param, sizeof(param), NULL, 0);
 	(void)rc;
 	DEBUG_PRINTF("BtAppDisconnect: hdl=%u rc=%u\r\n", ConnHdl, rc);
 }
@@ -584,6 +603,11 @@ static bool BtAppAclBufRead(uint16_t *pLen, uint8_t *pCnt)
 {
 	// LE Read Buffer Size return: packet length (2), packet count (1)
 	uint8_t le[3] = {0};
+	// Read Buffer Size return: ACL length (2), SCO length (1), ACL count (2),
+	// SCO count (2)
+	uint8_t bb[7] = {0};
+	uint16_t cnt;
+
 	if (BtHciCommand(&s_BtHciDev, BT_HCI_CMD_CTLR_READ_BUFF_SIZE, NULL, 0, le, sizeof(le)) != 0)
 	{
 		return false;
@@ -597,15 +621,12 @@ static bool BtAppAclBufRead(uint16_t *pLen, uint8_t *pCnt)
 		return true;
 	}
 
-	// Read Buffer Size return: ACL length (2), SCO length (1), ACL count (2),
-	// SCO count (2)
-	uint8_t bb[7] = {0};
 	if (BtHciCommand(&s_BtHciDev, BT_HCI_CMD_INFO_READ_BUFFER_SIZE, NULL, 0, bb, sizeof(bb)) != 0)
 	{
 		return false;
 	}
 
-	uint16_t cnt = (uint16_t)(bb[3] | (bb[4] << 8));
+	cnt = (uint16_t)(bb[3] | (bb[4] << 8));
 
 	*pLen = (uint16_t)(bb[0] | (bb[1] << 8));
 	*pCnt = cnt > 255 ? 255 : (uint8_t)cnt;
@@ -616,6 +637,9 @@ static bool BtAppAclBufRead(uint16_t *pLen, uint8_t *pCnt)
 bool BtAppStackInit(const BtAppCfg_t *pCfg)
 {
 	BtHciCtlrCfg_t ctlrcfg = { };
+	uint16_t acllen = 0;
+	uint8_t aclcnt = 0;
+
 	ctlrcfg.RxHandler = BtAppCtlrRx;
 	// No wake callback: the controller port delivers the received HCI
 	// packets in its own context, and the host queues what must run outside it.
@@ -647,8 +671,6 @@ bool BtAppStackInit(const BtAppCfg_t *pCfg)
 
 	// The ACL buffers of the controller, whatever it is, set the TX
 	// fragmentation and the credit flow control of the host.
-	uint16_t acllen = 0;
-	uint8_t aclcnt = 0;
 	if (BtAppAclBufRead(&acllen, &aclcnt) == false)
 	{
 		DEBUG_PRINTF("No LE ACL buffer\r\n");
@@ -666,6 +688,8 @@ bool BtAppStackInit(const BtAppCfg_t *pCfg)
 // connection parameters.
 static bool BtAppHciSrvcDone(const BtAppCfg_t *pCfg)
 {
+	BtGattPreferedConnParams_t connparm;
+
 	// Register Device Information Service when the app supplies device
 	// info. Generic bt_dis adds it to the same ATT DB as user services.
 	if (pCfg->pDevInfo != NULL && !BtDisInit(pCfg))
@@ -676,20 +700,13 @@ static bool BtAppHciSrvcDone(const BtAppCfg_t *pCfg)
 
 	BtGapSetAppearance(pCfg->Appearance);
 
-	BtGattPreferedConnParams_t connparm = {
+	connparm = {
 		MSEC_TO_1_25(pCfg->ConnIntervalMin), MSEC_TO_1_25(pCfg->ConnIntervalMax),
 		0, 400};
 	BtGapSetPreferedConnParam(&connparm);
 
 	return true;
 }
-
-static const BtAppHciConn_t s_BtAppHciConn = {
-	.AclData = BtHciProcessData,
-	.Tick = BtGattIndicationTimeoutCheck,
-	.DiscoveryRetry = BtAppHciDiscoveryRetry,
-	.SrvcDone = BtAppHciSrvcDone,
-};
 
 // Engines of Encrypted Advertising Data: the AES and the random numbers of
 // the controller, over HCI. Called by the EAD module the first time it needs
@@ -708,6 +725,8 @@ bool BtEadEngineInit(void)
 
 static bool BtAppHciConnStart(const BtAppCfg_t *pCfg)
 {
+	BtGapCfg_t gapcfg;
+
 	// Initialize the peer/connection table (and its long-write pool) before
 	// the stack can produce any connection or data event.
 	if (!BtPeerInit(pCfg->pPeerPoolMem, pCfg->PeerPoolMemSize))
@@ -744,7 +763,7 @@ static bool BtAppHciConnStart(const BtAppCfg_t *pCfg)
 		BtHciCtlrPeripheralSupport();
 	}
 
-	BtGapCfg_t gapcfg = {
+	gapcfg = {
 		.Role = pCfg->Role,
 		.SecType = pCfg->SecType,
 		.AdvInterval = pCfg->AdvInterval,
@@ -831,7 +850,9 @@ __attribute__((weak)) bool BtAppStaticAddrGet(uint8_t Addr[6])
 
 static bool BtAppAddrIsZero(const uint8_t Addr[6])
 {
-	for (int i = 0; i < 6; i++)
+	int i;
+
+	for (i = 0; i < 6; i++)
 	{
 		if (Addr[i] != 0)
 		{
@@ -909,6 +930,16 @@ static bool BtAppInitFailed(void)
  */
 bool BtAppInit(const BtAppCfg_t *pCfg)
 {
+	uint8_t maxlen[8] = {0};
+	uint16_t maxTxOctets;
+	uint16_t maxTxTime;
+	uint32_t mtu;
+	uint16_t txOctets;
+	uint8_t datalen[4];
+	uint8_t evmask[8];
+	uint8_t cbevmask[8];
+	uint8_t cbevmask2[8];
+
 	if (pCfg == nullptr || s_BtAppData.bInitialized)
 	{
 		return false;
@@ -933,12 +964,12 @@ bool BtAppInit(const BtAppCfg_t *pCfg)
 	s_BtAppData.ConnLedActLevel = pCfg->ConnLedActLevel;
 
 	if (pCfg->ConnLedPort != -1 && pCfg->ConnLedPin != -1)
-    {
+	{
 		IOPinConfig(pCfg->ConnLedPort, pCfg->ConnLedPin, 0,
 					IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL);
 
 		BtAppConnLedOff();
-    }
+	}
 
 	// Service setup. It runs before the controller is enabled because the
 	// controller has to know by then whether links are used. Adding the first
@@ -963,11 +994,11 @@ bool BtAppInit(const BtAppCfg_t *pCfg)
 		}
 	}
 
-    if (BtAppStackInit(pCfg) == false)
-    {
-    	DEBUG_PRINTF("BtAppStackInit failed\r\n");
-    	return false;
-    }
+	if (BtAppStackInit(pCfg) == false)
+	{
+		DEBUG_PRINTF("BtAppStackInit failed\r\n");
+		return false;
+	}
 
 	if (BtAppAddrSet() == false)
 	{
@@ -977,16 +1008,14 @@ bool BtAppInit(const BtAppCfg_t *pCfg)
 
 	// LE Read Maximum Data Length return: supported max TX octets, TX time, RX
 	// octets, RX time, each 2 bytes little endian.
-	uint8_t maxlen[8] = {0};
 	if (BtHciCommand(&s_BtHciDev, BT_HCI_CMD_CTLR_READ_MAX_DATA_LEN, NULL, 0, maxlen, sizeof(maxlen)) == 0)
 	{
-		uint16_t maxTxOctets = (uint16_t)(maxlen[0] | (maxlen[1] << 8));
-		uint16_t maxTxTime   = (uint16_t)(maxlen[2] | (maxlen[3] << 8));
+		maxTxOctets = (uint16_t)(maxlen[0] | (maxlen[1] << 8));
+		maxTxTime = (uint16_t)(maxlen[2] | (maxlen[3] << 8));
 
 		// The link-layer payload includes the four-byte L2CAP header.
-		uint32_t mtu = max((uint32_t)pCfg->MaxMtu, (uint32_t)23U);
-		uint16_t txOctets = (uint16_t)min((uint32_t)maxTxOctets, min(mtu + 4U, (uint32_t)251U));
-		uint8_t datalen[4];
+		mtu = max((uint32_t)pCfg->MaxMtu, (uint32_t)23U);
+		txOctets = (uint16_t)min((uint32_t)maxTxOctets, min(mtu + 4U, (uint32_t)251U));
 		datalen[0] = (uint8_t)(txOctets & 0xff);
 		datalen[1] = (uint8_t)(txOctets >> 8);
 		datalen[2] = (uint8_t)(maxTxTime & 0xff);
@@ -1000,7 +1029,6 @@ bool BtAppInit(const BtAppCfg_t *pCfg)
 	// waits for an explicit reply. The app layer does not issue that reply, so
 	// leaving it enabled stalls the link-layer parameter update a central runs
 	// right after connecting or pairing, and the link drops on supervision timeout.
-	uint8_t evmask[8];
 	memset(evmask, 0xff, sizeof(evmask));
 	evmask[0] &= ~(1 << 5);		// LE Remote Connection Parameter Request event
 	if (BtHciCommand(&s_BtHciDev, BT_HCI_CMD_CTLR_SET_EVENT_MASK, evmask, sizeof(evmask), NULL, 0))
@@ -1008,14 +1036,12 @@ bool BtAppInit(const BtAppCfg_t *pCfg)
 		return BtAppInitFailed();
 	}
 
-	uint8_t cbevmask[8];
 	memset(cbevmask, 0xff, sizeof(cbevmask));
 	if (BtHciCommand(&s_BtHciDev, BT_HCI_CMD_BASEBAND_SET_EVENT_MASK, cbevmask, sizeof(cbevmask), NULL, 0))
 	{
 		return BtAppInitFailed();
 	}
 
-	uint8_t cbevmask2[8];
 	memset(cbevmask2, 0xff, sizeof(cbevmask2));
 	if (BtHciCommand(&s_BtHciDev, BT_HCI_CMD_BASEBAND_SET_EVENT_MASK_PAGE2, cbevmask2, sizeof(cbevmask2), NULL, 0))
 	{
@@ -1038,13 +1064,13 @@ bool BtAppInit(const BtAppCfg_t *pCfg)
 		return BtAppInitFailed();
 	}
 
-    if (pCfg->Role & (BTAPP_ROLE_BROADCASTER | BTAPP_ROLE_PERIPHERAL))
-    {
+	if (pCfg->Role & (BTAPP_ROLE_BROADCASTER | BTAPP_ROLE_PERIPHERAL))
+	{
 		if (BtAppAdvInit(pCfg) == false)
 		{
 			return BtAppInitFailed();
 		}
-    }
+	}
 
 	s_BtAppTickMs = BtSmpMsTick();
 	s_BtAppData.bInitialized = true;
@@ -1053,7 +1079,7 @@ bool BtAppInit(const BtAppCfg_t *pCfg)
 	// interrupt can fill the queue before the application runs it.
 	if (s_BtAppData.Role & (BTAPP_ROLE_PERIPHERAL | BTAPP_ROLE_BROADCASTER))
 	{
-    	BtAdvStart();
+		BtAdvStart();
 	}
 
 	return true;
@@ -1069,6 +1095,8 @@ void BtAppSecPollSet(void (*Poll)(void))
 bool BtAppEnableNotify(uint16_t ConnHandle, uint16_t CccdHandle)
 {
 	BtDevice_t *pPeer = BtPeerFindByHdl(ConnHandle);
+	uint8_t cccd[2] = { 0x01, 0x00 };
+
 	if (pPeer == nullptr || pPeer->pHciDev == nullptr)
 	{
 		return false;
@@ -1076,7 +1104,6 @@ bool BtAppEnableNotify(uint16_t ConnHandle, uint16_t CccdHandle)
 
 	// Enable notifications by writing 0x0001 to the characteristic's CCCD.
 	// A Write Request is used so the server acknowledges the configuration.
-	uint8_t cccd[2] = { 0x01, 0x00 };
 	return BtAttWriteRequest(pPeer->pHciDev, ConnHandle, CccdHandle, cccd, sizeof(cccd));
 }
 

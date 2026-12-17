@@ -63,6 +63,9 @@ static TimerTrigEvtHandler_t s_TimerHandler;
 static TimerDev_t s_Timer;
 static NetIntrfDev_t s_Lan;
 static NetIntrfDev_t *s_pActive = &s_Lan;
+
+// The interface handle identifies private hardware state, not NetIntrfDev_t.
+static uint32_t s_HardwareContext;
 static int s_Polls;
 static int s_Checks;
 static bool s_IcmpReply;
@@ -492,7 +495,7 @@ static void Stop(DevIntrf_t *)
 
 static void *Handle(DevIntrf_t *pDev)
 {
-	return pDev->pDevData;
+	return pDev->pDevData != nullptr ? &s_HardwareContext : nullptr;
 }
 
 static uint32_t Rate(DevIntrf_t *pDev)
@@ -907,6 +910,10 @@ int main(int Argc, char **Argv)
 	s_Lan.LinkUp = nullptr;
 	CHECK(!IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
 	s_Lan.LinkUp = LinkUp;
+	s_Lan.DevIntrf.pDevData = nullptr;
+	CHECK(!IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
+	CHECK(s_Lan.DevIntrf.EvtCB == Event && !IpReady());
+	s_Lan.DevIntrf.pDevData = &s_Lan;
 	s_FailTrigger = true;
 	CHECK(!IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
 	CHECK(s_Lan.DevIntrf.EvtCB == Event);

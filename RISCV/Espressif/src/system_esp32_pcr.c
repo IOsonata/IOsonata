@@ -158,6 +158,62 @@ SOFTWARE.
 #define LP_WDT_RWDT_EN              (1UL << 31)
 #define LP_WDT_RWDT_FLASHBOOT_EN    (1UL << 12)
 
+#if defined(ESP32C6)
+#define MODEM_REG(Addr) (*(volatile uint32_t *)(uintptr_t)(Addr))
+#define MODEM_CLK_CONF MODEM_REG(0x600A9804U)
+#define MODEM_CLK_MAP MODEM_REG(0x600A980CU)
+#define MODEM_RESET MODEM_REG(0x600A9810U)
+#define MODEM_CLK_CONF1 MODEM_REG(0x600A9814U)
+#define MODEM_LP_TIMER MODEM_REG(0x600AF004U)
+#define MODEM_I2C_CLK MODEM_REG(0x600AF010U)
+#define MODEM_LP_CLOCK MODEM_REG(0x600AF018U)
+#define MODEM_LP_CLOCK_MAP MODEM_REG(0x600AF020U)
+#define MODEM_PMU_ACTIVE MODEM_REG(ESP32_PMU_BASE + 0x0CU)
+#define MODEM_CAL_CLOCKS 0x1FFU
+#define MODEM_WIFIPWR_ACTIVE (1U << 18)
+#define MODEM_WIFIPWR_EN (1U << 0)
+#define MODEM_LP_TIMER_EN (1U << 3)
+#define MODEM_LP_TIMER_XTAL (1U << 2)
+
+/* C6 TRM chapter 16. The modem (master 4) fetches descriptors and packet
+ * buffers through HP_APM M1. Direct boot leaves the default deny region
+ * enabled. Reserve REE0 and region 1 for the modem's static SRAM only. */
+#define MODEM_MASTER_MODE MODEM_REG(ESP32_TEE_BASE + 0x10U)
+#define HP_APM_FILTER MODEM_REG(ESP32_HP_APM_BASE)
+#define HP_APM_REGION_START MODEM_REG(ESP32_HP_APM_BASE + 0x10U)
+#define HP_APM_REGION_END MODEM_REG(ESP32_HP_APM_BASE + 0x14U)
+#define HP_APM_REGION_ATTR MODEM_REG(ESP32_HP_APM_BASE + 0x18U)
+#define HP_APM_PATHS MODEM_REG(ESP32_HP_APM_BASE + 0xC4U)
+#define HP_APM_REGION1 (1U << 1)
+#define HP_APM_REE0_RW 6U
+#define MODEM_REE0 1U
+#define MODEM_REE2 3U
+
+static bool s_ModemRam;
+
+/* Restore only fields borrowed by the modem. A failed cold start must leave
+ * the previous PMU policy and any already enabled clock gates intact. */
+static struct {
+	uint32_t Active;
+	uint32_t Map;
+	uint32_t LpMap;
+	uint32_t I2c;
+	uint32_t Lp;
+	uint32_t Clk;
+	uint32_t Clk1;
+	uint32_t Rng;
+	uint32_t Timer;
+} s_Modem;
+
+#define MODEM_RNG_CLOCK MODEM_REG(ESP32_LPPERI_BASE)
+#define MODEM_RNG_ENABLE (1U << 24)
+#define MODEM_ACTIVE_MAP 0x44444000U
+#define MODEM_LP_ACTIVE_MAP 0x44400000U
+#define MODEM_BT_CLOCKS 0x7E400000U
+#define MODEM_FE_CLOCKS 0x7E000U
+
+#endif
+
 /*---------------------------------------------------------------------------
  * IOsonata global clock state
  *---------------------------------------------------------------------------*/
@@ -266,6 +322,14 @@ static void EnableSysTimer(void)
  *---------------------------------------------------------------------------*/
 void Esp32PcrSystemInit(uint32_t CpuHz)
 {
+#if defined(ESP32C6)
+	uint32_t divider;
+	uint32_t force;
+#elif defined(ESP32_PLL_FREQ) && !defined(ESP32C5) && !defined(ESP32C61)
+	uint32_t divisor;
+	uint32_t r;
+#endif
+
 	DisableTimg0Wdt();
 	DisableTimg1Wdt();
 	DisableLpRtcWdt();
@@ -276,9 +340,6 @@ void Esp32PcrSystemInit(uint32_t CpuHz)
 	// PLL initialization; preserve the AHB, APB and flash clock settings.
 	if (CpuHz != 0U && (PCR_SYSCLK_CONF_REG & PCR_SOC_CLK_SEL_Msk) == PCR_SOC_CLK_PLL)
 	{
-		uint32_t divider;
-		uint32_t force;
-
 		if (CpuHz <= 60000000U)
 		{
 			divider = 3U;
@@ -300,13 +361,13 @@ void Esp32PcrSystemInit(uint32_t CpuHz)
 #elif defined(ESP32_PLL_FREQ) && !defined(ESP32C5) && !defined(ESP32C61)
 	if (CpuHz != 0U)
 	{
-		uint32_t divisor = ESP32_PLL_FREQ / CpuHz;
+		divisor = ESP32_PLL_FREQ / CpuHz;
 		if (divisor < 1U)
 		{
 			divisor = 1U;
 		}
 
-		uint32_t r = PCR_CPU_FREQ_CONF_REG & ~PCR_CPU_HS_DIV_NUM_Msk;
+		r = PCR_CPU_FREQ_CONF_REG & ~PCR_CPU_HS_DIV_NUM_Msk;
 		PCR_CPU_FREQ_CONF_REG = r | (((divisor - 1U) << PCR_CPU_HS_DIV_NUM_Pos)
 									 & PCR_CPU_HS_DIV_NUM_Msk);
 
@@ -385,6 +446,7 @@ void SystemCoreClockUpdate(void)
 	SystemCoreClockPeriodus = (SystemCoreClock + 500000U) / 1000000U;
 #else
 	uint32_t sel = (PCR_SYSCLK_CONF_REG & PCR_SOC_CLK_SEL_Msk) >> PCR_SOC_CLK_SEL_Pos;
+	uint32_t div_n;
 
 	switch (sel)
 	{
@@ -394,7 +456,7 @@ void SystemCoreClockUpdate(void)
 
 		case 1U: /* PLL */
 		{
-			uint32_t div_n = (PCR_CPU_FREQ_CONF_REG & PCR_CPU_HS_DIV_NUM_Msk)
+			div_n = (PCR_CPU_FREQ_CONF_REG & PCR_CPU_HS_DIV_NUM_Msk)
 							  >> PCR_CPU_HS_DIV_NUM_Pos;
 #if defined(ESP32_PLL_FREQ)
 			SystemCoreClock = (uint32_t)(ESP32_PLL_FREQ / (div_n + 1U));
@@ -429,38 +491,6 @@ uint32_t SystemCoreClockGet(void)
 }
 
 #if defined(ESP32C6)
-#define MODEM_REG(Addr) (*(volatile uint32_t *)(uintptr_t)(Addr))
-#define MODEM_CLK_CONF MODEM_REG(0x600A9804U)
-#define MODEM_CLK_MAP MODEM_REG(0x600A980CU)
-#define MODEM_RESET MODEM_REG(0x600A9810U)
-#define MODEM_CLK_CONF1 MODEM_REG(0x600A9814U)
-#define MODEM_LP_TIMER MODEM_REG(0x600AF004U)
-#define MODEM_I2C_CLK MODEM_REG(0x600AF010U)
-#define MODEM_LP_CLOCK MODEM_REG(0x600AF018U)
-#define MODEM_LP_CLOCK_MAP MODEM_REG(0x600AF020U)
-#define MODEM_PMU_ACTIVE MODEM_REG(ESP32_PMU_BASE + 0x0CU)
-#define MODEM_CAL_CLOCKS 0x1FFU
-#define MODEM_WIFIPWR_ACTIVE (1U << 18)
-#define MODEM_WIFIPWR_EN (1U << 0)
-#define MODEM_LP_TIMER_EN (1U << 3)
-#define MODEM_LP_TIMER_XTAL (1U << 2)
-
-/* C6 TRM chapter 16. The modem (master 4) fetches descriptors and packet
- * buffers through HP_APM M1. Direct boot leaves the default deny region
- * enabled. Reserve REE0 and region 1 for the modem's static SRAM only. */
-#define MODEM_MASTER_MODE MODEM_REG(ESP32_TEE_BASE + 0x10U)
-#define HP_APM_FILTER MODEM_REG(ESP32_HP_APM_BASE)
-#define HP_APM_REGION_START MODEM_REG(ESP32_HP_APM_BASE + 0x10U)
-#define HP_APM_REGION_END MODEM_REG(ESP32_HP_APM_BASE + 0x14U)
-#define HP_APM_REGION_ATTR MODEM_REG(ESP32_HP_APM_BASE + 0x18U)
-#define HP_APM_PATHS MODEM_REG(ESP32_HP_APM_BASE + 0xC4U)
-#define HP_APM_REGION1 (1U << 1)
-#define HP_APM_REE0_RW 6U
-#define MODEM_REE0 1U
-#define MODEM_REE2 3U
-
-static bool s_ModemRam;
-
 void Esp32C6ModemRamDisable(void)
 {
 	if (s_ModemRam)
@@ -535,27 +565,6 @@ uint32_t Esp32C6Revision(void)
 
 	return ((rev >> 22) & 3U) * 100U + ((rev >> 18) & 15U);
 }
-
-/* Restore only fields borrowed by the modem. A failed cold start must leave
- * the previous PMU policy and any already enabled clock gates intact. */
-static struct {
-	uint32_t Active;
-	uint32_t Map;
-	uint32_t LpMap;
-	uint32_t I2c;
-	uint32_t Lp;
-	uint32_t Clk;
-	uint32_t Clk1;
-	uint32_t Rng;
-	uint32_t Timer;
-} s_Modem;
-
-#define MODEM_RNG_CLOCK MODEM_REG(ESP32_LPPERI_BASE)
-#define MODEM_RNG_ENABLE (1U << 24)
-#define MODEM_ACTIVE_MAP 0x44444000U
-#define MODEM_LP_ACTIVE_MAP 0x44400000U
-#define MODEM_BT_CLOCKS 0x7E400000U
-#define MODEM_FE_CLOCKS 0x7E000U
 
 static void ModemFieldSet(volatile uint32_t *pReg, uint32_t Mask, uint32_t Value)
 {
@@ -648,15 +657,32 @@ static uint32_t ModemTimerClockSet(uint32_t Freq)
 	bool wifiPwr = Esp32C6Revision() != 0;
 	uint32_t source = wifiPwr ? 500000U : Esp32XtalClockGet();
 	uint32_t divider;
+	uint64_t above;
+	uint64_t below;
 
-	if (!Freq || Freq > source)
+	if (!Freq || !source)
 	{
 		return 0;
 	}
-	divider = (source + Freq / 2U) / Freq;
-	if (divider > 4096U)
+	divider = source / Freq;
+	if (divider == 0U)
 	{
-		return 0;
+		divider = 1U;
+	}
+	else if (divider >= 4096U)
+	{
+		divider = 4096U;
+	}
+	else
+	{
+		// Compare output-frequency errors of the two adjacent dividers.
+		// Cross multiplication keeps fractional Hz; a tie uses the higher rate.
+		above = source - (uint64_t)Freq * divider;
+		below = (uint64_t)Freq * (divider + 1U) - source;
+		if (above * (divider + 1U) > below * divider)
+		{
+			divider++;
+		}
 	}
 	if (wifiPwr)
 	{
@@ -683,6 +709,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 	uint32_t source;
 	uint32_t divisor;
 	uint32_t ahb;
+	uint32_t rc;
 
 	if (Idx == ESP32_PCLK_MODEM_TIMER)
 	{
@@ -703,7 +730,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 	else if (source == 0U || source == 2U)
 	{
 		divisor = ((root & 0xFFU) + 1U) * ((ahb & 0xFFU) + 1U);
-		uint32_t rc = g_McuOsc.CoreOsc.Type == OSC_TYPE_RC ?
+		rc = g_McuOsc.CoreOsc.Type == OSC_TYPE_RC ?
 			g_McuOsc.CoreOsc.Freq : 20000000UL;
 		root = source == 0U ? 40000000UL : rc;
 	}
