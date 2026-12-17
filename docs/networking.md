@@ -236,8 +236,9 @@ selected. An RC descriptor does not specify the crystal frequency.
 
 This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
-The remaining station OS callbacks, radio initialization, regulatory tables, scanning
-and association still need integration. There is no Wi-Fi application to
+The remaining station OS callbacks, radio initialization, regulatory tables,
+scanning and association still need integration. The fixed-memory callbacks
+below are included in this link check. There is no Wi-Fi application to
 flash yet.
 
 ### ESP32-C6 foreground radio events
@@ -284,7 +285,7 @@ timer and Bluetooth drivers are unchanged.
 
 The [private callback declarations](../RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_osi_esp32c6.h)
 match ESP-IDF v5.5.1's C6 version-8 table. The station owner must still provide
-the remaining callbacks, including fixed memory allocation, timers and interrupt
+the remaining callbacks, including timers and interrupt
 routing, and integrate radio/PHY startup, regulatory tables, scanning and
 association. This queue and completion implementation does not make the whole
 station OS table usable yet. The processor is included in the managed C6
@@ -316,6 +317,62 @@ event/context forwarding with the default queue and a strong application
 override, deferred C6 radio dispatch through that override, retry after refusal,
 and independence from unrelated application events. The override is a
 single-thread queue fixture, not an RTOS or interrupt-timing test.
+
+### ESP32-C6 fixed radio memory
+
+The private [memory callbacks](../RISCV/Espressif/src/wifi_mem_esp32c6.cpp)
+follow the existing Bluetooth controller's fixed-block pool pattern.
+`Esp32WifiMemoryInit()` copies station-supplied pool descriptions and binds the
+eleven allocation, release and free-capacity entries in the version-8 OS table.
+Other callbacks remain unchanged. No libc heap, RTOS allocator or hidden radio
+buffer is used.
+
+The station supplies exclusively owned HP SRAM buffers, with eight-byte-aligned
+addresses and block sizes, in nondecreasing block-size order. Up to 16 pools
+of 32 blocks each are supported; multiple pools may use the same block size.
+Allocation selects a free block in the first suitable pool and can fall through
+to a larger pool. Exhaustion returns null. The station's eventual configuration
+must select pool sizes and counts together with its radio buffer counts; no
+default memory profile or complete radio memory budget has been established yet.
+
+Zero-length allocation returns null. Zeroed allocation clears only the requested
+bytes, and array allocation checks multiplication overflow. Resize keeps the
+block when it fits; otherwise it reserves a new block, copies the previous
+requested length, then releases the old block. Failure preserves the old data
+and allocation. Resizing to zero releases it. Free capacity is a per-pool
+snapshot of unused block bytes, not the size of one allocatable block.
+
+Pool ownership uses the C6 HP CPU's native atomic OR and AND instructions,
+documented in the [C6 Technical Reference Manual, section 1.15](https://www.espressif.com/sites/default/files/documentation/esp32-c6_technical_reference_manual_en.pdf).
+This new module does not mask interrupts or call the RISC-V atomic fallback.
+The two assembly helpers select the A extension locally, so the surrounding
+managed library can retain its existing compiler settings. Metadata remains in
+ordinary HP SRAM. Buffer clearing and copying occur after block ownership is
+established. Callers must still own a block exclusively while using, resizing
+or releasing it.
+
+Initialization runs before radio startup. Reconfiguration requires shutdown,
+quiescent callbacks and every allocation released. Invalid pool descriptions or
+outstanding blocks cause initialization to fail without changing the previous
+pools or OS table. Supplied buffers must remain valid for the radio's lifetime.
+The caller must not include cache, ROM reservations, or other live memory in
+those buffers. Existing UART, I2C, SPI, timer and Bluetooth drivers are unchanged.
+
+```sh
+python3 -m pip install unicorn pyelftools
+python3 tests/esp32/run_wifi_memory.py
+```
+
+The test executes the production RV32 callbacks at O0 and Os, including the
+native atomic instructions. It covers configuration validation, callback-table
+preservation, allocation boundaries, all 32 bitmap bits, exhaustion/reuse,
+zeroing, overflow, resize failure and reconfiguration. Preempting callback calls
+check ownership during allocation, release, clearing and copying; 1,000 mixed
+operations per build check data and free-capacity accounting. The object check
+rejects heap/atomic-helper imports and CSR instructions. This tests the pool
+implementation, not C6 interrupt latency or station startup. The memory module
+is included in the managed C6 library and partial archive link; the station
+owner still needs to configure and call it during radio initialization.
 
 ## nRF71 Wi-Fi
 
