@@ -197,12 +197,6 @@ static volatile int s_NvmResult = 0;
 static mpsl_timeslot_signal_return_param_t s_NvmRetParam;
 static mpsl_timeslot_request_t s_NvmNextReq;
 
-// Answer to a blocked or cancelled request. Kept apart from s_NvmRetParam,
-// which a START for the new request rewrites at a higher priority.
-static mpsl_timeslot_signal_return_param_t s_NvmRetNone = {
-	MPSL_TIMESLOT_SIGNAL_ACTION_NONE
-};
-
 // What the callback saw. Recorded rather than printed: it runs at timeslot
 // priority, where sending anything to a UART would overstay the window.
 static volatile uint32_t s_NvmSigStart = 0;
@@ -391,8 +385,6 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 		mpsl_timeslot_session_id_t SessionId, uint32_t Signal)
 {
 	uint32_t remainUs;
-	int32_t r;
-	mpsl_timeslot_signal_return_param_t *pRet = &s_NvmRetParam;
 
 	(void)SessionId;
 
@@ -433,24 +425,11 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 		case MPSL_TIMESLOT_SIGNAL_CANCELLED:
 			s_NvmSigBlocked = s_NvmSigBlocked + 1;
 			// Could not be scheduled. Ask again; if it keeps failing the
-			// caller gives up on its own bounded wait. These two signals run
-			// at low priority, where MPSL asserts on any action but NONE, so
-			// the new request is made here and not returned.
-			pRet = &s_NvmRetNone;
-
-			if (s_pNvmOp != nullptr)
-			{
-				NvmBuildReq(&s_NvmNextReq, s_pNvmOp->StepBudgetUs);
-				r = mpsl_timeslot_request(s_NvmSessionId, &s_NvmNextReq);
-				if (r != 0)
-				{
-					s_NvmRequestError = r;
-					s_NvmFailureSignal = Signal;
-					s_NvmResult = -EIO;
-					s_bNvmDone = true;
-					NvmOpFinish(-EIO);
-				}
-			}
+			// caller gives up on its own bounded wait.
+			NvmBuildReq(&s_NvmNextReq, s_pNvmOp != nullptr ?
+						s_pNvmOp->StepBudgetUs : MPSL_TIMESLOT_LENGTH_MIN_US);
+			s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_REQUEST;
+			s_NvmRetParam.params.request.p_next = &s_NvmNextReq;
 			break;
 
 		case MPSL_TIMESLOT_SIGNAL_SESSION_IDLE:
@@ -478,7 +457,7 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 		__SEV();
 	}
 
-	return pRet;
+	return &s_NvmRetParam;
 }
 
 // What the memory interface calls. One operation at a time, which the
@@ -488,7 +467,6 @@ static int NvmArbiterRun(void *pRequest)
 	NvmTimeslotOp_t *pOp;
 	int32_t r;
 	uint32_t elapsed;
-	uint32_t state;
 	int result;
 
 	pOp = static_cast<NvmTimeslotOp_t *>(pRequest);
@@ -501,14 +479,8 @@ static int NvmArbiterRun(void *pRequest)
 	{
 		return -ENODEV;
 	}
-	if (!nRFxMpslEnter(&state))
-	{
-		return -EPERM;
-	}
 
 	NvmTraceCapture(&s_NvmTraceSubmit);
-	// Enter has raised BASEPRI. Keep the caller's original mask in the trace.
-	s_NvmTraceSubmit.Basepri = state;
 	s_NvmTraceNumber++;
 	s_NvmLastSignal = UINT32_MAX;
 
@@ -522,7 +494,6 @@ static int NvmArbiterRun(void *pRequest)
 	NvmBuildReq(&s_NvmNextReq, pOp->StepBudgetUs);
 
 	r = mpsl_timeslot_request(s_NvmSessionId, &s_NvmNextReq);
-	nRFxMpslLeave(state);
 	if (r != 0)
 	{
 		s_pNvmOp = nullptr;
@@ -581,24 +552,15 @@ int MpslNvmArbiterStart(void)
 		return 0;
 	}
 
-	uint32_t state;
-
-	if (!nRFxMpslEnter(&state))
-	{
-		return -EPERM;
-	}
-
 	int32_t r = mpsl_timeslot_session_count_set(s_NvmSessionMem, 1);
 	if (r != 0)
 	{
-		nRFxMpslLeave(state);
 		DEBUG_PRINTF("MPSL nvm: session_count_set %ld\r\n", (long)r);
 
 		return -EIO;
 	}
 
 	r = mpsl_timeslot_session_open(NvmTimeslotCb, &s_NvmSessionId);
-	nRFxMpslLeave(state);
 	if (r != 0)
 	{
 		DEBUG_PRINTF("MPSL nvm: session_open %ld\r\n", (long)r);
@@ -615,9 +577,7 @@ int MpslNvmArbiterStart(void)
 
 void MpslNvmArbiterStop(void)
 {
-	uint32_t state;
-
-	if (s_bNvmSessionOpen == false || !nRFxMpslEnter(&state))
+	if (s_bNvmSessionOpen == false)
 	{
 		return;
 	}
@@ -638,7 +598,6 @@ void MpslNvmArbiterStop(void)
 	(void)mpsl_timeslot_session_close(s_NvmSessionId);
 
 	s_bNvmSessionOpen = false;
-	nRFxMpslLeave(state);
 }
 
 static void MpslAssert(const char * const file, const uint32_t line)
@@ -836,9 +795,7 @@ bool nRFxMpslActive(void)
 int nRFxMpslHfxo(bool bOn)
 {
 	int i;
-	int32_t r;
 	uint32_t running;
-	uint32_t state;
 
 	if (mpsl_is_initialized() == false)
 	{
@@ -852,39 +809,22 @@ int nRFxMpslHfxo(bool bOn)
 	}
 #endif
 
-	if (!nRFxMpslEnter(&state))
-	{
-		return 1;
-	}
 	if (bOn == false)
 	{
-		r = mpsl_clock_hfclk_src_release(MPSL_CLOCK_HF_SRC_XO);
-		nRFxMpslLeave(state);
-		return r == 0 ? 0 : 1;
+		return mpsl_clock_hfclk_src_release(MPSL_CLOCK_HF_SRC_XO) == 0 ? 0 : 1;
 	}
 
-	r = mpsl_clock_hfclk_src_request(MPSL_CLOCK_HF_SRC_XO, nRFxMpslHfxoStarted);
-	nRFxMpslLeave(state);
-	if (r != 0)
+	if (mpsl_clock_hfclk_src_request(MPSL_CLOCK_HF_SRC_XO, nRFxMpslHfxoStarted) != 0)
 	{
 		return 1;
 	}
 
-	// One call at a time, so the low priority processing that completes the
-	// start can run in between. The first entry was accepted, so the ones
-	// below, from the same context, are too.
 	for (i = 0; i < NRF_MPSL_HFXO_WAIT_LOOPS; i++)
 	{
 		running = 0U;
-		(void)nRFxMpslEnter(&state);
-		r = mpsl_clock_hfclk_src_is_running(MPSL_CLOCK_HF_SRC_XO, &running);
-		if (r != 0)
+		if (mpsl_clock_hfclk_src_is_running(MPSL_CLOCK_HF_SRC_XO, &running) != 0)
 		{
 			(void)mpsl_clock_hfclk_src_release(MPSL_CLOCK_HF_SRC_XO);
-		}
-		nRFxMpslLeave(state);
-		if (r != 0)
-		{
 			return 1;
 		}
 		if (running != 0U)
@@ -893,9 +833,7 @@ int nRFxMpslHfxo(bool bOn)
 		}
 	}
 
-	(void)nRFxMpslEnter(&state);
 	(void)mpsl_clock_hfclk_src_release(MPSL_CLOCK_HF_SRC_XO);
-	nRFxMpslLeave(state);
 	return 1;
 }
 

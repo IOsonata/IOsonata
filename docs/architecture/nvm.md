@@ -113,11 +113,6 @@ callback. Radio-timeslot callbacks can run in a high-priority interrupt;
 their work must remain short and bounded. Defer higher-level storage work to
 the existing foreground processing.
 
-MPSL is not reentrant. The Nordic arbiter makes its timeslot calls with the
-MPSL low priority interrupt held off, the same rule the controller transport
-uses for its HCI calls (`nRFxMpslEnter` in `nrf_mpsl.h`). An operation started
-from an interrupt above that priority is refused with `-EPERM`.
-
 ### Nordic MPSL failure trace
 
 Foreground request rejection, synchronous timeout and synchronous completion
@@ -132,7 +127,7 @@ these diagnostics. No trace define is required.
 | `budget`, `len` | Initial step budget and most recently requested timeslot length, both in microseconds. They are not the foreground wait timeout. |
 | `start`, `blocked`, `other`, `signal` | Cumulative callback counts since boot and the failing signal, if one was captured. `signal=4294967295` means none. |
 | `op`, `cb_start`, `cb_block`, `cb_other`, `last` | Operation number and callback counts since that operation's submission. `cb_block` includes BLOCKED and CANCELLED. `last` is the last timeslot signal in hexadecimal; `ffffffff` means no callback was observed. |
-| `submit ipsr`, `pm`, `bp` | Caller IPSR, PRIMASK and original BASEPRI, before the MPSL entry guard raised BASEPRI. |
+| `submit ipsr`, `pm`, `bp` | Caller IPSR, PRIMASK and BASEPRI sampled before submitting the timeslot request. |
 | `fail ipsr`, `pm`, `bp`, `done` | Execution context and completion flag sampled before failure output. BASEPRI is hexadecimal. |
 | `irq low`, `rtc`, `timer`, `radio` | Interrupt entry counts since submission. On nRF54L, `rtc` is GRTC_3 and `timer` is TIMER10. These count handler entries, not completed NVM steps. |
 | `low`, `rtc` with `prio`, `en`, `pend`, `active` | NVIC state sampled at failure for MPSL low priority processing and its RTC/GRTC interrupt. |
@@ -145,8 +140,8 @@ counts describe what was observed during the request, not an internal MPSL
 scheduler diagnosis.
 
 Values are read before the first log line, without adding interrupt masking.
-An interrupt can occur between these reads. The trace does not change the
-entry guard, wait limit, retries, return values or write/erase sequence.
+An interrupt can occur between these reads. The trace does not change interrupt
+masks, wait limit, retries, return values or write/erase sequence.
 Failure output is suppressed in interrupt context, as before.
 
 Rebuild the MCU's SDC library and relink the application. Preserve the NVM

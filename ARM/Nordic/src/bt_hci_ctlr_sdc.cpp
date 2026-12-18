@@ -113,6 +113,39 @@ static volatile struct {
 // PCD-side controller device pointer, set by BtHciCtlrSdcInit.
 static BtHciCtlrDev_t *s_pBtHciCtlrSdc = nullptr;
 
+// SDC HCI calls and MPSL low priority processing must not preempt one
+// another. Mask only that priority and lower; the high-priority radio/timer IRQs
+// remain enabled. Callers above the MPSL low priority cannot safely enter
+// the controller and must defer their work to application context.
+static bool BtHciSdcEnter(uint32_t *pState)
+{
+#if defined(NRF54L_SERIES)
+	IRQn_Type irq = SWI00_IRQn;
+#else
+	IRQn_Type irq = MPSL_LOW_PRIO_IRQn;
+#endif
+	uint32_t priority = NVIC_GetPriority(irq);
+	uint32_t exception = __get_IPSR();
+
+	if (priority == 0 || (exception != 0 &&
+		(exception < 4 || NVIC_GetPriority((IRQn_Type)((int)exception - 16)) < priority)))
+	{
+		return false;
+	}
+
+	*pState = __get_BASEPRI();
+	__set_BASEPRI_MAX(priority << (8 - __NVIC_PRIO_BITS));
+	__DSB();
+	__ISB();
+	return true;
+}
+
+static void BtHciSdcLeave(uint32_t State)
+{
+	__set_BASEPRI(State);
+	__ISB();
+}
+
 static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData, size_t Len) {
 	// The signature is the generic transmit one. This transport reaches the
 	// controller through the linked library rather than through a device.
@@ -121,12 +154,12 @@ static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData,
 
 	(void)pDev;
 
-	if (!nRFxMpslEnter(&state))
+	if (!BtHciSdcEnter(&state))
 	{
 		return 0;
 	}
 	res = sdc_hci_data_put((uint8_t*)pData);
-	nRFxMpslLeave(state);
+	BtHciSdcLeave(state);
 	return res == 0 ? Len : 0;
 }
 
@@ -161,12 +194,12 @@ void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 		uint32_t state;
 		int32_t res;
 
-		if (!nRFxMpslEnter(&state))
+		if (!BtHciSdcEnter(&state))
 		{
 			return;
 		}
 		res = sdc_hci_get(buf, &mtype);
-		nRFxMpslLeave(state);
+		BtHciSdcLeave(state);
 		if (res != 0)
 		{
 			break;
@@ -602,12 +635,12 @@ uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void
 	uint32_t state;
 	uint8_t res;
 
-	if (!nRFxMpslEnter(&state))
+	if (!BtHciSdcEnter(&state))
 	{
 		return BT_HCI_ERR_COMMAND_DISALLOWED;
 	}
 	res = BtHciSdcCommand(pDev, OpCode, pParam, ParamLen, pRet, RetLen);
-	nRFxMpslLeave(state);
+	BtHciSdcLeave(state);
 	return res;
 }
 
@@ -876,14 +909,14 @@ static void BtHciCtlrSdcEventConfig(void)
 	uint8_t lengthStatus;
 	uint8_t extendStatus;
 
-	if (nRFxMpslEnter(&state) == false)
+	if (BtHciSdcEnter(&state) == false)
 	{
 		SDC_INIT_PRINTF("SDC: event tuning unavailable; keeping controller defaults\r\n");
 		return;
 	}
 	lengthStatus = sdc_hci_cmd_vs_event_length_set(&eventLength);
 	extendStatus = sdc_hci_cmd_vs_conn_event_extend(&extend);
-	nRFxMpslLeave(state);
+	BtHciSdcLeave(state);
 	if (lengthStatus != 0 || extendStatus != 0)
 	{
 		SDC_INIT_PRINTF("SDC: event tuning status length=0x%02x extension=0x%02x\r\n",
@@ -1249,13 +1282,13 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	SDC_INIT_PRINTF("sdc_enable\r\n");
 
 	uint32_t state;
-	if (!nRFxMpslEnter(&state))
+	if (!BtHciSdcEnter(&state))
 	{
 		MpslNvmArbiterStop();
 		return false;
 	}
 	res = sdc_enable(BtStackSdcCB, g_BtHciCtlrMemPool.pMem);
-	nRFxMpslLeave(state);
+	BtHciSdcLeave(state);
 	if (res != 0)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_ENABLE, (int32_t)res);
@@ -1279,9 +1312,9 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 
 	// Default TX power of advertising and links. The SDC has its own entry
 	// point for it; a controller behind a link needs a vendor command.
-	(void)nRFxMpslEnter(&state);
+	(void)BtHciSdcEnter(&state);
 	sdc_default_tx_power_set(pCfg->TxPower);
-	nRFxMpslLeave(state);
+	BtHciSdcLeave(state);
 
 // No FPU exception interrupt on the nRF54L and on the nRF54H20 radio core
 #if !defined(NRF54L15_XXAA) && !defined(NRF54LM20A_XXAA) && !defined(NRF54LM20B_XXAA) && \
