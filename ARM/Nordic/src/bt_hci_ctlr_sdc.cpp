@@ -842,9 +842,9 @@ static void BtStackSdcAssert(const char * file, const uint32_t line)
 
 // Controller entropy source. The SoftDevice Controller draws its entropy pool
 // through this fixed-signature callback; it routes to the Nordic hardware RNG
-// (CryptoRngNrf): a CRACEN CTR-DRBG seeded from the CRACEN TRNG on nRF54L, the
-// NRF_RNG peripheral on nRF52/53/91. This removes the libc rand path so BLE
-// pairing, SMP, OOB and key material never draw from a software PRNG. The build
+// (CryptoRngNrf): the CRACEN TRNG on nRF54L, the NRF_RNG peripheral on
+// nRF52/53. This removes the libc rand path so BLE pairing, SMP, OOB and key
+// material never draw from a software PRNG. The build
 // must link the Nordic RNG (rng_nrfx.cpp); a part without an RNG peripheral does
 // not link. The nRF54H20 radio core is such a part until the secure domain
 // entropy service is integrated.

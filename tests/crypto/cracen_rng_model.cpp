@@ -76,8 +76,6 @@ uint32_t nrf_cracen_rng_fifo_level_get(const NRF_CRACENCORE_Type *)
 uint32_t nrf_cracen_rng_fifo_get(const NRF_CRACENCORE_Type *)
 {
 	uint32_t word;
-	assert(!s_Cm.OpAcquire());
-	assert(!s_PkaLock.OpAcquire());
 	assert(s_Active && !s_Empty && !s_Startup);
 	if (s_Words >= 4)
 		assert(s_KeysWritten == 4);
@@ -98,7 +96,6 @@ int sd_rand_application_bytes_available_get(uint8_t *out)
 }
 int sd_rand_application_vector_get(uint8_t *out, uint8_t n)
 {
-	assert(!s_Cm.OpAcquire() && !s_PkaLock.OpAcquire());
 	return RAND_bytes(out, n) == 1 ? 0 : 1;
 }
 
@@ -106,26 +103,31 @@ int main()
 {
 	CryptoRngNrf *rng;
 	CracenIntrf *intrf;
+	CracenRngIntrf *rngIntrf;
 	uint8_t out[70003];
 	unsigned before, i;
 	Ba414ep secondPka;
 	assert(CmModelMain() == 0);
 	rng = CryptoRngNrfInstance();
 	intrf = CracenIntrfInstance();
-	assert(rng && intrf);
+	rngIntrf = CracenRngIntrfInstance();
+	assert(rng && intrf && rngIntrf);
 	assert(g_Cracen.ENABLE == 7);
+	// An engine operation or transfer in progress does not hold up the RNG.
 	assert(s_PkaLock.OpAcquire());
 	assert(!secondPka.OpAcquire() && !s_Cm.OpAcquire());
-	assert(rng->Random(out, 16) == CRYPTO_STATUS_BUSY);
+	assert(rng->Random(out, 16) == CRYPTO_STATUS_OK);
 	s_PkaLock.OpRelease();
 	assert(s_Cm.OpAcquire());
+	assert(rng->Random(out, 16) == CRYPTO_STATUS_OK);
+	s_Cm.OpRelease();
+	assert(intrf->StartTx(CRYPTOMASTER_ADDR_REG));
+	assert(rng->Random(out, 16) == CRYPTO_STATUS_OK);
+	intrf->StopTx();
+	// One read at a time on the RNG interface.
+	assert(rngIntrf->StartRx(0));
 	assert(rng->Random(out, 16) == CRYPTO_STATUS_BUSY);
-	s_Cm.OpRelease();
-	assert(intrf->StartRx(CRACEN_ADDR_RNG));
-	assert(!s_Cm.OpAcquire() && !s_PkaLock.OpAcquire());
-	intrf->StopRx();
-	assert(s_Cm.OpAcquire());
-	s_Cm.OpRelease();
+	rngIntrf->StopRx();
 	for (i = 0; i < 3; i++)
 	{
 		memset(out, 0xA5, sizeof(out));
@@ -160,5 +162,5 @@ int main()
 	s_SoftDevice = false;
 	assert(rng->Random(out, 21) == CRYPTO_STATUS_OK);
 	assert(g_Cracen.ENABLE == 7);
-	printf("CRACEN: bounded TRNG health/startup/FIFO failures, 70001-byte draw, SoftDevice and AES/PKE exclusion passed\n");
+	printf("CRACEN: bounded TRNG health/startup/FIFO failures, 70001-byte draw, SoftDevice, RNG apart from AES/PKE passed\n");
 }

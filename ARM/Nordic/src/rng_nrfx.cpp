@@ -290,9 +290,7 @@ bool CryptoRngNrf::Init(DeviceIntrf * const pIntrf)
 	DrbgClear();
 #endif
 	Interface(pIntrf);
-#if defined(RNG_USE_CRACEN)
-	DeviceAddress(CRACEN_ADDR_RNG);
-#elif defined(RNG_USE_CC3XX)
+#if defined(RNG_USE_CC3XX)
 	DeviceAddress(CC3XX_ADDR_RNG);
 #else
 	DeviceAddress(0U);
@@ -311,56 +309,62 @@ bool CryptoRngNrf::Enable(void)
 	{
 		return true;
 	}
+#if defined(RNG_USE_CC3XX)
 	if (atomic_flag_test_and_set(&vOpBusy))
 	{
 		return false;
 	}
+#endif
 	if (!vbIntrfEnabled)
 	{
 		Interface()->Enable();
 		vbIntrfEnabled = true;
 	}
 	vbValid = true;
+#if defined(RNG_USE_CC3XX)
 	atomic_flag_clear(&vOpBusy);
+#endif
 	return true;
 }
 
 void CryptoRngNrf::Disable(void)
 {
+#if defined(RNG_USE_CC3XX)
 	if (atomic_flag_test_and_set(&vOpBusy))
 	{
 		return;
 	}
-	vbValid = false;
-#if defined(RNG_USE_CC3XX)
 	DrbgClear();
 #endif
+	vbValid = false;
 	if (vbIntrfEnabled && Interface() != nullptr)
 	{
 		Interface()->Disable();
 		vbIntrfEnabled = false;
 	}
+#if defined(RNG_USE_CC3XX)
 	atomic_flag_clear(&vOpBusy);
+#endif
 }
 
 void CryptoRngNrf::Reset(void)
 {
+#if defined(RNG_USE_CC3XX)
 	if (atomic_flag_test_and_set(&vOpBusy))
 	{
 		return;
 	}
-	vbValid = false;
-#if defined(RNG_USE_CC3XX)
 	DrbgClear();
 #endif
+	vbValid = false;
 	if (vbIntrfEnabled && Interface() != nullptr)
 	{
-#if !defined(RNG_USE_CRACEN)
 		Interface()->Reset();
-#endif
 		vbValid = true;
 	}
+#if defined(RNG_USE_CC3XX)
 	atomic_flag_clear(&vOpBusy);
+#endif
 }
 
 CRYPTO_STATUS CryptoRngNrf::Random(uint8_t *pOut, size_t Len)
@@ -380,26 +384,26 @@ CRYPTO_STATUS CryptoRngNrf::Random(uint8_t *pOut, size_t Len)
 					 (unsigned)Len);
 		return CRYPTO_STATUS_FAIL;
 	}
+#if defined(RNG_USE_CC3XX)
+	// The DRBG state spans several transfers: one generate at a time.
 	if (atomic_flag_test_and_set(&vOpBusy))
 	{
 		CryptoSecureWipe(pOut, Len);
 		return CRYPTO_STATUS_BUSY;
 	}
-#if defined(RNG_USE_CC3XX)
 	status = DrbgGenerate(pOut, Len);
 	atomic_flag_clear(&vOpBusy);
 	return status;
 #else
+	// A read is one transfer; the interface busy flag covers it.
 	if (!Interface()->StartRx(DeviceAddress()))
 	{
-		atomic_flag_clear(&vOpBusy);
 		CryptoSecureWipe(pOut, Len);
 		return CRYPTO_STATUS_BUSY;
 	}
 
 	int count = Interface()->RxData(pOut, (int)Len);
 	Interface()->StopRx();
-	atomic_flag_clear(&vOpBusy);
 	if (count != (int)Len)
 	{
 		DEBUG_PRINTF("RngNrf Random: RxData returned %d of %u -> FAIL\r\n",
@@ -567,7 +571,7 @@ CryptoRngNrf *CryptoRngNrfInstance(void)
 	if (!initialized)
 	{
 #if defined(RNG_USE_CRACEN)
-		initialized = instance.Init(CracenIntrfInstance());
+		initialized = instance.Init(CracenRngIntrfInstance());
 #elif defined(RNG_USE_CC3XX)
 		initialized = instance.Init(Cc3xxIntrfInstance());
 #else

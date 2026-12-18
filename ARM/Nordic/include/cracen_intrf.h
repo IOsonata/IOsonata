@@ -4,17 +4,18 @@
 @brief	Device interface to the Nordic on-die crypto core (CRACEN).
 
 		CRACEN is not a crypto engine. It is the access path that the Silex
-		engines sit on: the symmetric engine (CryptoMaster), the public-key
-		engine (BA414EP / PKE+IKG), and the random generator all reach the die
-		through it, and it owns the shared enable, power, clock and microcode
-		state. It is therefore modeled as a DeviceIntrf, the same way an SPI or
-		I2C controller is the interface a sensor sits on.
+		engines sit on: the symmetric engine (CryptoMaster) and the public-key
+		engine (BA414EP / PKE+IKG) reach the die through it, and it owns the
+		shared enable, power, clock and microcode state. It is therefore
+		modeled as a DeviceIntrf, the same way an SPI or I2C controller is the
+		interface a sensor sits on. The random generator is a separate module
+		with its own interface, CracenRngIntrf.
 
 		Every transfer is self-addressing through the DevAddr module selector,
 		so the interface keeps no cross-operation state. The base DeviceIntrf
 		supplies the per-transfer busy flag and the enable reference count
 		(the core is not powered down under an engine still using it); the
-		Silex engines and RNG share operation exclusion.
+		Silex engines share operation exclusion.
 
 @author	Hoang Nguyen Hoan
 @date	Jul 2026
@@ -51,9 +52,7 @@ SOFTWARE.
 #include "device_intrf.h"
 
 /// DevAddr base selectors are the engines' own (BA414EP 0 and 1,
-/// CryptoMaster 2). CRACEN_ADDR_RNG is a Nordic addition: an Rx transfer on
-/// it fills the buffer with entropy (no address phase).
-#define CRACEN_ADDR_RNG		3U				//!< Random generator entropy read
+/// CryptoMaster 2).
 
 #ifdef __cplusplus
 
@@ -68,12 +67,11 @@ typedef struct __Cracen_Intrf_Xfer {
 	uint32_t			Offset;			//!< Byte offset latched by the address phase
 	bool				bXferMem;		//!< Addressing the crypto RAM rather than registers
 	bool				bAddrLatched;	//!< The address phase has been taken
-	bool				bRngXfer;		//!< This read comes from the RNG
 } CracenIntrfXfer_t;
 
 /// @brief	Device interface to the CRACEN crypto core.
 ///
-/// One instance per die. The three crypto engines hold a pointer to it and go
+/// One instance per die. The two crypto engines hold a pointer to it and go
 /// through StartTx/StopTx (or StartRx/StopRx) to acquire and release one
 /// transport transaction. Engine operation serialization remains in the
 /// shared Silex operation lock. Reset is address-selected: called inside a
@@ -114,6 +112,44 @@ protected:
 /// Constructed and initialized on first use. The crypto engines take this
 /// pointer; there is one interface for the whole die.
 CracenIntrf *CracenIntrfInstance(void);
+
+/// @brief	Device interface to the CRACEN random generator.
+///
+/// The RNG is a separate CRACEN module with its own registers and enable bit.
+/// It has its own interface and busy flag, so a transfer of the engines on
+/// CracenIntrf never holds it up. An Rx transfer fills the buffer with
+/// entropy (no address phase). Module power is the CracenIntrf enable count.
+class CracenRngIntrf : public DeviceIntrf {
+public:
+	bool Init(void);
+
+	operator DevIntrf_t * () override { return &vDevIntrf; }
+
+	uint32_t Rate(uint32_t RateHz) override { (void)RateHz; return 0; }
+	uint32_t Rate(void) override { return 0; }
+
+	bool StartRx(uint32_t DevAddr) override {
+		return DeviceIntrfStartRx(&vDevIntrf, DevAddr);
+	}
+	int RxData(uint8_t *pBuff, int BuffLen) override {
+		return DeviceIntrfRxData(&vDevIntrf, pBuff, BuffLen);
+	}
+	void StopRx(void) override { DeviceIntrfStopRx(&vDevIntrf); }
+
+	bool StartTx(uint32_t DevAddr) override {
+		return DeviceIntrfStartTx(&vDevIntrf, DevAddr);
+	}
+	int TxData(const uint8_t *pData, int DataLen) override {
+		return DeviceIntrfTxData(&vDevIntrf, pData, DataLen);
+	}
+	void StopTx(void) override { DeviceIntrfStopTx(&vDevIntrf); }
+
+protected:
+	DevIntrf_t			vDevIntrf;
+};
+
+/// @brief	Return the single per-die CRACEN RNG interface instance.
+CracenRngIntrf *CracenRngIntrfInstance(void);
 
 #endif // __cplusplus
 
