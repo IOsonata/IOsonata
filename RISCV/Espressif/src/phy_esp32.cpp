@@ -83,22 +83,28 @@ void Esp32PhyEnable(void)
 	s_RfUsers++;
 }
 
-int Esp32PhyCalibrate(void)
+void Esp32PhyMac(uint8_t *pMac)
 {
 	uint32_t lo = PHY_MAC_LOW;
 	uint32_t hi = PHY_MAC_HIGH;
+
+	pMac[0] = hi >> 8;
+	pMac[1] = hi;
+	pMac[2] = lo >> 24;
+	pMac[3] = lo >> 16;
+	pMac[4] = lo >> 8;
+	pMac[5] = lo;
+}
+
+int Esp32PhyCalibrate(void)
+{
 	int status;
 
 	if (s_Calibrated)
 	{
 		return 0;
 	}
-	s_Calibration.Mac[0] = hi >> 8;
-	s_Calibration.Mac[1] = hi;
-	s_Calibration.Mac[2] = lo >> 24;
-	s_Calibration.Mac[3] = lo >> 16;
-	s_Calibration.Mac[4] = lo >> 8;
-	s_Calibration.Mac[5] = lo;
+	Esp32PhyMac(s_Calibration.Mac);
 
 	phy_init_param_set(1);
 	phy_bbpll_en_usb(true);

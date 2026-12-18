@@ -96,6 +96,8 @@ static void usDelay(uint32_t Us);
 #include "../../RISCV/Espressif/src/phy_esp32.cpp"
 #include "../../RISCV/Espressif/src/bt_phy_esp32.cpp"
 
+#define REG32(Addr)		(*(volatile uint32_t *)(Addr))
+
 bool SystemHighFreqClockEnable(void)
 {
 	if (!s_HfAvailable)

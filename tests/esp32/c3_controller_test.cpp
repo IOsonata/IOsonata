@@ -217,8 +217,8 @@ int btdm_controller_init(BtConfig_t *pCfg)
 	{
 		return -33;
 	}
-	EFUSE_MAC_LOW = 0x34567810;
-	EFUSE_MAC_HIGH = 0x1234;
+	PHY_MAC_LOW = 0x34567810;
+	PHY_MAC_HIGH = 0x1234;
 	assert(!s_Api->_read_efuse_mac(mac) && mac[0] == 0x12 && mac[5] == 0x12);
 	s_Ack = s_Api->_semphr_create(1, 0);
 	s_Queue = s_Api->_queue_create(5, sizeof(BtMsg_t));

@@ -37,15 +37,10 @@ SOFTWARE.
 ----------------------------------------------------------------------------*/
 #include <stdbool.h>
 #include <stdint.h>
-#include "esp32xx.h"
 #include "coredev/system_core_clock.h"
 #include "system_modem_esp32.h"
 #include "phy_esp32.h"
 #include "bt_phy_esp32.h"
-
-#define REG32(Addr)		(*(volatile uint32_t *)(Addr))
-#define EFUSE_MAC_LOW	REG32(ESP32_EFUSE_BASE + 0x44U)
-#define EFUSE_MAC_HIGH	REG32(ESP32_EFUSE_BASE + 0x48U)
 
 extern "C" char *get_phy_version_str(void);
 
@@ -99,15 +94,15 @@ void Esp32BtPhyDisable(void)
 // Bluetooth address at factory MAC + 2, least significant byte first
 void Esp32BtPhyAddress(uint8_t *pAddr)
 {
-	uint32_t lo = EFUSE_MAC_LOW;
-	uint32_t hi = EFUSE_MAC_HIGH;
+	uint8_t mac[6];
 
-	pAddr[0] = lo + 2U;
-	pAddr[1] = lo >> 8;
-	pAddr[2] = lo >> 16;
-	pAddr[3] = lo >> 24;
-	pAddr[4] = hi;
-	pAddr[5] = hi >> 8;
+	Esp32PhyMac(mac);
+	pAddr[0] = mac[5] + 2U;
+	pAddr[1] = mac[4];
+	pAddr[2] = mac[3];
+	pAddr[3] = mac[2];
+	pAddr[4] = mac[1];
+	pAddr[5] = mac[0];
 }
 
 const char *Esp32BtPhyVersion(void)

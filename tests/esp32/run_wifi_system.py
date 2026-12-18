@@ -34,7 +34,7 @@ def build(out, prefix, opt):
              '-I' + str(ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include'),
              '-I' + str(ROOT / 'include')]
     objects = []
-    for name in ('wifi_sys_esp32c6', 'wifi_evt_esp32c6'):
+    for name in ('wifi_sys_esp32c6', 'wifi_evt_esp32c6', 'phy_esp32'):
         obj = out / (name + '.o')
         subprocess.run([prefix + 'g++', *flags, '-std=gnu++23', '-Wall', '-Wextra',
                         '-Werror', '-fno-exceptions', '-fno-rtti', '-c',

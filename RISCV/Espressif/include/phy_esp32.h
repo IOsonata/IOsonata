@@ -35,6 +35,8 @@ SOFTWARE.
 #ifndef __PHY_ESP32_H__
 #define __PHY_ESP32_H__
 
+#include <stdint.h>
+
 // Crystal frequency in MHz from the configured oscillator, 0 when the high
 // frequency source is not a crystal. The C6 libphy.a calls it by this name.
 extern "C" int rtc_clk_xtal_freq_get(void);
@@ -42,9 +44,13 @@ extern "C" int rtc_clk_xtal_freq_get(void);
 // The controller holds its System Core radio clocks before Enable and until
 // after Disable. All radio startup/shutdown calls share the foreground owner.
 // Calibrate once while any controller holds the RF. The last Disable closes
-// the RF before that controller releases its clocks. No storage is allocated.
+// the RF before that controller releases its clocks.
 void Esp32PhyEnable(void);
 int Esp32PhyCalibrate(void);
 void Esp32PhyDisable(void);
+
+// Factory MAC from eFuse, most significant byte first. The Bluetooth and
+// Wi-Fi addresses are derived from it.
+void Esp32PhyMac(uint8_t *pMac);
 
 #endif // __PHY_ESP32_H__

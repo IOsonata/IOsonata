@@ -32,11 +32,8 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
-#include "esp32xx.h"
+#include "phy_esp32.h"
 #include "wifi_osi_esp32c6.h"
-
-#define WIFI_EFUSE_MAC_LOW (*(volatile uint32_t *)(ESP32_EFUSE_BASE + 0x44UL))
-#define WIFI_EFUSE_MAC_HIGH (*(volatile uint32_t *)(ESP32_EFUSE_BASE + 0x48UL))
 
 // ESP-IDF v5.5.1 components/wpa_supplicant/port/include/os.h:
 // os_time_t is uint64_t; suseconds_t is a signed 32-bit long on RV32.
@@ -64,9 +61,6 @@ static void WifiNoOp(void)
 
 static int WifiReadMac(uint8_t *pMac, unsigned Type)
 {
-	uint32_t lo;
-	uint32_t hi;
-
 	if (pMac == nullptr)
 	{
 		return 0x102;	// ESP_ERR_INVALID_ARG
@@ -75,17 +69,11 @@ static int WifiReadMac(uint8_t *pMac, unsigned Type)
 	{
 		return 0x106;	// ESP_ERR_NOT_SUPPORTED
 	}
-	lo = WIFI_EFUSE_MAC_LOW;
-	hi = WIFI_EFUSE_MAC_HIGH;
-	pMac[0] = hi >> 8;
-	pMac[1] = hi;
-	pMac[2] = lo >> 24;
-	pMac[3] = lo >> 16;
-	pMac[4] = lo >> 8;
+	Esp32PhyMac(pMac);
 	// wifi_init_process requests both addresses. Match the C6 four-address
 	// allocation: station uses the factory MAC, SoftAP increments byte 5.
 	// This does not enable SoftAP or alter the Bluetooth factory MAC + 2.
-	pMac[5] = lo + Type;
+	pMac[5] += Type;
 
 	return 0;
 }
