@@ -52,7 +52,8 @@ $(C6_NVM_TEST): $(C6_NVM_SOURCES) ../esp32/nvm_flash_model.h
 NVM_RECORD_TEST := $(BUILD_DIR)/nvm_record_test
 NVM_RECORD_SOURCES := $(ROOT)/exemples/storage/nvm_record_test.cpp \
 	$(ROOT)/src/storage/nvm_record.cpp \
-	$(ROOT)/src/storage/nvm.cpp $(ROOT)/src/device.cpp $(ROOT)/src/device_intrf.cpp
+	$(ROOT)/src/storage/nvm.cpp $(ROOT)/src/device.cpp $(ROOT)/src/device_intrf.cpp \
+	$(ROOT)/src/syslog.cpp $(ROOT)/src/cfifo.c
 
 .PHONY: test-nvm-record
 test-nvm-record: $(NVM_RECORD_TEST)

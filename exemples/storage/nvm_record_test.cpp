@@ -27,7 +27,8 @@ Build and run on the host:
 
   g++ -std=gnu++23 -O1 -I include -I include/storage -I Linux/include \
 	  exemples/storage/nvm_record_test.cpp src/storage/nvm_record.cpp \
-	  src/storage/nvm.cpp src/device.cpp src/device_intrf.cpp -o nvm_record_test
+	  src/storage/nvm.cpp src/device.cpp src/device_intrf.cpp \
+	  src/syslog.cpp src/cfifo.c -o nvm_record_test
   ./nvm_record_test
 
 		Like nvm_test.cpp this needs a do nothing iopinctrl.h on the include

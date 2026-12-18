@@ -36,6 +36,7 @@
 
 #include "storage/nvm.h"
 #include "storage/nvm_record.h"
+#include "syslog.h"
 
 #define NVM_RECORD_MAGIC			0x53445042UL	// "BPDS"
 #define NVM_RECORD_SECTOR_MAGIC		0x32534450UL	// "PDS2"
@@ -71,15 +72,27 @@
 #define NVM_RECORD_READ_TRIES		3
 #endif
 
+// Report only failed I/O, before a caller folds the result into -EIO. Off is
+// relative to the Nvm region; raw is its byte count or original error.
+static void NvmRecordTraceFailure(const char *pOp, uint32_t Off, uint32_t Len,
+								 int Raw, int Res)
+{
+	SysLogPrintf(SysLogGet(),
+		"NVM record: op=%s off=%08lx len=%lu raw=%d res=%d\r\n",
+		pOp, (unsigned long)Off, (unsigned long)Len, Raw, Res);
+}
+
 // The store works in whole results: a transfer either moved everything asked
 // for or it failed. Nvm reports the byte count, so fold that here once.
 int NvmRecord::MemRead(uint32_t Off, void *pBuf, uint32_t Len)
 {
 	int r = -EIO;
+	int raw = -EIO;
 
 	for (int i = 0; i < NVM_RECORD_READ_TRIES; i++)
 	{
 		r = vpMem->Read(Off, pBuf, Len);
+		raw = r;
 		r = r < 0 ? r : (r == (int)Len ? 0 : -EIO);
 		if (r == 0)
 		{
@@ -88,6 +101,7 @@ int NvmRecord::MemRead(uint32_t Off, void *pBuf, uint32_t Len)
 	}
 
 	vbReadFailed = true;
+	NvmRecordTraceFailure("read", Off, Len, raw, r);
 	return r;
 }
 
@@ -97,21 +111,31 @@ int NvmRecord::MemWrite(uint32_t Off, const void *pData, uint32_t Len)
 
 	if (vbReadFailed)
 	{
+		SysLogPrintf(SysLogGet(),
+			"NVM record: op=write-inhibited off=%08lx len=%lu res=%d\r\n",
+			(unsigned long)Off, (unsigned long)Len, -EIO);
 		return -EIO;
 	}
 	r = vpMem->Write(Off, pData, Len);
 	if (r < 0)
 	{
+		NvmRecordTraceFailure("write", Off, Len, r, r);
 		return r;
 	}
 	if (r != (int)Len)
 	{
+		NvmRecordTraceFailure("write", Off, Len, r, -EIO);
 		return -EIO;
 	}
 
 	// The data has to be on the medium before the store moves on. Sync drains
 	// an interrupt driven memory and returns at once on a polling one.
-	return vpMem->Sync();
+	r = vpMem->Sync();
+	if (r != 0)
+	{
+		NvmRecordTraceFailure("write-sync", Off, Len, r, r);
+	}
+	return r;
 }
 
 // One sector. A medium with no erase, RRAM, FRAM or EEPROM, gets the erased
@@ -120,11 +144,23 @@ int NvmRecord::MemWrite(uint32_t Off, const void *pData, uint32_t Len)
 // erased pattern to find free space so the sector has to hold it.
 int NvmRecord::MemErase(uint32_t Off)
 {
+	int r;
+
 	if (vpMem->EraseSize() != 0)
 	{
-		int r = vpMem->Erase(Off, vSectorSize);
+		r = vpMem->Erase(Off, vSectorSize);
+		if (r < 0)
+		{
+			NvmRecordTraceFailure("erase", Off, vSectorSize, r, r);
+			return r;
+		}
 
-		return r < 0 ? r : vpMem->Sync();
+		r = vpMem->Sync();
+		if (r != 0)
+		{
+			NvmRecordTraceFailure("erase-sync", Off, vSectorSize, r, r);
+		}
+		return r;
 	}
 
 	alignas(NVM_RECORD_MAX_WRITE_GRAN) uint8_t ones[NVM_RECORD_FILL_CHUNK];
@@ -135,9 +171,10 @@ int NvmRecord::MemErase(uint32_t Off)
 	{
 		uint32_t n = left < sizeof(ones) ? left : (uint32_t)sizeof(ones);
 
-		int r = MemWrite(Off, ones, n);
+		r = MemWrite(Off, ones, n);
 		if (r != 0)
 		{
+			NvmRecordTraceFailure("erase-fill", Off, n, r, r);
 			return r;
 		}
 

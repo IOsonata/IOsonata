@@ -48,13 +48,13 @@ SOFTWARE.
 #endif
 
 #include "nrf_mpsl.h"
+#include "syslog.h"
 
 #if defined(NRF52_SERIES)
 #include "mpsl_clock.h"
 
 #if defined(NRFX_LFRC_CAL_LOG)
 #include "app_evt_handler.h"
-#include "syslog.h"
 #endif
 
 // The nRF52 SDC library accepts external HFCLK and LFCLK control.
@@ -148,7 +148,6 @@ static const mpsl_clock_hfclk_ctrl_source_t s_MpslExternalHf = {
 //#define DEBUG_ENABLE
 
 #ifdef DEBUG_ENABLE
-#include "syslog.h"
 #define DEBUG_PRINTF(...)		SysLogPrintf(SysLogGet(), __VA_ARGS__)
 #else
 #define DEBUG_PRINTF(...)
@@ -200,6 +199,29 @@ static volatile uint32_t s_NvmSigStart = 0;
 static volatile uint32_t s_NvmSigBlocked = 0;
 static volatile uint32_t s_NvmSigOther = 0;
 static volatile uint32_t s_NvmSigAbnormal = 0;
+
+// Failure details for the current operation. Capture only values in the
+// callback; the synchronous caller prints them after its wait has ended.
+static volatile int32_t s_NvmRequestError = 0;
+static volatile uint32_t s_NvmFailureSignal = UINT32_MAX;
+
+static void NvmTraceFailure(const char *pStage, int32_t Raw, int Res,
+							uint32_t BudgetUs)
+{
+	if (__get_IPSR() != 0U)
+	{
+		return;
+	}
+
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: %s raw=%ld res=%d budget=%lu len=%lu\r\n",
+		pStage, (long)Raw, Res, (unsigned long)BudgetUs,
+		(unsigned long)s_NvmNextReq.params.earliest.length_us);
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: start=%lu blocked=%lu other=%lu signal=%lu\r\n",
+		(unsigned long)s_NvmSigStart, (unsigned long)s_NvmSigBlocked,
+		(unsigned long)s_NvmSigOther, (unsigned long)s_NvmFailureSignal);
+}
 
 // Weak reference to the NVM interface. It is declared here on top of the
 // declaration in nvm_mcu_intrf.h so that this file does not pull the NVM driver
@@ -257,6 +279,7 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 		mpsl_timeslot_session_id_t SessionId, uint32_t Signal)
 {
 	uint32_t remainUs;
+	int32_t r;
 	mpsl_timeslot_signal_return_param_t *pRet = &s_NvmRetParam;
 
 	(void)SessionId;
@@ -304,8 +327,11 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 			if (s_pNvmOp != nullptr)
 			{
 				NvmBuildReq(&s_NvmNextReq, s_pNvmOp->StepBudgetUs);
-				if (mpsl_timeslot_request(s_NvmSessionId, &s_NvmNextReq) != 0)
+				r = mpsl_timeslot_request(s_NvmSessionId, &s_NvmNextReq);
+				if (r != 0)
 				{
+					s_NvmRequestError = r;
+					s_NvmFailureSignal = Signal;
 					s_NvmResult = -EIO;
 					s_bNvmDone = true;
 					NvmOpFinish(-EIO);
@@ -323,6 +349,7 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 		default:
 			s_NvmSigOther = s_NvmSigOther + 1;
 			s_NvmSigAbnormal = Signal;
+			s_NvmFailureSignal = Signal;
 			s_NvmResult = -EIO;
 			s_bNvmDone = true;
 			NvmOpFinish(-EIO);
@@ -362,6 +389,8 @@ static int NvmArbiterRun(void *pRequest)
 
 	s_bNvmDone = false;
 	s_NvmResult = 0;
+	s_NvmRequestError = 0;
+	s_NvmFailureSignal = UINT32_MAX;
 	s_pNvmOp = pOp;
 	__DMB();
 
@@ -371,6 +400,7 @@ static int NvmArbiterRun(void *pRequest)
 	if (r != 0)
 	{
 		s_pNvmOp = nullptr;
+		NvmTraceFailure("request", r, -EIO, pOp->StepBudgetUs);
 
 		return -EIO;
 	}
@@ -391,10 +421,8 @@ static int NvmArbiterRun(void *pRequest)
 			// and ends its window without touching anything of ours.
 			s_pNvmOp = nullptr;
 
-			DEBUG_PRINTF("MPSL nvm: timeout, start %lu blocked %lu other %lu\r\n",
-						 (unsigned long)s_NvmSigStart,
-						 (unsigned long)s_NvmSigBlocked,
-						 (unsigned long)s_NvmSigOther);
+			NvmTraceFailure("timeout", s_NvmRequestError, -ETIMEDOUT,
+							pOp->StepBudgetUs);
 
 			return -ETIMEDOUT;
 		}
@@ -406,8 +434,8 @@ static int NvmArbiterRun(void *pRequest)
 
 	if (result != 0)
 	{
-		DEBUG_PRINTF("MPSL nvm: failed %d, abnormal signal %lu\r\n",
-					 result, (unsigned long)s_NvmSigAbnormal);
+		NvmTraceFailure("complete", s_NvmRequestError, result,
+						pOp->StepBudgetUs);
 	}
 
 	return result;
