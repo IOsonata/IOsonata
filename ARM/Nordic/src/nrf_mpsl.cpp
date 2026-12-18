@@ -172,6 +172,16 @@ static const mpsl_clock_hfclk_ctrl_source_t s_MpslExternalHf = {
 #define MPSL_NVM_TIMEOUT_MS			2000
 #endif
 
+// Preserve the assert before logging: UART completion may be blocked by the
+// faulting interrupt. These values remain inspectable until reset.
+static volatile struct {
+	const char *pFile;
+	uint32_t Line;
+	uint32_t Ipsr;
+	uint32_t Primask;
+	uint32_t Basepri;
+} s_MpslAssertInfo;
+
 // Session memory, word aligned as MPSL requires. One session.
 static uint8_t __attribute__((aligned(4))) s_NvmSessionMem[MPSL_TIMESLOT_CONTEXT_SIZE];
 static mpsl_timeslot_session_id_t s_NvmSessionId;
@@ -505,7 +515,29 @@ void MpslNvmArbiterStop(void)
 
 static void MpslAssert(const char * const file, const uint32_t line)
 {
-	DEBUG_PRINTF("MPSL Fault: %s, %d\n", file, line);
+	const char *name = file == nullptr ? "(unknown)" : file;
+	const char *p;
+
+	s_MpslAssertInfo.pFile = file;
+	s_MpslAssertInfo.Line = line;
+	s_MpslAssertInfo.Ipsr = __get_IPSR();
+	s_MpslAssertInfo.Primask = __get_PRIMASK();
+	s_MpslAssertInfo.Basepri = __get_BASEPRI();
+
+	// Keep the source name and line within the bench's 128-byte log record.
+	// The full path is retained above for inspection with a debugger.
+	for (p = name; *p != 0; p++)
+	{
+		if (*p == '/' || *p == '\\')
+		{
+			name = p + 1;
+		}
+	}
+	SysLogPrintf(SysLogGet(),
+		"MPSL ASSERT: line=%lu ipsr=%lu pm=%lu bp=%lu file=%.64s\r\n",
+		(unsigned long)line, (unsigned long)s_MpslAssertInfo.Ipsr,
+		(unsigned long)s_MpslAssertInfo.Primask,
+		(unsigned long)s_MpslAssertInfo.Basepri, name);
 	while(1);
 }
 
