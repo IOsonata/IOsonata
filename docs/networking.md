@@ -238,8 +238,8 @@ This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
 The remaining station OS callbacks, radio initialization, country selection,
 scanning, WPA authentication and association still need integration. The
-identity/time, fixed-memory, interrupt, timer, PHY/MAC, station-notification and
-control callbacks below are included in this link check, together with the
+system, diagnostic, fixed-memory, interrupt, timer, PHY/MAC, station-notification
+and control callbacks below are included in this link check, together with the
 pinned regulatory tables. There is no Wi-Fi application to flash yet.
 
 ### ESP32-C6 foreground control
@@ -300,10 +300,10 @@ read-only and resolve in the station archive link. Applying the application's
 country and verifying channel/TX-power behavior on hardware remain part of
 station startup and board validation.
 
-### ESP32-C6 identity and elapsed time
+### ESP32-C6 system services
 
 The private [system callbacks](../RISCV/Espressif/src/wifi_sys_esp32c6.cpp)
-follow the existing C6 adapter pattern. `Esp32WifiSystemInit()` binds nine
+follow the existing C6 adapter pattern. `Esp32WifiSystemInit()` binds fifteen
 entries after `SystemInit()`, before station initialization. It reports real
 chip operation and reads the factory MAC from eFuse in network byte order.
 The pinned archive's `wifi_init_process` requests both station and SoftAP
@@ -316,17 +316,65 @@ counter. `_get_time` writes the pinned supplicant ABI's 64-bit seconds and
 32-bit microseconds fields; `_log_timestamp` returns 32-bit milliseconds with
 normal wrap. These are elapsed times since boot, not calendar time. No Timer
 device, alarm, callback or interrupt mask is added. The DPORT stall and RTC
-isolation entries are empty, as in the pinned C6 adapter; radio power and
-clock control remain separate.
+isolation entries are empty, as in the pinned C6 adapter. The APB request/release
+entries likewise match its `CONFIG_PM_ENABLE`-off behavior. The initial station
+profile is always awake; these entries do not force the C6 APB to 80 MHz.
+Radio power and clock control remain separate.
+
+The vendor's `hal_init` and power-management parameter calculations require
+`_slowclk_cal_get`. It reads the Q19 microsecond period already stored in
+LP_AON_STORE1 by the existing `SystemOscInit()` / `SystemLowFreqClockSelect()`
+implementation and shifts it to the Wi-Fi ABI's Q12 representation. It neither
+selects nor recalibrates an oscillator. Station startup must establish a valid
+LF calibration before calling the vendor; a zero stored value stays zero.
+This callback alone does not implement modem sleep or retention.
+
+`_rand`, `_random` and `_get_random` use the existing C6 hardware random-byte
+accessor. Sampling waits at least 16 us per byte using SYSTIMER, including its
+physical counter rollover. Only the RNG clock bit is temporarily enabled and
+restored; unrelated clock bits retain their current values. No ADC/SAR entropy
+source is enabled while Wi-Fi uses the analog hardware. The PHY must be active
+for RF entropy, as required by the pinned vendor random service. This is a
+radio callback, not a replacement for the independent `CryptoRng` driver.
+The hardware RNG driver, Bluetooth random callback and all clock/timer drivers
+are unchanged.
 
 Run `python3 tests/esp32/run_wifi_system.py` with the RISC-V toolchain, Unicorn
-and pyelftools. It executes the production callbacks and counter reads at O0
-and Os, checking MAC byte order, the AP byte increment, unsupported types,
-ABI layout, second boundaries, 32-bit timestamp wrap, full counter width and
-preservation of enabled/disabled interrupt state. It links without a Timer
-driver or unresolved-symbol suppression. eFuse and SYSTIMER registers are
-modeled; radio startup and board timing are not exercised. RNG, logging and
-station startup remain pending.
+and pyelftools. It executes the production callbacks and register accesses at O0
+and Os, checking MAC byte order, ABI layout, second boundaries, timestamp wrap,
+full counter width, Q19-to-Q12 conversion and 40 random-sampling cases per build.
+These cover partial/unaligned buffers, invalid inputs, pacing, physical counter
+rollover and preservation of RNG clock bits and enabled/disabled interrupts.
+It links without a Timer driver, ADC driver, heap or unresolved-symbol
+suppression. MMIO is modeled; this does not measure entropy or RF timing on a
+board, or start the station.
+
+### ESP32-C6 vendor diagnostics
+
+The private [logging adapter](../RISCV/Espressif/src/wifi_log_esp32c6.cpp)
+connects `_log_write` and `_log_writev` through `Esp32WifiLogInit()`. The pinned
+archive's `net80211_printf`, `pp_printf`, `phy_printf` and `mesh_printf` imports
+also forward to the existing global SysLog. The mesh print symbol is an archive
+link requirement; it does not enable Wi-Fi mesh.
+
+Configure SysLog before radio initialization to retain startup diagnostics.
+Its existing configuration selects storage, full-store policy, transport and
+optional timestamps. The adapter creates none of those resources. A dormant
+logger remains silent. Vendor formatting, line endings and log-level filtering
+are retained; each callback fragment occupies one SysLog record. In particular,
+`wifi_log` emits its prefix, message and newline as three records. Size the store
+accordingly; the logger's configured record width still determines truncation.
+For vendor logs with their own timestamp, `SysLogInitNoTimer()` avoids adding
+another timestamp. Applications continue using the ordinary SysLog API.
+
+Run `python3 tests/esp32/run_wifi_logging.py`. At O0 and Os, 28 cases per build
+execute the pinned archive's actual `wifi_log`, the adapter, SysLog, CFifo,
+DeviceIntrf and the toolchain's integer formatter. Checks cover both variadic
+ABIs, error messages, filtering, dormant logging, truncation, full storage and
+partial transfers through an application test sink. No UART driver is replaced
+or modified. The executable is fully linked and checks that formatting does
+not request heap storage. This verifies diagnostics integration, not a board
+console or complete station startup.
 
 ### ESP32-C6 PHY and MAC clocks
 

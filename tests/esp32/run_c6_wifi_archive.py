@@ -73,7 +73,9 @@ def main():
                     'RISCV/Espressif/src/system_clock_esp32.c',
                     'RISCV/Espressif/src/wifi_notify_esp32c6.cpp',
                     'RISCV/Espressif/src/wifi_ctrl_esp32c6.cpp',
-                    'RISCV/Espressif/src/wifi_reg_esp32c6.cpp'):
+                    'RISCV/Espressif/src/wifi_reg_esp32c6.cpp',
+                    'RISCV/Espressif/src/wifi_log_esp32c6.cpp',
+                    'src/syslog.cpp', 'src/device_intrf.cpp', 'RISCV/src/iatomic.c'):
             obj = out / (Path(src).stem + '.o')
             compiler = cxx + ['-std=gnu++23', '-fno-exceptions', '-fno-rtti'] if src.endswith('.cpp') else cc
             subprocess.run([*compiler, *flags, '-c', src, '-o', obj], cwd=ROOT, check=True)
@@ -93,7 +95,8 @@ def main():
         radio = symbols(nm, objects[15])
         notify = symbols(nm, objects[17])
         control = symbols(nm, objects[18])
-        roots = [name for table in (frame, events, memory, interrupts, timers, system, radio, notify, control)
+        logging = symbols(nm, objects[20])
+        roots = [name for table in (frame, events, memory, interrupts, timers, system, radio, notify, control, logging)
                  for name, kind in table.items() if kind == 'T']
         if not roots:
             sys.exit('Missing frame driver entry points')
@@ -110,7 +113,7 @@ def main():
         # This relocatable link intentionally leaves the C runtime to the
         # application link. Queue copies may emit these compiler calls.
         runtime = {'memcpy', 'memset', '__udivdi3', '__umoddi3'}
-        for table in (events, memory, interrupts, timers, system, radio, notify, control):
+        for table in (events, memory, interrupts, timers, system, radio, notify, control, logging):
             for name, kind in table.items():
                 if kind == 'U' and name not in runtime and linked.get(name, 'U') == 'U':
                     sys.exit(f'Missing Wi-Fi callback function or state: {name}')

@@ -214,11 +214,23 @@ int32_t Esp32WifiControlStatus(void);
 int64_t Esp32WifiTime(void);
 
 // Bind chip identification, factory station/SoftAP MAC addresses, elapsed
-// time and the pinned C6 adapter's empty DPORT/RTC-isolation callbacks.
+// time, radio random bytes and the pinned C6 adapter's empty DPORT/RTC/
+// non-PM APB callbacks. The slow-clock callback reads SystemOscInit's stored
+// calibration (Q19 -> Q12), without recalibrating or changing the LF clock.
+// Random sampling waits 16 us per byte using SYSTIMER; it temporarily enables
+// the RNG clock, preserving its prior state and unrelated clock bits. It does
+// not enable SAR entropy. The PHY must be active for RF entropy, as with the
+// pinned vendor esp_random. This is not the standalone CryptoRng API.
 // Call after SystemInit on the station owner, before radio startup. Time is
 // since boot, not a calendar clock. No timer, radio or interrupt is claimed.
 // Other OS callbacks and the version/magic remain the station owner's job.
 bool Esp32WifiSystemInit(Esp32WifiOsi_t *pOsi);
+
+// Bind vendor log callbacks to the existing global SysLog. Configure that
+// logger normally before startup to retain/output vendor diagnostics. The
+// archive supplies formatting and filtering; each callback fragment is one
+// SysLog record. No logger, transport, timestamp timer or heap is created.
+bool Esp32WifiLogInit(Esp32WifiOsi_t *pOsi);
 
 // Bind the PHY, country-table, MAC clock and MAC reset callbacks. Startup,
 // commands and shutdown share the foreground station owner. Init acquires no

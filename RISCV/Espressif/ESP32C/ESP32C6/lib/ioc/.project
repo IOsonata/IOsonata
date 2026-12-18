@@ -2532,6 +2532,11 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_timer_esp32c6.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/net/wifi_log_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_log_esp32c6.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/net/wifi_sys_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_sys_esp32c6.cpp</locationURI>
