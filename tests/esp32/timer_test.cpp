@@ -97,8 +97,8 @@ struct Register {
 };
 #define ESP32_REG32(addr) Register{uintptr_t(addr)}
 #include "../../RISCV/Espressif/src/timer_esp32.cpp"
-#include "../../RISCV/Espressif/src/esp32xx_irq.c"
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#include "../../RISCV/Espressif/src/interrupt_esp32.c"
+#if defined(ESP32C5) || defined(ESP32C61)
 #include "../../RISCV/Espressif/src/Vectors_esp32.c"
 #else
 static Esp32IrqHandler s_HostHandlers[32];
@@ -176,10 +176,7 @@ int main()
 		PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	assert(mapped == reinterpret_cast<void *>(ESP32_CLIC_BASE));
 #endif
-#if defined(ESP32C2)
-	assert(ESP32_TIMG_COUNT == 1 && s_TimerSources[0] == 23);
-	assert(ESP32_TIMER_APB_HZ == 40000000);
-#elif defined(ESP32C3)
+#if defined(ESP32C3)
 	assert(s_TimerSources[0] == 32 && s_TimerSources[1] == 34);
 #elif defined(ESP32C5)
 	assert(s_TimerSources[0] == 57 && s_TimerSources[1] == 59);
@@ -212,7 +209,7 @@ int main()
 		assert(s_Regs[ESP32_INTMTX_BASE + s_TimerSources[dev] * 4] ==
 			ESP32_TIMER_CPUINT + dev + ESP32_INTMTX_CPU_OFFSET);
 		base = s_TimerBases[dev];
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 		assert(s_Regs[ESP32_SYSTEM_BASE + 0x10] & (1U << (dev == 0 ? 13 : 15)));
 		assert(s_Regs[base + 0xFC] & (1U << 30));
 #else
@@ -267,9 +264,7 @@ int main()
 	assert(Esp32ClockSelect(0, &divider) == ESP32_TIMER_APB_HZ / 2);
 	assert(Esp32ClockSelect(1, &divider) == ESP32_TIMER_APB_HZ / ESP32_TIMER_MAX_DIV);
 	// 80 MHz / 2 = 40 MHz, / 3 = 26.67 MHz: 33 MHz must choose / 3.
-#if !defined(ESP32C2)
 	assert(Esp32ClockSelect(33000000, &divider) == 26666666);
-#endif
 	actual = Esp32PeriodToTicks(1000, UINT64_MAX, &ticks);
 	assert(actual > UINT64_MAX - 1000000);
 	assert(ticks <= ESP32_TIMER_MAX_TICKS);

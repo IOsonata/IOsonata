@@ -17,7 +17,6 @@ GROUP( -lstdc++ -lgcc -lc)
 
 /* Direct Boot, flash offset zero. Reserve upper SRAM used by ROM.
  * Memory limits checked against ESP-IDF v5.5.1 esp32c61 memory.ld.in.
- * C2 reserves cache SRAM and uses separate instruction/data aliases.
  */
 MEMORY
 {

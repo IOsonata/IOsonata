@@ -136,9 +136,9 @@ bool AppEvtHandlerExec(void);
  *
  * Called with an empty event queue: by AppEvtHandlerExec after an event was
  * refused, and by AppRun before it waits. The weak default checks linked USB,
- * Bluetooth, LTE, GNSS and IP subsystems. An application may override it to select
- * its checks or add others and report whether its system is idle. Checks may
- * queue work; AppRun also checks AppEvtHandlerPending before waiting. This
+ * Bluetooth, LTE, GNSS, Wi-Fi and IP subsystems. An application may override it
+ * to select its checks or add others and report whether its system is idle.
+ * Checks may queue work; AppRun also checks AppEvtHandlerPending before waiting. This
  * function does not drain events.
  *
  * An RTOS calls each subsystem's status check from its owning worker after

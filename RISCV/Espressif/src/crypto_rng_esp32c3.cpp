@@ -41,6 +41,7 @@ SOFTWARE.
 #include "coredev/interrupt.h"
 #include "coredev/system_core_clock.h"
 #include "crypto/icrypto.h"
+#include "rng_esp32c3.h"
 
 #ifndef ESP32_RNG_TEST
 #include "idelay.h"
@@ -55,10 +56,6 @@ volatile uint32_t g_Esp32C3RngStage;
 volatile uint32_t g_Esp32C3RngError;
 volatile uint32_t g_Esp32C3RngCallCount;
 
-#ifndef ESP32_RNG_REG
-#define ESP32_RNG_REG(Addr) (*(volatile uint32_t *)(uintptr_t)(Addr))
-#endif
-
 // ESP32-C3 register map: RTC_CNTL, SYSTEM, APB_SARADC, SYSCON.
 // See the ESP32-C3 TRM and ESP-IDF v5.4 bootloader_random_esp32c3.c.
 #define RNG_RTC_SENSOR_CTRL		(ESP32_LP_MGNT_BASE + 0x11CU)
@@ -72,7 +69,6 @@ volatile uint32_t g_Esp32C3RngCallCount;
 #define RNG_ADC_PATTERN2		(ESP32_ADC_BASE + 0x01CU)
 #define RNG_ADC_DMA_CONF		(ESP32_ADC_BASE + 0x050U)
 #define RNG_ADC_CLK_CONF		(ESP32_ADC_BASE + 0x054U)
-#define RNG_DATA			(ESP32_SYSCON_BASE + 0x0B0U)
 
 #define RNG_ADC_CLK_MASK		(1U << 28)
 #define RNG_ADC_TIMER_EN		(1U << 24)
@@ -353,8 +349,8 @@ CRYPTO_STATUS Esp32C3RngFill(uint8_t *pOut, size_t Len)
 	}
 	if (ok)
 	{
-		(void)(uint32_t)ESP32_RNG_REG(RNG_DATA);
-		(void)(uint32_t)ESP32_RNG_REG(RNG_DATA);
+		(void)Esp32C3RngWord();
+		(void)Esp32C3RngWord();
 		g_Esp32C3RngStage = 8U;
 	}
 	for (i = 0U; i < Len && ok; i += n)
@@ -367,7 +363,7 @@ CRYPTO_STATUS Esp32C3RngFill(uint8_t *pOut, size_t Len)
 			g_Esp32C3RngError = 4U;
 			break;
 		}
-		value = ESP32_RNG_REG(RNG_DATA);
+		value = Esp32C3RngWord();
 
 		if (i != 0U && value == last)
 		{

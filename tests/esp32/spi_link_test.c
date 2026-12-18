@@ -5,7 +5,7 @@
 Copyright (c) 2026 I-SYST inc. All rights reserved.
 ----------------------------------------------------------------------------*/
 #include "coredev/spi.h"
-#include "esp32xx_spi.h"
+#include "spi_esp32.h"
 static const IOPinCfg_t s_Pins[] = {
 	{0, 6, ESP32_PINOP_SPI2_SCK, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL},
 	{0, 7, ESP32_PINOP_SPI2_MISO, IOPINDIR_INPUT, IOPINRES_NONE, IOPINTYPE_NORMAL},

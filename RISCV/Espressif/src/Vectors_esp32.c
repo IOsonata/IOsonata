@@ -1,21 +1,21 @@
 /**-------------------------------------------------------------------------
 @file Vectors_esp32.c
-@brief Shared C2 INTC and production C5/C61 CLIC trap dispatch.
+@brief Shared production C5/C61 CLIC trap dispatch.
 
 C3/C6 retain their existing vector files. This file is linked with
-esp32xx_irq.c on C2/C5/C61. The first IRQ installation initializes the
+interrupt_esp32.c on C5/C61. The first IRQ installation initializes the
 controller and trap entry with MIE masked; startup may initialize it earlier.
 CLIC uses non-vectored slots, so mtvec points to the trap function (MODE=3),
-not to a jump table. C2 uses a 256-byte aligned instruction vector table.
+not to a jump table.
 
 @license MIT License
 Copyright (c) 2026 I-SYST inc. All rights reserved.
 ----------------------------------------------------------------------------*/
 #include <stdint.h>
 #include <stdbool.h>
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 
 static Esp32IrqHandler volatile s_CpuHandlers[32];
 static Esp32IrqHandler volatile s_SourceHandlers[ESP32_INTMTX_NUM_SOURCES];
@@ -23,25 +23,6 @@ static volatile uint32_t s_ActiveCpu;
 static bool s_VectorsReady;
 
 void RISCV_TrapHandler(void);
-
-#if defined(__riscv) && defined(ESP32C2)
-__asm__(
-	".pushsection .iram.text.vectors,\"ax\",@progbits\n"
-	".option push\n"
-	".option norvc\n"
-	".balign 256\n"
-	".global RISCV_VectorTable\n"
-	".type RISCV_VectorTable, @function\n"
-	"RISCV_VectorTable:\n"
-	".rept 32\n"
-	"jal x0, RISCV_TrapHandler\n"
-	".endr\n"
-	".size RISCV_VectorTable, . - RISCV_VectorTable\n"
-	".option pop\n"
-	".popsection\n"
-);
-extern void RISCV_VectorTable(void);
-#endif
 
 void Esp32InitVectors(void)
 {
@@ -62,31 +43,19 @@ void Esp32InitVectors(void)
 	__asm volatile("csrrci %0, mstatus, 8" : "=r"(state) : : "memory");
 #endif
 	ESP32_INTMTX_CLOCK_GATE_REG = 1;
-#if defined(ESP32C2)
-	ESP32_CPU_INT_ENABLE_REG = 0;
-	ESP32_CPU_INT_TYPE_REG = 0;
-	ESP32_CPU_INT_CLEAR_REG = UINT32_MAX;
-	ESP32_CPU_INT_CLEAR_REG = 0;
-	ESP32_CPU_INT_THRESH_REG = 0;
-#else
 	for (slot = 0; slot < ESP32_CLIC_INT_COUNT; slot++)
 	{
 		ClicDisableSlot(ESP32_CLIC_CTRL_BASE, slot, ESP32_CLIC_INT_COUNT);
 	}
 	ESP32_CLIC_INT_CONFIG_REG = ESP32_CLIC_NLBITS;
-#endif
 	for (source = 0; source < ESP32_INTMTX_NUM_SOURCES; source++)
 	{
 		ESP32_INTMTX_SOURCE_MAP_REG(source) = ESP32_INTMTX_DISABLED_MAP;
 	}
 #if defined(__riscv)
-#if defined(ESP32C2)
-	vector = (uintptr_t)RISCV_VectorTable | 1U;
-#else
 	vector = (uintptr_t)RISCV_TrapHandler | 3U;
 	// Production C5/C61 have standard mintthresh. Priority zero is masked.
 	__asm volatile("csrw 0x347, %0" : : "r"(0x1FU) : "memory");
-#endif
 	__asm volatile("csrw mtvec, %0" : : "r"(vector) : "memory");
 	__asm volatile("fence iorw, iorw" : : : "memory");
 #endif

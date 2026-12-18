@@ -64,7 +64,8 @@ def main():
             exe = out / opt
             run(['g++', '-fsanitize=address,undefined', *objects, '-o', exe])
             os.environ['ASAN_OPTIONS'] = 'detect_leaks=0'
-            print(opt + ': ' + run([exe]).strip(), flush=True)
+            for medium in ('ethernet', 'wifi'):
+                print(opt + ' ' + medium + ': ' + run([exe, medium]).strip(), flush=True)
     arm = shutil.which('arm-none-eabi-g++')
     if arm:
         inc = ['-I' + str(ROOT / p) for p in ('include', 'include/net/lwip', 'ARM/include',

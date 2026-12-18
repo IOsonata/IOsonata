@@ -7,8 +7,8 @@ The archive registers interrupt, memory, event and timer callbacks through
 esp_register_ext_funcs and esp_register_npl_funcs. The task creation callback
 performs the one-time radio setup. Deferred events run through BtEvtQue().
 
-@author	IOsonata contributors
-@date	Dec. 2026
+@author	Hoang Nguyen Hoan
+@date	Dec. 14, 2026
 
 @license
 
@@ -45,12 +45,12 @@ SOFTWARE.
 #include "esp32xx.h"
 #include "coredev/system_core_clock.h"
 #include "system_modem_esp32c6.h"
-#include "esp32xx_irq.h"
-#include "esp32_bt_phy.h"
+#include "phy_esp32.h"
+#include "interrupt_esp32.h"
+#include "bt_phy_esp32.h"
 #include "idelay.h"
 #include "rng_esp32c6.h"
 #include "bt_osi_esp32c6.h"
-#include "bt_esp32c6_private.h"
 
 typedef struct ble_npl_event Event_t;
 typedef struct ble_npl_eventq Queue_t;
@@ -62,6 +62,14 @@ extern int esp_register_npl_funcs(Esp32BtNpl_t *);
 extern int ble_osi_coex_funcs_register(Esp32BtCoex_t *);
 extern int esp_ble_register_bb_funcs(void);
 extern int r_ble_controller_init(esp_bt_controller_config_t *);
+extern int r_ble_controller_disable(void);
+extern int r_ble_controller_deinit(void);
+extern void base_stack_disable(void);
+extern void base_stack_deinitEnv(void);
+extern void sync_stack_deinitEnv(void);
+extern void adv_stack_deinitEnv(void);
+extern void conn_stack_deinitEnv(void);
+extern void r_esp_ble_msys_deinit(void);
 extern int base_stack_initEnv(void);
 extern int adv_stack_initEnv(void);
 extern int sync_stack_initEnv(void);
@@ -80,13 +88,16 @@ extern void r_ble_hci_trans_cfg_ll(int (*)(uint8_t *, void *), void *,
 								  int (*)(struct os_mbuf *, void *), void *);
 extern void r_ble_ll_hci_cmd_proc(Event_t *);
 extern uint32_t r_hal_timer_read(void);
+extern void bt_bb_v2_init_cmplx(int Print);
+int __real_r_ble_hw_encrypt_block(uint8_t *pBlock);
+int __wrap_r_ble_hw_encrypt_block(uint8_t *pBlock);
 }
 
 #define BT_MAC_SOURCE 4
 #define BT_RTC_SOURCE 7
 
-/* Fixed block counts cover the pinned one-set configuration, including
- * advertising records released and reused between enable commands. */
+// Fixed block counts cover the pinned one-set configuration, including
+// advertising records released and reused between enable commands.
 typedef struct {
 	uint8_t *pData;
 	uint16_t Size;
@@ -110,8 +121,8 @@ typedef struct {
 	int Cpu;
 } BtIrq_t;
 
-/* Controller 898f73c keeps its alarms on the same queue as radio wakeup.
- * Timer 5 is the archive's modem timer. System Core owns its clock. */
+// Controller 898f73c keeps its alarms on the same queue as radio wakeup.
+// Timer 5 is the archive's modem timer. System Core owns its clock.
 typedef struct {
 	void *pTimer;
 	void (*Handler)(void *);
@@ -135,7 +146,7 @@ typedef struct {
 	bool Active;
 } LlCallout_t;
 
-/* One contiguous DMA window. Keep allocator metadata outside it. */
+// One contiguous DMA window. Keep allocator metadata outside it.
 typedef struct {
 	uint64_t Block16x32[16 * 32 / 8];
 	uint64_t Block32x32[32 * 32 / 8];
@@ -187,6 +198,12 @@ static esp_bt_controller_config_t s_Cfg = {
 
 static volatile int s_Status;
 static bool s_Started;
+static bool s_Stopping;
+static bool s_ControllerInitialized;
+static bool s_ControllerEnabled;
+static bool s_BaseEnabled;
+static bool s_MsysInitialized;
+static unsigned s_StackCount;
 static uint32_t s_LastTick;
 static uint32_t s_ElapsedMs;
 static bool s_PhyEnabled;
@@ -221,7 +238,7 @@ static volatile bool s_Retry;
 static BtIrq_t s_Mac = { NULL, NULL, BT_MAC_SOURCE, 16 };
 static BtIrq_t s_Rtc = { NULL, NULL, BT_RTC_SOURCE, 17 };
 
-/* Link layer, scanner and up to two connections across both roles. */
+// Link layer, scanner and up to two connections across both roles.
 static LlCallout_t s_Callouts[16];
 
 static uint32_t Enter(void);
@@ -238,6 +255,7 @@ static bool EventQueued(Event_t *pEvt);
 static void *EventArg(Event_t *pEvt);
 static void EventSetArg(Event_t *pEvt, void *pArg);
 static void QueueInit(Queue_t *pQue);
+static void QueueDelete(Queue_t *pQue);
 static bool QueueEmpty(Queue_t *pQue);
 static Event_t *QueueGet(Queue_t *pQue, uint32_t Wait);
 static void MacIrq(void);
@@ -276,6 +294,7 @@ static Esp32BtExt_t s_Ext = {
 
 static Esp32BtNpl_t s_Npl = {
 	.p_ble_npl_eventq_init = QueueInit,
+	.p_ble_npl_eventq_deinit = QueueDelete,
 	.p_ble_npl_eventq_get = QueueGet,
 	.p_ble_npl_eventq_put = EventPut,
 	.p_ble_npl_eventq_remove = EventRemove,
@@ -458,7 +477,7 @@ static void EventDispatch(uint32_t Ticket, void *pCtx)
 {
 	LlEvent_t *p = (LlEvent_t *)pCtx;
 	uint32_t state = Enter();
-	bool run = p->Ticket == Ticket;
+	bool run = !s_Stopping && p->Ticket == Ticket;
 
 	if (run)
 	{
@@ -477,8 +496,8 @@ static void EventPut(Queue_t *pQue, Event_t *pEvt)
 	LlEvent_t *p = (LlEvent_t *)pEvt->event;
 	uint32_t state;
 
-	/* Commands complete synchronously, including the initial HCI Reset. */
-	if (!p)
+	// Commands complete synchronously, including the initial HCI Reset.
+	if (!p || s_Stopping)
 	{
 		return;
 	}
@@ -502,7 +521,7 @@ static void EventPut(Queue_t *pQue, Event_t *pEvt)
 	Leave(state);
 }
 
-/* Retry in ticket order after the application has drained the queue. */
+// Retry in ticket order after the application has drained the queue.
 void Esp32C6OsiCheckStatus(void)
 {
 	uint32_t state;
@@ -559,8 +578,13 @@ static void QueueInit(Queue_t *pQue)
 	pQue->eventq = pQue;
 }
 
-/* The archive flushes pending events on HCI Reset. Invalidate their
- * tickets so a stale BtEvtQue entry cannot run a newly posted event. */
+static void QueueDelete(Queue_t *pQue)
+{
+	pQue->eventq = NULL;
+}
+
+// The archive flushes pending events on HCI Reset. Invalidate their
+// tickets so a stale BtEvtQue entry cannot run a newly posted event.
 static bool QueueEmpty(Queue_t *pQue)
 {
 	unsigned i;
@@ -646,8 +670,8 @@ static uint32_t Random(void)
 	uint32_t word = 0;
 	unsigned i;
 
-	/* ESP-IDF v5.5.1 hw_random.c samples one byte at a time on C6.
-	 * The LL checks transitions in bits 10..15 of each candidate. */
+	// ESP-IDF v5.5.1 hw_random.c samples one byte at a time on C6.
+	// The LL checks transitions in bits 10..15 of each candidate.
 	for (i = 0; i < 4; i++)
 	{
 		usDelay(16);
@@ -776,7 +800,7 @@ static int CalloutStart(Callout_t *pCall, uint32_t Ticks)
 	if (p && rate && Ticks <= INT32_MAX / rate)
 	{
 		CalloutStop(pCall);
-		/* Bind after controller initialization, when the timer exists. */
+		// Bind after controller initialization, when the timer exists.
 		if (r_hal_timer_set_cb(5, &p->Alarm, CalloutExpired, p) == 0)
 		{
 			expiry = r_hal_timer_read() + (Ticks ? Ticks : 1U) * rate;
@@ -805,7 +829,7 @@ static void ResetModem(uint8_t Options, uint8_t Start)
 
 static void CoexStatus(uint32_t Type, uint32_t Status)
 {
-	/* No Wi-Fi coexistence client. */
+	// No Wi-Fi coexistence client.
 }
 
 static void ControllerAssert(uint32_t Line, const char *pFile, uint32_t A, uint32_t B)
@@ -814,8 +838,8 @@ static void ControllerAssert(uint32_t Line, const char *pFile, uint32_t A, uint3
 	__builtin_trap();
 }
 
-/* Replace the pinned archive's LL entry with its one-time PHY and HCI
- * setup. No stack, task handle or controller loop is created. */
+// Replace the pinned archive's LL entry with its one-time PHY and HCI
+// setup. No stack, task handle or controller loop is created.
 static int StartLinkLayer(void *pEntry, const char *pName, uint32_t Stack, void *pArg,
 						  uint32_t Priority, void *pHandle, uint32_t Cpu)
 {
@@ -844,29 +868,38 @@ static int ControllerInit(void)
 	unsigned i;
 	int res;
 
+	s_Stopping = false;
 	s_PoolSize = sizeof(BtRadioMem_t);
 	if (!mem || ((uintptr_t)mem & 7U) || g_BtHciCtlrMemPool.Size < sizeof(BtRadioMem_t))
 	{
-		return ESP32_BT_POOL_ERROR;
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MEM_POOL, s_PoolSize);
+		return -18;
 	}
 
-	res = Esp32BtPhyInit();
-
+	if (!Esp32BtPhyEnable())
+	{
+		return -8;
+	}
+	s_PhyEnabled = true;
+	res = Esp32BtPhyCalibrate();
+	// The C6 calibrates on its own modem clocks, which are released here.
+	Esp32C6ModemCalibrationEnd();
 	if (res)
 	{
 		return res;
 	}
-	s_PhyEnabled = true;
-	/* The controller retries indefinitely if the RNG is stopped. */
+	// ESP-IDF v5.5.1 esp_btbb_enable
+	bt_bb_v2_init_cmplx(0);
+	// The controller retries indefinitely if the RNG is stopped.
 	sample = Random();
 	if (sample == Random() && sample == Random())
 	{
 		return -7;
 	}
 	s_Cfg.version_num = Esp32C6Revision();
-	s_Cfg.main_xtal_freq = Esp32XtalClockGet() / 1000000U;
+	s_Cfg.main_xtal_freq = rtc_clk_xtal_freq_get();
 	s_Cfg.cpu_freq_mhz = SystemCoreClockGet() / 1000000U;
-	/* Reset BTMAC, APB, modem security and BLE timer. */
+	// Reset BTMAC, APB, modem security and BLE timer.
 	Esp32C6ModemReset(true);
 	s_Cfg.rtc_freq = SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, timerHz);
 	if (s_Cfg.rtc_freq != timerHz || !s_Cfg.cpu_freq_mhz || !s_Cfg.main_xtal_freq)
@@ -888,24 +921,44 @@ static int ControllerInit(void)
 		return -10;
 	}
 	res = r_ble_controller_init(&s_Cfg);
+	s_ControllerInitialized = res == 0;
 	if (res || s_Status || !r_ble_ll_ctrl_is_inited_check())
 	{
 		return res ? res : -11;
 	}
-	if (base_stack_initEnv() || sync_stack_initEnv() || adv_stack_initEnv() || conn_stack_initEnv())
+	if (base_stack_initEnv())
 	{
 		return -12;
 	}
+	s_StackCount = 1;
+	if (sync_stack_initEnv())
+	{
+		return -12;
+	}
+	s_StackCount = 2;
+	if (adv_stack_initEnv())
+	{
+		return -12;
+	}
+	s_StackCount = 3;
+	if (conn_stack_initEnv())
+	{
+		return -12;
+	}
+	s_StackCount = 4;
 	if (r_esp_ble_msys_init(128, 320, 12, 8, 0))
 	{
 		return -13;
 	}
+	s_MsysInitialized = true;
 	Esp32BtPhyAddress(addr);
 	if (r_esp_ble_ll_set_public_addr(addr) || base_stack_enable())
 	{
 		return -14;
 	}
+	s_BaseEnabled = true;
 	res = r_ble_controller_enable(1);
+	s_ControllerEnabled = res == 0;
 	if (res || !s_Started || !s_Mac.Handler || !s_Rtc.Handler)
 	{
 		return res ? res : -15;
@@ -913,21 +966,77 @@ static int ControllerInit(void)
 	return 0;
 }
 
-// The archive cannot be restarted after partial initialization.
-// Release only the resources acquired by this attempt.
+// Stop controller hardware and timers while the modem clock and DMA window
+// are still held. Only stages acquired by this port may be released.
 void Esp32C6OsiAbort(void)
 {
 	unsigned i;
 	uint32_t state = Enter();
+	int res;
 
-	DisableIrq(&s_Mac);
-	DisableIrq(&s_Rtc);
+	s_Stopping = true;
 	for (i = 0; i < sizeof(s_Event) / sizeof(s_Event[0]); i++)
 	{
 		s_Event[i].Ticket = 0;
 		s_Event[i].Pending = false;
 	}
 	s_Retry = false;
+
+	for (i = 0; i < sizeof(s_Callouts) / sizeof(s_Callouts[0]); i++)
+	{
+		if (s_Callouts[i].pOwner)
+		{
+			CalloutStop(s_Callouts[i].pOwner);
+		}
+	}
+	if (s_ControllerEnabled)
+	{
+		res = r_ble_controller_disable();
+		if (res)
+		{
+			// Preserve clock and RAM ownership if the radio did not stop.
+			s_Status = res;
+			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_ENABLE, res);
+			Leave(state);
+			return;
+		}
+		s_ControllerEnabled = false;
+	}
+	if (s_BaseEnabled)
+	{
+		base_stack_disable();
+		s_BaseEnabled = false;
+	}
+	if (s_MsysInitialized)
+	{
+		r_esp_ble_msys_deinit();
+		s_MsysInitialized = false;
+	}
+	if (s_StackCount >= 4)
+	{
+		conn_stack_deinitEnv();
+	}
+	if (s_StackCount >= 3)
+	{
+		adv_stack_deinitEnv();
+	}
+	if (s_StackCount >= 2)
+	{
+		sync_stack_deinitEnv();
+	}
+	if (s_StackCount >= 1)
+	{
+		base_stack_deinitEnv();
+	}
+	s_StackCount = 0;
+	if (s_ControllerInitialized)
+	{
+		r_ble_controller_deinit();
+		s_ControllerInitialized = false;
+	}
+	memset(s_Callouts, 0, sizeof(s_Callouts));
+	DisableIrq(&s_Mac);
+	DisableIrq(&s_Rtc);
 	s_Started = false;
 	if (!s_Status)
 	{
@@ -950,6 +1059,10 @@ int Esp32C6OsiInit(uint8_t Links, uint8_t Buffers, uint16_t DataLen, int8_t Powe
 {
 	int res;
 
+	if (!s_ControllerInitialized && r_ble_ll_ctrl_is_inited_check())
+	{
+		return -19;
+	}
 	if (!s_Started && !s_Status)
 	{
 		s_Cfg.nimble_max_connections = Links;

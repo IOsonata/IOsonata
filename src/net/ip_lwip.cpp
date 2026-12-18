@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	ip_lwip.cpp
 
-@brief	IPv4 service and connected sockets on an injected Ethernet interface.
+@brief	IPv4 service and connected sockets on an injected network frame interface.
 
 @author	Hoang Nguyen Hoan
 @date	Oct. 20, 2026
@@ -89,10 +89,10 @@ static IpDns_t s_IpDns[4];
 static struct netif s_IpNetif;
 static IpSocket_t s_IpSockets[IP_SOCKET_COUNT];
 static IpListen_t s_IpListen[IP_LISTEN_COUNT];
-static EthernetDev_t *s_pIpEthernet;
+static NetIntrfDev_t *s_pIpIntrf;
 static TimerDev_t *s_pIpTimer;
 static int s_IpTrig;
-static DevIntrfEvtHandler_t s_IpOldEthCallback;
+static DevIntrfEvtHandler_t s_IpOldCallback;
 static uint32_t s_IpLinkTime;
 static uint32_t s_IpRandom = 0x6D2B79F5UL;
 static bool s_IpInitialized;
@@ -101,7 +101,7 @@ static bool s_IpProcessing;
 static bool s_IpDhcp;
 static volatile bool s_IpPending;
 static volatile bool s_IpQueued;
-static uint8_t s_IpFrame[ETHERNET_FRAME_SIZE];
+static uint8_t s_IpFrame[NET_INTRF_FRAME_SIZE];
 
 extern "C" u32_t sys_now(void)
 {
@@ -155,7 +155,7 @@ static void IpTimer(TimerDev_t *pTimer, int TrigNo, void *pCtx)
 	IpWake();
 }
 
-static int IpEthernetEvent(DevIntrf_t *pDev, DEVINTRF_EVT Evt, uint8_t *pData, int Len)
+static int IpIntrfEvent(DevIntrf_t *pDev, DEVINTRF_EVT Evt, uint8_t *pData, int Len)
 {
 	(void)pDev;
 	(void)Evt;
@@ -168,13 +168,20 @@ static int IpEthernetEvent(DevIntrf_t *pDev, DEVINTRF_EVT Evt, uint8_t *pData, i
 
 static void IpNotify(void)
 {
-	for (int i = 0; i < IP_SOCKET_COUNT; i++)
+	IpSocket_t *sock;
+	SockIntrfDev_t *dev;
+	uint32_t generation;
+	bool rx;
+	bool changed;
+	int i;
+
+	for (i = 0; i < IP_SOCKET_COUNT; i++)
 	{
-		IpSocket_t *sock = &s_IpSockets[i];
-		SockIntrfDev_t *dev = sock->pDev;
-		uint32_t generation = sock->Generation;
-		bool rx = sock->bRxEvent;
-		bool changed = sock->bStateEvent;
+		sock = &s_IpSockets[i];
+		dev = sock->pDev;
+		generation = sock->Generation;
+		rx = sock->bRxEvent;
+		changed = sock->bStateEvent;
 
 		sock->bRxEvent = false;
 		sock->bStateEvent = false;
@@ -255,14 +262,16 @@ static err_t IpTcpReceived(void *pArg, struct tcp_pcb *pPcb, struct pbuf *pData,
 static err_t IpTcpAccept(void *pArg, struct tcp_pcb *pPcb, err_t Err)
 {
 	IpListen_t *listen = (IpListen_t *)pArg;
+	IpSocket_t *sock;
+	int i;
 
 	if (Err != ERR_OK || pPcb == nullptr)
 	{
 		return ERR_VAL;
 	}
-	for (int i = 0; i < IP_SOCKET_COUNT; i++)
+	for (i = 0; i < IP_SOCKET_COUNT; i++)
 	{
-		IpSocket_t *sock = &s_IpSockets[i];
+		sock = &s_IpSockets[i];
 
 		if (sock->pListen == listen && sock->pDev != nullptr && sock->pDev->bListening)
 		{
@@ -328,8 +337,8 @@ static void IpDnsFound(const char *pName, const ip_addr_t *pAddr, void *pArg)
 
 static err_t IpOutput(struct netif *pNetif, struct pbuf *pFrame)
 {
-	DevIntrf_t *eth = &s_pIpEthernet->DevIntrf;
-	uint8_t frame[ETHERNET_FRAME_SIZE];
+	DevIntrf_t *intrf = &s_pIpIntrf->DevIntrf;
+	uint8_t frame[NET_INTRF_FRAME_SIZE];
 
 	(void)pNetif;
 	if (pFrame->tot_len > sizeof(frame))
@@ -338,15 +347,15 @@ static err_t IpOutput(struct netif *pNetif, struct pbuf *pFrame)
 	}
 	pbuf_copy_partial(pFrame, frame, pFrame->tot_len, 0);
 
-	return DeviceIntrfTx(eth, 0, frame, pFrame->tot_len) == pFrame->tot_len ? ERR_OK : ERR_MEM;
+	return DeviceIntrfTx(intrf, 0, frame, pFrame->tot_len) == pFrame->tot_len ? ERR_OK : ERR_MEM;
 }
 
 static err_t IpNetifInit(struct netif *pNetif)
 {
 	pNetif->name[0] = 'e';
 	pNetif->name[1] = 'n';
-	pNetif->hwaddr_len = ETHERNET_ADDR_SIZE;
-	memcpy(pNetif->hwaddr, s_pIpEthernet->MacAddr, ETHERNET_ADDR_SIZE);
+	pNetif->hwaddr_len = NET_INTRF_ADDR_SIZE;
+	memcpy(pNetif->hwaddr, s_pIpIntrf->MacAddr, NET_INTRF_ADDR_SIZE);
 	pNetif->mtu = 1500;
 	pNetif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET;
 	pNetif->output = etharp_output;
@@ -380,10 +389,12 @@ static void IpAbort(IpSocket_t *pSock)
 
 static void IpNetifStatus(struct netif *pNetif)
 {
+	int i;
+
 	(void)pNetif;
 	// DHCP may remove or replace the address without a physical link loss.
 	// Connections using the old address cannot survive that transition.
-	for (int i = 0; i < IP_SOCKET_COUNT; i++)
+	for (i = 0; i < IP_SOCKET_COUNT; i++)
 	{
 		IpAbort(&s_IpSockets[i]);
 	}
@@ -391,7 +402,11 @@ static void IpNetifStatus(struct netif *pNetif)
 
 static void IpService(bool bNotify)
 {
+	struct pbuf *packet;
 	uint32_t now;
+	bool link;
+	int len;
+	int i;
 
 	if (s_IpInitialized == false || s_IpProcessing)
 	{
@@ -401,32 +416,32 @@ static void IpService(bool bNotify)
 	now = sys_now();
 	if ((uint32_t)(now - s_IpLinkTime) >= 250U)
 	{
-		bool link;
-
 		s_IpLinkTime = now;
-		EthernetPollLink(s_pIpEthernet);
-		link = DeviceIntrfGetRate(&s_pIpEthernet->DevIntrf) != 0;
-		if (link != (netif_is_link_up(&s_IpNetif) != 0))
+		NetIntrfPollLink(s_pIpIntrf);
+	}
+
+	// A state change can wake IP between PHY checks. A wireless link
+	// can carry frames before its driver has a measured data rate.
+	link = NetIntrfLinkUp(s_pIpIntrf);
+	if (link != (netif_is_link_up(&s_IpNetif) != 0))
+	{
+		if (link)
 		{
-			if (link)
+			netif_set_link_up(&s_IpNetif);
+		}
+		else
+		{
+			netif_set_link_down(&s_IpNetif);
+			for (i = 0; i < IP_SOCKET_COUNT; i++)
 			{
-				netif_set_link_up(&s_IpNetif);
-			}
-			else
-			{
-				netif_set_link_down(&s_IpNetif);
-				for (int i = 0; i < IP_SOCKET_COUNT; i++)
-				{
-					IpAbort(&s_IpSockets[i]);
-				}
+				IpAbort(&s_IpSockets[i]);
 			}
 		}
 	}
 
-	for (int i = 0; i < IP_PROCESS_FRAMES; i++)
+	for (i = 0; i < IP_PROCESS_FRAMES; i++)
 	{
-		int len = DeviceIntrfRx(&s_pIpEthernet->DevIntrf, 0, s_IpFrame, sizeof(s_IpFrame));
-		struct pbuf *packet;
+		len = DeviceIntrfRx(&s_pIpIntrf->DevIntrf, 0, s_IpFrame, sizeof(s_IpFrame));
 
 		if (len <= 0)
 		{
@@ -491,19 +506,21 @@ bool IpAddress(uint8_t Addr[4])
 
 void IpClose(void)
 {
+	int i;
+
 	if (s_IpInitialized == false)
 	{
 		return;
 	}
 	TimerDisableTrigger(s_pIpTimer, s_IpTrig);
-	for (int i = 0; i < IP_SOCKET_COUNT; i++)
+	for (i = 0; i < IP_SOCKET_COUNT; i++)
 	{
 		if (s_IpSockets[i].pDev != nullptr)
 		{
 			SockIntrfClose(s_IpSockets[i].pDev);
 		}
 	}
-	for (int i = 0; i < IP_LISTEN_COUNT; i++)
+	for (i = 0; i < IP_LISTEN_COUNT; i++)
 	{
 		if (s_IpListen[i].pPcb != nullptr)
 		{
@@ -518,37 +535,42 @@ void IpClose(void)
 	}
 	netif_set_down(&s_IpNetif);
 	netif_remove(&s_IpNetif);
-	s_pIpEthernet->DevIntrf.EvtCB = s_IpOldEthCallback;
+	s_pIpIntrf->DevIntrf.EvtCB = s_IpOldCallback;
 	s_IpInitialized = false;
 	s_IpPending = false;
 	s_pIpTimer = nullptr;
+	s_pIpIntrf = nullptr;
 	// Keep bQueued until its already-queued handler runs. A close/reopen
 	// must not publish a second event while the old event is still queued.
 }
 
-bool IpInit(const IpCfg_t *pCfg, EthernetDev_t *pEthernet, TimerDev_t *pTimer, int TrigNo)
+bool IpInit(const IpCfg_t *pCfg, NetIntrfDev_t *pIntrf, TimerDev_t *pTimer, int TrigNo)
 {
 	ip4_addr_t addr;
 	ip4_addr_t mask;
 	ip4_addr_t gateway;
 	ip_addr_t dns;
+	int i;
 
-	if (s_IpInitialized || pCfg == nullptr || pEthernet == nullptr || pTimer == nullptr ||
+	if (s_IpInitialized || pCfg == nullptr || pIntrf == nullptr || pTimer == nullptr ||
 		pTimer->GetTickCount == nullptr || pTimer->Freq == 0 || pTimer->EnableTrigger == nullptr ||
 		pTimer->GetMaxTrigger == nullptr || pTimer->DisableTrigger == nullptr || TrigNo < 0 || TrigNo >= TimerGetMaxTrigger(pTimer) ||
-		pEthernet->DevIntrf.Type != DEVINTRF_TYPE_ETH || pEthernet->DevIntrf.GetHandle == nullptr ||
-		pEthernet->DevIntrf.GetHandle(&pEthernet->DevIntrf) != pEthernet)
+		pIntrf->LinkUp == nullptr || pIntrf->DevIntrf.GetHandle == nullptr ||
+		pIntrf->DevIntrf.StartRx == nullptr || pIntrf->DevIntrf.RxData == nullptr ||
+		pIntrf->DevIntrf.StopRx == nullptr || pIntrf->DevIntrf.StartTx == nullptr ||
+		pIntrf->DevIntrf.TxData == nullptr || pIntrf->DevIntrf.StopTx == nullptr ||
+		pIntrf->DevIntrf.GetHandle(&pIntrf->DevIntrf) == nullptr)
 	{
 		return false;
 	}
-	s_pIpEthernet = pEthernet;
+	s_pIpIntrf = pIntrf;
 	s_pIpTimer = pTimer;
 	s_IpTrig = TrigNo;
 	s_IpDhcp = pCfg->bDhcp;
 	s_IpLinkTime = sys_now() - 250U;
-	for (int i = 0; i < ETHERNET_ADDR_SIZE; i++)
+	for (i = 0; i < NET_INTRF_ADDR_SIZE; i++)
 	{
-		s_IpRandom = (s_IpRandom << 5) ^ (s_IpRandom >> 2) ^ pEthernet->MacAddr[i];
+		s_IpRandom = (s_IpRandom << 5) ^ (s_IpRandom >> 2) ^ pIntrf->MacAddr[i];
 	}
 	s_IpRandom ^= sys_now();
 	if (s_IpRandom == 0)
@@ -579,8 +601,8 @@ bool IpInit(const IpCfg_t *pCfg, EthernetDev_t *pEthernet, TimerDev_t *pTimer, i
 	{
 		return false;
 	}
-	s_IpOldEthCallback = pEthernet->DevIntrf.EvtCB;
-	pEthernet->DevIntrf.EvtCB = IpEthernetEvent;
+	s_IpOldCallback = pIntrf->DevIntrf.EvtCB;
+	pIntrf->DevIntrf.EvtCB = IpIntrfEvent;
 	s_IpInitialized = true;
 	netif_set_status_callback(&s_IpNetif, IpNetifStatus);
 	netif_set_default(&s_IpNetif);
@@ -601,9 +623,11 @@ bool IpInit(const IpCfg_t *pCfg, EthernetDev_t *pEthernet, TimerDev_t *pTimer, i
 
 static IpSocket_t *IpSocket(SockIntrfDev_t *pDev)
 {
+	int i;
+
 	if (pDev != nullptr)
 	{
-		for (int i = 0; i < IP_SOCKET_COUNT; i++)
+		for (i = 0; i < IP_SOCKET_COUNT; i++)
 		{
 			if (s_IpSockets[i].pDev == pDev)
 			{
@@ -658,7 +682,9 @@ static bool IpSockStartTx(DevIntrf_t *pDev, uint32_t Addr)
 static int IpSockRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 {
 	IpSocket_t *sock = IpSocket((SockIntrfDev_t *)pDev->pDevData);
+	struct pbuf *packet;
 	int count = 0;
+	int n;
 
 	if (sock == nullptr)
 	{
@@ -666,8 +692,8 @@ static int IpSockRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 	}
 	while (sock->RxCount > 0 && count < Len)
 	{
-		struct pbuf *packet = sock->Rx[sock->RxHead];
-		int n = packet->tot_len - sock->RxOffset;
+		packet = sock->Rx[sock->RxHead];
+		n = packet->tot_len - sock->RxOffset;
 
 		if (n > Len - count)
 		{
@@ -703,6 +729,9 @@ static int IpSockTx(DevIntrf_t *pDev, const uint8_t *pData, int Len)
 	uint32_t generation;
 	uint32_t timeout;
 	SockIntrfDev_t *dev = (SockIntrfDev_t *)pDev->pDevData;
+	struct pbuf *packet;
+	err_t res;
+	int n;
 
 	if (sock == nullptr || sock->pDev->bConnected == false)
 	{
@@ -712,9 +741,6 @@ static int IpSockTx(DevIntrf_t *pDev, const uint8_t *pData, int Len)
 	timeout = sock->Timeout;
 	if (sock->pUdp != nullptr)
 	{
-		struct pbuf *packet;
-		err_t res;
-
 		if (Len > 1472)
 		{
 			return 0;
@@ -742,7 +768,7 @@ static int IpSockTx(DevIntrf_t *pDev, const uint8_t *pData, int Len)
 		{
 			return 0;
 		}
-		int n = tcp_sndbuf(sock->pTcp);
+		n = tcp_sndbuf(sock->pTcp);
 
 		if (n > Len)
 		{
@@ -769,7 +795,9 @@ static void IpSockOff(DevIntrf_t *pDev)
 void SockIntrfClose(SockIntrfDev_t *pDev)
 {
 	IpSocket_t *sock = IpSocket(pDev);
+	struct tcp_pcb *pcb;
 	uint32_t generation;
+	int i;
 
 	if (pDev == nullptr)
 	{
@@ -779,7 +807,7 @@ void SockIntrfClose(SockIntrfDev_t *pDev)
 	{
 		if (sock->pTcp != nullptr)
 		{
-			struct tcp_pcb *pcb = sock->pTcp;
+			pcb = sock->pTcp;
 
 			tcp_arg(pcb, nullptr);
 			tcp_err(pcb, nullptr);
@@ -808,7 +836,7 @@ void SockIntrfClose(SockIntrfDev_t *pDev)
 		}
 		// lwIP has no query-cancel API. Keep the small query context alive,
 		// detached from this socket, until the eventual result/timeout.
-		for (int i = 0; i < 4; i++)
+		for (i = 0; i < 4; i++)
 		{
 			if (s_IpDns[i].pSock == sock)
 			{
@@ -828,8 +856,9 @@ static IpSocket_t *IpSockOpen(SockIntrfDev_t *pDev, const SockIntrfCfg_t *pCfg)
 {
 	IpSocket_t *sock = nullptr;
 	DevIntrf_t *dev;
+	int i;
 
-	for (int i = 0; i < IP_SOCKET_COUNT; i++)
+	for (i = 0; i < IP_SOCKET_COUNT; i++)
 	{
 		if (s_IpSockets[i].pDev == nullptr)
 		{
@@ -847,7 +876,7 @@ static IpSocket_t *IpSockOpen(SockIntrfDev_t *pDev, const SockIntrfCfg_t *pCfg)
 	pDev->Proto = pCfg->Proto;
 	dev = &pDev->DevIntrf;
 	dev->pDevData = pDev;
-	dev->Type = DEVINTRF_TYPE_ETH;
+	dev->Type = s_pIpIntrf->DevIntrf.Type;
 	dev->IntPrio = 0;
 	dev->EvtCB = pCfg->EvtCB;
 	dev->Disable = IpSockNoOp;
@@ -880,8 +909,9 @@ static IpListen_t *IpListenPort(uint16_t Port)
 	IpListen_t *listen = nullptr;
 	struct tcp_pcb *pcb;
 	struct tcp_pcb *pcbl;
+	int i;
 
-	for (int i = 0; i < IP_LISTEN_COUNT; i++)
+	for (i = 0; i < IP_LISTEN_COUNT; i++)
 	{
 		if (s_IpListen[i].pPcb != nullptr && s_IpListen[i].Port == Port)
 		{
@@ -895,7 +925,7 @@ static IpListen_t *IpListenPort(uint16_t Port)
 	if (listen == nullptr)
 	{
 		// All in use: a port no socket uses now gives its entry up.
-		for (int i = 0; i < IP_LISTEN_COUNT && listen == nullptr; i++)
+		for (i = 0; i < IP_LISTEN_COUNT && listen == nullptr; i++)
 		{
 			if (s_IpListen[i].SockCnt == 0)
 			{
@@ -974,6 +1004,7 @@ bool SockIntrfInit(SockIntrfDev_t *pDev, const SockIntrfCfg_t *pCfg)
 	err_t res;
 	uint32_t start;
 	IpDns_t *query = nullptr;
+	int i;
 
 	if (pDev == nullptr || pCfg == nullptr || pCfg->pHost == nullptr || pCfg->pHost[0] == 0 ||
 		pCfg->Port == 0 || (pCfg->Proto != SOCKINTRF_PROTO_UDP && pCfg->Proto != SOCKINTRF_PROTO_TCP) ||
@@ -993,7 +1024,7 @@ bool SockIntrfInit(SockIntrfDev_t *pDev, const SockIntrfCfg_t *pCfg)
 	}
 
 	start = sys_now();
-	for (int i = 0; i < 4; i++)
+	for (i = 0; i < 4; i++)
 	{
 		if (s_IpDns[i].bUsed == false)
 		{

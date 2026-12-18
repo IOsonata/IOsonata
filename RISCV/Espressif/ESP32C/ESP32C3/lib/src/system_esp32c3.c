@@ -4,7 +4,7 @@
 @brief	ESP32-C3 chip-specific SystemInit()
 
 C3-specific policy and bring-up.  All INTMTX register addresses come
-from the shared esp32xx_intmtx.h.  Anything chip-agnostic (clock tree,
+from the shared intmtx_esp32.h.  Anything chip-agnostic (clock tree,
 matrix register layout) is in the cross-chip files.
 
 ----------------------------------------------------------------------------*/
@@ -12,9 +12,9 @@ matrix register layout) is in the cross-chip files.
 #include <stddef.h>
 
 #include "esp32xx.h"
-#include "esp32xx_intmtx.h"
-#include "esp32xx_uart.h"   // for ESP32_UART_INTR_SOURCE_UART0 / _UART1
-#include "esp32xx_irq.h"
+#include "intmtx_esp32.h"
+#include "uart_esp32.h"   // for ESP32_UART_INTR_SOURCE_UART0 / _UART1
+#include "interrupt_esp32.h"
 
 extern void Esp32SystemInit(void);
 extern void RISCV_VectorTable(void);
@@ -57,7 +57,7 @@ void SystemInit(void)
     __asm volatile("csrci mstatus, 0x8" ::: "memory");
 
     // Reset CPU interrupt inputs before drivers attach their sources.
-    // Register addresses come from esp32xx_intmtx.h so this stays in
+    // Register addresses come from intmtx_esp32.h so this stays in
     // sync with the cross-chip header.
     ESP32_INTMTX_CLOCK_GATE_REG = 1U;
     ESP32_CPU_INT_ENABLE_REG    = 0U;

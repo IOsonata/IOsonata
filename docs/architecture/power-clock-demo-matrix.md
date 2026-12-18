@@ -149,7 +149,7 @@ LPC54605 has no existing board example to supply console wiring. nRF52805 and
 nRF52810 lack a suitable UART board configuration; no pin maps were guessed.
 nRF5340 network-core CoreClockTest has no companion CorePowerTest because the
 application core controls system power. Pico and Pico 2 have core 0 test projects.
-nRF54H20 and ESP32C2/C5/C61
+nRF54H20 and ESP32C5/C61
 remain outside this batch because their relevant ports are incomplete.
 
 ## Delay calibration after clock changes
@@ -212,7 +212,7 @@ physical instruction timing.
 
 The RISC-V delay header contains no MCU checks or CSR addresses. Each port
 names its cycle counter CSR with RISCV_CYCLE_CSR in its riscv_cycle_csr.h:
-the Espressif performance counter MPCCR on the C2, C3, C6 and H2, the
+the Espressif performance counter MPCCR on the C3, C6 and H2, the
 standard cycle counter on the C5 and C61, mcycle on the R9A02 and RP2350.
 IOsonataRiscvCycle32 of the port reads the same CSR. Since November 30,
 2026 the delays multiply their count by a factor the port sets from the
@@ -226,8 +226,8 @@ system-clock-timer-lifecycle.md.
 Before that change, the RISC-V counter model passed 108 cases covering
 zero, fractional MHz, counter wrap and long durations. The header compiled
 for RV32, RV32E and RV64, with and without CSR use. C3/C6 CoreClockTest and
-R9A02 CoreClockTest/CorePowerTest relinked in Debug and Release. C2/C5/C61
-startup and GPIO/UART host checks passed, along with 24 C/C++ UART demo
+R9A02 CoreClockTest/CorePowerTest relinked in Debug and Release. C5/C61
+startup and GPIO/UART host checks passed, along with their C/C++ UART demo
 links. These do not establish hardware support or measured timing on those
 additional chips.
 

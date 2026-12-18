@@ -1,11 +1,11 @@
 /**-------------------------------------------------------------------------
 @file	i2c_esp32.cpp
 
-@brief	HP I2C for ESP32-C2/C3/C5/C6/C61 and C6 LP I2C master.
+@brief	HP I2C for ESP32-C3/C5/C6/C61 and C6 LP I2C master.
 
 Uses the generic DeviceIntrf start/data/stop sequence, as the R9A02 master
-port. Seven-bit addressing, repeated START and FIFO-sized chunks. C2 has
-16-byte FIFOs; the other targets have 32-byte FIFOs. All waits are bounded.
+port. Seven-bit addressing, repeated START and FIFO-sized chunks of up
+to 32 bytes. All waits are bounded.
 Rate selects the nearest integer-divider timing from 1 kHz to 400 kHz.
 For HP I2C, at least 32 module-clock cycles per half period keep the glitch filter
 shorter than the data sampling intervals. Timing follows ESP-IDF v5.5.1
@@ -21,7 +21,7 @@ with a 40 MHz crystal; Rate returns the closest supported rate up to 400 kHz.
 Device 0 remains HP I2C. LP clock changes do not change the HP divider.
 SMBus, 10-bit addresses, DMA and master interrupt transfers are not implemented.
 C3/C5/C6/C61 support one 7-bit slave address with interrupts
-and clock stretching; C2 has no slave hardware. RxData NACKs its final byte;
+and clock stretching. RxData NACKs its final byte;
 use a new START for another read.
 Reset releases the controller; it does not clock a stuck external device.
 
@@ -59,8 +59,8 @@ SOFTWARE.
 #include "coredev/interrupt.h"
 #include "coredev/system_core_clock.h"
 #include "iopinctrl.h"
-#include "esp32xx_i2c.h"
-#include "esp32xx_irq.h"
+#include "i2c_esp32.h"
+#include "interrupt_esp32.h"
 
 #define I2C_CPUINT 13U
 #define I2C_ERRORS (ESP32_I2C_INT_NACK | ESP32_I2C_INT_ARBITRATION_LOST | \
@@ -136,7 +136,7 @@ static void Esp32I2cClock(Esp32I2cDev_t *pDev, bool Enable)
 	}
 #endif
 
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 	if (Enable)
 	{
 		ESP32_REG32(ESP32_SYSTEM_BASE + 0x10U) |= 1UL << 7;
@@ -178,7 +178,7 @@ static void Esp32I2cTiming(Esp32I2cDev_t *pDev)
 
 	half = pDev->HalfCycle;
 	wait = pDev->pOwner->Cfg.Rate >= 80000U ? half / 2U - 2U : half / 4U;
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 	ESP32_I2C_CLK_CONF_REG(pDev->Base) = (pDev->Divider - 1U) |
 		ESP32_I2C_CLK_CONF_SCLK_ACTIVE_Msk;
 #else
@@ -537,7 +537,6 @@ static int Esp32I2cRxData(DevIntrf_t *pIntrf, uint8_t *pData, int Length)
 	return count;
 }
 
-#if !defined(ESP32C2)
 static void Esp32I2cSlaveDrain(Esp32I2cDev_t *pDev)
 {
 	I2CDev_t *i2c;
@@ -755,7 +754,6 @@ static void Esp32I2cSlaveIrq(void)
 		}
 	}
 }
-#endif
 
 
 static void Esp32I2cEnable(DevIntrf_t *pIntrf)
@@ -798,7 +796,6 @@ static void Esp32I2cEnable(DevIntrf_t *pIntrf)
 	dev->bError = false;
 	dev->bLost = false;
 	dev->bEnabled = true;
-#if !defined(ESP32C2)
 	if (dev->bSlave)
 	{
 		ESP32_I2C_SLAVE_ADDR_REG(dev->Base) = dev->pOwner->Cfg.SlaveAddr[0];
@@ -815,7 +812,6 @@ static void Esp32I2cEnable(DevIntrf_t *pIntrf)
 		ESP32_I2C_INT_ENA_REG(dev->Base) = ESP32_I2C_INT_SLAVE_STRETCH |
 			ESP32_I2C_INT_TRANS_COMPLETE | ESP32_I2C_INT_RXFIFO_WM | ESP32_I2C_INT_RXFIFO_OVF;
 	}
-#endif
 }
 
 static void Esp32I2cDisable(DevIntrf_t *pIntrf)
@@ -906,13 +902,6 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfg)
 	{
 		return false;
 	}
-#if defined(ESP32C2)
-	// C2 has a master-only I2C controller.
-	if (pCfg->Mode == I2CMODE_SLAVE)
-	{
-		return false;
-	}
-#endif
 	dev = &s_I2c[pCfg->DevNo];
 #if defined(ESP32C6)
 	if (pCfg->DevNo == 1 && pCfg->Mode != I2CMODE_MASTER)

@@ -166,7 +166,10 @@ int main()
 def check_data_length(directory, flags):
 	hci = (ROOT / 'src/bluetooth/bt_app_hci.cpp').read_text()
 	nrf = (ROOT / 'ARM/Nordic/nRF52/src/bt_app_nrf52.cpp').read_text()
-	hci_calc = hci[hci.index('uint32_t mtu = max('):hci.index('uint8_t datalen[4];')]
+	hci_init = extract_function(hci, r'^bool BtAppInit\(')
+	calculation = re.search(r'\bmtu = max\([^;]+;\s*txOctets = [^;]+;', hci_init)
+	assert calculation is not None
+	hci_calc = 'uint32_t mtu;\nuint16_t txOctets;\n' + calculation.group(0)
 	nrf_calc = re.search(r'uint8_t dlen = [^;]+;', nrf).group(0)
 	code = r"""
 #include <cstdint>

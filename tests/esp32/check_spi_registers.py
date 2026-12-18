@@ -22,11 +22,11 @@ def check(chip, idf, temporary, prefix):
     signals = (target / 'include/soc/gpio_sig_map.h').read_text()
     interrupts = (target / 'include/soc/interrupts.h').read_text()
     caps = (target / 'include/soc/soc_caps.h').read_text()
-    pcr = (target / 'register/soc/pcr_reg.h').read_text() if chip not in ('esp32c2', 'esp32c3') else ''
+    pcr = (target / 'register/soc/pcr_reg.h').read_text() if chip != 'esp32c3' else ''
     macros = subprocess.check_output([prefix + 'gcc', '-E', '-dM', '-D' + chip.upper(), '-I' + str(INCLUDE),
-        '-include', 'esp32xx_spi.h', '-x', 'c', '/dev/null'], text=True)
+        '-include', 'spi_esp32.h', '-x', 'c', '/dev/null'], text=True)
     names = re.findall(r'^#define (ESP32_SPI_\w+)(?:\s|\()', macros, re.M)
-    declared = set(re.findall(r'^#\s*define (ESP32_SPI_\w+)', (INCLUDE / 'esp32xx_spi.h').read_text(), re.M))
+    declared = set(re.findall(r'^#\s*define (ESP32_SPI_\w+)', (INCLUDE / 'spi_esp32.h').read_text(), re.M))
     names = [name for name in names if name in declared]
     expected = {}
     aliases = {
@@ -58,7 +58,7 @@ def check(chip, idf, temporary, prefix):
         elif short.startswith('DMA_INT_') and not short.endswith('_REG'):
             field = aliases.get(short[8:], short[8:])
             expected[name] = 1 << number(registers, 'SPI_' + field + '_INT_RAW_S')
-    source = {'esp32c2': 'ETS_SPI2_INTR_SOURCE', 'esp32c3': 'ETS_SPI2_INTR_SOURCE',
+    source = {'esp32c3': 'ETS_SPI2_INTR_SOURCE',
               'esp32c5': 'ETS_GPSPI2_INTR_SOURCE', 'esp32c6': 'ETS_GSPI2_INTR_SOURCE',
               'esp32c61': 'ETS_GPSPI2_INTR_SOURCE'}[chip]
     expected.update({
@@ -76,7 +76,7 @@ def check(chip, idf, temporary, prefix):
         raise ValueError('Unchecked SPI definitions: ' + str(sorted(unchecked)))
     for language, compiler, suffix in (('c', 'gcc', '.c'), ('c++', 'g++', '.cpp')):
         assertion = '_Static_assert' if language == 'c' else 'static_assert'
-        source = '#include "esp32xx_spi.h"\n'
+        source = '#include "spi_esp32.h"\n'
         source += '\n'.join(f'{assertion}({name} == {value}UL, "{name}");' for name, value in sorted(expected.items()))
         path = temporary / (chip + suffix)
         path.write_text(source + '\n')
@@ -90,7 +90,7 @@ def main():
     parser.add_argument('--toolchain-prefix', default='', help='Compiler path/prefix ending in a hyphen')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='esp32-spi-registers-') as directory:
-        for chip in ('esp32c2', 'esp32c3', 'esp32c5', 'esp32c6', 'esp32c61'):
+        for chip in ('esp32c3', 'esp32c5', 'esp32c6', 'esp32c61'):
             check(chip, args.idf, Path(directory), args.toolchain_prefix)
 
 

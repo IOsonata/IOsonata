@@ -45,8 +45,8 @@ SOFTWARE.
 #include <stddef.h>
 
 #include "esp32xx.h"
-#include "esp32xx_intmtx.h"
-#include "esp32xx_uart.h"
+#include "intmtx_esp32.h"
+#include "uart_esp32.h"
 
 extern void Esp32PcrSystemInit(uint32_t CpuHz);
 void Esp32C6PeripheralClockInit(void);

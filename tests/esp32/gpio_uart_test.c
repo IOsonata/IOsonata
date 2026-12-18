@@ -11,7 +11,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 static uintptr_t DisableInterrupt(void) { return 0; }
 static void EnableInterrupt(uintptr_t State) { (void)State; }
 #include "RISCV/Espressif/src/iopincfg_esp32.c"
-#include "esp32xx_uart.h"
+#include "uart_esp32.h"
 
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
 
@@ -28,7 +28,7 @@ int main(void)
 	mem = mmap((void *)0x60000000, 0xD0000, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	assert(mem != MAP_FAILED);
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 	gpio = 0x60004000;
 	mux = 0x60009004;
 	input = gpio + 0x154;

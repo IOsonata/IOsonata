@@ -8,8 +8,8 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / 'RISCV/Espressif/ESP32C'
-CHIPS = ('ESP32C2', 'ESP32C5', 'ESP32C61')
-STACK_TOP = {'ESP32C2': 0x3FCCC000, 'ESP32C5': 0x4084C000, 'ESP32C61': 0x4083C000}
+CHIPS = ('ESP32C5', 'ESP32C61')
+STACK_TOP = {'ESP32C5': 0x4084C000, 'ESP32C61': 0x4083C000}
 
 
 def run(*command):
@@ -53,14 +53,10 @@ def inspect_image(tool, chip, elf):
             symbols[fields[2]] = int(fields[0], 16)
     assert symbols['ResetEntry'] == 0x42000008
     assert symbols['__StackTop'] == STACK_TOP[chip]
-    alias = 0x3FCA0000 if chip == 'ESP32C2' else symbols['__iram_start__']
-    assert symbols['__iram_data_start__'] == alias
+    assert symbols['__iram_data_start__'] == symbols['__iram_start__']
     assert 'Esp32InitVectors' in symbols
     assert 'RISCV_TrapHandler' in symbols
-    if chip == 'ESP32C2':
-        assert symbols['RISCV_VectorTable'] % 256 == 0
-    else:
-        assert symbols['RISCV_TrapHandler'] % 64 == 0
+    assert symbols['RISCV_TrapHandler'] % 64 == 0
 
 
 def build(chip, tool, output):

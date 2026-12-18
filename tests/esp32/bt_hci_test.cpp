@@ -38,8 +38,7 @@ SOFTWARE.
 #include "bluetooth/bt_hcievt.h"
 #include "bluetooth/bt_hci_ctlr.h"
 #if defined(ESP32C3)
-#include "esp32_bt_hci.h"
-#include "bluetooth/bt_hci_h4_ctlr.h"
+#include "bluetooth/bt_hci_h4.h"
 #endif
 #include "crypto/crypto_uecc.h"
 #include "syslog.h"
@@ -83,6 +82,7 @@ static BtHciDevice_t s_Hci;
 static BtHciCtlrDev_t s_Ctlr;
 static BtEvtQueHandler_t s_Queued;
 static void *s_QueueCtx;
+static uint32_t s_QueueId;
 static bool s_Ready;
 static bool s_Full;
 
@@ -96,12 +96,13 @@ BtHciDevice_t *BtAppHciDevice(void)
 }
 #endif
 
-bool BtEvtQue(uint32_t, void *pCtx, BtEvtQueHandler_t handler)
+bool BtEvtQue(uint32_t Id, void *pCtx, BtEvtQueHandler_t handler)
 {
 	if (s_Full || s_Queued)
 	{
 		return false;
 	}
+	s_QueueId = Id;
 	s_Queued = handler;
 	s_QueueCtx = pCtx;
 	++s_NotifyCount;
@@ -114,7 +115,7 @@ static void Dispatch(void)
 
 	assert(handler);
 	s_Queued = nullptr;
-	handler(0, s_QueueCtx);
+	handler(s_QueueId, s_QueueCtx);
 }
 
 static void Receive(BtHciCtlrDev_t *dev, bool event, uint8_t *pkt)
@@ -152,13 +153,16 @@ int SysLogPrintf(SysLog_t * const, const char *, ...)
 }
 
 #if defined(ESP32C3)
-extern "C" bool btdm_controller_is_enabled(void)
-{
-	return s_Ready;
-}
+extern "C" bool btdm_controller_is_enabled(void);
+void TestC3ColdStart(void);
+void TestC3Stopped(void);
+void TestC3Irq(bool Run);
+void TestC3Command(void (*Handler)(void));
+void TestC3DispatchOrder(void);
 
 extern "C" int API_vhci_host_register_callback(const vhci_host_callback *cb)
 {
+	assert(s_Ready && btdm_controller_is_enabled());
 	if (s_Refuse)
 	{
 		return -1;
@@ -180,7 +184,7 @@ extern "C" void API_vhci_host_send_packet(uint8_t *pkt, uint16_t len)
 	{
 		assert(len == 1 + sizeof(s_Reset));
 		assert(memcmp(pkt + 1, s_Reset, sizeof(s_Reset)) == 0);
-		Respond();
+		TestC3Command(Respond);
 	}
 }
 
@@ -190,6 +194,15 @@ static int ReceiveAcl()
 
 	memcpy(buf + 1, s_Acl, sizeof(s_Acl));
 	return s_Callbacks->recv(buf, sizeof(buf));
+}
+
+// Delivers a packet through the controller's receive callback
+static int Deliver(uint8_t Type, const uint8_t *pData, uint16_t Len)
+{
+	uint8_t buf[1 + BT_HCI_CTLR_MTU_MAX] = { Type };
+
+	memcpy(buf + 1, pData, Len);
+	return s_Callbacks->recv(buf, Len + 1);
 }
 
 #else
@@ -310,24 +323,26 @@ static void Respond(void)
 int main()
 {
 	BtHciCtlrCfg_t cfg = {};
+	alignas(CFifo_t) static uint8_t rxmem[BTHCICTLR_PKT_CFIFO_TOTAL_MEMSIZE(2, BT_HCI_CTLR_MTU_MAX)];
 #if defined(ESP32C3)
-	alignas(CFifo_t) static uint8_t pktmem[BT_HCI_H4_PKTMEM_SIZE(2)];
 	uint8_t malformed[] = { 0x0E, 4, 1 };
-	const int depth = BT_HCI_H4_CTLR_PKT_COUNT;
+	const unsigned depth = 2;
 	const unsigned initial = 1;
-	const unsigned burst = BT_HCI_H4_CTLR_RX_BURST;
+	const unsigned burst = 2;
 #else
 	const unsigned initial = 0;
-	const unsigned burst = 4;
-	const unsigned depth = 4;
+	const unsigned burst = 2;
+	const unsigned depth = 2;
 #endif
 	unsigned i;
 
 	cfg.RxHandler = Receive;
+	cfg.pRxFifoMem = rxmem;
+	cfg.RxFifoMemSize = sizeof(rxmem);
 	s_Hci.Command = BtHciCtlrCommand;
 #if defined(ESP32C3)
-	assert(!BtHciCtlrH4Open(pktmem, 0));
-	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, s_Complete, sizeof(s_Complete)) != 0);
+	cfg.Role = BT_GAP_ROLE_BROADCASTER;
+	assert(!s_Callbacks);
 #else
 	cfg.Role = BT_GAP_ROLE_CENTRAL;
 	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
@@ -349,12 +364,26 @@ int main()
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_INIT);
 	assert(BtHciCtlrErrorValueGet() == -11);
 #endif
+#if defined(ESP32C3)
+	TestC3ColdStart();
+#endif
 	s_Ready = true;
 #if defined(ESP32C3)
 	s_Refuse = true;
 	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_INIT);
 	assert(BtHciCtlrErrorValueGet() == -1);
+	TestC3Stopped();
+	s_Refuse = false;
+	s_Complete[5] = BT_HCI_ERR_HARDWARE_FAILURE;
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(BtHciCtlrErrorValueGet() == BT_HCI_ERR_HARDWARE_FAILURE);
+	TestC3Stopped();
+	Dispatch();
+	s_Complete[5] = 0;
+	s_RspCount = 0;
+	s_NotifyCount = 0;
+	s_SubmitCount = 0;
 #else
 	s_Refuse = true;
 	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
@@ -364,13 +393,14 @@ int main()
 	s_Refuse = false;
 	assert(BtHciCtlrEnable(&s_Ctlr, &cfg));
 	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_NONE);
+	assert(s_Ctlr.hRxFifo == (hCFifo_t)rxmem);
 	assert(s_SubmitCount == 1 && s_NotifyCount == initial && s_RspCount == 1);
 	assert(s_Hci.CmdCredit == 1);
 #if defined(ESP32C3)
-	assert(!BtHciCtlrH4Open(pktmem, sizeof(pktmem)));
 	Dispatch();
-	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_EVT, malformed, sizeof(malformed)) != 0);
-	assert(Esp32BtHciReceive(BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)) != 0);
+	assert(Deliver(BT_HCI_H4_PKT_EVT, malformed, sizeof(malformed)) != 0);
+	assert(Deliver(BT_HCI_H4_PKT_CMD, s_Reset, sizeof(s_Reset)) != 0);
+	assert(s_Callbacks->recv(malformed, 1) != 0);
 #endif
 	assert(s_NotifyCount == initial);
 
@@ -403,17 +433,33 @@ int main()
 	assert(s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)) == sizeof(s_Acl));
 	assert(s_SubmitCount == 2);
 #if defined(ESP32C3)
-	assert(!Esp32BtHciTxReady());
+	// The copy stays in use until the controller reports the send done.
+	assert(!s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)) && s_SubmitCount == 2);
 	assert(s_InFlight[0] == BT_HCI_H4_PKT_ACL);
 	assert(memcmp(s_InFlight + 1, s_Acl, sizeof(s_Acl)) == 0);
 	s_Callbacks->ready();
-	assert(Esp32BtHciTxReady());
+	assert(s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)) == sizeof(s_Acl) && s_SubmitCount == 3);
+	s_Callbacks->ready();
+	s_Full = true;
+	TestC3Irq(true);
+	assert(!s_Queued);
+	s_Full = false;
+	BtHciCtlrCheckStatus();
+	Dispatch();
+	TestC3Irq(false);
+	TestC3DispatchOrder();
+	Dispatch();
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	TestC3Stopped();
 #else
 	assert(s_FreedEvt == 1);
 	assert(s_FreedAcl == (unsigned)depth + 2);
 	s_AppendError = true;
 	assert(!s_Ctlr.Send(&s_Ctlr, s_Acl, sizeof(s_Acl)));
 	assert(s_FreedAcl == (unsigned)depth + 3 && s_SubmitCount == 2);
+	s_Aborted = false;
+	DeviceIntrfPowerOff(&s_Ctlr.DevIntrf);
+	assert(s_Aborted && !s_Ctlr.Send && !s_Ctlr.Receive);
 #endif
 	return 0;
 }

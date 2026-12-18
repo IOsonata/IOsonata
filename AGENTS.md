@@ -38,6 +38,27 @@ Do not change a shared base API without explicit authorization.
 
 Hardware build and test output from the maintainer is authoritative.
 
+## Host tests and hardware-tested drivers
+
+Host tests must test the driver for bugs. Never adapt a production driver to
+satisfy a host test, an inaccurate hardware model, or a test harness limitation.
+This is especially important for drivers already tested on hardware.
+
+- Model the actual MCU and documented IOsonata usage. Do not invent driver
+  requirements through synthetic callback, shutdown or reinitialization cases.
+- A host test may expose a real driver bug. Verify the model and identify the
+  defect in supported driver behavior before changing production code. Fix an
+  incorrect test or model in the test code; fix a confirmed driver bug with the
+  smallest change required by the actual design and hardware.
+- Do not add interrupt masking to make host tests pass. Every added critical
+  section needs a demonstrated race in supported usage and a reason that the
+  existing ownership or synchronization is insufficient. Preserve established
+  performance fixes; passing host tests does not justify restoring masking that
+  was removed because it degraded performance.
+- Retain the maintainer's hardware results with their tested revision. Scope any
+  additional hardware checks to the behavior actually changed; do not restart
+  full driver validation merely because host tests were added or changed.
+
 ## Port status is part of the review
 
 A supported MCU requires startup, GPIO, UART and timer implementations at a

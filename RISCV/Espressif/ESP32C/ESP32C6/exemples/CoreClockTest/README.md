@@ -160,7 +160,7 @@ instance. Init is required to use it again. The Deep-sleep path in CorePowerTest
 uses that operation; CoreClockTest uses resumable Disable/Enable.
 
 UART validation after these changes: production-driver host checks passed for
-C2/C3/C5/C6/C61 at O0/O2, including polling and interrupt configurations,
+C3/C5/C6/C61 at O0/O2, including polling and interrupt configurations,
 reference-counted suspend, repeated resume, queue preservation, PowerOff after
 Disable, rejection of Enable after PowerOff, and successful reinitialization.
 Both UART source files cross-compiled for all five chips at O0/Os. C6 CoreClockTest

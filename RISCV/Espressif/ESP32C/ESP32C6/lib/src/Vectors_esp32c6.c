@@ -9,7 +9,7 @@ CPU-local lines 0, 3, 4, and 7 are reserved. Peripheral source IDs
 0..79 are monitored through three INTMTX status registers.
 
 The exported Esp32C3* registration names are retained temporarily because
-the shared esp32xx_irq.c and uart_esp32.cpp currently use those names on
+the shared interrupt_esp32.c and uart_esp32.cpp currently use those names on
 both C3 and C6. The two MCU libraries are compiled separately.
 
 @license MIT License
@@ -53,7 +53,7 @@ __asm__(
 extern void RISCV_VectorTable(void);
 extern void RISCV_VectorTableEnd(void);
 #include "esp32xx.h"
-#include "esp32xx_intmtx.h"
+#include "intmtx_esp32.h"
 #define ESP32C3_INTMTX_INTR_STATUS_0_REG    ESP32_INTMTX_INTR_STATUS_0_REG
 #define ESP32C3_INTMTX_INTR_STATUS_1_REG    ESP32_INTMTX_INTR_STATUS_1_REG
 #define ESP32C3_INTMTX_INTR_STATUS_2_REG    ESP32_INTMTX_INTR_STATUS_2_REG

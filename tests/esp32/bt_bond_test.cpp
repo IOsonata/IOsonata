@@ -44,6 +44,7 @@ static NvmMcuIntrf s_BondIntrf;
 static Nvm s_BondMem;
 static uint8_t s_Image[sizeof(s_Flash)];
 
+extern bool g_TestBusyNvm;
 void Dispatch();
 
 void EncryptBlock(const uint8_t *pParam, uint8_t *pReply)
@@ -73,7 +74,38 @@ void EncryptBlock(const uint8_t *pParam, uint8_t *pReply)
 
 void BtAppInitUserData()
 {
-	assert(BtAppSecInit());
+	NvmMcuIntrf app;
+	Nvm mem;
+	NvmCfg_t cfg = {};
+	DevIntrf_t *dev = app;
+	uint8_t data[4] = { 1, 2, 3, 4 };
+	uint8_t readback[4] = {};
+
+	// The application already uses NVM1 when security mounts NVM0.
+	s_Region1 = true;
+	memset(s_Scratch, 0xff, sizeof(s_Scratch));
+	assert(app.Init());
+	assert(NvmMcuCfgInit(cfg, 1));
+	assert(mem.Init(cfg, &app, 0, 0));
+	assert(mem.Write(0, data, sizeof(data)) == sizeof(data));
+	DeviceIntrfEnable(dev);
+	assert(atomic_load(&dev->EnCnt) == 2);
+	if (g_TestBusyNvm)
+	{
+		assert(app.StartTx(0));
+		assert(!BtAppSecInit());
+		assert(!app.StartTx(0));
+		app.StopTx();
+	}
+	else
+	{
+		assert(BtAppSecInit());
+	}
+	assert(atomic_load(&dev->EnCnt) == 2);
+	DeviceIntrfDisable(dev);
+	assert(atomic_load(&dev->EnCnt) == 1);
+	assert(mem.Read(0, readback, sizeof(readback)) == sizeof(readback));
+	assert(!memcmp(data, readback, sizeof(data)));
 }
 
 void TestFlash()

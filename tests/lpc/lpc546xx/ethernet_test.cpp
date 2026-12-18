@@ -847,16 +847,19 @@ static void TestInit()
 static void TestLink()
 {
 	Ethernet eth;
+	NetIntrf &lan = eth;
 
 	Fresh();
 	assert(eth.Init(Cfg()));
 	// Down: nothing changes, no event
-	eth.PollLink();
+	lan.PollLink();
+	assert(!lan.LinkUp());
 	assert(eth.Rate() == 0 && s_Evt[DEVINTRF_EVT_STATECHG] == 0 && (s_E.MacCfg & 3U) == 0);
 	// Up 100 full
 	s_Phy.Link = true;
 	s_Phy.Mode = 6;
-	eth.PollLink();
+	lan.PollLink();
+	assert(lan.LinkUp());
 	assert(eth.Rate() == 100000000 && s_Evt[DEVINTRF_EVT_STATECHG] == 1);
 	uint32_t m = ENET_MAC_CONFIG_FES_MASK | ENET_MAC_CONFIG_DM_MASK | ENET_MAC_CONFIG_RE_MASK | ENET_MAC_CONFIG_TE_MASK;
 	assert((s_E.MacCfg & m) == m && (s_E.MacCfg & ENET_MAC_CONFIG_PS_MASK));

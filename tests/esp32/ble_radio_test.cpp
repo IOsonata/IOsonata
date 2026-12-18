@@ -3,8 +3,8 @@
 
 @brief	ESP32 Bluetooth radio startup and advertising test.
 
-@author	IOsonata contributors
-@date	Dec. 2026
+@author	Hoang Nguyen Hoan
+@date	Dec. 14, 2026
 
 @license
 
@@ -36,7 +36,7 @@ SOFTWARE.
 #include "bluetooth/bt_app.h"
 #include "bluetooth/bt_hci_ctlr.h"
 #include "coredev/uart.h"
-#include "esp32_bt_phy.h"
+#include "bt_phy_esp32.h"
 
 #if defined(ESP32C3)
 extern "C" const char *btdm_controller_get_compile_version(void);
@@ -87,7 +87,7 @@ static const BtAppCfg_t s_BtCfg = {
 #if defined(ESP32C6)
 void BtAppInitUserServices(void)
 {
-	/* Use the standard GAP and GATT services. */
+	// Use the standard GAP and GATT services.
 	if (!BtAppConnInit())
 	{
 		UARTprintf(&s_Uart, "BtAppConnInit failed\r\n");
@@ -107,33 +107,20 @@ void BtAppEvtDisconnected(uint16_t ConnHdl)
 
 int main(void)
 {
-#if defined(ESP32C3)
-	int status;
-#endif
-
 	if (!UARTInit(&s_Uart, &s_UartCfg))
 	{
 		return 1;
 	}
 
-	UARTprintf(&s_Uart, "BleRadioTest\r\nController %s\r\n", ControllerVersion());
-	UARTprintf(&s_Uart, "PHY %s\r\n", Esp32BtPhyVersion());
-#if defined(ESP32C3)
-	UARTprintf(&s_Uart, "Starting RF calibration\r\n");
-	status = Esp32BtPhyInit();
-	if (status != 0)
-	{
-		UARTprintf(&s_Uart, "RF calibration failed (%d)\r\n", status);
-		return 1;
-	}
-	UARTprintf(&s_Uart, "RF calibration and Bluetooth baseband initialization returned\r\n");
-#endif
+	UARTprintf(&s_Uart, "BleRadioTest\r\n");
 	if (!BtAppInit(&s_BtCfg))
 	{
 		UARTprintf(&s_Uart, "BtAppInit failed (%d, %d)\r\n",
 			(int)BtHciCtlrErrorGet(), (int)BtHciCtlrErrorValueGet());
 		return 1;
 	}
+	UARTprintf(&s_Uart, "Controller %s\r\n", ControllerVersion());
+	UARTprintf(&s_Uart, "PHY %s\r\n", Esp32BtPhyVersion());
 	UARTprintf(&s_Uart, "BtAppInit returned success\r\n");
 	AppRun();
 	return 0;

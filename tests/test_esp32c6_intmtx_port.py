@@ -59,7 +59,7 @@ class Esp32c6StartupTests(unittest.TestCase):
         self.assertNotIn("src/Vectors_esp32_clic.c", links)
         self.assertIn("src/Vectors_esp32c6.c", links)
         for name, source in (
-            ("src/coredev/esp32xx_irq.c", "esp32xx_irq.c"),
+            ("src/coredev/interrupt_esp32.c", "interrupt_esp32.c"),
             ("src/coredev/iopincfg_esp32.c", "iopincfg_esp32.c"),
             ("src/coredev/system_esp32_uart_clock.c", "system_esp32_uart_clock.c"),
             ("src/coredev/uart_esp32.cpp", "uart_esp32.cpp"),

@@ -41,18 +41,17 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define UART_RETARGET
 
 #include "coredev/iopincfg.h"
-#include "esp32xx_uart.h"
 
 // UART console
 #define UART_DEVNO          0
 
 #define UART_RX_PORT        0
 #define UART_RX_PIN         10
-#define UART_RX_PINOP       ESP32_PINOP_U0RXD
+#define UART_RX_PINOP       IOPINOP_FUNC6
 
 #define UART_TX_PORT        0
 #define UART_TX_PIN         11
-#define UART_TX_PINOP       ESP32_PINOP_U0TXD
+#define UART_TX_PINOP       IOPINOP_FUNC6
 
 #define UART_CTS_PORT       -1
 #define UART_CTS_PIN        -1
@@ -76,15 +75,14 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define UART_INT_MODE true
 #define UART_DMA_MODE false
 
-#include "esp32xx_i2c.h"
 #define I2C_SLAVE_DEVNO 0
 #define I2C_SLAVE_DMA_ENABLE false
 #define I2C_SLAVE_SCL_DIR IOPINDIR_BI
 #define I2C_SLAVE_SDA_PORT 0
 #define I2C_SLAVE_SDA_PIN 6
-#define I2C_SLAVE_SDA_PINOP ESP32_PINOP_I2C0_SDA
+#define I2C_SLAVE_SDA_PINOP (IOPINOP_FUNC0 + 47)
 #define I2C_SLAVE_SCL_PORT 0
 #define I2C_SLAVE_SCL_PIN 7
-#define I2C_SLAVE_SCL_PINOP ESP32_PINOP_I2C0_SCL
+#define I2C_SLAVE_SCL_PINOP (IOPINOP_FUNC0 + 46)
 
 #endif // __BOARD_H__

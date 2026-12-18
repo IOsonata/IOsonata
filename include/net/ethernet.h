@@ -35,11 +35,11 @@ SOFTWARE.
 #ifndef __ETHERNET_H__
 #define __ETHERNET_H__
 
-#include "device_intrf.h"
+#include "net/net_intrf.h"
 #include "coredev/iopincfg.h"
 
-#define ETHERNET_ADDR_SIZE		6
-#define ETHERNET_FRAME_SIZE		1514
+#define ETHERNET_ADDR_SIZE		NET_INTRF_ADDR_SIZE
+#define ETHERNET_FRAME_SIZE		NET_INTRF_FRAME_SIZE
 
 #pragma pack(push, 4)
 typedef struct {
@@ -53,10 +53,7 @@ typedef struct {
 	DevIntrfEvtHandler_t EvtCB;
 } EthernetCfg_t;
 
-typedef struct {
-	DevIntrf_t DevIntrf;
-	uint8_t MacAddr[ETHERNET_ADDR_SIZE];
-} EthernetDev_t;
+typedef NetIntrfDev_t EthernetDev_t;
 #pragma pack(pop)
 
 #ifdef __cplusplus
@@ -80,7 +77,7 @@ void EthernetPollLink(EthernetDev_t *pDev);
 #ifdef __cplusplus
 }
 
-class Ethernet : public DeviceIntrf {
+class Ethernet : public NetIntrf {
 public:
 	Ethernet() = default;
 	virtual ~Ethernet()
@@ -92,34 +89,6 @@ public:
 	{
 		return EthernetInit(&vDevData, &Cfg);
 	}
-
-	void PollLink(void)
-	{
-		EthernetPollLink(&vDevData);
-	}
-
-	uint32_t Rate(uint32_t DataRate) override
-	{
-		return DeviceIntrfSetRate(&vDevData.DevIntrf, DataRate);
-	}
-
-	uint32_t Rate(void) override
-	{
-		return DeviceIntrfGetRate(&vDevData.DevIntrf);
-	}
-
-	operator DevIntrf_t *() override
-	{
-		return &vDevData.DevIntrf;
-	}
-
-	operator EthernetDev_t *()
-	{
-		return &vDevData;
-	}
-
-private:
-	EthernetDev_t vDevData = {};
 };
 #endif
 

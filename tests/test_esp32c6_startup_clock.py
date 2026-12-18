@@ -24,7 +24,8 @@ class Esp32C6ClockTests(unittest.TestCase):
                             defines.append("-DESP32C3_CPU_160MHZ")
                         subprocess.run([
                             "cc", opt, *defines, "-I.", "-Iinclude", "-IRISCV/include",
-                            "-IRISCV/Espressif/include", "-ffunction-sections",
+                            "-IRISCV/Espressif/include",
+                            "-IRISCV/Espressif/ESP32C/" + chip + "/lib/include", "-ffunction-sections",
                             "-fdata-sections", "tests/esp32/" + source,
                             "-Wl,--gc-sections", "-o", str(binary),
                         ], cwd=ROOT, check=True)

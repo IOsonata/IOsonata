@@ -3,8 +3,8 @@
 
 @brief	ESP32-C6 direct-boot flash interface for linker-reserved NVM.
 
-@author	IOsonata contributors
-@date	Dec. 2026
+@author	Hoang Nguyen Hoan
+@date	Dec. 14, 2026
 
 @license
 
@@ -35,7 +35,28 @@ SOFTWARE.
 #include <string.h>
 #include "coredev/interrupt.h"
 #include "storage/nvm_mcu_intrf.h"
-#include "nvm_esp32c6.h"
+
+// ESP32-C6 ROM ABI, ESP-IDF v5.5.1 esp_rom_spiflash.h. The first
+// member of rom_spiflash_legacy_data is the SPI flash descriptor.
+typedef struct {
+	uint32_t DeviceId;
+	uint32_t ChipSize;
+	uint32_t BlockSize;
+	uint32_t SectorSize;
+	uint32_t PageSize;
+	uint32_t StatusMask;
+} Esp32FlashInfo_t;
+
+extern "C" {
+extern const Esp32FlashInfo_t *rom_spiflash_legacy_data;
+bool ets_efuse_cache_encryption_enabled(void);
+uint32_t Cache_Suspend_ICache(void);
+void Cache_Resume_ICache(uint32_t State);
+void Cache_Invalidate_ICache_All(void);
+int esp_rom_spiflash_read(uint32_t Offset, uint32_t *pData, int32_t Len);
+int esp_rom_spiflash_write(uint32_t Offset, const uint32_t *pData, int32_t Len);
+int esp_rom_spiflash_erase_sector(uint32_t Sector);
+}
 
 #define NVM_BASE		0x42000000UL
 #define NVM_ERASE_SIZE	4096U
@@ -376,6 +397,7 @@ static void *NvmGetHandle(DevIntrf_t *pDev)
 bool NvmMcuIntrf::Init(DevIntrfEvtHandler_t EvtCB, bool bIntEn)
 {
 	DevIntrf_t &dev = s_NvmDev.DevIntrf;
+	bool compatible;
 
 	// This port completes inside the call; it cannot promise an IRQ event.
 	if (bIntEn)
@@ -395,6 +417,17 @@ bool NvmMcuIntrf::Init(DevIntrfEvtHandler_t EvtCB, bool bIntEn)
 
 		return false;
 	}
+
+	// All wrappers share one controller. Only Enable and Disable change
+	// existing references. A polling user may leave the callback unspecified.
+	if (atomic_load(&dev.EnCnt) > 0)
+	{
+		compatible = EvtCB == nullptr || EvtCB == dev.EvtCB;
+		atomic_flag_clear(&dev.bBusy);
+
+		return compatible;
+	}
+
 	s_NvmDev.HdrLen = 0;
 	dev.pDevData = &s_NvmDev;
 	dev.Type = DEVINTRF_TYPE_MEMCTRL;

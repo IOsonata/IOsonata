@@ -1,10 +1,10 @@
 /**-------------------------------------------------------------------------
 @file	bt_hci_ctlr_esp32.cpp
 
-@brief	ESP32-C6 HCI controller interface for the IOsonata Bluetooth host.
+@brief	ESP32 HCI controller interface for the IOsonata Bluetooth host.
 
-@author	IOsonata contributors
-@date	Dec. 2026
+@author	Hoang Nguyen Hoan
+@date	Dec. 14, 2026
 
 @license
 
@@ -39,14 +39,10 @@ SOFTWARE.
 #include "bluetooth/bt_smp.h"
 #include "crypto/crypto_uecc.h"
 #include "coredev/interrupt.h"
-#include "bt_esp32c6_private.h"
 
-#define ESP32_BT_CMD_POOL		3
-#define ESP32_BT_MAX_LINKS		2
-#define ESP32_BT_MAX_BUFFERS	10
-#define ESP32_BT_MAX_DATA_LEN	251
+#include "bt_hci_esp32.h"
+#include "idelay.h"
 
-// Only applications that use the generic scan module resolve this reference.
 extern "C" __attribute__((weak)) void (* const g_pBtHciCtlrCentralSupport)(void);
 
 static BtHciCtlrDev_t *s_pBtHciCtlr;
@@ -55,11 +51,11 @@ static bool s_Link;
 static bool s_Queued;
 static volatile bool s_RxRetry;
 static uint8_t s_ResetStatus;
+static bool s_ResetDone;
 alignas(uint64_t) static uint8_t s_KeyAgreeMem[CRYPTO_UECC_MEMSIZE];
 
 static void ReceivePending(uint32_t EvtId, void *pCtx);
-static int ReceiveEvent(uint8_t *pEvt, void *pCtx);
-static int ReceiveAcl(os_mbuf *pAcl, void *pCtx);
+static void CommandWait(const volatile bool *pDone);
 static size_t SendAcl(BtHciCtlrDev_t * const pDev, void * const pData, size_t Len);
 static size_t SendCommand(BtHciCtlrDev_t * const pDev, void * const pData, size_t Len);
 
@@ -108,7 +104,7 @@ static void ReceivePending(uint32_t, void *pCtx)
 
 void BtHciCtlrCheckStatus(void)
 {
-	Esp32C6OsiCheckStatus();
+	Esp32BtControllerCheckStatus();
 	if (s_RxRetry)
 	{
 		QueueReceive();
@@ -140,91 +136,84 @@ static int Receive(BtHciCtlrDev_t *pDev, bool bEvent, uint8_t *pData, size_t Len
 	return 0;
 }
 
-static int ReceiveEvent(uint8_t *pEvt, void *pCtx)
+int Esp32BtHciReceive(bool bEvent, uint8_t *pData, size_t Len)
 {
-	BtHciCtlrDev_t *pDev = (BtHciCtlrDev_t *)pCtx;
-	BtHciEvtPacket_t *evt = (BtHciEvtPacket_t *)pEvt;
-	BtHciEvtCmdComplete_t *complete = (BtHciEvtCmdComplete_t *)evt->Data;
-	int res = 0;
+	BtHciCtlrDev_t *dev = s_pBtHciCtlr;
+	uint16_t opcode;
 
-	// Only command responses run synchronously, before the command returns.
-	if (!pDev || pDev != s_pBtHciCtlr)
+	if (!dev || !pData)
 	{
-		res = -1;
+		return -1;
 	}
-	else if (evt->Hdr.Evt == BT_HCI_EVT_COMMAND_COMPLETE || evt->Hdr.Evt == BT_HCI_EVT_COMMAND_STATUS)
+	if (bEvent)
 	{
-		if (evt->Hdr.Evt == BT_HCI_EVT_COMMAND_COMPLETE && evt->Hdr.Len >= sizeof(*complete) &&
-			complete->CmdCode == BT_HCI_CMD_BASEBAND_RESET)
+		if (Len < 2 || Len != (size_t)pData[1] + 2U)
 		{
-			s_ResetStatus = complete->RetParam[0];
+			return -1;
 		}
-		pDev->RxHandler(pDev, true, pEvt);
+		if (pData[0] == BT_HCI_EVT_COMMAND_COMPLETE || pData[0] == BT_HCI_EVT_COMMAND_STATUS)
+		{
+			if (Len < (pData[0] == BT_HCI_EVT_COMMAND_COMPLETE ? 5U : 6U))
+			{
+				return -1;
+			}
+			if (pData[0] == BT_HCI_EVT_COMMAND_COMPLETE && Len >= 6)
+			{
+				opcode = pData[3] | (pData[4] << 8);
+				if (opcode == BT_HCI_CMD_BASEBAND_RESET)
+				{
+					s_ResetStatus = pData[5];
+					s_ResetDone = true;
+				}
+			}
+			dev->RxHandler(dev, true, pData);
+			return 0;
+		}
 	}
-	else
+	else if (Len < 4 || Len != 4U + pData[2] + (pData[3] << 8))
 	{
-		res = Receive(pDev, true, pEvt, evt->Hdr.Len + sizeof(evt->Hdr));
+		return -1;
 	}
-	r_ble_hci_trans_buf_free(pEvt);
-	return res;
-}
-
-static int ReceiveAcl(os_mbuf *pAcl, void *pCtx)
-{
-	BtHciCtlrDev_t *pDev = (BtHciCtlrDev_t *)pCtx;
-	uint8_t data[BT_HCI_CTLR_MTU_MAX];
-	uint16_t len = r_os_mbuf_len(pAcl);
-	int res = -1;
-
-	if (pDev && pDev == s_pBtHciCtlr && len >= 4 && len <= sizeof(data) &&
-		!r_os_mbuf_copydata(pAcl, 0, len, data) &&
-		len == 4U + data[2] + (data[3] << 8))
-	{
-		res = Receive(pDev, false, data, len);
-	}
-	r_os_mbuf_free_chain(pAcl);
-	return res;
+	return Receive(dev, bEvent, pData, Len);
 }
 
 static size_t SendAcl(BtHciCtlrDev_t * const pDev, void * const pData, size_t Len)
 {
 	const uint8_t *data = (const uint8_t *)pData;
-	os_mbuf *acl;
 
 	if (!pDev || pDev != s_pBtHciCtlr || !data || Len < 4 || Len > BT_HCI_CTLR_MTU_MAX ||
 		Len != 4U + data[2] + (data[3] << 8))
 	{
 		return 0;
 	}
-	acl = r_os_msys_get_pkthdr(Len, 4);
-	if (!acl)
-	{
-		return 0;
-	}
-	if (r_os_mbuf_append(acl, data, Len))
-	{
-		r_os_mbuf_free_chain(acl);
-		return 0;
-	}
-	return r_ble_hci_trans_hs_acl_tx(acl) == 0 ? Len : 0;
+	return Esp32BtControllerSend(false, data, Len);
 }
 
 static size_t SendCommand(BtHciCtlrDev_t * const pDev, void * const pData, size_t Len)
 {
-	uint8_t *cmd;
-
 	if (!pDev || pDev != s_pBtHciCtlr || !pData || Len < BTHCICTLR_CMD_HDR_LEN ||
+		Len > BTHCICTLR_CMD_HDR_LEN + BTHCICTLR_CMD_PARAM_MAX ||
 		Len - BTHCICTLR_CMD_HDR_LEN != ((uint8_t *)pData)[2])
 	{
 		return 0;
 	}
-	cmd = r_ble_hci_trans_buf_alloc(ESP32_BT_CMD_POOL);
-	if (!cmd)
+	return Esp32BtControllerSend(true, (const uint8_t *)pData, Len);
+}
+
+// Synchronous HCI commands also work before the application event loop.
+// Radio work after startup is queued by the chip implementation.
+static void CommandWait(const volatile bool *pDone)
+{
+	unsigned i;
+
+	for (i = 0; !*pDone && i < 10000; i++)
 	{
-		return 0;
+		Esp32BtControllerProcess();
+		if (!*pDone)
+		{
+			usDelay(100);
+		}
 	}
-	memcpy(cmd, pData, Len);
-	return r_ble_hci_trans_hs_cmd_tx(cmd) == 0 ? Len : 0;
 }
 
 uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void *pParam,
@@ -246,11 +235,15 @@ uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void
 	pDev->pCmdRet = (uint8_t *)pRet;
 	pDev->CmdRetLen = pRet ? RetLen : 0;
 	pDev->CmdCredit = 0;
-	if (BtHciCtlrSendCommand(s_pBtHciCtlr, OpCode, pParam, ParamLen) && pDev->CmdDone)
+	if (BtHciCtlrSendCommand(s_pBtHciCtlr, OpCode, pParam, ParamLen))
 	{
-		status = pDev->CmdStatus;
+		CommandWait(&pDev->CmdDone);
+		if (pDev->CmdDone)
+		{
+			status = pDev->CmdStatus;
+		}
 	}
-	else
+	if (!pDev->CmdDone)
 	{
 		pDev->CmdCredit = 1;
 	}
@@ -260,10 +253,39 @@ uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void
 	return status;
 }
 
+static void DetachController(BtHciCtlrDev_t *pDev)
+{
+	pDev->Send = nullptr;
+	pDev->SendCommand = nullptr;
+	pDev->Receive = nullptr;
+	pDev->hRxFifo = nullptr;
+	pDev->RxHandler = nullptr;
+	pDev->OnWake = nullptr;
+	pDev->DevIntrf.EnCnt = 0;
+}
+
+static void ControllerPowerOff(DevIntrf_t * const pIntrf)
+{
+	BtHciCtlrDev_t *dev = (BtHciCtlrDev_t *)pIntrf->pDevData;
+	uintptr_t state = DisableInterrupt();
+	bool stop = dev && dev == s_pBtHciCtlr;
+
+	if (stop)
+	{
+		s_pBtHciCtlr = nullptr;
+		s_Queued = false;
+		s_RxRetry = false;
+		DetachController(dev);
+	}
+	EnableInterrupt(state);
+	if (stop)
+	{
+		Esp32BtControllerStop();
+	}
+}
+
 bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
-	uint16_t links;
-	uint8_t buffers;
 	int status;
 
 	if (!pDev || !pCfg || !pDev->RxHandler || s_pBtHciCtlr)
@@ -277,8 +299,7 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CENTRAL_SUPPORT, pCfg->Role);
 		return false;
 	}
-	links = (pCfg->Role & BT_GAP_ROLE_PERIPHERAL) ? pCfg->CentralDevMax : 0;
-	if ((pCfg->Role & BT_GAP_ROLE_PERIPHERAL) && (!s_Peripheral || !s_Link || !links))
+	if ((pCfg->Role & BT_GAP_ROLE_PERIPHERAL) && (!s_Peripheral || !s_Link || !pCfg->CentralDevMax))
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_PERIPHERAL_SUPPORT, pCfg->Role);
 		return false;
@@ -293,60 +314,37 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		g_pBtHciCtlrCentralSupport();
 	}
 
-	// BtGapConnect starts link support on demand. Reserve the controller
-	// memory for outgoing connections before scanning starts.
-	if (pCfg->Role & BT_GAP_ROLE_CENTRAL)
-	{
-		if (!pCfg->PeriphDevMax)
-		{
-			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, 0);
-			return false;
-		}
-		links += pCfg->PeriphDevMax;
-	}
-	else if (pCfg->PeriphDevMax)
-	{
-		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, pCfg->PeriphDevMax);
-		return false;
-	}
-	buffers = pCfg->TxPktCount > pCfg->RxPktCount ? pCfg->TxPktCount : pCfg->RxPktCount;
-	if (links > ESP32_BT_MAX_LINKS ||
-		pCfg->PeriodicAdvCount || pCfg->PeriodicSyncCount || pCfg->PawrAdvCount || pCfg->PawrSyncCount ||
-		buffers > ESP32_BT_MAX_BUFFERS || pCfg->MaxDataLen > ESP32_BT_MAX_DATA_LEN)
-	{
-		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, links);
-		return false;
-	}
 	if (!BtHciCtlrRxFifoInit(pDev))
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MEM_POOL, pDev->PacketSize);
 		return false;
 	}
-	status = Esp32C6OsiInit((uint8_t)links, buffers ? buffers : 4,
-							 pCfg->MaxDataLen ? pCfg->MaxDataLen : ESP32_BT_MAX_DATA_LEN, pCfg->TxPower);
-	if (status == ESP32_BT_POOL_ERROR)
-	{
-		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_MEM_POOL, BtHciCtlrMemPoolSizeNeeded());
-		return false;
-	}
+	status = Esp32BtControllerStart(pDev, pCfg);
 	if (status)
 	{
-		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, status);
+		// The chip implementation releases resources acquired by a failed start.
+		DetachController(pDev);
+		if (BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_NONE)
+		{
+			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, status);
+		}
 		return false;
 	}
+	pDev->DevIntrf.PowerOff = ControllerPowerOff;
 	s_pBtHciCtlr = pDev;
 	pDev->Send = SendAcl;
 	pDev->SendCommand = SendCommand;
-	r_ble_hci_trans_cfg_hs(ReceiveEvent, pDev, ReceiveAcl, pDev);
 
-	// Reset completes inline. RxHandler delivers the initial command credit.
+	// RxHandler delivers the initial command credit from HCI Reset.
 	s_ResetStatus = BT_HCI_ERR_HARDWARE_FAILURE;
-	if (!BtHciCtlrSendCommand(pDev, BT_HCI_CMD_BASEBAND_RESET, nullptr, 0) || s_ResetStatus)
+	s_ResetDone = false;
+	if (BtHciCtlrSendCommand(pDev, BT_HCI_CMD_BASEBAND_RESET, nullptr, 0))
 	{
-		s_pBtHciCtlr = nullptr;
-		Esp32C6OsiAbort();
-		pDev->Send = nullptr;
-		pDev->SendCommand = nullptr;
+		CommandWait(&s_ResetDone);
+	}
+	if (!s_ResetDone || s_ResetStatus)
+	{
+		DeviceIntrfPowerOff(&pDev->DevIntrf);
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_ENABLE, s_ResetStatus);
 		return false;
 	}

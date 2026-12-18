@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	ip.h
 
-@brief	Bare-metal IP service on an injected Ethernet interface.
+@brief	Bare-metal IP service on an injected network frame interface.
 
 @author	Hoang Nguyen Hoan
 @date	Oct. 20, 2026
@@ -35,7 +35,7 @@ SOFTWARE.
 #ifndef __IP_H__
 #define __IP_H__
 
-#include "net/ethernet.h"
+#include "net/net_intrf.h"
 #include "coredev/timer.h"
 
 #pragma pack(push, 4)
@@ -52,12 +52,12 @@ typedef struct {
 extern "C" {
 #endif
 
-/// One foreground owner, one Ethernet interface. Timer is already initialized
+/// One foreground owner, one LAN interface. Timer is already initialized
 /// and remains running; TrigNo reserves a 10 ms service trigger until Close.
-/// The Ethernet interface is already initialized. This service owns its event
+/// The frame interface is already initialized. This service owns its event
 /// callback until Close. IPv4, ARP, ICMP, DHCP, DNS, UDP and TCP use lwIP's raw
 /// API and fixed memory pools. No thread or BSD socket API is required.
-bool IpInit(const IpCfg_t *pCfg, EthernetDev_t *pEthernet, TimerDev_t *pTimer, int TrigNo);
+bool IpInit(const IpCfg_t *pCfg, NetIntrfDev_t *pIntrf, TimerDev_t *pTimer, int TrigNo);
 void IpClose(void);
 bool IpReady(void);
 bool IpAddress(uint8_t Addr[4]);

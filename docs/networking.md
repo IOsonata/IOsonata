@@ -2,7 +2,7 @@
 
 `SockIntrf` presents connected UDP and TCP through `DeviceIntrf`, with C helpers
 and a C++ wrapper. nRF91 uses its modem's IP stack. STM32H753 and LPC54628 use the
-shared `src/net/ip_lwip.cpp` service over an injected `EthernetDev_t`. Protocol clients
+shared `src/net/ip_lwip.cpp` service over an injected `NetIntrfDev_t`. Protocol clients
 can use the same socket interface on either target. On the lwIP service a TCP
 socket can also wait for a peer (`SockIntrfListen`), which is what the
 [small web server](#small-web-server) uses.
@@ -27,7 +27,7 @@ controller or LTE modem, and neither contains board or MCU register access.
 | CoAP | Shared `src/net/coap.cpp` over an already-connected UDP interface |
 | HTTP server | Shared `src/net/http_server.cpp` over TCP sockets that wait for a peer |
 | Native TLS 1.3 | Shared `Tls : DeviceIntrf` over TCP; external PSK or the P-256 server-certificate profile, authenticated before MQTT starts |
-| Ethernet socket | `SockIntrf` implemented by shared `src/net/ip_lwip.cpp` over the MCU Ethernet driver |
+| LAN socket | `SockIntrf` implemented by shared `src/net/ip_lwip.cpp` over `NetIntrf` |
 | nRF91 socket | `SockIntrf` implemented by `ARM/Nordic/nRF91/src/sock_intrf_nrf91.cpp` through the modem |
 
 An application waits for DHCP/IP readiness or LTE registration, opens the
@@ -108,7 +108,8 @@ No fresh automated ARM compile/link result is claimed.
 |---|---|
 | `include/net/sock_intrf.h` | Connected socket configuration and transfers |
 | `src/net/ip_lwip.cpp` | Shared IPv4, ARP, ICMP echo, DHCP, DNS, UDP and TCP using lwIP raw callbacks |
-| `include/net/ethernet.h` | Portable Ethernet frame interface, C structure/functions and C++ wrapper |
+| `include/net/net_intrf.h` | LAN frame transfers through DeviceIntrf, MAC address and link state |
+| `include/net/ethernet.h` | Wired Ethernet configuration and PHY management |
 | `ARM/ST/STM32H7xx/src/ethernet_stm32h7.cpp` | H753 MAC, DMA, cache maintenance, MDIO and LAN8742A RMII negotiation |
 | `ARM/NXP/LPC546xx/src/ethernet_lpc546xx.cpp` | LPC54628 ENET MAC, DMA, MDIO and LAN8720A or LAN8742A RMII negotiation |
 | Example `board.h` | Pins, PHY address, MAC address and console configuration |
@@ -119,10 +120,22 @@ bare-metal `AppRun()` is suitable. An RTOS application must use one worker to
 own this service and its sockets; concurrent calls from different tasks are
 not supported. This does not require an RTOS or a BSD socket layer.
 
-Initialize the application event queue, timer and Ethernet interface before
+Each driver transfers one complete Ethernet-format frame per call, up to 1514
+bytes without the FCS. The driver must copy accepted transmit data before
+returning. IP reads the cached `LinkUp()` state on each service call, even
+when the data rate is unknown. Wired drivers refresh PHY state through
+`PollLink()` every 250 ms. An event-driven driver can leave this hook null
+and signal `DEVINTRF_EVT_STATECHG` when its cached state changes.
+
+`Ethernet` derives from `NetIntrf`, which derives from `DeviceIntrf`. Existing
+wired applications can pass the same Ethernet object to `IpInit()`. Include
+`net/ethernet.h` for wired declarations. Rebuild libraries and applications
+together because `EthernetDev_t` now includes the two link callbacks.
+
+Initialize the application event queue, timer and network interface before
 `IpInit()`. Supply an already-running timer and reserve one trigger for the
-10 ms IP service. The service temporarily owns the Ethernet event callback.
-Timer and Ethernet interrupts only request foreground work through the event
+10 ms IP service. The service temporarily owns the interface event callback.
+Timer and network interrupts only request foreground work through the event
 queue. `IpCheckStatus()` retries a refused event; the default `AppCheckStatus()`
 calls it weakly. Applications overriding that function must include the check.
 No lwIP processing runs in an interrupt handler.
@@ -146,13 +159,561 @@ local address changes disconnect sockets; applications close and initialize
 them again after the network recovers.
 
 `IpClose()` releases the timer trigger, closes sockets, removes the network
-interface and restores its callback. Close IP before closing its Ethernet
-interface or timer. `IpInit()` can subsequently start the service again.
+interface and restores its callback. Close IP before closing its network
+interface or timer. To switch interfaces, call `IpClose()`, pass the next
+initialized interface to `IpInit()` and reopen sockets after `IpReady()`.
 Other applications do not link the IP stack or DMA storage unless they use it.
+
+## Wi-Fi events
+
+Include [net/wifi.h](../include/net/wifi.h) for the portable C and C++ event
+declarations. Radio ports request foreground work through `WifiEvtQue()`.
+Its [weak default](../src/net/wifi_evt.cpp) forwards to `AppEvtHandlerQue`,
+following the Bluetooth `BtEvtQue()` pattern. The application runs those
+callbacks through `AppRun()` or its own event loop.
+
+An application may override `WifiEvtQue()` to queue the event ID, context
+pointer and handler on its Wi-Fi worker. The override must accept calls from
+interrupt and foreground contexts, preserve order, and defer the handler.
+After draining that queue, the worker calls `WifiCheckStatus()` before waiting
+so refused work can be queued again. All station operations and handlers use
+that same owner. When Wi-Fi supplies the shared IP service, its IP and socket
+calls must also be serialized on that owner.
+
+The default `AppCheckStatus()` calls `WifiCheckStatus()` when it is linked.
+Applications overriding the status check include `net/wifi.h` and call the
+public check from their Wi-Fi owner. They do not include a vendor callback
+table or call a chip's private processor.
+
+The C6 and nRF7120x managed libraries include the public header and default
+queue implementation. nRF71 still needs its station driver and status-check
+implementation. These event hooks do not provide station configuration,
+startup, scanning or association.
+
+## ESP32-C6 Wi-Fi
+
+ESP32-C6 is the first Wi-Fi target. The managed Debug and Release library
+configurations require lwIP 2.2.0 in `external/lwip` beside IOsonata.
+
+The private [station frame driver](../RISCV/Espressif/src/wifi_esp32c6.cpp)
+uses the Espressif v5.5.1 Wi-Fi callback and copying transmit interfaces.
+It copies received frames into four fixed CFifo blocks and releases each
+radio buffer, including frames discarded when the queue is full. A link
+loss discards queued frames. The station owns association and reports link
+changes to IP through the existing DeviceIntrf event callback.
+
+Run `python3 tests/esp32/run_wifi.py` to exercise the frame driver with a
+simulated radio. The test covers frame boundaries, buffer ownership, queue
+overflow, enable and disable, link loss and callback registration failures.
+
+### ESP32-C6 archive check
+
+From the IOsonata checkout, run the following commands with Python 3 and
+the RISC-V GNU toolchain on the path.
+
+```sh
+python3 Installer/install_esp32_wifi.py
+python3 tests/esp32/run_c6_wifi_archive.py
+```
+
+The installer checks the SHA-256 of each file against the
+[manifest](../Installer/esp32_wifi_files.json). It installs the ESP-IDF
+v5.5.1 station and PHY archives, ROM maps, regulatory reference and licenses under
+`external/esp32-wifi` beside IOsonata. A full ESP-IDF installation is
+unnecessary. For offline installation, pass `--source DIR` with the three
+checkouts named `esp32-wifi-lib`, `esp-phy-lib` and `esp-idf` under DIR at
+the revisions listed in the manifest.
+
+The test compiles the IOsonata frame driver, foreground radio processor,
+application event queue, CFifo, shared PHY and system clock code.
+A relocatable link checks the frame, station control and ROM symbols and
+prints remaining imports. Both radios use the [shared PHY callback](../RISCV/Espressif/src/phy_esp32.cpp).
+Espressif's `phy_get_xtal_freq` uses the reference frequency in MHz to select
+the crystal setting and program the crystal tick divider. The callback reads
+`g_McuOsc.CoreOsc` through `GetHighFreqOscDesc()`. It never reads the RTC
+counter or changes the clock source. Start the PHY with an external reference
+selected. An RC descriptor does not specify the crystal frequency.
+
+This check does not start the radio. The linked code includes Espressif's
+`ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
+The remaining station OS callbacks, radio initialization, country selection,
+scanning, WPA authentication and association still need integration. The
+identity/time, fixed-memory, interrupt, timer, PHY/MAC, station-notification and
+control callbacks below are included in this link check, together with the
+pinned regulatory tables. There is no Wi-Fi application to flash yet.
+
+### ESP32-C6 foreground control
+
+The private [control adapter](../RISCV/Espressif/src/wifi_ctrl_esp32c6.cpp)
+binds the archive's API/global/list lock callbacks through
+`Esp32WifiControlInit()`. It follows the same single foreground owner as radio
+processing and station commands. Sixteen fixed records track acquisition depth.
+Both creation callbacks permit nesting by this owner, matching the pinned
+adapter's use of recursive take/give for both handle kinds. They do not create
+RTOS mutexes, wait, dispatch callbacks, allocate heap memory or mask
+interrupts. MAC interrupt synchronization remains in the interrupt adapter.
+Calling station commands from another thread or an application ISR is unsupported.
+
+The pinned archive retains its API and global lock handles across stop and
+cleanup. Rebinding preserves those allocated records and requires all locks to
+be idle. A record is released only when the archive explicitly deletes it.
+This permits restart without replacing a handle still held by vendor state.
+
+The station must check `Esp32WifiControlStatus()` after vendor commands because
+some vendor wrappers ignore a lock callback's return value. Zero means ready;
+-1 means uninitialized, -2 invalid lock usage/context, -3 exhausted records and
+-4 an attempted vendor NVS access. The first fault remains recorded until an
+idle initialization; cleanup may still unlock and delete handles after a fault.
+
+Use `nvs_enable = 0` and `WIFI_STORAGE_RAM` for this station configuration. The
+NVS callbacks return unsupported and record a fault if called; they do not
+pretend to save data or access an NVM driver. Application persistence belongs
+to `NvmRecord`. The coexistence callbacks match the pinned C6 adapter with
+`ESP_COEX_ENABLED` disabled. These entries support Wi-Fi-only operation; they
+do not provide simultaneous Wi-Fi/Bluetooth arbitration or modem sleep.
+
+`python3 tests/esp32/run_wifi_control.py` executes the pinned archive's API lock,
+caller initialization/cleanup and scan-ID accessors with the production adapter
+at O0 and Os. Thirty cases per configuration cover nested access, retained
+handles over 20 restart cycles, failed startup cleanup, exhausted records,
+invalid/ISR use, rejected NVS access and disabled-coexistence return values.
+The test checks interrupt state during execution, not just on return. Radio
+startup, configuration, task identity and interrupt-lock allocation are observed
+fixtures. The final test link has no unresolved-symbol suppression, Timer, heap,
+NVM or UART driver. It does not exercise RF or establish a complete station.
+
+### ESP32-C6 regulatory tables
+
+The [private tables](../RISCV/Espressif/src/wifi_reg_esp32c6.cpp) provide the
+pinned archive's `regdomain_table` and `regulatory_data`: 176 country entries
+and 22 rule sets from ESP-IDF v5.5.1's 2.4 GHz branch. The vendor data is
+unchanged. The file retains Espressif's Apache-2.0 attribution and uses private
+ABI types so building it does not require the ESP-IDF SDK. It has no radio or
+clock operations and does not select a country for the application.
+
+The installer also fetches the original source at the pinned revision with a
+SHA-256 check. Run it again before running
+`python3 tests/esp32/run_wifi_regulatory.py`. At O0 and Os, this check compares
+all 748 emitted table bytes with that source and executes the actual archive's
+country lookup for every entry and three invalid inputs. Both symbols are
+read-only and resolve in the station archive link. Applying the application's
+country and verifying channel/TX-power behavior on hardware remain part of
+station startup and board validation.
+
+### ESP32-C6 identity and elapsed time
+
+The private [system callbacks](../RISCV/Espressif/src/wifi_sys_esp32c6.cpp)
+follow the existing C6 adapter pattern. `Esp32WifiSystemInit()` binds nine
+entries after `SystemInit()`, before station initialization. It reports real
+chip operation and reads the factory MAC from eFuse in network byte order.
+The pinned archive's `wifi_init_process` requests both station and SoftAP
+addresses: station uses the factory address; SoftAP increments its last byte,
+matching Espressif's four-address allocation. Other address types return
+unsupported. This does not implement SoftAP operation.
+
+Both time formats use `Esp32WifiTime()` and the already running SYSTIMER
+counter. `_get_time` writes the pinned supplicant ABI's 64-bit seconds and
+32-bit microseconds fields; `_log_timestamp` returns 32-bit milliseconds with
+normal wrap. These are elapsed times since boot, not calendar time. No Timer
+device, alarm, callback or interrupt mask is added. The DPORT stall and RTC
+isolation entries are empty, as in the pinned C6 adapter; radio power and
+clock control remain separate.
+
+Run `python3 tests/esp32/run_wifi_system.py` with the RISC-V toolchain, Unicorn
+and pyelftools. It executes the production callbacks and counter reads at O0
+and Os, checking MAC byte order, the AP byte increment, unsupported types,
+ABI layout, second boundaries, 32-bit timestamp wrap, full counter width and
+preservation of enabled/disabled interrupt state. It links without a Timer
+driver or unresolved-symbol suppression. eFuse and SYSTIMER registers are
+modeled; radio startup and board timing are not exercised. RNG, logging and
+station startup remain pending.
+
+### ESP32-C6 PHY and MAC clocks
+
+The private [radio callbacks](../RISCV/Espressif/src/wifi_phy_esp32c6.cpp)
+bind PHY enable/disable, the compiled country-table callback, MAC clock
+requests and MAC reset through `Esp32WifiRadioInit()`. Binding acquires no
+hardware. Calls run on the same foreground owner as station initialization
+and commands. Each active PHY or MAC request holds the existing System Core
+HF root and requires an external crystal. CPU/APB clocks are not changed.
+
+RF calibration and its static record now reside in the
+[shared PHY](../RISCV/Espressif/src/phy_esp32.cpp), used by both Bluetooth and
+Wi-Fi. The C3/C6 calibration tables, calibration mode and Bluetooth startup
+order are unchanged. The first radio calibrates; the last radio release
+closes RF before releasing its clocks. This prevents one radio's teardown
+from closing RF held by the other. It does not implement RF coexistence.
+
+[System Core](../RISCV/Espressif/src/system_esp32_pcr.c) owns the C6 clock
+registers. Wi-Fi MAC/baseband gates and Bluetooth gates have separate owners;
+shared front-end, analog I2C and PMU settings remain held until all requests
+are released. Calibration clock release preserves a live Wi-Fi MAC request.
+Wi-Fi MAC reset pulses only its reset bit. These callbacks add no Timer device
+or interrupt masking; HF ownership uses the existing System Core functions.
+
+The vendor enable callbacks return void, so the station must check
+`Esp32WifiRadioStatus()` after vendor startup and commands, then unwind on
+failure. Status is 0 when ready, -1 before binding, -2 when the HF crystal is
+unavailable, and -3 when calibration fails. Errors stay latched until shutdown
+and initialization. After stopping the vendor and quiescing its callbacks,
+`Esp32WifiRadioShutdown()` releases outstanding requests from failed startup.
+
+This build uses one compiled default PHY table, as in the pinned vendor
+configuration with multiple PHY initialization tables disabled. Its country
+callback therefore returns success without replacing that table. Station
+regulatory channel and TX-power configuration, modem sleep and coexistence
+remain pending; these callbacks do not make a complete station.
+
+Run `python3 tests/esp32/run_wifi_phy.py` with the RISC-V toolchain, Unicorn
+and pyelftools. It runs the production Wi-Fi callbacks, Bluetooth PHY wrapper,
+shared PHY and System Core clock code at O0 and Os. Checks cover callback ABI,
+clock/RF release order, existing register preservation, repeated requests,
+calibration failure, HF/RC rejection and MAC reset. Vendor RF functions and
+MMIO are modeled; actual RF calibration and board operation are not tested.
+The existing C3 controller and C3/C6 startup-clock tests remain unchanged.
+
+### ESP32-C6 station notifications
+
+The private [notification adapter](../RISCV/Espressif/src/wifi_notify_esp32c6.cpp)
+binds the vendor `_event_post` callback through `Esp32WifiNotifyInit()`. It also
+defines the pinned archive's `WIFI_EVENT` pointer. Posting copies inline data
+into eight fixed CFifo records and requests delivery through `WifiEvtQue()`.
+The existing `WifiCheckStatus()` retries a refused work-queue request. Accepted
+records remain queued in order; the vendor's stack buffer may be reused as
+soon as posting returns. The station handler receives a copy valid only for
+the duration of its call.
+
+The supported events are ready, scan completion, station start/stop,
+connection/disconnection, auth-mode change, low RSSI, beacon timeout, home
+channel change and unstable beacon offset. Payload lengths follow the pinned
+C6 archive and `esp_wifi_types_generic.h`; the largest is the 48-byte
+connection event. Other features, including events containing external data
+pointers, return unsupported. This does not implement SoftAP, mesh, FTM, NAN
+or DPP event delivery.
+
+Posting and delivery run on the same foreground station owner. A post never
+calls the station handler. During synchronous vendor waits,
+`Esp32WifiProcess()` continues servicing radio work without delivering station
+notifications from inside a vendor call. After that call returns, the owner
+may use `Esp32WifiNotifyProcess()` before its application loop starts. The
+handler maintains station state and calls `Esp32WifiLink()` when appropriate.
+One processing call handles at most the records present on entry.
+
+A full notification pool returns `ESP_ERR_NO_MEM` immediately for any requested
+wait: the owner cannot free records while still inside the vendor post call.
+No Timer device or busy wait is added. `Esp32WifiNotifyStatus()` retains faults
+until shutdown and initialization: -2 for invalid arguments/context, -3 for
+exhausted storage, and -4 for unsupported events. The station must check this
+after vendor commands instead of relying solely on the command's return value.
+Zero means ready; -1 means uninitialized. After stopping the vendor,
+`Esp32WifiNotifyShutdown()` discards pending data and the old handler/context.
+An already queued delivery becomes harmless and must drain before rebinding.
+Shutdown is refused while a handler is running or from an interrupt.
+
+Run `python3 tests/esp32/run_wifi_notifications.py` with the pinned package,
+RISC-V toolchain, Unicorn and pyelftools. At O0 and Os it executes the actual
+archive's `wifi_event_post`, the production notification and application
+queues, and the existing radio-command wait path. Checks cover copied data,
+FIFO ordering, queue-full retry, overflow reporting, unsupported/malformed
+events, bounded delivery, shutdown/restart and a C application's queue override.
+Radio hardware handlers are observed test doubles, as in the radio-event test;
+RF operation and a complete station are not exercised.
+
+### ESP32-C6 foreground radio events
+
+The private [foreground processor](../RISCV/Espressif/src/wifi_evt_esp32c6.cpp)
+follows the existing controller pattern: service radio work on the foreground
+owner without creating an RTOS task or switching stacks. Its task-creation
+callback accepts only the pinned archive's `ppTask` entry, acknowledges
+`pp_create_task` and returns. It does not execute the vendor's endless loop.
+
+`Esp32WifiProcess()` receives messages with a zero wait and dispatches at most
+those present on entry, up to the archive's 200-message queue capacity. It
+preserves the archive's handler selection, arguments, pending counters and
+stop order. A stop request drains queued messages before releasing the queue
+and acknowledging the stop. A true return requests another foreground call.
+The archive's assertion events remain fatal.
+
+`Esp32WifiEventInit()` supplies one fixed CFIFO holding 200 eight-byte messages,
+four binary completion slots and one foreground caller completion. It binds the
+queue, completion and task callbacks used by `pp_create_task`, `pp_post` and
+`pp_delete_task`. The archive's queue wrapper retains its expected handle and
+storage fields. No task, stack or heap allocation is created.
+
+The queue posts radio work through the public `WifiEvtQue()` hook. If the
+selected work queue is full, the radio messages stay in the CFIFO.
+`WifiCheckStatus()` retries the event after that queue drains. Its default
+application-queue integration and worker ownership are described above.
+The `AppRun` loop and `AppWait` are unchanged.
+
+Synchronous create, stop and configuration waits service Wi-Fi messages and
+pending Wi-Fi timer callbacks.
+They do not dispatch unrelated application callbacks. The archive's current-task
+callback identifies radio dispatch so `ieee80211_ioctl` can recognize calls
+made while handling a radio message. A compatibility tick is one millisecond.
+`Esp32WifiEventInit()` binds `_esp_timer_get_time` to the C6 SYSTIMER unit 0
+counter already running after `SystemInit()`. It reads the full 52-bit count
+at 16 MHz and converts it to 64-bit microseconds. The counter uses the crystal
+independently of CPU frequency. A repeated high-word read handles another
+reader capturing a newer count during the read, without masking interrupts.
+
+Queue/completion timeouts and task delays compare elapsed time from that
+counter. They allocate no `TimerDev`, trigger, interrupt or callback. The
+scheduled callback adapter is an optional link dependency of this foreground
+processor; linking simple waits alone does not pull in the Timer driver.
+The complete station still needs the vendor's separately scheduled protocol
+callbacks, described below. Removing a clock dependency from a synchronous
+wait does not supply a wake event for an asynchronous protocol deadline.
+
+`pp_post` publishes messages from both MAC interrupts and the foreground. Those
+producers share a short lock around the eight-byte copy, FIFO publication and
+application-work reservation. The single foreground consumer needs no such
+lock. The processor retains the vendor lock around the pending-counter
+decrement, then releases it before calling a handler. Binary completions belong
+to the foreground owner and use no interrupt masking. Existing UART, I2C, SPI,
+timer and Bluetooth drivers are unchanged.
+
+The [private callback declarations](../RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_osi_esp32c6.h)
+match ESP-IDF v5.5.1's C6 version-8 table. The station owner must still provide
+the remaining callbacks and integrate radio/PHY startup,
+country selection, scanning, WPA authentication and association. This queue and
+completion implementation does not make the whole station OS table usable yet. The
+processor is included in the managed C6 library, but no station startup
+calls it yet.
+
+```sh
+python3 -m pip install unicorn pyelftools
+python3 tests/esp32/run_wifi_events.py
+```
+
+This check executes the actual pinned `ppTask` and `pp_post` instructions on
+RV32 and compares the foreground processor against them at O0 and Os. It observes
+handler calls without executing their hardware operations. The 47 cases per
+configuration cover message IDs 0-35, default and assertion handling, callback
+arguments, optional callbacks, stop/drain order, all 200 queue entries, work
+arriving during dispatch and the producer's coalescing counters. Seven additional
+integration checks execute the archive's `pp_create_task`, `pp_post` and
+`pp_delete_task` with the production queue/completion callbacks, CFIFO and
+application event queue. They cover deferred dispatch, retry after application
+queue refusal, synchronous command completion without unrelated callbacks,
+repeated start/stop, queue capacity and wraparound, progress from a full queue,
+and binary completion timeout/reuse. The clock, interrupt lock and hardware
+handlers are modeled. These checks do not validate radio timing, association or
+over-the-air transfers.
+
+Five public-interface checks per optimization level compile a C application
+using only `net/wifi.h` and link it with the C++ implementation. They verify
+event/context forwarding with the default queue and a strong application
+override, deferred C6 radio dispatch through that override, retry after refusal,
+and independence from unrelated application events. The override is a
+single-thread queue fixture, not an RTOS or interrupt-timing test.
+
+### ESP32-C6 radio interrupts
+
+The private [interrupt adapter](../RISCV/Espressif/src/wifi_irq_esp32c6.cpp)
+uses IOsonata's existing `Esp32InstallIrqHandler`, `Esp32RouteSourceIrq` and
+`Esp32DisableSourceIrq` helpers. `Esp32WifiInterruptInit()` binds the eleven
+interrupt, lock and ISR-yield callbacks in the version-8 OS table. It does not
+start the radio or enable global interrupts.
+
+The pinned archive's `ic_set_interrupt_handler` registers one handler for Wi-Fi
+MAC source 0 and power source 2 on CPU input 1. Both routes reach that handler
+once per CPU interrupt. Registration is staged until the archive enables the
+input, so the handler is installed before either source can deliver an interrupt.
+The adapter checks source and CPU-input ownership before routing. It refuses
+to replace another owner's mapping or handler.
+
+The optional `ic_bb_check_noise_init` registers the baseband handler at vendor
+input 9 without a preceding route callback. IOsonata's C6 vector 9 is reserved
+for `SYSTIMER_IRQHandler`. The adapter therefore translates that vendor input
+and its enable/disable mask to CPU input 18, routing baseband source 3 there.
+It leaves input 9 and its system-timer handler unchanged. Inputs 1 and 18 must
+be available when these radio interrupts are registered.
+
+Enable/disable retains the caller's global interrupt state and other CPU enable
+bits. A routing change is protected until the handler and all of its routes are
+installed. Subsequent disable/enable calls keep those routes and update only the
+owned input's priority and enable bit. Shutdown disconnects only routes acquired
+by this adapter, through the existing last-source cleanup helper.
+
+The vendor's interrupt-lock callbacks use `DisableInterrupt()` and
+`EnableInterrupt(saved_state)`. They protect the archive's shared MAC state and
+the interrupt/foreground producers already described above. Nested calls restore
+the previous state, including a call made inside a Wi-Fi interrupt; unlocking
+does not unconditionally enable interrupts. Lock handles come from 16 fixed
+slots. The ISR-yield callback creates no task or stack: the existing queue
+publication requests foreground work through `WifiEvtQue()`.
+
+ISR detection covers calls made through the adapter's MAC and baseband handlers.
+The station API remains confined to its single foreground owner; calling it
+from an unrelated application ISR is unsupported. Registration and shutdown run
+on that foreground owner. An enabled input's callback cannot be replaced until
+the input is disabled.
+
+Because the vendor registration callbacks return void, the station owner must
+check `Esp32WifiInterruptStatus()` after setup and unwind on failure. It reports
+uninitialized state, invalid arguments/order, occupied interrupts or exhausted
+lock handles. Errors remain recorded until shutdown and initialization. Radio
+startup still needs to call this adapter and the remaining OS callbacks.
+Existing UART, I2C, SPI, timer, Bluetooth and vector implementations are unchanged.
+
+```sh
+python3 -m pip install unicorn pyelftools
+python3 tests/esp32/run_wifi_irq.py
+```
+
+This check executes the actual pinned registration and removal instructions
+at O0 and Os with the production adapter, shared interrupt helpers and C6 trap
+handler. It checks both MAC sources, baseband translation, callback arguments,
+ISR detection, nested saved-mask restoration, lock exhaustion/reuse, source
+removal, repeated initialization and conflicts with existing interrupt owners.
+Radio handlers and radio hardware initialization are intercepted; matrix/PLIC
+register storage is modeled. These checks do not validate interrupt latency,
+radio timing or association on a C6 board.
+
+### ESP32-C6 radio software timers
+
+The private [timer adapter](../RISCV/Espressif/src/wifi_timer_esp32c6.cpp) binds
+the five legacy timer callbacks in the pinned OS table. Its
+`_esp_timer_get_time` binding uses the same existing SYSTIMER counter as the
+foreground processor, independently of the Timer device lifetime.
+It follows the foreground event pattern above. It creates no RTOS timer task,
+stack or heap allocation and does not change the existing timer driver.
+
+The station passes a normal `TimerCfg_t` to `Esp32WifiTimerInit()`, choosing an
+unused timer DevNo. The configuration has no tick interrupt or additional event
+handler. `TimerInit()` claims that device through the existing driver; an
+occupied device is refused. One trigger serves all software timers. The counter
+stays running until `Esp32WifiTimerShutdown()` calls `TimerPowerOff()`, so its
+high-frequency clock remains requested while the adapter is active. Wi-Fi
+low-power operation is not implemented by this step.
+
+Initialize the interrupt callbacks first and the event and timer adapters
+before radio startup. The event adapter and simple elapsed-time checks do not
+require timer initialization. The Timer device provides the wake interrupt
+for scheduled callbacks; deadline timestamps come from SYSTIMER. Millisecond
+requests are widened before multiplication, including the full uint32 range.
+
+The adapter has 64 fixed records, including initialized but disarmed timers.
+An ETSTimer retains its first callback and argument until `timer_done`, matching
+the pinned [legacy adapter](https://github.com/espressif/esp-idf/blob/fcae32885b0296b32044cb99ecbdc50d98dddb83/components/esp_timer/src/ets_timer_legacy.c).
+Single-shot zero requests run on the next foreground dispatch. Periodic requests
+below 50 microseconds select the pinned implementation's 50-microsecond minimum.
+Periodic deadlines advance by their period; delayed foreground work retains
+missed expirations. Each processing call runs at most 32 callbacks, then queues
+another batch if necessary. Equal deadlines retain insertion order.
+
+Timer creation and deletion run on the foreground owner. Arm/disarm also accept
+calls from the radio interrupt paths. Their saved-state critical sections
+protect the shared 64-bit deadlines and active-list links; the foreground
+dispatcher removes a due entry and copies its callback under the same protection.
+It releases that protection before invoking the callback. Callbacks can disarm,
+rearm or release their own timer. No vendor callback runs inside a timer interrupt.
+
+Only a change to the earliest deadline requests alarm programming. The timer
+interrupt records pending work and requests `WifiEvtQue()`; foreground processing
+programs the next single-shot trigger. An interrupt that changes the earliest
+deadline during alarm programming leaves another work request pending. A full
+event queue retains the work for `WifiCheckStatus()` to retry after the queue
+drains. Synchronous station waits service pending timers through
+`Esp32WifiProcess()` without dispatching unrelated application events.
+
+`Esp32WifiTimerStatus()` reports uninitialized state, invalid arguments/order,
+exhausted records or a refused hardware trigger. Errors stay recorded until
+shutdown and initialization. The station must check the status during startup
+and operation. Stop radio producers before shutdown; shutdown is refused from
+a running timer callback. Queued wake events hold no vendor timer pointer and
+cannot call a released timer. Keep the owner queue until its accepted events
+have been consumed. The station startup/shutdown implementation still needs to
+connect this lifecycle and the remaining OS callbacks.
+
+```sh
+python3 -m pip install unicorn pyelftools
+python3 tests/esp32/run_wifi_timers.py
+```
+
+This check runs the production adapter, C6 Timer driver, interrupt helpers, trap
+handler and application event queue at O0 and Os. It covers deadline ordering,
+cancellation, callback rearming, periodic catch-up, 64-bit time, long millisecond
+requests, fixed-record exhaustion/reuse, occupied timers, full-queue retry,
+synchronous completion waits and an interrupt inserting an earlier deadline
+during alarm programming. Timer Group counters, alarms and clock registers are
+modeled; system clock requests are observed stubs. These checks do not measure
+hardware latency, radio timing or Wi-Fi association. Existing C3/C6 TimerTest
+board results remain unchanged.
+
+### ESP32-C6 fixed radio memory
+
+The private [memory callbacks](../RISCV/Espressif/src/wifi_mem_esp32c6.cpp)
+follow the existing Bluetooth controller's fixed-block pool pattern.
+`Esp32WifiMemoryInit()` copies station-supplied pool descriptions and binds the
+eleven allocation, release and free-capacity entries in the version-8 OS table.
+Other callbacks remain unchanged. No libc heap, RTOS allocator or hidden radio
+buffer is used.
+
+The station supplies exclusively owned HP SRAM buffers, with eight-byte-aligned
+addresses and block sizes, in nondecreasing block-size order. Up to 16 pools
+of 32 blocks each are supported; multiple pools may use the same block size.
+Allocation selects a free block in the first suitable pool and can fall through
+to a larger pool. Exhaustion returns null. The station's eventual configuration
+must select pool sizes and counts together with its radio buffer counts; no
+default memory profile or complete radio memory budget has been established yet.
+
+Zero-length allocation returns null. Zeroed allocation clears only the requested
+bytes, and array allocation checks multiplication overflow. Resize keeps the
+block when it fits; otherwise it reserves a new block, copies the previous
+requested length, then releases the old block. Failure preserves the old data
+and allocation. Resizing to zero releases it. Free capacity is a per-pool
+snapshot of unused block bytes, not the size of one allocatable block.
+
+Pool ownership uses the C6 HP CPU's native atomic OR and AND instructions,
+documented in the [C6 Technical Reference Manual, section 1.15](https://www.espressif.com/sites/default/files/documentation/esp32-c6_technical_reference_manual_en.pdf).
+This new module does not mask interrupts or call the RISC-V atomic fallback.
+The two assembly helpers select the A extension locally, so the surrounding
+managed library can retain its existing compiler settings. Metadata remains in
+ordinary HP SRAM. Buffer clearing and copying occur after block ownership is
+established. Callers must still own a block exclusively while using, resizing
+or releasing it.
+
+Initialization runs before radio startup. Reconfiguration requires shutdown,
+quiescent callbacks and every allocation released. Invalid pool descriptions or
+outstanding blocks cause initialization to fail without changing the previous
+pools or OS table. Supplied buffers must remain valid for the radio's lifetime.
+The caller must not include cache, ROM reservations, or other live memory in
+those buffers. Existing UART, I2C, SPI, timer and Bluetooth drivers are unchanged.
+
+```sh
+python3 -m pip install unicorn pyelftools
+python3 tests/esp32/run_wifi_memory.py
+```
+
+The test executes the production RV32 callbacks at O0 and Os, including the
+native atomic instructions. It covers configuration validation, callback-table
+preservation, allocation boundaries, all 32 bitmap bits, exhaustion/reuse,
+zeroing, overflow, resize failure and reconfiguration. Preempting callback calls
+check ownership during allocation, release, clearing and copying; 1,000 mixed
+operations per build check data and free-capacity accounting. The object check
+rejects heap/atomic-helper imports and CSR instructions. This tests the pool
+implementation, not C6 interrupt latency or station startup. The memory module
+is included in the managed C6 library and partial archive link; the station
+owner still needs to configure and call it during radio initialization.
+
+## nRF71 Wi-Fi
+
+The first Nordic Wi-Fi target is the nRF7120x project (`NRF7120E_XXAA`).
+Its managed Debug and Release library builds include the shared IPv4 and
+socket implementation. Both require lwIP 2.2.0 in `external/lwip` beside
+the IOsonata checkout.
+
+The station driver still needs to initialize radio firmware, scan, associate
+and transfer frames. It will report link readiness through `NetIntrf` once
+the station can exchange data. DHCP and sockets stay in the shared IP layer.
+Proceed with nRF71 driver implementation, cross-compilation and host tests
+without a board. Only on-board testing waits for nRF71 hardware.
 
 ## Current limits
 
-- One Ethernet interface and four TCP/UDP socket objects, connected or waiting
+- One active LAN interface and four TCP/UDP socket objects, connected or waiting
   for a peer, on at most two listening ports at a time.
 - IPv4 only; Ethernet MTU 1500, maximum UDP payload 1472 bytes. No IP
   fragmentation/reassembly, IPv6 or multicast membership.
@@ -988,6 +1549,11 @@ checks the Python server using local UDP and TCP sockets in normal/quiet mode.
 The HTTP checks cover partial writes, fragmented status lines, final buffered
 data after TCP close, malformed/oversized replies, connect failure and timeout.
 These checks validate the test code; they do not establish board results.
+
+The host suite runs 484 checks per configuration with simulated Ethernet and
+Wi-Fi interfaces at O0 and O2. It switches interfaces, verifies UDP exchange
+with the new MAC address and checks callback restoration. The Wi-Fi model
+reports zero rate while connected and a stale rate after disconnect.
 
 The packet tests execute the real lwIP sources with an independent Ethernet
 packet peer under AddressSanitizer and UndefinedBehaviorSanitizer at O0/O2.

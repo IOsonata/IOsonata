@@ -61,7 +61,12 @@ static int s_Resets;
 static AppEvtHandler_t s_Queued;
 static TimerTrigEvtHandler_t s_TimerHandler;
 static TimerDev_t s_Timer;
-static EthernetDev_t s_Ethernet;
+static NetIntrfDev_t s_Lan;
+static NetIntrfDev_t *s_pActive = &s_Lan;
+
+// The interface handle identifies private hardware state, not NetIntrfDev_t.
+static uint32_t s_HardwareContext;
+static int s_Polls;
 static int s_Checks;
 static bool s_IcmpReply;
 static bool s_InSocketCall;
@@ -142,7 +147,7 @@ static void Enqueue(const uint8_t *p, int Len)
 static void IpHeader(uint8_t *p, int Len, int Proto)
 {
 	memset(p, 0, 34);
-	memcpy(p, s_Ethernet.MacAddr, 6);
+	memcpy(p, s_pActive->MacAddr, 6);
 	memcpy(p + 6, s_Mac, 6);
 	W16(p + 12, 0x0800);
 	p[14] = 0x45;
@@ -386,8 +391,12 @@ static void ClientInput(Client_t *pCli, const uint8_t *p, int Len)
 	}
 }
 
-static int FrameTx(DevIntrf_t *, const uint8_t *p, int Len)
+static int FrameTx(DevIntrf_t *pDev, const uint8_t *p, int Len)
 {
+	if (pDev != &s_pActive->DevIntrf || Len < 14 || memcmp(p + 6, s_pActive->MacAddr, 6))
+	{
+		return 0;
+	}
 	if (R16(p + 12) == 0x0800 && p[23] == 6 && ClientFind(R16(p + 36)) != nullptr)
 	{
 		ClientInput(ClientFind(R16(p + 36)), p, Len);
@@ -455,11 +464,11 @@ static int FrameTx(DevIntrf_t *, const uint8_t *p, int Len)
 	return Len;
 }
 
-static int FrameRx(DevIntrf_t *, uint8_t *p, int Len)
+static int FrameRx(DevIntrf_t *pDev, uint8_t *p, int Len)
 {
 	int n;
 
-	if (s_Count == 0)
+	if (pDev != &s_pActive->DevIntrf || s_Count == 0)
 	{
 		return 0;
 	}
@@ -484,22 +493,29 @@ static void Stop(DevIntrf_t *)
 {
 }
 
-static void *Handle(DevIntrf_t *)
+static void *Handle(DevIntrf_t *pDev)
 {
-	return &s_Ethernet;
+	return pDev->pDevData != nullptr ? &s_HardwareContext : nullptr;
 }
 
-static uint32_t Rate(DevIntrf_t *)
+static uint32_t Rate(DevIntrf_t *pDev)
 {
+	// An associated radio can have no current rate, or a stale rate after loss.
+	if (pDev->Type == DEVINTRF_TYPE_WIFI)
+	{
+		return s_Link ? 0 : 54000000;
+	}
 	return s_Link ? 100000000 : 0;
 }
 
-void EthernetPollLink(EthernetDev_t *)
+static bool LinkUp(NetIntrfDev_t *)
 {
+	return s_Link;
 }
 
-void EthernetClose(EthernetDev_t *)
+static void PollLink(NetIntrfDev_t *)
 {
+	s_Polls++;
 }
 
 static uint64_t Tick(TimerDev_t *)
@@ -594,7 +610,7 @@ static int TestListen()
 
 	// Before the network service runs
 	CHECK(!SockIntrfListen(&srv[0], &cfg));
-	CHECK(IpInit(&s_Cfg, &s_Ethernet, &s_Timer, 0));
+	CHECK(IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
 	Pump();
 
 	cfg.Proto = SOCKINTRF_PROTO_UDP;
@@ -840,7 +856,7 @@ static int TestListen()
 	CHECK(!SockIntrfConnected(&srv[0]) && !SockIntrfConnected(&srv[2]));
 	CHECK(srv[0].Hdl == -1 && srv[2].Hdl == -1);
 	CHECK(!SockIntrfListen(&srv[0], &cfg));
-	CHECK(IpInit(&s_Cfg, &s_Ethernet, &s_Timer, 0));
+	CHECK(IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
 	Pump();
 	cfg.LocalPort = 8090;
 	CHECK(SockIntrfListen(&srv[0], &cfg));
@@ -854,35 +870,56 @@ static int TestListen()
 	return 0;
 }
 
-int main()
+static void InitFrames(NetIntrfDev_t *pDev, DEVINTRF_TYPE Type)
 {
+	memcpy(pDev->MacAddr, "\x02\x00\x00\x00\x00\x01", 6);
+	pDev->DevIntrf.Type = Type;
+	pDev->DevIntrf.GetHandle = Handle;
+	pDev->DevIntrf.GetRate = Rate;
+	pDev->DevIntrf.StartTx = Start;
+	pDev->DevIntrf.StartRx = Start;
+	pDev->DevIntrf.TxData = FrameTx;
+	pDev->DevIntrf.RxData = FrameRx;
+	pDev->DevIntrf.StopTx = Stop;
+	pDev->DevIntrf.StopRx = Stop;
+	pDev->DevIntrf.pDevData = pDev;
+	pDev->DevIntrf.EvtCB = Event;
+	pDev->LinkUp = LinkUp;
+	pDev->PollLink = Type == DEVINTRF_TYPE_ETH ? PollLink : nullptr;
+	atomic_flag_clear(&pDev->DevIntrf.bBusy);
+}
+
+int main(int Argc, char **Argv)
+{
+	bool wifi = Argc > 1 && strcmp(Argv[1], "wifi") == 0;
+	NetIntrfDev_t other = {};
+	int polls;
 	SockIntrfDev_t udp = {};
 	SockIntrfDev_t tcp = {};
 	SockIntrfCfg_t cfg = {SOCKINTRF_PROTO_UDP, "192.168.1.10", 2469, 0, 0, false, 20, Event};
 	uint8_t data[3000];
 	uint8_t rx[3000];
 
-	memcpy(s_Ethernet.MacAddr, "\x02\x00\x00\x00\x00\x01", 6);
-	s_Ethernet.DevIntrf.Type = DEVINTRF_TYPE_ETH;
-	s_Ethernet.DevIntrf.GetHandle = Handle;
-	s_Ethernet.DevIntrf.GetRate = Rate;
-	s_Ethernet.DevIntrf.StartTx = Start;
-	s_Ethernet.DevIntrf.StartRx = Start;
-	s_Ethernet.DevIntrf.TxData = FrameTx;
-	s_Ethernet.DevIntrf.RxData = FrameRx;
-	s_Ethernet.DevIntrf.StopTx = Stop;
-	s_Ethernet.DevIntrf.StopRx = Stop;
+	InitFrames(&s_Lan, wifi ? DEVINTRF_TYPE_WIFI : DEVINTRF_TYPE_ETH);
 	s_Timer.Freq = 1000;
 	s_Timer.GetTickCount = Tick;
 	s_Timer.GetMaxTrigger = Triggers;
 	s_Timer.EnableTrigger = Trigger;
 	s_Timer.DisableTrigger = TriggerOff;
-	CHECK(!IpInit(nullptr, &s_Ethernet, &s_Timer, 0));
+	CHECK(!IpInit(nullptr, &s_Lan, &s_Timer, 0));
+	s_Lan.LinkUp = nullptr;
+	CHECK(!IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
+	s_Lan.LinkUp = LinkUp;
+	s_Lan.DevIntrf.pDevData = nullptr;
+	CHECK(!IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
+	CHECK(s_Lan.DevIntrf.EvtCB == Event && !IpReady());
+	s_Lan.DevIntrf.pDevData = &s_Lan;
 	s_FailTrigger = true;
-	CHECK(!IpInit(&s_Cfg, &s_Ethernet, &s_Timer, 0));
+	CHECK(!IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
+	CHECK(s_Lan.DevIntrf.EvtCB == Event);
 	s_FailTrigger = false;
 	s_FullQueue = true;
-	CHECK(IpInit(&s_Cfg, &s_Ethernet, &s_Timer, 0));
+	CHECK(IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
 	CHECK(s_Queued == nullptr);
 	s_FullQueue = false;
 	IpCheckStatus();
@@ -903,6 +940,7 @@ int main()
 	Pump();
 	CHECK(s_IcmpReply);
 	CHECK(SockIntrfInit(&udp, &cfg));
+	CHECK(udp.DevIntrf.Type == s_Lan.DevIntrf.Type);
 	CHECK(SockIntrfTx(&udp, (const uint8_t *)"first", 5) == 5);
 	Pump();
 	CHECK(SockIntrfTx(&udp, (const uint8_t *)"second", 6) == 6);
@@ -950,7 +988,7 @@ int main()
 	IpClose();
 	CHECK(!IpReady());
 	CHECK(s_TimerHandler == nullptr);
-	CHECK(IpInit(&s_Cfg, &s_Ethernet, &s_Timer, 0));
+	CHECK(IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
 	Pump();
 	CHECK(SockIntrfInit(&tcp, &cfg));
 	SockIntrfClose(&tcp);
@@ -959,7 +997,7 @@ int main()
 	IpCfg_t dynamic = s_Cfg;
 
 	dynamic.bDhcp = true;
-	CHECK(IpInit(&dynamic, &s_Ethernet, &s_Timer, 0));
+	CHECK(IpInit(&dynamic, &s_Lan, &s_Timer, 0));
 	CHECK(!IpReady());
 	Pump(2000);
 	CHECK(s_DhcpOffers > 0 && s_DhcpAcks > 0);
@@ -990,7 +1028,7 @@ int main()
 
 	// Filling the TCP send window makes the next send service incoming
 	// ACKs and data while DeviceIntrf still owns the transfer lock.
-	CHECK(IpInit(&s_Cfg, &s_Ethernet, &s_Timer, 0));
+	CHECK(IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
 	Pump();
 	cfg.Proto = SOCKINTRF_PROTO_TCP;
 	cfg.EvtCB = ReceiveEvent;
@@ -1014,7 +1052,7 @@ int main()
 
 	// Lease expiry must disconnect UDP even when the physical link stays up.
 	s_DhcpLease = 120;
-	CHECK(IpInit(&dynamic, &s_Ethernet, &s_Timer, 0));
+	CHECK(IpInit(&dynamic, &s_Lan, &s_Timer, 0));
 	Pump(2000);
 	CHECK(IpReady());
 	cfg.Proto = SOCKINTRF_PROTO_UDP;
@@ -1072,6 +1110,37 @@ int main()
 	{
 		return 1;
 	}
+	CHECK(s_Lan.DevIntrf.EvtCB == Event);
+	CHECK(wifi ? s_Polls == 0 : s_Polls > 0);
+
+	// Reuse the IP service with the other frame provider in the same process.
+	InitFrames(&other, wifi ? DEVINTRF_TYPE_ETH : DEVINTRF_TYPE_WIFI);
+	other.MacAddr[5] = 3;
+	s_pActive = &other;
+	s_Link = true;
+	CHECK(IpInit(&s_Cfg, &other, &s_Timer, 0));
+	CHECK(s_Queued != nullptr);
+	s_Queued(0, nullptr);
+	s_Queued = nullptr;
+	CHECK(IpReady());
+	cfg.Proto = SOCKINTRF_PROTO_UDP;
+	CHECK(SockIntrfInit(&udp, &cfg));
+	CHECK(udp.DevIntrf.Type == other.DevIntrf.Type);
+	CHECK(SockIntrfTx(&udp, (const uint8_t *)"switch", 6) == 6);
+	Pump();
+	CHECK(SockIntrfRx(&udp, rx, sizeof(rx)) == 6 && memcmp(rx, "switch", 6) == 0);
+	CHECK(s_Queued == nullptr);
+	polls = s_Polls;
+	s_Link = false;
+	other.DevIntrf.EvtCB(&other.DevIntrf, DEVINTRF_EVT_STATECHG, nullptr, 0);
+	CHECK(s_Queued != nullptr);
+	s_Queued(0, nullptr);
+	s_Queued = nullptr;
+	CHECK(!IpReady() && !SockIntrfConnected(&udp));
+	CHECK(s_Polls == polls);
+	IpClose();
+	CHECK(other.DevIntrf.EvtCB == Event);
+	CHECK(s_Lan.DevIntrf.EvtCB == Event);
 	printf("Real lwIP packet tests: %d checks PASS\n", s_Checks);
 
 	return 0;

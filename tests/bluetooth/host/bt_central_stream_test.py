@@ -79,7 +79,10 @@ extern "C" bool BtAttStartReadByGroupTypeRequest(BtHciDevice_t *, uint16_t h,
 }
 """ + '\n'.join(re.findall(r'^#define BT_APP_HCI_DISC_\w+\s+\d+', app, re.M)) + '\n'
 for name in ['BtAppDiscoverDevice', 'BtAppHciMtuExchanged', 'BtAppHciDiscoveryRetry']:
- discovery += extract_function(app, r'^(?:static )?(?:bool|void) ' + name + r'\(') + '\n'
+ # Function declarations now precede definitions. Select the definition
+ # explicitly so extraction cannot run into the following object initializer.
+ signature = r'^(?:static )?(?:bool|void) ' + name + r'\([^;{}]*\)(?=\s*\{)'
+ discovery += extract_function(app, signature) + '\n'
 discovery += r"""
 int main() {
  for (unsigned i = 0; i < 2; ++i) {

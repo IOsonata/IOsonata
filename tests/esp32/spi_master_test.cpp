@@ -8,8 +8,8 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include <cstdint>
 #include <map>
 #include <vector>
-#include "esp32xx_spi.h"
-#include "esp32xx_gpio.h"
+#include "spi_esp32.h"
+#include "gpio_esp32.h"
 
 #define __INTERRUPT_H__
 static uintptr_t s_Masked;
@@ -115,7 +115,7 @@ struct Register {
 };
 #undef ESP32_REG32
 #define ESP32_REG32(addr) Register{uintptr_t(addr)}
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 static Esp32IrqHandler s_Irq;
 static bool s_IrqFail;
 bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t Priority, Esp32IrqHandler Handler)
@@ -211,7 +211,7 @@ static void CheckRates(SPIDev_t *pDev)
 		}
 		actual = pDev->DevIntrf.SetRate(&pDev->DevIntrf, request);
 		assert(actual == uint32_t(best + 0.5));
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 		// ESP-IDF spi_ll_set_clk_source: bit 2 clear selects XTAL.
 		// A set bit selects PLL 80 MHz and invalidates the divider calculation.
 		assert((s_Regs[SPI_BASE + 0xe8] & (1U << 2)) == 0);

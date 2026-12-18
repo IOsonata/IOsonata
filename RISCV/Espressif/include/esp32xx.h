@@ -45,9 +45,6 @@ SOFTWARE.
 #define __ESP32XX_H__
 
 /* Accept ESP-IDF style target macros as input. */
-#if defined(CONFIG_IDF_TARGET_ESP32C2) && !defined(ESP32C2)
-#define ESP32C2 1
-#endif
 #if defined(CONFIG_IDF_TARGET_ESP32C3) && !defined(ESP32C3)
 #define ESP32C3 1
 #endif
@@ -71,9 +68,7 @@ SOFTWARE.
 #endif
 
 /* Select chip-specific header. */
-#if defined(ESP32C2)
-#include "esp32c2.h"
-#elif defined(ESP32C3)
+#if defined(ESP32C3)
 #include "esp32c3.h"
 #elif defined(ESP32C5)
 #include "esp32c5.h"
@@ -88,7 +83,7 @@ SOFTWARE.
 #elif defined(ESP32P4)
 #include "esp32p4.h"
 #else
-#error "No ESP32 RISC-V chip selected.  Define one of: ESP32C2, ESP32C3, ESP32C5, ESP32C6, ESP32C61, ESP32H2, ESP32H4, ESP32P4."
+#error "No ESP32 RISC-V chip selected.  Define one of: ESP32C3, ESP32C5, ESP32C6, ESP32C61, ESP32H2, ESP32H4, ESP32P4."
 #endif
 
 /* Convenience aliases preserved from earlier IOsonata headers. */

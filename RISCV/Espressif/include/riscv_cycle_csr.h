@@ -4,7 +4,7 @@
 @brief	CPU cycle counter of the Espressif RISC-V cores.
 
 RISCV_CYCLE_CSR names the CSR that IOsonataRiscvCycle32 and the delays of
-idelay.h read. The ESP32-C2, C3, C6 and H2 have no standard cycle counter:
+idelay.h read. The ESP32-C3, C6 and H2 have no standard cycle counter:
 they count CPU cycles in the performance counter MPCCR, CSR 0x7E2, which the
 startup of the port enables. The ESP32-C5 and C61 have the standard cycle
 counter.
@@ -46,7 +46,7 @@ SOFTWARE.
 #ifndef __RISCV_CYCLE_CSR_H__
 #define __RISCV_CYCLE_CSR_H__
 
-#if defined(ESP32C2) || defined(ESP32C3) || defined(ESP32C6) || defined(ESP32H2)
+#if defined(ESP32C3) || defined(ESP32C6) || defined(ESP32H2)
 #define RISCV_CYCLE_CSR		"0x7E2"
 #else
 #define RISCV_CYCLE_CSR		"cycle"

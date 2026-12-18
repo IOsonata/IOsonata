@@ -158,6 +158,70 @@ SOFTWARE.
 #define LP_WDT_RWDT_EN              (1UL << 31)
 #define LP_WDT_RWDT_FLASHBOOT_EN    (1UL << 12)
 
+#if defined(ESP32C6)
+#define MODEM_REG(Addr) (*(volatile uint32_t *)(uintptr_t)(Addr))
+#define MODEM_CLK_CONF MODEM_REG(0x600A9804U)
+#define MODEM_CLK_MAP MODEM_REG(0x600A980CU)
+#define MODEM_RESET MODEM_REG(0x600A9810U)
+#define MODEM_CLK_CONF1 MODEM_REG(0x600A9814U)
+#define MODEM_LP_TIMER MODEM_REG(0x600AF004U)
+#define MODEM_I2C_CLK MODEM_REG(0x600AF010U)
+#define MODEM_LP_CLOCK MODEM_REG(0x600AF018U)
+#define MODEM_LP_CLOCK_MAP MODEM_REG(0x600AF020U)
+#define MODEM_PMU_ACTIVE MODEM_REG(ESP32_PMU_BASE + 0x0CU)
+#define MODEM_CAL_CLOCKS 0x1FFU
+#define MODEM_WIFIPWR_ACTIVE (1U << 18)
+#define MODEM_WIFIPWR_EN (1U << 0)
+#define MODEM_LP_TIMER_EN (1U << 3)
+#define MODEM_LP_TIMER_XTAL (1U << 2)
+
+/* C6 TRM chapter 16. The modem (master 4) fetches descriptors and packet
+ * buffers through HP_APM M1. Direct boot leaves the default deny region
+ * enabled. Reserve REE0 and region 1 for the modem's static SRAM only. */
+#define MODEM_MASTER_MODE MODEM_REG(ESP32_TEE_BASE + 0x10U)
+#define HP_APM_FILTER MODEM_REG(ESP32_HP_APM_BASE)
+#define HP_APM_REGION_START MODEM_REG(ESP32_HP_APM_BASE + 0x10U)
+#define HP_APM_REGION_END MODEM_REG(ESP32_HP_APM_BASE + 0x14U)
+#define HP_APM_REGION_ATTR MODEM_REG(ESP32_HP_APM_BASE + 0x18U)
+#define HP_APM_PATHS MODEM_REG(ESP32_HP_APM_BASE + 0xC4U)
+#define HP_APM_REGION1 (1U << 1)
+#define HP_APM_REE0_RW 6U
+#define MODEM_REE0 1U
+#define MODEM_REE2 3U
+
+static bool s_ModemRam;
+
+/* Restore only fields borrowed by the modem. A failed cold start must leave
+ * the previous PMU policy and any already enabled clock gates intact. */
+static struct {
+	uint32_t Active;
+	uint32_t Map;
+	uint32_t LpMap;
+	uint32_t I2c;
+	uint32_t Lp;
+	uint32_t Clk;
+	uint32_t Clk1;
+	uint32_t Rng;
+	uint32_t Timer;
+} s_Modem;
+
+#define MODEM_RNG_CLOCK MODEM_REG(ESP32_LPPERI_BASE)
+#define MODEM_RNG_ENABLE (1U << 24)
+#define MODEM_ACTIVE_MAP 0x44444000U
+#define MODEM_LP_ACTIVE_MAP 0x44400000U
+#define MODEM_BT_CLOCKS 0x7E400000U
+#define MODEM_SHARED_FE_CLOCKS 0x1E000U
+#define MODEM_BT_BB_CLOCKS 0x60000U
+#define MODEM_WIFI_CLOCKS 0x7FFU
+#define MODEM_CLIENT_BT 1U
+#define MODEM_CLIENT_WIFI_PHY 2U
+#define MODEM_CLIENT_WIFI_MAC 4U
+
+static uint32_t s_ModemClients;
+static uint32_t s_ModemCalibration;
+
+#endif
+
 /*---------------------------------------------------------------------------
  * IOsonata global clock state
  *---------------------------------------------------------------------------*/
@@ -266,6 +330,14 @@ static void EnableSysTimer(void)
  *---------------------------------------------------------------------------*/
 void Esp32PcrSystemInit(uint32_t CpuHz)
 {
+#if defined(ESP32C6)
+	uint32_t divider;
+	uint32_t force;
+#elif defined(ESP32_PLL_FREQ) && !defined(ESP32C5) && !defined(ESP32C61)
+	uint32_t divisor;
+	uint32_t r;
+#endif
+
 	DisableTimg0Wdt();
 	DisableTimg1Wdt();
 	DisableLpRtcWdt();
@@ -276,9 +348,6 @@ void Esp32PcrSystemInit(uint32_t CpuHz)
 	// PLL initialization; preserve the AHB, APB and flash clock settings.
 	if (CpuHz != 0U && (PCR_SYSCLK_CONF_REG & PCR_SOC_CLK_SEL_Msk) == PCR_SOC_CLK_PLL)
 	{
-		uint32_t divider;
-		uint32_t force;
-
 		if (CpuHz <= 60000000U)
 		{
 			divider = 3U;
@@ -300,13 +369,13 @@ void Esp32PcrSystemInit(uint32_t CpuHz)
 #elif defined(ESP32_PLL_FREQ) && !defined(ESP32C5) && !defined(ESP32C61)
 	if (CpuHz != 0U)
 	{
-		uint32_t divisor = ESP32_PLL_FREQ / CpuHz;
+		divisor = ESP32_PLL_FREQ / CpuHz;
 		if (divisor < 1U)
 		{
 			divisor = 1U;
 		}
 
-		uint32_t r = PCR_CPU_FREQ_CONF_REG & ~PCR_CPU_HS_DIV_NUM_Msk;
+		r = PCR_CPU_FREQ_CONF_REG & ~PCR_CPU_HS_DIV_NUM_Msk;
 		PCR_CPU_FREQ_CONF_REG = r | (((divisor - 1U) << PCR_CPU_HS_DIV_NUM_Pos)
 									 & PCR_CPU_HS_DIV_NUM_Msk);
 
@@ -385,6 +454,7 @@ void SystemCoreClockUpdate(void)
 	SystemCoreClockPeriodus = (SystemCoreClock + 500000U) / 1000000U;
 #else
 	uint32_t sel = (PCR_SYSCLK_CONF_REG & PCR_SOC_CLK_SEL_Msk) >> PCR_SOC_CLK_SEL_Pos;
+	uint32_t div_n;
 
 	switch (sel)
 	{
@@ -394,7 +464,7 @@ void SystemCoreClockUpdate(void)
 
 		case 1U: /* PLL */
 		{
-			uint32_t div_n = (PCR_CPU_FREQ_CONF_REG & PCR_CPU_HS_DIV_NUM_Msk)
+			div_n = (PCR_CPU_FREQ_CONF_REG & PCR_CPU_HS_DIV_NUM_Msk)
 							  >> PCR_CPU_HS_DIV_NUM_Pos;
 #if defined(ESP32_PLL_FREQ)
 			SystemCoreClock = (uint32_t)(ESP32_PLL_FREQ / (div_n + 1U));
@@ -429,38 +499,6 @@ uint32_t SystemCoreClockGet(void)
 }
 
 #if defined(ESP32C6)
-#define MODEM_REG(Addr) (*(volatile uint32_t *)(uintptr_t)(Addr))
-#define MODEM_CLK_CONF MODEM_REG(0x600A9804U)
-#define MODEM_CLK_MAP MODEM_REG(0x600A980CU)
-#define MODEM_RESET MODEM_REG(0x600A9810U)
-#define MODEM_CLK_CONF1 MODEM_REG(0x600A9814U)
-#define MODEM_LP_TIMER MODEM_REG(0x600AF004U)
-#define MODEM_I2C_CLK MODEM_REG(0x600AF010U)
-#define MODEM_LP_CLOCK MODEM_REG(0x600AF018U)
-#define MODEM_LP_CLOCK_MAP MODEM_REG(0x600AF020U)
-#define MODEM_PMU_ACTIVE MODEM_REG(ESP32_PMU_BASE + 0x0CU)
-#define MODEM_CAL_CLOCKS 0x1FFU
-#define MODEM_WIFIPWR_ACTIVE (1U << 18)
-#define MODEM_WIFIPWR_EN (1U << 0)
-#define MODEM_LP_TIMER_EN (1U << 3)
-#define MODEM_LP_TIMER_XTAL (1U << 2)
-
-/* C6 TRM chapter 16. The modem (master 4) fetches descriptors and packet
- * buffers through HP_APM M1. Direct boot leaves the default deny region
- * enabled. Reserve REE0 and region 1 for the modem's static SRAM only. */
-#define MODEM_MASTER_MODE MODEM_REG(ESP32_TEE_BASE + 0x10U)
-#define HP_APM_FILTER MODEM_REG(ESP32_HP_APM_BASE)
-#define HP_APM_REGION_START MODEM_REG(ESP32_HP_APM_BASE + 0x10U)
-#define HP_APM_REGION_END MODEM_REG(ESP32_HP_APM_BASE + 0x14U)
-#define HP_APM_REGION_ATTR MODEM_REG(ESP32_HP_APM_BASE + 0x18U)
-#define HP_APM_PATHS MODEM_REG(ESP32_HP_APM_BASE + 0xC4U)
-#define HP_APM_REGION1 (1U << 1)
-#define HP_APM_REE0_RW 6U
-#define MODEM_REE0 1U
-#define MODEM_REE2 3U
-
-static bool s_ModemRam;
-
 void Esp32C6ModemRamDisable(void)
 {
 	if (s_ModemRam)
@@ -536,27 +574,6 @@ uint32_t Esp32C6Revision(void)
 	return ((rev >> 22) & 3U) * 100U + ((rev >> 18) & 15U);
 }
 
-/* Restore only fields borrowed by the modem. A failed cold start must leave
- * the previous PMU policy and any already enabled clock gates intact. */
-static struct {
-	uint32_t Active;
-	uint32_t Map;
-	uint32_t LpMap;
-	uint32_t I2c;
-	uint32_t Lp;
-	uint32_t Clk;
-	uint32_t Clk1;
-	uint32_t Rng;
-	uint32_t Timer;
-} s_Modem;
-
-#define MODEM_RNG_CLOCK MODEM_REG(ESP32_LPPERI_BASE)
-#define MODEM_RNG_ENABLE (1U << 24)
-#define MODEM_ACTIVE_MAP 0x44444000U
-#define MODEM_LP_ACTIVE_MAP 0x44400000U
-#define MODEM_BT_CLOCKS 0x7E400000U
-#define MODEM_FE_CLOCKS 0x7E000U
-
 static void ModemFieldSet(volatile uint32_t *pReg, uint32_t Mask, uint32_t Value)
 {
 	*pReg = (*pReg & ~Mask) | (Value & Mask);
@@ -568,8 +585,14 @@ static void ModemPmuUpdate(void)
 	MODEM_REG(ESP32_PMU_BASE + 0xD0U) = 1U << 28;
 }
 
-void Esp32C6ModemClockEnable(void)
+static void ModemClockEnable(uint32_t Client)
 {
+	if (s_ModemClients)
+	{
+		s_ModemClients |= Client;
+		return;
+	}
+	s_ModemClients = Client;
 	s_Modem.Active = MODEM_PMU_ACTIVE;
 	s_Modem.Map = MODEM_CLK_MAP;
 	s_Modem.LpMap = MODEM_LP_CLOCK_MAP;
@@ -586,31 +609,119 @@ void Esp32C6ModemClockEnable(void)
 	MODEM_LP_CLOCK_MAP |= MODEM_LP_ACTIVE_MAP;
 	ModemPmuUpdate();
 
-	/* Analog I2C, coexistence, baseband, security and radio front end. */
+	/* Shared analog I2C, coexistence and radio front end. */
 	MODEM_I2C_CLK |= 1U;
 	MODEM_LP_CLOCK |= 6U;
-	MODEM_CLK_CONF |= MODEM_BT_CLOCKS;
-	MODEM_CLK_CONF1 |= MODEM_FE_CLOCKS | MODEM_CAL_CLOCKS;
+	MODEM_CLK_CONF1 |= MODEM_SHARED_FE_CLOCKS;
 	MODEM_RNG_CLOCK |= MODEM_RNG_ENABLE;
 }
 
-void Esp32C6ModemCalibrationEnd(void)
+static void ModemCalibrationEnd(uint32_t Client)
 {
-	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_CAL_CLOCKS, s_Modem.Clk1);
+	uint32_t clocks;
+
+	s_ModemCalibration &= ~Client;
+	clocks = s_Modem.Clk1;
+	if (s_ModemCalibration || (s_ModemClients & MODEM_CLIENT_WIFI_MAC))
+	{
+		clocks |= MODEM_CAL_CLOCKS;
+	}
+	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_CAL_CLOCKS, clocks);
 }
 
-void Esp32C6ModemClockDisable(void)
+static void ModemClockDisable(uint32_t Client)
 {
-	ModemFieldSet(&MODEM_LP_TIMER, 0xFFFFU, s_Modem.Timer);
+	s_ModemClients &= ~Client;
+	if (s_ModemClients)
+	{
+		return;
+	}
 	ModemFieldSet(&MODEM_RNG_CLOCK, MODEM_RNG_ENABLE, s_Modem.Rng);
-	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_FE_CLOCKS, s_Modem.Clk1);
-	ModemFieldSet(&MODEM_CLK_CONF, MODEM_BT_CLOCKS, s_Modem.Clk);
-	ModemFieldSet(&MODEM_LP_CLOCK, 15U, s_Modem.Lp);
+	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_SHARED_FE_CLOCKS, s_Modem.Clk1);
+	ModemFieldSet(&MODEM_LP_CLOCK, 6U, s_Modem.Lp);
 	ModemFieldSet(&MODEM_I2C_CLK, 1U, s_Modem.I2c);
 	ModemFieldSet(&MODEM_LP_CLOCK_MAP, MODEM_LP_ACTIVE_MAP | MODEM_WIFIPWR_ACTIVE, s_Modem.LpMap);
 	ModemFieldSet(&MODEM_CLK_MAP, MODEM_ACTIVE_MAP, s_Modem.Map);
 	ModemFieldSet(&MODEM_PMU_ACTIVE, 3U << 30, s_Modem.Active);
 	ModemPmuUpdate();
+}
+
+void Esp32ModemClockEnable(void)
+{
+	ModemClockEnable(MODEM_CLIENT_BT);
+	s_ModemCalibration |= MODEM_CLIENT_BT;
+	MODEM_CLK_CONF |= MODEM_BT_CLOCKS;
+	MODEM_CLK_CONF1 |= MODEM_BT_BB_CLOCKS | MODEM_CAL_CLOCKS;
+}
+
+void Esp32C6ModemCalibrationEnd(void)
+{
+	ModemCalibrationEnd(MODEM_CLIENT_BT);
+}
+
+void Esp32ModemClockDisable(void)
+{
+	if (!(s_ModemClients & MODEM_CLIENT_BT))
+	{
+		return;
+	}
+	ModemCalibrationEnd(MODEM_CLIENT_BT);
+	ModemFieldSet(&MODEM_LP_TIMER, 0xFFFFU, s_Modem.Timer);
+	ModemFieldSet(&MODEM_CLK_CONF, MODEM_BT_CLOCKS, s_Modem.Clk);
+	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_BT_BB_CLOCKS, s_Modem.Clk1);
+	ModemFieldSet(&MODEM_LP_CLOCK, MODEM_LP_TIMER_EN | MODEM_WIFIPWR_EN, s_Modem.Lp);
+	ModemFieldSet(&MODEM_LP_CLOCK_MAP, MODEM_WIFIPWR_ACTIVE, s_Modem.LpMap);
+	ModemClockDisable(MODEM_CLIENT_BT);
+}
+
+void Esp32C6WifiPhyClockEnable(void)
+{
+	ModemClockEnable(MODEM_CLIENT_WIFI_PHY);
+	s_ModemCalibration |= MODEM_CLIENT_WIFI_PHY;
+	MODEM_CLK_CONF1 |= MODEM_CAL_CLOCKS;
+}
+
+void Esp32C6WifiPhyCalibrationEnd(void)
+{
+	ModemCalibrationEnd(MODEM_CLIENT_WIFI_PHY);
+}
+
+void Esp32C6WifiPhyClockDisable(void)
+{
+	if (s_ModemClients & MODEM_CLIENT_WIFI_PHY)
+	{
+		ModemCalibrationEnd(MODEM_CLIENT_WIFI_PHY);
+		ModemClockDisable(MODEM_CLIENT_WIFI_PHY);
+	}
+}
+
+void Esp32C6WifiClockEnable(void)
+{
+	ModemClockEnable(MODEM_CLIENT_WIFI_MAC);
+	MODEM_CLK_CONF1 |= MODEM_WIFI_CLOCKS;
+}
+
+void Esp32C6WifiClockDisable(void)
+{
+	uint32_t clocks;
+
+	if (!(s_ModemClients & MODEM_CLIENT_WIFI_MAC))
+	{
+		return;
+	}
+	clocks = s_Modem.Clk1;
+	if (s_ModemCalibration)
+	{
+		clocks |= MODEM_CAL_CLOCKS;
+	}
+	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_WIFI_CLOCKS, clocks);
+	ModemClockDisable(MODEM_CLIENT_WIFI_MAC);
+}
+
+void Esp32C6WifiReset(void)
+{
+	MODEM_RESET |= 1U << 10;
+	MODEM_RESET &= ~(1U << 10);
 }
 
 void Esp32C6ModemReset(bool ColdStart)
@@ -648,15 +759,32 @@ static uint32_t ModemTimerClockSet(uint32_t Freq)
 	bool wifiPwr = Esp32C6Revision() != 0;
 	uint32_t source = wifiPwr ? 500000U : Esp32XtalClockGet();
 	uint32_t divider;
+	uint64_t above;
+	uint64_t below;
 
-	if (!Freq || Freq > source)
+	if (!Freq || !source)
 	{
 		return 0;
 	}
-	divider = (source + Freq / 2U) / Freq;
-	if (divider > 4096U)
+	divider = source / Freq;
+	if (divider == 0U)
 	{
-		return 0;
+		divider = 1U;
+	}
+	else if (divider >= 4096U)
+	{
+		divider = 4096U;
+	}
+	else
+	{
+		// Compare output-frequency errors of the two adjacent dividers.
+		// Cross multiplication keeps fractional Hz; a tie uses the higher rate.
+		above = source - (uint64_t)Freq * divider;
+		below = (uint64_t)Freq * (divider + 1U) - source;
+		if (above * (divider + 1U) > below * divider)
+		{
+			divider++;
+		}
 	}
 	if (wifiPwr)
 	{
@@ -683,6 +811,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 	uint32_t source;
 	uint32_t divisor;
 	uint32_t ahb;
+	uint32_t rc;
 
 	if (Idx == ESP32_PCLK_MODEM_TIMER)
 	{
@@ -703,7 +832,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 	else if (source == 0U || source == 2U)
 	{
 		divisor = ((root & 0xFFU) + 1U) * ((ahb & 0xFFU) + 1U);
-		uint32_t rc = g_McuOsc.CoreOsc.Type == OSC_TYPE_RC ?
+		rc = g_McuOsc.CoreOsc.Type == OSC_TYPE_RC ?
 			g_McuOsc.CoreOsc.Freq : 20000000UL;
 		root = source == 0U ? 40000000UL : rc;
 	}

@@ -48,8 +48,8 @@ and does not establish sleep current.
 Build validation used RISC-V GNU 15.2.0 with source lists and settings from the
 Eclipse managed projects, through command-line compiler invocations. All 204
 C3 library sources compiled in Debug and Release. Both demo modes linked after
-the wake-pad correction. The existing GPIO host checks passed for C2, C3, C5,
-C6 and C61 at O0 and O2 with undefined-behavior sanitization. These checks do
+the wake-pad correction. The existing GPIO host checks passed for C3, C5, C6
+and C61 at O0 and O2 with undefined-behavior sanitization. These checks do
 not simulate pad power loss or replace the board retest.
 
 | Mode | Build | text | data | bss |

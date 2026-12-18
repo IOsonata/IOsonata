@@ -118,7 +118,9 @@ static volatile bool s_EthFault;
 
 static bool EthWaitClear(volatile uint32_t *pReg, uint32_t Mask)
 {
-	for (int n = 0; n < LPC546XX_ETH_POLL_US; n++)
+	int n;
+
+	for (n = 0; n < LPC546XX_ETH_POLL_US; n++)
 	{
 		if ((*pReg & Mask) == 0)
 		{
@@ -224,6 +226,11 @@ static uint32_t EthSetRate(DevIntrf_t *pDev, uint32_t Rate)
 	return EthGetRate(pDev);
 }
 
+static bool EthLinkUp(NetIntrfDev_t *pDev)
+{
+	return EthGetRate(&pDev->DevIntrf) != 0;
+}
+
 static bool EthStartRx(DevIntrf_t *pDev, uint32_t Addr)
 {
 	(void)Addr;
@@ -242,15 +249,21 @@ static bool EthStartTx(DevIntrf_t *pDev, uint32_t Addr)
 // dropped and the next one is looked at.
 static int EthRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 {
+	EthLpcDesc_t *desc;
+	uint32_t status;
+	int count;
+	bool valid;
+	int n;
+
 	if (EthOwned(pDev) == false || pData == nullptr)
 	{
 		return 0;
 	}
 
-	for (int n = 0; n < ETH_RING_COUNT; n++)
+	for (n = 0; n < ETH_RING_COUNT; n++)
 	{
-		EthLpcDesc_t *desc = &s_EthMem.Rx[s_EthRx];
-		uint32_t status = desc->Word[3];
+		desc = &s_EthMem.Rx[s_EthRx];
+		status = desc->Word[3];
 
 		if (status & ETH_DESC_OWN)
 		{
@@ -258,8 +271,8 @@ static int EthRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 		}
 		__DMB();
 
-		int count = (int)(status & ETH_RX_LENGTH);
-		bool valid = (status & (ETH_DESC_FD | ETH_DESC_LD | ETH_RX_ERROR | ETH_RX_CTXT)) ==
+		count = (int)(status & ETH_RX_LENGTH);
+		valid = (status & (ETH_DESC_FD | ETH_DESC_LD | ETH_RX_ERROR | ETH_RX_CTXT)) ==
 					 (ETH_DESC_FD | ETH_DESC_LD) && count >= 14 && count <= ETHERNET_FRAME_SIZE && count <= Len;
 
 		if (valid)
@@ -347,6 +360,7 @@ void EthernetPollLink(EthernetDev_t *pDev)
 	uint16_t status;
 	uint16_t mode;
 	uint32_t rate = 0;
+	uint32_t mac;
 	bool duplex = false;
 
 	if (pDev == nullptr || pDev != s_pEthDev || s_EthFault)
@@ -368,7 +382,7 @@ void EthernetPollLink(EthernetDev_t *pDev)
 		}
 	}
 
-	uint32_t mac = ENET->MAC_CONFIG;
+	mac = ENET->MAC_CONFIG;
 
 	if (rate == s_EthRate && ((mac & ENET_MAC_CONFIG_DM_MASK) != 0) == duplex)
 	{
@@ -417,6 +431,8 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 	uint16_t control = 0x8000;
 	uint8_t mac = 0;
 	uint32_t clock = SystemPeriphClockGet(LPC546XX_PCLK_AHB);
+	int i;
+	int n;
 
 	if (pDev == nullptr || pCfg == nullptr || pCfg->DevNo != 0 || pCfg->pIOPinMap == nullptr ||
 		pCfg->NbIOPins != ETH_NB_PINS || pCfg->PhyAddr < 0 || pCfg->PhyAddr > 31 || pCfg->IntPrio < 0 ||
@@ -425,7 +441,7 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 	{
 		return false;
 	}
-	for (int i = 0; i < ETHERNET_ADDR_SIZE; i++)
+	for (i = 0; i < ETHERNET_ADDR_SIZE; i++)
 	{
 		mac |= pCfg->MacAddr[i];
 	}
@@ -466,7 +482,7 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 		return false;
 	}
 	// The PHY reset clears BMCR bit 15 when it ends
-	for (int n = 0; n < 500; n++)
+	for (n = 0; n < 500; n++)
 	{
 		if (EthMdio(0, &control, false) == false || (control & 0x8000U) == 0)
 		{
@@ -492,7 +508,7 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 	memset(&s_EthMem, 0, sizeof(s_EthMem));
 	s_EthRx = 0;
 	s_EthTx = 0;
-	for (int i = 0; i < ETH_RING_COUNT; i++)
+	for (i = 0; i < ETH_RING_COUNT; i++)
 	{
 		s_EthMem.Rx[i].Word[0] = (uint32_t)(uintptr_t)s_EthMem.RxData[i];
 		s_EthMem.Rx[i].Word[3] = ETH_DESC_OWN | ETH_RX_BUF1V | (pCfg->bIntEn ? ETH_RX_IOC : 0);
@@ -533,6 +549,8 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 	dev = &pDev->DevIntrf;
 	dev->pDevData = pDev;
 	dev->Type = DEVINTRF_TYPE_ETH;
+	pDev->LinkUp = EthLinkUp;
+	pDev->PollLink = EthernetPollLink;
 	dev->IntPrio = pCfg->IntPrio;
 	dev->EvtCB = pCfg->EvtCB;
 	dev->Disable = EthDisable;

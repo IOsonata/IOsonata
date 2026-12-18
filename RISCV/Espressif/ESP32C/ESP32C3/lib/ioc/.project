@@ -106,11 +106,6 @@
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
-			<name>include/esp32_bt_hci.h</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/include/esp32_bt_hci.h</locationURI>
-		</link>
-		<link>
 			<name>include/esp32c3.h</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/include/esp32c3.h</locationURI>
@@ -611,14 +606,14 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/converters/dac_device.h</locationURI>
 		</link>
 		<link>
-			<name>include/coredev/esp32xx_gpio.h</name>
+			<name>include/coredev/gpio_esp32.h</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/include/esp32xx_gpio.h</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/include/gpio_esp32.h</locationURI>
 		</link>
 		<link>
-			<name>include/coredev/esp32xx_intmtx.h</name>
+			<name>include/coredev/intmtx_esp32.h</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/include/esp32xx_intmtx.h</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/include/intmtx_esp32.h</locationURI>
 		</link>
 		<link>
 			<name>include/coredev/i2c.h</name>
@@ -1176,14 +1171,29 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_ctlr.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/bluetooth/bt_hci_esp32.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/bt_hci_esp32.cpp</locationURI>
-		</link>
-		<link>
 			<name>src/bluetooth/bt_phy_esp32.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/bt_phy_esp32.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/phy_esp32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/phy_esp32.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/phy_esp32.h</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/include/phy_esp32.h</locationURI>
+		</link>
+		<link>
+			<name>include/bt_osi_esp32c3.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/bt_osi_esp32c3.h</locationURI>
+		</link>
+		<link>
+			<name>include/rng_esp32c3.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/rng_esp32c3.h</locationURI>
 		</link>
 		<link>
 			<name>src/bluetooth/bt_hci_esp32c3.cpp</name>
@@ -1191,14 +1201,9 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/bt_hci_esp32c3.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/bluetooth/bt_hci_h4.cpp</name>
+			<name>src/bluetooth/bt_osi_esp32c3.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_h4.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/bluetooth/bt_hci_h4_ctlr.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_h4_ctlr.cpp</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_osi_esp32c3.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/bluetooth/bt_hci_host.cpp</name>
@@ -1286,9 +1291,9 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/converters/adc_nau7802.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/coredev/esp32xx_irq.c</name>
+			<name>src/coredev/interrupt_esp32.c</name>
 			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/esp32xx_irq.c</locationURI>
+			<locationURI>PARENT-4-PROJECT_LOC/src/interrupt_esp32.c</locationURI>
 		</link>
 		<link>
 			<name>src/coredev/i2c.cpp</name>
@@ -2194,6 +2199,16 @@
 			<name>src/bluetooth/services/bt_dis.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/services/bt_dis.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/bt_hci_ctlr_esp32.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_hci_ctlr_esp32.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/bt_hci_esp32.h</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/include/bt_hci_esp32.h</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>

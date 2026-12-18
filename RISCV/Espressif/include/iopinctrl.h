@@ -6,7 +6,7 @@
 Common to all Espressif RISC-V targets currently supported by IOsonata
 (ESP32-C3, C5, C6, with H2/H4 to follow).  Driver code in this file
 goes through the chip-aware raw register macros declared in
-esp32xx_gpio.h, so the same source compiles for every chip in the
+gpio_esp32.h, so the same source compiles for every chip in the
 family even though the register offsets differ on C5.  Per-chip pad
 ranges are provided by the chip header (ESP32_GPIO_PIN_COUNT,
 ESP32_GPIO_PIN_MAX).
@@ -68,7 +68,7 @@ SOFTWARE.
 #include <stdint.h>
 
 #include "esp32xx.h"
-#include "esp32xx_gpio.h"
+#include "gpio_esp32.h"
 #include "coredev/iopincfg.h"
 
 #ifdef __cplusplus

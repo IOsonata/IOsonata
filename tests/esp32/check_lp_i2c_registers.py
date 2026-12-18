@@ -72,7 +72,7 @@ def main():
             expected[f'ESP32_LP_IO_{ours}_REG({pin})'] = number(bases, 'DR_REG_LP_IO_BASE') + offset(pins, f'LP_IO_{reg}{pin}_REG')
     with tempfile.TemporaryDirectory(prefix='esp32-lp-registers-') as directory:
         for suffix, compiler, assertion in (('c', 'gcc', '_Static_assert'), ('cpp', 'g++', 'static_assert')):
-            source = '#define ESP32_REG32(addr) (addr)\n#include "esp32xx_i2c.h"\n'
+            source = '#define ESP32_REG32(addr) (addr)\n#include "i2c_esp32.h"\n'
             source += '\n'.join(f'{assertion}({name} == {value}UL, "{name}");' for name, value in expected.items())
             path = Path(directory) / ('lp.' + suffix)
             path.write_text(source + '\n')

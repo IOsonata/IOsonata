@@ -8,7 +8,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include <cstdint>
 #include <map>
 #include <sys/mman.h>
-#include "esp32xx_gpio.h"
+#include "gpio_esp32.h"
 #include "coredev/system_core_clock.h"
 
 McuOsc_t g_McuOsc = {};
@@ -55,8 +55,8 @@ struct Register {
 #undef ESP32_REG32
 #define ESP32_REG32(addr) Register{uintptr_t(addr)}
 #include "../../RISCV/Espressif/src/iopincfg_esp32.c"
-#include "../../RISCV/Espressif/src/esp32xx_irq.c"
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#include "../../RISCV/Espressif/src/interrupt_esp32.c"
+#if defined(ESP32C5) || defined(ESP32C61)
 #include "../../RISCV/Espressif/src/Vectors_esp32.c"
 #else
 static Esp32IrqHandler s_HostHandlers[32];

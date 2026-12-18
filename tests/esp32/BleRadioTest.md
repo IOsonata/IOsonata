@@ -4,7 +4,8 @@
 projects. On C6, `BtAppInit()` starts a connectable peripheral named
 `IOsonata`. The application calls `BtAppConnInit()` from
 `BtAppInitUserServices()` to use the standard GAP and GATT services.
-The C3 test remains a broadcaster and C3 cold boot is deferred.
+On C3, the same `BtAppInit()` call starts the broadcaster. Cold boot and
+over-the-air advertising still need verification on a C3 board.
 
 The ESP32-C6 port uses controller 898f73c for one advertising set and
 up to two links shared between peripheral and central roles. The application selects the role and link count.
@@ -332,7 +333,10 @@ over-the-air pairing.
 The PHY holds one `SystemHighFreqClockEnable()` request while the radio is
 active. A failed cold start restores the previous modem clock fields and
 releases the request. With the broadcaster running, System Core keeps the
-HF clock available during idle. Controller shutdown is not implemented.
+HF clock available during idle. Shutdown cancels deferred work and callouts,
+disables the vendor controller, then releases the modem memory grant and PHY
+clock request. If the vendor controller refuses to stop, the port retains
+its clock and RAM ownership and records the error.
 
 The controller requests 100000 Hz with
 `SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U)`. Peripheral clock 0
@@ -397,6 +401,15 @@ On C6, UART0 uses interrupt mode with a 512-byte transmit FIFO. The
 driver enables the TX FIFO empty interrupt when data remains queued.
 No manual flush is needed.
 
+### C3 broadcaster test
+
+1. Remove power and reconnect the board. Wait for the controller and PHY
+   versions followed by `BtAppInit returned success`.
+2. Start a fresh scan. Check for repeated nonconnectable advertising reports
+   from `IOsonata` with the configured 100 ms interval.
+3. Remove power, clear the scan results and repeat. Check that new reports
+   arrive without a debugger or a second reset.
+
 ### C6 peripheral test
 
 1. Wait for `BtAppInit returned success`. Start a fresh scan in nRF Connect.
@@ -433,27 +446,55 @@ If initialization fails, record the complete UART output. For C6 error
 | -16 | Modem SRAM access unavailable or register readback failed |
 | Other | Return value from the PHY or controller |
 
-On C3, a disabled controller still reports `BT_HCI_CTLR_ERROR_CTLR_ENABLE`.
+On C3, `BT_HCI_CTLR_ERROR_CTLR_INIT` covers initialization, PHY calibration,
+VHCI registration and HCI Reset. `BT_HCI_CTLR_ERROR_CTLR_ENABLE` identifies
+the enable step. Record both error numbers. The controller releases the
+interrupt routes, modem clocks and PHY it acquired if startup fails.
 
-A failed HCI Reset releases the interrupt routes, modem memory grant and PHY
-request acquired for startup. Reset the chip before retrying a partial start.
+On C6, a failed HCI Reset or a later host initialization failure releases
+the interrupt routes, modem memory grant and PHY request acquired for startup.
+This includes a failure to mount the bond store. Reset the chip before retrying
+a partial start. The C6 port returns -17 on a restart attempt after
+the port has shut it down.
 
 ## Controller interface
 
-Both targets use the generic host in `bt_app_hci.cpp`. C3 uses H4 over VHCI.
-On C6, `BtHciCtlrStart()` configures the controller archive from
-`BtHciCtlrCfg_t`. Command responses go directly to the host receive handler,
+Both targets use the generic host in `bt_app_hci.cpp` and the shared controller
+implementation in `bt_hci_ctlr_esp32.cpp`. Both use the caller's generic
+controller FIFO. Command responses go directly to the host receive handler,
 including Reset before the application event loop starts. Other events and
-ACL packets use the generic controller FIFO. If `BtEvtQue()` refuses work,
-`BtHciCtlrCheckStatus()` retries pending controller events and FIFO delivery.
+ACL packets use the FIFO and `BtEvtQue()`. `BtHciCtlrCheckStatus()` retries
+pending controller work and FIFO delivery after queue refusal.
 
-The C6 controller port in `bt_hci_ctlr_esp32.cpp` implements the IOsonata
-HCI controller functions. The private `bt_osi_esp32c6.cpp` file supplies
-the OS interface (OSI) callbacks required by Espressif's `libble_app.a`.
-It registers the interrupt handlers, assigns blocks from the controller
-pool and posts deferred events through `BtEvtQue()`. The task creation
-callback runs the one-time PHY and HCI setup. It creates no task or stack.
-The application continues to use the normal IOsonata event loop.
+The chip packet transports are `bt_hci_esp32c3.cpp` for VHCI and
+`bt_hci_esp32c6.cpp` for the C6 vendor buffers. Both refuse an already
+initialized controller before installing callbacks or changing its resources.
+The shared controller checks the requested roles; each chip port checks its
+own supported configuration.
+
+On C3, startup requests the high-frequency clock, prepares the modem,
+initializes `libbtdm_app.a`, calibrates the PHY and enables Bluetooth LE before
+registering VHCI. The archive initializes the baseband during enable. The
+controller allocates from `g_BtHciCtlrMemPool`, using up to 32 KiB, and routes
+MAC and baseband interrupts to CPU inputs 16 and 17 when requested by the
+archive. `BtHciCtlrMemPoolSizeNeeded()` reports the peak used or the size a
+failed allocation needed. This port currently supports the broadcaster role;
+it rejects connection, scan and periodic-advertising configurations.
+
+The C3 port completes startup requests on the calling stack and queues radio
+work through `BtEvtQue()`. During synchronous commands, including Reset, it
+services pending controller work until the reply arrives or the bounded wait
+expires. Dispatch runs the link scheduler after each controller message and
+limits one dispatch to the five-message queue capacity. No controller thread
+is created.
+
+On C6, `BtHciCtlrStart()` configures the controller archive from
+`BtHciCtlrCfg_t`. `bt_osi_esp32c6.cpp` supplies the OS interface (OSI) callbacks
+required by Espressif's `libble_app.a`. It registers the interrupt handlers,
+assigns blocks from the controller pool and posts deferred events through
+`BtEvtQue()`. The task creation callback runs the one-time PHY and HCI setup.
+It creates no task or stack. The application uses the normal IOsonata event
+loop.
 
 The C6 port sets `conn_rsv_cnt` to the configured link count. Controller
 898f73c returns a reserved connection record directly to its free list.
@@ -476,8 +517,13 @@ build/bt_app_esp32c6_test
 ```
 
 The controller tests cover initialization failure, HCI Reset, ACL transfer,
-packet ownership, burst limits and queue retries. The C6 application test injects three connections, reads the GAP device
-name via ATT over ACL on each link and checks that disconnect restarts
+packet ownership, burst limits and queue retries. The C3 tests run the
+controller and PHY code with simulated registers and vendor callbacks.
+They exercise a cold start, startup failures, scheduler ordering between
+messages, deferred radio work and shutdown. Both controller tests verify use of a
+caller-provided receive FIFO and retry after queue refusal. The C6 application
+test injects three connections, reads the GAP device name via ATT over ACL on
+each link and checks that disconnect restarts
 advertising. These tests simulate the controller replies.
 
 ## C6 archive test
@@ -503,9 +549,29 @@ two links it releases one record and immediately enables connectable
 advertising five times. The two-link test keeps the other record occupied.
 It also drives the RTC interrupt
 through the installed controller handler and checks rearming, cancellation,
-slot reuse and deferred dispatch.
+slot reuse and deferred dispatch. Shutdown is checked with pending work and an
+active callout: the archive must be disabled and deinitialized before the
+port releases its resources; repeated shutdown must be harmless.
 Each successful enable checks the addresses of all three advertising descriptors
 against the configured SRAM range and models their completion before
 raising the schedule-end interrupt. It also injects a separate MAC status
 bit and verifies acknowledgement by the handler installed for source 4.
 It cannot test radio timing, actual interrupt delivery or transmitted packets.
+
+## December 17, 2026 correction checks
+
+| Check | Result |
+| --- | --- |
+| C3/C5/C6 managed project names and internal source links | PASS |
+| C3/C6 changed production files, RISC-V GCC 15.2, Debug and Release options | 24 compilation checks PASS |
+| C3/C6 HCI and application host tests, C6 central and bonding | PASS; bonding also passes `buffers`, `mask` and `busy` |
+| C6 actual controller archive under RV32 QEMU | All six configurations PASS, including ownership refusal and shutdown |
+| C3/C6 clock and secure RNG models | PASS |
+| Generic H4 controller host tests | PASS |
+
+Host Bluetooth tests used AddressSanitizer and UndefinedBehaviorSanitizer;
+leak detection was disabled for the execution environment. The target checks
+compiled the affected files using include paths from the managed projects.
+An Eclipse managed build and board tests were not run for this correction.
+C3 cold-boot advertising and C6 advertising, connection, bonding and shutdown
+still require board validation after these changes.
