@@ -342,8 +342,9 @@ allocate hardware, or link any firmware. Real MCU-library and on-board builds
 remain separate checks.
 
 The script uses `../external/nrfx`, `../external/nRF5_SDK` and
-`../external/sdk-nrfxlib` relative to IOsonata, or corresponding environment
-variables. Custom paths can also be passed with `--nrfx`, `--nrf5-sdk` and
+`../external/sdk-nrfxlib_3.4` relative to IOsonata, or corresponding environment
+variables (`NRFX_HOME`, `NRF5_SDK_HOME`, `NRFXLIB_NRF52_HOME`). Custom paths
+can also be passed with `--nrfx`, `--nrf5-sdk` and
 `--nrfxlib`.
 
 ## nRF52 endpoint completion tracker

@@ -393,8 +393,8 @@
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/IOsonata/ARM/CMSIS/Core/Include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/nrfx/bsp/stable/mdk&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/nrfx/soc&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/mpsl/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/softdevice_controller/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/mpsl/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/softdevice_controller/include&quot;"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.13854867" name="Language standard" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std" useByScannerDiscovery="true" value="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.gnu17" valueType="enumerated"/>
 								<inputType id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.input.474658143" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.input"/>
@@ -414,8 +414,8 @@
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/IOsonata/ARM/CMSIS/Core/Include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/nrfx/bsp/stable/mdk&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/nrfx/soc&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/mpsl/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/softdevice_controller/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/mpsl/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/softdevice_controller/include&quot;"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti.1074302630" name="Do not use RTTI (-fno-rtti)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti" useByScannerDiscovery="true" value="true" valueType="boolean"/>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.noexceptions.1150670006" name="Do not use exceptions (-fno-exceptions)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.noexceptions" useByScannerDiscovery="true" value="true" valueType="boolean"/>
@@ -452,9 +452,9 @@
 								</option>
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.linker.paths.2144224425" name="Library search path (-L)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.linker.paths" useByScannerDiscovery="false" valueType="libPaths">
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/IOsonata/ARM/Nordic/nRF52/nRF52840/lib/ioc/Debug_SDC&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/softdevice_controller/lib/nrf52/hard-float&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/mpsl/fem/common/lib/nrf52/hard-float&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/mpsl/lib/nrf52/hard-float&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/softdevice_controller/lib/nrf52/hard-float&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/mpsl/fem/common/lib/nrf52/hard-float&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/mpsl/lib/nrf52/hard-float&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/IOsonata/ARM/ldscript&quot;"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.linker.usenewlibnano.286856657" name="Use newlib-nano (--specs=nano.specs)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.linker.usenewlibnano" useByScannerDiscovery="false" value="true" valueType="boolean"/>
@@ -547,8 +547,8 @@
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/IOsonata/ARM/CMSIS/Core/Include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/nrfx/bsp/stable/mdk&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/nrfx/soc&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/mpsl/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/softdevice_controller/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/mpsl/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/softdevice_controller/include&quot;"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.1792728996" name="Language standard" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std" useByScannerDiscovery="true" value="ilg.gnuarmeclipse.managedbuild.cross.option.c.compiler.std.gnu17" valueType="enumerated"/>
 								<inputType id="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.input.235861849" superClass="ilg.gnuarmeclipse.managedbuild.cross.tool.c.compiler.input"/>
@@ -569,8 +569,8 @@
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/IOsonata/ARM/CMSIS/Core/Include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/nrfx/bsp/stable/mdk&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/nrfx/soc&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/mpsl/include&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/softdevice_controller/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/mpsl/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/softdevice_controller/include&quot;"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti.1795877001" name="Do not use RTTI (-fno-rtti)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.nortti" useByScannerDiscovery="true" value="true" valueType="boolean"/>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.noexceptions.657444550" name="Do not use exceptions (-fno-exceptions)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.compiler.noexceptions" useByScannerDiscovery="true" value="true" valueType="boolean"/>
@@ -607,9 +607,9 @@
 								</option>
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.linker.paths.298551242" name="Library search path (-L)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.linker.paths" useByScannerDiscovery="false" valueType="libPaths">
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/IOsonata/ARM/Nordic/nRF52/nRF52840/lib/ioc/Release_SDC&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/mpsl/lib/nrf52/hard-float&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/mpsl/fem/common/lib/nrf52/hard-float&quot;"/>
-									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib/softdevice_controller/lib/nrf52/hard-float&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/mpsl/lib/nrf52/hard-float&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/mpsl/fem/common/lib/nrf52/hard-float&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/external/sdk-nrfxlib_3.4/softdevice_controller/lib/nrf52/hard-float&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${eclipse_home}/../../IOsonataSDK/IOsonata/ARM/ldscript&quot;"/>
 								</option>
 								<option id="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.linker.usenewlibnano.318950563" name="Use newlib-nano (--specs=nano.specs)" superClass="ilg.gnuarmeclipse.managedbuild.cross.option.cpp.linker.usenewlibnano" useByScannerDiscovery="false" value="true" valueType="boolean"/>

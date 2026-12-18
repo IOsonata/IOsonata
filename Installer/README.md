@@ -403,7 +403,8 @@ References: [pyOCD installation](https://pyocd.io/docs/installing.html),
 └── external/                     # Dependencies
     ├── nrfx/                     # Nordic HAL
     ├── sdk-nrf-bm/              # Nordic bare-metal SDK
-    ├── sdk-nrfxlib/             # Nordic libraries
+    ├── sdk-nrfxlib/             # Nordic libraries, main (nRF53 and later)
+    ├── sdk-nrfxlib_3.4/         # Nordic libraries, latest stable v3.4.x (nRF52)
     ├── nRF5_SDK/                # Nordic SDK v17
     ├── nRF5_SDK_Mesh/           # Nordic Mesh SDK
     ├── BSEC/                    # Bosch sensor library
@@ -414,6 +415,42 @@ References: [pyOCD installation](https://pyocd.io/docs/installing.html),
     ├── FreeRTOS-Kernel/         # RTOS kernel
     └── tinyusb/                 # USB stack
 ```
+
+### Nordic SDC dependencies
+
+The macOS, Linux and Windows installers keep two nrfxlib checkouts:
+
+| MCU series | Directory under external | Revision | IDE variable |
+| --- | --- | --- | --- |
+| nRF52 | `sdk-nrfxlib_3.4` | Latest stable `v3.4.x` tag | `NRFXLIB_NRF52_HOME` |
+| nRF53 and later | `sdk-nrfxlib` | `main` (default) | `NRFXLIB_HOME` |
+
+Each installer run queries upstream tags and selects the highest stable
+`v3.4.x` version. Release candidates and other version series are excluded.
+A clean detached release checkout advances to that tag when a newer patch is
+available. Normal mode preserves local changes, branches and untagged commits,
+and reports that they must be resolved before updating. If the tag lookup
+fails or no stable `v3.4.x` tag exists, installation stops without changing
+the nRF52 checkout.
+
+All nRF52 MCU libraries, examples and application templates that use nrfxlib
+reference `external/sdk-nrfxlib_3.4` for their headers and archives. Nordic removed
+nRF52 support from nrfxlib main. Keep each target's headers and libraries in
+the same checkout. The generated `makefile_path.mk` exports
+`SDK_NRFXLIB_NRF52_ROOT` and `NRFXLIB_NRF52_HOME` for nRF52;
+`SDK_NRFXLIB_ROOT` and `NRFXLIB_HOME` select the default checkout.
+
+For an existing installation, rerun the SDK clone script with the same root
+directory, then clean and rebuild the affected nRF52 SDC libraries and
+applications. For example, on macOS:
+
+```sh
+zsh Installer/clone_iosonata_sdk_macos.sh --home "$HOME/IOcomposer" --no-build
+```
+
+Use the Linux `.sh` or Windows `.ps1` clone script on those platforms. If the
+default `sdk-nrfxlib` checkout was manually detached at an older tag, select
+its `main` branch before updating it; the nRF52 release checkout is separate.
 
 ### Installation Time
 

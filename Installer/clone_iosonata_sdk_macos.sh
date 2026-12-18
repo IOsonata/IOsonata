@@ -51,6 +51,7 @@ print_help() {
   echo "  • IOsonata main repository"
   echo "  • Nordic Semiconductor nrfx"
   echo "  • nrfconnect SDKs (sdk-nrf-bm, sdk-nrfxlib)"
+  echo "  - sdk-nrfxlib_3.4 (nRF52 SDC)"
   echo "  • IOsonata nRF5 SDK & Mesh"
   echo "  • Bosch BSEC2 library"
   echo "  • xioTechnologies Fusion"
@@ -194,6 +195,49 @@ clone_pinned_repo() {
   git clone --depth=1 --branch "$ref" "$repo_url" "$target_dir"
 }
 
+# nRF52 follows the newest stable v3.4.x tag, never main or a release candidate.
+clone_nrfxlib_nrf52() {
+	local repo_url="https://github.com/nrfconnect/sdk-nrfxlib.git"
+	local target_dir="$EXT/sdk-nrfxlib_3.4"
+	local tags ref changes current branch
+
+	tags=$(git ls-remote --tags --refs --sort=-version:refname "$repo_url" 'refs/tags/v3.4.*') || return 1
+	ref=$(awk '$2 ~ /^refs\/tags\/v3\.4\.[0-9]+$/ {sub(/^refs\/tags\//, "", $2); print $2; exit}' <<< "$tags")
+	if [[ -z "$ref" ]]; then
+		echo "No stable v3.4.x nrfxlib tag found; checkout preserved: $target_dir" >&2
+		return 1
+	fi
+
+	if [[ ( ! -e "$target_dir" && ! -L "$target_dir" ) || "$MODE" == "force" ]]; then
+		clone_pinned_repo "$repo_url" "$target_dir" "$ref"
+		return $?
+	fi
+	if [[ -L "$target_dir" || ! -e "$target_dir/.git" ]]; then
+		echo "Expected an nRF52 Git checkout; preserved: $target_dir" >&2
+		return 1
+	fi
+	changes=$(git -C "$target_dir" status --porcelain --untracked-files=all --ignore-submodules=none) || return 1
+	if [[ -n "$changes" ]]; then
+		echo "Local changes found; nrfxlib checkout preserved: $target_dir. Resolve them before updating." >&2
+		return 1
+	fi
+	branch=$(git -C "$target_dir" branch --show-current) || return 1
+	tags=$(git -C "$target_dir" tag --points-at HEAD --list 'v3.4.*' --sort=-version:refname) || return 1
+	current=$(awk '/^v3\.4\.[0-9]+$/ {print; exit}' <<< "$tags")
+	if [[ -n "$branch" || -z "$current" ]]; then
+		echo "Expected a detached stable v3.4.x release; checkout preserved: $target_dir. Select a release tag to enable updates." >&2
+		return 1
+	fi
+	if [[ "$current" == "$ref" ]]; then
+		echo "Keeping $target_dir at latest v3.4.x release $ref"
+		return 0
+	fi
+
+	echo "Updating $target_dir from $current to $ref ..."
+	git -C "$target_dir" fetch --depth=1 --no-tags "$repo_url" "refs/tags/${ref}:refs/tags/${ref}" || return 1
+	git -C "$target_dir" checkout --detach --no-overwrite-ignore "$ref"
+}
+
 # STM32CubeWBA holds the platform files of the ST BLE link layer that the
 # STM32WBA examples build. Only their platform and utility folders are checked
 # out. IOsonata does not require separate HAL or CMSIS downloads.
@@ -328,6 +372,9 @@ done
 
 # ---------------------------------------------------------
 
+# nRF52 SDC follows stable v3.4.x releases alongside the default main checkout.
+clone_nrfxlib_nrf52
+
 # Pico SDK and LM20 TinyUSB ISO builds use validated revisions.
 # The standard LVGL and TinyUSB checkouts track their current SDKs.
 clone_pinned_commit_repo "https://github.com/raspberrypi/pico-sdk.git" "$EXT/pico-sdk" "a1438dff1d38bd9c65dbd693f0e5db4b9ae91779"
@@ -406,6 +453,7 @@ EXTERNAL_ROOT = $(IOCOMPOSER_HOME)/external
 NRFX_ROOT = $(EXTERNAL_ROOT)/nrfx
 SDK_NRF_BM_ROOT = $(EXTERNAL_ROOT)/sdk-nrf-bm
 SDK_NRFXLIB_ROOT = $(EXTERNAL_ROOT)/sdk-nrfxlib
+SDK_NRFXLIB_NRF52_ROOT = $(EXTERNAL_ROOT)/sdk-nrfxlib_3.4
 NRF5_SDK_ROOT = $(EXTERNAL_ROOT)/nRF5_SDK
 NRF5_SDK_MESH_ROOT = $(EXTERNAL_ROOT)/nRF5_SDK_Mesh
 BSEC_ROOT = $(EXTERNAL_ROOT)/BSEC
@@ -453,6 +501,7 @@ endif
 
 export NRFX_HOME := $(NRFX_ROOT)
 export NRFXLIB_HOME := $(SDK_NRFXLIB_ROOT)
+export NRFXLIB_NRF52_HOME := $(SDK_NRFXLIB_NRF52_ROOT)
 export NRF5_SDK_HOME := $(NRF5_SDK_ROOT)
 export NRF5_SDK_MESH_HOME := $(NRF5_SDK_MESH_ROOT)
 export BSEC_HOME := $(BSEC_ROOT)
@@ -597,7 +646,8 @@ echo "${BOLD}Cloned repositories:${RESET}"
 echo "  • IOsonata"
 echo "  • nrfx"
 echo "  • sdk-nrf-bm"
-echo "  • sdk-nrfxlib"
+echo "  - sdk-nrfxlib (main, nRF53 and later)"
+echo "  - sdk-nrfxlib_3.4 (latest stable v3.4.x, nRF52)"
 echo "  • nRF5_SDK"
 echo "  • nRF5_SDK_Mesh"
 echo "  • BSEC"

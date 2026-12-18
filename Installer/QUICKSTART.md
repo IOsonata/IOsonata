@@ -87,6 +87,13 @@ Debug/Release profile and any stack or modem OS suffix to the library.
 
 ## Update an existing checkout
 
+For nRF52 SDC builds, rerun the platform's SDK clone script after updating
+IOsonata. It installs or updates `external/sdk-nrfxlib_3.4` to the latest
+stable `v3.4.x` tag; nRF53 and later continue to use the default
+`external/sdk-nrfxlib` checkout. Keep the same SDK root directory as the
+existing installation. See
+[Nordic SDC dependencies](README.md#nordic-sdc-dependencies).
+
 ```sh
 cd ~/IOcomposer/IOsonata
 git pull
