@@ -214,23 +214,125 @@ static volatile uint32_t s_NvmSigAbnormal = 0;
 // callback; the synchronous caller prints them after its wait has ended.
 static volatile int32_t s_NvmRequestError = 0;
 static volatile uint32_t s_NvmFailureSignal = UINT32_MAX;
+static volatile uint32_t s_NvmLastSignal = UINT32_MAX;
+
+// Entry counts only. Never format a trace from an MPSL interrupt.
+static volatile uint32_t s_MpslLowIrqCount = 0;
+static volatile uint32_t s_MpslRtcIrqCount = 0;
+static volatile uint32_t s_MpslTimerIrqCount = 0;
+static volatile uint32_t s_MpslRadioIrqCount = 0;
+
+struct NvmTrace_t {
+	uint32_t Ipsr;
+	uint32_t Primask;
+	uint32_t Basepri;
+	uint32_t Start;
+	uint32_t Blocked;
+	uint32_t Other;
+	uint32_t LowIrq;
+	uint32_t RtcIrq;
+	uint32_t TimerIrq;
+	uint32_t RadioIrq;
+};
+
+static NvmTrace_t s_NvmTraceSubmit;
+static uint32_t s_NvmTraceNumber = 0;
+
+static void NvmTraceCapture(NvmTrace_t *pTrace)
+{
+	pTrace->Ipsr = __get_IPSR();
+	pTrace->Primask = __get_PRIMASK();
+	pTrace->Basepri = __get_BASEPRI();
+	pTrace->Start = s_NvmSigStart;
+	pTrace->Blocked = s_NvmSigBlocked;
+	pTrace->Other = s_NvmSigOther;
+	pTrace->LowIrq = s_MpslLowIrqCount;
+	pTrace->RtcIrq = s_MpslRtcIrqCount;
+	pTrace->TimerIrq = s_MpslTimerIrqCount;
+	pTrace->RadioIrq = s_MpslRadioIrqCount;
+}
 
 static void NvmTraceFailure(const char *pStage, int32_t Raw, int Res,
 							uint32_t BudgetUs)
 {
+	NvmTrace_t trace;
+	uint32_t lastSignal;
+	uint32_t failureSignal;
+	uint32_t length;
+	uint32_t done;
+	uint32_t lowPriority;
+	uint32_t lowEnabled;
+	uint32_t lowPending;
+	uint32_t lowActive;
+	uint32_t rtcPriority;
+	uint32_t rtcEnabled;
+	uint32_t rtcPending;
+	uint32_t rtcActive;
+#if defined(NRF54L_SERIES)
+	IRQn_Type rtcIrq = GRTC_3_IRQn;
+#else
+	IRQn_Type rtcIrq = RTC0_IRQn;
+#endif
+
 	if (__get_IPSR() != 0U)
 	{
 		return;
 	}
 
+	// Read before printing: a late callback during UART output must not
+	// change the meaning of subsequent lines. No interrupt masks are changed.
+	NvmTraceCapture(&trace);
+	lastSignal = s_NvmLastSignal;
+	failureSignal = s_NvmFailureSignal;
+	length = s_NvmNextReq.params.earliest.length_us;
+	done = s_bNvmDone;
+	lowPriority = NVIC_GetPriority(MPSL_LOW_PRIO_IRQn);
+	lowEnabled = NVIC_GetEnableIRQ(MPSL_LOW_PRIO_IRQn);
+	lowPending = NVIC_GetPendingIRQ(MPSL_LOW_PRIO_IRQn);
+	lowActive = NVIC_GetActive(MPSL_LOW_PRIO_IRQn);
+	rtcPriority = NVIC_GetPriority(rtcIrq);
+	rtcEnabled = NVIC_GetEnableIRQ(rtcIrq);
+	rtcPending = NVIC_GetPendingIRQ(rtcIrq);
+	rtcActive = NVIC_GetActive(rtcIrq);
+
 	SysLogPrintf(SysLogGet(),
 		"MPSL nvm: %s raw=%ld res=%d budget=%lu len=%lu\r\n",
 		pStage, (long)Raw, Res, (unsigned long)BudgetUs,
-		(unsigned long)s_NvmNextReq.params.earliest.length_us);
+		(unsigned long)length);
 	SysLogPrintf(SysLogGet(),
 		"MPSL nvm: start=%lu blocked=%lu other=%lu signal=%lu\r\n",
-		(unsigned long)s_NvmSigStart, (unsigned long)s_NvmSigBlocked,
-		(unsigned long)s_NvmSigOther, (unsigned long)s_NvmFailureSignal);
+		(unsigned long)trace.Start, (unsigned long)trace.Blocked,
+		(unsigned long)trace.Other, (unsigned long)failureSignal);
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: op=%lu cb_start=%lu cb_block=%lu cb_other=%lu last=%08lx\r\n",
+		(unsigned long)s_NvmTraceNumber,
+		(unsigned long)(trace.Start - s_NvmTraceSubmit.Start),
+		(unsigned long)(trace.Blocked - s_NvmTraceSubmit.Blocked),
+		(unsigned long)(trace.Other - s_NvmTraceSubmit.Other),
+		(unsigned long)lastSignal);
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: submit ipsr=%lu pm=%lu bp=%02lx\r\n",
+		(unsigned long)s_NvmTraceSubmit.Ipsr,
+		(unsigned long)s_NvmTraceSubmit.Primask,
+		(unsigned long)s_NvmTraceSubmit.Basepri);
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: fail ipsr=%lu pm=%lu bp=%02lx done=%lu\r\n",
+		(unsigned long)trace.Ipsr, (unsigned long)trace.Primask,
+		(unsigned long)trace.Basepri, (unsigned long)done);
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: irq low=%lu rtc=%lu timer=%lu radio=%lu\r\n",
+		(unsigned long)(trace.LowIrq - s_NvmTraceSubmit.LowIrq),
+		(unsigned long)(trace.RtcIrq - s_NvmTraceSubmit.RtcIrq),
+		(unsigned long)(trace.TimerIrq - s_NvmTraceSubmit.TimerIrq),
+		(unsigned long)(trace.RadioIrq - s_NvmTraceSubmit.RadioIrq));
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: low prio=%lu en=%lu pend=%lu active=%lu\r\n",
+		(unsigned long)lowPriority, (unsigned long)lowEnabled,
+		(unsigned long)lowPending, (unsigned long)lowActive);
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: rtc prio=%lu en=%lu pend=%lu active=%lu\r\n",
+		(unsigned long)rtcPriority, (unsigned long)rtcEnabled,
+		(unsigned long)rtcPending, (unsigned long)rtcActive);
 }
 
 // Weak reference to the NVM interface. It is declared here on top of the
@@ -293,6 +395,8 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 	mpsl_timeslot_signal_return_param_t *pRet = &s_NvmRetParam;
 
 	(void)SessionId;
+
+	s_NvmLastSignal = Signal;
 
 	switch (Signal)
 	{
@@ -401,6 +505,12 @@ static int NvmArbiterRun(void *pRequest)
 	{
 		return -EPERM;
 	}
+
+	NvmTraceCapture(&s_NvmTraceSubmit);
+	// Enter has raised BASEPRI. Keep the caller's original mask in the trace.
+	s_NvmTraceSubmit.Basepri = state;
+	s_NvmTraceNumber++;
+	s_NvmLastSignal = UINT32_MAX;
 
 	s_bNvmDone = false;
 	s_NvmResult = 0;
@@ -797,6 +907,7 @@ void SWI00_IRQHandler(void)
 void MPSL_LOW_PRIO_IRQHandler(void)
 #endif
 {
+	s_MpslLowIrqCount = s_MpslLowIrqCount + 1;
 	DEBUG_PRINTF("mpsl_low_priority_process\r\n");
 	mpsl_low_priority_process();
 }
@@ -807,6 +918,7 @@ void RADIO_0_IRQHandler(void)
 void RADIO_IRQHandler(void)
 #endif
 {
+	s_MpslRadioIrqCount = s_MpslRadioIrqCount + 1;
 	DEBUG_PRINTF("MPSL_IRQ_RADIO_Handler\r\n");
 	MPSL_IRQ_RADIO_Handler();
 }
@@ -837,6 +949,7 @@ void GRTC_3_IRQHandler(void)
 void RTC0_IRQHandler(void)
 #endif
 {
+	s_MpslRtcIrqCount = s_MpslRtcIrqCount + 1;
 	DEBUG_PRINTF("MPSL_IRQ_RTC0_Handler\r\n");
 	MPSL_IRQ_RTC0_Handler();
 }
@@ -847,6 +960,7 @@ void TIMER10_IRQHandler(void)
 void TIMER0_IRQHandler(void)
 #endif
 {
+	s_MpslTimerIrqCount = s_MpslTimerIrqCount + 1;
 	DEBUG_PRINTF("TIMER10_IRQHandler\r\n");
 	MPSL_IRQ_TIMER0_Handler();
 }
