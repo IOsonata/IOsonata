@@ -9,6 +9,7 @@ typedef int IRQn_Type;
 uint32_t NVIC_GetPriority(IRQn_Type Irq);
 uint32_t __get_IPSR(void);
 uint32_t __get_BASEPRI(void);
+static inline uint32_t __get_PRIMASK(void) { return 0; }
 void __set_BASEPRI_MAX(uint32_t Value);
 void __set_BASEPRI(uint32_t Value);
 static inline void __DSB(void) {}

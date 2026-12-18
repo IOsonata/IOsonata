@@ -39,6 +39,7 @@ SOFTWARE.
 
 #include <stdlib.h>
 #include "nrf.h"
+#include "syslog.h"
 #include "sdc.h"
 #include "sdc_soc.h"
 #include "sdc_hci_vs.h"
@@ -84,7 +85,6 @@ SOFTWARE.
 #define STORE_TRACE
 
 #if !defined(NDEBUG) && defined(DEBUG_ENABLE)
-#include "syslog.h"
 #define DEBUG_PRINTF(...)		SysLogPrintf(SysLogGet(), __VA_ARGS__)
 #else
 #define DEBUG_PRINTF(...)
@@ -94,12 +94,21 @@ SOFTWARE.
 // Temporary startup trace, including Release_SDC builds.
 #define SDC_INIT_TRACE
 #if defined(SDC_INIT_TRACE)
-#include "syslog.h"
 #define SDC_INIT_PRINTF(...)	SysLogPrintf(SysLogGet(), __VA_ARGS__)
 #else
 #define SDC_INIT_PRINTF(...)
 #endif
 
+
+// Preserve the assert before logging: UART completion may be blocked by the
+// faulting interrupt. These values remain inspectable until reset.
+static volatile struct {
+	const char *pFile;
+	uint32_t Line;
+	uint32_t Ipsr;
+	uint32_t Primask;
+	uint32_t Basepri;
+} s_BtStackSdcAssertInfo;
 
 // PCD-side controller device pointer, set by BtHciCtlrSdcInit.
 static BtHciCtlrDev_t *s_pBtHciCtlrSdc = nullptr;
@@ -798,12 +807,29 @@ void BtHciCtlrCentralSupport(void)
 
 static void BtStackSdcAssert(const char * file, const uint32_t line)
 {
-	// Both are read by the trace, which a build without DEBUG_ENABLE compiles
-	// away. The halt below is what the fault handler is for either way.
-	(void)file;
-	(void)line;
+	const char *name = file == nullptr ? "(unknown)" : file;
+	const char *p;
 
-	DEBUG_PRINTF("SDC Fault: %s, %d\n", file, line);
+	s_BtStackSdcAssertInfo.pFile = file;
+	s_BtStackSdcAssertInfo.Line = line;
+	s_BtStackSdcAssertInfo.Ipsr = __get_IPSR();
+	s_BtStackSdcAssertInfo.Primask = __get_PRIMASK();
+	s_BtStackSdcAssertInfo.Basepri = __get_BASEPRI();
+
+	// Keep the source name and line within the bench's 128-byte log record.
+	// The full path is retained above for inspection with a debugger.
+	for (p = name; *p != 0; p++)
+	{
+		if (*p == '/' || *p == '\\')
+		{
+			name = p + 1;
+		}
+	}
+	SysLogPrintf(SysLogGet(),
+		"SDC ASSERT: line=%lu ipsr=%lu pm=%lu bp=%lu file=%.64s\r\n",
+		(unsigned long)line, (unsigned long)s_BtStackSdcAssertInfo.Ipsr,
+		(unsigned long)s_BtStackSdcAssertInfo.Primask,
+		(unsigned long)s_BtStackSdcAssertInfo.Basepri, name);
 	while(1);
 }
 
