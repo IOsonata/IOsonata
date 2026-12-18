@@ -155,16 +155,6 @@ MPSL descriptor. The controller registers an arbiter callback with an opaque
 request pointer; synchronous non-Nordic ports use the registration only to
 refuse operations while a different component owns the memory.
 
-The Nordic arbiter submits timeslot requests from the existing MPSL
-low-priority interrupt, after `mpsl_low_priority_process()` returns. A bounded
-memory step ends its slot. Completion is reported only after `SESSION_IDLE`,
-so the next page chunk cannot request a slot while the previous one is still
-ending. A step that needs more time, or a blocked/cancelled request, retains
-its budget until the session is idle and then requests another slot.
-Low-priority signal callbacks return `NONE`; an `EARLIEST` request is never
-returned from inside a slot. Polling callers retain their bounded wait, while
-asynchronous callers receive completion from the low-priority interrupt.
-
 [STM32 nvm_stm32.cpp](../../ARM/ST/src/nvm_stm32.cpp) supports the selected
 WBA/L4 families and H753. Its transfers complete in the call. It retains an arbiter
 registration hook, but the current operation path does not consume that hook.
@@ -250,15 +240,6 @@ The generic host test exercises mock NOR, EEPROM, FRAM, phased QSPI and
 event-driven interfaces. Block and littlefs model tests exercise consumers
 above NVM. They cannot establish controller arbitration, physical programming
 behavior, endurance or power-loss recovery.
-
-`python3 tests/nordic/run_mpsl_nvm.py --sanitize` compiles the production MPSL
-arbiter against the installed `sdk-nrfxlib` and `sdk-nrfxlib_3.4` timeslot
-headers. Use `--nrfxlib` and `--nrfxlib-nrf52` for other SDK locations. Its host
-model checks consecutive chunks, completion after idle, blocked/cancelled
-requests, multi-slot operations, asynchronous completion, request errors and
-late grants after a timeout. It models the documented signal order, not radio
-timing or NVMC/RRAM programming. Confirm consecutive record writes with SDC
-running on the boards after rebuilding their IOsonata libraries.
 
 Hardware validation must identify the selected region and port, check
 neighboring storage, and record completion and arbitration results with any
