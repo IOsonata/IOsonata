@@ -48,6 +48,7 @@ SOFTWARE.
 #endif
 
 #include "nrf_mpsl.h"
+#include "nrf_radio_trace.h"
 #include "syslog.h"
 
 #if defined(NRF52_SERIES)
@@ -182,6 +183,8 @@ static volatile struct {
 	uint32_t Basepri;
 } s_MpslAssertInfo;
 
+static volatile nRFRadioTrace_t *s_pRadioTrace;
+
 // Session memory, word aligned as MPSL requires. One session.
 static uint8_t __attribute__((aligned(4))) s_NvmSessionMem[MPSL_TIMESLOT_CONTEXT_SIZE];
 static mpsl_timeslot_session_id_t s_NvmSessionId;
@@ -231,6 +234,38 @@ struct NvmTrace_t {
 
 static NvmTrace_t s_NvmTraceSubmit;
 static uint32_t s_NvmTraceNumber = 0;
+
+void nRFxRadioTraceSet(volatile nRFRadioTrace_t *pTrace)
+{
+	s_pRadioTrace = pTrace;
+}
+
+volatile nRFRadioTrace_t *nRFxRadioTraceGet(void)
+{
+	return s_pRadioTrace;
+}
+
+void nRFxRadioTraceAssert(uint32_t Source, const char *pFile, uint32_t Line)
+{
+	volatile nRFRadioTrace_t *trace = s_pRadioTrace;
+	unsigned i;
+
+	if (trace == nullptr)
+	{
+		return;
+	}
+	trace->AssertSource = 0;
+	trace->AssertLine = Line;
+	trace->AssertIpsr = __get_IPSR();
+	trace->AssertPrimask = __get_PRIMASK();
+	trace->AssertBasepri = __get_BASEPRI();
+	for (i = 0; i < sizeof(trace->AssertFile) - 1 && pFile != nullptr && pFile[i] != 0; i++)
+	{
+		trace->AssertFile[i] = pFile[i];
+	}
+	trace->AssertFile[i] = 0;
+	trace->AssertSource = Source;
+}
 
 static void NvmTraceCapture(NvmTrace_t *pTrace)
 {
@@ -620,6 +655,7 @@ static void MpslAssert(const char * const file, const uint32_t line)
 			name = p + 1;
 		}
 	}
+	nRFxRadioTraceAssert(NRF_RADIO_TRACE_ASSERT_MPSL, name, line);
 	SysLogPrintf(SysLogGet(),
 		"MPSL ASSERT: line=%lu ipsr=%lu pm=%lu bp=%lu file=%.64s\r\n",
 		(unsigned long)line, (unsigned long)s_MpslAssertInfo.Ipsr,

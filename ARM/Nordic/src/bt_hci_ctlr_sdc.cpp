@@ -44,6 +44,7 @@ SOFTWARE.
 #include "sdc_soc.h"
 #include "sdc_hci_vs.h"
 #include "nrf_mpsl.h"
+#include "nrf_radio_trace.h"
 
 #include "sdc_hci.h"
 #include "sdc_hci_cmd_le.h"
@@ -858,6 +859,7 @@ static void BtStackSdcAssert(const char * file, const uint32_t line)
 			name = p + 1;
 		}
 	}
+	nRFxRadioTraceAssert(NRF_RADIO_TRACE_ASSERT_SDC, name, line);
 	SysLogPrintf(SysLogGet(),
 		"SDC ASSERT: line=%lu ipsr=%lu pm=%lu bp=%lu file=%.64s\r\n",
 		(unsigned long)line, (unsigned long)s_BtStackSdcAssertInfo.Ipsr,
@@ -880,10 +882,42 @@ static void BtStackSdcAssert(const char * file, const uint32_t line)
 // left and are gone with the initializer lines that named them.
 static void BtStackRandPrioLowGetBlocking(uint8_t *pBuff, uint8_t Len)
 {
-	// Fail closed: the poll source must not report weak entropy. Retry until the
-	// hardware RNG delivers, rather than proceeding with an unfilled buffer.
-	while (CryptoRngNrfInstance()->Random(pBuff, Len) != CRYPTO_STATUS_OK)
+	volatile nRFRadioTrace_t *trace = nRFxRadioTraceGet();
+	CRYPTO_STATUS status;
+
+	if (trace != nullptr)
 	{
+		trace->RngCalls = trace->RngCalls + 1;
+		trace->RngAttempts = 0;
+		trace->RngBusy = 0;
+		trace->RngResult = INT32_MIN;
+		trace->RngLength = Len;
+		trace->RngIpsr = __get_IPSR();
+		trace->RngPrimask = __get_PRIMASK();
+		trace->RngBasepri = __get_BASEPRI();
+		trace->RngActive = 1;
+	}
+	// Keep the original retry-until-success behavior. Record only values here:
+	// this callback can prevent the foreground and UART interrupt from running.
+	do
+	{
+		if (trace != nullptr)
+		{
+			trace->RngAttempts = trace->RngAttempts + 1;
+		}
+		status = CryptoRngNrfInstance()->Random(pBuff, Len);
+		if (trace != nullptr)
+		{
+			trace->RngResult = status;
+			if (status == CRYPTO_STATUS_BUSY)
+			{
+				trace->RngBusy = trace->RngBusy + 1;
+			}
+		}
+	} while (status != CRYPTO_STATUS_OK);
+	if (trace != nullptr)
+	{
+		trace->RngActive = 0;
 	}
 }
 
