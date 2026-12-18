@@ -131,6 +131,11 @@ these diagnostics. No trace define is required.
 | `fail ipsr`, `pm`, `bp`, `done` | Execution context and completion flag sampled before failure output. BASEPRI is hexadecimal. |
 | `irq low`, `rtc`, `timer`, `radio` | Interrupt entry counts since submission. On nRF54L, `rtc` is GRTC_3 and `timer` is TIMER10. These count handler entries, not completed NVM steps. |
 | `low`, `rtc` with `prio`, `en`, `pend`, `active` | NVIC state sampled at failure for MPSL low priority processing and its RTC/GRTC interrupt. |
+| `trace=2`, `wait_ms`, `request_us` | Trace revision, foreground polling budget in milliseconds, and the last EARLIEST request's scheduler timeout in microseconds. These are separate limits; the latter can be much longer. |
+| `clock count`, `prio`, `en`, `pend`, `active` | Clock handler entries since submission and clock IRQ NVIC state at failure. On nRF52 the shared POWER_CLOCK vector may also serve power events. |
+| `grtc submit`, `grtc fail` | nRF54L15 raw SYSCOUNTER[0] low/high, MODE, CLKCFG, INTEN3 and INTPEND3 before submission and at failure. The raw high word retains BUSY/OVERFLOW flags; no retry loop is added to obtain a stable counter. |
+| `xo submit`, `xo fail` | nRF54L15 XO.RUN, XO.STAT, clock INTEN/INTPEND and sampled event flags. `ev` bits 0..3 mean XOSTARTED, XOTUNED, XOTUNEERROR and XOTUNEFAILED. These flags are not cleared by the trace. |
+| `cc=7` through `cc=11` | MPSL's nRF54L15 compare channels, with submission and failure values shown as high:low, plus raw CCEN and EVENTS_COMPARE. All register values on these lines are hexadecimal. |
 
 The callback and interrupt deltas separate earlier successful writes from the
 failing request. IRQ activity alone does not prove that its NVM timeslot was
@@ -139,9 +144,21 @@ session and may concern the preceding operation. The last signal and IRQ
 counts describe what was observed during the request, not an internal MPSL
 scheduler diagnosis.
 
+When `raw=0`, `cb_start=0` and `last=ffffffff`, the request produced no
+timeslot callback during the foreground wait. The NVM hardware step was not
+entered for this operation. A longer MPSL request timeout also means that no
+BLOCKED callback need have arrived when the foreground wait expires. Compare
+the clock/GRTC snapshots to investigate scheduling; they do not by themselves
+identify an internal MPSL fault. Cleared event flags may have been serviced
+between snapshots.
+
 Values are read before the first log line, without adding interrupt masking.
 An interrupt can occur between these reads. The trace does not change interrupt
 masks, wait limit, retries, return values or write/erase sequence.
+The nRF54L15 snapshots only read registers, including before a successful
+request; they write no peripheral registers and call no additional MPSL APIs.
+Register reads add diagnostic overhead. Failure output has 21 records on
+nRF54L15; allow room for subsequent NVM and application diagnostics in SysLog.
 Failure output is suppressed in interrupt context, as before.
 
 Rebuild the MCU's SDC library and relink the application. Preserve the NVM

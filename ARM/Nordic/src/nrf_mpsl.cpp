@@ -218,6 +218,73 @@ static volatile uint32_t s_MpslLowIrqCount = 0;
 static volatile uint32_t s_MpslRtcIrqCount = 0;
 static volatile uint32_t s_MpslTimerIrqCount = 0;
 static volatile uint32_t s_MpslRadioIrqCount = 0;
+static volatile uint32_t s_MpslClockIrqCount = 0;
+
+#if defined(NRF54L15_XXAA)
+struct NvmGrtcTrace_t {
+	uint32_t Low;
+	uint32_t High;
+	uint32_t Mode;
+	uint32_t ClkCfg;
+	uint32_t IntEn;
+	uint32_t IntPend;
+	uint32_t CcLow[5];
+	uint32_t CcHigh[5];
+	uint32_t CcEn[5];
+	uint32_t CcEvent[5];
+	uint32_t XoRun;
+	uint32_t XoStat;
+	uint32_t XoEvents;
+	uint32_t ClockIntEn;
+	uint32_t ClockIntPend;
+};
+
+static void NvmGrtcTraceCapture(NvmGrtcTrace_t *pTrace)
+{
+	unsigned i;
+
+	// One raw read pair, with BUSY/OVERFLOW retained in High. Never spin
+	// waiting for the counter or use MPSL's SYSCOUNTER[3] read latch.
+	pTrace->Low = NRF_GRTC->SYSCOUNTER[0].SYSCOUNTERL;
+	pTrace->High = NRF_GRTC->SYSCOUNTER[0].SYSCOUNTERH;
+	pTrace->Mode = NRF_GRTC->MODE;
+	pTrace->ClkCfg = NRF_GRTC->CLKCFG;
+	pTrace->IntEn = NRF_GRTC->INTEN3;
+	pTrace->IntPend = NRF_GRTC->INTPEND3;
+	for (i = 0; i < 5; i++)
+	{
+		// MPSL reserves compare channels 7..11 on nRF54L15.
+		pTrace->CcLow[i] = NRF_GRTC->CC[7 + i].CCL;
+		pTrace->CcHigh[i] = NRF_GRTC->CC[7 + i].CCH;
+		pTrace->CcEn[i] = NRF_GRTC->CC[7 + i].CCEN;
+		pTrace->CcEvent[i] = NRF_GRTC->EVENTS_COMPARE[7 + i];
+	}
+	pTrace->XoRun = NRF_CLOCK->XO.RUN;
+	pTrace->XoStat = NRF_CLOCK->XO.STAT;
+	pTrace->XoEvents = (NRF_CLOCK->EVENTS_XOSTARTED != 0U ? 1U : 0U) |
+		(NRF_CLOCK->EVENTS_XOTUNED != 0U ? 2U : 0U) |
+		(NRF_CLOCK->EVENTS_XOTUNEERROR != 0U ? 4U : 0U) |
+		(NRF_CLOCK->EVENTS_XOTUNEFAILED != 0U ? 8U : 0U);
+	pTrace->ClockIntEn = NRF_CLOCK->INTEN;
+	pTrace->ClockIntPend = NRF_CLOCK->INTPEND;
+}
+
+static void NvmGrtcTracePrint(const char *pStage, const NvmGrtcTrace_t *pTrace)
+{
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: grtc %s lo=%08lx hi=%08lx mode=%08lx clk=%08lx\r\n",
+		pStage, (unsigned long)pTrace->Low, (unsigned long)pTrace->High,
+		(unsigned long)pTrace->Mode, (unsigned long)pTrace->ClkCfg);
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: grtc %s inten3=%08lx pend3=%08lx\r\n",
+		pStage, (unsigned long)pTrace->IntEn, (unsigned long)pTrace->IntPend);
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: xo %s run=%08lx stat=%08lx ev=%lx inten=%08lx pend=%08lx\r\n",
+		pStage, (unsigned long)pTrace->XoRun, (unsigned long)pTrace->XoStat,
+		(unsigned long)pTrace->XoEvents, (unsigned long)pTrace->ClockIntEn,
+		(unsigned long)pTrace->ClockIntPend);
+}
+#endif
 
 struct NvmTrace_t {
 	uint32_t Ipsr;
@@ -230,6 +297,10 @@ struct NvmTrace_t {
 	uint32_t RtcIrq;
 	uint32_t TimerIrq;
 	uint32_t RadioIrq;
+	uint32_t ClockIrq;
+#if defined(NRF54L15_XXAA)
+	NvmGrtcTrace_t Grtc;
+#endif
 };
 
 static NvmTrace_t s_NvmTraceSubmit;
@@ -279,6 +350,10 @@ static void NvmTraceCapture(NvmTrace_t *pTrace)
 	pTrace->RtcIrq = s_MpslRtcIrqCount;
 	pTrace->TimerIrq = s_MpslTimerIrqCount;
 	pTrace->RadioIrq = s_MpslRadioIrqCount;
+	pTrace->ClockIrq = s_MpslClockIrqCount;
+#if defined(NRF54L15_XXAA)
+	NvmGrtcTraceCapture(&pTrace->Grtc);
+#endif
 }
 
 static void NvmTraceFailure(const char *pStage, int32_t Raw, int Res,
@@ -297,6 +372,19 @@ static void NvmTraceFailure(const char *pStage, int32_t Raw, int Res,
 	uint32_t rtcEnabled;
 	uint32_t rtcPending;
 	uint32_t rtcActive;
+	uint32_t clockPriority;
+	uint32_t clockEnabled;
+	uint32_t clockPending;
+	uint32_t clockActive;
+	uint32_t requestTimeout;
+#if defined(NRF54L15_XXAA)
+	unsigned i;
+#endif
+#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_NETWORK)
+	IRQn_Type clockIrq = CLOCK_POWER_IRQn;
+#else
+	IRQn_Type clockIrq = POWER_CLOCK_IRQn;
+#endif
 #if defined(NRF54L_SERIES)
 	IRQn_Type rtcIrq = GRTC_3_IRQn;
 #else
@@ -323,6 +411,11 @@ static void NvmTraceFailure(const char *pStage, int32_t Raw, int Res,
 	rtcEnabled = NVIC_GetEnableIRQ(rtcIrq);
 	rtcPending = NVIC_GetPendingIRQ(rtcIrq);
 	rtcActive = NVIC_GetActive(rtcIrq);
+	clockPriority = NVIC_GetPriority(clockIrq);
+	clockEnabled = NVIC_GetEnableIRQ(clockIrq);
+	clockPending = NVIC_GetPendingIRQ(clockIrq);
+	clockActive = NVIC_GetActive(clockIrq);
+	requestTimeout = s_NvmNextReq.params.earliest.timeout_us;
 
 	SysLogPrintf(SysLogGet(),
 		"MPSL nvm: %s raw=%ld res=%d budget=%lu len=%lu\r\n",
@@ -362,6 +455,29 @@ static void NvmTraceFailure(const char *pStage, int32_t Raw, int Res,
 		"MPSL nvm: rtc prio=%lu en=%lu pend=%lu active=%lu\r\n",
 		(unsigned long)rtcPriority, (unsigned long)rtcEnabled,
 		(unsigned long)rtcPending, (unsigned long)rtcActive);
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: trace=2 wait_ms=%lu request_us=%lu\r\n",
+		(unsigned long)MPSL_NVM_TIMEOUT_MS, (unsigned long)requestTimeout);
+	SysLogPrintf(SysLogGet(),
+		"MPSL nvm: clock count=%lu prio=%lu en=%lu pend=%lu active=%lu\r\n",
+		(unsigned long)(trace.ClockIrq - s_NvmTraceSubmit.ClockIrq),
+		(unsigned long)clockPriority, (unsigned long)clockEnabled,
+		(unsigned long)clockPending, (unsigned long)clockActive);
+#if defined(NRF54L15_XXAA)
+	NvmGrtcTracePrint("submit", &s_NvmTraceSubmit.Grtc);
+	NvmGrtcTracePrint("fail", &trace.Grtc);
+	for (i = 0; i < 5; i++)
+	{
+		SysLogPrintf(SysLogGet(),
+			"MPSL nvm: cc=%u submit=%08lx:%08lx en=%lx ev=%lx fail=%08lx:%08lx en=%lx ev=%lx\r\n",
+			7 + i, (unsigned long)s_NvmTraceSubmit.Grtc.CcHigh[i],
+			(unsigned long)s_NvmTraceSubmit.Grtc.CcLow[i],
+			(unsigned long)s_NvmTraceSubmit.Grtc.CcEn[i],
+			(unsigned long)s_NvmTraceSubmit.Grtc.CcEvent[i],
+			(unsigned long)trace.Grtc.CcHigh[i], (unsigned long)trace.Grtc.CcLow[i],
+			(unsigned long)trace.Grtc.CcEn[i], (unsigned long)trace.Grtc.CcEvent[i]);
+	}
+#endif
 }
 
 // Weak reference to the NVM interface. It is declared here on top of the
@@ -911,6 +1027,7 @@ void POWER_CLOCK_IRQHandler()
 #endif
 {
 	DEBUG_PRINTF("MPSL_IRQ_CLOCK_Handler\r\n");
+	s_MpslClockIrqCount = s_MpslClockIrqCount + 1;
 #if defined(NRF52_SERIES)
 	MpslLfCalibrationIrq();
 #endif
