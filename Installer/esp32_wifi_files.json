@@ -67,6 +67,10 @@
       "LICENSE": {
         "path": "LICENSE-idf",
         "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      "components/esp_wifi/regulatory/esp_wifi_regulatory.c": {
+        "path": "regulatory/esp_wifi_regulatory.c",
+        "sha256": "d55f093bef86e77a7f854fb3b1f276d5d017707ea0d1d8acb33e4993615a5767"
       }
     }
   }

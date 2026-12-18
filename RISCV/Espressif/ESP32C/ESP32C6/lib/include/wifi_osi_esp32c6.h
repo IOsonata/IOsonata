@@ -186,6 +186,29 @@ void Esp32WifiInterruptShutdown(void);
 // Errors remain latched until shutdown and initialization.
 int32_t Esp32WifiInterruptStatus(void);
 
+// Bind foreground control locks, disabled NVS and Wi-Fi-only coexistence
+// callbacks. Call after InterruptInit, before vendor startup. All station
+// commands and radio dispatch must share one foreground owner. The 16 fixed
+// lock records create no RTOS mutex, wait loop, interrupt mask or heap object.
+// Both creation callbacks permit nested acquisition by this owner, matching
+// the pinned adapter's use of recursive take/give for both handle kinds.
+// Rebinding requires all locks idle and preserves allocated handles: the
+// archive retains its API/global handles across stop/deinit/reinitialization.
+// A handle is reclaimed only by the vendor's explicit delete callback.
+// Use nvs_enable = 0 and WIFI_STORAGE_RAM. NVS callbacks return unsupported;
+// application persistence uses NvmRecord. No NVM driver is accessed here.
+// Coexistence entries match the pinned adapter with ESP_COEX_ENABLED off.
+// Simultaneous Wi-Fi/Bluetooth operation is not supported by these entries.
+// Remaining callbacks and version/magic are still the station owner's job.
+bool Esp32WifiControlInit(Esp32WifiOsi_t *pOsi);
+
+// Check after each vendor command, whose wrappers can ignore lock failures:
+// 0 = ready, -1 = not bound, -2 = invalid lock usage/context,
+// -3 = fixed lock records exhausted, -4 = vendor NVS access attempted.
+// Keep the first failure until an idle ControlInit. Cleanup can still release
+// handles after a fault. Status zero does not mean the radio is initialized.
+int32_t Esp32WifiControlStatus(void);
+
 // Read microseconds from the SYSTIMER counter already running after SystemInit.
 // No Timer device, trigger or interrupt is allocated for elapsed-time checks.
 int64_t Esp32WifiTime(void);

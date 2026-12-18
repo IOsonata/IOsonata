@@ -218,7 +218,7 @@ python3 tests/esp32/run_c6_wifi_archive.py
 
 The installer checks the SHA-256 of each file against the
 [manifest](../Installer/esp32_wifi_files.json). It installs the ESP-IDF
-v5.5.1 station and PHY archives, ROM maps and licenses under
+v5.5.1 station and PHY archives, ROM maps, regulatory reference and licenses under
 `external/esp32-wifi` beside IOsonata. A full ESP-IDF installation is
 unnecessary. For offline installation, pass `--source DIR` with the three
 checkouts named `esp32-wifi-lib`, `esp-phy-lib` and `esp-idf` under DIR at
@@ -236,10 +236,69 @@ selected. An RC descriptor does not specify the crystal frequency.
 
 This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
-The remaining station OS callbacks, radio initialization, regulatory tables,
-scanning and association still need integration. The identity/time, fixed-memory,
-interrupt, timer, PHY/MAC and station-notification callbacks below are included
-in this link check. There is no Wi-Fi application to flash yet.
+The remaining station OS callbacks, radio initialization, country selection,
+scanning, WPA authentication and association still need integration. The
+identity/time, fixed-memory, interrupt, timer, PHY/MAC, station-notification and
+control callbacks below are included in this link check, together with the
+pinned regulatory tables. There is no Wi-Fi application to flash yet.
+
+### ESP32-C6 foreground control
+
+The private [control adapter](../RISCV/Espressif/src/wifi_ctrl_esp32c6.cpp)
+binds the archive's API/global/list lock callbacks through
+`Esp32WifiControlInit()`. It follows the same single foreground owner as radio
+processing and station commands. Sixteen fixed records track acquisition depth.
+Both creation callbacks permit nesting by this owner, matching the pinned
+adapter's use of recursive take/give for both handle kinds. They do not create
+RTOS mutexes, wait, dispatch callbacks, allocate heap memory or mask
+interrupts. MAC interrupt synchronization remains in the interrupt adapter.
+Calling station commands from another thread or an application ISR is unsupported.
+
+The pinned archive retains its API and global lock handles across stop and
+cleanup. Rebinding preserves those allocated records and requires all locks to
+be idle. A record is released only when the archive explicitly deletes it.
+This permits restart without replacing a handle still held by vendor state.
+
+The station must check `Esp32WifiControlStatus()` after vendor commands because
+some vendor wrappers ignore a lock callback's return value. Zero means ready;
+-1 means uninitialized, -2 invalid lock usage/context, -3 exhausted records and
+-4 an attempted vendor NVS access. The first fault remains recorded until an
+idle initialization; cleanup may still unlock and delete handles after a fault.
+
+Use `nvs_enable = 0` and `WIFI_STORAGE_RAM` for this station configuration. The
+NVS callbacks return unsupported and record a fault if called; they do not
+pretend to save data or access an NVM driver. Application persistence belongs
+to `NvmRecord`. The coexistence callbacks match the pinned C6 adapter with
+`ESP_COEX_ENABLED` disabled. These entries support Wi-Fi-only operation; they
+do not provide simultaneous Wi-Fi/Bluetooth arbitration or modem sleep.
+
+`python3 tests/esp32/run_wifi_control.py` executes the pinned archive's API lock,
+caller initialization/cleanup and scan-ID accessors with the production adapter
+at O0 and Os. Thirty cases per configuration cover nested access, retained
+handles over 20 restart cycles, failed startup cleanup, exhausted records,
+invalid/ISR use, rejected NVS access and disabled-coexistence return values.
+The test checks interrupt state during execution, not just on return. Radio
+startup, configuration, task identity and interrupt-lock allocation are observed
+fixtures. The final test link has no unresolved-symbol suppression, Timer, heap,
+NVM or UART driver. It does not exercise RF or establish a complete station.
+
+### ESP32-C6 regulatory tables
+
+The [private tables](../RISCV/Espressif/src/wifi_reg_esp32c6.cpp) provide the
+pinned archive's `regdomain_table` and `regulatory_data`: 176 country entries
+and 22 rule sets from ESP-IDF v5.5.1's 2.4 GHz branch. The vendor data is
+unchanged. The file retains Espressif's Apache-2.0 attribution and uses private
+ABI types so building it does not require the ESP-IDF SDK. It has no radio or
+clock operations and does not select a country for the application.
+
+The installer also fetches the original source at the pinned revision with a
+SHA-256 check. Run it again before running
+`python3 tests/esp32/run_wifi_regulatory.py`. At O0 and Os, this check compares
+all 748 emitted table bytes with that source and executes the actual archive's
+country lookup for every entry and three invalid inputs. Both symbols are
+read-only and resolve in the station archive link. Applying the application's
+country and verifying channel/TX-power behavior on hardware remain part of
+station startup and board validation.
 
 ### ESP32-C6 identity and elapsed time
 
@@ -417,8 +476,8 @@ timer and Bluetooth drivers are unchanged.
 The [private callback declarations](../RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_osi_esp32c6.h)
 match ESP-IDF v5.5.1's C6 version-8 table. The station owner must still provide
 the remaining callbacks and integrate radio/PHY startup,
-regulatory tables, scanning and association. This queue and completion
-implementation does not make the whole station OS table usable yet. The
+country selection, scanning, WPA authentication and association. This queue and
+completion implementation does not make the whole station OS table usable yet. The
 processor is included in the managed C6 library, but no station startup
 calls it yet.
 
