@@ -39,7 +39,6 @@ SOFTWARE.
 
 #include <stdlib.h>
 #include "nrf.h"
-#include "syslog.h"
 #include "sdc.h"
 #include "sdc_soc.h"
 #include "sdc_hci_vs.h"
@@ -85,6 +84,7 @@ SOFTWARE.
 #define STORE_TRACE
 
 #if !defined(NDEBUG) && defined(DEBUG_ENABLE)
+#include "syslog.h"
 #define DEBUG_PRINTF(...)		SysLogPrintf(SysLogGet(), __VA_ARGS__)
 #else
 #define DEBUG_PRINTF(...)
@@ -94,57 +94,15 @@ SOFTWARE.
 // Temporary startup trace, including Release_SDC builds.
 #define SDC_INIT_TRACE
 #if defined(SDC_INIT_TRACE)
+#include "syslog.h"
 #define SDC_INIT_PRINTF(...)	SysLogPrintf(SysLogGet(), __VA_ARGS__)
 #else
 #define SDC_INIT_PRINTF(...)
 #endif
 
 
-// Preserve the assert before logging: UART completion may be blocked by the
-// faulting interrupt. These values remain inspectable until reset.
-static volatile struct {
-	const char *pFile;
-	uint32_t Line;
-	uint32_t Ipsr;
-	uint32_t Primask;
-	uint32_t Basepri;
-} s_BtStackSdcAssertInfo;
-
 // PCD-side controller device pointer, set by BtHciCtlrSdcInit.
 static BtHciCtlrDev_t *s_pBtHciCtlrSdc = nullptr;
-
-// SDC HCI calls and MPSL low priority processing must not preempt one
-// another. Mask only that priority and lower; the high-priority radio/timer IRQs
-// remain enabled. Callers above the MPSL low priority cannot safely enter
-// the controller and must defer their work to application context.
-static bool BtHciSdcEnter(uint32_t *pState)
-{
-#if defined(NRF54L_SERIES)
-	IRQn_Type irq = SWI00_IRQn;
-#else
-	IRQn_Type irq = MPSL_LOW_PRIO_IRQn;
-#endif
-	uint32_t priority = NVIC_GetPriority(irq);
-	uint32_t exception = __get_IPSR();
-
-	if (priority == 0 || (exception != 0 &&
-		(exception < 4 || NVIC_GetPriority((IRQn_Type)((int)exception - 16)) < priority)))
-	{
-		return false;
-	}
-
-	*pState = __get_BASEPRI();
-	__set_BASEPRI_MAX(priority << (8 - __NVIC_PRIO_BITS));
-	__DSB();
-	__ISB();
-	return true;
-}
-
-static void BtHciSdcLeave(uint32_t State)
-{
-	__set_BASEPRI(State);
-	__ISB();
-}
 
 static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData, size_t Len) {
 	// The signature is the generic transmit one. This transport reaches the
@@ -154,12 +112,12 @@ static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData,
 
 	(void)pDev;
 
-	if (!BtHciSdcEnter(&state))
+	if (!nRFxMpslEnter(&state))
 	{
 		return 0;
 	}
 	res = sdc_hci_data_put((uint8_t*)pData);
-	BtHciSdcLeave(state);
+	nRFxMpslLeave(state);
 	return res == 0 ? Len : 0;
 }
 
@@ -194,12 +152,12 @@ void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 		uint32_t state;
 		int32_t res;
 
-		if (!BtHciSdcEnter(&state))
+		if (!nRFxMpslEnter(&state))
 		{
 			return;
 		}
 		res = sdc_hci_get(buf, &mtype);
-		BtHciSdcLeave(state);
+		nRFxMpslLeave(state);
 		if (res != 0)
 		{
 			break;
@@ -635,12 +593,12 @@ uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void
 	uint32_t state;
 	uint8_t res;
 
-	if (!BtHciSdcEnter(&state))
+	if (!nRFxMpslEnter(&state))
 	{
 		return BT_HCI_ERR_COMMAND_DISALLOWED;
 	}
 	res = BtHciSdcCommand(pDev, OpCode, pParam, ParamLen, pRet, RetLen);
-	BtHciSdcLeave(state);
+	nRFxMpslLeave(state);
 	return res;
 }
 
@@ -840,29 +798,12 @@ void BtHciCtlrCentralSupport(void)
 
 static void BtStackSdcAssert(const char * file, const uint32_t line)
 {
-	const char *name = file == nullptr ? "(unknown)" : file;
-	const char *p;
+	// Both are read by the trace, which a build without DEBUG_ENABLE compiles
+	// away. The halt below is what the fault handler is for either way.
+	(void)file;
+	(void)line;
 
-	s_BtStackSdcAssertInfo.pFile = file;
-	s_BtStackSdcAssertInfo.Line = line;
-	s_BtStackSdcAssertInfo.Ipsr = __get_IPSR();
-	s_BtStackSdcAssertInfo.Primask = __get_PRIMASK();
-	s_BtStackSdcAssertInfo.Basepri = __get_BASEPRI();
-
-	// Keep the source name and line within the bench's 128-byte log record.
-	// The full path is retained above for inspection with a debugger.
-	for (p = name; *p != 0; p++)
-	{
-		if (*p == '/' || *p == '\\')
-		{
-			name = p + 1;
-		}
-	}
-	SysLogPrintf(SysLogGet(),
-		"SDC ASSERT: line=%lu ipsr=%lu pm=%lu bp=%lu file=%.64s\r\n",
-		(unsigned long)line, (unsigned long)s_BtStackSdcAssertInfo.Ipsr,
-		(unsigned long)s_BtStackSdcAssertInfo.Primask,
-		(unsigned long)s_BtStackSdcAssertInfo.Basepri, name);
+	DEBUG_PRINTF("SDC Fault: %s, %d\n", file, line);
 	while(1);
 }
 
@@ -909,14 +850,14 @@ static void BtHciCtlrSdcEventConfig(void)
 	uint8_t lengthStatus;
 	uint8_t extendStatus;
 
-	if (BtHciSdcEnter(&state) == false)
+	if (nRFxMpslEnter(&state) == false)
 	{
 		SDC_INIT_PRINTF("SDC: event tuning unavailable; keeping controller defaults\r\n");
 		return;
 	}
 	lengthStatus = sdc_hci_cmd_vs_event_length_set(&eventLength);
 	extendStatus = sdc_hci_cmd_vs_conn_event_extend(&extend);
-	BtHciSdcLeave(state);
+	nRFxMpslLeave(state);
 	if (lengthStatus != 0 || extendStatus != 0)
 	{
 		SDC_INIT_PRINTF("SDC: event tuning status length=0x%02x extension=0x%02x\r\n",
@@ -1282,13 +1223,13 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	SDC_INIT_PRINTF("sdc_enable\r\n");
 
 	uint32_t state;
-	if (!BtHciSdcEnter(&state))
+	if (!nRFxMpslEnter(&state))
 	{
 		MpslNvmArbiterStop();
 		return false;
 	}
 	res = sdc_enable(BtStackSdcCB, g_BtHciCtlrMemPool.pMem);
-	BtHciSdcLeave(state);
+	nRFxMpslLeave(state);
 	if (res != 0)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_ENABLE, (int32_t)res);
@@ -1312,9 +1253,9 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 
 	// Default TX power of advertising and links. The SDC has its own entry
 	// point for it; a controller behind a link needs a vendor command.
-	(void)BtHciSdcEnter(&state);
+	(void)nRFxMpslEnter(&state);
 	sdc_default_tx_power_set(pCfg->TxPower);
-	BtHciSdcLeave(state);
+	nRFxMpslLeave(state);
 
 // No FPU exception interrupt on the nRF54L and on the nRF54H20 radio core
 #if !defined(NRF54L15_XXAA) && !defined(NRF54LM20A_XXAA) && !defined(NRF54LM20B_XXAA) && \

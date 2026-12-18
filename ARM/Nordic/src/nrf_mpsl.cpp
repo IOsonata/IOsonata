@@ -172,16 +172,6 @@ static const mpsl_clock_hfclk_ctrl_source_t s_MpslExternalHf = {
 #define MPSL_NVM_TIMEOUT_MS			2000
 #endif
 
-// Preserve the assert before logging: UART completion may be blocked by the
-// faulting interrupt. These values remain inspectable until reset.
-static volatile struct {
-	const char *pFile;
-	uint32_t Line;
-	uint32_t Ipsr;
-	uint32_t Primask;
-	uint32_t Basepri;
-} s_MpslAssertInfo;
-
 // Session memory, word aligned as MPSL requires. One session.
 static uint8_t __attribute__((aligned(4))) s_NvmSessionMem[MPSL_TIMESLOT_CONTEXT_SIZE];
 static mpsl_timeslot_session_id_t s_NvmSessionId;
@@ -384,6 +374,7 @@ static int NvmArbiterRun(void *pRequest)
 	NvmTimeslotOp_t *pOp;
 	int32_t r;
 	uint32_t elapsed;
+	uint32_t state;
 	int result;
 
 	pOp = static_cast<NvmTimeslotOp_t *>(pRequest);
@@ -396,6 +387,10 @@ static int NvmArbiterRun(void *pRequest)
 	{
 		return -ENODEV;
 	}
+	if (!nRFxMpslEnter(&state))
+	{
+		return -EPERM;
+	}
 
 	s_bNvmDone = false;
 	s_NvmResult = 0;
@@ -407,6 +402,7 @@ static int NvmArbiterRun(void *pRequest)
 	NvmBuildReq(&s_NvmNextReq, pOp->StepBudgetUs);
 
 	r = mpsl_timeslot_request(s_NvmSessionId, &s_NvmNextReq);
+	nRFxMpslLeave(state);
 	if (r != 0)
 	{
 		s_pNvmOp = nullptr;
@@ -465,15 +461,24 @@ int MpslNvmArbiterStart(void)
 		return 0;
 	}
 
+	uint32_t state;
+
+	if (!nRFxMpslEnter(&state))
+	{
+		return -EPERM;
+	}
+
 	int32_t r = mpsl_timeslot_session_count_set(s_NvmSessionMem, 1);
 	if (r != 0)
 	{
+		nRFxMpslLeave(state);
 		DEBUG_PRINTF("MPSL nvm: session_count_set %ld\r\n", (long)r);
 
 		return -EIO;
 	}
 
 	r = mpsl_timeslot_session_open(NvmTimeslotCb, &s_NvmSessionId);
+	nRFxMpslLeave(state);
 	if (r != 0)
 	{
 		DEBUG_PRINTF("MPSL nvm: session_open %ld\r\n", (long)r);
@@ -490,7 +495,9 @@ int MpslNvmArbiterStart(void)
 
 void MpslNvmArbiterStop(void)
 {
-	if (s_bNvmSessionOpen == false)
+	uint32_t state;
+
+	if (s_bNvmSessionOpen == false || !nRFxMpslEnter(&state))
 	{
 		return;
 	}
@@ -511,33 +518,12 @@ void MpslNvmArbiterStop(void)
 	(void)mpsl_timeslot_session_close(s_NvmSessionId);
 
 	s_bNvmSessionOpen = false;
+	nRFxMpslLeave(state);
 }
 
 static void MpslAssert(const char * const file, const uint32_t line)
 {
-	const char *name = file == nullptr ? "(unknown)" : file;
-	const char *p;
-
-	s_MpslAssertInfo.pFile = file;
-	s_MpslAssertInfo.Line = line;
-	s_MpslAssertInfo.Ipsr = __get_IPSR();
-	s_MpslAssertInfo.Primask = __get_PRIMASK();
-	s_MpslAssertInfo.Basepri = __get_BASEPRI();
-
-	// Keep the source name and line within the bench's 128-byte log record.
-	// The full path is retained above for inspection with a debugger.
-	for (p = name; *p != 0; p++)
-	{
-		if (*p == '/' || *p == '\\')
-		{
-			name = p + 1;
-		}
-	}
-	SysLogPrintf(SysLogGet(),
-		"MPSL ASSERT: line=%lu ipsr=%lu pm=%lu bp=%lu file=%.64s\r\n",
-		(unsigned long)line, (unsigned long)s_MpslAssertInfo.Ipsr,
-		(unsigned long)s_MpslAssertInfo.Primask,
-		(unsigned long)s_MpslAssertInfo.Basepri, name);
+	DEBUG_PRINTF("MPSL Fault: %s, %d\n", file, line);
 	while(1);
 }
 
@@ -708,7 +694,9 @@ bool nRFxMpslActive(void)
 int nRFxMpslHfxo(bool bOn)
 {
 	int i;
+	int32_t r;
 	uint32_t running;
+	uint32_t state;
 
 	if (mpsl_is_initialized() == false)
 	{
@@ -722,22 +710,39 @@ int nRFxMpslHfxo(bool bOn)
 	}
 #endif
 
+	if (!nRFxMpslEnter(&state))
+	{
+		return 1;
+	}
 	if (bOn == false)
 	{
-		return mpsl_clock_hfclk_src_release(MPSL_CLOCK_HF_SRC_XO) == 0 ? 0 : 1;
+		r = mpsl_clock_hfclk_src_release(MPSL_CLOCK_HF_SRC_XO);
+		nRFxMpslLeave(state);
+		return r == 0 ? 0 : 1;
 	}
 
-	if (mpsl_clock_hfclk_src_request(MPSL_CLOCK_HF_SRC_XO, nRFxMpslHfxoStarted) != 0)
+	r = mpsl_clock_hfclk_src_request(MPSL_CLOCK_HF_SRC_XO, nRFxMpslHfxoStarted);
+	nRFxMpslLeave(state);
+	if (r != 0)
 	{
 		return 1;
 	}
 
+	// One call at a time, so the low priority processing that completes the
+	// start can run in between. The first entry was accepted, so the ones
+	// below, from the same context, are too.
 	for (i = 0; i < NRF_MPSL_HFXO_WAIT_LOOPS; i++)
 	{
 		running = 0U;
-		if (mpsl_clock_hfclk_src_is_running(MPSL_CLOCK_HF_SRC_XO, &running) != 0)
+		(void)nRFxMpslEnter(&state);
+		r = mpsl_clock_hfclk_src_is_running(MPSL_CLOCK_HF_SRC_XO, &running);
+		if (r != 0)
 		{
 			(void)mpsl_clock_hfclk_src_release(MPSL_CLOCK_HF_SRC_XO);
+		}
+		nRFxMpslLeave(state);
+		if (r != 0)
+		{
 			return 1;
 		}
 		if (running != 0U)
@@ -746,7 +751,9 @@ int nRFxMpslHfxo(bool bOn)
 		}
 	}
 
+	(void)nRFxMpslEnter(&state);
 	(void)mpsl_clock_hfclk_src_release(MPSL_CLOCK_HF_SRC_XO);
+	nRFxMpslLeave(state);
 	return 1;
 }
 

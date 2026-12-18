@@ -154,14 +154,16 @@ int main()
 	assert(rngIntrf->StartRx(0));
 	assert(rng->Random(out, 16) == CRYPTO_STATUS_BUSY);
 	rngIntrf->StopRx();
-	// While MPSL runs, a read from below its low priority interrupt (SWI00
-	// at 4) holds it off; at or above it, nothing changes.
+	// While MPSL runs, a read at or below its low priority interrupt (SWI00
+	// at 4) holds it off, the same rule as every other MPSL entry. In SWI00
+	// itself the mask is its own level and changes nothing. Above it,
+	// nothing is held.
 	HoldCheck(0, 0, 0);
 	s_MpslActive = true;
 	HoldCheck(0, 0, 4U << 5);
 	HoldCheck(16 + 6, 0, 4U << 5);
 	HoldCheck(0, 2U << 5, 2U << 5);
-	HoldCheck(16 + 28, 0, 0);
+	HoldCheck(16 + 28, 0, 4U << 5);
 	HoldCheck(16 + 2, 0, 0);
 	HoldCheck(3, 0, 0);
 	g_Basepri = 0;

@@ -66,40 +66,6 @@
 
 #if !defined(RNG_USE_CC3XX)
 #include "nrf_mpsl.h"
-
-// The controller's entropy callback runs in the MPSL low priority interrupt
-// and waits until it has its bytes. A read that this interrupt preempts could
-// never finish, so a read from a lower priority holds the interrupt off until
-// it is done, at the BASEPRI level the controller transport uses. Nothing is
-// held when MPSL is not running.
-static uint32_t RngMpslHold(void)
-{
-	uint32_t state = __get_BASEPRI();
-	uint32_t prio;
-	uint32_t exception;
-
-	if (!nRFxMpslActive())
-	{
-		return state;
-	}
-	prio = NVIC_GetPriority(MPSL_LOW_PRIO_IRQn);
-	exception = __get_IPSR();
-	if (prio == 0U || (exception != 0U && (exception < 4U ||
-		NVIC_GetPriority((IRQn_Type)((int)exception - 16)) <= prio)))
-	{
-		return state;
-	}
-	__set_BASEPRI_MAX(prio << (8U - __NVIC_PRIO_BITS));
-	__ISB();
-
-	return state;
-}
-
-static void RngMpslRelease(uint32_t State)
-{
-	__set_BASEPRI(State);
-	__ISB();
-}
 #endif
 
 #if !defined(RNG_USE_CRACEN) && !defined(RNG_USE_CC3XX)
@@ -433,19 +399,30 @@ CRYPTO_STATUS CryptoRngNrf::Random(uint8_t *pOut, size_t Len)
 	atomic_flag_clear(&vOpBusy);
 	return status;
 #else
-	// A read is one transfer; the interface busy flag covers it.
-	uint32_t hold = RngMpslHold();
+	// A read is one transfer; the interface busy flag covers it. The
+	// controller's entropy callback runs in the MPSL low priority interrupt
+	// and waits until it has its bytes, so while MPSL runs that interrupt is
+	// held off for the read: a read it preempted could never finish. From a
+	// higher priority the read cannot be preempted by it and nothing is held.
+	uint32_t state = 0;
+	bool held = nRFxMpslActive() && nRFxMpslEnter(&state);
 
 	if (!Interface()->StartRx(DeviceAddress()))
 	{
-		RngMpslRelease(hold);
+		if (held)
+		{
+			nRFxMpslLeave(state);
+		}
 		CryptoSecureWipe(pOut, Len);
 		return CRYPTO_STATUS_BUSY;
 	}
 
 	int count = Interface()->RxData(pOut, (int)Len);
 	Interface()->StopRx();
-	RngMpslRelease(hold);
+	if (held)
+	{
+		nRFxMpslLeave(state);
+	}
 	if (count != (int)Len)
 	{
 		DEBUG_PRINTF("RngNrf Random: RxData returned %d of %u -> FAIL\r\n",

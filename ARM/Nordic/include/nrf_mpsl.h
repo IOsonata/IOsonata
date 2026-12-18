@@ -36,20 +36,57 @@ SOFTWARE.
 #ifndef __NRF_MPSL_H__
 #define __NRF_MPSL_H__
 
+#include <stdbool.h>
+#include <stdint.h>
+
 #include "nrf.h"
 
 // Interrupt MPSL pends for its low priority processing. Any interrupt that
 // nothing else uses will do. The nRF5340 network core has no SWI5 and the
-// nRF54H20 cores have no SWI5_EGU5; both use SWI0. nRF54L uses SWI00.
+// nRF54H20 cores have no SWI5_EGU5; both use SWI0. nRF54L uses SWI00. The
+// cores without MPSL (nRF5340 application, nRF71, nRF91) have none.
 #if defined(NRF5340_XXAA_NETWORK) || defined(NRF54H20_XXAA)
 #define MPSL_LOW_PRIO_IRQn			SWI0_IRQn
 #define MPSL_LOW_PRIO_IRQHandler	SWI0_IRQHandler
 #elif defined(NRF54L_SERIES)
 #define MPSL_LOW_PRIO_IRQn			SWI00_IRQn
 #define MPSL_LOW_PRIO_IRQHandler	SWI00_IRQHandler
-#else
+#elif defined(NRF52_SERIES)
 #define MPSL_LOW_PRIO_IRQn			SWI5_EGU5_IRQn
 #define MPSL_LOW_PRIO_IRQHandler	SWI5_EGU5_IRQHandler
+#endif
+
+#ifdef MPSL_LOW_PRIO_IRQn
+// MPSL is not reentrant, and its low priority processing runs in
+// MPSL_LOW_PRIO_IRQn. A call into MPSL, or into the SoftDevice Controller on
+// it, from outside that interrupt goes between nRFxMpslEnter and
+// nRFxMpslLeave, which hold the interrupt off with BASEPRI. The radio and
+// timer interrupts above it stay enabled. Refused from a higher priority
+// context, which may have interrupted that processing; such work has to be
+// deferred to a lower priority.
+static inline bool nRFxMpslEnter(uint32_t *pState)
+{
+	uint32_t priority = NVIC_GetPriority(MPSL_LOW_PRIO_IRQn);
+	uint32_t exception = __get_IPSR();
+
+	if (priority == 0 || (exception != 0 &&
+		(exception < 4 || NVIC_GetPriority((IRQn_Type)((int)exception - 16)) < priority)))
+	{
+		return false;
+	}
+
+	*pState = __get_BASEPRI();
+	__set_BASEPRI_MAX(priority << (8 - __NVIC_PRIO_BITS));
+	__DSB();
+	__ISB();
+	return true;
+}
+
+static inline void nRFxMpslLeave(uint32_t State)
+{
+	__set_BASEPRI(State);
+	__ISB();
+}
 #endif
 
 

@@ -113,6 +113,11 @@ callback. Radio-timeslot callbacks can run in a high-priority interrupt;
 their work must remain short and bounded. Defer higher-level storage work to
 the existing foreground processing.
 
+MPSL is not reentrant. The Nordic arbiter makes its timeslot calls with the
+MPSL low priority interrupt held off, the same rule the controller transport
+uses for its HCI calls (`nRFxMpslEnter` in `nrf_mpsl.h`). An operation started
+from an interrupt above that priority is refused with `-EPERM`.
+
 ## Internal controller ports
 
 The generic driver and the controller interface are distinct objects.

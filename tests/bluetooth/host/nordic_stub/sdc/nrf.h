@@ -2,6 +2,7 @@
 #ifndef __NRF_STUB_H__
 #define __NRF_STUB_H__
 #include <stdint.h>
+#define NRF52_SERIES
 typedef int IRQn_Type;
 #define SWI5_EGU5_IRQn 25
 #define __NVIC_PRIO_BITS 3
