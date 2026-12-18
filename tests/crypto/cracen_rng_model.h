@@ -29,6 +29,7 @@ SOFTWARE.
 ----------------------------------------------------------------------------*/
 
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 struct NRF_CRACEN_Type
 {
@@ -105,6 +106,23 @@ inline void nrf_cracen_rng_cooldown_period_set(NRF_CRACENCORE_Type *, uint32_t)
 {
 }
 #define NRF_SUCCESS 0
+// Exception state for the MPSL low priority hold. SWI00 is IRQ 28.
+#define NRF54L_SERIES
+typedef int IRQn_Type;
+#define SWI00_IRQn ((IRQn_Type)28)
+#define __NVIC_PRIO_BITS 3U
+extern uint32_t g_Basepri;
+extern uint32_t g_Ipsr;
+static inline uint32_t __get_BASEPRI(void) { return g_Basepri; }
+static inline void __set_BASEPRI(uint32_t Value) { g_Basepri = Value; }
+static inline void __set_BASEPRI_MAX(uint32_t Value)
+{
+	if (Value != 0U && (g_Basepri == 0U || Value < g_Basepri))
+		g_Basepri = Value;
+}
+static inline uint32_t __get_IPSR(void) { return g_Ipsr; }
+#define __ISB() ((void)0)
+uint32_t NVIC_GetPriority(IRQn_Type Irq);
 int sd_softdevice_is_enabled(uint8_t *);
 int sd_rand_application_bytes_available_get(uint8_t *);
 int sd_rand_application_vector_get(uint8_t *, uint8_t);

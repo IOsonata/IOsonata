@@ -36,12 +36,17 @@ SOFTWARE.
 #ifndef __NRF_MPSL_H__
 #define __NRF_MPSL_H__
 
+#include "nrf.h"
+
 // Interrupt MPSL pends for its low priority processing. Any interrupt that
 // nothing else uses will do. The nRF5340 network core has no SWI5 and the
-// nRF54H20 cores have no SWI5_EGU5; both use SWI0.
+// nRF54H20 cores have no SWI5_EGU5; both use SWI0. nRF54L uses SWI00.
 #if defined(NRF5340_XXAA_NETWORK) || defined(NRF54H20_XXAA)
 #define MPSL_LOW_PRIO_IRQn			SWI0_IRQn
 #define MPSL_LOW_PRIO_IRQHandler	SWI0_IRQHandler
+#elif defined(NRF54L_SERIES)
+#define MPSL_LOW_PRIO_IRQn			SWI00_IRQn
+#define MPSL_LOW_PRIO_IRQHandler	SWI00_IRQHandler
 #else
 #define MPSL_LOW_PRIO_IRQn			SWI5_EGU5_IRQn
 #define MPSL_LOW_PRIO_IRQHandler	SWI5_EGU5_IRQHandler
