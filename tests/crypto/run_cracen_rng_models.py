@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the production CRACEN TRNG interface, its independence from AES/PKE and bounded failures."""
+"""Exercise production CRACEN TRNG transport, shared exclusion and bounded failures."""
 from pathlib import Path
 import os
 import subprocess

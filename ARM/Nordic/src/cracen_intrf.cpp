@@ -27,9 +27,6 @@
 		way a transfer selects its module. The whole core resets only when
 		no module was ever selected.
 
-		The random generator is a separate module with its own interface,
-		CracenRngIntrf, at the end of this file.
-
 @author	Hoang Nguyen Hoan
 @date	Jul 2026
 
@@ -69,6 +66,7 @@ SOFTWARE.
 #include "crypto/cryptomaster.h"
 
 #include "hal/nrf_cracen_rng.h"
+#include "crypto/silex_internal.h"
 #if defined(SOFTDEVICE_PRESENT) && SOFTDEVICE_PRESENT
 #include "nrf_sdm.h"
 #include "nrf_soc.h"
@@ -138,7 +136,22 @@ static bool CracenSdEnabled(void)
 
 static bool CracenStartRx(DevIntrf_t * const pIntrf, uint32_t DevAddr)
 {
-	CracenSelectBase(CracenXfer(pIntrf), DevAddr);
+	CracenIntrfXfer_t *xfer = CracenXfer(pIntrf);
+
+	if (DevAddr == CRACEN_ADDR_RNG)
+	{
+		if (atomic_load(&pIntrf->EnCnt) == 0 || !SilexOpAcquire())
+		{
+			return false;
+		}
+		xfer->SelDevAddr = DevAddr;
+		xfer->bRngXfer = true;
+
+		return true;
+	}
+
+	xfer->bRngXfer = false;
+	CracenSelectBase(xfer, DevAddr);
 
 	return true;
 }
@@ -413,6 +426,16 @@ static int CracenRxData(DevIntrf_t * const pIntrf, uint8_t *pBuff, int BuffLen)
 		return 0;
 	}
 
+	if (xfer->bRngXfer)
+	{
+		if (CracenSdEnabled())
+		{
+			return CracenSdRandFill(pBuff, BuffLen);
+		}
+
+		return CracenTrngRead(pBuff, BuffLen);
+	}
+
 	if (!xfer->bAddrLatched)
 	{
 		return 0;
@@ -473,7 +496,17 @@ static void CracenStopTx(DevIntrf_t * const pIntrf)
 
 static void CracenStopRx(DevIntrf_t * const pIntrf)
 {
-	CracenXfer(pIntrf)->bAddrLatched = false;
+	CracenIntrfXfer_t *xfer = CracenXfer(pIntrf);
+
+	if (xfer->bRngXfer)
+	{
+		xfer->bRngXfer = false;
+		SilexOpRelease();
+
+		return;
+	}
+
+	xfer->bAddrLatched = false;
 }
 
 // CRACEN Base devices that use writable PKE code RAM require the BA414EP
@@ -572,6 +605,9 @@ static void CracenReset(DevIntrf_t * const pIntrf)
 		case CRYPTOMASTER_ADDR_REG:
 			mask = CRACEN_ENABLE_CRYPTOMASTER_Msk;
 			break;
+		case CRACEN_ADDR_RNG:
+			mask = CRACEN_ENABLE_RNG_Msk;
+			break;
 		default:
 			mask = CRACEN_ENABLE_ALL_Msk;
 			break;
@@ -667,144 +703,6 @@ bool CracenIntrf::Init(void)
 CracenIntrf *CracenIntrfInstance(void)
 {
 	static CracenIntrf s_Instance;
-	static bool s_bInit = false;
-	if (!s_bInit)
-	{
-		s_bInit = s_Instance.Init();
-	}
-	return s_bInit ? &s_Instance : nullptr;
-}
-
-//---------------------------------------------------------------------------
-// Random generator interface. The RNG is a separate CRACEN module with its own
-// registers and enable bit, so it has its own busy flag. A read is one
-// transfer: StartRx, RxData, StopRx. Nothing is kept between reads.
-//---------------------------------------------------------------------------
-static bool CracenRngStartRx(DevIntrf_t * const pIntrf, uint32_t DevAddr)
-{
-	(void)DevAddr;
-
-	return atomic_load(&pIntrf->EnCnt) > 0;
-}
-
-static int CracenRngRxData(DevIntrf_t * const pIntrf, uint8_t *pBuff, int BuffLen)
-{
-	(void)pIntrf;
-
-	if (pBuff == nullptr || BuffLen <= 0)
-	{
-		return 0;
-	}
-	if (CracenSdEnabled())
-	{
-		return CracenSdRandFill(pBuff, BuffLen);
-	}
-
-	return CracenTrngRead(pBuff, BuffLen);
-}
-
-static void CracenRngStopRx(DevIntrf_t * const pIntrf)
-{
-	(void)pIntrf;
-}
-
-static bool CracenRngStartTx(DevIntrf_t * const pIntrf, uint32_t DevAddr)
-{
-	(void)pIntrf;
-	(void)DevAddr;
-
-	return false;
-}
-
-static int CracenRngTxData(DevIntrf_t * const pIntrf, const uint8_t *pData, int DataLen)
-{
-	(void)pIntrf;
-	(void)pData;
-	(void)DataLen;
-
-	return 0;
-}
-
-static void CracenRngStopTx(DevIntrf_t * const pIntrf)
-{
-	(void)pIntrf;
-}
-
-// The module is powered with the core: the RNG takes a reference on the
-// CracenIntrf enable count, as an engine does.
-static void CracenRngEnable(DevIntrf_t * const pIntrf)
-{
-	CracenIntrf *core = CracenIntrfInstance();
-
-	(void)pIntrf;
-	if (core != nullptr)
-	{
-		core->Enable();
-	}
-}
-
-static void CracenRngDisable(DevIntrf_t * const pIntrf)
-{
-	CracenIntrf *core = CracenIntrfInstance();
-
-	(void)pIntrf;
-	if (core != nullptr)
-	{
-		core->Disable();
-	}
-}
-
-// Every read starts and ends with a soft reset of the RNG.
-static void CracenRngReset(DevIntrf_t * const pIntrf)
-{
-	(void)pIntrf;
-}
-
-static void CracenRngPowerOff(DevIntrf_t * const pIntrf)
-{
-	(void)pIntrf;
-}
-
-bool CracenRngIntrf::Init(void)
-{
-	if (CracenIntrfInstance() == nullptr)
-	{
-		return false;
-	}
-
-	memset(&vDevIntrf, 0, sizeof(vDevIntrf));
-	vDevIntrf.pDevData = nullptr;
-	vDevIntrf.IntPrio = 0;
-	vDevIntrf.EvtCB = nullptr;
-	vDevIntrf.MaxRetry = 5;
-	vDevIntrf.Type = DEVINTRF_TYPE_CRYPTO;
-	vDevIntrf.bDma = false;
-	vDevIntrf.bIntEn = false;
-	atomic_flag_clear(&vDevIntrf.bBusy);
-	atomic_store(&vDevIntrf.EnCnt, 0);
-	atomic_store(&vDevIntrf.bTxReady, true);
-	atomic_store(&vDevIntrf.bNoStop, false);
-
-	vDevIntrf.Disable = CracenRngDisable;
-	vDevIntrf.Enable = CracenRngEnable;
-	vDevIntrf.GetRate = CracenGetRate;
-	vDevIntrf.SetRate = CracenSetRate;
-	vDevIntrf.StartRx = CracenRngStartRx;
-	vDevIntrf.RxData = CracenRngRxData;
-	vDevIntrf.StopRx = CracenRngStopRx;
-	vDevIntrf.StartTx = CracenRngStartTx;
-	vDevIntrf.TxData = CracenRngTxData;
-	vDevIntrf.TxSrData = CracenRngTxData;
-	vDevIntrf.StopTx = CracenRngStopTx;
-	vDevIntrf.Reset = CracenRngReset;
-	vDevIntrf.PowerOff = CracenRngPowerOff;
-	vDevIntrf.GetHandle = CracenGetHandle;
-	return true;
-}
-
-CracenRngIntrf *CracenRngIntrfInstance(void)
-{
-	static CracenRngIntrf s_Instance;
 	static bool s_bInit = false;
 	if (!s_bInit)
 	{

@@ -93,9 +93,7 @@ class CryptoRngNrf : public RngEngine {
 public:
 	CryptoRngNrf() : vbIntrfEnabled(false) {
 		vbValid = false;
-#if defined(NRF91_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 		atomic_flag_clear(&vOpBusy);
-#endif
 	}
 
 	bool Init(DeviceIntrf * const pIntrf);
@@ -108,9 +106,9 @@ public:
 	bool IsSecure() const override { return true; }
 
 private:
+	atomic_flag vOpBusy;
 	bool vbIntrfEnabled;
 #if defined(NRF91_SERIES) || defined(NRF5340_XXAA_APPLICATION)
-	atomic_flag vOpBusy;
 	uint8_t vDrbgKey[32] = {};
 	uint8_t vDrbgValue[32] = {};
 	uint32_t vDrbgCalls = 0U;

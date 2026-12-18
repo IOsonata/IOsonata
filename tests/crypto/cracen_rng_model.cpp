@@ -38,9 +38,6 @@ SOFTWARE.
 
 NRF_CRACEN_Type g_Cracen = {};
 NRF_CRACENCORE_Type g_Core = {};
-uint32_t g_Basepri, g_Ipsr;
-static bool s_MpslActive;
-static uint32_t s_ReadBasepri;
 static bool s_Active, s_Empty, s_Startup, s_SoftDevice, s_SdFail;
 static unsigned s_Words, s_TotalWords, s_FailAfter, s_KeysWritten, s_Polls;
 static uint32_t s_Keys[4];
@@ -79,7 +76,8 @@ uint32_t nrf_cracen_rng_fifo_level_get(const NRF_CRACENCORE_Type *)
 uint32_t nrf_cracen_rng_fifo_get(const NRF_CRACENCORE_Type *)
 {
 	uint32_t word;
-	s_ReadBasepri = g_Basepri;
+	assert(!s_Cm.OpAcquire());
+	assert(!s_PkaLock.OpAcquire());
 	assert(s_Active && !s_Empty && !s_Startup);
 	if (s_Words >= 4)
 		assert(s_KeysWritten == 4);
@@ -87,28 +85,6 @@ uint32_t nrf_cracen_rng_fifo_get(const NRF_CRACENCORE_Type *)
 	s_Words++;
 	s_TotalWords++;
 	return word;
-}
-extern "C" bool nRFxMpslActive(void)
-{
-	return s_MpslActive;
-}
-// SWI00 (MPSL low priority) at 4, a higher priority IRQ 2 at 2, a lower one 6 at 6.
-uint32_t NVIC_GetPriority(IRQn_Type Irq)
-{
-	return Irq == SWI00_IRQn ? 4U : (uint32_t)Irq;
-}
-static void HoldCheck(uint32_t Ipsr, uint32_t Basepri, uint32_t Expect)
-{
-	uint8_t out[16];
-
-	g_Ipsr = Ipsr;
-	g_Basepri = Basepri;
-	s_ReadBasepri = 0xFFU;
-	assert(CryptoRngNrfInstance()->Random(out, sizeof(out)) == CRYPTO_STATUS_OK);
-	assert(s_ReadBasepri == Expect);
-	assert(g_Basepri == Basepri);
-	g_Ipsr = 0;
-	g_Basepri = 0;
 }
 int sd_softdevice_is_enabled(uint8_t *out)
 {
@@ -122,6 +98,7 @@ int sd_rand_application_bytes_available_get(uint8_t *out)
 }
 int sd_rand_application_vector_get(uint8_t *out, uint8_t n)
 {
+	assert(!s_Cm.OpAcquire() && !s_PkaLock.OpAcquire());
 	return RAND_bytes(out, n) == 1 ? 0 : 1;
 }
 
@@ -129,49 +106,26 @@ int main()
 {
 	CryptoRngNrf *rng;
 	CracenIntrf *intrf;
-	CracenRngIntrf *rngIntrf;
 	uint8_t out[70003];
 	unsigned before, i;
 	Ba414ep secondPka;
 	assert(CmModelMain() == 0);
 	rng = CryptoRngNrfInstance();
 	intrf = CracenIntrfInstance();
-	rngIntrf = CracenRngIntrfInstance();
-	assert(rng && intrf && rngIntrf);
+	assert(rng && intrf);
 	assert(g_Cracen.ENABLE == 7);
-	// An engine operation or transfer in progress does not hold up the RNG.
 	assert(s_PkaLock.OpAcquire());
 	assert(!secondPka.OpAcquire() && !s_Cm.OpAcquire());
-	assert(rng->Random(out, 16) == CRYPTO_STATUS_OK);
+	assert(rng->Random(out, 16) == CRYPTO_STATUS_BUSY);
 	s_PkaLock.OpRelease();
 	assert(s_Cm.OpAcquire());
-	assert(rng->Random(out, 16) == CRYPTO_STATUS_OK);
+	assert(rng->Random(out, 16) == CRYPTO_STATUS_BUSY);
 	s_Cm.OpRelease();
-	assert(intrf->StartTx(CRYPTOMASTER_ADDR_REG));
-	assert(rng->Random(out, 16) == CRYPTO_STATUS_OK);
-	intrf->StopTx();
-	// One read at a time on the RNG interface.
-	assert(rngIntrf->StartRx(0));
-	assert(rng->Random(out, 16) == CRYPTO_STATUS_BUSY);
-	rngIntrf->StopRx();
-	// While MPSL runs, a read at or below its low priority interrupt (SWI00
-	// at 4) holds it off, the same rule as every other MPSL entry. In SWI00
-	// itself the mask is its own level and changes nothing. Above it,
-	// nothing is held.
-	HoldCheck(0, 0, 0);
-	s_MpslActive = true;
-	HoldCheck(0, 0, 4U << 5);
-	HoldCheck(16 + 6, 0, 4U << 5);
-	HoldCheck(0, 2U << 5, 2U << 5);
-	HoldCheck(16 + 28, 0, 4U << 5);
-	HoldCheck(16 + 2, 0, 0);
-	HoldCheck(3, 0, 0);
-	g_Basepri = 0;
-	assert(rngIntrf->StartRx(0));
-	assert(rng->Random(out, 16) == CRYPTO_STATUS_BUSY);
-	assert(g_Basepri == 0);
-	rngIntrf->StopRx();
-	s_MpslActive = false;
+	assert(intrf->StartRx(CRACEN_ADDR_RNG));
+	assert(!s_Cm.OpAcquire() && !s_PkaLock.OpAcquire());
+	intrf->StopRx();
+	assert(s_Cm.OpAcquire());
+	s_Cm.OpRelease();
 	for (i = 0; i < 3; i++)
 	{
 		memset(out, 0xA5, sizeof(out));
@@ -206,5 +160,5 @@ int main()
 	s_SoftDevice = false;
 	assert(rng->Random(out, 21) == CRYPTO_STATUS_OK);
 	assert(g_Cracen.ENABLE == 7);
-	printf("CRACEN: bounded TRNG health/startup/FIFO failures, 70001-byte draw, SoftDevice, RNG apart from AES/PKE, MPSL low priority hold passed\n");
+	printf("CRACEN: bounded TRNG health/startup/FIFO failures, 70001-byte draw, SoftDevice and AES/PKE exclusion passed\n");
 }
