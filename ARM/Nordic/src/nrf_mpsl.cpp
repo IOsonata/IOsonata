@@ -188,6 +188,12 @@ static volatile int s_NvmResult = 0;
 static mpsl_timeslot_signal_return_param_t s_NvmRetParam;
 static mpsl_timeslot_request_t s_NvmNextReq;
 
+// Answer to a blocked or cancelled request. Kept apart from s_NvmRetParam,
+// which a START for the new request rewrites at a higher priority.
+static mpsl_timeslot_signal_return_param_t s_NvmRetNone = {
+	MPSL_TIMESLOT_SIGNAL_ACTION_NONE
+};
+
 // What the callback saw. Recorded rather than printed: it runs at timeslot
 // priority, where sending anything to a UART would overstay the window.
 static volatile uint32_t s_NvmSigStart = 0;
@@ -251,6 +257,7 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 		mpsl_timeslot_session_id_t SessionId, uint32_t Signal)
 {
 	uint32_t remainUs;
+	mpsl_timeslot_signal_return_param_t *pRet = &s_NvmRetParam;
 
 	(void)SessionId;
 
@@ -289,11 +296,21 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 		case MPSL_TIMESLOT_SIGNAL_CANCELLED:
 			s_NvmSigBlocked = s_NvmSigBlocked + 1;
 			// Could not be scheduled. Ask again; if it keeps failing the
-			// caller gives up on its own bounded wait.
-			NvmBuildReq(&s_NvmNextReq, s_pNvmOp != nullptr ?
-						s_pNvmOp->StepBudgetUs : MPSL_TIMESLOT_LENGTH_MIN_US);
-			s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_REQUEST;
-			s_NvmRetParam.params.request.p_next = &s_NvmNextReq;
+			// caller gives up on its own bounded wait. These two signals run
+			// at low priority, where MPSL asserts on any action but NONE, so
+			// the new request is made here and not returned.
+			pRet = &s_NvmRetNone;
+
+			if (s_pNvmOp != nullptr)
+			{
+				NvmBuildReq(&s_NvmNextReq, s_pNvmOp->StepBudgetUs);
+				if (mpsl_timeslot_request(s_NvmSessionId, &s_NvmNextReq) != 0)
+				{
+					s_NvmResult = -EIO;
+					s_bNvmDone = true;
+					NvmOpFinish(-EIO);
+				}
+			}
 			break;
 
 		case MPSL_TIMESLOT_SIGNAL_SESSION_IDLE:
@@ -320,7 +337,7 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 		__SEV();
 	}
 
-	return &s_NvmRetParam;
+	return pRet;
 }
 
 // What the memory interface calls. One operation at a time, which the
