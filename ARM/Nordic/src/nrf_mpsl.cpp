@@ -783,12 +783,33 @@ static void MpslAssert(const char * const file, const uint32_t line)
 bool MpslInit(void)
 {
 	int32_t res = 0;
+	uint8_t revision[MPSL_BUILD_REVISION_SIZE];
+	char revisionText[MPSL_BUILD_REVISION_SIZE * 2 + 1];
+	const char *hex = "0123456789abcdef";
+	unsigned i;
 
 	mpsl_clock_lfclk_cfg_t lfclk = {MPSL_CLOCK_LF_SRC_RC, 0,};
 	OscDesc_t const *lfosc = GetLowFreqOscDesc();
 #if defined(NRF52_SERIES)
 	bool externalClock;
 #endif
+
+	// Read the revision from the linked archive, not from a header version.
+	res = mpsl_build_revision_get(revision);
+	if (res == 0)
+	{
+		for (i = 0; i < sizeof(revision); i++)
+		{
+			revisionText[i * 2] = hex[revision[i] >> 4];
+			revisionText[i * 2 + 1] = hex[revision[i] & 15U];
+		}
+		revisionText[sizeof(revisionText) - 1] = 0;
+		SysLogPrintf(SysLogGet(), "MPSL: build=%s\r\n", revisionText);
+	}
+	else
+	{
+		SysLogPrintf(SysLogGet(), "MPSL: build revision error=%ld\r\n", (long)res);
+	}
 
 	// Set default clock based on system oscillator settings
 	if (lfosc->Type == OSC_TYPE_RC)

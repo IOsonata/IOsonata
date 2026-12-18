@@ -967,6 +967,14 @@ static void BtHciCtlrSdcEventConfig(void)
 // starts from a device that is already wired.
 bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
+#if defined(SDC_INIT_TRACE)
+	uint8_t revision[SDC_BUILD_REVISION_SIZE];
+	char revisionText[SDC_BUILD_REVISION_SIZE * 2 + 1];
+	const char *hex = "0123456789abcdef";
+	int32_t revisionResult;
+	unsigned i;
+#endif
+
 	if (pDev == nullptr || pCfg == nullptr)
 	{
 		return false;
@@ -1003,6 +1011,25 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	}
 
 	//sdc_hci_cmd_cb_reset();
+
+#if defined(SDC_INIT_TRACE)
+	// These bytes identify the linked controller, even with stale headers.
+	revisionResult = sdc_build_revision_get(revision);
+	if (revisionResult == 0)
+	{
+		for (i = 0; i < sizeof(revision); i++)
+		{
+			revisionText[i * 2] = hex[revision[i] >> 4];
+			revisionText[i * 2 + 1] = hex[revision[i] & 15U];
+		}
+		revisionText[sizeof(revisionText) - 1] = 0;
+		SDC_INIT_PRINTF("SDC: build=%s\r\n", revisionText);
+	}
+	else
+	{
+		SDC_INIT_PRINTF("SDC: build revision error=%ld\r\n", (long)revisionResult);
+	}
+#endif
 
 	sdc_rand_source_t rand_functions = {
 		.rand_poll = BtStackRandPrioLowGetBlocking
