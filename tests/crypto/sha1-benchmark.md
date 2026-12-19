@@ -3,7 +3,8 @@
 Measured on 2026-12-19 while working on `network/esp32-wifi`, starting from
 `865e3879ccf3bc9b792141a54fb025cc35379c10`.
 
-The comparison uses the corrected IOsonata streaming SHA-1 in this commit.
+The comparison uses the corrected IOsonata streaming SHA-1 at `f23b08e`.
+For the subsequent optimization, see [sha1-optimization.md](sha1-optimization.md).
 The original revision fails the documented 56-byte vector and a 64-byte message;
 its internal hexadecimal output array has 34 bytes instead of the required 41.
 Those are functional defects. The correction retains the existing 80-round
@@ -106,7 +107,8 @@ Board timing and stack validation remain outstanding.
 
 ## Reproduction
 
-Run from the repository root. The correctness test needs GCC/G++ and OpenSSL
+Use revision `f23b08e` to reproduce these historical measurements. Run from
+the repository root. The correctness test needs GCC/G++ and OpenSSL
 development files. The native benchmark needs GCC and Python. RV32 instruction
 counts additionally need the RISC-V toolchain, Unicorn and pyelftools.
 

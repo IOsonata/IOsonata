@@ -79,12 +79,12 @@ static inline uint32_t ROTL(uint32_t x, uint32_t n)
 
 static inline uint32_t CH(uint32_t x, uint32_t y, uint32_t z)
 {
-	return (x & y) ^ (~x & z);
+	return z ^ (x & (y ^ z));
 }
 
 static inline uint32_t MAJ(uint32_t x, uint32_t y, uint32_t z)
 {
-	return (x & y) ^ (x & z) ^ (y & z);
+	return (x & y) | (z & (x | y));
 }
 
 static inline uint32_t PAR(uint32_t x, uint32_t y, uint32_t z)
@@ -96,7 +96,8 @@ static void Sha1Compute(uint32_t *W, uint32_t *H)
 {
 	uint32_t a, b, c, d, e;
 	uint32_t T;
-	int t;
+	unsigned t;
+	unsigned i;
 
 	a = H[0];
 	b = H[1];
@@ -106,8 +107,13 @@ static void Sha1Compute(uint32_t *W, uint32_t *H)
 
 	for (t = 0; t < 80; t++)
 	{
+		i = t & 15U;
 		if (t > 15)
-			W[t] = ROTL(((W[t-3] ^ W[t-8]) ^ W[t-14]) ^ W[t-16], 1);
+		{
+			// The mirror keeps every lookback at a fixed positive offset.
+			W[i] = ROTL(W[i + 13U] ^ W[i + 8U] ^ W[i + 2U] ^ W[i], 1);
+			W[i + 16U] = W[i];
+		}
 
 		if (t < 20)
 		{
@@ -126,7 +132,7 @@ static void Sha1Compute(uint32_t *W, uint32_t *H)
 			T = PAR(b, c, d) + K3;
 		}
 
-		T += ROTL(a, 5) + e + W[t];
+		T += ROTL(a, 5) + e + W[i];
 
 		e = d;
 		d = c;
@@ -155,7 +161,9 @@ static void Sha1Wipe(void *pData, size_t Len)
 
 static void Sha1Block(Sha1Context_t *pCtx, const uint8_t *pData)
 {
-	uint32_t words[80];
+	// Two copies of the 16 live schedule words replace the full 80 words.
+	uint32_t words[32];
+	volatile uint32_t *wipe = words;
 	unsigned i;
 
 	for (i = 0; i < 16U; i++)
@@ -163,9 +171,16 @@ static void Sha1Block(Sha1Context_t *pCtx, const uint8_t *pData)
 		words[i] = ((uint32_t)pData[4U * i] << 24) |
 			((uint32_t)pData[4U * i + 1U] << 16) |
 			((uint32_t)pData[4U * i + 2U] << 8) | pData[4U * i + 3U];
+		words[i + 16U] = words[i];
 	}
 	Sha1Compute(words, pCtx->State);
-	Sha1Wipe(words, sizeof(words));
+	for (i = 0; i < 32U; i += 4U)
+	{
+		wipe[i] = 0U;
+		wipe[i + 1U] = 0U;
+		wipe[i + 2U] = 0U;
+		wipe[i + 3U] = 0U;
+	}
 }
 
 void Sha1Init(Sha1Context_t *pCtx)

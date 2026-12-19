@@ -6,6 +6,7 @@ Native results are CPU time on the executing host, not C6 measurements. Optional
 RV32 results count executed instructions under Unicorn, not hardware cycles.
 Both implementations must match hashlib before they are timed. Upstream sources
 are fetched at one revision, SHA-256 checked and compiled without modification.
+Use --compare-source to compare against an earlier IOsonata implementation.
 """
 import argparse
 import ctypes
@@ -153,6 +154,8 @@ int BenchPbkdf2(unsigned Which)
 '''
 PREFIX_NAMES = ('sha1_vector', 'hmac_sha1_vector', 'hmac_sha1', 'pbkdf2_sha1',
                 'SHA1Init', 'SHA1Update', 'SHA1Final', 'SHA1Transform')
+UTILITY_NAMES = ('Sha1', 'Sha1Init', 'Sha1Update', 'Sha1Final', 'Sha1Compute',
+                 'Sha1Wipe', 'Sha1Block', 'Sha1Schedule', 'ROTL', 'CH', 'MAJ', 'PAR')
 LENGTHS = (0, 20, 64, 84, 100, 1024, 4096)
 
 
@@ -160,12 +163,15 @@ def run(cmd):
     subprocess.run([str(x) for x in cmd], check=True)
 
 
-def prepare(out, reference):
+def prepare(out, reference, source=None, compare_source=None):
     for name, expected in FILES.items():
         data = (reference / name).read_bytes() if reference else urllib.request.urlopen(BASE + name, timeout=60).read()
         if hashlib.sha256(data).hexdigest() != expected:
             raise ValueError('Changed upstream file: ' + name)
         (out / Path(name).name).write_bytes(data)
+    (out / 'ios-source.c').write_bytes((source or ROOT / 'src/isha1.c').read_bytes())
+    if compare_source:
+        (out / 'compare-source.c').write_bytes(compare_source.read_bytes())
     for name, text in [('includes.h', INCLUDES), ('common.h', COMMON),
                        ('crypto.h', CRYPTO), ('md5.h', '/* Not used by SHA-1. */\n'),
                        ('adapter.c', ADAPTER), ('bridge.c', BRIDGE)]:
@@ -175,18 +181,23 @@ def prepare(out, reference):
 def compile_objects(out, cc, opt, target):
     flags = ['-std=c17', opt, '-ffunction-sections', '-fdata-sections',
              '-I' + str(out), '-I' + str(ROOT / 'include')]
-    flags += ['-march=rv32imc_zicsr', '-mabi=ilp32', '-msmall-data-limit=0'] if target else ['-fPIC']
-    sources = [(ROOT / 'src/isha1.c', 'ios.o', None),
-               (out / 'adapter.c', 'adapter.o', None),
-               (out / 'bridge.c', 'bridge.o', None),
-               (out / 'sha1-internal.c', 'ref.o', 'Ref')]
+    flags += ['-march=rv32imc_zicsr', '-mabi=ilp32', '-msmall-data-limit=0', '-fstack-usage'] if target else ['-fPIC']
+    sources = [(out / 'ios-source.c', 'ios.o', []),
+               (out / 'adapter.c', 'adapter.o', []),
+               (out / 'bridge.c', 'bridge.o', [])]
+    if (out / 'compare-source.c').exists():
+        defines = ['-D' + n + '=Ref_' + n for n in UTILITY_NAMES]
+        sources += [(out / 'compare-source.c', 'ref.o', defines),
+                    (out / 'adapter.c', 'ref-adapter.o', defines + ['-DIos_sha1_vector=Ref_sha1_vector'])]
+    else:
+        sources.append((out / 'sha1-internal.c', 'ref.o', ['-D' + n + '=Ref_' + n for n in PREFIX_NAMES]))
     for name in ('sha1.c', 'sha1-pbkdf2.c'):
         for which in ('Ios', 'Ref'):
-            sources.append((out / name, which + '-' + name + '.o', which))
+            sources.append((out / name, which + '-' + name + '.o',
+                            ['-D' + n + '=' + which + '_' + n for n in PREFIX_NAMES]))
     objects = []
-    for source, name, prefix in sources:
+    for source, name, defines in sources:
         obj = out / name
-        defines = ['-D' + n + '=' + prefix + '_' + n for n in PREFIX_NAMES] if prefix else []
         run([cc, *flags, *defines, '-c', source, '-o', obj])
         objects.append(obj)
     return objects, flags
@@ -246,7 +257,7 @@ def native(out, opt, rounds):
 
 def rv32(out, prefix, opt):
     from elftools.elf.elffile import ELFFile
-    from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_BLOCK
+    from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_BLOCK, UC_HOOK_CODE
     from unicorn.riscv_const import UC_RISCV_REG_SP, UC_RISCV_REG_RA, UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_PC
     objects, flags = compile_objects(out, prefix + 'gcc', opt, True)
     elf = out / 'rv32.elf'
@@ -300,20 +311,65 @@ def rv32(out, prefix, opt):
         values.append({'bytes': length, 'ios_instructions': counts[0],
                        'reference_instructions': counts[1]})
     cpu.hook_del(hook)
+    # Observe SP at every instruction, separately from instruction counting.
+    # This includes the common caller, vector adapter and C library functions.
+    stack_min = [0x2e0000]
+    def stack(uc, address, size, _):
+        stack_min[0] = min(stack_min[0], uc.reg_read(UC_RISCV_REG_SP))
+    hook = cpu.hook_add(UC_HOOK_CODE, stack)
+    peaks = []
+    for which in (0, 1):
+        stack_min[0] = 0x2e0000
+        for length in (0, 56, 64, 4096):
+            assert call('BenchOne', which, length) == 0
+            assert bytes(cpu.mem_read(symbols['BenchOutput'][0], 20)) == hashlib.sha1(data[:length]).digest()
+        peaks.append(0x2e0000 - stack_min[0])
+    cpu.hook_del(hook)
     ios_symbols = {name: size for name, (_, size, kind) in symbols.items() if kind == 'STT_FUNC' and
                    (name.startswith('Sha1') or name in ('CH', 'MAJ', 'PAR', 'ROTL', 'Ios_sha1_vector', 'BenchWipe'))}
     ref_symbols = {name: size for name, (_, size, kind) in symbols.items() if kind == 'STT_FUNC' and
                    (name.startswith('Ref_') or name == 'BenchWipe')}
     ios = sum(ios_symbols.values())
     ref = sum(ref_symbols.values())
+    frames = {}
+    for obj in ('ios', 'adapter', 'ref', 'ref-adapter', 'bridge'):
+        usage = out / (obj + '.su')
+        if usage.exists():
+            for line in usage.read_text().splitlines():
+                location, count, kind = line.split('\t')
+                name = location.rsplit(':', 1)[-1]
+                if name in ios_symbols or name in ref_symbols:
+                    frames[name] = {'bytes': int(count), 'kind': kind}
+    object_bytes = {}
+    for obj in ('ios', 'ref'):
+        sizes = {'code': 0, 'readonly_data': 0, 'data': 0, 'bss': 0}
+        with (out / (obj + '.o')).open('rb') as stream:
+            for section in ELFFile(stream).iter_sections():
+                flags = section['sh_flags']
+                if not flags & 2:  # SHF_ALLOC
+                    continue
+                if section['sh_type'] == 'SHT_NOBITS':
+                    kind = 'bss'
+                elif flags & 4:  # SHF_EXECINSTR
+                    kind = 'code'
+                elif flags & 1:  # SHF_WRITE
+                    kind = 'data'
+                else:
+                    kind = 'readonly_data'
+                sizes[kind] += section['sh_size']
+        object_bytes['ios' if obj == 'ios' else 'reference'] = sizes
     return {'compiler': subprocess.check_output([prefix + 'gcc', '--version'], text=True).splitlines()[0],
             'sha1': values, 'function_text_bytes': {'ios': ios, 'reference': ref},
-            'function_sizes': {'ios': ios_symbols, 'reference': ref_symbols}}
+            'function_sizes': {'ios': ios_symbols, 'reference': ref_symbols},
+            'peak_stack_bytes': {'ios': peaks[0], 'reference': peaks[1]},
+            'function_stack_frames': frames, 'source_object_bytes': object_bytes}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--reference', type=Path, help='offline pinned components/wpa_supplicant directory')
+    parser.add_argument('--source', type=Path, default=ROOT / 'src/isha1.c', help='IOsonata SHA-1 source to measure')
+    parser.add_argument('--compare-source', type=Path, help='earlier IOsonata SHA-1 source using the same public context')
     parser.add_argument('--prefix', help='RISC-V compiler prefix; enables instruction/code-size comparison')
     parser.add_argument('--rounds', type=int, default=7)
     parser.add_argument('--output', type=Path)
@@ -330,10 +386,13 @@ def main():
                 if line.startswith('model name')), platform.machine()) if Path('/proc/cpuinfo').exists() else platform.machine()
     result = {'host': cpu, 'affinity_cpu': affinity, 'rounds': args.rounds,
               'time_measure': 'median process CPU time', 'reference_commit': REV,
-              'source_sha256': hashlib.sha256((ROOT / 'src/isha1.c').read_bytes()).hexdigest(), 'builds': {}}
+              'source_sha256': hashlib.sha256(args.source.read_bytes()).hexdigest(),
+              'compare_source_sha256': hashlib.sha256(args.compare_source.read_bytes()).hexdigest() if args.compare_source else None,
+              'reference_sha1': 'IOsonata comparison source' if args.compare_source else 'Espressif/wpa_supplicant unrolled SHA-1',
+              'builds': {}}
     with tempfile.TemporaryDirectory(prefix='iosonata-sha1-benchmark-') as tmp:
         out = Path(tmp)
-        prepare(out, args.reference)
+        prepare(out, args.reference, args.source, args.compare_source)
         for opt in ('-Os', '-O2'):
             result['builds'][opt] = {'native': native(out, opt, args.rounds)}
             if args.prefix:
