@@ -32,10 +32,8 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 #include <stdbool.h>
-#include <stdio.h>
 #include <string.h>
 
-#include "istddef.h"
 #include "isha1.h"
 
 /*
@@ -68,29 +66,28 @@ SOFTWARE.
 #define H3	0x10325476
 #define H4	0xc3d2e1f0
 
-static char g_Sha1Digest[34] = { 0,};
+#define SHA1_CONTEXT_MAGIC 0x53484131U
 
-inline uint32_t ROTR(uint32_t x, uint32_t n)
-{
-    return (x >> n) | (x << (32-n));
-}
+static char g_Sha1Digest[SHA1_HEX_SIZE];
+static Sha1Context_t g_Sha1Context;
+static const char s_Hex[] = "0123456789ABCDEF";
 
-inline uint32_t ROTL(uint32_t x, uint32_t n)
+static inline uint32_t ROTL(uint32_t x, uint32_t n)
 {
 	return (x << n) | (x >> (32 - n));
 }
 
-inline uint32_t CH(uint32_t x, uint32_t y, uint32_t z)
+static inline uint32_t CH(uint32_t x, uint32_t y, uint32_t z)
 {
 	return (x & y) ^ (~x & z);
 }
 
-inline uint32_t MAJ(uint32_t x, uint32_t y, uint32_t z)
+static inline uint32_t MAJ(uint32_t x, uint32_t y, uint32_t z)
 {
 	return (x & y) ^ (x & z) ^ (y & z);
 }
 
-inline uint32_t PAR(uint32_t x, uint32_t y, uint32_t z)
+static inline uint32_t PAR(uint32_t x, uint32_t y, uint32_t z)
 {
 	return (x ^ y) ^ z;
 }
@@ -98,6 +95,8 @@ inline uint32_t PAR(uint32_t x, uint32_t y, uint32_t z)
 static void Sha1Compute(uint32_t *W, uint32_t *H)
 {
 	uint32_t a, b, c, d, e;
+	uint32_t T;
+	int t;
 
 	a = H[0];
 	b = H[1];
@@ -105,10 +104,8 @@ static void Sha1Compute(uint32_t *W, uint32_t *H)
 	d = H[3];
 	e = H[4];
 
-	for (int t = 0; t < 80; t++)
+	for (t = 0; t < 80; t++)
 	{
-		uint32_t T;
-
 		if (t > 15)
 			W[t] = ROTL(((W[t-3] ^ W[t-8]) ^ W[t-14]) ^ W[t-16], 1);
 
@@ -145,139 +142,156 @@ static void Sha1Compute(uint32_t *W, uint32_t *H)
 	H[4] = (H[4] + e);
 }
 
-/*
- * Generate SHA digest code.  Call this function until all data are processed.
- * set bLast parameter to true for last data packet to process.
- *
- * Make sure to have enough memory for returning results.  pRes must have at
- * least 33 bytes.
- *
- * @param 	pSrc 	: Pointer to source data
- * 			SrcLen	: Source data length in bytes
- *			bLast	: set true to indicate last data packet
- * 			pRes	: Pointer to buffer to store results of 32 characters
- * 					  if NULL is passed, internal buffer will be used
- *
- * 	@return	Pointer to digest string. If pRes is NULL, internal buffer is returned
- * 			NULL if incomplete
- */
+static void Sha1Wipe(void *pData, size_t Len)
+{
+	volatile uint8_t *data = (volatile uint8_t *)pData;
+
+	while (Len > 0U)
+	{
+		*data++ = 0U;
+		Len--;
+	}
+}
+
+static void Sha1Block(Sha1Context_t *pCtx, const uint8_t *pData)
+{
+	uint32_t words[80];
+	unsigned i;
+
+	for (i = 0; i < 16U; i++)
+	{
+		words[i] = ((uint32_t)pData[4U * i] << 24) |
+			((uint32_t)pData[4U * i + 1U] << 16) |
+			((uint32_t)pData[4U * i + 2U] << 8) | pData[4U * i + 3U];
+	}
+	Sha1Compute(words, pCtx->State);
+	Sha1Wipe(words, sizeof(words));
+}
+
+void Sha1Init(Sha1Context_t *pCtx)
+{
+	if (pCtx == NULL)
+	{
+		return;
+	}
+	memset(pCtx, 0, sizeof(*pCtx));
+	pCtx->State[0] = H0;
+	pCtx->State[1] = H1;
+	pCtx->State[2] = H2;
+	pCtx->State[3] = H3;
+	pCtx->State[4] = H4;
+	pCtx->Magic = SHA1_CONTEXT_MAGIC;
+}
+
+bool Sha1Update(Sha1Context_t *pCtx, const uint8_t *pData, size_t Len)
+{
+	size_t count;
+
+	if (pCtx == NULL || pCtx->Magic != SHA1_CONTEXT_MAGIC ||
+		pCtx->Used >= sizeof(pCtx->Buffer) || (pData == NULL && Len != 0U))
+	{
+		return false;
+	}
+	if (Len > UINT64_MAX / 8U - pCtx->Total)
+	{
+		Sha1Wipe(pCtx, sizeof(*pCtx));
+		return false;
+	}
+	pCtx->Total += Len;
+	while (Len > 0U)
+	{
+		if (pCtx->Used == 0U && Len >= sizeof(pCtx->Buffer))
+		{
+			Sha1Block(pCtx, pData);
+			count = sizeof(pCtx->Buffer);
+		}
+		else
+		{
+			count = sizeof(pCtx->Buffer) - pCtx->Used;
+			if (count > Len)
+			{
+				count = Len;
+			}
+			memcpy(pCtx->Buffer + pCtx->Used, pData, count);
+			pCtx->Used += count;
+			if (pCtx->Used == sizeof(pCtx->Buffer))
+			{
+				Sha1Block(pCtx, pCtx->Buffer);
+				pCtx->Used = 0U;
+			}
+		}
+		pData += count;
+		Len -= count;
+	}
+	return true;
+}
+
+bool Sha1Final(Sha1Context_t *pCtx, uint8_t Digest[SHA1_DIGEST_SIZE])
+{
+	uint64_t bits;
+	unsigned i;
+
+	if (pCtx == NULL || pCtx->Magic != SHA1_CONTEXT_MAGIC ||
+		pCtx->Used >= sizeof(pCtx->Buffer) || Digest == NULL)
+	{
+		return false;
+	}
+	bits = pCtx->Total * 8U;
+	pCtx->Buffer[pCtx->Used++] = 0x80U;
+	if (pCtx->Used > 56U)
+	{
+		memset(pCtx->Buffer + pCtx->Used, 0, sizeof(pCtx->Buffer) - pCtx->Used);
+		Sha1Block(pCtx, pCtx->Buffer);
+		pCtx->Used = 0U;
+	}
+	memset(pCtx->Buffer + pCtx->Used, 0, 56U - pCtx->Used);
+	for (i = 0; i < 8U; i++)
+	{
+		pCtx->Buffer[63U - i] = (uint8_t)(bits >> (8U * i));
+	}
+	Sha1Block(pCtx, pCtx->Buffer);
+	for (i = 0; i < SHA1_DIGEST_SIZE; i++)
+	{
+		Digest[i] = (uint8_t)(pCtx->State[i / 4U] >> (24U - 8U * (i % 4U)));
+	}
+	Sha1Wipe(pCtx, sizeof(*pCtx));
+	return true;
+}
+
 char *Sha1(uint8_t *pData, int DataLen, bool bLast, char *pRes)
 {
-	static int g_LastWIdx = 0;
-	static int g_LastOctet = 0;
-	static uint64_t g_TotalBitLen = 0;
-	static uint32_t W[80];
-	static uint32_t H[5] = { H0, H1, H2, H3, H4 };
-	uint8_t *p = pData;
-	int t = 0, j = 0;
-	char *digest = g_Sha1Digest;
+	uint8_t digest[SHA1_DIGEST_SIZE];
+	char *result = pRes ? pRes : g_Sha1Digest;
+	unsigned i;
 
-	g_TotalBitLen += DataLen << 3;
-
-	if (g_LastOctet || g_LastWIdx)
+	if (DataLen < 0 || (pData == NULL && DataLen != 0))
 	{
-		// We have incomplete buffer from previous call
-		t = g_LastWIdx;
-
-		// Fill up left over from previous 32bits
-		for (int k = g_LastOctet; k < 4; k++)
-		{
-			W[t] |= *p << (24 - (k << 3));
-			DataLen--;
-			p++;
-		}
-		t++;
-		// Fill up th rest of the 512 bits message
-		for (; t < 16 && DataLen > 3; t++)
-		{
-			W[t] = p[3] | (p[2] << 8) | (p[1] << 16) | (p[0] << 24);
-			p += 4;
-			DataLen -= 4;
-		}
-		if (t >= 16)
-		{
-			// We have complete 512
-			Sha1Compute(W, H);
-			memset(W, 0, sizeof(W));
-			t = 0; j = 0;
-		}
-	}
-
-	if (DataLen > 64)
-	{
-		// Process N complete 512 bits message
-		int n = DataLen / 64;
-		for (int i = 0; i < n; i++)
-		{
-			for (t = 0; t < 16; t++)
-			{
-				W[t] = p[3] | (p[2] << 8) | (p[1] << 16) | (p[0] << 24);
-				p += 4;
-				DataLen -= 4;
-			}
-			Sha1Compute(W, H);
-		}
-		t = 0;
-		j = 0;
-		memset(W, 0, sizeof(W));
-	}
-	g_LastWIdx = 0;
-	g_LastOctet = 0;
-	if (DataLen)
-	{
-		// Still have incompleted data
-		for (t = 0; t < 16 && DataLen > 3; t++)
-		{
-			W[t] = p[3] | (p[2] << 8) | (p[1] << 16) | (p[0] << 24);
-			p += 4;
-			DataLen -= 4;
-		}
-		for (j = 0; j < DataLen; j++)
-		{
-			W[t] |= *p << (24 - (j << 3));
-			p++;
-		}
-	}
-	if (bLast == false)
-	{
-		// More data to come, remember where we are
-		g_LastWIdx = t;
-		g_LastOctet = j;
-
+		Sha1Wipe(&g_Sha1Context, sizeof(g_Sha1Context));
 		return NULL;
 	}
-
-	if (bLast)
+	if (g_Sha1Context.Magic != SHA1_CONTEXT_MAGIC)
 	{
-		// All data processed.  add the 1 bit & data len
-		W[t] |= 0x80 << (24 - (j << 3));
-		t++;
-		if (t > 14)
-			Sha1Compute(W, H);
-		{
-			W[14] = g_TotalBitLen >> 32;
-			W[15] = g_TotalBitLen & 0xffffffff;
-		}
-		Sha1Compute(W, H);
-
-		if (pRes)
-			digest = pRes;
-
-        sprintf(digest, "%08X%08X%08X%08X%08X", H[0], H[1], H[2], H[3], H[4]);
-
-		// Reset memory, ready for new processing
-
-		H[0] = H0;
-		H[1] = H1;
-		H[2] = H2;
-		H[3] = H3;
-		H[4] = H4;
-
-		memset(W, 0, sizeof(W));
-		g_LastWIdx = 0;
-		g_LastOctet = 0;
-		g_TotalBitLen = 0;
+		Sha1Init(&g_Sha1Context);
 	}
-
-	return digest;
+	if (!Sha1Update(&g_Sha1Context, pData, (size_t)DataLen))
+	{
+		Sha1Wipe(&g_Sha1Context, sizeof(g_Sha1Context));
+		return NULL;
+	}
+	if (!bLast)
+	{
+		return NULL;
+	}
+	if (!Sha1Final(&g_Sha1Context, digest))
+	{
+		return NULL;
+	}
+	for (i = 0; i < sizeof(digest); i++)
+	{
+		result[2U * i] = s_Hex[digest[i] >> 4];
+		result[2U * i + 1U] = s_Hex[digest[i] & 15U];
+	}
+	result[SHA1_HEX_SIZE - 1U] = '\0';
+	Sha1Wipe(digest, sizeof(digest));
+	return result;
 }

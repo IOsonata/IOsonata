@@ -36,6 +36,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define __ISHA1_H__
 
 #include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
 
 /** @addtogroup Utilities
   * @{
@@ -59,11 +61,33 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * SHA1 :  a49b2446 a02c645b f419f995 b6709125 3a04a259
  *
  */
+#define SHA1_DIGEST_SIZE 20U
+#define SHA1_HEX_SIZE 41U
+
+/// Caller-owned streaming state. Initialize before use; do not modify fields.
+/// Independent contexts can be interleaved. This does not use Sha1()'s globals.
+typedef struct {
+	uint32_t State[5];
+	uint64_t Total;
+	uint8_t Buffer[64];
+	size_t Used;
+	uint32_t Magic;
+} Sha1Context_t;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#include <stdbool.h>
+/// Begin a new digest. The context is exclusively owned by its caller.
+void Sha1Init(Sha1Context_t *pCtx);
+
+/// Append bytes; NULL data is allowed only for zero length. False on invalid
+/// context/data or a bit length exceeding SHA-1's 64-bit length field.
+bool Sha1Update(Sha1Context_t *pCtx, const uint8_t *pData, size_t Len);
+
+/// Write 20 raw digest bytes and wipe/invalidate the context. Digest storage
+/// must not overlap the context. False on invalid context or a NULL output.
+bool Sha1Final(Sha1Context_t *pCtx, uint8_t Digest[SHA1_DIGEST_SIZE]);
 
 /**
  * @brief	Generate SHA digest code.
@@ -72,16 +96,19 @@ extern "C" {
  * set bLast parameter to true for last data packet to process.
  *
  * Make sure to have enough memory for returning results.  pRes must have at
- * least 33 bytes.
+ * least SHA1_HEX_SIZE (41) bytes.
  *
- * @param 	pSrc 	: Pointer to source data
+ * @param 	pSrc 	: Pointer to source data (NULL for zero length)
  * @param	SrcLen	: Source data length in bytes
  * @param	bLast	: set true to indicate last data packet
- * @param	pRes	: Pointer to buffer to store results of 32 characters
+ * @param	pRes	: Pointer to buffer for 40 uppercase hex characters and NUL
  * 					  if NULL is passed, internal buffer will be used
  *
  * 	@return	Pointer to digest string. If pRes is NULL, internal buffer is returned
- * 			NULL if incomplete
+ * 			NULL if incomplete or invalid input. Invalid input resets the stream.
+ *
+ * This legacy function holds one shared stream and is not reentrant. Use the
+ * context functions above for independent or interleaved operations.
  */
 char *Sha1(uint8_t *pData, int DataLen, bool bLast, char *pRes);
 
