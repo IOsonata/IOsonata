@@ -8,6 +8,38 @@ It does not receive beacons, transmit frames, associate or run IP. A startup
 PASS is not a Wi-Fi data-exchange result. The packet-engine initialization
 sequence is still being investigated.
 
+## Hardware result reported on December 20, 2026
+
+The maintainer supplied one complete passing console capture from a C6 with
+reported revision `1`. The probe supplied for this test was commit
+[`437fa06`](https://github.com/IOsonata/IOsonata/commit/437fa065dcf08cf5bfc61e0898c398df5de7b4ba).
+The console does not identify the build configuration or embed a commit ID.
+The original output is retained in
+[`results/c6-startup-2026-12-20.txt`](results/c6-startup-2026-12-20.txt).
+
+| Check | Observed result |
+| --- | --- |
+| Independent full PHY calibration | PASS, returned status `0` |
+| MAC-ready request | PASS, status changed from `0` to `1`, observed on poll 2 |
+| CPU clock after radio release | PASS, `160000000` Hz before and after |
+| CPU interrupt enable after radio release | PASS, `MIE=0` before and after |
+| Four reported modem clock registers | Identical before acquisition and after release |
+| Complete startup result | `STARTUP PROBE PASS` |
+
+This confirms independent PHY calibration and the ready transition for the
+reported run. It does not establish beacon reception, frame transmission,
+acknowledgements, interrupt handling or station operation. `MIE=0` is consistent
+with this foreground diagnostic; the result verifies preservation of that
+state, not interrupt delivery. Multiple cold-boot captures have not been
+reported.
+
+`RX_CONTROL` was already `0x80000000` immediately after MAC reset and stayed
+unchanged through the probe. The C6 RX-enable bit is therefore set in this reset
+state. Packet initialization must explicitly stop RX before installing its
+descriptor list; this value alone does not show packet reception. See the
+[packet-engine investigation](packet-engine-notes.md) for the checked C6 buffer
+layout and the remaining prerequisites.
+
 ## Build and run
 
 1. Use branch `network/esp32c6-open-mac` and install the pinned package:
@@ -85,6 +117,7 @@ The Debug and Release projects were built through the IOcomposer/Eclipse CDT
 managed builder with xPack RISC-V GCC 15.2.0. Both had zero application warnings
 and errors. They reused the unchanged 591-object MCU archives already built
 from `3cdd117`. Hardware startup has not been run in the development environment.
+The separate maintainer hardware result is recorded above.
 
 Run this check on the actual managed outputs from the repository root:
 
@@ -124,7 +157,9 @@ last-buffer handling, response rates, antenna selection and coexistence
 priorities. A ready acknowledgement alone does not establish these settings.
 The next required work is to establish this initialization and the descriptor
 ownership/metadata rules, then verify beacon reception and frame transmission
-with hardware acknowledgements on the C6.
+with hardware acknowledgements on the C6. The
+[packet-engine notes](packet-engine-notes.md) distinguish the pinned-library
+observations from operations that have actually been tested on hardware.
 
 References:
 
