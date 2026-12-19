@@ -7,7 +7,7 @@ Compile the actual new applications with each selected board header and run
 their real shared protocol clients through two different DeviceIntrf ports.
 Also exercise LTE, Ethernet and custom setup with hardware substitutes.
 Requires g++; no SDK, radio, network connection or Python packages are needed.
-These checks do not replace ARM compile/link or board testing.
+These checks do not replace target compile/link or board testing.
 """
 import argparse
 import os
@@ -23,6 +23,7 @@ TARGETS = {
 	'nrf9160': 'ARM/Nordic/nRF91/nRF9160',
 	'nrf91x1': 'ARM/Nordic/nRF91/nRF91x1',
 	'stm32h753': 'ARM/ST/STM32H7xx/STM32H753',
+	'esp32c6': 'RISCV/Espressif/ESP32C/ESP32C6',
 }
 BASE_FLAGS = [
 	'-std=gnu++17', '-Wall', '-Wextra', '-Werror',
@@ -76,6 +77,8 @@ def board_flags(tmp, board_dir, target):
 	flags = ['-I' + str(board_dir), '-I' + str(tmp), '-I' + str(ROOT / 'include')]
 	if target == 'stm32h753':
 		flags += ['-DSTM32H753xx=1', '-I' + str(ROOT / 'ARM/ST/include')]
+	elif target == 'esp32c6':
+		flags += ['-DESP32C6', '-I' + str(ROOT / 'exemples/net')]
 	else:
 		flags += ['-DNRF91_SERIES=1', '-I' + str(ROOT / 'ARM/Nordic/include')]
 	return flags
@@ -147,7 +150,7 @@ def main():
 				build_and_run(tmp, 'setup-' + label + opt, flags,
 					['tests/net/net_demo_setup_test.cpp', 'src/device_intrf.cpp', 'src/device.cpp'], opt)
 				print(label + ' setup ' + opt + ': ASan/UBSan PASS', flush=True)
-	print('Generic network examples: selected host checks PASS; ARM/hardware not exercised.', flush=True)
+	print('Generic network examples: selected host checks PASS; MCU hardware not exercised.', flush=True)
 
 
 if __name__ == '__main__':

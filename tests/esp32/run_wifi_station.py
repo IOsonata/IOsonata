@@ -297,6 +297,8 @@ int32_t Esp32WifiInterruptStatus(void) { return test_live & 2 ? 0 : -1; }
 bool Esp32WifiSystemInit(Esp32WifiOsi_t *p) { test_step(4); p->_slowclk_cal_get = test_cal; return test_fail != 4; }
 bool Esp32WifiLogInit(Esp32WifiOsi_t *) { return true; }
 bool Esp32WifiEventInit(Esp32WifiOsi_t *) { test_step(6); return test_fail != 6; }
+// Radio handlers are not executed by the station ownership fixture.
+__attribute__((weak)) bool Esp32WifiProcess(void) { return false; }
 int32_t Esp32WifiTaskCreate(void *, const char *, uint32_t, void *, uint32_t, void *, uint32_t) { return 0; }
 bool Esp32WifiTimerInit(Esp32WifiOsi_t *, const TimerCfg_t *) { test_step(8); if (test_fail == 8) { return false; } test_live |= 4; return true; }
 bool Esp32WifiTimerShutdown(void) { test_step(24); if (test_cleanup_fail == 24) { return false; } test_live &= ~4U; return true; }

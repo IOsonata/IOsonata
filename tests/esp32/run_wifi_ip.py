@@ -3,7 +3,7 @@
 # Copyright (c) 2026 I-SYST inc.
 """Run the C6 public station, notifications, frame driver and lwIP together.
 
-The independent packet peer speaks DHCP, ARP, UDP and ICMP. Radio commands and
+The independent packet peer speaks DHCP, ARP, DNS, TCP, UDP and ICMP. Radio commands and
 hardware clocks use the existing station fixtures; RF association is not run.
 Production public API, owner, frame buffers, event translation and IP are used.
 """
@@ -11,6 +11,7 @@ import argparse
 from pathlib import Path
 import struct
 import tempfile
+from unicorn import UC_HOOK_CODE
 
 import run_wifi_station as station
 
@@ -18,7 +19,8 @@ ROOT = station.ROOT
 HOOKS = ('test_ip_start', 'test_ip_tick', 'test_ip_link', 'test_ip_receive',
          'test_ip_state', 'test_ip_address', 'test_ip_udp_open',
          'test_ip_udp_send', 'test_ip_udp_read', 'test_ip_udp_connected',
-         'test_ip_close')
+         'test_ip_close', 'test_ip_tcp_open', 'test_ip_tcp_send', 'test_ip_tcp_read',
+         'test_ip_tx_hook', 'test_ip_radio_count', 'test_ip_radio_frames', 'test_ip_radio_lengths')
 MAC = bytes.fromhex('020304050607')
 PEER_MAC = bytes.fromhex('020000000002')
 IP = bytes((192, 168, 1, 50))
@@ -46,6 +48,14 @@ def udp(source, destination, data, broadcast=False):
                 broadcast)
 
 
+def tcp(source, destination, sequence, ack, flags, data=b''):
+    packet = bytearray(struct.pack('!HHIIBBHHH', source, destination, sequence, ack,
+                                  5 << 4, flags, 8192, 0, 0) + data)
+    pseudo = PEER_IP + IP + struct.pack('!BBH', 0, 6, len(packet))
+    struct.pack_into('!H', packet, 16, checksum(pseudo + packet))
+    return ipv4(6, packet)
+
+
 class Peer:
     def __init__(self, machine):
         self.m = machine
@@ -55,6 +65,24 @@ class Peer:
         self.releases = 0
         self.echoes = 0
         self.pings = 0
+        self.dns = 0
+        self.tcp_echoes = 0
+        self.tcp_sequence = {}
+        self.blocking = False
+        self.m.cpu.hook_add(UC_HOOK_CODE, self.transmitted,
+                            begin=self.m.symbols['test_ip_tx_hook'],
+                            end=self.m.symbols['test_ip_tx_hook'])
+
+    def transmitted(self, cpu, address, size, user_data):
+        if self.blocking:
+            self.exchange(deferred=True)
+
+    def blocking_call(self, name, *args):
+        self.blocking = True
+        try:
+            return self.m.call(name, *args)
+        finally:
+            self.blocking = False
 
     def receive(self, frame):
         self.m.cpu.mem_write(self.m.symbols['test_ip_packet'], bytes(frame))
@@ -75,12 +103,32 @@ class Peer:
             assert frame[38:] == b'\x12\x34\x00\x01C6 station'
             self.pings += 1
             return None
+        if frame[23] == 6:
+            source, destination, sequence, ack, offset, flags = struct.unpack_from('!HHIIBB', frame, 34)
+            assert destination == 2469
+            assert checksum(IP + PEER_IP + struct.pack('!BBH', 0, 6, len(frame) - 34) + frame[34:]) == 0
+            data = frame[34 + (offset >> 4) * 4:]
+            if flags & 2:
+                self.tcp_sequence[source] = 10000 + source
+                return tcp(2469, source, self.tcp_sequence[source], sequence + 1, 0x12)
+            if data:
+                self.tcp_echoes += 1
+                reply = tcp(2469, source, self.tcp_sequence[source] + 1, sequence + len(data), 0x18, data)
+                self.tcp_sequence[source] += len(data)
+                return reply
+            return None
         assert frame[23] == 17
         source, destination, size, _ = struct.unpack_from('!4H', frame, 34)
         data = frame[42:34 + size]
         if destination == 2469:
             self.echoes += 1
             return udp(2469, source, data)
+        if destination == 53:
+            self.dns += 1
+            assert data[2:6] == b'\x01\x00\x00\x01'
+            reply = data[:2] + bytes.fromhex('81800001000100000000') + data[12:]
+            reply += bytes.fromhex('c00c000100010000003c0004') + PEER_IP
+            return udp(53, source, reply)
         assert destination == 67 and source == 68
         if not self.dhcp:
             return None
@@ -114,7 +162,7 @@ class Peer:
         response += bytes.fromhex('0104ffffff000304c0a801010604') + PEER_IP + b'\xff'
         return udp(67, 68, response, True)
 
-    def exchange(self):
+    def exchange(self, deferred=False):
         for _ in range(32):
             count = self.m.get('test_ip_count')
             if not count:
@@ -125,7 +173,15 @@ class Peer:
             for i in range(count):
                 reply = self.reply(frames[i * 1514:i * 1514 + sizes[i]])
                 if reply and self.m.get('test_rx'):
-                    self.receive(reply)
+                    if deferred:
+                        count = self.m.get('test_ip_radio_count')
+                        assert count < 16
+                        self.m.cpu.mem_write(self.m.symbols['test_ip_radio_frames'] + count * 1514, bytes(reply))
+                        self.m.cpu.mem_write(self.m.symbols['test_ip_radio_lengths'] + count * 4,
+                                             struct.pack('<I', len(reply)))
+                        self.m.put('test_ip_radio_count', count + 1)
+                    else:
+                        self.receive(reply)
         raise AssertionError('packet exchange did not settle')
 
     def pump(self, milliseconds):
@@ -155,6 +211,17 @@ def check(elf):
         peer.ready()
         assert m.call('test_ip_state') == 31
         assert peer.offers and peer.acks
+        # Reply delivery requires foreground radio work while Init waits.
+        # Run both numeric TCP and DNS+TCP; neither gets direct RX injection.
+        for dns in (0, 1):
+            assert peer.blocking_call('test_ip_tcp_open', dns) == 1, \
+                'TCP/DNS open stalled with pending foreground radio replies'
+            data = bytes((i * 7 + cycle) & 255 for i in range(257))
+            m.cpu.mem_write(m.symbols['test_ip_packet'], data)
+            assert peer.blocking_call('test_ip_tcp_send', len(data)) == len(data)
+            peer.pump(100)
+            assert m.call('test_ip_tcp_read') == len(data)
+            assert m.read('test_ip_data', len(data)) == data
         assert m.call('test_ip_udp_open') == 1
         for size in (1, 63, 64, 127, 128, 511, 1472):
             data = bytes((i * 13 + cycle) & 255 for i in range(size))
@@ -189,9 +256,10 @@ def check(elf):
     peer.exchange()
     events = struct.unpack('<5I', m.read('test_ip_events', 20))
     assert events[0] == 2 and events[3] == 5 and events[4] == 3
-    assert peer.echoes == 21
+    assert peer.echoes == 21 and peer.dns >= 1 and peer.tcp_echoes == 6
     print('C6 public station -> notifications -> frames -> lwIP: DHCP, 21 UDP echoes, '
-          '3 ICMP replies, reconnect, DHCP recovery and close/reinit PASS', flush=True)
+          'DNS, 6 TCP echoes with deferred radio RX, 3 ICMP replies, reconnect, '
+          'DHCP recovery and close/reinit PASS', flush=True)
 
 
 def main():

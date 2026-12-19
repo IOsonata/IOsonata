@@ -1,0 +1,97 @@
+# ESP32-C6 MQTT over Wi-Fi
+
+This managed IOcomposer project runs the existing generic MQTT
+application through `Wifi -> NetIntrf -> IP -> SockIntrf -> DeviceIntrf`.
+It uses the same protocol source as the Nordic LTE and STM32 Ethernet
+examples. The shared [Wi-Fi setup](../../../../../../exemples/net/wifi_net_demo.cpp)
+implements the existing application-only `NetDemoCustom*` hooks.
+
+## Build and run
+
+1. From the repository root, run `python3 Installer/install_esp32_wifi.py`.
+   Keep lwIP 2.2.0 in `external/lwip` beside IOsonata. The pinned package
+   supplies the required radio archives and selected sources; no full ESP-IDF
+   installation is required.
+2. Edit [src/wifi_config.h](src/wifi_config.h): country, test AP SSID and password.
+   An empty SSID leaves the network stopped and prints a configuration message.
+   Use WPA2-Personal/CCMP with an 8-63 character password or 64 hexadecimal
+   PMK digits. Credentials are compiled into the image; keep real credentials
+   out of commits. Open, WPA3-only and Enterprise APs are unsupported.
+3. Set the peer in [src/board.h](src/board.h), as described below.
+4. Import `ESP32C6/lib/ioc` and this `ioc` directory into IOcomposer. Build the
+   library first, then `MqttDemo`, with matching Debug or Release configurations.
+   The application links the existing MCU archive and pinned radio archive
+   group. Project References remain empty. The normal Direct Boot linker
+   script and post-build step produce the `.bin` image.
+5. Connect a 3.3 V UART adapter to GPIO16 TX, GPIO17 RX and common ground.
+   Open **1000000 baud, 8N1**, program using the normal C6 Direct Boot procedure
+   and reset. This project uses UART0, not USB CDC.
+
+The default peer is `test.mosquitto.org:1883`. The application generates
+one random client ID and topic per boot, subscribes at QoS 1 and checks both
+the broker's PUBACK and the matching echo. It sends synthetic data every ten
+seconds. Set `MQTT_DEMO_HOST` and `MQTT_DEMO_PORT` for a local broker if preferred.
+TCP carries plaintext MQTT in this example; it does not enable TLS.
+
+Expected progress is `Wi-Fi connected`, `Wi-Fi IPv4`, `MQTT subscribed`, then
+`MQTT QoS 1 echo checked 1, failures=0`. Later checks print every ten echoes.
+The existing MQTT application reports session errors and retries after 30
+seconds when the network is ready. A broker interruption must create a fresh
+protocol session using the same boot's client ID/topic.
+
+## Connection recovery and board acceptance
+
+All station notifications and commands remain on the existing `AppRun` owner.
+Notifications record loss; the next foreground application pump performs
+recovery. Timer DevNo 0 remains the radio protocol timer. DevNo 1 serves IP on
+trigger 0 and the existing 20 ms application pump on trigger 1. Association,
+DHCP and reconnect delays compare the existing millisecond clock; no additional
+timer device is allocated for them.
+
+An ordinary AP disconnect prints its reason and retries association after 30
+seconds, retaining the initialized station and IP service. Connection or DHCP
+timeout, a stopped station or a station fault closes the socket, then IP, then
+Wi-Fi, and attempts startup after 30 seconds. A failed Wi-Fi close retains the
+static device and all pools; cleanup is retried before another initialization.
+A short disconnect/reconnect cannot make an old protocol session usable again.
+All failures print automatically; no status command is required.
+
+The application uses the same 161792-byte fixed radio pool profile as
+`WifiStationDemo`. Actual pool demand, stack peaks and radio timing need board
+measurement. There is no heap fallback.
+
+Use Release for both projects and save the complete console with the revision:
+
+- Verify DHCP, name resolution and at least 100 checked protocol responses.
+- Stop and restore the peer service. Confirm a failure log followed by a new
+  session and increasing checked count, without resetting the board.
+- Remove and restore the AP five times. Confirm the disconnection reason,
+  reconnection, DHCP and resumed protocol checks without manual commands.
+- Start with the AP absent or the password wrong. Confirm the automatic reason
+  or timeout and paced retries, then restore the intended AP configuration.
+- Temporarily disable DHCP on a test AP. Confirm the 30-second DHCP timeout and
+  recovery after DHCP is restored.
+
+## Software checks and limits
+
+Run the complete local batch from the repository root:
+
+```sh
+python3 tests/esp32/check_wifi_station.py --output /tmp/c6-wifi-check
+```
+
+Use `--prefix /path/to/riscv-none-elf-` when needed. It includes the actual
+protocol applications at O0/O2 under ASan/UBSan, Wi-Fi setup/recovery tests,
+station/frame/lwIP packet checks and Debug/Release firmware links for all three
+C6 Wi-Fi examples. Both empty and dummy configured credentials are built.
+No GitHub workflow is invoked.
+
+The setup tests replace public hardware/IP/socket calls and test application
+policy. The packet tests run the real station owner, notifications, frame
+driver and lwIP with an independent peer; hardware acquisition and radio
+processing are modeled. GNU firmware checks use managed source links and real
+production objects, but do not run Eclipse. No C6 board association, traffic,
+recovery or performance result is claimed.
+
+See [generic protocol examples](../../../../../../docs/network-protocol-examples.md)
+and [station diagnostics](../WifiStationDemo/README.md).

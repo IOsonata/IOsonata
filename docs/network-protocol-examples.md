@@ -5,7 +5,7 @@ uses the shared CoAP application. Both protocols receive a selected
 `DeviceIntrf *`. The target project supplies board configuration;
 `exemples/net/net_demo.cpp` initializes the selected network and opens its
 interface. The MQTT and CoAP applications use the returned pointer without
-depending on the modem or Ethernet driver.
+depending on the modem, Ethernet or Wi-Fi driver.
 
 These are new examples. The existing `LteMqttDemo`, `LteCoapDemo`,
 `EthernetCoapDemo` and `EthernetTcpDemo` applications remain available with
@@ -18,6 +18,7 @@ their original settings and validation records.
 | nRF9160, Thingy:91 or DK | `IOsonata_nRF9160` | [MqttDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttDemo/README.md) | [MqttTlsDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttTlsDemo/README.md) | [CoapDemo](../ARM/Nordic/nRF91/nRF9160/exemples/CoapDemo/README.md) | LTE-M |
 | nRF9151 DK or nRF9161 DK | `IOsonata_nRF91x1` | [MqttDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttDemo/README.md) | [MqttTlsDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttTlsDemo/README.md) | [CoapDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/CoapDemo/README.md) | LTE-M |
 | NUCLEO-H753ZI | `IOsonata_STM32H753` | [MqttDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttDemo/README.md) | - | [CoapDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/CoapDemo/README.md) | Ethernet with DHCP |
+| ESP32-C6 | `IOsonata_ESP32C6` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) | - | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) | Wi-Fi with DHCP |
 
 NUCLEO-H753ZI also has a separate
 [MqttCertDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttCertDemo/README.md)
@@ -204,9 +205,23 @@ it can be injected into these protocol clients.
 The ESP32-C6 station implementation and
 [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md)
 now supply `Wifi : NetIntrf`, scan/connect requests and an IP integration example.
-Complete example firmware links, but radio association and DHCP still require
-board validation. These custom hooks remain the integration point for a tested
-Wi-Fi/IP endpoint in the protocol examples. The CMSIS Wi-Fi file under
+C6 [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) and
+[CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) now implement
+these hooks in `exemples/net/wifi_net_demo.cpp`. Both link the unchanged generic
+protocol application and `net_demo.cpp`. Their board header selects CUSTOM and
+a static target `Crypto` device for the existing RNG hook. All traffic uses the
+existing `SockIntrf` and IP service.
+
+The setup owns fixed radio pools, DHCP and application reconnect policy.
+Disconnects latch endpoint loss, even across a brief restoration; the protocol
+must reset and reopen. Ordinary AP loss retries association after 30 seconds.
+Connection/DHCP timeout or a stopped/faulted station closes socket, IP and Wi-Fi
+in that order before a paced restart. Failed cleanup retains storage. These
+deadlines use the existing application clock and foreground pump.
+
+Both examples have Debug/Release GNU firmware link checks, protocol and recovery
+tests. Radio association, traffic and recovery still require C6 board validation.
+The CMSIS Wi-Fi file under
 `DriverTemplates` still returns unsupported operations, and the
 `DEVINTRF_TYPE_WIFI` identifier alone does not implement network access.
 

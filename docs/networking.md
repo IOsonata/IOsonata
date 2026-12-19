@@ -306,8 +306,9 @@ python3 tests/esp32/check_wifi_station.py --output /tmp/c6-wifi-check
 ```
 
 Use `--prefix /path/to/riscv-none-elf-` when the compiler is not on PATH.
-The command runs 19 checks, saves one log per check and `results.json`, and
-builds the scan-only and configured Debug/Release firmware. It does not run
+The command runs 21 checks, saves one log per check and `results.json`, and
+builds default and configured Debug/Release firmware for `WifiStationDemo`,
+`MqttDemo` and `CoapDemo`. It does not run
 GitHub Actions. It needs the pinned radio package and lwIP 2.2.0 beside IOsonata,
 GCC/G++, OpenSSL development files, Unicorn, pyelftools and cryptography.
 
@@ -318,9 +319,11 @@ Two checks join components that were previously tested separately:
   expiration, cancellation, long deadlines and repeated use.
 - `run_wifi_ip.py` links the public station API, station owner, notifications,
   frame driver and existing IP implementation with lwIP. An independent packet
-  peer supplies DHCP, ARP, UDP and ICMP frames. Each optimization level verifies
-  DHCP, 21 UDP echoes of 1..1472 bytes, three ICMP replies, link loss/reconnect,
-  recovery after an unavailable DHCP server, and close/reinitialization.
+  peer supplies DHCP, ARP, DNS, TCP, UDP and ICMP frames. Each optimization level verifies
+  DHCP, 21 UDP echoes of 1..1472 bytes, DNS, six TCP echo exchanges, three ICMP
+  replies, link loss/reconnect, recovery after an unavailable DHCP server,
+  and close/reinitialization. TCP/DNS replies remain queued at the radio
+  processing boundary until the production frame receive path services them.
   Accepted RX buffers are released through the vendor callback. Radio commands,
   hardware acquisition and the clock are modeled, as documented in the test.
 
@@ -330,6 +333,54 @@ cleanup. The existing IP packet suite also checks TCP and DNS through its
 independent interface fixture. These results do not establish C6 radio timing,
 physical association or traffic reliability. The consolidated board procedure
 is in [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md).
+
+### Synchronous socket waits and C6 receive processing
+
+The original C6 frame receive path only read its FIFO. A synchronous
+`SockIntrfInit()` waited for DNS/TCP replies by servicing IP, but could not
+return to `AppRun` to execute the pending radio handlers that deliver those
+replies. The integrated packet test reproduced a TCP timeout with a reply
+waiting at the radio boundary.
+
+`WifiRx()` now calls the existing bounded `Esp32WifiProcess()` when its receive
+FIFO is empty, then checks the FIFO again. Already buffered frames keep their
+existing receive path. The processor services pending radio messages and radio
+protocol timers; it does not drain the application queue or dispatch station
+notifications. IP's existing deferred socket callback behavior is unchanged.
+No interrupt masking, worker, additional timer device or shared API was added.
+
+The same test now opens numeric TCP and DNS-resolved TCP and checks echoes at
+O0/Os. Its radio processing boundary is a fixture; the separate radio-event and
+timer checks run those production processors. This establishes the missing
+service call and packet behavior, not RF timing or board reliability.
+
+### MQTT and CoAP over the C6 station
+
+C6 [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) and
+[CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) use the
+existing generic protocol applications. Their application-only Wi-Fi setup
+implements `NetDemoCustom*`, supplies a static `SockIntrf`, and owns AP/DHCP
+recovery. Neither protocol source depends on Wi-Fi. The C6 managed library now
+includes the existing `mqtt.cpp` and `coap.cpp` implementations.
+
+The setup tests exercise TCP/UDP selection, missing configuration, AP loss,
+brief interruptions, association/DHCP deadlines, stopped stations and failed
+cleanup at O0/O2 under ASan/UBSan. Tests preserve retained radio ownership and
+verify socket -> IP -> station shutdown order. The generic protocol suite runs
+with the actual C6 board settings. These are software checks; board association,
+traffic, recovery, pool demand and stack peaks remain unverified.
+
+Configured GNU firmware links with xPack RISC-V GCC 15.2.0, bytes:
+
+| Example | Configuration | Flash binary | HP RAM data/BSS span | Executable IRAM | RAM from BSS end to stack top |
+| --- | --- | ---: | ---: | ---: | ---: |
+| MqttDemo | Debug | 639285 | 277800 | 7776 | 108776 |
+| MqttDemo | Release | 508741 | 277784 | 6520 | 108792 |
+| CoapDemo | Debug | 641317 | 279132 | 7776 | 107444 |
+| CoapDemo | Release | 509485 | 279108 | 6520 | 107468 |
+
+The final column is address space available above static storage, not a measured
+stack peak. Pool high-water use and stack demand must be checked on hardware.
 
 ### ESP32-C6 station startup
 

@@ -35,6 +35,7 @@ SOFTWARE.
 #include <string.h>
 #include "cfifo.h"
 #include "wifi_esp32c6.h"
+#include "wifi_osi_esp32c6.h"
 
 // ESP-IDF v5.5.1 esp_wifi.h and esp_private/wifi.h, station interface only.
 #define WIFI_IF_STA 0
@@ -177,6 +178,19 @@ static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 		return 0;
 	}
 	frame = (WifiFrame_t *)CFifoPeek(s_Rx);
+	if (!frame)
+	{
+		// DNS/TCP waits service IP on this same foreground owner. Advance
+		// pending radio work when the FIFO is empty so RX replies can arrive.
+		// This existing processor is bounded and guards nested dispatch;
+		// it never drains the shared application event queue.
+		Esp32WifiProcess();
+		if (!WifiStart(pDev, 0))
+		{
+			return 0;
+		}
+		frame = (WifiFrame_t *)CFifoPeek(s_Rx);
+	}
 	if (frame)
 	{
 		if (pData && Len >= frame->Len)

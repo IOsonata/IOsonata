@@ -7,6 +7,10 @@ It scans, connects to a WPA2-Personal/CCMP access point and obtains an IPv4
 address through DHCP. Radio association and DHCP have not yet been validated
 on a C6 board.
 
+The separate [MqttDemo](../MqttDemo/README.md) and [CoapDemo](../CoapDemo/README.md)
+projects add application traffic and automatic recovery through the existing
+generic protocol applications. This station diagnostic keeps its manual commands.
+
 ## Build and run
 
 1. Install the pinned radio package from the repository root:
@@ -81,25 +85,26 @@ Run the full station software check from the repository root:
 python3 tests/esp32/check_wifi_station.py --output /tmp/c6-wifi-check
 ```
 
-Add `--prefix /path/to/riscv-none-elf-` if needed. The batch runs 19 checks and
+Add `--prefix /path/to/riscv-none-elf-` if needed. The batch runs 21 checks and
 saves individual logs plus `results.json`. Firmware files are under
-`firmware/Debug` and `firmware/Release`. This is a local command, with no
+`firmware/{Debug,Release}/{WifiStationDemo,MqttDemo,CoapDemo}/{default,configured}`. This is a local command, with no
 GitHub workflow. Dependencies are GCC/G++, OpenSSL development files and the
 Python packages `unicorn`, `pyelftools` and `cryptography`, in addition to the
 pinned radio package and lwIP 2.2.0.
 
 `python3 tests/esp32/build_wifi_station.py --output /tmp/c6-wifi-build`
-cross-compiles 101 production library source files plus the shared application
+cross-compiles 103 production library source files plus the shared application
 and links Debug/Release firmware with the real C6 startup, peripheral drivers, pinned
 radio archives and lwIP 2.2.0. Both the default scan-only configuration and a
-build with test credentials are checked. The Direct Boot header, reset entry
+build with test credentials are checked. Use `--examples WifiStationDemo MqttDemo CoapDemo` to build all three.
+The Direct Boot header, reset entry
 and required symbols are verified. This is a GNU compile/link check using
 managed source links and include paths, not a full Eclipse library build.
 The configured check uses dummy credentials in its output directory only.
 
 Recorded with xPack RISC-V GCC 15.2.0, configured build, bytes:
 
-| Configuration | Flash binary | HP RAM data/BSS span | Executable IRAM | RAM from data end to stack top |
+| Configuration | Flash binary | HP RAM data/BSS span | Executable IRAM | RAM from BSS end to stack top |
 | --- | ---: | ---: | ---: | ---: |
 | Debug | 619541 | 285936 | 7776 | 100640 |
 | Release | 501285 | 285924 | 6520 | 100652 |

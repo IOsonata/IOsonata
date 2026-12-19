@@ -12,6 +12,7 @@ static TimerDev_t s_Clock;
 static TimerTrigEvtHandler_t s_Tick;
 uint64_t g_NetTestMs;
 static SockIntrfDev_t s_Udp;
+static SockIntrfDev_t s_Tcp;
 static AppEvtHandler_t s_Run;
 static void *s_pRunArg;
 static uint32_t s_RunEvent;
@@ -30,6 +31,13 @@ uint32_t test_ip_lengths[16];
 uint32_t test_ip_count;
 uint32_t test_ip_events[5];
 uint8_t test_ip_data[1514];
+uint8_t test_ip_radio_frames[16][1514];
+uint32_t test_ip_radio_lengths[16];
+uint32_t test_ip_radio_count;
+__attribute__((noinline)) void test_ip_tx_hook(void)
+{
+	asm volatile("" ::: "memory");
+}
 }
 
 static int Transmit(void *pData, uint16_t Size)
@@ -40,7 +48,23 @@ static int Transmit(void *pData, uint16_t Size)
 	}
 	memcpy(test_ip_tx[test_ip_count], pData, Size);
 	test_ip_lengths[test_ip_count++] = Size;
+	test_ip_tx_hook();
 	return 0;
+}
+
+// Boundary of the already-tested bounded radio processor. Packets remain
+// pending until it runs; the peer never injects replies directly into lwIP.
+bool Esp32WifiProcess(void)
+{
+	uint32_t count = test_ip_radio_count;
+	uint32_t i;
+
+	test_ip_radio_count = 0;
+	for (i = 0; i < count; i++)
+	{
+		test_rx(test_ip_radio_frames[i], test_ip_radio_lengths[i], test_ip_radio_frames[i]);
+	}
+	return false;
 }
 
 static uint64_t Tick(TimerDev_t *)
@@ -199,9 +223,33 @@ int test_ip_udp_connected(void)
 	return SockIntrfConnected(&s_Udp);
 }
 
+int test_ip_tcp_open(unsigned Dns)
+{
+	SockIntrfCfg_t cfg = {
+		.Proto = SOCKINTRF_PROTO_TCP,
+		.pHost = Dns ? "wifi-peer.test" : "192.168.1.10",
+		.Port = 2469,
+		.Timeout = 100,
+	};
+
+	SockIntrfClose(&s_Tcp);
+	return SockIntrfInit(&s_Tcp, &cfg);
+}
+
+int test_ip_tcp_send(unsigned Size)
+{
+	return SockIntrfTx(&s_Tcp, test_ip_packet, Size);
+}
+
+int test_ip_tcp_read(void)
+{
+	return SockIntrfRx(&s_Tcp, test_ip_data, sizeof(test_ip_data));
+}
+
 int test_ip_close(void)
 {
 	SockIntrfClose(&s_Udp);
+	SockIntrfClose(&s_Tcp);
 	IpClose();
 	Drain();
 	return WifiClose(&test_dev);

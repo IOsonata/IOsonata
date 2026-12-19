@@ -2691,5 +2691,25 @@
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_device_esp32c6.cpp</locationURI>
 		</link>
+		<link>
+			<name>src/net/mqtt.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/mqtt.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/coap.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/coap.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/net/mqtt.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/mqtt.h</locationURI>
+		</link>
+		<link>
+			<name>include/net/coap.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/coap.h</locationURI>
+		</link>
 	</linkedResources>
 </projectDescription>

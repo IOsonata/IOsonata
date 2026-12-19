@@ -42,7 +42,18 @@ static int s_Freed;
 static int s_Received;
 static int s_Changes;
 static uint8_t s_Tx[NET_INTRF_FRAME_SIZE];
+static uint8_t *s_PendingFrame;
 static const uint8_t s_Mac[] = {2, 1, 2, 3, 4, 5};
+
+bool Esp32WifiProcess(void)
+{
+	if (s_PendingFrame)
+	{
+		s_Rx(s_PendingFrame, 64, &s_Freed);
+		s_PendingFrame = nullptr;
+	}
+	return false;
+}
 
 extern "C" int esp_wifi_get_mac(int Id, uint8_t *pMac)
 {
@@ -146,6 +157,11 @@ int main(void)
 	assert(!NetIntrfLinkUp(&sta));
 	DeviceIntrfEnable(dev);
 	assert(NetIntrfLinkUp(&sta) && s_Changes == 5);
+	// Foreground radio work must advance when IP calls the frame interface
+	// from a synchronous socket wait, without dispatching application events.
+	s_PendingFrame = frame;
+	assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == 64);
+	assert(!s_PendingFrame && !memcmp(frame, rx, 64));
 	s_Status = -1;
 	assert(!Esp32WifiDetach(&sta) && NetIntrfLinkUp(&sta));
 	s_Status = 0;

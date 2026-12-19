@@ -4,8 +4,8 @@
 """Check the complete C6 station software block without running GitHub Actions.
 
 Runs existing component checks, integrated WPA/timers and station/IP checks,
-then the real firmware compile/link check. Saves each command's output and a
-JSON result list. Requires the pinned radio package and lwIP beside IOsonata,
+generic protocol/recovery checks, then the real firmware compile/link check.
+Saves each command's output and a JSON result list. Requires the pinned radio package and lwIP beside IOsonata,
 GCC/G++, OpenSSL development files, pyelftools, Unicorn and cryptography.
 These checks do not invoke Eclipse or establish board/radio timing results.
 """
@@ -43,11 +43,15 @@ def main():
         ('frames', 'tests/esp32/run_wifi.py'),
         ('crypto', 'tests/esp32/run_wifi_crypto.py'),
         ('device', 'tests/esp32/run_wifi_device.py'),
-        ('ip_packets', 'tests/net/run.py'))]
+        ('ip_packets', 'tests/net/run.py'),
+        ('application_setup', 'tests/esp32/run_wifi_demo.py'))]
+    commands.append(('protocol_examples', [sys.executable, str(ROOT / 'tests/net/run_generic_demo.py'),
+                                           '--target', 'esp32c6']))
     commands.append(('archive', [sys.executable, str(ROOT / 'tests/esp32/run_c6_wifi_archive.py'),
                                  '--prefix', args.prefix]))
     commands.append(('firmware', [sys.executable, str(ROOT / 'tests/esp32/build_wifi_station.py'),
-                                  '--prefix', args.prefix, '--output', str(out / 'firmware')]))
+                                  '--prefix', args.prefix, '--output', str(out / 'firmware'),
+                                  '--examples', 'WifiStationDemo', 'MqttDemo', 'CoapDemo']))
 
     def run(item):
         name, command = item
