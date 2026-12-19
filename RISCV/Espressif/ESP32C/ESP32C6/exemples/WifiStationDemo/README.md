@@ -54,20 +54,39 @@ configured credentials, the application then attempts one connection.
 | `d` | Disconnect. |
 | `q` | Close IP, stop the station and release resources; repeat if cleanup failed. Reset to start again after a successful close. |
 
-Check these on the board:
+Run the following as one board acceptance sequence. Save the complete console
+log and the tested Git revision. Use Release for both the library and example.
 
 - Empty credentials: `Scan complete` followed by AP records and scan-only notice.
 - Configured AP: `Connected` followed by `IPv4 a.b.c.d`. Ping that address from
   the same LAN to check frame RX/TX through the existing ICMP implementation.
+  Run at least 20 requests with a small payload, then 20 with a 1400-byte
+  payload. Record loss and the console output; this is not a throughput test.
 - Wrong password or missing AP: automatic disconnection reason or a 30-second
   connection timeout. A timeout is a diagnostic, not proof that the radio
   request stopped; use `d`, then `r` after disconnection.
 - AP with DHCP unavailable: an automatic DHCP timeout after connection.
 - AP removal and restoration: automatic disconnect/IP-down logs; `r` reconnects
-  explicitly. There is no hidden automatic reconnect loop.
+  explicitly. Repeat disconnect/reconnect and ping five times without resetting.
+  There is no hidden automatic reconnect loop.
 - `q`: successful close or a reported cleanup error with resources retained.
+  Reset after successful close and repeat connection/DHCP/ping. Keep any failure
+  log from startup through recovery; no manual status command is required.
 
 ## Checks completed without a board
+
+Run the full station software check from the repository root:
+
+```sh
+python3 tests/esp32/check_wifi_station.py --output /tmp/c6-wifi-check
+```
+
+Add `--prefix /path/to/riscv-none-elf-` if needed. The batch runs 19 checks and
+saves individual logs plus `results.json`. Firmware files are under
+`firmware/Debug` and `firmware/Release`. This is a local command, with no
+GitHub workflow. Dependencies are GCC/G++, OpenSSL development files and the
+Python packages `unicorn`, `pyelftools` and `cryptography`, in addition to the
+pinned radio package and lwIP 2.2.0.
 
 `python3 tests/esp32/build_wifi_station.py --output /tmp/c6-wifi-build`
 cross-compiles 101 production library source files plus the shared application
@@ -82,9 +101,10 @@ Recorded with xPack RISC-V GCC 15.2.0, configured build, bytes:
 
 | Configuration | Flash binary | HP RAM data/BSS span | Executable IRAM | RAM from data end to stack top |
 | --- | ---: | ---: | ---: | ---: |
-| Debug | 619541 | 285680 | 7776 | 100896 |
-| Release | 501029 | 285668 | 6520 | 100908 |
+| Debug | 619541 | 285936 | 7776 | 100640 |
+| Release | 501285 | 285924 | 6520 | 100652 |
 
+The separate WPA timer storage adds 256 bytes of fixed RAM.
 The radio pools are included in the data/BSS span. Reserved NVM regions are
 excluded. The remaining RAM is a link-time measurement, not measured stack or
 runtime allocation headroom.
@@ -94,5 +114,17 @@ translation, callback restrictions, error propagation and retained ownership
 under AddressSanitizer and UndefinedBehaviorSanitizer. Its private station
 boundary is a fixture. In a ptraced host environment, run it with
 `ASAN_OPTIONS=detect_leaks=0`; address/undefined-behavior checks remain enabled.
-Existing RV32 station, WPA2/request and event checks exercise those lower
-layers separately. None of these checks establishes RF or board timing results.
+The WPA2 check now runs with the production Wi-Fi timer adapter. This exposed
+and verifies the correction for an overwrite of WPA callback/context/deadline
+state: the legacy timer requires its own writable storage. Short and long
+deadlines, cancellation and repeated sessions run through that adapter.
+The MCU Timer driver was not changed.
+
+The station/IP check runs the public API, station owner, notifications, frame
+driver and lwIP together on RV32. Each optimization level verifies DHCP, 21 UDP
+echoes (1..1472 bytes), three ICMP replies, disconnect/reconnect, DHCP recovery
+and close/reinitialization against an independent packet peer. Radio commands
+and clocks are fixtures. Existing component checks cover IRQ, memory, PHY,
+regulatory data, error cleanup and vendor integration; the shared IP packet
+suite covers TCP and DNS. None of these checks establishes RF or board timing
+results.

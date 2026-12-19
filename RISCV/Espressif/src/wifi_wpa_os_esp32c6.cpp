@@ -48,6 +48,7 @@ typedef struct {
 } WpaAllocation_t;
 
 typedef struct {
+	Esp32WifiEtsTimer_t Timer;
 	eloop_timeout_handler Handler;
 	void *pContext;
 	void *pUser;
@@ -225,7 +226,7 @@ static bool Arm(WpaTimeout_t *pTimeout)
 	int64_t remain = pTimeout->Deadline - s_pOsi->_esp_timer_get_time();
 	uint32_t period = remain <= 0 ? 1 : remain > UINT32_MAX ? UINT32_MAX : (uint32_t)remain;
 
-	s_pOsi->_timer_arm_us(pTimeout, period, false);
+	s_pOsi->_timer_arm_us(&pTimeout->Timer, period, false);
 	if (Esp32WifiTimerStatus())
 	{
 		Esp32WpaFault(-6);
@@ -250,7 +251,7 @@ static void Timeout(void *pContext)
 		Arm(timeout);
 		return;
 	}
-	s_pOsi->_timer_done(timeout);
+	s_pOsi->_timer_done(&timeout->Timer);
 	*timeout = {};
 	handler(context, user);
 }
@@ -278,13 +279,13 @@ extern "C" int eloop_register_timeout(unsigned int Sec, unsigned int Usec,
 		timeout = &s_Timeouts[i];
 		if (!timeout->Handler)
 		{
-			*timeout = { Handler, pContext, pUser, now + (int64_t)delay };
-			s_pOsi->_timer_setfn(timeout, (void *)Timeout, timeout);
+			*timeout = { {}, Handler, pContext, pUser, now + (int64_t)delay };
+			s_pOsi->_timer_setfn(&timeout->Timer, (void *)Timeout, timeout);
 			if (Arm(timeout))
 			{
 				return 0;
 			}
-			s_pOsi->_timer_done(timeout);
+			s_pOsi->_timer_done(&timeout->Timer);
 			*timeout = {};
 			return -1;
 		}
@@ -310,7 +311,7 @@ extern "C" int eloop_cancel_timeout(eloop_timeout_handler Handler, void *pContex
 			(pContext == ELOOP_ALL_CTX || pContext == timeout->pContext) &&
 			(pUser == ELOOP_ALL_CTX || pUser == timeout->pUser))
 		{
-			s_pOsi->_timer_done(timeout);
+			s_pOsi->_timer_done(&timeout->Timer);
 			*timeout = {};
 			count++;
 		}
@@ -356,7 +357,7 @@ bool Esp32WpaOsShutdown(void)
 	{
 		if (s_Timeouts[i].Handler)
 		{
-			s_pOsi->_timer_done(&s_Timeouts[i]);
+			s_pOsi->_timer_done(&s_Timeouts[i].Timer);
 			s_Timeouts[i] = {};
 		}
 	}

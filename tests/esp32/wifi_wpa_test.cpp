@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 I-SYST inc.
-// Radio boundary fixture for the production WPA port and unchanged vendor core.
+// Radio and hardware-timer fixtures for the production WPA port, timer adapter
+// and unchanged vendor core.
 #include <string.h>
 #include "syslog.h"
+#include "coredev/timer.h"
+#include "net/wifi.h"
 #include "wifi_wpa_esp32c6.h"
 extern "C" {
 #include "utils/includes.h"
@@ -35,14 +38,13 @@ alignas(8) static uint8_t s_Memory64[32 * 64];
 alignas(8) static uint8_t s_Memory256[32 * 256];
 alignas(8) static uint8_t s_Memory2048[8 * 2048];
 static Esp32WifiMemPool_t s_Pools[] = {{s_Memory64, 64, 32}, {s_Memory256, 256, 32}, {s_Memory2048, 2048, 8}};
-struct TimeoutFixture {
-	void *pKey;
-	void (*Callback)(void *);
-	void *pArg;
-	int64_t Due;
-	bool Armed;
-};
-static TimeoutFixture s_Timers[64];
+static TimerDev_t *s_pClock;
+static TimerTrigEvtHandler_t s_Alarm;
+static void *s_pAlarmArg;
+static int64_t s_AlarmDue;
+static WifiEvtQueHandler_t s_Run;
+static uint32_t s_RunEvent;
+static void *s_pRunArg;
 
 extern "C" {
 void *__dso_handle;
@@ -64,7 +66,6 @@ unsigned test_igtk_count;
 uint8_t test_igtk[16];
 unsigned test_timeout_count;
 unsigned test_timer_period;
-unsigned test_timer_fault;
 uint8_t test_packet[1024];
 uint8_t test_tx[1024];
 uint8_t test_key_data[4][16];
@@ -91,7 +92,7 @@ static bool Isr(void)
 {
 	return test_isr;
 }
-static int64_t Time(void)
+int64_t Esp32WifiTime(void)
 {
 	return s_Time;
 }
@@ -109,65 +110,70 @@ static int Random(uint8_t *pData, size_t Size)
 	}
 	return 0;
 }
-static TimeoutFixture *FindTimer(void *pKey)
+// Only the hardware alarm is modeled here. The production Wi-Fi timer
+// adapter owns ETSTimer storage, ordering, cancellation and foreground dispatch.
+static uint64_t Alarm(TimerDev_t *, int No, uint64_t Period, TIMER_TRIG_TYPE Type,
+		TimerTrigEvtHandler_t Handler, void *pArg)
 {
-	unsigned i;
-
-	for (i = 0; i < 64; i++)
-	{
-		if (s_Timers[i].pKey == pKey)
-		{
-			return &s_Timers[i];
-		}
-	}
-	return nullptr;
-}
-static void SetTimer(void *pKey, void *pFn, void *pArg)
-{
-	TimeoutFixture *timer = FindTimer(pKey);
-	unsigned i;
-
-	if (!timer)
-	{
-		for (i = 0; i < 64; i++)
-		{
-			if (!s_Timers[i].pKey)
-			{
-				timer = &s_Timers[i];
-				break;
-			}
-		}
-	}
-	if (!timer)
+	if (No || !Period || Type != TIMER_TRIG_TYPE_SINGLE)
 	{
 		__builtin_trap();
 	}
-	*timer = {pKey, (void (*)(void *))pFn, pArg, 0, false};
+	s_Alarm = Handler;
+	s_pAlarmArg = pArg;
+	s_AlarmDue = s_Time + (Period + 999) / 1000;
+	test_timer_period = (Period + 999) / 1000;
+	return Period;
 }
-static void ArmTimer(void *pKey, uint32_t Usec, bool Repeat)
+static void AlarmOff(TimerDev_t *, int)
 {
-	TimeoutFixture *timer = FindTimer(pKey);
+	s_Alarm = nullptr;
+}
+static bool ClockOff(TimerDev_t *)
+{
+	s_Alarm = nullptr;
+	s_pClock = nullptr;
+	return true;
+}
+bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *)
+{
+	if (s_pClock)
+	{
+		return false;
+	}
+	s_pClock = pTimer;
+	*pTimer = {};
+	pTimer->EnableTrigger = Alarm;
+	pTimer->DisableTrigger = AlarmOff;
+	pTimer->PowerOff = ClockOff;
+	return true;
+}
+bool WifiEvtQue(uint32_t Event, void *pArg, WifiEvtQueHandler_t Handler)
+{
+	if (s_Run)
+	{
+		return false;
+	}
+	s_Run = Handler;
+	s_RunEvent = Event;
+	s_pRunArg = pArg;
+	return true;
+}
+static void Drain(void)
+{
+	WifiEvtQueHandler_t handler;
+	unsigned i;
 
-	if (!timer || !Usec || Repeat)
+	for (i = 0; i < 64 && s_Run; i++)
+	{
+		handler = s_Run;
+		s_Run = nullptr;
+		handler(s_RunEvent, s_pRunArg);
+	}
+	if (s_Run)
 	{
 		__builtin_trap();
 	}
-	timer->Due = s_Time + Usec;
-	timer->Armed = true;
-	test_timer_period = Usec;
-}
-static void DoneTimer(void *pKey)
-{
-	TimeoutFixture *timer = FindTimer(pKey);
-
-	if (timer)
-	{
-		*timer = {};
-	}
-}
-int32_t Esp32WifiTimerStatus(void)
-{
-	return test_timer_fault ? -4 : 0;
 }
 
 extern "C" {
@@ -355,17 +361,19 @@ int esp_wifi_internal_issue_disconnect(uint8_t Reason)
 
 void test_prepare(void)
 {
+	TimerCfg_t cfg = {};
+
 	if (!Esp32WifiMemoryInit(&s_Osi, s_Pools, 3))
 	{
 		__builtin_trap();
 	}
 	s_Osi._is_from_isr = Isr;
-	s_Osi._esp_timer_get_time = Time;
 	s_Osi._get_random = Random;
 	s_Osi._log_writev = Log;
-	s_Osi._timer_setfn = SetTimer;
-	s_Osi._timer_arm_us = ArmTimer;
-	s_Osi._timer_done = DoneTimer;
+	if (!Esp32WifiTimerInit(&s_Osi, &cfg))
+	{
+		__builtin_trap();
+	}
 }
 int test_init(void)
 {
@@ -413,6 +421,7 @@ int test_stop(void)
 	{
 		Esp32WifiCryptoShutdown();
 	}
+	Drain();
 	return result;
 }
 unsigned test_free(void)
@@ -423,43 +432,53 @@ int test_status(void)
 {
 	return Esp32WifiWpaStatus();
 }
-static void CountTimeout(void *, void *)
+static void CountTimeout(void *pContext, void *pUser)
 {
+	if (pContext != (void *)1 || pUser != (void *)2)
+	{
+		__builtin_trap();
+	}
 	test_timeout_count++;
 }
 int test_timeout(unsigned Seconds)
 {
-	return eloop_register_timeout(Seconds, 0, CountTimeout, (void *)1, (void *)2);
+	int result = eloop_register_timeout(Seconds, 0, CountTimeout, (void *)1, (void *)2);
+
+	Drain();
+	return result;
 }
 int test_cancel(void)
 {
-	return eloop_cancel_timeout(CountTimeout, ELOOP_ALL_CTX, (void *)2);
+	int result = eloop_cancel_timeout(CountTimeout, ELOOP_ALL_CTX, (void *)2);
+
+	Drain();
+	return result;
 }
 void test_advance(unsigned Seconds)
 {
-	unsigned i;
-	TimeoutFixture *timer;
+	TimerTrigEvtHandler_t handler;
 
+	Drain();
 	s_Time += (int64_t)Seconds * 1000000;
-	for (i = 0; i < 64; i++)
+	if (s_Alarm && s_AlarmDue <= s_Time)
 	{
-		timer = &s_Timers[i];
-		if (timer->Armed && timer->Due <= s_Time)
-		{
-			timer->Armed = false;
-			timer->Callback(timer->pArg);
-		}
+		handler = s_Alarm;
+		s_Alarm = nullptr;
+		test_isr = 1;
+		handler(s_pClock, 0, s_pAlarmArg);
+		test_isr = 0;
 	}
+	Drain();
 }
-unsigned test_timers(void)
+unsigned test_alarm(void)
 {
-	unsigned count = 0;
-	unsigned i;
+	return s_Alarm != nullptr;
+}
+int test_clock_restart(void)
+{
+	TimerCfg_t cfg = {};
 
-	for (i = 0; i < 64; i++)
-	{
-		count += s_Timers[i].pKey != nullptr;
-	}
-	return count;
+	Drain();
+	return Esp32WifiTimerShutdown() && Esp32WifiTimerInit(&s_Osi, &cfg);
 }
 }

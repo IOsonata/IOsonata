@@ -4,8 +4,9 @@
 """Run the production C6 WPA2 port and pinned supplicant on RV32.
 
 Uses known test credentials to check EAPOL interoperability against Python
-hashlib/hmac and cryptography's AES key wrap. Radio and timer boundaries are
-fixtures; fixed pools, supplicant, crypto and ownership code are production.
+hashlib/hmac and cryptography's AES key wrap. Radio commands and the hardware
+alarm are fixtures; fixed pools, supplicant, crypto, the Wi-Fi timer adapter
+and ownership code are production.
 No radio, physical association or full firmware build is claimed.
 """
 import argparse
@@ -41,7 +42,7 @@ import wifi_wpa_build as wpa
 ROOT = wpa.ROOT
 HOOKS = ('test_heap', 'test_crypto_calls', 'test_init', 'test_attach', 'test_connect', 'test_associated', 'test_rx',
          'test_done', 'test_disconnected', 'test_stop', 'test_free', 'test_status',
-         'test_timeout', 'test_cancel', 'test_advance', 'test_timers',
+         'test_timeout', 'test_cancel', 'test_advance', 'test_alarm', 'test_clock_restart',
          'test_request_prepare', 'test_request')
 
 
@@ -49,6 +50,7 @@ def build(out, prefix, package, opt):
     sources = wpa.sources(package) + [ROOT / p for p in (
         'tests/esp32/wifi_wpa_test.cpp', 'tests/esp32/wifi_request_test.cpp',
         'RISCV/Espressif/src/wifi_crypto_esp32c6.cpp',
+        'RISCV/Espressif/src/wifi_timer_esp32c6.cpp',
         'RISCV/Espressif/src/wifi_mem_esp32c6.cpp', 'RISCV/src/iatomic.c',
         'src/device.cpp', 'src/device_intrf.cpp', 'src/CppRuntimeOverload.cpp',
         'src/crypto/crypto.cpp', 'src/crypto/crypto_default.cpp',
@@ -186,14 +188,38 @@ def check(elf):
     m.call('test_advance', 2904)
     assert m.get('test_timeout_count') == 0
     m.call('test_advance', 1)
-    assert m.get('test_timeout_count') == 1 and m.call('test_timers') == 0
+    assert m.get('test_timeout_count') == 1 and m.call('test_alarm') == 0
     assert m.call('test_timeout', 1) == 0 and m.call('test_cancel') == 1
     m.call('test_advance', 2)
-    assert m.get('test_timeout_count') == 1 and m.call('test_timers') == 0
+    assert m.get('test_timeout_count') == 1 and m.call('test_alarm') == 0
     for _ in range(16): assert m.call('test_timeout', 100) == 0
     assert m.call('test_timeout', 100) == 0xffffffff
     assert m.call('test_status') == (-6 & 0xffffffff)
-    assert m.call('test_stop') == 0 and m.call('test_timers') == 0
+    assert m.call('test_stop') == 0 and m.call('test_alarm') == 0
+    cases += 4
+    # Short expiry and wildcard cancellation must preserve both callback args.
+    # Repeated WPA sessions share the real timer adapter, then release the clock.
+    m = Machine(elf)
+    for _ in range(3):
+        assert m.call('test_init') == 0
+        assert m.call('test_timeout', 1) == 0
+        m.call('test_advance', 0)
+        before = m.get('test_timeout_count')
+        m.call('test_advance', 1)
+        assert m.get('test_timeout_count') == before + 1
+        assert m.call('test_alarm') == 0
+        for _ in range(16):
+            assert m.call('test_timeout', 5) == 0
+        assert m.call('test_cancel') == 16
+        assert m.call('test_alarm') == 0
+        m.call('test_advance', 6)
+        assert m.get('test_timeout_count') == before + 1
+        assert m.call('test_stop') == 0
+    assert m.call('test_clock_restart') == 1
+    assert m.call('test_init') == 0 and m.call('test_timeout', 1) == 0
+    m.call('test_advance', 1)
+    assert m.get('test_timeout_count') == 4
+    assert m.call('test_stop') == 0 and m.call('test_alarm') == 0
     cases += 4
     print(f'WPA2 handshake, profile, ownership and protocol timeout: {cases} cases PASS')
     return cases

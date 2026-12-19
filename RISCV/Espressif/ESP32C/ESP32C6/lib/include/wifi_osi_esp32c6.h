@@ -40,6 +40,17 @@ SOFTWARE.
 #include <stddef.h>
 #include <stdint.h>
 
+// Writable storage required by the pinned legacy timer callbacks. Keep this
+// separate from the caller's callback/context/deadline data. Expire and pArg
+// are owned by the Wi-Fi timer adapter until _timer_done returns.
+typedef struct {
+	void *pNext;
+	uint32_t Expire;
+	uint32_t Period;
+	void (*Function)(void *);
+	void *pArg;
+} Esp32WifiEtsTimer_t;
+
 // ESP-IDF v5.5.1, commit fcae32885b0296b32044cb99ecbdc50d98dddb83,
 // components/esp_wifi/include/esp_private/wifi_os_adapter.h, C6 layout.
 // The following ABI structure is from Espressif Systems (Shanghai) CO LTD,

@@ -40,16 +40,8 @@ SOFTWARE.
 // ESP-IDF v5.5.1 ETSTimer layout. As in ets_timer_legacy.c, Expire holds
 // the initialized marker and Arg holds the private timer, not the callback
 // argument. Repeated setfn retains the first callback until done.
-typedef struct {
-	void *pNext;
-	uint32_t Expire;
-	uint32_t Period;
-	void (*Function)(void *);
-	void *pArg;
-} WifiEtsTimer_t;
-
 typedef struct WifiTimer {
-	WifiEtsTimer_t *pOwner;
+	Esp32WifiEtsTimer_t *pOwner;
 	struct WifiTimer *pNext;
 	uint64_t Deadline;
 	uint64_t Period;
@@ -73,7 +65,7 @@ static bool (*s_IsFromIsr)(void);
 
 static void Run(uint32_t, void *);
 
-static_assert(sizeof(WifiEtsTimer_t) == 20, "C6 ETSTimer ABI");
+static_assert(sizeof(Esp32WifiEtsTimer_t) == 20, "C6 ETSTimer ABI");
 static_assert(offsetof(Esp32WifiOsi_t, _timer_arm) == 224, "C6 timer ABI");
 static_assert(offsetof(Esp32WifiOsi_t, _esp_timer_get_time) == 264, "C6 clock ABI");
 
@@ -87,7 +79,7 @@ static void Fault(int32_t Error)
 
 static WifiTimer_t *Find(void *pTimer)
 {
-	WifiEtsTimer_t *ets = (WifiEtsTimer_t *)pTimer;
+	Esp32WifiEtsTimer_t *ets = (Esp32WifiEtsTimer_t *)pTimer;
 	uintptr_t first = (uintptr_t)s_Timers;
 	uintptr_t address;
 	WifiTimer_t *timer;
@@ -170,7 +162,7 @@ static void Expired(TimerDev_t *, int, void *)
 
 static void SetFunction(void *pTimer, void *pFunction, void *pArg)
 {
-	WifiEtsTimer_t *ets = (WifiEtsTimer_t *)pTimer;
+	Esp32WifiEtsTimer_t *ets = (Esp32WifiEtsTimer_t *)pTimer;
 	WifiTimer_t *timer;
 	uint32_t i;
 

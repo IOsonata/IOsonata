@@ -287,7 +287,7 @@ python3 tests/esp32/build_wifi_station.py --output /tmp/c6-wifi-build
 
 The portable C and C++ callers pass address/undefined-behavior checks at O0 and
 Os, with the private station boundary modeled in the test. Existing checks
-still pass: 61 station owner cases, 18 WPA2 cases, 14 request cases and 63 event,
+still pass: 61 station owner cases, 22 WPA2 cases, 14 request cases and 63 event,
 queue, elapsed-time and public-C event checks per optimization level. The vendor
 archive/ROM partial link also passes. The GNU firmware check compiles 101 real
 library source files plus the shared application, then links Debug/Release
@@ -296,6 +296,40 @@ It verifies the Direct Boot
 header and reset entry. It does not invoke Eclipse, build unrelated optional
 library sources, or execute the firmware on hardware. No validated peripheral,
 NVM, MPSL, clock, timer, Crypto driver or application event-loop code changed.
+
+### Complete C6 station software check
+
+Run the component, integration and firmware checks as one local batch:
+
+```sh
+python3 tests/esp32/check_wifi_station.py --output /tmp/c6-wifi-check
+```
+
+Use `--prefix /path/to/riscv-none-elf-` when the compiler is not on PATH.
+The command runs 19 checks, saves one log per check and `results.json`, and
+builds the scan-only and configured Debug/Release firmware. It does not run
+GitHub Actions. It needs the pinned radio package and lwIP 2.2.0 beside IOsonata,
+GCC/G++, OpenSSL development files, Unicorn, pyelftools and cryptography.
+
+Two checks join components that were previously tested separately:
+
+- `run_wifi_wpa.py` links the unchanged supplicant with the actual Wi-Fi timer
+  adapter. It tests writable timer storage, preserved callback arguments,
+  expiration, cancellation, long deadlines and repeated use.
+- `run_wifi_ip.py` links the public station API, station owner, notifications,
+  frame driver and existing IP implementation with lwIP. An independent packet
+  peer supplies DHCP, ARP, UDP and ICMP frames. Each optimization level verifies
+  DHCP, 21 UDP echoes of 1..1472 bytes, three ICMP replies, link loss/reconnect,
+  recovery after an unavailable DHCP server, and close/reinitialization.
+  Accepted RX buffers are released through the vendor callback. Radio commands,
+  hardware acquisition and the clock are modeled, as documented in the test.
+
+The remaining checks exercise the individual callbacks, fixed pools, IRQ and
+Timer integration, PHY, regulatory data, crypto, request encoding and failure
+cleanup. The existing IP packet suite also checks TCP and DNS through its
+independent interface fixture. These results do not establish C6 radio timing,
+physical association or traffic reliability. The consolidated board procedure
+is in [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md).
 
 ### ESP32-C6 station startup
 
@@ -424,7 +458,9 @@ WPA allocations use the existing fixed pools, with a private length prefix
 so released buffers are wiped. Objects handed to the vendor's free callback
 use its ordinary pool pointer; the vendor owns and frees the registered WPA
 callback table. Protocol deadlines use 16 fixed records and the existing
-Wi-Fi Timer adapter, including long PMK-cache deadlines. Simple elapsed waits
+Wi-Fi Timer adapter, including long PMK-cache deadlines. Each WPA record has
+separate writable `Esp32WifiEtsTimer_t` storage; the adapter never writes over
+the WPA handler, context, user pointer or deadline. Simple elapsed waits
 still read SYSTIMER. Supplicant failures and disconnect reasons are logged
 through SysLog without packet, key or password dumps.
 
@@ -453,13 +489,19 @@ python3 tests/esp32/run_wifi_wpa.py
 ```
 
 At O0 and Os this executes the actual pinned WPA state machine, fixed pools
-and IOsonata crypto/OS glue on RV32, using known credentials and independent
-Python HMAC/AES-wrap results. Eighteen cases cover the WPA2 exchange, PMF IGTK
-installation, MIC rejection, transmit/key failure, unsupported profiles,
-registration cleanup, and protocol timeout scheduling. Fourteen additional
-cases check the real station request encoding, invalid credentials/BSSID,
-vendor errors and scan-list release. Radio and timer boundaries are fixtures;
-no RF association, PMF radio traffic or PSK-SHA256 AP interoperability is
+and IOsonata crypto/OS glue and Wi-Fi timer adapter on RV32, using known
+credentials and independent Python HMAC/AES-wrap results. Twenty-two cases
+cover the WPA2 exchange, PMF IGTK installation, MIC rejection, transmit/key
+failure, unsupported profiles,
+registration cleanup, short and long protocol deadlines, callback arguments,
+cancellation, repeated WPA sessions and clock release/reinitialization.
+Fourteen additional cases check the real station request encoding, invalid
+credentials/BSSID,
+vendor errors and scan-list release. Radio commands and the hardware alarm
+are fixtures; the Wi-Fi timer storage and dispatcher are production code.
+The previous opaque-pointer timer fixture missed an overwrite of WPA timeout
+state. The integrated check reproduces that failure before the storage fix.
+No RF association, PMF radio traffic or PSK-SHA256 AP interoperability is
 claimed. The new sources also compile using the managed Debug/Release include
 paths and definitions; this is not a complete Eclipse build. The offline
 installer verifies all 70 pinned files. The portable example above now links

@@ -16,6 +16,7 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
+import wifi_wpa_build as wpa
 
 from elftools.elf.elffile import ELFFile
 from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32
@@ -87,6 +88,7 @@ void (*test_run)(uint32_t, void *);
 uint32_t test_run_event;
 void *test_run_context;
 int (*test_rx)(void *, uint16_t, void *);
+int (*test_tx_handler)(void *, uint16_t);
 void test_step(unsigned Code) { test_steps[test_count++] = Code; }
 void *_sbrk(int) { test_heap++; return (void *)-1; }
 bool test_from_isr(void) { return test_isr; }
@@ -266,7 +268,7 @@ int esp_wifi_internal_reg_rxcb(int, int (*Cb)(void *, uint16_t, void *))
 	return 0;
 }
 void esp_wifi_internal_free_rx_buffer(void *) { test_rx_released++; }
-int esp_wifi_internal_tx(int, void *, uint16_t) { return 0; }
+int esp_wifi_internal_tx(int, void *pData, uint16_t Size) { return test_tx_handler ? test_tx_handler(pData, Size) : 0; }
 SysLog_t *SysLogGet(void) { return nullptr; }
 int SysLogPrintf(SysLog_t *, const char *, ...) { test_logs++; return 0; }
 bool SystemLowFreqClockEnable(void) { test_step(5); if (test_fail == 5) { return false; } test_live |= 1; return true; }
@@ -329,7 +331,7 @@ ROOTS = ('test_prepare', 'test_init', 'test_stop', 'test_other_stop', 'test_powe
          'test_release_allocation', 'test_heap', 'test_real_crypto', 'test_command')
 
 
-def build(out, prefix, package, opt):
+def build(out, prefix, package, opt, extra_sources=(), extra_flags=(), extra_roots=()):
     archive = package / 'esp32c6/libnet80211.a'
     manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == manifest['esp32-wifi-lib']['files']['esp32c6/libnet80211.a']['sha256']
@@ -347,7 +349,7 @@ def build(out, prefix, package, opt):
     source.write_text(SUPPORT)
     flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', '-msmall-data-limit=0', opt,
              '-ffunction-sections', '-fdata-sections', '-DESP32C6',
-             '-DuECC_ENABLE_VLI_API=1', '-I' + str(ROOT / 'micro-ecc'),
+             '-DuECC_ENABLE_VLI_API=1', *extra_flags, '-I' + str(ROOT / 'micro-ecc'),
              '-I' + str(ROOT / 'RISCV/include'), '-I' + str(ROOT / 'include'),
              '-I' + str(ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include')]
     paths = [source, *[ROOT / 'RISCV/Espressif/src' / (x + '.cpp') for x in
@@ -359,19 +361,27 @@ def build(out, prefix, package, opt):
                  'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_softsha1.cpp',
                  'src/isha1.c', 'src/crypto/crypto_softrng.cpp', 'src/crypto/crypto_uecc.cpp',
                  'src/crypto/crypto_p256.cpp', 'micro-ecc/uECC.c')],
-             ROOT / 'src/cfifo.c', ROOT / 'RISCV/src/iatomic.c']
+             ROOT / 'src/cfifo.c', ROOT / 'RISCV/src/iatomic.c', *extra_sources]
     for path in paths:
         obj = out / (path.stem + '.o')
         cpp = path.suffix == '.cpp'
         extra = ['-std=gnu++23', '-fno-rtti', '-fno-exceptions'] if cpp else []
+        if path.name in ('wifi_device_esp32c6.cpp', 'wifi_request_esp32c6.cpp'):
+            extra += wpa.flags(package, path)
         strict = ['-Wall', '-Wextra', '-Werror'] if path.name in ('wifi_station_esp32c6.cpp', 'wifi_crypto_esp32c6.cpp') else []
         subprocess.run([prefix + ('g++' if cpp else 'gcc'), *flags, *extra, *strict,
                         '-c', path, '-o', obj], check=True)
+        if path.name == 'wifi_request_esp32c6.cpp':
+            # Keep the real security-value translation used by the public API.
+            # Radio requests still use the observed station fixtures above.
+            symbols = subprocess.check_output([prefix + 'nm', '--defined-only', '-g', obj], text=True)
+            local = [line.split()[-1] for line in symbols.splitlines() if 'Esp32WifiRequest' in line]
+            subprocess.run([prefix + 'objcopy', *['--localize-symbol=' + name for name in local], obj], check=True)
         objects.append(obj)
     elf = out / 'station.elf'
     result = subprocess.run([prefix + 'g++', *flags, '-nostartfiles', '-nostdlib',
         '-Wl,--gc-sections,--no-relax,-Ttext=0x10000,-Tdata=0x40810000,-e,test_prepare',
-        *['-Wl,-u,' + n for n in ROOTS], *objects, '-Wl,--start-group',
+        *['-Wl,-u,' + n for n in (*ROOTS, *extra_roots)], *objects, '-Wl,--start-group',
         '-lc_nano', '-lgcc', '-lnosys', '-Wl,--end-group', '-o', elf],
         capture_output=True, text=True)
     if result.returncode:
