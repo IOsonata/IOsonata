@@ -127,6 +127,7 @@ int main()
 	Crypto crypto;
 	uint8_t key[16] = {}, input[16] = {}, output[18];
 	CryptoKey k = {};
+	unsigned shaBlocks;
 	assert(CryptoEngineTest() == 0);
 	assert(s_Blocks > 1000);
 	assert(crypto.Init());
@@ -167,7 +168,14 @@ int main()
 	for (unsigned i = 1; i <= 32; i++)
 		assert(digest[i] == 0);
 	assert(digest[0] == 0xA5 && digest[33] == 0xA5);
+	// SHA-1 selection does not access the hardware SHA-256 path.
+	shaBlocks = s_ShaBlocks;
+	assert(crypto.Hash(CRYPTO_HASH_SHA1, msg, sizeof(msg), digest) == CRYPTO_STATUS_OK);
+	SHA1(msg, sizeof(msg), expected);
+	assert(memcmp(digest, expected, 20) == 0);
+	assert(s_ShaBlocks == shaBlocks);
 	s_ShaTimeout = false;
+	SHA256(msg, sizeof(msg), expected);
 	assert(crypto.Hash(CRYPTO_HASH_SHA256, msg, sizeof(msg), digest) == CRYPTO_STATUS_OK);
 	assert(memcmp(digest, expected, 32) == 0);
 	printf("SHA register model: %u blocks; interleaved streaming and timeout passed\n", s_ShaBlocks);

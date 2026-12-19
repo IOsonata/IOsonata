@@ -16,9 +16,9 @@ coverage and recorded hardware measurements.
 | Interface | Operation | Algorithm argument | Values today |
 |---|---|---|---|
 | `CipherEngine` | `Cipher` | `CRYPTO_CIPHER_ALG` | `CRYPTO_CIPHER_ECB`, `CRYPTO_CIPHER_CTR`, `CRYPTO_CIPHER_CBC` (AES-128/256); XTS reserved |
-| `MacEngine` | `Mac` | `CRYPTO_MAC_ALG` | `CRYPTO_MAC_CMAC` (AES engines), `CRYPTO_MAC_HMAC` (SHA-256 or SHA-1 engine); GMAC reserved |
+| `MacEngine` | `Mac` | `CRYPTO_MAC_ALG` | `CRYPTO_MAC_CMAC` (AES engines), `CRYPTO_MAC_HMAC` (HMAC-SHA-256 on `Crypto`), `CRYPTO_MAC_HMAC_SHA1`; GMAC reserved |
 | `AeadEngine` | `Seal`, `Open` | `CRYPTO_AEAD_ALG` | `CRYPTO_AEAD_AES_CCM` (RFC 3610), `CRYPTO_AEAD_AES_GCM` (SP 800-38D, 96 bit IV) |
-| `HashEngine` | `Hash`; `HashInit` / `HashUpdate` / `HashFinal` | `CRYPTO_HASH_ALG` | `CRYPTO_HASH_SHA256`; `CRYPTO_HASH_SHA1` on `CryptoSoftSha1`, one-shot and streaming |
+| `HashEngine` | `Hash`; `HashInit` / `HashUpdate` / `HashFinal` | `CRYPTO_HASH_ALG` | `CRYPTO_HASH_SHA256`, `CRYPTO_HASH_SHA1`, one-shot and streaming on `Crypto` |
 | `KeyAgreeEngine` | `KeyGen`, `KeyImport`, `Agree` | `CRYPTO_CURVE` | `CRYPTO_CURVE_P256` |
 | `SignEngine` | `Sign`, `Verify` | `CRYPTO_CURVE` | `CRYPTO_CURVE_P256` (ECDSA) |
 | `RngEngine` | `Random` | none | hardware or software source |
@@ -88,12 +88,23 @@ the SHA-256 engine pattern. Temporary key material and hash contexts are wiped w
 operation completes. The engine reuses `Sha1Init` / `Sha1Update` / `Sha1Final`
 from `isha1.c`; it never calls the shared-state hexadecimal `Sha1()` function.
 
-This engine is available in the managed libraries that include the SHA-256
-engine. It is an implementation for library consumers and an independent
-software reference. The application `Crypto` object's existing hash selection
-still provides SHA-256; adding this class does not bind SHA-1 into the MCU
-`Crypto` methods. `CRYPTO_MAC_HMAC` means HMAC-SHA-1 on `CryptoSoftSha1` and
-retains its existing HMAC-SHA-256 meaning on `Crypto` / `CryptoSoftSha256`.
+The generic `Crypto` object selects this software implementation for
+`CRYPTO_HASH_SHA1` on every integrated MCU. Its existing SHA-256 route remains
+software or hardware according to the linked target library. An accelerator
+error is still returned to the caller; it never causes a software retry.
+`CRYPTO_MAC_HMAC_SHA1` explicitly selects HMAC-SHA-1 on `Crypto`.
+`CRYPTO_MAC_HMAC` retains HMAC-SHA-256 on `Crypto` / `CryptoSoftSha256`, even
+when the caller requests a truncated 20-byte result. The concrete
+`CryptoSoftSha1` accepts both HMAC selectors for its SHA-1 implementation.
+
+`HashInit()` records SHA-1's identity inside its opaque caller-owned context.
+`HashUpdate()` and `HashFinal()` use that identity; the object stores no current
+algorithm, so SHA-1 and SHA-256 streams can be interleaved. Query context size
+and alignment after `Init()`; the result accommodates either algorithm.
+The standalone `Sha1Context_t` layout and optimized compression are unchanged.
+Finalization wipes the context, including its identity. If an invalid object
+receives an unrecognized or already-finalized context, `HashFinal()` reports
+failure without guessing an output size or writing beyond a SHA-1 buffer.
 
 ## Download validation utilities
 

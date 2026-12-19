@@ -39,6 +39,7 @@ SOFTWARE.
 #endif
 
 #include "crypto/crypto_softsha256.h"
+#include "crypto/crypto_softsha1.h"
 
 #if IOSONATA_STM32_HAS_RNG || defined(STM32WBA65xx)
 static RngEngine *s_Rng;
@@ -154,6 +155,10 @@ CRYPTO_STATUS Crypto::Mac(CRYPTO_MAC_ALG Alg, const CryptoKey &Key,
 		}
 		return CRYPTO_STATUS_FAIL;
 	}
+	if (Alg == CRYPTO_MAC_HMAC_SHA1)
+	{
+		return CryptoHmacSha1(this, Alg, Key, pMsg, Len, pMac, MacLen);
+	}
 	if (Alg == CRYPTO_MAC_HMAC)
 	{
 #if defined(STM32H753xx) || defined(STM32L4S9xx)
@@ -172,11 +177,15 @@ CRYPTO_STATUS Crypto::Hash(CRYPTO_HASH_ALG Alg, const uint8_t *pMsg, size_t Len,
 {
 	if (!vbValid)
 	{
-		if (pDigest != nullptr && Alg == CRYPTO_HASH_SHA256)
+		if (pDigest != nullptr)
 		{
-			CryptoSecureWipe(pDigest, 32U);
+			CryptoSecureWipe(pDigest, HashDigestSize(Alg));
 		}
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Alg == CRYPTO_HASH_SHA1)
+	{
+		return Sha1Hash(pMsg, Len, pDigest);
 	}
 	return s_Hash.Hash(Alg, pMsg, Len, pDigest);
 }

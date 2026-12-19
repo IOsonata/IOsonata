@@ -69,7 +69,8 @@ public:
 	CRYPTO_STATUS HashFinal(void *pHashCtx, uint8_t *pDigest) override;
 };
 
-/// SHA-1 and HMAC-SHA-1. CRYPTO_MAC_HMAC selects HMAC-SHA-1 on this engine.
+/// SHA-1 and HMAC-SHA-1. Both CRYPTO_MAC_HMAC_SHA1 and the legacy
+/// CRYPTO_MAC_HMAC selector select HMAC-SHA-1 on this concrete engine.
 /// HMAC uses the virtual streaming methods, as in CryptoSoftSha256.
 class CryptoSoftSha1 : public CryptoSoftSha1Hash, virtual public MacEngine {
 public:

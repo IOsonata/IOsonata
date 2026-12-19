@@ -36,16 +36,17 @@ with tempfile.TemporaryDirectory(prefix="h7-crypto-") as temp:
             flags.remove("-fsanitize=address,undefined")
             flags.append("-DCRYPTO_LINK_TEST")
         run(["gcc", *flags, *inc, "-c", ROOT / "micro-ecc/uECC.c", "-o", out / "uecc.o"])
+        run(["gcc", *flags, *inc, "-c", ROOT / "src/isha1.c", "-o", out / "isha1.o"])
         sources = ["src/coredev/timer.cpp", "tests/crypto/timer_fixture.cpp",
                    "src/crypto/crypto_aes_modes.cpp", "src/crypto/crypto_aes_soft.cpp",
-                   "src/crypto/crypto_softsha256.cpp", "src/crypto/crypto_softrng.cpp",
+                   "src/crypto/crypto_softsha256.cpp", "src/crypto/crypto_softsha1.cpp", "src/crypto/crypto_softrng.cpp",
                    "src/crypto/crypto_uecc.cpp", "src/crypto/crypto_p256.cpp",
                    "src/crypto/crypto.cpp", "ARM/ST/src/crypto_default_stm32.cpp",
                    "src/device.cpp", "src/device_intrf.cpp",
                    "ARM/ST/STM32H7xx/src/crypto_stm32h7.cpp"]
         cxx = ["g++", "-std=gnu++23", "-Wall", "-Wextra", "-Werror", "-fno-rtti",
                "-fno-exceptions", "-ffunction-sections", "-fdata-sections", *flags, *inc]
-        objects = [out / "uecc.o"]
+        objects = [out / "uecc.o", out / "isha1.o"]
         for source in sources:
             obj = out / (Path(source).stem + ".o")
             run([*cxx, "-c", ROOT / source, "-o", obj])

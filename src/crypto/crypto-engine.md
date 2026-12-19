@@ -77,6 +77,14 @@ without retaining software SHA compression when hardware supplies every hash
 method. Drivers for partial accelerators select software for the specific key
 sizes or operations that hardware cannot execute.
 
+SHA-1 follows the same method selection pattern. All target `Crypto` hash
+methods select the software SHA-1 functions for `CRYPTO_HASH_SHA1`, while
+SHA-256 keeps its existing implementation. Private static helpers share that
+selection without adding fields or provider pointers to `Crypto`. A private
+context tag distinguishes interleaved SHA-1 streams from SHA-256 streams.
+`CRYPTO_MAC_HMAC_SHA1` selects HMAC-SHA-1; the existing `CRYPTO_MAC_HMAC`
+selector remains HMAC-SHA-256 on the application object.
+
 Hardware engines are shared for the lifetime of the MCU library. Repeated
 initialization does not reset an engine already in use. `Disable()` marks only
 the calling application object invalid; it does not stop another object's
@@ -194,7 +202,7 @@ consumer is curve-blind and key-blind:
 | `CryptoSoftAes` | `CipherEngine`, `MacEngine`, `AeadEngine` | `src/crypto/crypto_aes_modes.cpp` | Software AES-128/256 cipher (FIPS-197) and AES-128 CMAC. CMAC/CCM/GCM use protected virtual block hooks, which hardware subclasses override. |
 | `CryptoMaster` | `CipherEngine`, `MacEngine`, `AeadEngine` | `src/crypto/cryptomaster.cpp` | Hardware AES-128/256 encryption and decryption on Silex BA411e. Inherits CMAC/CCM/GCM composition from `CryptoAesModes`, without software AES. |
 | `CryptoSoftSha256` | `HashEngine`, `MacEngine` | `src/crypto/crypto_softsha256.cpp` | Software SHA-256 (FIPS 180-4) and HMAC-SHA-256. Serves DFU image verification and other hashing or MAC consumers. |
-| `CryptoSoftSha1` | `HashEngine`, `MacEngine` | `src/crypto/crypto_softsha1.cpp` | Raw SHA-1 and HMAC-SHA-1 using caller-owned contexts; shares the raw SHA-1 routines, independent of the hexadecimal download stream. See [selection limits](crypto-caps.md#sha-1-software-engine). |
+| `CryptoSoftSha1` | `HashEngine`, `MacEngine` | `src/crypto/crypto_softsha1.cpp` | Raw SHA-1 and HMAC-SHA-1 using caller-owned contexts; shares the raw SHA-1 routines, independent of the hexadecimal download stream. See [algorithm selection](crypto-caps.md#sha-1-software-engine). |
 | `CryptoSoftRng` | `RngEngine` | `src/crypto/crypto_softrng.cpp` | Software PRNG base. Statistical use only; not a security random source. |
 | `CryptoRngNrf` | `RngEngine` | `ARM/Nordic/src/rng_nrfx.cpp` | Nordic hardware RNG (conditioned CRACEN TRNG on nRF54L/H, NRF_RNG on nRF52/network core, CC3xx on nRF5340 application/nRF91). Platform singleton `CryptoRngNrfInstance`. |
 | `CryptoRngStm32` | `RngEngine` | `ARM/ST/src/rng_stm32.cpp` | STM32 hardware RNG peripheral. Platform singleton `CryptoRngStm32Instance`. |

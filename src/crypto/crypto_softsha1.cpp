@@ -33,13 +33,21 @@ SOFTWARE.
 #include <string.h>
 
 #include "crypto/crypto_softsha1.h"
+#include "crypto/crypto.h"
 #include "isha1.h"
 
 #define SHA1_HMAC_BLOCK 64U
+#define SHA1_HASH_CONTEXT_MAGIC 0x31416853U
 
-static_assert(sizeof(Sha1Context_t) <= CRYPTO_HASHCTX_MAX,
+struct SoftSha1Ctx
+{
+	uint32_t Magic;
+	Sha1Context_t State;
+};
+
+static_assert(sizeof(SoftSha1Ctx) <= CRYPTO_HASHCTX_MAX,
 			  "SHA-1 context exceeds common hash storage");
-static_assert(alignof(Sha1Context_t) <= CRYPTO_HASHCTX_ALIGN_MAX,
+static_assert(alignof(SoftSha1Ctx) <= CRYPTO_HASHCTX_ALIGN_MAX,
 			  "SHA-1 context exceeds common hash alignment");
 
 static const uint8_t s_Sha1Abc[] = {
@@ -71,10 +79,23 @@ static void SoftSha1Wipe(void *pData, size_t Len)
 static bool SoftSha1ContextAligned(const void *pCtx)
 {
 	return pCtx != nullptr &&
-		((uintptr_t)pCtx & (alignof(Sha1Context_t) - 1U)) == 0U;
+		((uintptr_t)pCtx & (alignof(SoftSha1Ctx) - 1U)) == 0U;
 }
 
-CRYPTO_STATUS CryptoSoftSha1Hash::Hash(CRYPTO_HASH_ALG Alg,
+static bool SoftSha1Context(const void *pCtx)
+{
+	uint32_t magic;
+
+	if (!SoftSha1ContextAligned(pCtx))
+	{
+		return false;
+	}
+	// Read only the tag before interpreting storage belonging to another hash.
+	memcpy(&magic, pCtx, sizeof(magic));
+	return magic == SHA1_HASH_CONTEXT_MAGIC;
+}
+
+static CRYPTO_STATUS SoftSha1Hash(CRYPTO_HASH_ALG Alg,
 	const uint8_t *pMsg, size_t Len, uint8_t *pDigest)
 {
 	Sha1Context_t context;
@@ -94,45 +115,86 @@ CRYPTO_STATUS CryptoSoftSha1Hash::Hash(CRYPTO_HASH_ALG Alg,
 	return CRYPTO_STATUS_OK;
 }
 
-size_t CryptoSoftSha1Hash::HashCtxSize() const
+static CRYPTO_STATUS SoftSha1HashInit(CRYPTO_HASH_ALG Alg, void *pHashCtx)
 {
-	return sizeof(Sha1Context_t);
-}
+	SoftSha1Ctx *ctx = (SoftSha1Ctx *)pHashCtx;
 
-size_t CryptoSoftSha1Hash::HashCtxAlign() const
-{
-	return alignof(Sha1Context_t);
-}
-
-CRYPTO_STATUS CryptoSoftSha1Hash::HashInit(CRYPTO_HASH_ALG Alg, void *pHashCtx)
-{
 	if (Alg != CRYPTO_HASH_SHA1 || !SoftSha1ContextAligned(pHashCtx))
 	{
 		return CRYPTO_STATUS_UNSUPPORTED;
 	}
-	Sha1Init((Sha1Context_t *)pHashCtx);
+	memset(ctx, 0, sizeof(*ctx));
+	Sha1Init(&ctx->State);
+	ctx->Magic = SHA1_HASH_CONTEXT_MAGIC;
 	return CRYPTO_STATUS_OK;
+}
+
+static CRYPTO_STATUS SoftSha1HashUpdate(void *pHashCtx,
+	const uint8_t *pMsg, size_t Len)
+{
+	SoftSha1Ctx *ctx = (SoftSha1Ctx *)pHashCtx;
+
+	if (!SoftSha1Context(pHashCtx) || (pMsg == nullptr && Len != 0U))
+	{
+		return CRYPTO_STATUS_UNSUPPORTED;
+	}
+	if (!Sha1Update(&ctx->State, pMsg, Len))
+	{
+		SoftSha1Wipe(ctx, sizeof(*ctx));
+		return CRYPTO_STATUS_FAIL;
+	}
+	return CRYPTO_STATUS_OK;
+}
+
+static CRYPTO_STATUS SoftSha1HashFinal(void *pHashCtx, uint8_t *pDigest)
+{
+	SoftSha1Ctx *ctx = (SoftSha1Ctx *)pHashCtx;
+	bool ok;
+
+	if (!SoftSha1Context(pHashCtx) || pDigest == nullptr)
+	{
+		return CRYPTO_STATUS_UNSUPPORTED;
+	}
+	ok = Sha1Final(&ctx->State, pDigest);
+	SoftSha1Wipe(ctx, sizeof(*ctx));
+	if (!ok)
+	{
+		SoftSha1Wipe(pDigest, SHA1_DIGEST_SIZE);
+		return CRYPTO_STATUS_FAIL;
+	}
+	return CRYPTO_STATUS_OK;
+}
+
+CRYPTO_STATUS CryptoSoftSha1Hash::Hash(CRYPTO_HASH_ALG Alg,
+	const uint8_t *pMsg, size_t Len, uint8_t *pDigest)
+{
+	return SoftSha1Hash(Alg, pMsg, Len, pDigest);
+}
+
+size_t CryptoSoftSha1Hash::HashCtxSize() const
+{
+	return sizeof(SoftSha1Ctx);
+}
+
+size_t CryptoSoftSha1Hash::HashCtxAlign() const
+{
+	return alignof(SoftSha1Ctx);
+}
+
+CRYPTO_STATUS CryptoSoftSha1Hash::HashInit(CRYPTO_HASH_ALG Alg, void *pHashCtx)
+{
+	return SoftSha1HashInit(Alg, pHashCtx);
 }
 
 CRYPTO_STATUS CryptoSoftSha1Hash::HashUpdate(void *pHashCtx,
 	const uint8_t *pMsg, size_t Len)
 {
-	if (!SoftSha1ContextAligned(pHashCtx) || (pMsg == nullptr && Len != 0U))
-	{
-		return CRYPTO_STATUS_UNSUPPORTED;
-	}
-	return Sha1Update((Sha1Context_t *)pHashCtx, pMsg, Len) ?
-		CRYPTO_STATUS_OK : CRYPTO_STATUS_FAIL;
+	return SoftSha1HashUpdate(pHashCtx, pMsg, Len);
 }
 
 CRYPTO_STATUS CryptoSoftSha1Hash::HashFinal(void *pHashCtx, uint8_t *pDigest)
 {
-	if (!SoftSha1ContextAligned(pHashCtx) || pDigest == nullptr)
-	{
-		return CRYPTO_STATUS_UNSUPPORTED;
-	}
-	return Sha1Final((Sha1Context_t *)pHashCtx, pDigest) ?
-		CRYPTO_STATUS_OK : CRYPTO_STATUS_FAIL;
+	return SoftSha1HashFinal(pHashCtx, pDigest);
 }
 
 int CryptoSoftSha1Hash::SelfTest()
@@ -163,7 +225,8 @@ CRYPTO_STATUS CryptoHmacSha1(HashEngine *pHash, CRYPTO_MAC_ALG Alg, const Crypto
 
 	// The generic construction chains the streaming hash synchronously on
 	// stack storage; an asynchronous hash engine must provide its own HMAC.
-	if (pHash == nullptr || pHash->IsAsync() || Alg != CRYPTO_MAC_HMAC || Key.Type != CRYPTO_KEY_HMAC ||
+	if (pHash == nullptr || pHash->IsAsync() ||
+		(Alg != CRYPTO_MAC_HMAC && Alg != CRYPTO_MAC_HMAC_SHA1) || Key.Type != CRYPTO_KEY_HMAC ||
 		Key.Loc != CRYPTO_KEY_LOC_PLAIN ||
 		(Key.Usage & CRYPTO_KEY_USE_SIGN) == 0U ||
 		(Key.Plain.pData == nullptr && Key.Plain.Len != 0U) ||
@@ -264,4 +327,39 @@ int CryptoSoftSha1::SelfTest()
 		return -3;
 	}
 	return 0;
+}
+
+CRYPTO_STATUS Crypto::Sha1Hash(const uint8_t *pMsg, size_t Len, uint8_t *pDigest)
+{
+	return SoftSha1Hash(CRYPTO_HASH_SHA1, pMsg, Len, pDigest);
+}
+
+size_t Crypto::Sha1HashCtxSize(size_t OtherSize)
+{
+	return OtherSize > sizeof(SoftSha1Ctx) ? OtherSize : sizeof(SoftSha1Ctx);
+}
+
+size_t Crypto::Sha1HashCtxAlign(size_t OtherAlign)
+{
+	return OtherAlign > alignof(SoftSha1Ctx) ? OtherAlign : alignof(SoftSha1Ctx);
+}
+
+bool Crypto::Sha1HashContext(const void *pHashCtx)
+{
+	return SoftSha1Context(pHashCtx);
+}
+
+CRYPTO_STATUS Crypto::Sha1HashInit(void *pHashCtx)
+{
+	return SoftSha1HashInit(CRYPTO_HASH_SHA1, pHashCtx);
+}
+
+CRYPTO_STATUS Crypto::Sha1HashUpdate(void *pHashCtx, const uint8_t *pMsg, size_t Len)
+{
+	return SoftSha1HashUpdate(pHashCtx, pMsg, Len);
+}
+
+CRYPTO_STATUS Crypto::Sha1HashFinal(void *pHashCtx, uint8_t *pDigest)
+{
+	return SoftSha1HashFinal(pHashCtx, pDigest);
 }
