@@ -37,32 +37,13 @@ SOFTWARE.
 
 #include "coredev/timer.h"
 #include "wifi_esp32c6.h"
-#include "wifi_osi_esp32c6.h"
-
-// Private vendor ABI, not the public Wi-Fi configuration. ESP-IDF v5.5.1
-// esp_wifi_crypto_types.h, Copyright 2015-2025 Espressif Systems (Shanghai)
-// CO LTD, Apache-2.0; see RISCV/Espressif/LICENSE-wifi-osi.txt.
-// A future WPA provider supplies real operations; startup rejects a missing
-// table or callback. This layer does not implement or bypass authentication.
-typedef struct {
-	uint32_t Size;
-	uint32_t Version;
-	int (*HmacSha256)(const uint8_t *, int, int, const uint8_t *[], const int *, uint8_t *);
-	int (*Pbkdf2Sha1)(const char *, const char *, unsigned, int, uint8_t *, unsigned);
-	int (*AesEncrypt)(const uint8_t *, const uint8_t *, uint8_t *, int);
-	int (*AesDecrypt)(const uint8_t *, const uint8_t *, uint8_t *, int);
-	int (*Omac)(const uint8_t *, const uint8_t *, size_t, uint8_t *);
-	uint8_t *(*CcmpDecrypt)(const uint8_t *, const uint8_t *, const uint8_t *, size_t, size_t *, bool);
-	uint8_t *(*CcmpEncrypt)(const uint8_t *, uint8_t *, size_t, size_t, uint8_t *, int, size_t *);
-	int (*Gmac)(const uint8_t *, size_t, const uint8_t *, size_t, const uint8_t *, size_t, uint8_t *);
-	int (*Sha256)(size_t, const uint8_t *[], const size_t *, uint8_t *);
-} Esp32WifiCrypto_t;
+#include "wifi_crypto_esp32c6.h"
 
 typedef struct {
 	const Esp32WifiMemPool_t *pPools;
 	uint32_t PoolCount;
 	const TimerCfg_t *pTimerCfg;
-	const Esp32WifiCrypto_t *pCrypto;
+	const Esp32WifiCrypto_t *pCrypto;	//!< nullptr selects the IOsonata Crypto adapter.
 	char Country[3];
 	DevIntrfEvtHandler_t EvtCB;
 	Esp32WifiNotifyHandler_t Notify;
@@ -89,6 +70,7 @@ enum ESP32_WIFI_START_STAGE {
 	ESP32_WIFI_START_RADIO_START,
 	ESP32_WIFI_START_ATTACH,
 	ESP32_WIFI_START_READY,
+	ESP32_WIFI_START_CRYPTO,
 };
 
 typedef struct {
@@ -121,7 +103,8 @@ bool Esp32WifiStationShutdown(NetIntrfDev_t *pDev);
 // -300 + timer status, -400 + radio status, -500 + notification status;
 // -600 means an unsupported queue/event-group/retention callback was used.
 // Other negative errors: -1 adapter setup, -2 LF calibration/root, -3 attach,
-// -4 detach, -5 timer release, -6 notifications, -7 outstanding pool blocks.
+// -4 detach, -5 timer release, -6 notifications, -7 outstanding pool blocks,
+// -8 crypto initialization.
 // The first startup error survives cleanup. CleanupError is separate. Errors
 // also go through the already configured SysLog; no driver logging is changed.
 Esp32WifiStationStatus_t Esp32WifiStationStatus(void);

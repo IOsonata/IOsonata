@@ -3,12 +3,14 @@
 """Check C6 station ownership with pinned vendor configuration readers on RV32.
 
 Real code: station owner, frame driver, memory pools, control locks, station
-notifications, CFifo, OS registration and vendor init/crypto configuration readers.
+notifications, CFifo, crypto adapter, OS registration and vendor configuration readers.
+Crypto uses the generic software binding here; run_wifi_crypto.py checks C6 registers.
 Radio commands and hardware adapter acquisition/release are observed fixtures.
 This does not run the vendor radio initialization, PHY calibration or association.
 """
 import argparse
 import hashlib
+import hmac
 import json
 from pathlib import Path
 import struct
@@ -28,7 +30,17 @@ SUPPORT = r'''
 #include "net/wifi.h"
 #include "syslog.h"
 #include "wifi_station_esp32c6.h"
+// An assertion is a failed emulator run. Do not pull the hosted C++ diagnostic
+// runtime (and its exception emergency pool) into this bare-metal fixture.
+namespace std {
+__attribute__((noreturn)) void __glibcxx_assert_fail(const char *, int, const char *, const char *) noexcept
+{
+	__builtin_trap();
+}
+}
 extern "C" {
+// Normally supplied by crtbegin; this harness links without startup files.
+void *__dso_handle;
 Esp32WifiOsi_t *g_osi_funcs_p;
 uint8_t wpa_crypto_funcs[44];
 int wifi_osi_funcs_register(Esp32WifiOsi_t *);
@@ -56,6 +68,7 @@ unsigned test_reenter_result;
 unsigned test_unsupported;
 unsigned test_null_crypto;
 unsigned test_fail_cal;
+uint8_t test_digest[64];
 uint8_t test_config[152];
 NetIntrfDev_t test_dev;
 NetIntrfDev_t test_other;
@@ -84,6 +97,46 @@ uint8_t *test_crypto_e(const uint8_t *, const uint8_t *, const uint8_t *, size_t
 uint8_t *test_crypto_f(const uint8_t *, uint8_t *, size_t, size_t, uint8_t *, int, size_t *) { test_crypto_calls++; return nullptr; }
 int test_crypto_g(const uint8_t *, size_t, const uint8_t *, size_t, const uint8_t *, size_t, uint8_t *) { test_crypto_calls++; return -1; }
 int test_crypto_h(size_t, const uint8_t *[], const size_t *, uint8_t *) { test_crypto_calls++; return -1; }
+int test_real_crypto(unsigned Which)
+{
+	Esp32WifiCrypto_t *funcs = (Esp32WifiCrypto_t *)wpa_crypto_funcs;
+	uint8_t key[16] = {};
+	const uint8_t *data[2] = {(const uint8_t *)"a", (const uint8_t *)"bc"};
+	size_t lengths[2] = {1, 2};
+	int signedLengths[2] = {1, 2};
+	uint8_t frame[45] = {};
+	uint8_t pn[6] = {1, 2, 3, 4, 5, 6};
+	uint8_t *encrypted;
+	uint8_t *plain;
+	size_t len;
+	size_t plainLen;
+	int result;
+
+	switch (Which) {
+	case 0: return funcs->Sha256(2, data, lengths, test_digest);
+	case 1: return funcs->HmacSha256((const uint8_t *)"Jefe", 4, 2, data, signedLengths, test_digest);
+	case 2: return funcs->Pbkdf2Sha1("password", "salt", 4, 2, test_digest, 32);
+	case 3:
+		memset(test_digest, 0, 16);
+		return funcs->AesEncrypt(key, key, test_digest, 16);
+	case 4: return funcs->AesDecrypt(key, key, test_digest, 16);
+	case 5: return funcs->Omac(key, nullptr, 0, test_digest);
+	case 6: return funcs->Gmac(key, 16, key, 12, nullptr, 0, test_digest);
+	case 7:
+		frame[0] = 0xd0;
+		memset(frame + 24, 0xdd, 8);
+		memcpy(frame + 32, "Hello, Wi-Fi!", 13);
+		encrypted = funcs->CcmpEncrypt(key, frame, 37, 24, pn, 2, &len);
+		if (!encrypted) { return -1; }
+		memcpy(test_digest, encrypted, len);
+		plain = funcs->CcmpDecrypt(key, encrypted, encrypted + 24, len - 24, &plainLen, false);
+		result = plain && plainLen == 13 && !memcmp(plain, frame + 32, 13) ? 0 : -1;
+		if (plain) { test_ops->_free(plain); }
+		test_ops->_free(encrypted);
+		return result;
+	}
+	return -1;
+}
 void test_notify(int32_t, const void *, size_t, void *pContext)
 {
 	if (pContext != (void *)0x1234) { test_live |= 0x80000000U; }
@@ -233,7 +286,7 @@ int32_t Esp32WifiRadioStatus(void) { return 0; }
 '''
 ROOTS = ('test_prepare', 'test_init', 'test_stop', 'test_other_stop', 'test_poweroff',
          'test_link', 'test_status', 'test_drain', 'test_post', 'test_leave_allocation',
-         'test_release_allocation', 'test_heap')
+         'test_release_allocation', 'test_heap', 'test_real_crypto')
 
 
 def build(out, prefix, package, opt):
@@ -254,17 +307,24 @@ def build(out, prefix, package, opt):
     source.write_text(SUPPORT)
     flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', '-msmall-data-limit=0', opt,
              '-ffunction-sections', '-fdata-sections', '-DESP32C6',
+             '-DuECC_ENABLE_VLI_API=1', '-I' + str(ROOT / 'micro-ecc'),
              '-I' + str(ROOT / 'RISCV/include'), '-I' + str(ROOT / 'include'),
              '-I' + str(ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include')]
     paths = [source, *[ROOT / 'RISCV/Espressif/src' / (x + '.cpp') for x in
              ('wifi_station_esp32c6', 'wifi_esp32c6', 'wifi_mem_esp32c6',
-              'wifi_ctrl_esp32c6', 'wifi_notify_esp32c6')],
+              'wifi_ctrl_esp32c6', 'wifi_notify_esp32c6', 'wifi_crypto_esp32c6')],
+             *[ROOT / p for p in ('src/device.cpp', 'src/device_intrf.cpp',
+                 'src/CppRuntimeOverload.cpp', 'src/crypto/crypto.cpp', 'src/crypto/crypto_default.cpp',
+                 'src/crypto/crypto_aes_modes.cpp', 'src/crypto/crypto_aes_soft.cpp',
+                 'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_softsha1.cpp',
+                 'src/isha1.c', 'src/crypto/crypto_softrng.cpp', 'src/crypto/crypto_uecc.cpp',
+                 'src/crypto/crypto_p256.cpp', 'micro-ecc/uECC.c')],
              ROOT / 'src/cfifo.c', ROOT / 'RISCV/src/iatomic.c']
     for path in paths:
         obj = out / (path.stem + '.o')
         cpp = path.suffix == '.cpp'
         extra = ['-std=gnu++23', '-fno-rtti', '-fno-exceptions'] if cpp else []
-        strict = ['-Wall', '-Wextra', '-Werror'] if path.name == 'wifi_station_esp32c6.cpp' else []
+        strict = ['-Wall', '-Wextra', '-Werror'] if path.name in ('wifi_station_esp32c6.cpp', 'wifi_crypto_esp32c6.cpp') else []
         subprocess.run([prefix + ('g++' if cpp else 'gcc'), *flags, *extra, *strict,
                         '-c', path, '-o', obj], check=True)
         objects.append(obj)
@@ -272,7 +332,7 @@ def build(out, prefix, package, opt):
     result = subprocess.run([prefix + 'g++', *flags, '-nostartfiles', '-nostdlib',
         '-Wl,--gc-sections,--no-relax,-Ttext=0x10000,-Tdata=0x40810000,-e,test_prepare',
         *['-Wl,-u,' + n for n in ROOTS], *objects, '-Wl,--start-group',
-        '-lstdc++', '-lc_nano', '-lgcc', '-lnosys', '-Wl,--end-group', '-o', elf],
+        '-lc_nano', '-lgcc', '-lnosys', '-Wl,--end-group', '-o', elf],
         capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError(result.stderr)
@@ -293,6 +353,12 @@ class Machine:
                     self.cpu.mem_write(seg['p_vaddr'], seg.data())
             self.symbols = {s.name: s['st_value'] for s in elf.get_section_by_name('.symtab')
                             .iter_symbols() if s.name and s['st_shndx'] != 'SHN_UNDEF'}
+            array = elf.get_section_by_name('.init_array')
+            constructors = array.data() if array else b''
+        # ResetEntry runs static constructors before entering the application.
+        for offset in range(0, len(constructors), 4):
+            self.symbols['test_constructor'] = struct.unpack_from('<I', constructors, offset)[0]
+            self.call('test_constructor')
         self.call('test_prepare')
 
     def read(self, name, size):
@@ -429,9 +495,37 @@ def check(elf):
     m = Machine(elf)
     m.put('test_null_crypto', 1)
     m.call('test_prepare')
-    assert m.call('test_init') == 0 and m.status()[0:2] == (1, 0x102)
-    assert m.steps() == []
-    cases += 1
+    assert m.call('test_init') == 1 and m.status() == (18, 0, 0, 1, 1)
+    assert m.read('wpa_crypto_funcs', 44) == m.read('test_config', 152)[4:48]
+    from cryptography.hazmat.primitives.cmac import CMAC
+    from cryptography.hazmat.primitives.ciphers import algorithms
+    from cryptography.hazmat.primitives.ciphers.aead import AESCCM, AESGCM
+    cmac = CMAC(algorithms.AES(bytes(16)))
+    cmac.update(b'')
+    expected = [hashlib.sha256(b'abc').digest(), hmac.digest(b'Jefe', b'abc', 'sha256'),
+                hashlib.pbkdf2_hmac('sha1', b'password', b'salt', 2, 32),
+                bytes.fromhex('66e94bd4ef8a2c3b884cfa59ca342b2e'), bytes(16), cmac.finalize(),
+                AESGCM(bytes(16)).encrypt(bytes(12), b'', b'')]
+    aad = b'\xd0\x40' + bytes(20)
+    encrypted = AESCCM(bytes(16), tag_length=8).encrypt(b'\x10' + bytes(6) + bytes(range(1, 7)), b'Hello, Wi-Fi!', aad)
+    expected.append(b'\xd0\x40' + bytes(22) + bytes.fromhex('060500a004030201') + encrypted)
+    for which, value in enumerate(expected):
+        assert m.call('test_real_crypto', which) == 0, which
+        assert m.read('test_digest', len(value)) == value, which
+    # Crypto stays live until vendor deinitialization succeeds.
+    m.put('test_cleanup_fail', 22)
+    assert m.call('test_stop') == 0
+    assert m.call('test_real_crypto', 0) == 0
+    m.put('test_cleanup_fail', 0)
+    assert m.call('test_stop') == 1
+    assert m.call('test_real_crypto', 0) == 0xffffffff
+    assert m.read('test_digest', 32) == bytes(32)
+    m.call('test_drain')
+    assert m.call('test_init') == 1
+    assert m.call('test_real_crypto', 0) == 0
+    m.call('test_drain')
+    assert m.call('test_stop') == 1
+    cases += 11
     m = Machine(elf)
     m.put('test_unsupported', 1)
     assert m.call('test_init') == 0 and m.status()[0:2] == (11, (-600) & 0xffffffff)

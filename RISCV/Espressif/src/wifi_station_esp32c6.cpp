@@ -101,6 +101,7 @@ static bool s_Timer;
 static bool s_Radio;
 static bool s_Notification;
 static bool s_Vendor;
+static bool s_Crypto;
 static bool s_Start;
 static bool s_Attached;
 static bool s_Busy;
@@ -316,6 +317,11 @@ static bool Cleanup(void)
 		}
 		s_Vendor = false;
 	}
+	if (s_Crypto)
+	{
+		Esp32WifiCryptoShutdown();
+		s_Crypto = false;
+	}
 	if (s_Notification)
 	{
 		if (!Esp32WifiNotifyShutdown())
@@ -395,10 +401,10 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	s_Status = { ESP32_WIFI_START_CONFIG, 0, 0, false, false };
 	crypto = pCfg ? pCfg->pCrypto : nullptr;
 	if (!pDev || pDev->DevIntrf.pDevData || !pCfg || !pCfg->pTimerCfg ||
-		!crypto || crypto->Size != sizeof(*crypto) || crypto->Version != 1 ||
+		(crypto && (crypto->Size != sizeof(*crypto) || crypto->Version != 1 ||
 		!crypto->HmacSha256 || !crypto->Pbkdf2Sha1 || !crypto->AesEncrypt ||
 		!crypto->AesDecrypt || !crypto->Omac || !crypto->CcmpDecrypt ||
-		!crypto->CcmpEncrypt || !crypto->Gmac || !crypto->Sha256 ||
+		!crypto->CcmpEncrypt || !crypto->Gmac || !crypto->Sha256)) ||
 		!pCfg->Country[0] || !pCfg->Country[1] || pCfg->Country[2] ||
 		(g_osi_funcs_p && g_osi_funcs_p != &s_Osi))
 	{
@@ -464,7 +470,18 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	// features, vendor NVS and disconnected power save. No hidden heap budget.
 	s_Config = {};
 	s_Config.pOsi = &s_Osi;
-	s_Config.Crypto = *crypto;
+	if (crypto)
+	{
+		s_Config.Crypto = *crypto;
+	}
+	else
+	{
+		if (!Esp32WifiCryptoInit(&s_Config.Crypto, &s_Osi))
+		{
+			return SetupFailure(ESP32_WIFI_START_CRYPTO, -8);
+		}
+		s_Crypto = true;
+	}
 	s_Config.StaticRx = 4;
 	s_Config.DynamicRx = 8;
 	s_Config.StaticTx = 4;

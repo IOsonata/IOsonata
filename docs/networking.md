@@ -238,9 +238,9 @@ This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
 The private startup implementation described below connects the system,
 diagnostic, fixed-memory, interrupt, timer, PHY/MAC, station-notification and
-control callbacks, together with the pinned regulatory tables. WPA callbacks,
-scan/connection control, association and a complete firmware link remain to be
-implemented. There is no Wi-Fi application to flash yet.
+control and crypto callbacks, together with the pinned regulatory tables.
+WPA supplicant integration, scan/connection control, association and a complete
+firmware link remain to be implemented. There is no Wi-Fi application to flash yet.
 
 ### ESP32-C6 station startup
 
@@ -248,8 +248,9 @@ The private [startup implementation](../RISCV/Espressif/src/wifi_station_esp32c6
 follows the existing controller initialization and `NetIntrf` attach pattern.
 `Esp32WifiStationInit()` accepts a `NetIntrfDev_t` and
 `Esp32WifiStationCfg_t`. The configuration supplies fixed HP SRAM pools, an
-unused protocol Timer device, a complete vendor crypto callback table, a
-country code, and event handlers. It is an internal C6 integration step;
+unused protocol Timer device, a country code, and event handlers. A null
+`pCrypto` selects the IOsonata crypto adapter; a supplied version-1 callback
+table must still contain every operation. It is an internal C6 integration step;
 the portable station configuration and C++ wrapper are not implemented yet.
 
 One foreground owner runs initialization, shutdown and deferred Wi-Fi work.
@@ -273,7 +274,7 @@ before shutdown.
 The first startup failure and its stage are retained in
 `Esp32WifiStationStatus()`, with a separate cleanup error. Both are printed
 through the configured SysLog. Cleanup stops the radio, detaches frames before
-vendor deinitialization, and then releases notifications, protocol timers,
+vendor deinitialization, and then releases the owned crypto adapter, notifications, protocol timers,
 radio resources, interrupts and the LF request. A refused cleanup retains
 ownership so shutdown can be retried; callers must keep the device, pool
 buffers and callback context alive while `bOwned` is true. Outstanding pool
@@ -281,28 +282,64 @@ blocks also prevent ownership release. Drain accepted foreground events before
 another initialization. Unsupported generic queues, event groups and retention
 operations report failure instead of claiming support.
 
-`Esp32WifiCrypto_t` only declares the pinned version-1 vendor ABI. Startup
-rejects a missing table or any missing operation. A production provider using
-the existing IOsonata crypto implementation and the WPA supplicant integration
-are still required. No authentication bypass or placeholder crypto operation
-is supplied by the library. Scan, SSID configuration, connection/reconnection
-and shared-IP activation are not started by this code.
+The private [crypto adapter](../RISCV/Espressif/src/wifi_crypto_esp32c6.cpp)
+implements the nine version-1 vendor callbacks with a normal `Crypto` object:
+vector SHA-256/HMAC-SHA-256, PBKDF2-HMAC-SHA-1, AES-128 CBC encryption/decryption,
+AES-128 CMAC, CCMP encryption/decryption and AES-128 GMAC. Target selection stays
+inside `Crypto`: C6 uses its existing AES/SHA-256 hardware path and software
+SHA-1. The adapter composes vector HMAC and PBKDF2 over those operations without
+changing the crypto engines. Initialization failure reports stage
+`ESP32_WIFI_START_CRYPTO` (19), error -8. The adapter remains available if
+vendor stop or deinitialization fails, and is disabled after vendor release.
+
+Hash and derivation scratch storage is bounded on the stack. Returned CCMP
+buffers come from the station's fixed pools and are released through the same
+OS free callback. Authentication or engine failure returns an error, clears
+the output, and wipes allocated plaintext before releasing it. No random
+source, protocol timer or interrupt masking is added by the adapter.
+
+The pinned C6 CCMP encryption ABI reserves eight bytes between the input MAC
+header and plaintext; its `Len` excludes that gap. The adapter preserves that
+convention and returns header, CCMP header, ciphertext and eight-byte MIC.
+PN is supplied most significant byte first. Nonce, AAD and MIC processing are
+covered for management, data and QoS/Addr4 frames. PN allocation and replay
+state remain with the MAC/supplicant. GMAC accepts a 12-byte nonce and AES-128;
+ESP-NOW and protocol-version-1 CCMP frames are unsupported. This is the crypto
+callback integration, not the WPA supplicant. Scan, SSID configuration,
+connection/reconnection and shared-IP activation are not started by this code.
+
+```sh
+python3 tests/esp32/run_wifi_crypto.py
+```
+
+The crypto test compares all nine callbacks with OpenSSL at O0, Os and O2,
+using both the generic software binding and the existing C6 AES/SHA register
+model under AddressSanitizer and UndefinedBehaviorSanitizer. It checks vector
+splits, hash/HMAC block boundaries, WPA 4096-iteration derivation, in-place CBC,
+CCMP frame formatting and MIC rejection, pool exhaustion, ISR refusal and
+shutdown/reinitialization. C6 engine timeouts must fail without exposing output
+or retaining pool blocks. These are functional/model checks, not RF or hardware
+validation.
 
 ```sh
 python3 tests/esp32/run_wifi_station.py
 ```
 
-The RV32 check passes 40 startup, configuration and cleanup cases at both O0
+The RV32 check passes 50 startup, configuration and cleanup cases at both O0
 and Os. It executes the production startup, frame, fixed-memory, control and
 notification code with the pinned archive's actual OS registration and
 configuration readers. It covers failure at each exercised setup stage,
 retained resources after cleanup failure, retry, repeated initialization,
 link notifications, pending events and `DeviceIntrf` PowerOff. Radio commands
-and hardware acquisition/release are observed fixtures; crypto callbacks in
-this test fail if called and are verified never to execute. No actual vendor
-radio initialization, RF calibration, WPA exchange, association, DHCP or board
-test is claimed. The managed C6 library includes the new source and private
-header. Existing drivers and the application event loop are unchanged.
+and hardware acquisition/release are observed fixtures. Override-table cases
+verify that startup does not invoke cryptography; default-table cases execute
+all nine production callbacks after the vendor's actual registration function
+copies the 44-byte table. These RV32 calls use the generic software crypto
+binding; the C6 binding is exercised by the register-model test above. Static
+constructors run as they do at startup, and no heap calls are allowed. No actual
+vendor radio initialization, RF calibration, WPA exchange, association, DHCP or
+board test is claimed. The managed C6 library includes the adapter and its
+private header. Existing drivers and the application event loop are unchanged.
 
 ### ESP32-C6 foreground control
 

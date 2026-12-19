@@ -54,6 +54,7 @@ def main():
                  '-fno-pic', '-fno-pie', '-D_LIBCPP_HAS_NO_THREADS']
     flags.extend(['-DESP32C6', '-Iinclude', '-IRISCV/include', '-IRISCV/Espressif/include',
                   '-IRISCV/Espressif/ESP32C/ESP32C6/lib/include',
+                  '-Imicro-ecc', '-DuECC_ENABLE_VLI_API=1',
                   '-ffunction-sections', '-fdata-sections', '-Os'])
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
@@ -77,7 +78,16 @@ def main():
                     'RISCV/Espressif/src/wifi_log_esp32c6.cpp',
                     'src/syslog.cpp', 'src/device_intrf.cpp', 'RISCV/src/iatomic.c',
                     'RISCV/Espressif/src/wifi_station_esp32c6.cpp',
-                    'RISCV/Espressif/src/system_lfclock_esp32.c'):
+                    'RISCV/Espressif/src/system_lfclock_esp32.c',
+                    'RISCV/Espressif/src/wifi_crypto_esp32c6.cpp',
+                    'RISCV/Espressif/src/crypto_esp32.cpp',
+                    'RISCV/Espressif/src/crypto_rng_esp32c6.cpp',
+                    'src/device.cpp', 'src/crypto/crypto.cpp',
+                    'src/crypto/crypto_aes_modes.cpp', 'src/crypto/crypto_aes_soft.cpp',
+                    'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_softsha1.cpp',
+                    'src/isha1.c', 'src/crypto/crypto_softrng.cpp',
+                    'src/crypto/crypto_uecc.cpp', 'src/crypto/crypto_p256.cpp',
+                    'micro-ecc/uECC.c', 'src/CppRuntimeOverload.cpp'):
             obj = out / (Path(src).stem + '.o')
             compiler = cxx + ['-std=gnu++23', '-fno-exceptions', '-fno-rtti'] if src.endswith('.cpp') else cc
             subprocess.run([*compiler, *flags, '-c', src, '-o', obj], cwd=ROOT, check=True)
@@ -99,7 +109,8 @@ def main():
         control = symbols(nm, objects[18])
         logging = symbols(nm, objects[20])
         station = symbols(nm, objects[24])
-        roots = [name for table in (frame, events, memory, interrupts, timers, system, radio, notify, control, logging, station)
+        crypto = symbols(nm, objects[26])
+        roots = [name for table in (frame, events, memory, interrupts, timers, system, radio, notify, control, logging, station, crypto)
                  for name, kind in table.items() if kind == 'T']
         if not roots:
             sys.exit('Missing frame driver entry points')
@@ -113,10 +124,10 @@ def main():
                      'Esp32C3ClearSourceIrqHandler'):
             if linked.get(name) != 'T':
                 sys.exit(f'Missing code for {name}')
-        # This relocatable link intentionally leaves the C runtime to the
-        # application link. Queue copies may emit these compiler calls.
-        runtime = {'memcpy', 'memset', '__udivdi3', '__umoddi3'}
-        for table in (events, memory, interrupts, timers, system, radio, notify, control, logging, station):
+        # This relocatable link intentionally leaves the C/C++ startup runtime to the
+        # application link, including destructor registration and the DSO marker.
+        runtime = {'memcpy', 'memset', 'strlen', 'atexit', '__cxa_atexit', '__dso_handle', '__udivdi3', '__umoddi3'}
+        for table in (events, memory, interrupts, timers, system, radio, notify, control, logging, station, crypto):
             for name, kind in table.items():
                 if kind == 'U' and name not in runtime and linked.get(name, 'U') == 'U':
                     sys.exit(f'Missing Wi-Fi callback function or state: {name}')
