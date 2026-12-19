@@ -41,6 +41,11 @@
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
+			<name>include/crypto/crypto_softsha1.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto_softsha1.h</locationURI>
+		</link>
+		<link>
 			<name>include/crypto/crypto_softsha256.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto_softsha256.h</locationURI>
@@ -344,6 +349,11 @@
 			<name>src/crypto</name>
 			<type>2</type>
 			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto_softsha1.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_softsha1.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/crypto/crypto_softsha256.cpp</name>
