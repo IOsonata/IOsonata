@@ -187,6 +187,7 @@ static volatile int s_NvmResult = 0;
 // Handed back to MPSL, which reads it after the callback returns.
 static mpsl_timeslot_signal_return_param_t s_NvmRetParam;
 static mpsl_timeslot_request_t s_NvmNextReq;
+static volatile bool s_bNvmRequest = false;
 
 // What the callback saw. Recorded rather than printed: it runs at timeslot
 // priority, where sending anything to a UART would overstay the window.
@@ -238,6 +239,7 @@ static void NvmOpFinish(int Res)
 	}
 
 	s_pNvmOp = nullptr;
+	s_bNvmRequest = false;
 
 	if (op->Done != nullptr)
 	{
@@ -276,11 +278,11 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 			}
 			else
 			{
-				// More to do, an nRF52 page erase for one. Ask for another
-				// window to carry on in.
+				// EARLIEST is not allowed inside a timeslot. End this
+				// window; SESSION_IDLE will wake the low-priority handler.
 				NvmBuildReq(&s_NvmNextReq, remainUs);
-				s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_REQUEST;
-				s_NvmRetParam.params.request.p_next = &s_NvmNextReq;
+				s_bNvmRequest = true;
+				s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_END;
 			}
 			break;
 		}
@@ -288,12 +290,14 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 		case MPSL_TIMESLOT_SIGNAL_BLOCKED:
 		case MPSL_TIMESLOT_SIGNAL_CANCELLED:
 			s_NvmSigBlocked = s_NvmSigBlocked + 1;
-			// Could not be scheduled. Ask again; if it keeps failing the
-			// caller gives up on its own bounded wait.
-			NvmBuildReq(&s_NvmNextReq, s_pNvmOp != nullptr ?
-						s_pNvmOp->StepBudgetUs : MPSL_TIMESLOT_LENGTH_MIN_US);
-			s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_REQUEST;
-			s_NvmRetParam.params.request.p_next = &s_NvmNextReq;
+			// Low-priority signals must return NONE. Submit the retry
+			// only after mpsl_low_priority_process has returned.
+			if (s_pNvmOp != nullptr)
+			{
+				NvmBuildReq(&s_NvmNextReq, s_pNvmOp->StepBudgetUs);
+				s_bNvmRequest = true;
+			}
+			s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_NONE;
 			break;
 
 		case MPSL_TIMESLOT_SIGNAL_SESSION_IDLE:
@@ -309,7 +313,9 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 			s_NvmResult = -EIO;
 			s_bNvmDone = true;
 			NvmOpFinish(-EIO);
-			s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_END;
+			// INVALID_RETURN has already ended the slot. Returning END
+			// again can produce another invalid return indefinitely.
+			s_NvmRetParam.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_NONE;
 			break;
 	}
 
@@ -321,6 +327,29 @@ static mpsl_timeslot_signal_return_param_t *NvmTimeslotCb(
 	}
 
 	return &s_NvmRetParam;
+}
+
+// Retry after MPSL has finished its low-priority callbacks. SDC's existing
+// entry guard prevents this interrupt from preempting controller calls.
+static void NvmTimeslotRequest(void)
+{
+	int32_t res;
+
+	if (s_bNvmRequest == false || s_pNvmOp == nullptr ||
+		s_bNvmSessionOpen == false)
+	{
+		return;
+	}
+
+	s_bNvmRequest = false;
+	res = mpsl_timeslot_request(s_NvmSessionId, &s_NvmNextReq);
+	if (res != 0)
+	{
+		s_NvmResult = -EIO;
+		s_bNvmDone = true;
+		NvmOpFinish(-EIO);
+		__SEV();
+	}
 }
 
 // What the memory interface calls. One operation at a time, which the
@@ -373,6 +402,7 @@ static int NvmArbiterRun(void *pRequest)
 			// Detach first: a late grant then finds no work, reports done
 			// and ends its window without touching anything of ours.
 			s_pNvmOp = nullptr;
+			s_bNvmRequest = false;
 
 			DEBUG_PRINTF("MPSL nvm: timeout, start %lu blocked %lu other %lu\r\n",
 						 (unsigned long)s_NvmSigStart,
@@ -683,6 +713,7 @@ void MPSL_LOW_PRIO_IRQHandler(void)
 {
 	DEBUG_PRINTF("mpsl_low_priority_process\r\n");
 	mpsl_low_priority_process();
+	NvmTimeslotRequest();
 }
 
 #ifdef NRF54L_SERIES
