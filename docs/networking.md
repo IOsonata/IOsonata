@@ -224,8 +224,8 @@ unnecessary. For offline installation, pass `--source DIR` with the three
 checkouts named `esp32-wifi-lib`, `esp-phy-lib` and `esp-idf` under DIR at
 the revisions listed in the manifest.
 
-The test compiles the IOsonata frame driver, foreground radio processor,
-application event queue, CFifo, shared PHY and system clock code.
+The test compiles the IOsonata station startup, frame driver, foreground radio
+processor, application event queue, CFifo, shared PHY and system clock code.
 A relocatable link checks the frame, station control and ROM symbols and
 prints remaining imports. Both radios use the [shared PHY callback](../RISCV/Espressif/src/phy_esp32.cpp).
 Espressif's `phy_get_xtal_freq` uses the reference frequency in MHz to select
@@ -236,11 +236,73 @@ selected. An RC descriptor does not specify the crystal frequency.
 
 This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
-The remaining station OS callbacks, radio initialization, country selection,
-scanning, WPA authentication and association still need integration. The
-system, diagnostic, fixed-memory, interrupt, timer, PHY/MAC, station-notification
-and control callbacks below are included in this link check, together with the
-pinned regulatory tables. There is no Wi-Fi application to flash yet.
+The private startup implementation described below connects the system,
+diagnostic, fixed-memory, interrupt, timer, PHY/MAC, station-notification and
+control callbacks, together with the pinned regulatory tables. WPA callbacks,
+scan/connection control, association and a complete firmware link remain to be
+implemented. There is no Wi-Fi application to flash yet.
+
+### ESP32-C6 station startup
+
+The private [startup implementation](../RISCV/Espressif/src/wifi_station_esp32c6.cpp)
+follows the existing controller initialization and `NetIntrf` attach pattern.
+`Esp32WifiStationInit()` accepts a `NetIntrfDev_t` and
+`Esp32WifiStationCfg_t`. The configuration supplies fixed HP SRAM pools, an
+unused protocol Timer device, a complete vendor crypto callback table, a
+country code, and event handlers. It is an internal C6 integration step;
+the portable station configuration and C++ wrapper are not implemented yet.
+
+One foreground owner runs initialization, shutdown and deferred Wi-Fi work.
+Startup binds the version-8 OS table, holds the already calibrated LF source,
+and configures RAM-only vendor settings, station mode, the supplied country
+with 802.11d enabled, and no power saving. The initial buffer settings use four
+static RX buffers, eight dynamic RX buffers, four static TX buffers, five RX
+management buffers and eight short management buffers. Aggregation and vendor
+NVS are disabled. Actual pool sizes and the complete radio memory budget still
+need validation during radio initialization; startup does not allocate a heap.
+Simple elapsed-time waits continue using SYSTIMER. The existing protocol Timer
+adapter supplies scheduled radio callbacks.
+
+After `esp_wifi_start()` succeeds, the existing frame driver attaches and its
+`DeviceIntrf` PowerOff callback stops the station. Startup success does not mean
+association: link stays down until a connected notification. Disconnection and
+station-stop notifications clear link state. Notification handlers must defer
+any shutdown request until they return. Stop IP and finish frame transfers
+before shutdown.
+
+The first startup failure and its stage are retained in
+`Esp32WifiStationStatus()`, with a separate cleanup error. Both are printed
+through the configured SysLog. Cleanup stops the radio, detaches frames before
+vendor deinitialization, and then releases notifications, protocol timers,
+radio resources, interrupts and the LF request. A refused cleanup retains
+ownership so shutdown can be retried; callers must keep the device, pool
+buffers and callback context alive while `bOwned` is true. Outstanding pool
+blocks also prevent ownership release. Drain accepted foreground events before
+another initialization. Unsupported generic queues, event groups and retention
+operations report failure instead of claiming support.
+
+`Esp32WifiCrypto_t` only declares the pinned version-1 vendor ABI. Startup
+rejects a missing table or any missing operation. A production provider using
+the existing IOsonata crypto implementation and the WPA supplicant integration
+are still required. No authentication bypass or placeholder crypto operation
+is supplied by the library. Scan, SSID configuration, connection/reconnection
+and shared-IP activation are not started by this code.
+
+```sh
+python3 tests/esp32/run_wifi_station.py
+```
+
+The RV32 check passes 40 startup, configuration and cleanup cases at both O0
+and Os. It executes the production startup, frame, fixed-memory, control and
+notification code with the pinned archive's actual OS registration and
+configuration readers. It covers failure at each exercised setup stage,
+retained resources after cleanup failure, retry, repeated initialization,
+link notifications, pending events and `DeviceIntrf` PowerOff. Radio commands
+and hardware acquisition/release are observed fixtures; crypto callbacks in
+this test fail if called and are verified never to execute. No actual vendor
+radio initialization, RF calibration, WPA exchange, association, DHCP or board
+test is claimed. The managed C6 library includes the new source and private
+header. Existing drivers and the application event loop are unchanged.
 
 ### ESP32-C6 foreground control
 
@@ -296,9 +358,9 @@ SHA-256 check. Run it again before running
 `python3 tests/esp32/run_wifi_regulatory.py`. At O0 and Os, this check compares
 all 748 emitted table bytes with that source and executes the actual archive's
 country lookup for every entry and three invalid inputs. Both symbols are
-read-only and resolve in the station archive link. Applying the application's
-country and verifying channel/TX-power behavior on hardware remain part of
-station startup and board validation.
+read-only and resolve in the station archive link. The private startup code
+passes the application's country to the vendor. Channel and TX-power behavior
+still require hardware validation.
 
 ### ESP32-C6 system services
 
@@ -522,12 +584,10 @@ to the foreground owner and use no interrupt masking. Existing UART, I2C, SPI,
 timer and Bluetooth drivers are unchanged.
 
 The [private callback declarations](../RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_osi_esp32c6.h)
-match ESP-IDF v5.5.1's C6 version-8 table. The station owner must still provide
-the remaining callbacks and integrate radio/PHY startup,
-country selection, scanning, WPA authentication and association. This queue and
-completion implementation does not make the whole station OS table usable yet. The
-processor is included in the managed C6 library, but no station startup
-calls it yet.
+match ESP-IDF v5.5.1's C6 version-8 table. The private station startup now binds
+this processor together with the other adapters. It reports unsupported queue,
+event-group and retention requests explicitly. Scanning, WPA authentication,
+association and radio validation remain separate work.
 
 ```sh
 python3 -m pip install unicorn pyelftools
@@ -601,9 +661,10 @@ the input is disabled.
 Because the vendor registration callbacks return void, the station owner must
 check `Esp32WifiInterruptStatus()` after setup and unwind on failure. It reports
 uninitialized state, invalid arguments/order, occupied interrupts or exhausted
-lock handles. Errors remain recorded until shutdown and initialization. Radio
-startup still needs to call this adapter and the remaining OS callbacks.
-Existing UART, I2C, SPI, timer, Bluetooth and vector implementations are unchanged.
+lock handles. Errors remain recorded until shutdown and initialization. The
+private station startup calls this adapter before the vendor and checks its
+status after vendor commands. Existing UART, I2C, SPI, timer, Bluetooth and
+vector implementations are unchanged.
 
 ```sh
 python3 -m pip install unicorn pyelftools
@@ -672,8 +733,8 @@ shutdown and initialization. The station must check the status during startup
 and operation. Stop radio producers before shutdown; shutdown is refused from
 a running timer callback. Queued wake events hold no vendor timer pointer and
 cannot call a released timer. Keep the owner queue until its accepted events
-have been consumed. The station startup/shutdown implementation still needs to
-connect this lifecycle and the remaining OS callbacks.
+have been consumed. The private station startup/shutdown implementation now
+connects this lifecycle and checks the adapter status after vendor commands.
 
 ```sh
 python3 -m pip install unicorn pyelftools
@@ -743,8 +804,9 @@ check ownership during allocation, release, clearing and copying; 1,000 mixed
 operations per build check data and free-capacity accounting. The object check
 rejects heap/atomic-helper imports and CSR instructions. This tests the pool
 implementation, not C6 interrupt latency or station startup. The memory module
-is included in the managed C6 library and partial archive link; the station
-owner still needs to configure and call it during radio initialization.
+is included in the managed C6 library and partial archive link. The private
+station startup initializes the caller's pools before vendor initialization and
+refuses ownership release while any pool blocks remain allocated.
 
 ## nRF71 Wi-Fi
 

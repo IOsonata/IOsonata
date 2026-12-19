@@ -2537,6 +2537,16 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_log_esp32c6.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/net/wifi_station_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_station_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/net/wifi_station_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_station_esp32c6.h</locationURI>
+		</link>
+		<link>
 			<name>src/net/wifi_sys_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_sys_esp32c6.cpp</locationURI>
