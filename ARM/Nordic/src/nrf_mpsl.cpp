@@ -503,6 +503,9 @@ bool MpslInit(void)
 #if defined(NRF52_SERIES)
 	bool externalClock;
 #endif
+#if defined(NRF54L_SERIES)
+	uint32_t grtcWakeTime;
+#endif
 
 	// Set default clock based on system oscillator settings
 	if (lfosc->Type == OSC_TYPE_RC)
@@ -547,13 +550,25 @@ bool MpslInit(void)
 
 	// Initialize Nordic multi-protocol support library (MPSL)
 #ifdef NRF54L_SERIES
-	//NVIC_DisableIRQ(GRTC_3_IRQn);
-	//NVIC_SetPriority(GRTC_3_IRQn, MPSL_HIGH_IRQ_PRIORITY);
-	//NVIC_EnableIRQ(GRTC_3_IRQn);
-	//NRF_GRTC->INTENSET3 = 0xF80;
-	NRF_GRTC->MODE |= 2;
-	NRF_GRTC->TASKS_START = 1;
-
+	// MPSL requires SYSCOUNTER to remain active while the CPU is awake.
+	// TIMEOUT must exceed WAKETIME; the reset values (0 and 1) can
+	// make GRTC miss compare events. Use at least the
+	// nrfx default wake time of four LFCLK cycles, with one cycle of
+	// guard time. Preserve longer settings from an existing GRTC user.
+	grtcWakeTime = NRF_GRTC->WAKETIME;
+	if (grtcWakeTime < 4U)
+	{
+		grtcWakeTime = 4U;
+	}
+	// Extend the timeout before increasing the wake time.
+	if (NRF_GRTC->TIMEOUT <= grtcWakeTime)
+	{
+		NRF_GRTC->TIMEOUT = grtcWakeTime + 1U;
+	}
+	NRF_GRTC->WAKETIME = grtcWakeTime;
+	NRF_GRTC->MODE |= GRTC_MODE_SYSCOUNTEREN_Msk |
+		(GRTC_MODE_AUTOEN_CpuActive << GRTC_MODE_AUTOEN_Pos);
+	NRF_GRTC->TASKS_START = 1U;
 
 	// Check mpsl_init before the latency call, which used to overwrite res and
 	// leave the check below testing the wrong result: a failed mpsl_init went
