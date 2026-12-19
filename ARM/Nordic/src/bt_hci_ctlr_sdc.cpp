@@ -166,6 +166,8 @@ static inline size_t BtHciCtlrSendData(BtHciCtlrDev_t * const pDev, void *pData,
 
 void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 {
+	volatile nRFRadioTrace_t *trace = nRFxRadioTraceGet();
+
 	if (pDev == nullptr || pDev->RxHandler == nullptr)
 	{
 		return;
@@ -187,6 +189,11 @@ void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 	// the API asks for.
 	uint8_t mtype = SDC_HCI_MSG_TYPE_NONE;
 
+	if (trace != nullptr)
+	{
+		trace->SdcProcessStage = NRF_RADIO_TRACE_SDC_ENTER;
+	}
+
 	// Drain every queued message. The controller can queue several at once,
 	// for example a command completion followed by an Encryption Change event
 	// during pairing; stopping after one strands the later packets.
@@ -197,15 +204,44 @@ void BtHciCtlrProcess(BtHciCtlrDev_t * const pDev)
 
 		if (!BtHciSdcEnter(&state))
 		{
+			if (trace != nullptr)
+			{
+				trace->SdcProcessStage = NRF_RADIO_TRACE_SDC_IDLE;
+			}
 			return;
 		}
+		if (trace != nullptr)
+		{
+			trace->SdcGetResult = INT32_MIN;
+			trace->SdcProcessStage = NRF_RADIO_TRACE_SDC_GET;
+		}
 		res = sdc_hci_get(buf, &mtype);
+		if (trace != nullptr)
+		{
+			trace->SdcGetResult = res;
+			trace->SdcProcessStage = NRF_RADIO_TRACE_SDC_ENTER;
+		}
 		BtHciSdcLeave(state);
 		if (res != 0)
 		{
 			break;
 		}
+		if (trace != nullptr)
+		{
+			trace->SdcMessages = trace->SdcMessages + 1;
+			trace->SdcMessageType = mtype;
+			trace->SdcEvent = mtype == SDC_HCI_MSG_TYPE_EVT ? buf[0] : 0;
+			trace->SdcProcessStage = NRF_RADIO_TRACE_SDC_DISPATCH;
+		}
 		pDev->RxHandler(pDev, mtype == SDC_HCI_MSG_TYPE_EVT, buf);
+		if (trace != nullptr)
+		{
+			trace->SdcProcessStage = NRF_RADIO_TRACE_SDC_ENTER;
+		}
+	}
+	if (trace != nullptr)
+	{
+		trace->SdcProcessStage = NRF_RADIO_TRACE_SDC_IDLE;
 	}
 }
 
@@ -633,6 +669,7 @@ static uint8_t BtHciSdcCommand(BtHciDevice_t * const pDev, uint16_t OpCode, cons
 
 uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void *pParam, uint8_t ParamLen, void *pRet, uint8_t RetLen)
 {
+	volatile nRFRadioTrace_t *trace = nRFxRadioTraceGet();
 	uint32_t state;
 	uint8_t res;
 
@@ -640,7 +677,22 @@ uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void
 	{
 		return BT_HCI_ERR_COMMAND_DISALLOWED;
 	}
+	if (trace != nullptr)
+	{
+		trace->SdcCommandCalls = trace->SdcCommandCalls + 1;
+		trace->SdcCommandOpcode = OpCode;
+		trace->SdcCommandResult = INT32_MIN;
+		trace->SdcCommandIpsr = __get_IPSR();
+		trace->SdcCommandPrimask = __get_PRIMASK();
+		trace->SdcCommandBasepri = state;
+		trace->SdcCommandActive = 1;
+	}
 	res = BtHciSdcCommand(pDev, OpCode, pParam, ParamLen, pRet, RetLen);
+	if (trace != nullptr)
+	{
+		trace->SdcCommandResult = res;
+		trace->SdcCommandActive = 0;
+	}
 	BtHciSdcLeave(state);
 	return res;
 }
@@ -923,12 +975,23 @@ static void BtStackRandPrioLowGetBlocking(uint8_t *pBuff, uint8_t Len)
 
 static void BtStackSdcCB()
 {
+	volatile nRFRadioTrace_t *trace = nRFxRadioTraceGet();
+
+	if (trace != nullptr)
+	{
+		trace->SdcCallbackCalls = trace->SdcCallbackCalls + 1;
+		trace->SdcCallbackActive = 1;
+	}
 	if (s_pBtHciCtlrSdc != nullptr && s_pBtHciCtlrSdc->OnWake != nullptr)
 	{
 		s_pBtHciCtlrSdc->OnWake();
 	}
 
 	BtHciCtlrProcess(s_pBtHciCtlrSdc);
+	if (trace != nullptr)
+	{
+		trace->SdcCallbackActive = 0;
+	}
 }
 
 static void BtHciCtlrSdcEventConfig(void)

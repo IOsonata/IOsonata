@@ -1018,9 +1018,19 @@ void SWI00_IRQHandler(void)
 void MPSL_LOW_PRIO_IRQHandler(void)
 #endif
 {
+	volatile nRFRadioTrace_t *trace = s_pRadioTrace;
+
+	if (trace != nullptr)
+	{
+		trace->LowEnter = trace->LowEnter + 1;
+	}
 	s_MpslLowIrqCount = s_MpslLowIrqCount + 1;
 	DEBUG_PRINTF("mpsl_low_priority_process\r\n");
 	mpsl_low_priority_process();
+	if (trace != nullptr)
+	{
+		trace->LowExit = trace->LowExit + 1;
+	}
 }
 
 #ifdef NRF54L_SERIES
@@ -1029,9 +1039,19 @@ void RADIO_0_IRQHandler(void)
 void RADIO_IRQHandler(void)
 #endif
 {
+	volatile nRFRadioTrace_t *trace = s_pRadioTrace;
+
+	if (trace != nullptr)
+	{
+		trace->RadioEnter = trace->RadioEnter + 1;
+	}
 	s_MpslRadioIrqCount = s_MpslRadioIrqCount + 1;
 	DEBUG_PRINTF("MPSL_IRQ_RADIO_Handler\r\n");
 	MPSL_IRQ_RADIO_Handler();
+	if (trace != nullptr)
+	{
+		trace->RadioExit = trace->RadioExit + 1;
+	}
 }
 
 // The nRF5340 network core names the vector CLOCK_POWER, as the nRF54L does.
@@ -1047,12 +1067,22 @@ void nRFClockIrqHandler(void)
 void POWER_CLOCK_IRQHandler()
 #endif
 {
+	volatile nRFRadioTrace_t *trace = s_pRadioTrace;
+
+	if (trace != nullptr)
+	{
+		trace->ClockEnter = trace->ClockEnter + 1;
+	}
 	DEBUG_PRINTF("MPSL_IRQ_CLOCK_Handler\r\n");
 	s_MpslClockIrqCount = s_MpslClockIrqCount + 1;
 #if defined(NRF52_SERIES)
 	MpslLfCalibrationIrq();
 #endif
 	MPSL_IRQ_CLOCK_Handler();
+	if (trace != nullptr)
+	{
+		trace->ClockExit = trace->ClockExit + 1;
+	}
 }
 
 #ifdef NRF54L_SERIES
@@ -1061,9 +1091,19 @@ void GRTC_3_IRQHandler(void)
 void RTC0_IRQHandler(void)
 #endif
 {
+	volatile nRFRadioTrace_t *trace = s_pRadioTrace;
+
+	if (trace != nullptr)
+	{
+		trace->RtcEnter = trace->RtcEnter + 1;
+	}
 	s_MpslRtcIrqCount = s_MpslRtcIrqCount + 1;
 	DEBUG_PRINTF("MPSL_IRQ_RTC0_Handler\r\n");
 	MPSL_IRQ_RTC0_Handler();
+	if (trace != nullptr)
+	{
+		trace->RtcExit = trace->RtcExit + 1;
+	}
 }
 
 #ifdef NRF54L15_XXAA
@@ -1072,9 +1112,19 @@ void TIMER10_IRQHandler(void)
 void TIMER0_IRQHandler(void)
 #endif
 {
+	volatile nRFRadioTrace_t *trace = s_pRadioTrace;
+
+	if (trace != nullptr)
+	{
+		trace->TimerEnter = trace->TimerEnter + 1;
+	}
 	s_MpslTimerIrqCount = s_MpslTimerIrqCount + 1;
 	DEBUG_PRINTF("TIMER10_IRQHandler\r\n");
 	MPSL_IRQ_TIMER0_Handler();
+	if (trace != nullptr)
+	{
+		trace->TimerExit = trace->TimerExit + 1;
+	}
 }
 
 #if defined(NRF54L_SERIES)

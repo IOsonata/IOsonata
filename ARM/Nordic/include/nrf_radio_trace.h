@@ -8,8 +8,15 @@ MIT License. Copyright (c) 2026, I-SYST inc. See LICENSE.
 
 #include <stdint.h>
 
+#define NRF_RADIO_TRACE_VERSION 2U
+
 #define NRF_RADIO_TRACE_ASSERT_MPSL 1U
 #define NRF_RADIO_TRACE_ASSERT_SDC 2U
+
+#define NRF_RADIO_TRACE_SDC_IDLE 0U
+#define NRF_RADIO_TRACE_SDC_ENTER 1U
+#define NRF_RADIO_TRACE_SDC_GET 2U
+#define NRF_RADIO_TRACE_SDC_DISPATCH 3U
 
 // No key material or random bytes are recorded. Values are written separately;
 // a live reader can observe an interrupt between fields.
@@ -29,6 +36,32 @@ typedef struct {
 	uint32_t AssertPrimask;
 	uint32_t AssertBasepri;
 	char AssertFile[48];
+	// Each IRQ writes only its own pair. A higher-priority IRQ can nest
+	// without overwriting the interrupted handler's progress. Counts wrap.
+	uint32_t LowEnter;
+	uint32_t LowExit;
+	uint32_t RadioEnter;
+	uint32_t RadioExit;
+	uint32_t ClockEnter;
+	uint32_t ClockExit;
+	uint32_t RtcEnter;
+	uint32_t RtcExit;
+	uint32_t TimerEnter;
+	uint32_t TimerExit;
+	uint32_t SdcCallbackActive;
+	uint32_t SdcCallbackCalls;
+	uint32_t SdcProcessStage;
+	uint32_t SdcMessages;
+	uint32_t SdcMessageType;
+	uint32_t SdcEvent;
+	int32_t SdcGetResult;
+	uint32_t SdcCommandActive;
+	uint32_t SdcCommandCalls;
+	uint32_t SdcCommandOpcode;
+	int32_t SdcCommandResult;
+	uint32_t SdcCommandIpsr;
+	uint32_t SdcCommandPrimask;
+	uint32_t SdcCommandBasepri;
 } nRFRadioTrace_t;
 
 // Optional diagnostics, not required by the controller. Set once, before
