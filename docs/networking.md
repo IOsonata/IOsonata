@@ -218,14 +218,16 @@ python3 tests/esp32/run_c6_wifi_archive.py
 
 The installer checks the SHA-256 of each file against the
 [manifest](../Installer/esp32_wifi_files.json). It installs the ESP-IDF
-v5.5.1 station and PHY archives, ROM maps, regulatory reference and licenses under
+v5.5.1 station and PHY archives, ROM maps, regulatory reference, selected WPA
+sources and licenses under
 `external/esp32-wifi` beside IOsonata. A full ESP-IDF installation is
 unnecessary. For offline installation, pass `--source DIR` with the three
 checkouts named `esp32-wifi-lib`, `esp-phy-lib` and `esp-idf` under DIR at
 the revisions listed in the manifest.
 
 The test compiles the IOsonata station startup, frame driver, foreground radio
-processor, application event queue, CFifo, shared PHY and system clock code.
+processor, application event queue, CFifo, shared PHY, system clock code,
+WPA2 supplicant and station requests.
 A relocatable link checks the frame, station control and ROM symbols and
 prints remaining imports. Both radios use the [shared PHY callback](../RISCV/Espressif/src/phy_esp32.cpp).
 Espressif's `phy_get_xtal_freq` uses the reference frequency in MHz to select
@@ -238,9 +240,10 @@ This check does not start the radio. The linked code includes Espressif's
 `ic_create_wifi_task` and `ppTask`, as well as the foreground processor below.
 The private startup implementation described below connects the system,
 diagnostic, fixed-memory, interrupt, timer, PHY/MAC, station-notification and
-control and crypto callbacks, together with the pinned regulatory tables.
-WPA supplicant integration, scan/connection control, association and a complete
-firmware link remain to be implemented. There is no Wi-Fi application to flash yet.
+control, crypto and WPA callbacks, together with the pinned regulatory tables.
+Private scan and connection requests are implemented. A complete firmware link,
+portable station wrapper, application and board association remain pending.
+There is no Wi-Fi application to flash yet.
 
 ### ESP32-C6 station startup
 
@@ -255,6 +258,7 @@ the portable station configuration and C++ wrapper are not implemented yet.
 
 One foreground owner runs initialization, shutdown and deferred Wi-Fi work.
 Startup binds the version-8 OS table, holds the already calibrated LF source,
+registers the WPA2 supplicant after vendor initialization,
 and configures RAM-only vendor settings, station mode, the supplied country
 with 802.11d enabled, and no power saving. The initial buffer settings use four
 static RX buffers, eight dynamic RX buffers, four static TX buffers, five RX
@@ -274,7 +278,8 @@ before shutdown.
 The first startup failure and its stage are retained in
 `Esp32WifiStationStatus()`, with a separate cleanup error. Both are printed
 through the configured SysLog. Cleanup stops the radio, detaches frames before
-vendor deinitialization, and then releases the owned crypto adapter, notifications, protocol timers,
+supplicant removal and vendor deinitialization, and then releases the owned
+crypto adapter, notifications, protocol timers,
 radio resources, interrupts and the LF request. A refused cleanup retains
 ownership so shutdown can be retried; callers must keep the device, pool
 buffers and callback context alive while `bOwned` is true. Outstanding pool
@@ -304,9 +309,9 @@ convention and returns header, CCMP header, ciphertext and eight-byte MIC.
 PN is supplied most significant byte first. Nonce, AAD and MIC processing are
 covered for management, data and QoS/Addr4 frames. PN allocation and replay
 state remain with the MAC/supplicant. GMAC accepts a 12-byte nonce and AES-128;
-ESP-NOW and protocol-version-1 CCMP frames are unsupported. This is the crypto
-callback integration, not the WPA supplicant. Scan, SSID configuration,
-connection/reconnection and shared-IP activation are not started by this code.
+ESP-NOW and protocol-version-1 CCMP frames are unsupported. The crypto adapter
+supplies the separate WPA integration below. Initialization alone does not
+start scanning, a connection or shared IP.
 
 ```sh
 python3 tests/esp32/run_wifi_crypto.py
@@ -325,12 +330,13 @@ validation.
 python3 tests/esp32/run_wifi_station.py
 ```
 
-The RV32 check passes 50 startup, configuration and cleanup cases at both O0
+The RV32 check passes 61 startup, configuration, command and cleanup cases at both O0
 and Os. It executes the production startup, frame, fixed-memory, control and
 notification code with the pinned archive's actual OS registration and
 configuration readers. It covers failure at each exercised setup stage,
 retained resources after cleanup failure, retry, repeated initialization,
-link notifications, pending events and `DeviceIntrf` PowerOff. Radio commands
+link notifications, pending events, command serialization, notification-context
+refusal and `DeviceIntrf` PowerOff. Radio commands
 and hardware acquisition/release are observed fixtures. Override-table cases
 verify that startup does not invoke cryptography; default-table cases execute
 all nine production callbacks after the vendor's actual registration function
@@ -340,6 +346,72 @@ constructors run as they do at startup, and no heap calls are allowed. No actual
 vendor radio initialization, RF calibration, WPA exchange, association, DHCP or
 board test is claimed. The managed C6 library includes the adapter and its
 private header. Existing drivers and the application event loop are unchanged.
+
+### ESP32-C6 WPA2 and station requests
+
+The private [WPA integration](../RISCV/Espressif/src/wifi_wpa_esp32c6.cpp)
+registers the pinned C6 supplicant callbacks. Twelve unchanged upstream C files
+provide the RSN state machine, PMK cache, IE parsing, HMAC/PRF and AES key wrap.
+Their matching headers and license are installed with the radio package.
+The managed project places these sources and the OS/radio glue in
+`src/net/wpa`, with private include paths for Debug and Release. IOsonata's
+Crypto binding stays outside that folder to avoid the two different
+`crypto/crypto.h` headers colliding. No ESP-IDF project, RTOS task or SDK-wide
+configuration is introduced.
+
+The initial profile is WPA2-Personal with CCMP, including optional/required PMF
+with AES-CMAC-128 management protection. The selected core accepts PSK and
+PSK-SHA256; WPA3/SAE, Enterprise, WPS, open networks and legacy WPA/TKIP are
+refused. SHA-1/SHA-256 and AES use a normal `Crypto` object; provider selection
+remains in Crypto. Derivation and CMAC reuse the station crypto callbacks.
+The existing radio entropy callback supplies random bytes. The MAC installs
+PTK/GTK after the message-4 transmit-completion callback. Failed transmission
+or key installation cannot authorize the station.
+
+WPA allocations use the existing fixed pools, with a private length prefix
+so released buffers are wiped. Objects handed to the vendor's free callback
+use its ordinary pool pointer; the vendor owns and frees the registered WPA
+callback table. Protocol deadlines use 16 fixed records and the existing
+Wi-Fi Timer adapter, including long PMK-cache deadlines. Simple elapsed waits
+still read SYSTIMER. Supplicant failures and disconnect reasons are logged
+through SysLog without packet, key or password dumps.
+
+The following commands are private C6 bring-up interfaces on the station's
+existing foreground owner:
+
+| Function | Behavior |
+| --- | --- |
+| `Esp32WifiStationScan()` | Starts a nonblocking scan; wait for `SCAN_DONE`. |
+| `Esp32WifiStationScanResults()` | Copies up to the supplied capacity and releases the whole vendor list, including excess results. Call after the notification returns. |
+| `Esp32WifiStationConnect()` | Copies SSID, password, optional BSSID/channel and PMF requirement to vendor RAM, then requests a connection. |
+| `Esp32WifiStationDisconnect()` | Cancels a pending connection or requests disconnection. Already disconnected returns zero. |
+
+Zero means the command was accepted; it does not mean association succeeded.
+Only the deferred connected event brings `NetIntrf` up. A failed connection
+allows an explicit retry after the disconnected notification. No automatic
+reconnect loop or IP session is started. Commands are refused from an ISR,
+another device owner or a notification callback, and while a conflicting
+request is pending. SSIDs are terminated strings of 1-32 bytes; passwords are
+8-63 printable ASCII characters or 64 hexadecimal PMK digits. The caller can
+wipe its password after the connect call returns.
+
+```sh
+python3 -m pip install unicorn pyelftools cryptography
+python3 tests/esp32/run_wifi_wpa.py
+```
+
+At O0 and Os this executes the actual pinned WPA state machine, fixed pools
+and IOsonata crypto/OS glue on RV32, using known credentials and independent
+Python HMAC/AES-wrap results. Eighteen cases cover the WPA2 exchange, PMF IGTK
+installation, MIC rejection, transmit/key failure, unsupported profiles,
+registration cleanup, and protocol timeout scheduling. Fourteen additional
+cases check the real station request encoding, invalid credentials/BSSID,
+vendor errors and scan-list release. Radio and timer boundaries are fixtures;
+no RF association, PMF radio traffic or PSK-SHA256 AP interoperability is
+claimed. The new sources also compile using the managed Debug/Release include
+paths and definitions; this is not a complete Eclipse build. The offline
+installer verifies all 70 pinned files. Full firmware linking, board memory
+budget, scanning/association and DHCP remain unvalidated.
 
 ### ESP32-C6 foreground control
 
@@ -623,8 +695,9 @@ timer and Bluetooth drivers are unchanged.
 The [private callback declarations](../RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_osi_esp32c6.h)
 match ESP-IDF v5.5.1's C6 version-8 table. The private station startup now binds
 this processor together with the other adapters. It reports unsupported queue,
-event-group and retention requests explicitly. Scanning, WPA authentication,
-association and radio validation remain separate work.
+event-group and retention requests explicitly. Private scan/connection and
+WPA2 integration are described above; association and radio validation still
+need the complete application and board.
 
 ```sh
 python3 -m pip install unicorn pyelftools

@@ -71,6 +71,7 @@ enum ESP32_WIFI_START_STAGE {
 	ESP32_WIFI_START_ATTACH,
 	ESP32_WIFI_START_READY,
 	ESP32_WIFI_START_CRYPTO,
+	ESP32_WIFI_START_SUPPLICANT,
 };
 
 typedef struct {
@@ -81,6 +82,40 @@ typedef struct {
 	bool bOwned;
 } Esp32WifiStationStatus_t;
 
+typedef struct __Esp32_Wifi_Network {
+	char Ssid[33];
+	char Password[65];
+	uint8_t Bssid[6];
+	uint8_t Channel;
+	bool bBssid;
+	bool bPmfRequired;
+} Esp32WifiNetworkCfg_t;
+
+typedef struct __Esp32_Wifi_AccessPoint {
+	char Ssid[33];
+	uint8_t Bssid[6];
+	uint8_t Channel;
+	int8_t Rssi;
+	int AuthMode;	//!< Pinned vendor wifi_auth_mode_t value; private port API.
+} Esp32WifiAccessPoint_t;
+
+// Private bring-up commands on the same foreground owner as Init. Return zero
+// when accepted, positive vendor/argument errors, or negative ownership/state
+// and adapter errors. Disconnect returns zero when already disconnected.
+// Connect is asynchronous; only CONNECTED brings NetIntrf up. The configuration
+// is copied to vendor RAM. Caller may wipe its password after this call.
+// SSID is a terminated string (1..32 bytes); password is 8..63 printable ASCII
+// characters or 64 hex PMK digits. Only WPA2-Personal with CCMP is supported.
+// Channel 0 has no preference; a nonzero hint remains subject to country rules.
+int Esp32WifiStationConnect(NetIntrfDev_t *pDev, const Esp32WifiNetworkCfg_t *pCfg);
+int Esp32WifiStationDisconnect(NetIntrfDev_t *pDev);
+int Esp32WifiStationScan(NetIntrfDev_t *pDev);
+
+// Read after SCAN_DONE on the foreground owner, outside the notification
+// callback. Count is capacity on entry and records copied on return. Releases
+// the entire vendor scan list, including results exceeding capacity.
+int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, Esp32WifiAccessPoint_t *pRecords, uint16_t *pCount);
+
 // Internal initialization for one foreground station owner, following the
 // existing controller-start / NetIntrf attach pattern. Requires calibrated LF,
 // XTAL radio reference, caller-owned pools and an unused protocol Timer device.
@@ -88,7 +123,8 @@ typedef struct {
 // including after a failed start whose cleanup could not complete. Config and
 // pool descriptions are copied; callbacks/context must outlive the station.
 // Starts station mode with RAM storage, caller-selected country and PS_NONE.
-// No SSID, scan, connection, WPA supplicant or IP session is started here.
+// Installs the WPA2-Personal/CCMP supplicant. No SSID, scan, connection or IP
+// session is started here. WPA3, Enterprise, WPS and legacy WPA/TKIP are refused.
 // Init/Shutdown and deferred Wi-Fi/IP processing use the same foreground owner.
 // Notification handlers must queue lifecycle requests, not call them inline.
 bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg);
@@ -101,7 +137,8 @@ bool Esp32WifiStationShutdown(NetIntrfDev_t *pDev);
 // Check on the foreground owner. Positive errors are vendor status codes.
 // Negative adapter errors: -100 + IRQ status, -200 + control status,
 // -300 + timer status, -400 + radio status, -500 + notification status;
-// -600 means an unsupported queue/event-group/retention callback was used.
+// -600 means an unsupported queue/event-group/retention callback was used;
+// -700 + WPA status reports a supplicant adapter failure.
 // Other negative errors: -1 adapter setup, -2 LF calibration/root, -3 attach,
 // -4 detach, -5 timer release, -6 notifications, -7 outstanding pool blocks,
 // -8 crypto initialization.

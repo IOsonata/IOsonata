@@ -1,3 +1,7 @@
+Pinned WPA2 supplicant sources are installed unchanged from ESP-IDF v5.5.1
+commit fcae32885b0296b32044cb99ecbdc50d98dddb83, components/wpa_supplicant.
+Their individual copyright notices remain in the installed sources.
+
 CCMP AAD and nonce formatting adapted from ESP-IDF v5.5.1
 components/wpa_supplicant/src/crypto/ccmp.c
 Copyright (c) 2010-2012, Jouni Malinen <j@w1.fi>

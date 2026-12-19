@@ -35,6 +35,7 @@ SOFTWARE.
 #include "coredev/system_core_clock.h"
 #include "syslog.h"
 #include "wifi_station_esp32c6.h"
+#include "wifi_wpa_esp32c6.h"
 
 // Resolved C6 wifi_init_config_t ABI from ESP-IDF v5.5.1 esp_wifi.h.
 // Copyright 2015-2025 Espressif Systems (Shanghai) CO LTD, Apache-2.0;
@@ -102,10 +103,14 @@ static bool s_Radio;
 static bool s_Notification;
 static bool s_Vendor;
 static bool s_Crypto;
+static bool s_Wpa;
 static bool s_Start;
 static bool s_Attached;
 static bool s_Busy;
 static bool s_InNotify;
+static bool s_Scanning;
+static bool s_Connecting;
+static bool s_Disconnecting;
 static int32_t s_Unsupported;
 
 static bool Cleanup(void);
@@ -223,6 +228,10 @@ static int32_t AdapterError(void)
 	{
 		return -500 + error;
 	}
+	if (s_Wpa && Esp32WifiWpaStatus())
+	{
+		return -700 + Esp32WifiWpaStatus();
+	}
 
 	return 0;
 }
@@ -268,11 +277,18 @@ static void Notify(int32_t Event, const void *pData, size_t Size, void *)
 	s_InNotify = true;
 	if (Event == ESP32_WIFI_EVT_CONNECTED)
 	{
+		s_Connecting = false;
 		Esp32WifiLink(s_pDev, true);
 	}
 	else if (Event == ESP32_WIFI_EVT_DISCONNECTED || Event == ESP32_WIFI_EVT_STA_STOP)
 	{
+		s_Connecting = false;
+		s_Disconnecting = false;
 		Esp32WifiLink(s_pDev, false);
+	}
+	else if (Event == ESP32_WIFI_EVT_SCAN_DONE)
+	{
+		s_Scanning = false;
 	}
 	if (s_Notify)
 	{
@@ -299,6 +315,9 @@ static bool Cleanup(void)
 			return CleanupFailure(result);
 		}
 		s_Start = false;
+		s_Scanning = false;
+		s_Connecting = false;
+		s_Disconnecting = false;
 	}
 	if (s_Attached)
 	{
@@ -310,6 +329,15 @@ static bool Cleanup(void)
 	}
 	if (s_Vendor)
 	{
+		if (s_Wpa)
+		{
+			result = Esp32WifiWpaShutdown();
+			if (result)
+			{
+				return CleanupFailure(result);
+			}
+			s_Wpa = false;
+		}
 		result = esp_wifi_deinit_internal();
 		if (result && result != 0x3001)
 		{
@@ -492,7 +520,14 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	s_Config.HetbQueues = 1;
 	s_Config.Magic = 0x1F2F3F4F;
 	s_Vendor = true;
-	if (!Result(ESP32_WIFI_START_VENDOR, esp_wifi_init_internal(&s_Config)) ||
+	if (!Result(ESP32_WIFI_START_VENDOR, esp_wifi_init_internal(&s_Config)))
+	{
+		Cleanup();
+		s_Busy = false;
+		return false;
+	}
+	s_Wpa = true;
+	if (!Result(ESP32_WIFI_START_SUPPLICANT, Esp32WifiWpaInit(&s_Osi, &s_Config.Crypto)) ||
 		!Result(ESP32_WIFI_START_STORAGE, esp_wifi_set_storage(1)) ||
 		!Result(ESP32_WIFI_START_MODE, esp_wifi_set_mode(1)) ||
 		!Result(ESP32_WIFI_START_COUNTRY, esp_wifi_set_country_code(pCfg->Country, true)) ||
@@ -541,4 +576,82 @@ Esp32WifiStationStatus_t Esp32WifiStationStatus(void)
 		}
 	}
 	return s_Status;
+}
+
+static bool CommandReady(NetIntrfDev_t *pDev)
+{
+	return pDev && pDev == s_pDev && s_Status.bReady && !InvalidContext() && !AdapterError();
+}
+
+static int CommandResult(const char *pName, int Error)
+{
+	s_Busy = false;
+	if (!Error)
+	{
+		Error = AdapterError();
+	}
+	if (Error)
+	{
+		SysLogPrintf(SysLogGet(), "Wi-Fi %s error=%d\r\n", pName, Error);
+	}
+	return Error;
+}
+
+int Esp32WifiStationConnect(NetIntrfDev_t *pDev, const Esp32WifiNetworkCfg_t *pCfg)
+{
+	int result;
+
+	if (!CommandReady(pDev) || s_Scanning || s_Connecting || s_Disconnecting || NetIntrfLinkUp(pDev))
+	{
+		return -1;
+	}
+	s_Busy = true;
+	result = Esp32WifiRequestConnect(pCfg);
+	s_Connecting = result == 0;
+	return CommandResult("connect", result);
+}
+
+int Esp32WifiStationDisconnect(NetIntrfDev_t *pDev)
+{
+	int result;
+
+	if (!CommandReady(pDev) || s_Disconnecting)
+	{
+		return -1;
+	}
+	if (!s_Connecting && !NetIntrfLinkUp(pDev))
+	{
+		return 0;
+	}
+	s_Busy = true;
+	result = Esp32WifiRequestDisconnect();
+	s_Disconnecting = result == 0;
+	return CommandResult("disconnect", result);
+}
+
+int Esp32WifiStationScan(NetIntrfDev_t *pDev)
+{
+	int result;
+
+	if (!CommandReady(pDev) || s_Scanning || s_Connecting || s_Disconnecting)
+	{
+		return -1;
+	}
+	s_Busy = true;
+	result = Esp32WifiRequestScan();
+	s_Scanning = result == 0;
+	return CommandResult("scan", result);
+}
+
+int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, Esp32WifiAccessPoint_t *pRecords, uint16_t *pCount)
+{
+	int result;
+
+	if (!CommandReady(pDev) || s_Scanning)
+	{
+		return -1;
+	}
+	s_Busy = true;
+	result = Esp32WifiRequestScanResults(pRecords, pCount);
+	return CommandResult("scan results", result);
 }

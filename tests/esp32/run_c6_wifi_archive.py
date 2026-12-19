@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import wifi_wpa_build as wpa
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTROL = ('esp_wifi_init_internal', 'esp_wifi_set_mode', 'esp_wifi_start',
@@ -92,6 +93,11 @@ def main():
             compiler = cxx + ['-std=gnu++23', '-fno-exceptions', '-fno-rtti'] if src.endswith('.cpp') else cc
             subprocess.run([*compiler, *flags, '-c', src, '-o', obj], cwd=ROOT, check=True)
             objects.append(obj)
+        for index, source in enumerate(wpa.sources(args.package.resolve())):
+            obj = out / f'wpa-{index}.o'
+            compiler = cc + ['-std=c17'] if source.suffix == '.c' else cxx + ['-std=gnu++23', '-fno-exceptions', '-fno-rtti']
+            subprocess.run([*compiler, *wpa.flags(args.package.resolve(), source), *flags, '-c', source, '-o', obj], cwd=ROOT, check=True)
+            objects.append(obj)
         if 'rtc_clk_xtal_freq_get' in symbols(nm, objects[2]):
             sys.exit('The PHY callback must not be provided by the core clock driver')
         if symbols(nm, objects[3]).get('rtc_clk_xtal_freq_get') != 'T':
@@ -110,7 +116,8 @@ def main():
         logging = symbols(nm, objects[20])
         station = symbols(nm, objects[24])
         crypto = symbols(nm, objects[26])
-        roots = [name for table in (frame, events, memory, interrupts, timers, system, radio, notify, control, logging, station, crypto)
+        wpa_tables = [symbols(nm, obj) for obj in objects[-len(wpa.ADAPTERS):]]
+        roots = [name for table in (frame, events, memory, interrupts, timers, system, radio, notify, control, logging, station, crypto, *wpa_tables)
                  for name, kind in table.items() if kind == 'T']
         if not roots:
             sys.exit('Missing frame driver entry points')
@@ -126,8 +133,9 @@ def main():
                 sys.exit(f'Missing code for {name}')
         # This relocatable link intentionally leaves the C/C++ startup runtime to the
         # application link, including destructor registration and the DSO marker.
-        runtime = {'memcpy', 'memset', 'strlen', 'atexit', '__cxa_atexit', '__dso_handle', '__udivdi3', '__umoddi3'}
-        for table in (events, memory, interrupts, timers, system, radio, notify, control, logging, station, crypto):
+        runtime = {'memcpy', 'memcmp', 'memset', 'strlen', 'strnlen', 'atexit', '__cxa_atexit',
+                   '__dso_handle', '__udivdi3', '__umoddi3', '__divdi3', '__moddi3'}
+        for table in (events, memory, interrupts, timers, system, radio, notify, control, logging, station, crypto, *wpa_tables):
             for name, kind in table.items():
                 if kind == 'U' and name not in runtime and linked.get(name, 'U') == 'U':
                     sys.exit(f'Missing Wi-Fi callback function or state: {name}')

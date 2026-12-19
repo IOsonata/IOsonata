@@ -30,6 +30,7 @@ SUPPORT = r'''
 #include "net/wifi.h"
 #include "syslog.h"
 #include "wifi_station_esp32c6.h"
+#include "wifi_wpa_esp32c6.h"
 // An assertion is a failed emulator run. Do not pull the hosted C++ diagnostic
 // runtime (and its exception emergency pool) into this bare-metal fixture.
 namespace std {
@@ -68,6 +69,8 @@ unsigned test_reenter_result;
 unsigned test_unsupported;
 unsigned test_null_crypto;
 unsigned test_fail_cal;
+unsigned test_command_error;
+unsigned test_command_calls;
 uint8_t test_digest[64];
 uint8_t test_config[152];
 NetIntrfDev_t test_dev;
@@ -76,6 +79,7 @@ Esp32WifiOsi_t *test_ops;
 Esp32WifiCrypto_t test_crypto;
 TimerCfg_t test_timer;
 Esp32WifiStationCfg_t test_cfg;
+Esp32WifiNetworkCfg_t test_network;
 alignas(8) uint8_t test_pool_memory[32 * 256];
 Esp32WifiMemPool_t test_pool = {test_pool_memory, 256, 32};
 void *test_alloc;
@@ -141,7 +145,8 @@ void test_notify(int32_t, const void *, size_t, void *pContext)
 {
 	if (pContext != (void *)0x1234) { test_live |= 0x80000000U; }
 	test_notify_count++;
-	if (test_nested) { test_reenter_result = Esp32WifiStationShutdown(&test_dev); }
+	if (test_nested == 1) { test_reenter_result = Esp32WifiStationShutdown(&test_dev); }
+	if (test_nested == 2) { test_reenter_result = Esp32WifiStationScan(&test_dev); }
 }
 int test_event(DevIntrf_t *, DEVINTRF_EVT Event, uint8_t *, int)
 {
@@ -158,6 +163,20 @@ void test_prepare(void)
 int test_init(void) { return Esp32WifiStationInit(&test_dev, &test_cfg); }
 int test_stop(void) { return Esp32WifiStationShutdown(&test_dev); }
 int test_other_stop(void) { return Esp32WifiStationShutdown(&test_other); }
+int test_command(unsigned Which, unsigned Other)
+{
+	NetIntrfDev_t *dev = Other ? &test_other : &test_dev;
+	uint16_t count = 0;
+
+	switch (Which)
+	{
+		case 0: return Esp32WifiStationConnect(dev, &test_network);
+		case 1: return Esp32WifiStationDisconnect(dev);
+		case 2: return Esp32WifiStationScan(dev);
+		case 3: return Esp32WifiStationScanResults(dev, nullptr, &count);
+	}
+	return -1;
+}
 void test_poweroff(void) { test_dev.DevIntrf.PowerOff(&test_dev.DevIntrf); }
 int test_link(void) { return test_dev.LinkUp ? test_dev.LinkUp(&test_dev) : 0; }
 int test_status(unsigned Which)
@@ -182,7 +201,7 @@ int test_post(unsigned Event)
 {
 	uint8_t data[48] = {};
 	return test_ops->_event_post(WIFI_EVENT, Event, Event == 2 || Event == 3 ? nullptr : data,
-		Event == 4 ? 48 : Event == 5 ? 41 : 0, 0);
+		Event == 4 ? 48 : Event == 5 ? 41 : Event == 1 ? 8 : 0, 0);
 }
 void test_leave_allocation(void) { test_alloc = test_ops->_malloc(24); }
 void test_release_allocation(void) { test_ops->_free(test_alloc); test_alloc = nullptr; }
@@ -283,10 +302,31 @@ int32_t Esp32WifiTimerStatus(void) { return test_adapter_fail ? -4 : test_live &
 bool Esp32WifiRadioInit(Esp32WifiOsi_t *) { test_step(9); return test_fail != 9; }
 void Esp32WifiRadioShutdown(void) { test_step(23); }
 int32_t Esp32WifiRadioStatus(void) { return 0; }
+// WPA handshake/crypto/ownership are executed separately by run_wifi_wpa.py.
+// Here this boundary records station startup/shutdown order and refusal paths.
+int Esp32WifiWpaInit(const Esp32WifiOsi_t *p, const Esp32WifiCrypto_t *c)
+{
+ test_step(27);
+ if (p != test_ops || !c || c->Size != 44 || test_fail == 27) { return 0x104; }
+ test_live |= 128;
+ return 0;
+}
+int Esp32WifiWpaShutdown(void)
+{
+ test_step(28);
+ if (test_cleanup_fail == 28) { return 0x105; }
+ test_live &= ~128U;
+ return 0;
+}
+int Esp32WifiWpaStatus(void) { return 0; }
+int Esp32WifiRequestConnect(const Esp32WifiNetworkCfg_t *) { test_command_calls++; return test_command_error; }
+int Esp32WifiRequestDisconnect(void) { test_command_calls++; return test_command_error; }
+int Esp32WifiRequestScan(void) { test_command_calls++; return test_command_error; }
+int Esp32WifiRequestScanResults(Esp32WifiAccessPoint_t *, uint16_t *) { test_command_calls++; return test_command_error; }
 '''
 ROOTS = ('test_prepare', 'test_init', 'test_stop', 'test_other_stop', 'test_poweroff',
          'test_link', 'test_status', 'test_drain', 'test_post', 'test_leave_allocation',
-         'test_release_allocation', 'test_heap', 'test_real_crypto')
+         'test_release_allocation', 'test_heap', 'test_real_crypto', 'test_command')
 
 
 def build(out, prefix, package, opt):
@@ -393,12 +433,44 @@ class Machine:
 
 def check(elf):
     cases = 0
+    m = Machine(elf)
+    assert m.call('test_command', 0, 0) == 0xffffffff
+    assert m.call('test_init') == 1
+    m.call('test_drain')
+    assert m.call('test_command', 1, 0) == 0 and m.get('test_command_calls') == 0
+    assert m.call('test_command', 0, 1) == 0xffffffff
+    m.put('test_isr', 1)
+    assert m.call('test_command', 0, 0) == 0xffffffff
+    m.put('test_isr', 0)
+    m.put('test_command_error', 0x103)
+    assert m.call('test_command', 0, 0) == 0x103
+    m.put('test_command_error', 0)
+    assert m.call('test_command', 2, 0) == 0
+    assert m.call('test_command', 0, 0) == m.call('test_command', 3, 0) == 0xffffffff
+    assert m.call('test_post', 1) == 0
+    m.put('test_nested', 2)
+    m.call('test_drain')
+    assert m.get('test_reenter_result') == 0xffffffff
+    assert m.call('test_command', 3, 0) == 0
+    assert m.call('test_command', 0, 0) == 0
+    assert m.call('test_command', 0, 0) == m.call('test_command', 2, 0) == 0xffffffff
+    assert m.call('test_post', 4) == 0
+    m.call('test_drain')
+    assert m.call('test_link') == 1
+    assert m.call('test_command', 1, 0) == 0
+    assert m.call('test_command', 0, 0) == 0xffffffff
+    assert m.call('test_post', 5) == 0
+    m.call('test_drain')
+    assert m.call('test_link') == 0
+    assert m.call('test_command', 0, 0) == 0
+    assert m.call('test_stop') == 1
+    cases += 9
     for interrupts in (0, 8):
         m = Machine(elf)
         m.cpu.reg_write(UC_RISCV_REG_MSTATUS, interrupts)
         assert m.call('test_init') == 1
         assert m.status() == (18, 0, 0, 1, 1)
-        assert m.steps() == [3, 4, 5, 6, 8, 9, 11, 12, 13, 14, 15, 16, 17]
+        assert m.steps() == [3, 4, 5, 6, 8, 9, 11, 27, 12, 13, 14, 15, 16, 17]
         config = m.read('test_config', 152)
         assert struct.unpack_from('<II', config, 4) == (44, 1)
         assert struct.unpack_from('<18i', config, 48) == (4, 8, 0, 4, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 752, 8)
@@ -419,7 +491,7 @@ def check(elf):
         assert m.call('test_link') == 0 and m.get('test_state_events') == 2
         m.call('test_poweroff')
         assert m.status()[3:] == (0, 0) and m.get('test_live') == 0
-        assert m.steps()[-7:] == [20, 21, 22, 24, 23, 25, 26]
+        assert m.steps()[-8:] == [20, 21, 28, 22, 24, 23, 25, 26]
         assert m.call('test_stop') == 0
         # Same stable OS table; the vendor registration function keeps it.
         for _ in range(10):
@@ -429,12 +501,12 @@ def check(elf):
             assert m.call('test_stop') == 1
         cases += 8
 
-    for failure in (3, 4, 5, 6, 8, 9, 11, 12, 13, 14, 15, 16, 17):
+    for failure in (3, 4, 5, 6, 8, 9, 11, 27, 12, 13, 14, 15, 16, 17):
         m = Machine(elf)
         m.put('test_fail', failure)
         assert m.call('test_init') == 0, failure
         status = m.status()
-        assert status[0] == failure and status[1] != 0 and status[2:] == (0, 0, 0), (failure, status)
+        assert status[0] == (20 if failure == 27 else failure) and status[1] != 0 and status[2:] == (0, 0, 0), (failure, status)
         assert m.get('test_live') == 0
         assert m.get('test_logs') == 1
         assert failure in m.steps()
@@ -445,7 +517,7 @@ def check(elf):
         assert m.call('test_stop') == 1
         cases += 1
 
-    for failure in (20, 21, 22, 24):
+    for failure in (20, 21, 28, 22, 24):
         m = Machine(elf)
         assert m.call('test_init') == 1
         m.put('test_cleanup_fail', failure)
