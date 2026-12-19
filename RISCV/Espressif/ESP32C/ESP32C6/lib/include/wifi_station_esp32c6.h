@@ -36,6 +36,7 @@ SOFTWARE.
 #define __WIFI_STATION_ESP32C6_H__
 
 #include "coredev/timer.h"
+#include "net/wifi.h"
 #include "wifi_esp32c6.h"
 #include "wifi_crypto_esp32c6.h"
 
@@ -91,13 +92,9 @@ typedef struct __Esp32_Wifi_Network {
 	bool bPmfRequired;
 } Esp32WifiNetworkCfg_t;
 
-typedef struct __Esp32_Wifi_AccessPoint {
-	char Ssid[33];
-	uint8_t Bssid[6];
-	uint8_t Channel;
-	int8_t Rssi;
-	int AuthMode;	//!< Pinned vendor wifi_auth_mode_t value; private port API.
-} Esp32WifiAccessPoint_t;
+typedef WifiScanResult_t Esp32WifiAccessPoint_t;
+
+WIFI_SECURITY Esp32WifiSecurity(int AuthMode);
 
 // Private bring-up commands on the same foreground owner as Init. Return zero
 // when accepted, positive vendor/argument errors, or negative ownership/state

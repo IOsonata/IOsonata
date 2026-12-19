@@ -23,10 +23,10 @@ void Esp32WpaCryptoShutdown(void);
 void Esp32WpaFault(int Error);
 
 struct __Esp32_Wifi_Network;
-struct __Esp32_Wifi_AccessPoint;
+struct __Wifi_Scan_Result;
 int Esp32WifiRequestConnect(const struct __Esp32_Wifi_Network *pCfg);
 int Esp32WifiRequestDisconnect(void);
 int Esp32WifiRequestScan(void);
-int Esp32WifiRequestScanResults(struct __Esp32_Wifi_AccessPoint *pRecords, uint16_t *pCount);
+int Esp32WifiRequestScanResults(struct __Wifi_Scan_Result *pRecords, uint16_t *pCount);
 
 #endif

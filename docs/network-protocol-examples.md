@@ -201,11 +201,14 @@ result indicates failure. An interrupt-driven implementation whose negative
 return means pending completion needs a suitable synchronous adapter before
 it can be injected into these protocol clients.
 
-There is no working Wi-Fi transport supplied in this repository. The CMSIS
-Wi-Fi file under `DriverTemplates` returns unsupported operations, and the
-`DEVINTRF_TYPE_WIFI` identifier does not implement network access. The custom
-hooks are the integration point for a working Wi-Fi or other interface; they
-do not claim Wi-Fi hardware support.
+The ESP32-C6 station implementation and
+[WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md)
+now supply `Wifi : NetIntrf`, scan/connect requests and an IP integration example.
+Complete example firmware links, but radio association and DHCP still require
+board validation. These custom hooks remain the integration point for a tested
+Wi-Fi/IP endpoint in the protocol examples. The CMSIS Wi-Fi file under
+`DriverTemplates` still returns unsupported operations, and the
+`DEVINTRF_TYPE_WIFI` identifier alone does not implement network access.
 
 ### Connection replacement
 

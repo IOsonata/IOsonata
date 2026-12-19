@@ -241,9 +241,61 @@ This check does not start the radio. The linked code includes Espressif's
 The private startup implementation described below connects the system,
 diagnostic, fixed-memory, interrupt, timer, PHY/MAC, station-notification and
 control, crypto and WPA callbacks, together with the pinned regulatory tables.
-Private scan and connection requests are implemented. A complete firmware link,
-portable station wrapper, application and board association remain pending.
-There is no Wi-Fi application to flash yet.
+Private scan and connection requests are implemented. The portable station API
+and a shared managed C6 example are now available. Selected production sources
+link complete Debug/Release example firmware; radio association, DHCP and
+board memory demand remain unvalidated. See the
+[WifiStationDemo instructions](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md).
+
+### Portable station interface and example
+
+[net/wifi.h](../include/net/wifi.h) now provides `WifiDev_t`, `WifiCfg_t`,
+`WifiInit/Close/Status`, scan/result retrieval and connect/disconnect operations.
+`Wifi` derives from `NetIntrf` and wraps the same C handle, following `Ethernet`.
+`DeviceIntrf` and `NetIntrf` are unchanged. The C6 implementation translates
+vendor notifications and scan authentication values into portable Wi-Fi types;
+applications do not include vendor headers. `WifiEvtQue` and `WifiCheckStatus`
+retain their existing signatures and scheduling behavior.
+
+Configuration names the station, country, caller-owned fixed pools and protocol
+Timer. It is copied during initialization; the device, buffers and callback
+context remain alive while `Status.bOwned` is true. Failed cleanup retains
+ownership and exposes `CloseError` separately. `PowerOff` uses the same cleanup
+operation. Close IP and finish frame transfers before closing Wi-Fi.
+
+Connect/scan returning true means accepted, not complete. `WifiEvtCB` reports
+station start/stop, scan completion and connection/disconnection on the
+foreground owner. Its data is valid during the callback; queue commands until
+that callback returns. IP independently uses `DevIntrf.EvtCB` and cannot replace
+the station callback. Only a connection notification raises the cached link
+state. Scan result retrieval releases the entire vendor scan list, including
+records beyond the caller's capacity. Errors report through SysLog and Status.
+The initial C6 profile remains WPA2-Personal/CCMP only.
+
+The shared [application](../exemples/net/wifi_station_demo.cpp) scans, connects
+with application-owned credentials, attaches the existing IP service and reports
+DHCP readiness. Its console supports scan, connect, disconnect and close.
+Failures and disconnection reasons print automatically; elapsed scan,
+connection and DHCP deadlines use the existing IP/report Timer. It reserves
+161792 bytes of fixed radio pools as an initial board profile. This allocation
+has not yet been measured under actual radio traffic.
+
+```sh
+python3 tests/esp32/run_wifi_device.py
+python3 tests/esp32/build_wifi_station.py --output /tmp/c6-wifi-build
+```
+
+The portable C and C++ callers pass address/undefined-behavior checks at O0 and
+Os, with the private station boundary modeled in the test. Existing checks
+still pass: 61 station owner cases, 18 WPA2 cases, 14 request cases and 63 event,
+queue, elapsed-time and public-C event checks per optimization level. The vendor
+archive/ROM partial link also passes. The GNU firmware check compiles 101 real
+library source files plus the shared application, then links Debug/Release
+scan-only and configured examples with pinned Wi-Fi archives and lwIP 2.2.0.
+It verifies the Direct Boot
+header and reset entry. It does not invoke Eclipse, build unrelated optional
+library sources, or execute the firmware on hardware. No validated peripheral,
+NVM, MPSL, clock, timer, Crypto driver or application event-loop code changed.
 
 ### ESP32-C6 station startup
 
@@ -410,8 +462,9 @@ vendor errors and scan-list release. Radio and timer boundaries are fixtures;
 no RF association, PMF radio traffic or PSK-SHA256 AP interoperability is
 claimed. The new sources also compile using the managed Debug/Release include
 paths and definitions; this is not a complete Eclipse build. The offline
-installer verifies all 70 pinned files. Full firmware linking, board memory
-budget, scanning/association and DHCP remain unvalidated.
+installer verifies all 70 pinned files. The portable example above now links
+complete firmware; board memory demand, scanning/association and DHCP remain
+unvalidated.
 
 ### ESP32-C6 foreground control
 

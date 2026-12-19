@@ -264,7 +264,7 @@ def check_requests(elf):
             record = m.read('test_records', 48)
             assert record[:33] == b'A' * 32 + b'\0'
             assert record[33:41] == bytes.fromhex('02000000000001d8')
-            assert struct.unpack_from('<I', record, 44)[0] == 3
+            assert struct.unpack_from('<I', record, 44)[0] == 4  # Portable WPA2-PSK value.
         cases += 1
     print(f'Station request serialization, input rejection and scan release: {cases} cases PASS')
 

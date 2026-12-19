@@ -50,6 +50,32 @@ static_assert(sizeof(wifi_config_t) == 184, "C6 station config ABI");
 static_assert(offsetof(wifi_sta_config_t, threshold) == 116, "C6 security threshold ABI");
 static_assert(offsetof(wifi_sta_config_t, pmf_cfg) == 128, "C6 PMF config ABI");
 
+WIFI_SECURITY Esp32WifiSecurity(int AuthMode)
+{
+	switch (AuthMode)
+	{
+		case WIFI_AUTH_OPEN: return WIFI_SECURITY_OPEN;
+		case WIFI_AUTH_WEP: return WIFI_SECURITY_WEP;
+		case WIFI_AUTH_WPA_PSK: return WIFI_SECURITY_WPA_PSK;
+		case WIFI_AUTH_WPA2_PSK: return WIFI_SECURITY_WPA2_PSK;
+		case WIFI_AUTH_WPA_WPA2_PSK: return WIFI_SECURITY_WPA_WPA2_PSK;
+		case WIFI_AUTH_WPA3_PSK:
+		case WIFI_AUTH_WPA3_EXT_PSK:
+		case WIFI_AUTH_WPA3_EXT_PSK_MIXED_MODE:
+			return WIFI_SECURITY_WPA3_PSK;
+		case WIFI_AUTH_WPA2_WPA3_PSK:
+			return WIFI_SECURITY_WPA2_WPA3_PSK;
+		case WIFI_AUTH_ENTERPRISE:
+		case WIFI_AUTH_WPA_ENTERPRISE:
+		case WIFI_AUTH_WPA3_ENTERPRISE:
+		case WIFI_AUTH_WPA2_WPA3_ENTERPRISE:
+		case WIFI_AUTH_WPA3_ENT_192:
+			return WIFI_SECURITY_ENTERPRISE;
+		case WIFI_AUTH_OWE: return WIFI_SECURITY_OWE;
+		default: return WIFI_SECURITY_UNKNOWN;
+	}
+}
+
 static void Wipe(void *pData, size_t Length)
 {
 	volatile uint8_t *p = (volatile uint8_t *)pData;
@@ -155,7 +181,7 @@ int Esp32WifiRequestScanResults(Esp32WifiAccessPoint_t *pRecords, uint16_t *pCou
 			memcpy(pRecords[count].Bssid, record.bssid, sizeof(record.bssid));
 			pRecords[count].Channel = record.primary;
 			pRecords[count].Rssi = record.rssi;
-			pRecords[count].AuthMode = record.authmode;
+			pRecords[count].Security = Esp32WifiSecurity(record.authmode);
 			count++;
 		}
 	}

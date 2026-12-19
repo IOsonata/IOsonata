@@ -363,8 +363,11 @@ listed missing transfer modes and completing LPC54605 integration.
 LPC54628 results do not establish support for LPC54605.
 ESP32-C3 uses a native [UART driver](../RISCV/Espressif/src/uart_esp32.cpp)
 with separate clock and interrupt modules. Bluetooth LE is supplied on ESP32-C6, with broadcaster bring-up on
-ESP32-C3. No IOsonata Wi-Fi port is supplied for any Espressif chip, and the
-ESP32-C5 and C61 radios are not supported.
+ESP32-C3. ESP32-C6 now has a bare-metal WPA2-Personal station implementation,
+portable `Wifi : NetIntrf` API and a managed
+[WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md).
+GNU Debug/Release example links pass; scanning, association and DHCP remain
+unvalidated on hardware. ESP32-C3 Wi-Fi and ESP32-C5/C61 radios are not supported.
 
 ## RV32 TaktOS integration
 

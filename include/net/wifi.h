@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	wifi.h
 
-@brief	Wi-Fi foreground event scheduling.
+@brief	Wi-Fi station frame interface and foreground event scheduling.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 17, 2026
@@ -37,9 +37,97 @@ SOFTWARE.
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "net/net_intrf.h"
+#include "coredev/timer.h"
 
 /// Deferred Wi-Fi work. The owner calls Handler with the queued values.
 typedef void (*WifiEvtQueHandler_t)(uint32_t EvtId, void *pCtx);
+
+#define WIFI_SSID_SIZE 33
+#define WIFI_PASSWORD_SIZE 65
+
+typedef NetIntrfDev_t WifiDev_t;
+
+/// Security reported by scan/connection events; independent of vendor values.
+typedef enum {
+	WIFI_SECURITY_UNKNOWN,
+	WIFI_SECURITY_OPEN,
+	WIFI_SECURITY_WEP,
+	WIFI_SECURITY_WPA_PSK,
+	WIFI_SECURITY_WPA2_PSK,
+	WIFI_SECURITY_WPA_WPA2_PSK,
+	WIFI_SECURITY_WPA3_PSK,
+	WIFI_SECURITY_WPA2_WPA3_PSK,
+	WIFI_SECURITY_ENTERPRISE,
+	WIFI_SECURITY_OWE,
+} WIFI_SECURITY;
+
+typedef enum {
+	WIFI_EVT_STARTED,
+	WIFI_EVT_STOPPED,
+	WIFI_EVT_SCAN_DONE,
+	WIFI_EVT_CONNECTED,
+	WIFI_EVT_DISCONNECTED,
+} WIFI_EVT;
+
+typedef struct {
+	int32_t Status;		//!< Scan result: zero success, nonzero failure.
+	uint16_t Count;		//!< Number reported by scan completion.
+	uint16_t Reason;		//!< IEEE 802.11 or target disconnection reason.
+	char Ssid[WIFI_SSID_SIZE];
+	uint8_t Bssid[NET_INTRF_ADDR_SIZE];
+	uint8_t Channel;
+	WIFI_SECURITY Security;
+} WifiEvtData_t;
+
+/// Foreground notification. Data is valid only during the callback. Queue
+/// station commands until after this callback returns. IP uses DevIntrf.EvtCB
+/// independently; attaching IP does not replace this station notification.
+typedef void (*WifiEvtHandler_t)(WifiDev_t *pDev, WIFI_EVT Event,
+								const WifiEvtData_t *pData, void *pContext);
+
+typedef struct {
+	uint8_t *pMem;
+	uint32_t BlockSize;
+	uint32_t Count;
+} WifiMemPoolCfg_t;
+
+typedef struct {
+	int DevNo;
+	const WifiMemPoolCfg_t *pPools;
+	uint32_t PoolCount;
+	const TimerCfg_t *pTimerCfg;	//!< Unused protocol timer, owned until Close.
+	char Country[3];				//!< Two-letter country code, terminated.
+	DevIntrfEvtHandler_t EvtCB;
+	WifiEvtHandler_t WifiEvtCB;
+	void *pContext;
+} WifiCfg_t;
+
+typedef struct {
+	char Ssid[WIFI_SSID_SIZE];
+	char Password[WIFI_PASSWORD_SIZE];
+	uint8_t Bssid[NET_INTRF_ADDR_SIZE];
+	uint8_t Channel;		//!< Zero for no hint; subject to country rules.
+	bool bBssid;
+	bool bPmfRequired;
+	WIFI_SECURITY Security;
+} WifiNetworkCfg_t;
+
+typedef struct __Wifi_Scan_Result {
+	char Ssid[WIFI_SSID_SIZE];
+	uint8_t Bssid[NET_INTRF_ADDR_SIZE];
+	uint8_t Channel;
+	int8_t Rssi;
+	WIFI_SECURITY Security;
+} WifiScanResult_t;
+
+typedef struct {
+	bool bReady;
+	bool bOwned;
+	bool bConnected;
+	int32_t Error;		//!< Target error; startup faults take precedence.
+	int32_t CloseError;	//!< Separate resource-release error, retry Close.
+} WifiStatus_t;
 
 #ifdef __cplusplus
 extern "C" {
@@ -71,8 +159,83 @@ bool WifiEvtQue(uint32_t EvtId, void *pCtx, WifiEvtQueHandler_t Handler);
 /// and before waiting. Startup and shutdown are serialized with that owner.
 void WifiCheckStatus(void);
 
+/// Initialize station mode without starting a connection or IP. Device and
+/// pool buffers must remain alive while Status.bOwned is true, including after
+/// failed Init/Close. Configuration and pool descriptions are copied. Callback
+/// context must outlive the station. Operations share one foreground owner.
+/// C6: DevNo 0, calibrated LF/XTAL, 8-byte-aligned HP SRAM pools, at most
+/// 16 pools of at most 32 blocks. No heap and no implicit task are created.
+bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg);
+
+/// Stop IP and finish frame transfers before Close. False retains resources;
+/// retry before releasing the device or pool buffers. Drain queued events
+/// before restarting. PowerOff uses the same operation; Close reports errors.
+bool WifiClose(WifiDev_t *pDev);
+WifiStatus_t WifiStatus(WifiDev_t *pDev);
+
+/// Nonblocking scan/connect requests. True means accepted, not connected.
+/// Connection/disconnection is reported by WifiEvtCB and NetIntrf link state.
+/// C6 supports WPA2-Personal/CCMP: terminated SSID 1..32 bytes, password 8..63
+/// printable ASCII characters or 64 hexadecimal PMK digits. Other security
+/// profiles return false. The caller may wipe credentials after return.
+bool WifiConnect(WifiDev_t *pDev, const WifiNetworkCfg_t *pCfg);
+bool WifiDisconnect(WifiDev_t *pDev);
+bool WifiScan(WifiDev_t *pDev);
+
+/// Call after SCAN_DONE, outside its callback. Count is capacity on entry and
+/// records copied on success, zero on failure. Releases the entire scan list,
+/// including excess results. Zero capacity/null Records discards it. Inspect
+/// Status.Error on failure. Records belong to the caller.
+bool WifiScanResults(WifiDev_t *pDev, WifiScanResult_t *pRecords, uint16_t *pCount);
+
 #ifdef __cplusplus
 }
+
+class Wifi : public NetIntrf {
+public:
+	Wifi() = default;
+	// As for caller-owned C handles, close successfully before destroying a
+	// live device. A destructor cannot extend its storage after failed cleanup.
+	virtual ~Wifi()
+	{
+		WifiClose(&vDevData);
+	}
+
+	bool Init(const WifiCfg_t &Cfg)
+	{
+		return WifiInit(&vDevData, &Cfg);
+	}
+
+	bool Close(void)
+	{
+		return WifiClose(&vDevData);
+	}
+
+	WifiStatus_t Status(void)
+	{
+		return WifiStatus(&vDevData);
+	}
+
+	bool Connect(const WifiNetworkCfg_t &Cfg)
+	{
+		return WifiConnect(&vDevData, &Cfg);
+	}
+
+	bool Disconnect(void)
+	{
+		return WifiDisconnect(&vDevData);
+	}
+
+	bool Scan(void)
+	{
+		return WifiScan(&vDevData);
+	}
+
+	bool ScanResults(WifiScanResult_t *pRecords, uint16_t *pCount)
+	{
+		return WifiScanResults(&vDevData, pRecords, pCount);
+	}
+};
 #endif
 
 #endif

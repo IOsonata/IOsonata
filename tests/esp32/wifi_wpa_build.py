@@ -8,7 +8,7 @@ SOURCES = ('rsn_supp/wpa.c', 'rsn_supp/pmksa_cache.c', 'rsn_supp/wpa_ie.c',
            'common/wpa_common.c', 'utils/common.c', 'utils/wpabuf.c',
            'crypto/sha1.c', 'crypto/sha256.c', 'crypto/sha1-prf.c',
            'crypto/sha256-prf.c', 'crypto/aes-wrap.c', 'crypto/aes-unwrap.c')
-ADAPTERS = ('wifi_wpa_os_esp32c6.cpp', 'wifi_wpa_esp32c6.cpp', 'wifi_wpa_crypto_esp32c6.cpp', 'wifi_request_esp32c6.cpp')
+ADAPTERS = ('wifi_wpa_os_esp32c6.cpp', 'wifi_wpa_esp32c6.cpp', 'wifi_wpa_crypto_esp32c6.cpp', 'wifi_request_esp32c6.cpp', 'wifi_device_esp32c6.cpp')
 
 
 def sources(package):
