@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 OSI, STOP = 0x90000, 0x10f000
 CONF, CONF1, RESET = 0x600a9804, 0x600a9814, 0x600a9810
 SHARED, BT_BB, WIFI, BT = 0x1e000, 0x60000, 0x7ff, 0x7e400000
+LP_CLOCK, LP_MAP = 0x600af018, 0x600af020
+WIFIPWR, WIFIPWR_ACTIVE = 1, 1 << 18
 REGISTERS = (CONF, CONF1, 0x600a980c, 0x600af004, 0x600af010,
              0x600af018, 0x600af020, 0x600b000c, 0x600b2800)
 ALLOWED = set(REGISTERS) | {RESET, 0x600b00dc, 0x600b00d0}
@@ -56,7 +58,8 @@ def build(out, prefix, opt):
     names = subprocess.check_output([prefix + 'nm', *objects], text=True).splitlines()
     keep = [line.split()[-1] for line in names if ' T ' in line and any(
         term in line for term in ('Esp32WifiRadio', 'Esp32BtPhy',
-                                 'Esp32C6ModemCalibrationEnd', 'Esp32ClockSleepAllowed'))
+                                 'Esp32C6ModemCalibrationEnd', 'Esp32ClockSleepAllowed',
+                                 'SystemPeriphClockGet', 'SystemPeriphClockSet'))
         and 'Esp32BtPhyVersion' not in line and 'Esp32BtPhyAddress' not in line]
     entry = next(name for name in keep if 'Esp32WifiRadioInit' in name)
     elf = out / 'radio.elf'
@@ -180,6 +183,9 @@ class Machine:
             self.op(owner + '_on')
         assert self.call('Esp32WifiRadioStatus') == 0
         assert self.call('Esp32ClockSleepAllowed') == 0
+        if owner == 'clock':
+            assert self.word(LP_CLOCK) & WIFIPWR
+            assert self.word(LP_MAP) & WIFIPWR_ACTIVE
 
     def stop(self, owner):
         if owner == 'bt':
@@ -214,8 +220,33 @@ def check(path):
                         assert m.word(CONF1) & SHARED == (SHARED if held else seed & SHARED)
                         assert m.word(CONF1) & BT_BB == (BT_BB if 'bt' in held else seed & BT_BB)
                         assert m.word(CONF1) & WIFI == (WIFI if 'clock' in held else seed & WIFI)
+                        if 'clock' in held:
+                            assert m.word(LP_CLOCK) & WIFIPWR
+                            assert m.word(LP_MAP) & WIFIPWR_ACTIVE
                     m.restored()
                     assert m.close_count == 1
+                    cases += 1
+    # C6 ECO1 routes the Bluetooth timer through WIFIPWR. Exercise both
+    # release orders with a live timer, and retain externally enabled bits.
+    # These checks cover register ownership only, never radio reception.
+    for seed in (0, 0xa5a5a5a5):
+        for revision in (0, 1):
+            for order in permutations(('clock', 'bt')):
+                for release in permutations(order):
+                    m = Machine(path, seed)
+                    m.put(0x600b0850, revision << 18)
+                    for owner in order:
+                        m.start(owner)
+                        if owner == 'bt':
+                            assert m.call('SystemPeriphClockSet', 1, 100000) == 100000
+                    m.stop(release[0])
+                    if release[1] == 'bt':
+                        assert m.call('SystemPeriphClockGet', 1) == 100000
+                    else:
+                        assert m.word(LP_CLOCK) & WIFIPWR
+                        assert m.word(LP_MAP) & WIFIPWR_ACTIVE
+                    m.stop(release[1])
+                    m.restored()
                     cases += 1
     m = Machine(path)
     m.start('clock')

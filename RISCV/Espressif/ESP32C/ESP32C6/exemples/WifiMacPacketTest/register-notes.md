@@ -216,9 +216,56 @@ operation pulses bit0 separately. The optional RX statistics API allocates
 software records and does not provide another hardware counter-enable step.
 None of these comparisons establishes RF reception from the zero counters.
 
-The compatible channel-11 AP is already confirmed. Exact board/module and
-antenna details are still needed to check the board's RF path. No GPIO, clock,
-PHY, interrupt or other production-driver change is justified by this log alone.
+The compatible channel-11 AP is already confirmed. The maintainer subsequently
+confirmed ESP32-C6-DevKitC-1-N8, with the ESP32-C6-WROOM-1 PCB antenna and no
+external antenna switch. The board's schematic does not justify an antenna
+GPIO change. Its signal level has not been measured.
+
+## WIFIPWR clock omission
+
+The earlier clock comparison covered `MODEM_SYSCON` MAC/baseband/front-end
+gates and overlooked the separate WIFIPWR gate in `MODEM_LPCON`. The most
+recent hardware log supplies the actual disabled state:
+
+| Register | Captured | Missing clock field |
+| --- | --- | --- |
+| `0x600AF018` | `0x00000006` | Bit0, WIFIPWR enable |
+| `0x600AF020` | `0x44400000` | Bit18, WIFIPWR ungated in PMU active state |
+
+Primary source comparison:
+
+- ESP-IDF v5.5.1, pinned at
+  [`fcae32885b0296b32044cb99ecbdc50d98dddb83`](https://github.com/espressif/esp-idf/tree/fcae32885b0296b32044cb99ecbdc50d98dddb83):
+  [`esp_perip_clk_init`](https://github.com/espressif/esp-idf/blob/fcae32885b0296b32044cb99ecbdc50d98dddb83/components/esp_system/port/soc/esp32c6/clk.c)
+  calls `modem_clock_select_lp_clock_source(PERIPH_WIFI_MODULE, ...)` before
+  the radio starts. That function in
+  [`modem_clock.c`](https://github.com/espressif/esp-idf/blob/fcae32885b0296b32044cb99ecbdc50d98dddb83/components/esp_hw_support/modem_clock.c)
+  enables WIFIPWR separately from the MAC/BB gates. The same source documents
+  the ECO1 BLE dependency on this gate.
+- Espressif's Rust port, pinned at
+  [`e985953ba69e9c3f10d237aa27df217d6da9bc7b`](https://github.com/esp-rs/esp-hal/tree/e985953ba69e9c3f10d237aa27df217d6da9bc7b):
+  [`rtc/esp32c6.rs`](https://github.com/esp-rs/esp-hal/blob/e985953ba69e9c3f10d237aa27df217d6da9bc7b/esp-hal/src/rtc_cntl/rtc/esp32c6.rs)
+  enables the WIFIPWR gate and its active-state map during initialization.
+  Its radio-specific `enable_wifi` function therefore assumes this earlier
+  clock setup; copying only its MAC/BB gate mask misses that dependency.
+
+The correction belongs in the existing C6 System Core modem clock service:
+`Esp32C6WifiClockEnable()` adds the gate and active-state bit. Final modem
+release restores the saved gate and map. The BLE release path must preserve
+that gate while Wi-Fi holds it. This is the only production implementation
+changed. No shared API, interrupt masking, timeout timer or callback is added.
+The awake-only test still clears the RTC-conversion enable at `0x600AD030`;
+sleep-clock source/divider selection is outside this correction.
+
+The bench reads and checks both enabled bits before PHY calibration and now
+compares the LP clock map during shutdown. Existing register ownership checks
+cover both acquire/release orders with an ECO0/ECO1 BLE timer running and with
+pre-existing register state. They establish ownership and restoration only;
+their MMIO model cannot establish clock oscillation or radio reception.
+
+The missing gate is observed on hardware and absent from the source. Whether
+it explains all of the zero-RX symptom remains unverified until the corrected
+image is run on the board. No RX/TX hardware PASS is claimed.
 
 ## RX ownership and metadata
 
@@ -287,5 +334,6 @@ MAC event bit14 is RX completion and bit7 is TX completion. Only these implement
 events are enabled. Queue status and descriptor registers are included in
 failure/final snapshots; a finite TX deadline also detects missing IRQ delivery.
 MAC IRQ masking is local to its event register, with CPU1 routed through the
-existing IOsonata interrupt service. UART0 continues on CPU2. No validated
-interrupt, UART, clock, timer, PHY or NVM implementation is changed.
+existing IOsonata interrupt service. UART0 continues on CPU2. Interrupt, UART,
+timer, PHY and NVM implementations are unchanged. The C6 System Core clock
+correction above supplies the omitted WIFIPWR domain through its existing owner.

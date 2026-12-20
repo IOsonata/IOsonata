@@ -1,0 +1,146 @@
+{
+  "inputs": {
+    "libphy.a": "69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7",
+    "esp32c6.rom.ld": "e0a0d43e31deeeaca4b967a02fb40faaa2f099d9a2f8d322c4a02b5f6f36c7df",
+    "esp32c6.rom.api.ld": "6c8bfc83dda3e441dc227bd81cd6fcf07d42371af4934b2061fd9994b825872b",
+    "esp32c6.rom.phy.ld": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
+  },
+  "images": [
+    {
+      "configuration": "Debug",
+      "elf_sha256": "53d651261e5c462c07277327c8ea816986891b727a3092de23cdf5c9206763ee",
+      "bin_sha256": "6235e9c09389ef6512101f17174a3a5bd54ec5f4146c6dd6c3d779cf3e4bf761",
+      "bin_bytes": 91984,
+      "mcu_archive_sha256": "11d4ae1abbca99bbc4bbe95bfa26a2ad7692ad64dc65c34bd713440dcbdcc9b1",
+      "mcu_archive_members": 591,
+      "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  90906\t   1040\t  52860\t 144806\t  235a6\tRISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/Debug/WifiMacPacketTest.elf",
+      "hardware_result": "NOT RUN",
+      "dma_sram_start": "0x40810428",
+      "dma_sram_bytes": 16784,
+      "packet_hardware_result": "NOT RUN"
+    },
+    {
+      "configuration": "Release",
+      "elf_sha256": "ec5db9ada4fa8e6a8fdc4b55de6285c5e9a79f56b2245c38b52ac0225001f055",
+      "bin_sha256": "26bad5b1dfe9c625a09dab4a05dcfaa228dab137c1e8102fe9579a0cf235415d",
+      "bin_bytes": 65120,
+      "mcu_archive_sha256": "ed2d52a25207e7710765118b145615d39169e65b8c1ce6379f8c4c69e9475770",
+      "mcu_archive_members": 591,
+      "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  64006\t   1032\t  52856\t 117894\t  1cc86\tRISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/Release/WifiMacPacketTest.elf",
+      "hardware_result": "NOT RUN",
+      "dma_sram_start": "0x40811680",
+      "dma_sram_bytes": 16784,
+      "packet_hardware_result": "NOT RUN"
+    }
+  ],
+  "date": "2026-12-20",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "branch": "network/esp32c6-open-mac",
+  "base_commit": "5df9bc98597ba600e8a4dc9cd8a35dc39e70b91c",
+  "change": "Enable WIFIPWR gate and active-state map in the existing C6 System Core Wi-Fi clock request; preserve shared Bluetooth ownership and restore the saved state on final release.",
+  "toolchain": "xPack RISC-V GCC 15.2.0-1",
+  "builder": "Eclipse Embedded CDT 2025-09 managed headless builder",
+  "managed_builds": {
+    "IOsonata_ESP32C6": {
+      "Debug": {
+        "result": "PASS",
+        "errors": 0,
+        "warnings": 2,
+        "archive_members": 591
+      },
+      "Release": {
+        "result": "PASS",
+        "errors": 0,
+        "warnings": 2,
+        "archive_members": 591
+      },
+      "warnings": "Existing deprecated volatile increment warnings in unchanged uart_esp32.cpp lines 402 and 411. UART was not modified."
+    },
+    "WifiMacPacketTest": {
+      "Debug": {
+        "result": "PASS",
+        "errors": 0,
+        "warnings": 0
+      },
+      "Release": {
+        "result": "PASS",
+        "errors": 0,
+        "warnings": 0
+      }
+    },
+    "order": "Rebuild both full MCU libraries first, then clean-build both applications using their matching archives.",
+    "initial_attempt": "A combined library/application cleanBuild invocation attempted applications before the cleaned libraries existed and failed to find the MCU archives. Separate ordered invocations passed; no source or project workaround was made."
+  },
+  "strict_target_compile": "PASS: RV32IMC/ILP32, -Os -Wall -Wextra -Werror; packet configuration zero-initializers excluded with -Wno-missing-field-initializers.",
+  "largest_function_stack_bytes": {
+    "system_esp32_pcr.c": 16,
+    "wifi_mac_packet_esp32c6.cpp": 112
+  },
+  "stack_measurement": "GCC -Os -fstack-usage: largest individual function frame, not cumulative call-chain or interrupt stack usage.",
+  "image_size_delta_bytes": {
+    "Debug": {
+      "text": 272,
+      "data": 0,
+      "bss": 4
+    },
+    "Release": {
+      "text": 226,
+      "data": 0,
+      "bss": 4
+    }
+  },
+  "ownership_tests": {
+    "implementation": "run_wifi_phy.py executes the compiled RV32 production clock and radio ownership functions under Unicorn, with MMIO and vendor PHY test doubles.",
+    "O0": "PASS: 160 ownership orders, callback ABI, failures and reset",
+    "Os": "PASS: 160 ownership orders, callback ABI, failures and reset",
+    "added_cases": "16 ECO0/ECO1 timer-sharing cases: both acquire/release orders, zero and pre-existing register state, live 100 kHz Bluetooth timer.",
+    "baseline_regression": "The clock startup from base commit 5df9bc9 leaves WIFIPWR gate/map clear and fails the added enabled-state assertion as expected.",
+    "limitation": "Register ownership and restoration checks only; the MMIO model does not prove physical clock oscillation, RX or TX."
+  },
+  "existing_startup_clock_test": "PASS: tests/esp32/c6_startup_clock_test.c, unchanged.",
+  "packet_format_tests": "Encoder/parser unchanged; prior sanitized PASS is recorded in managed-build-2026-12-20.json. Not rerun for the clock correction and read-only diagnostic.",
+  "prior_board_result": {
+    "log": "c6-packet-running-mac-no-rx-2026-12-20.txt",
+    "log_sha256": "e94a9d1f5e3c7e33fdb4b3835133dd3e3af7ff36dc864dd7f2fa6ed482ed3fe0",
+    "reported_after_commit": "d55e0766113632d2f5a10ae483c2299e322ddb23",
+    "exact_flashed_binary": "Not supplied",
+    "board": "Maintainer confirmed ESP32-C6-DevKitC-1-N8; WROOM-1 PCB antenna, no GPIO antenna switch.",
+    "result": "INCOMPLETE: MAC-ready and RX list attachment observed, but hardware RX/error counters, RX IRQs and frame counts remain zero; descriptors untouched; TX skipped. Cleanup passes.",
+    "clock_observation": {
+      "0x600AF018": "0x00000006 (WIFIPWR bit0 clear)",
+      "0x600AF020": "0x44400000 (WIFIPWR active map bit18 clear)"
+    },
+    "radio_environment": "Maintainer subsequently confirmed a nearby 2.4 GHz, 20 MHz AP on channel 11; -75 dBm was measured by the Mac, not the C6."
+  },
+  "current_packet_hardware_acceptance": "NOT RUN: only a new board run can establish whether the startup correction resolves zero RX. Beacon RX, exhaustion/recovery and TX remain unvalidated.",
+  "production_source_changes": [
+    "RISCV/Espressif/src/system_esp32_pcr.c"
+  ],
+  "architecture": "Clock writes remain in the existing System Core modem service. No shared API, timer allocation, callback, global interrupt masking or host-test conditional was added. UART, PHY, interrupt, timer and NVM drivers are unchanged.",
+  "reference_sources": [
+    "https://github.com/espressif/esp-idf/blob/fcae32885b0296b32044cb99ecbdc50d98dddb83/components/esp_system/port/soc/esp32c6/clk.c",
+    "https://github.com/espressif/esp-idf/blob/fcae32885b0296b32044cb99ecbdc50d98dddb83/components/esp_hw_support/modem_clock.c",
+    "https://github.com/esp-rs/esp-hal/blob/e985953ba69e9c3f10d237aa27df217d6da9bc7b/esp-hal/src/rtc_cntl/rtc/esp32c6.rs"
+  ],
+  "external_build_inputs": {
+    "Fusion": "a8d7224f36a0ec82345ef49a3db50e65f8d3bab8",
+    "lwip": "9076dab477ac4c1e7b6cfd36e21928a3fcf77017",
+    "lvgl": "0e7f96a7fdee996827def88d5c4c7dab92905703"
+  },
+  "source_sha256": {
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/.project": "6bc614f3edd7d8d5056c2952155f8eb66522773b3cca447a8efae81f639f4ca5",
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/.cproject": "018ff72123c224e5767f1fafaffebeae546037f9227d6416f2ee2a64deb3284c",
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/src/board.h": "4a12f2889e145ddd98723b7cc208a5ebb0a16300ad265fdf76beef9d96afcda5",
+    "tests/esp32/wifi_mac_packet_esp32c6.cpp": "a612297b415ea92126ef488bb076cc4d10a6fdeec236f0a4690779166ff4eea0",
+    "tests/esp32/wifi_mac_packet_esp32c6.h": "4d2c8178d2ed079f41a799e7ccc821631824595e55e92964e935056df5debc67",
+    "tests/esp32/wifi_mac_packet_test.cpp": "677c4a40dc36721146f47e2944c8904325d9e92af5d44dd1e84407ef3e966884",
+    "tests/esp32/wifi_mac_packet_format.cpp": "19217e610536b5edbc1048fecd87dc1eec6c14cbfa03f56a542c5da7a2b87601",
+    "tests/esp32/wifi_mac_packet_format.h": "490667648402420ed2b17eba6f88cabb600bc40680b23dec5933db01315316ec",
+    "tests/esp32/check_wifi_mac_packet.py": "12e2b7e97e3d508cfed079d663246fb7e74c3f809a763daf56fe1d6bf5252330",
+    "RISCV/Espressif/src/system_esp32_pcr.c": "5c85105e4d1f5a1e1bb338b56e1eb91c27bb003a760b17b9fcee5e346835fc95",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/include/system_modem_esp32c6.h": "5c9bac9900f3f7ed2c376ef06ad1bf9fb1a32c045221e72dea28cbcc196c801b",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.project": "55c10994c5812a382b8c558af7d4b2db822ee128db09eb8c92a6772c8988f24c",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.cproject": "67bfaac71c173a8cf383c2ea263c8991ade3089c9ea9de0b6abe7f907cf68e38",
+    "tests/esp32/run_wifi_phy.py": "f1d598510b924a20a6aa53b43fa812a352bf3fdfa583423ec46edc894317153c"
+  }
+}

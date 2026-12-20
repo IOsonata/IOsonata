@@ -156,10 +156,10 @@ static uint32_t s_TxStart;
 static uint32_t s_Cpu;
 static uint32_t s_Mie;
 static uint8_t s_Channel;
-static uint32_t s_ClockBefore[4];
 static const uintptr_t s_ClockAddress[] = {
-	0x600A9804U, 0x600A9814U, 0x600A980CU, 0x600AF018U,
+	0x600A9804U, 0x600A9814U, 0x600A980CU, 0x600AF018U, 0x600AF020U,
 };
+static uint32_t s_ClockBefore[sizeof(s_ClockAddress) / sizeof(s_ClockAddress[0])];
 // Read the existing System Core service's modem SRAM policy for diagnostics
 // and release verification. All policy writes stay in that service.
 static const uintptr_t s_RamAddress[] = {
@@ -955,6 +955,8 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 {
 	unsigned i;
 	int status;
+	uint32_t lpClock;
+	uint32_t lpMap;
 
 	if (pCfg == nullptr || s_bClocks)
 	{
@@ -974,7 +976,7 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 		SysLogPrintf(SysLogGet(), "FAIL descriptors must reside in C6 internal SRAM\r\n");
 		return false;
 	}
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < sizeof(s_ClockAddress) / sizeof(s_ClockAddress[0]); i++)
 	{
 		s_ClockBefore[i] = *(volatile uint32_t *)s_ClockAddress[i];
 	}
@@ -1000,6 +1002,16 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	Esp32C6WifiClockEnable();
 	s_bClocks = true;
 	Esp32C6WifiReset();
+	lpClock = *(volatile uint32_t *)0x600AF018U;
+	lpMap = *(volatile uint32_t *)0x600AF020U;
+	SysLogPrintf(SysLogGet(), "WiFi clocks; LP=%08lx map=%08lx WIFIPWR=%s\r\n",
+		(unsigned long)lpClock, (unsigned long)lpMap,
+		(lpClock & 1U) && (lpMap & (1U << 18)) ? "enabled" : "disabled");
+	if (!(lpClock & 1U) || !(lpMap & (1U << 18)))
+	{
+		MacFail("Wi-Fi power clock disabled");
+		return false;
+	}
 	// Leave the MAC/RX stop controls at their reset values for calibration.
 	// The ready request also requires them clear. No DMA list is bound yet.
 	MacWrite(MAC_IRQ_ENABLE, 0);
@@ -1318,7 +1330,7 @@ bool WifiMacPacketPowerOff(void)
 	s_bTx = false;
 	s_bPending = false;
 	clocks = true;
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < sizeof(s_ClockAddress) / sizeof(s_ClockAddress[0]); i++)
 	{
 		value = *(volatile uint32_t *)s_ClockAddress[i];
 		if (value != s_ClockBefore[i])

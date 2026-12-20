@@ -9,7 +9,8 @@ Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
 first descriptor address. No completed RX frame or RX interrupt is observed;
 TX remains untested. Cleanup passes.** The latest board run was reported after
 `d55e076`; removing the whole-MAC halt changed the startup readbacks but did not
-establish reception. No further firmware change accompanies this result.
+establish reception. The WIFIPWR clock correction below has not yet been run
+on the board.
 
 The [latest board log](results/c6-packet-running-mac-no-rx-2026-12-20.txt) shows
 all eleven channels acknowledging ready and retaining it through RX enable.
@@ -23,9 +24,42 @@ The exact flashed binary hash was not supplied. The log is preserved byte for
 byte; SHA-256:
 `e94a9d1f5e3c7e33fdb4b3835133dd3e3af7ff36dc864dd7f2fa6ed482ed3fe0`.
 A nearby 2.4 GHz, 20 MHz AP on channel 11 was already confirmed, with -75 dBm
-at the Mac. The signal at the C6, exact board/module and antenna arrangement
-have not been established. The example configures UART pins, but no external
-antenna-switch pins. This is an outstanding board check, not a diagnosed cause.
+at the Mac. The maintainer has confirmed ESP32-C6-DevKitC-1-N8. Its
+ESP32-C6-WROOM-1 module uses the PCB antenna; the board has no GPIO-controlled
+external antenna switch. No antenna GPIO configuration is required. The signal
+at the C6 has not been measured.
+
+## WIFIPWR startup correction
+
+The previous clock audit covered MAC, baseband and front-end gates but missed
+the separate WIFIPWR domain. In the latest log, `0x600AF018 = 0x00000006`
+leaves its gate, bit0, off, and `0x600AF020 = 0x44400000` leaves its
+active-state map bit18 off. ESP-IDF enables this domain in system startup,
+before Wi-Fi initialization. Direct Boot does not execute that startup code.
+
+`Esp32C6WifiClockEnable()` now enables those two bits through the existing
+System Core modem service. The shared gate is restored on final release. BLE
+release preserves it while either Wi-Fi request remains, and Wi-Fi release
+preserves a running ECO1 BLE timer. No CPU, UART, NVM, interrupt, PHY or timer
+driver behavior is changed. This is a correction to missing hardware clock
+initialization, not an adaptation to a host model.
+
+Rebuild **both the MCU library and this example in the same configuration**.
+Startup now prints `WiFi clocks; ... WIFIPWR=enabled`; for the preceding
+power-on state, the values should be `LP=00000007 map=44440000`. An old MCU
+archive leaves the bits off and the bench reports an explicit clock failure.
+Release verification now includes `0x600AF020` as well as the clock gate.
+The [build record](results/managed-wifipwr-2026-12-20.json) records the rebuilt
+images and ownership checks.
+
+The awake test still disables RTC-based time conversion and uses the existing
+CPU cycle counter for deadlines. Enabling the Wi-Fi power/timing hardware clock
+does not allocate a Timer device, install a callback, or change the BLE timer
+frequency. The correction removes an observed startup omission; only a new
+board run can establish whether RX resumes. Beacon RX, exhaustion/recovery and
+TX remain unvalidated. See the [source comparison](register-notes.md#wifipwr-clock-omission).
+
+## Earlier startup results
 
 The [preceding startup log](results/c6-packet-rx-start-no-rx-2026-12-20.txt),
 reported after `212e63d`, had both ready and RX_NEXT at zero after configuration.
@@ -185,7 +219,8 @@ the existing status-hook contract.
 
 This is a finite, awake hardware test. It reads `IOsonataRiscvCycle32()` for its
 short deadlines and lets `AppRun()` dispatch work. It does not add a timer
-callback, change `AppRun()`/`AppWait()`, or alter any production driver. It does
+callback or change `AppRun()`/`AppWait()`. The WIFIPWR clock correction is in
+the existing C6 System Core service described above. The packet test does
 not implement station association, WPA, Ethernet, lwIP or Bluetooth coexistence.
 Those remain later integration work after this packet block has board evidence.
 
@@ -228,6 +263,7 @@ Headless managed builds use the normal IOcomposer executable:
   -printErrorMarkers
 ```
 
-Put the installed RISC-V toolchain on `PATH` first. The application deliberately
-reuses the full managed MCU archives rather than rebuilding unrelated library
-sources or changing their behavior for a host test.
+Put the installed RISC-V toolchain on `PATH` first. For this clock correction,
+finish the `IOsonata_ESP32C6/Debug` and `IOsonata_ESP32C6/Release` managed builds
+before running the application build command above. Passing multiple projects
+to the headless builder does not establish their build order.

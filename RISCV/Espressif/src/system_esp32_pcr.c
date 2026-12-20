@@ -638,7 +638,7 @@ static void ModemClockDisable(uint32_t Client)
 	}
 	ModemFieldSet(&MODEM_RNG_CLOCK, MODEM_RNG_ENABLE, s_Modem.Rng);
 	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_SHARED_FE_CLOCKS, s_Modem.Clk1);
-	ModemFieldSet(&MODEM_LP_CLOCK, 6U, s_Modem.Lp);
+	ModemFieldSet(&MODEM_LP_CLOCK, 6U | MODEM_WIFIPWR_EN, s_Modem.Lp);
 	ModemFieldSet(&MODEM_I2C_CLK, 1U, s_Modem.I2c);
 	ModemFieldSet(&MODEM_LP_CLOCK_MAP, MODEM_LP_ACTIVE_MAP | MODEM_WIFIPWR_ACTIVE, s_Modem.LpMap);
 	ModemFieldSet(&MODEM_CLK_MAP, MODEM_ACTIVE_MAP, s_Modem.Map);
@@ -669,8 +669,12 @@ void Esp32ModemClockDisable(void)
 	ModemFieldSet(&MODEM_LP_TIMER, 0xFFFFU, s_Modem.Timer);
 	ModemFieldSet(&MODEM_CLK_CONF, MODEM_BT_CLOCKS, s_Modem.Clk);
 	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_BT_BB_CLOCKS, s_Modem.Clk1);
-	ModemFieldSet(&MODEM_LP_CLOCK, MODEM_LP_TIMER_EN | MODEM_WIFIPWR_EN, s_Modem.Lp);
-	ModemFieldSet(&MODEM_LP_CLOCK_MAP, MODEM_WIFIPWR_ACTIVE, s_Modem.LpMap);
+	ModemFieldSet(&MODEM_LP_CLOCK, MODEM_LP_TIMER_EN, s_Modem.Lp);
+	if (!(s_ModemClients & (MODEM_CLIENT_WIFI_MAC | MODEM_CLIENT_WIFI_PHY)))
+	{
+		ModemFieldSet(&MODEM_LP_CLOCK, MODEM_WIFIPWR_EN, s_Modem.Lp);
+		ModemFieldSet(&MODEM_LP_CLOCK_MAP, MODEM_WIFIPWR_ACTIVE, s_Modem.LpMap);
+	}
 	ModemClockDisable(MODEM_CLIENT_BT);
 }
 
@@ -698,6 +702,11 @@ void Esp32C6WifiPhyClockDisable(void)
 void Esp32C6WifiClockEnable(void)
 {
 	ModemClockEnable(MODEM_CLIENT_WIFI_MAC);
+	/* ESP-IDF enables WIFIPWR separately during system startup. Direct
+	 * Boot must supply it with the Wi-Fi MAC/BB clocks. ECO1 also shares
+	 * this gate with the Bluetooth timer path. */
+	MODEM_LP_CLOCK_MAP |= MODEM_WIFIPWR_ACTIVE;
+	MODEM_LP_CLOCK |= MODEM_WIFIPWR_EN;
 	MODEM_CLK_CONF1 |= MODEM_WIFI_CLOCKS;
 }
 
