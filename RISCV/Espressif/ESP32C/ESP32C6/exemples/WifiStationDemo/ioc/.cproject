@@ -84,13 +84,13 @@
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c6.wifistationdemo.47" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry -Wl,--start-group" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile.esp32c6.wifistationdemo.48" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.api.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.phy.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.api.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.phy.ld&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths.esp32c6.wifistationdemo.49" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Debug&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs.esp32c6.wifistationdemo.50" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="IOsonata_ESP32C6" />
@@ -104,13 +104,13 @@
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c6.wifistationdemo.55" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry -Wl,--start-group" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile.esp32c6.wifistationdemo.56" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.api.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.phy.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.api.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.phy.ld&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths.esp32c6.wifistationdemo.57" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Debug&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs.esp32c6.wifistationdemo.58" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="IOsonata_ESP32C6" />
@@ -220,13 +220,13 @@
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c6.wifistationdemo.112" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry -Wl,--start-group" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile.esp32c6.wifistationdemo.113" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.api.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.phy.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.api.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.phy.ld&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths.esp32c6.wifistationdemo.114" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Release&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs.esp32c6.wifistationdemo.115" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="IOsonata_ESP32C6" />
@@ -240,13 +240,13 @@
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c6.wifistationdemo.120" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry -Wl,--start-group" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile.esp32c6.wifistationdemo.121" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.api.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.phy.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.api.ld&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6/esp32c6.rom.phy.ld&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths.esp32c6.wifistationdemo.122" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Release&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6&quot;" />
+									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-ble/esp32c6&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs.esp32c6.wifistationdemo.123" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="IOsonata_ESP32C6" />
