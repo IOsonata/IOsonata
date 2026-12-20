@@ -11,9 +11,10 @@ and BIP-CMAC for group management frames. It does not encrypt/decrypt each Wi-Fi
 data frame. The MAC engine is part of the packet pipeline, not a second public
 Crypto provider. There is no new task, timeout timer or heap allocation.
 
-This implementation is built and tested below. Association, protected receive,
-DHCP and ping with hardware CCMP still require the C6 board test. A radio ACK
-alone does not establish that the AP authenticated or forwarded a DHCP packet.
+This implementation is built and tested below. The maintainer's C6 run after
+`f7b812f` completed WPA2 and hardware key installation, but exposed an RX length
+error before DHCP. The correction below still requires a board test. A radio
+ACK alone does not establish that the AP authenticated or forwarded DHCP.
 
 ## C6 implementation evidence
 
@@ -49,10 +50,44 @@ the frame authenticated. The MAC owner requires interface 0, zero error states,
 an installed matching PTK/GTK, valid CCMP IV fields and enabled CCMP before
 marking a protected frame usable. Nonzero hardware error states are discarded.
 
-The pinned C6 `ccmp_decap` path removes eight IV bytes and eight MIC bytes from
-the hardware result without decrypting it again. The station follows that
-layout and preserves its software replay checks. The RX parser continues to
-exclude the already stripped FCS.
+The pinned C6 `ccmp_decap` path subtracts eight IV bytes and eight MIC bytes
+from its logical packet length without decrypting again. That does not establish
+that the MIC remains in DMA: the C6 board captures below show otherwise. The
+station preserves the IV for packet-number checking, excludes the stripped MIC
+and FCS at the parser, and removes only the IV at Ethernet/management delivery.
+
+## Hardware RX length correction
+
+The run following `f7b812f` selected E2-04 on channel 11, completed WPA2,
+installed mask `12` (PTK slot 4 and GTK slot 1), and read back control
+`00030103`. Protected `FC=4208` frames then reached DMA with zero hardware
+error states and interface 0 matched. The parser rejected them because it
+assumed the hardware retained MIC bytes. Five DHCP DISCOVER frames were ACKed;
+no DHCP reply reached IP. This is not evidence that any captured frame was a
+DHCP OFFER; only its metadata and the first four frame bytes were logged.
+
+| Captures | On-air `sig_len` | Metadata `dump_len` | DMA bytes | Frame bytes without MIC/FCS | Alignment bytes |
+| --- | --- | --- | --- | --- | --- |
+| First and second | 98 | 94 | 180 | 86 | 2 |
+| Third | 282 | 278 | 364 | 270 | 2 |
+
+DMA includes 92 metadata bytes in these captures. The parser now subtracts
+the eight-byte MIC as well as FCS for interface-0 protected frames only when
+the MAC owner has enabled CCMP. It then enforces the actual DMA bounds. It does
+not clamp lengths, classify a short packet as authenticated, or change receive
+filters. The MAC still requires its key-valid bits, interface match, valid IV
+and zero hardware error states before setting the authentication indication.
+Replay checks still precede plaintext delivery.
+
+The old test model incorrectly retained the MIC. It is corrected to match the
+board: metadata retains the on-air length, DMA omits the MIC, and padding is
+excluded from the delivered view. Three exact metadata captures are regression
+vectors, with unlogged bytes explicitly synthetic. The shipped Release ELF
+reproduces the rejection with the captured 98/180 length combination.
+
+The [RX correction build/test record](results/station-hardware-crypto-rx-2026-12-20.json)
+records the updated images and tests. No validated Crypto, PHY, UART, timer,
+NVM or shared IP driver is changed.
 
 ## Key and packet lifetime
 
@@ -86,8 +121,10 @@ the MAC, wipes keys and reports failure; it cannot publish an encrypted link.
 
 ## Validation
 
-The [build and test record](results/station-hardware-crypto-2026-12-20.json)
-records the firmware hashes and exact scope:
+The [RX correction build and test record](results/station-hardware-crypto-rx-2026-12-20.json)
+records the current firmware hashes and exact scope. The
+[initial integration record](results/station-hardware-crypto-2026-12-20.json)
+retains the previous images and test results:
 
 | Check | Result |
 | --- | --- |
@@ -98,7 +135,8 @@ records the firmware hashes and exact scope:
 | Existing raw TX regression | PASS: 16 cases per configuration, including the retained software-protected packet-test path. |
 | Native RV32 station/WPA/IP tests at O0 and Os | PASS: handshake, PMF, PTK/GTK renewal, same-key reinstall, queued TX packet numbers, RX replay/TIDs, key cleanup, DHCP, ARP, DNS, UDP and TCP. |
 | RX format with ASan/UBSan | PASS, including 20,000 malformed inputs. |
-| Physical C6 hardware CCMP, DHCP and ping | NOT RUN. |
+| Physical C6 run after `f7b812f` | WPA2/key readback PASS; protected frames reached DMA; parser rejected their lengths and DHCP timed out. |
+| Physical C6 RX correction, DHCP and ping | NOT RUN. |
 
 The native tests use an independent known-key AES-CCM peer at the radio boundary.
 They test the production station and IP code. The managed-ELF tests execute the

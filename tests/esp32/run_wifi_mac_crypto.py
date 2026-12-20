@@ -83,7 +83,12 @@ class CryptoMachine(Machine):
         metadata = bytearray(92)
         metadata[0], metadata[3], metadata[8], metadata[88] = 201, match << 4, end, state
         struct.pack_into('<HH', metadata, 84, len(frame) + 4, len(frame))
-        payload = metadata + frame
+        # C6 captures retain on-air sig/dump lengths, but a matched CCMP
+        # frame reaches DMA without its eight-byte MIC, then word padding.
+        plain = frame[:-8] if frame[1] & 0x40 and match & 1 else frame
+        payload = metadata + plain
+        payload += bytes((-len(payload)) & 3)
+        self.last_dma_bytes = len(payload)
         pointer = self.word(BASE + 0x088) & 0xfffff
         assert pointer
         desc = (self.dma & 0xfff00000) | pointer
@@ -95,6 +100,7 @@ class CryptoMachine(Machine):
         self.interrupt()
         self.dispatch()
         self.call('WifiMacPacketCheckStatus')
+        return plain
 
 
 def check(path):
@@ -143,6 +149,17 @@ def check(path):
             m.check_key(2, bytes(range(16, 32)))
             assert m.ready()
 
+    # The board delivered sig_len=98/282 as DMA lengths 180/364. Keep the
+    # full plaintext, omit the hardware-consumed MIC, exclude word padding.
+    for body_len, dma_len in ((54, 180), (238, 364)):
+        header = struct.pack('<HH', 0x4208, 0) + STA + AP + AP + b'\0\0'
+        iv = b'\x01\0\0\x20' + bytes(4)
+        data = header + iv + bytes(range(body_len)) + bytes(8)
+        plain = m.inject(data)
+        assert m.last_dma_bytes == dma_len
+        assert m.rx_flags[-1] == b'\x01\0\x01'
+        assert m.received[-1] == plain and len(plain) == body_len + 32
+
     # Metadata/status trust, before software replay processing. Payload below
     # represents hardware output, not an assertion that AES was performed.
     for slot in (4, 0, 1, 2, 3):
@@ -150,8 +167,9 @@ def check(path):
         header = struct.pack('<HH', 0x4208, 0) + (b'\xff' * 6 if group else STA) + AP + AP + b'\0\0'
         iv = b'\x01\0\0' + bytes((0x20 | (slot << 6 if group else 0),)) + bytes(4)
         data = header + iv + b'\xaa\xaa\x03\0\0\0\x08\0data' + bytes(8)
-        m.inject(data)
+        plain = m.inject(data)
         assert m.rx_flags[-1] == b'\x01\0\x01'
+        assert m.received[-1] == plain
         m.inject(data, match=8)
         assert m.rx_flags[-1] == b'\x08\0\0'
         before = len(m.received)

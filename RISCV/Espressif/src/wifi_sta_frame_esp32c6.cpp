@@ -522,7 +522,7 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 	if (protectedFrame)
 	{
 		s_Stats.RxProtected++;
-		if (length < 16 || body[2] || (body[3] & 0x3F) != 0x20)
+		if (length < 8 || body[2] || (body[3] & 0x3F) != 0x20)
 		{
 			s_Stats.RxFormatDropped++;
 			return;
@@ -542,7 +542,7 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 			s_Stats.RxReplayDropped++;
 			return;
 		}
-		// C6 DMA retains the IV and eight-byte MIC space. The packet owner
+		// C6 DMA retains the IV and strips the eight-byte MIC. The packet owner
 		// admits only interface0 hardware-authenticated CCMP with RX state 0.
 		// Never send this plaintext back through the general decrypt engine.
 		if (!pView->bCcmp || pView->State || pView->EndState || !(pView->Match & 1U))
@@ -552,7 +552,7 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 		}
 		key->RxPn[tid] = pn;
 		body += 8;
-		length -= 16;
+		length -= 8;
 	}
 	if (data)
 	{

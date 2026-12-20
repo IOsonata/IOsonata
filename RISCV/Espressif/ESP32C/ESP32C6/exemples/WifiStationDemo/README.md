@@ -14,6 +14,13 @@ data and unicast management frames. Keys are installed on the station's MAC
 interface before the Ethernet link is published. This supersedes the earlier
 software-CCMP transmit correction below; board DHCP acceptance is still pending.
 
+The first hardware-CCMP board log completed WPA2 and key installation on E2-04,
+then exposed an RX length error: C6 DMA strips the eight-byte MIC while metadata
+still counts it. The current parser and frame delivery account for that layout.
+Authentication and replay checks remain required. See the
+[RX correction record](results/station-hardware-crypto-rx-2026-12-20.json).
+The corrected image still needs the board DHCP/ping run.
+
 The separate [MqttDemo](../MqttDemo/README.md) and [CoapDemo](../CoapDemo/README.md)
 projects add application traffic and automatic recovery through the existing
 generic protocol applications. This station diagnostic keeps its manual commands.

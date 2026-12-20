@@ -119,8 +119,9 @@ class Machine:
         assert self.get('test_heap') == 0
         return self.cpu.reg_read(UC_RISCV_REG_A0)
     def receive(self, frame):
-        self.put('test_packet', self.rx_plain(frame))
-        self.call('test_receive', len(frame))
+        plain = self.rx_plain(frame)
+        self.put('test_packet', plain)
+        self.call('test_receive', len(plain))
     def advance(self, us):
         self.now += us
         self.call('test_pump')
@@ -168,10 +169,13 @@ class Machine:
             self.put('test_rx_state', struct.pack('<I', 0xf4))
             return frame
         self.put('test_rx_ccmp', struct.pack('<I', 1))
-        return frame[:length + 8] + body + frame[-8:]
+        # C6 hardware strips the MIC; only the header, IV and plaintext remain.
+        return frame[:length + 8] + body
 
     def crypto_rx(self, cpu, address, size, context):
-        self.put('test_radio_rx', self.rx_plain(self.read('test_radio_rx', self.get('test_radio_len'))))
+        plain = self.rx_plain(self.read('test_radio_rx', self.get('test_radio_len')))
+        self.put('test_radio_rx', plain)
+        self.put('test_radio_len', struct.pack('<I', len(plain)))
 
 
 def header(fc, dst=MAC, third=AP, seq=0):

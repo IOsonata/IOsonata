@@ -743,7 +743,7 @@ static bool MacRxCcmp(const WifiMacRxView_t *pView)
 	unsigned slot;
 	unsigned keyid;
 
-	if (pView->Length < 40 || pView->State || pView->EndState ||
+	if (pView->Length < 32 || pView->State || pView->EndState ||
 		!(pView->Match & 1U) || s_KeyPending || s_bKeyClear ||
 		MacRead(MAC_CRYPTO_CONTROL) != MAC_CRYPTO_CCMP)
 	{
@@ -753,7 +753,7 @@ static bool MacRxCcmp(const WifiMacRxView_t *pView)
 	{
 		header = 26;
 	}
-	if (pView->Length < header + 16 || frame[header + 2] ||
+	if (pView->Length < header + 8 || frame[header + 2] ||
 		(frame[header + 3] & 0x3FU) != 0x20)
 	{
 		return false;
@@ -1105,7 +1105,8 @@ static void MacRxProcess(void)
 			{
 				s_Stats.RxOversize++;
 			}
-			else if (!WifiMacRxView(s_Frame, used, &view))
+			else if (!WifiMacRxView(s_Frame, used, &view,
+				MacRead(MAC_CRYPTO_CONTROL) == MAC_CRYPTO_CCMP))
 			{
 				s_Stats.RxBadHeader++;
 				if (s_Stats.RxBadHeader <= 3)

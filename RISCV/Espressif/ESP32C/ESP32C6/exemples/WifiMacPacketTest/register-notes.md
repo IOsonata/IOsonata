@@ -328,7 +328,7 @@ real beacon decoding, RX recovery or TX completion; those remain board checks.
 | Reload | Set `+080` bit0 after linking the new tail; wait with a deadline |
 | Frame metadata | 84 bytes, then CSI byte count from byte33 and byte34 bits1:0 |
 | Trailer | Eight bytes after CSI; low14 bits of its first word give frame length; byte4 gives RX state |
-| Frame bytes | At `92 + CSI`, length is trailer `sig_len - 4`; hardware strips FCS and DMA padding is not frame data |
+| Frame bytes | At `92 + CSI`; discovery length is trailer `sig_len - 4`. Matched hardware-CCMP frames additionally omit the eight-byte MIC. DMA padding is not frame data. |
 
 RX metadata is parsed only after EOF and after all completed descriptor bytes
 have been copied into the fixed assembly buffer. This diagnostic accepts state

@@ -40,11 +40,14 @@ static uint16_t Read16(const uint8_t *pData)
 	return (uint16_t)pData[0] | ((uint16_t)pData[1] << 8);
 }
 
-bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView)
+bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
+	bool bCcmpEnabled)
 {
+	const uint8_t *frame;
 	size_t csi;
 	size_t offset;
 	size_t frameLen;
+	size_t header;
 
 	if (pData == nullptr || pView == nullptr || Length < 92)
 	{
@@ -67,11 +70,25 @@ bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView)
 		return false;
 	}
 	frameLen -= 4;
+	frame = pData + offset + 8;
+	if (bCcmpEnabled && Length - offset - 8 >= 2 &&
+		(pData[3] & 0x10U) && (frame[1] & 0x40U))
+	{
+		// Matched CCMP RX retains the IV but strips the eight-byte MIC.
+		// sig_len still counts both MIC and FCS. C6 board captures have
+		// sig_len=98/282 and DMA=180/364: 86/270 frame bytes plus padding.
+		header = (frame[0] & 0x8CU) == 0x88U ? 26 : 24;
+		if (frameLen < header + 16)
+		{
+			return false;
+		}
+		frameLen -= 8;
+	}
 	if (frameLen == 0 || frameLen > Length - offset - 8)
 	{
 		return false;
 	}
-	pView->pFrame = pData + offset + 8;
+	pView->pFrame = frame;
 	pView->Length = frameLen;
 	pView->Rssi = (int8_t)pData[0];
 	pView->State = pData[offset + 4];

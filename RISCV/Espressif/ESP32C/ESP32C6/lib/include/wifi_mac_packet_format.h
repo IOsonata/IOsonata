@@ -41,7 +41,7 @@ SOFTWARE.
 // Private to the C6 station and packet acceptance test. No vendor descriptor or stack ABI is exposed.
 typedef struct {
 	const uint8_t *pFrame;
-	size_t Length;                 // Excludes stripped FCS and DMA padding.
+	size_t Length;                 // Excludes FCS, hardware-stripped MIC and DMA padding.
 	int8_t Rssi;
 	uint8_t State;
 	uint8_t Match;                // C6 interface match bits from RX metadata.
@@ -65,7 +65,10 @@ typedef enum {
 	WIFI_MAC_FRAME_BAD_IE,
 } WifiMacFrameResult_t;
 
-bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView);
+// Enable the CCMP DMA layout only when the owning MAC has enabled that cipher.
+// Parsing never authenticates a frame; the MAC must check status and key state.
+bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
+	bool bCcmpEnabled = false);
 // Frame excludes FCS. The caller must reject nonzero hardware RX state first.
 WifiMacFrameResult_t WifiMacAdvertisement(const uint8_t *pFrame, size_t Length,
 	WifiMacAdvertisement_t *pInfo);

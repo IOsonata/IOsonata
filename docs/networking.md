@@ -402,6 +402,13 @@ hardware slots and staged key copies. Generic Crypto, IP and public Wi-Fi
 interfaces are unchanged. The register/DMA and protocol tests pass; physical
 CCMP, DHCP and ping acceptance remain pending on the C6-N8.
 
+The first hardware-CCMP board run completed WPA2 and key readback but exposed
+an RX length mismatch. The C6 strips the MIC from DMA while retaining its size
+in the on-air metadata length. The parser now removes that length before its
+bounds check; station delivery removes only the retained IV. Captured metadata
+regressions and the corrected DMA model cover this boundary. Authentication,
+key selection and replay checks are retained; board DHCP confirmation is pending.
+
 ## nRF71 Wi-Fi
 
 The first Nordic Wi-Fi target is the nRF7120x project (`NRF7120E_XXAA`).
