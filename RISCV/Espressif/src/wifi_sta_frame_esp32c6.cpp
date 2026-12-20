@@ -63,6 +63,12 @@ typedef struct {
 	uint32_t RxDecryptFailed;
 	uint32_t RxEthernet;
 	uint32_t RxFormatDropped;
+	uint32_t RxSeen;
+	uint32_t RxDataSeen;
+	uint32_t RxProtectedSeen;
+	uint32_t RxHeaderDropped;
+	uint32_t RxAddressDropped;
+	uint32_t RxTypeDropped;
 } StaFrameStats_t;
 
 static StaFrameStats_t s_Stats;
@@ -367,6 +373,10 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 
 void Esp32WifiFrameReport(void)
 {
+	SysLogPrintf(SysLogGet(), "Wi-Fi station RX seen=%lu data=%lu protected-seen=%lu header-drop=%lu address-drop=%lu type-drop=%lu\r\n",
+		(unsigned long)s_Stats.RxSeen, (unsigned long)s_Stats.RxDataSeen,
+		(unsigned long)s_Stats.RxProtectedSeen, (unsigned long)s_Stats.RxHeaderDropped,
+		(unsigned long)s_Stats.RxAddressDropped, (unsigned long)s_Stats.RxTypeDropped);
 	SysLogPrintf(SysLogGet(), "Wi-Fi data TX accepted=%lu rejected=%lu protect-failed=%lu completed=%lu failed=%lu pending=%u\r\n",
 		(unsigned long)s_Stats.TxAccepted, (unsigned long)s_Stats.TxRejected,
 		(unsigned long)s_Stats.TxProtectFailed, (unsigned long)s_Stats.TxCompleted,
@@ -445,9 +455,26 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 	bool eapol;
 	static const uint8_t llc[] = {0xAA, 0xAA, 3, 0, 0, 0};
 
-	if (pView->Length < 24 || (frame[0] & 3) || (frame[1] & 0x84) ||
-		(frame[22] & 15) || memcmp(frame + 10, s_Bssid, 6))
+	s_Stats.RxSeen++;
+	if (pView->Length >= 2)
 	{
+		s_Stats.RxDataSeen += (frame[0] & 12) == 8;
+		s_Stats.RxProtectedSeen += (frame[1] & 0x40) != 0;
+	}
+	if (pView->Length >= 24 && (frame[0] & 12) == 8 && s_Stats.RxDataSeen <= 8)
+	{
+		SysLogPrintf(SysLogGet(), "Wi-Fi data RX FC=%02x%02x bytes=%u RA-match=%u group=%u AP-match=%u\r\n",
+			frame[1], frame[0], (unsigned)pView->Length, !memcmp(frame + 4, s_Mac, 6),
+			(frame[4] & 1) != 0, !memcmp(frame + 10, s_Bssid, 6));
+	}
+	if (pView->Length < 24 || (frame[0] & 3) || (frame[1] & 0x84) || (frame[22] & 15))
+	{
+		s_Stats.RxHeaderDropped++;
+		return;
+	}
+	if (memcmp(frame + 10, s_Bssid, 6))
+	{
+		s_Stats.RxAddressDropped++;
 		return;
 	}
 	data = (frame[0] & 12) == 8;
@@ -458,14 +485,17 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 		(data ? (frame[1] & 3) != 2 : ((frame[0] & 12) || (frame[1] & 3) ||
 			memcmp(frame + 16, s_Bssid, 6))))
 	{
+		s_Stats.RxAddressDropped++;
 		return;
 	}
 	if (!data && group && (subtype == 1 || subtype == 11))
 	{
+		s_Stats.RxAddressDropped++;
 		return;
 	}
 	if (data && subtype != 0 && subtype != 8)
 	{
+		s_Stats.RxTypeDropped++;
 		return;
 	}
 	if (data && subtype == 8)

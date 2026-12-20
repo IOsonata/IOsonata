@@ -73,6 +73,7 @@ bool WifiMacPacketStation(const uint8_t *pBssid);
 void WifiMacPacketHoldRx(bool bHold);
 bool WifiMacPacketPowerOff(void);
 void WifiMacPacketDump(const char *pStage);
+void WifiMacPacketReceiveReport(void);
 const WifiMacPacketStats_t *WifiMacPacketStats(void);
 uint32_t WifiMacPacketCycles(void);
 

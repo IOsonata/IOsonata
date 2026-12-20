@@ -548,3 +548,28 @@ MAC IRQ masking is local to its event register, with CPU1 routed through the
 existing IOsonata interrupt service. UART0 continues on CPU2. Interrupt, UART,
 timer, PHY and NVM implementations are unchanged. The C6 System Core clock
 correction above supplies the omitted WIFIPWR domain through its existing owner.
+
+## Station receive observations
+
+The station's bounded reports read the counters decoded by the pinned C6
+`dbg_read_rx_count`, without resetting them or changing the receive policy.
+Except for the two halves of `+354`, these are the low 16 bits. They can wrap
+and include traffic outside the associated station; differences alone do not
+identify which frame was discarded.
+
+| Offset | Pinned counter name |
+| --- | --- |
+| `+30C` | `WDEVRX_MPDU` |
+| `+358` | `WDEVRX_FCS_ERR` |
+| `+354` low / high | `WDEVRX_ABORT` / `WDEVRX_ABORT_FCS_PASS` |
+| `+364` | `WDEVRX_OTHER_UCAST` |
+| `+380` | `WDEVRX_END_CNT` |
+| `+37C` | `WDEVRX_DATASUC` |
+| `+360` | `WDEVRX_BUF_FULLCNT` |
+| `+35C` | `WDEVRX_FIFO_OVFCNT` |
+
+The same report reads interface 0 receive policy (`+0D8`), unmatched-frame
+policy (`+0E4`) and interface 0 security configuration (`+800`). It never reads
+key material. The policy decode in `dbg_read_rx_misc` shows that `+0D8` bits
+1 and 8 are unicast BSSID checks for dump and receive respectively; their
+pairing in `hal_mac_set_rxq_policy` is not evidence of a second DMA queue.

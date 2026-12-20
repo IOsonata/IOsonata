@@ -207,6 +207,16 @@ def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False):
         assert m.get('test_tx_count') == before
         return ptk, gtk
     assert m.get('test_tx_count') == before + 1
+    # Validate the actual fourth message before giving its radio completion.
+    # A local authorized state alone does not establish an AP accepted M4.
+    final = m.tx()
+    assert final[:2] == b'\x08\x01' and final[24:32] == llc
+    reply = bytearray(final[32:])
+    mic = bytes(reply[81:97])
+    reply[81:97] = bytes(16)
+    assert mic == eapol_mic(reply)
+    assert struct.unpack('>H', reply[5:7])[0] == (0x030b if sha256 else 0x030a)
+    assert struct.unpack('>Q', reply[9:17])[0] == 2
     m.call('test_done', failed_tx)
     assert m.call('test_link') == (not failed_tx), m.read('test_log_text', m.get('test_log_len')).decode()
     return ptk, gtk
@@ -270,7 +280,36 @@ def check(elf):
     ip_check(elf)
     ip_check(elf, ip_start=True)
     dhcp_silence_check(elf)
+    rx_diagnostics_check(elf)
     print(f'{cases} native association/WPA/CCMP/Ethernet/cleanup checks PASS; hardware NOT RUN')
+
+
+def rx_diagnostics_check(elf):
+    m = Machine(elf)
+    associate(m)
+    ptk, _ = handshake(m)
+    payload = b'\xaa\xaa\x03\0\0\0\x08\x00' + bytes(range(100))
+    valid = ccmp(header(0x4208, third=PEER), payload, ptk[32:], 1)
+    # Supported receive checks stay in force. The new counters must expose
+    # discards before CCMP without consuming the valid packet's sequence.
+    for position, mask in ((1, 0x80), (4, 2), (10, 2), (0, 0x40)):
+        frame = bytearray(valid)
+        frame[position] ^= mask
+        m.receive(frame)
+        assert m.call('test_read') == 0
+    m.receive(valid)
+    assert m.call('test_read') == 114
+    assert m.read('test_rx_frame', 114) == MAC + PEER + b'\x08\x00' + bytes(range(100))
+    m.advance(5000001)
+    log = m.read('test_log_text', m.get('test_log_len')).decode()
+    assert 'protected-seen=5 header-drop=1 address-drop=2 type-drop=1' in log, log
+    assert 'protected RX=1 key-drop=0 replay-drop=0 decrypt-failed=0 Ethernet=1' in log
+    for _ in range(12):
+        m.receive(valid)
+    log = m.read('test_log_text', m.get('test_log_len')).decode()
+    assert log.count('Wi-Fi data RX FC=') == 8
+    assert m.call('test_stop') == 1
+    print('Early RX discard counters, unchanged packet validation and bounded header logs PASS')
 
 
 class IpPeer:

@@ -365,10 +365,20 @@ The station now logs the first eight DHCP messages in each direction and the
 first eight data TX completions. Six foreground reports, five seconds apart
 after link-up, separate radio counters, software frame rejection and Ethernet
 FIFO delivery. The reports use existing station deadlines, include no packet
-contents or secrets, and do not alter packet admission or retry behavior. See
+payloads or secrets, and do not alter packet admission or retry behavior. See
 the [station investigation record](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/results/station-dhcp-2026-12-20.json).
 The integrated software test also exercises IP startup before association,
 unicast and broadcast DHCP replies, and silent-server retries.
+
+The following board log reported five ACKed DHCP DISCOVER frames, continued
+beacons and zero protected frames reaching software authentication. The cause
+remains unresolved: ACK does not prove the AP accepted protected contents, and
+the initial counter excluded earlier header/address rejections. The
+[receive investigation](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/results/station-rx-2026-12-20.json)
+adds those counters, bounded data-header summaries and read-only MAC error
+counts. The generic station example also runs the existing RFC 3610 CCM
+known-answer check through `Crypto` before starting the radio. These checks
+do not alter radio settings, packet validation or the Crypto provider.
 
 ## nRF71 Wi-Fi
 

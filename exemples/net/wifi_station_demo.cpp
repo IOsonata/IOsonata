@@ -35,6 +35,7 @@ SOFTWARE.
 #include <string.h>
 #include "app_evt_handler.h"
 #include "coredev/uart.h"
+#include "crypto/crypto.h"
 #include "net/wifi.h"
 #include "net/ip.h"
 #include "syslog.h"
@@ -156,6 +157,65 @@ static void InputClear(void)
 	Wipe(s_Input, sizeof(s_Input));
 	s_InputLength = 0;
 	s_InputInvalid = false;
+}
+
+static void CheckCrypto(void)
+{
+	// The same RFC 3610 vector used by CryptoEngineTest. This application
+	// check uses the selected MCU provider and never changes provider policy.
+	static const uint8_t keyBytes[16] = {
+		0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7,
+		0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF,
+	};
+	static const uint8_t nonce[13] = {0, 0, 0, 3, 2, 1, 0, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5};
+	static const uint8_t expected[31] = {
+		0x58, 0x8C, 0x97, 0x9A, 0x61, 0xC6, 0x63, 0xD2,
+		0xF0, 0x66, 0xD0, 0xC2, 0xC0, 0xF9, 0x89, 0x80,
+		0x6D, 0x5F, 0x6B, 0x61, 0xDA, 0xC3, 0x84, 0x17,
+		0xE8, 0xD1, 0x2C, 0xFD, 0xF9, 0x26, 0xE0,
+	};
+	Crypto crypto;
+	CryptoKey key = {};
+	uint8_t aad[8];
+	uint8_t plain[23];
+	uint8_t output[31] = {};
+	uint8_t recovered[23] = {};
+	unsigned i;
+	bool seal;
+	bool open;
+	bool reject;
+
+	if (!crypto.Init())
+	{
+		SysLogPrintf(SysLogGet(), "Crypto CCM check: provider initialization FAILED\r\n");
+		return;
+	}
+	key.Type = CRYPTO_KEY_AES_128;
+	key.Loc = CRYPTO_KEY_LOC_PLAIN;
+	key.Usage = CRYPTO_KEY_USE_ENCRYPT | CRYPTO_KEY_USE_DECRYPT;
+	key.Plain.pData = keyBytes;
+	key.Plain.Len = sizeof(keyBytes);
+	for (i = 0; i < sizeof(aad); i++)
+	{
+		aad[i] = i;
+	}
+	for (i = 0; i < sizeof(plain); i++)
+	{
+		plain[i] = i + sizeof(aad);
+	}
+	seal = crypto.Seal(CRYPTO_AEAD_AES_CCM, key, nonce, sizeof(nonce), aad, sizeof(aad),
+		plain, sizeof(plain), output, output + sizeof(plain), 8) == CRYPTO_STATUS_OK &&
+		!memcmp(output, expected, sizeof(expected));
+	open = crypto.Open(CRYPTO_AEAD_AES_CCM, key, nonce, sizeof(nonce), aad, sizeof(aad),
+		expected, sizeof(plain), recovered, expected + sizeof(plain), 8) == CRYPTO_STATUS_OK &&
+		!memcmp(recovered, plain, sizeof(plain));
+	memcpy(output, expected, sizeof(expected));
+	output[sizeof(output) - 1] ^= 1;
+	reject = crypto.Open(CRYPTO_AEAD_AES_CCM, key, nonce, sizeof(nonce), aad, sizeof(aad),
+		output, sizeof(plain), recovered, output + sizeof(plain), 8) == CRYPTO_STATUS_FAIL;
+	crypto.Disable();
+	SysLogPrintf(SysLogGet(), "Crypto CCM check: encrypt=%s decrypt=%s reject-bad-tag=%s\r\n",
+		seal ? "PASS" : "FAIL", open ? "PASS" : "FAIL", reject ? "PASS" : "FAIL");
 }
 
 static void Failure(const char *pOperation)
@@ -523,6 +583,7 @@ int main()
 	SysLogInit(SysLogGet(), &s_LogCfg, (DevIntrf_t *)s_Uart, 0, nullptr, 0);
 	SysLogPrintf(SysLogGet(), "Wi-Fi station: WPA2-Personal, DHCP\r\n");
 	SysLogPrintf(SysLogGet(), "Commands: c=credentials s=scan r=connect d=disconnect q=close\r\n");
+	CheckCrypto();
 	timerReady = TimerInit(&s_IpTimer, &s_IpTimerCfg);
 	if (!timerReady)
 	{

@@ -174,6 +174,9 @@ void WifiMacPacketProcess(void)
 void WifiMacPacketCheckStatus(void)
 {
 }
+void WifiMacPacketReceiveReport(void)
+{
+}
 bool WifiMacPacketPowerOff(void)
 {
 	s_Owned = false;

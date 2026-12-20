@@ -37,7 +37,8 @@ def main():
                 includes = [out, BOARD, ROOT / 'tests/esp32/wifi_demo_stubs',
                             ROOT / 'include', ROOT / 'exemples/net']
                 sources = ['tests/esp32/wifi_demo_test.cpp', 'exemples/net/wifi_net_demo.cpp',
-                           'src/device.cpp', 'src/device_intrf.cpp']
+                           'src/device.cpp', 'src/device_intrf.cpp',
+                           'src/crypto/crypto_aes_modes.cpp', 'src/crypto/crypto_aes_soft.cpp']
                 subprocess.run(['g++', *flags, *['-I' + str(p) for p in includes],
                                 *[str(ROOT / p) for p in sources], '-Wl,--gc-sections',
                                 '-o', str(binary)], check=True)
@@ -46,9 +47,13 @@ def main():
 
                 station = ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/src'
                 subprocess.run(['g++', *flags, '-I' + str(out), '-I' + str(station),
+                                '-I' + str(ROOT / 'tests/esp32/wifi_demo_stubs'),
                                 '-I' + str(ROOT / 'include'),
                                 str(ROOT / 'tests/esp32/wifi_station_console_test.cpp'),
-                                str(ROOT / 'src/device_intrf.cpp'), str(ROOT / 'src/cfifo.c'),
+                                str(ROOT / 'src/device.cpp'), str(ROOT / 'src/device_intrf.cpp'),
+                                str(ROOT / 'src/cfifo.c'),
+                                str(ROOT / 'src/crypto/crypto_aes_modes.cpp'),
+                                str(ROOT / 'src/crypto/crypto_aes_soft.cpp'),
                                 '-Wl,--gc-sections', '-o', str(binary)], check=True)
                 subprocess.run([str(binary)], env=env, check=True, timeout=30)
                 print('station console', ('configured' if configured else 'empty'), opt,

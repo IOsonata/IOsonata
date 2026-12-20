@@ -167,6 +167,7 @@ static void Disconnect(void)
 		(unsigned long)WifiMacPacketStats()->TxCompleted, (unsigned long)WifiMacPacketStats()->TxFailed);
 	if (s_State == STA_ONLINE)
 	{
+		WifiMacPacketReceiveReport();
 		Esp32WifiFrameReport();
 		Esp32WifiReceiveReport();
 	}
@@ -653,6 +654,7 @@ void Esp32WifiStaProcess(void)
 			s_DataReports, (unsigned long)stats->RxFrames, (unsigned long)stats->RxBadState,
 			(unsigned long)stats->RxBadHeader, (unsigned long)stats->RxIrqs,
 			(unsigned long)stats->TxIrqs);
+		WifiMacPacketReceiveReport();
 		Esp32WifiFrameReport();
 		Esp32WifiReceiveReport();
 	}

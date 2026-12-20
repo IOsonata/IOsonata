@@ -1444,6 +1444,29 @@ bool WifiMacPacketPowerOff(void)
 	return guards && quiet && clocks && cpu && mie && ram;
 }
 
+void WifiMacPacketReceiveReport(void)
+{
+	if (!s_bActive)
+	{
+		return;
+	}
+	// Read-only counters and policy, as decoded by the pinned C6
+	// dbg_read_rx_count / dbg_read_rx_misc. No counter reset or filter change.
+	SysLogPrintf(SysLogGet(), "Wi-Fi MAC RX hw MPDU=%lu FCS=%lu abort=%lu abort-FCS-pass=%lu other-unicast=%lu\r\n",
+		(unsigned long)(MacRead(0x30C) & 0xFFFF),
+		(unsigned long)(MacRead(0x358) & 0xFFFF),
+		(unsigned long)(MacRead(0x354) & 0xFFFF),
+		(unsigned long)(MacRead(0x354) >> 16),
+		(unsigned long)(MacRead(0x364) & 0xFFFF));
+	SysLogPrintf(SysLogGet(), "Wi-Fi MAC RX hw end=%lu success=%lu buffer-full=%lu FIFO-full=%lu policy=%08lx unmatched=%08lx security=%08lx\r\n",
+		(unsigned long)(MacRead(0x380) & 0xFFFF),
+		(unsigned long)(MacRead(0x37C) & 0xFFFF),
+		(unsigned long)(MacRead(0x360) & 0xFFFF),
+		(unsigned long)(MacRead(0x35C) & 0xFFFF),
+		(unsigned long)MacRead(0x0D8), (unsigned long)MacRead(0x0E4),
+		(unsigned long)MacRead(0x800));
+}
+
 // Station policy follows the pinned hal_mac_set_bssid / hal_mac_rx_set_policy
 // and hal_sniffer_disable sequences. Hardware performs immediate ACKs; frame
 // authentication and replay checks remain with the foreground station owner.

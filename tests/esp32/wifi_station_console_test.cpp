@@ -103,6 +103,7 @@ void AppRun()
 
 	// Exercise real main() startup before input tests. The old demo fails here.
 	assert(s_IpStarted && s_TestAlarm && s_TestTimerPeriod == 10000000U);
+	assert(s_TestLog.find("Crypto CCM check: encrypt=PASS decrypt=PASS reject-bad-tag=PASS") != std::string::npos);
 	StationEvent((WifiDev_t *)s_Wifi, WIFI_EVT_SCAN_DONE, &data, nullptr);
 	for (i = 0; i < 9; i++)
 	{

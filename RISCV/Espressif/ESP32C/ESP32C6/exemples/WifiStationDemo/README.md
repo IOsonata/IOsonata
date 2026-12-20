@@ -86,15 +86,25 @@ again when the built-in defaults are empty.
 The native station prints six data reports, five seconds apart after link-up.
 These run on its existing foreground owner, using its SYSTIMER deadline checks.
 The first eight DHCP messages in each direction and first eight data TX
-completions also print automatically. No packet contents, passwords or keys
+completions also print automatically. No packet payloads, passwords or keys
 are logged. No status command is needed. For a DHCP failure, retain the output
 through the sixth report as well as the application's 30-second timeout.
+
+Before starting the radio, the shared example runs the RFC 3610 CCM vector
+already used by CryptoEngineTest through the selected `Crypto` provider. It
+prints encryption, decryption and bad-tag rejection results. This one-time
+application check uses public test data, changes no provider implementation,
+and does not select a fallback provider. A pass checks this vector only; it
+does not prove that the AP accepted a transmitted Wi-Fi frame.
 
 | Log | Meaning |
 | --- | --- |
 | `DHCP TX type=1 ... accepted=1` | DISCOVER entered the station TX queue. Type 3 is REQUEST. |
 | `data TX complete ... ACK received` | The AP acknowledged the radio frame. This alone does not establish that the AP accepted its protected contents or forwarded DHCP. |
+| `station RX seen=... data=... protected-seen=...` | Frames entering station framing, before header/address/type checks. Beacons and probe responses are handled separately. Earlier rejections are counted here. |
+| `data RX FC=...` | First eight data frame headers: control flags, length and address-match results only. No addresses, payload, password or key is printed. |
 | `protected RX ...` | Frames reached software authentication; key, replay, decrypt and format drops are counted separately. |
+| `MAC RX hw ...` | Read-only C6 hardware counters and receive-policy registers. Counters are cumulative 16-bit values, can wrap, and can include other stations. An abort count alone does not identify a lost DHCP reply. |
 | `Ethernet RX queued=... delivered=... dropped=...` | Authenticated frames entered the interface FIFO, were returned to IP, or were discarded at that boundary. |
 | `DHCP RX type=2 ... delivered to IP` | OFFER reached IP. Type 5 is ACK and type 6 is NAK. This does not by itself establish a lease. |
 | `IPv4 a.b.c.d` | IP reports an assigned address. |
@@ -171,3 +181,12 @@ The replacement diagnostic image adds bounded reports at the native station
 and Ethernet boundaries. Tests cover IP startup before association, broadcast
 and unicast DHCP replies, and a silent DHCP server without changing the
 validated timer, UART, PHY, Crypto or shared IP implementations.
+
+The next [receive investigation record](results/station-rx-2026-12-20.json)
+records five DHCP DISCOVER transmissions with AP ACKs and zero frames reaching
+software authentication. Beacons continued, and no DMA/header-state error was
+reported. The old protected-frame counter did not cover earlier station header
+and address rejections, so zero did not prove that no protected frame reached
+DMA. The new image closes that observation gap and reads the MAC error counters.
+No receive filter, transmit setting, authentication check or retry policy was
+changed. The DHCP cause remains unresolved pending that board run.
