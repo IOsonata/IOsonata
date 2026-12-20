@@ -74,7 +74,10 @@ extern "C" void phy_disable_low_rate(void);
 #define MAC_TX_RESULT        0x14E8U
 #define MAC_IRQ_RX           (1U << 14)
 #define MAC_IRQ_TX           (1U << 7)
-#define MAC_IRQ_MASK         (MAC_IRQ_RX | MAC_IRQ_TX)
+#define MAC_IRQ_TX_COLLISION (1U << 8)
+#define MAC_IRQ_TX_LIFETIME  (1U << 19)
+#define MAC_IRQ_TX_MASK      (MAC_IRQ_TX | MAC_IRQ_TX_COLLISION | MAC_IRQ_TX_LIFETIME)
+#define MAC_IRQ_MASK         (MAC_IRQ_RX | MAC_IRQ_TX_MASK)
 #define MAC_RX_ENABLE        (1U << 31)
 #define MAC_RX_RELOAD        1U
 #define MAC_DMA_OWNER        (1U << 31)
@@ -1198,7 +1201,7 @@ static void MacInterrupt(void)
 	{
 		s_Stats.RxIrqs = s_Stats.RxIrqs + 1;
 	}
-	if (events & MAC_IRQ_TX)
+	if (events & MAC_IRQ_TX_MASK)
 	{
 		s_Stats.TxIrqs = s_Stats.TxIrqs + 1;
 	}
@@ -1212,11 +1215,29 @@ static void MacDispatch(uint32_t, void *)
 	WifiMacPacketProcess();
 }
 
+static bool MacTxExpire(void)
+{
+	uint32_t cca;
+	bool pending;
+
+	// Pinned lmacDisableTransmit: prevent a new medium-access grant while
+	// withdrawing the expired queue. A queue already granted to the radio
+	// has cleared valid bit30; retain its DMA until the normal completion.
+	cca = MacRead(0xC5C);
+	MacModify(0xC5C, 0xC0000000U, 0xC0000000U);
+	usDelay(16);
+	pending = (MacRead(MAC_TX_QUEUE) & 0x40000000U) != 0;
+	MacModify(MAC_TX_QUEUE, 0x40000000U, 0);
+	MacModify(0xC5C, 0xC0000000U, cca & 0xC0000000U);
+	return pending;
+}
+
 void WifiMacPacketProcess(void)
 {
 	uint32_t events;
 	uint32_t result;
 	uint32_t errors;
+	bool done;
 
 	if (s_bProcessing || !s_bActive || s_bHoldRx)
 	{
@@ -1235,27 +1256,50 @@ void WifiMacPacketProcess(void)
 	s_bPending = false;
 	MacFence();
 	errors = MacRead(MAC_TX_ERROR) & 0x00010001U;
-	if (s_bTx && (MacRead(MAC_TX_DONE) & 1U))
+	done = s_bTx && (MacRead(MAC_TX_DONE) & 1U);
+	result = done ? MacRead(MAC_TX_RESULT) : 0;
+	if (s_bTx && !done && errors)
 	{
-		result = MacRead(MAC_TX_RESULT);
+		if (errors & 1U)
+		{
+			result = WIFI_MAC_TX_COLLISION;
+			done = true;
+		}
+		else if (MacTxExpire())
+		{
+			result = WIFI_MAC_TX_LIFETIME;
+			done = true;
+		}
+	}
+	// Clear status before invoking the transfer callback. It may submit the
+	// next frame. Stale outcomes without an owned TX do not stop RX or keys.
+	if (s_bTx && done)
+	{
 		MacModify(MAC_TX_QUEUE, 0xC0000000, 0);
 		MacModify(MAC_TX_DONE_CLEAR, 0, 1);
+	}
+	if (errors)
+	{
+		MacWrite(MAC_TX_ERROR_CLEAR, errors);
+	}
+	if (s_bTx && done)
+	{
 		s_bTx = false;
 		s_Stats.TxCompleted++;
 		if ((result >> 12) & 15U)
 		{
 			s_Stats.TxFailed++;
 		}
+		if ((result == WIFI_MAC_TX_LIFETIME || result == WIFI_MAC_TX_COLLISION) &&
+			s_Stats.TxFailed <= 8)
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi TX %s; frame failed, MAC remains active\r\n",
+				result == WIFI_MAC_TX_LIFETIME ? "lifetime expired" : "collision");
+		}
 		if (s_Cfg.Tx != nullptr)
 		{
 			s_Cfg.Tx(result, s_bAck);
 		}
-	}
-	if (errors)
-	{
-		MacFail("TX queue hardware error");
-		s_bProcessing = false;
-		return;
 	}
 	if ((events & MAC_IRQ_RX) && !s_KeyPending && !s_bKeyClear)
 	{

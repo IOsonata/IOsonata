@@ -34,6 +34,8 @@ from unicorn.riscv_const import (UC_RISCV_REG_A0, UC_RISCV_REG_A1,
 BASE = 0x600a4000
 ENA, RAW, STATUS, CLEAR = (BASE + x for x in (0xc40, 0xc44, 0xc48, 0xc4c))
 RX, TX = 1 << 14, 1 << 7
+COLLISION, LIFETIME = 1 << 8, 1 << 19
+EVENTS = RX | TX | COLLISION | LIFETIME
 STOP, RX_CB, TX_CB = 0x4007f000, 0x4007f004, 0x4007f008
 GUARD, CAPACITY, COUNT = 0xdeadbeef, 2048, 8
 BOARD_CONTROLS = (0xc0650800, 0xc0650800, 0xc04c0800, 0xc0650800,
@@ -143,7 +145,7 @@ class Machine:
         self.put(BASE + 0xc70, self.dma & 0xfff00000)
         self.put(BASE + 0x080, 0x88000000)
         self.put(BASE + 0x088, self.desc[0] & 0xfffff)
-        self.enabled = RX | TX
+        self.enabled = EVENTS
 
     def address(self, name):
         matches = [value for symbol, value in self.symbols.items()
@@ -214,6 +216,8 @@ class Machine:
             self.ready_requested = bool(value & 2)
         elif address == BASE + 0xcb4:
             self.put(BASE + 0xcb8, self.word(BASE + 0xcb8) & ~value)
+        elif address == BASE + 0xcac:
+            self.put(BASE + 0xcb0, self.word(BASE + 0xcb0) & ~value)
 
     def code(self, cpu, address, size, data):
         # Model the C6 cycle CSR used by unchanged, inline IOsonata delays.
@@ -334,7 +338,7 @@ class Machine:
         assert not self.raw & RX, ('uncleared RX', hex(self.raw))
         assert self.enabled == 0
         self.call('WifiMacPacketCheckStatus')
-        assert self.enabled == RX | TX
+        assert self.enabled == EVENTS
         assert self.word(BASE + 0x088) & 0xfffff, 'RX list not attached'
         assert self.word(BASE + 0x080) == 0x88000000
         assert self.word(BASE + 0xca8) & 0x00ff1000 == 0
@@ -447,7 +451,7 @@ def check(path):
         for channel in (1, 2, 11):
             m.call('WifiMacPacketChannel', channel)
             assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
-            assert m.enabled == RX | TX and not m.block_stopped
+            assert m.enabled == EVENTS and not m.block_stopped
             assert m.word(BASE + 0x088) == m.desc[0] & 0xfffff
             assert m.word(m.desc[0]) == 0x82000800
         assert m.setup_binds == 3

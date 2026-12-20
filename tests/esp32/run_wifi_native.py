@@ -207,7 +207,7 @@ def plaintext(frame, key):
     return pn, AESCCM(key, tag_length=8).decrypt(bytes([0x10 if frame[0] & 12 == 0 else 0]) + frame[10:16] + pn.to_bytes(6, 'big'), frame[32:], aad)
 
 
-def associate(m, pmf=False, sha256=False, ip_start=False):
+def associate(m, pmf=False, sha256=False, ip_start=False, retry=False):
     assert m.call('test_init') == 1
     if ip_start:
         assert m.call('test_ip_start') == 1
@@ -219,10 +219,22 @@ def associate(m, pmf=False, sha256=False, ip_start=False):
     if m.get('test_tx_count'): m.call('test_done', 0)
     m.advance(300001)
     assert m.tx()[0] == 0xb0, m.tx().hex()
+    if retry:
+        before = m.get('test_tx_count')
+        m.call('test_done', 1)
+        m.advance(1000001)
+        assert m.tx()[0] == 0xb0 and m.get('test_tx_count') == before + 1
+        assert not m.get('test_disconnected')
     m.call('test_done', 0)
     m.receive(header(0xb0) + struct.pack('<HHH', 0, 2, 0))
     assert m.tx()[0] == 0x00
     assert b'IEEE' in m.tx() and rsn(pmf)[2:18] in m.tx()
+    if retry:
+        before = m.get('test_tx_count')
+        m.call('test_done', 1)
+        m.advance(1000001)
+        assert m.tx()[0] == 0x00 and m.get('test_tx_count') == before + 1
+        assert not m.get('test_disconnected')
     m.call('test_done', 0)
     m.receive(header(0x10) + struct.pack('<HHH', 0x431, 0, 0xc001))
     assert m.call('test_link') == 0
@@ -328,6 +340,13 @@ def check(elf):
     assert m.get('test_disconnected') == 1 and m.get('test_reason') == 201
     assert m.call('test_stop') == 1
     cases += 1
+    m = Machine(elf)
+    associate(m, retry=True)
+    handshake(m)
+    assert m.call('test_link') and m.get('test_connected') == 1
+    assert m.call('test_stop') == 1
+    cases += 1
+    print('Existing authentication/association retries after failed TX completion PASS')
     m = Machine(elf)
     associate(m, True, True)
     handshake(m, True, sha256=True)

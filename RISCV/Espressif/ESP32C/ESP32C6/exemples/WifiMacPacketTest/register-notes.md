@@ -541,8 +541,8 @@ therefore uses `0x00200000`, not `0x00600000`. ACK policy is zero for broadcast,
 one for directed unicast. Each request uses a new sequence number. There is no
 automatic software retransmission of the same descriptor.
 
-MAC event bit14 is RX completion and bit7 is TX completion. Only these implemented
-events are enabled. Queue status and descriptor registers are included in
+MAC event bit14 is RX completion and bit7 is TX completion. The lifetime/collision
+correction below also enables bits19 and 8. Queue status and descriptor registers are included in
 failure/final snapshots; a finite TX deadline also detects missing IRQ delivery.
 MAC IRQ masking is local to its event register, with CPU1 routed through the
 existing IOsonata interrupt service. UART0 continues on CPU2. Interrupt, UART,
@@ -612,3 +612,47 @@ frames at several lengths, alternating with cleartext frames. An independent
 AES-CCM implementation authenticates the test payload copied into the DMA
 buffer. This checks the transmitted buffer and register programming, not the
 physical MAC's over-the-air behavior or an AP's acceptance.
+
+## Transmit lifetime and collision completion
+
+A maintainer reconnect run after `25b6c54` failed during authentication with
+queue0 `+D6C = c1256204`, `+CB0 = 00010000`, `+CB8 = 0` and `+1488 = 22`.
+The latter is the 34-byte authentication MPDU length including FCS. The old
+packet owner classified either queue-status bit as a fatal hardware error,
+reset the MAC and cleared its keys. The captured upper bit is instead an
+ordinary transmit-lifetime outcome; it does not establish DMA corruption.
+
+The following mapping is from the same pinned C6 archive, not older ESP32
+register layouts:
+
+| Source | Observation |
+| --- | --- |
+| `wDev_ProcessFiq` | Event bit19 calls `lmacProcessAllTxTimeout`; bit8 calls `lmacProcessCollisions`; bit7 posts normal TX completion. |
+| `hal_mac_get_txq_state` | Argument 0 reads collision bits from `+CB0[10:0]`; argument 1 reads lifetime bits from `+CB0[23:16]`; argument 2 reads completed queues at `+CB8`. Queue0 uses bit0 in each bitmap. |
+| `hal_mac_clr_txq_state` | Write the corresponding collision/lifetime bits to `+CAC`; use `+CB4` for normal completion. |
+| `lmacProcessTxTimeout`, `lmacDisableTransmit` | Withdraw an expired pending queue while forcing CCA at `+C5C[31:30]` to 3 for 16 us. Sample and clear queue-valid bit30, then release CCA. An already granted queue keeps its DMA until normal completion. |
+| `lmacProcessCollisions_task`, `hal_mac_txq_disable` | Disable the collided queue at `+D6C[31:30]`, clear its collision status and report the unsuccessful transfer. |
+
+The private foreground owner now enables these two outcome events, withdraws
+an expired pending transfer using that C6 sequence, and completes only the
+affected frame. It restores the prior CCA override field, keeps RX and keys,
+and leaves retries to the existing station/WPA/IP owners. It neither resets
+the MAC nor retransmits the same descriptor itself. An expired transfer that
+already won radio access retains its buffer until its completion interrupt.
+The existing finite missing-completion deadline still reports a fatal fault
+when DMA ownership cannot be established.
+
+Local completion values `WIFI_MAC_TX_LIFETIME = 8000F001` and
+`WIFI_MAC_TX_COLLISION = 8000F002` are distinguished from hardware results.
+Their nonzero bits15:12 preserve existing failure handling. Status is cleared
+before the callback can submit another frame. Stale queue outcomes without
+an owned transfer are cleared without creating another callback. No global
+interrupt mask, timer, shared driver change or new retry mechanism is added.
+
+`tests/esp32/run_wifi_mac_tx_status.py --reproduce` reproduces the captured
+fatal outcome in the shipped `25b6c54` Release ELF. The updated model covers
+lifetime/collision interrupts without RX, simultaneous RX, already granted
+DMA, coincident normal completion, stale status, subsequent TX and pending
+key replacement. These are execution checks against managed ELFs, not radio
+or timing validation. Board reconnect and DHCP remain separate acceptance
+checks; this correction does not claim to resolve missing DHCP replies.

@@ -12,9 +12,11 @@ data frame. The MAC engine is part of the packet pipeline, not a second public
 Crypto provider. There is no new task, timeout timer or heap allocation.
 
 This implementation is built and tested below. The maintainer's C6 run after
-`f7b812f` completed WPA2 and hardware key installation, but exposed an RX length
-error before DHCP. The correction below still requires a board test. A radio
-ACK alone does not establish that the AP authenticated or forwarded DHCP.
+`25b6c54` confirms protected RX delivery after the length correction: 61 frames
+reached Ethernet without key, replay, decrypt or format drops. DHCP still timed
+out. A radio ACK alone does not establish that the AP authenticated or forwarded
+DHCP. A later reconnect exposed a separate queue-lifetime handling defect,
+described in the [packet-engine notes](../WifiMacPacketTest/register-notes.md#transmit-lifetime-and-collision-completion).
 
 ## C6 implementation evidence
 
@@ -89,6 +91,26 @@ The [RX correction build/test record](results/station-hardware-crypto-rx-2026-12
 records the updated images and tests. No validated Crypto, PHY, UART, timer,
 NVM or shared IP driver is changed.
 
+### Board result after `25b6c54`
+
+The first supplied run selected E2-04 on channel 11 at -64 dBm, completed WPA2,
+and installed key mask `14` (PTK slot 4, GTK slot 2). All 61 protected frames
+passed through hardware authentication, replay checking, Ethernet conversion
+and delivery to IP. MAC bad-header/state counters and station key/replay/decrypt/
+format-drop counters were zero. The six individually logged protected frames
+were group traffic. This establishes GTK reception for that run; it does not
+establish pairwise transmit or unicast receive interoperability. Five DHCP
+DISCOVER frames received radio ACKs; no DHCP reply reached IP before timeout.
+
+The subsequent `d` / `r` run selected the same AP at -65 dBm, then failed in
+authentication with queue0 lifetime status `+CB0 = 00010000`, no completion
+at `+CB8`, and on-air length 34 at `+1488`. No new association or DHCP exchange
+occurred in that attempt. The old handler incorrectly treated queue lifetime
+expiry as a fatal MAC fault. Its correction keeps the existing transfer
+callback and station retry logic; it does not claim to fix the DHCP timeout.
+The console logs contain no firmware hash; these observations are associated
+with the reported revision, not an independently verified flashed image.
+
 ## Key and packet lifetime
 
 WPA callbacks stage PTK/GTK changes in fixed storage. The foreground MAC owner
@@ -121,22 +143,25 @@ the MAC, wipes keys and reports failure; it cannot publish an encrypted link.
 
 ## Validation
 
-The [RX correction build and test record](results/station-hardware-crypto-rx-2026-12-20.json)
-records the current firmware hashes and exact scope. The
+The [queue recovery build and test record](results/station-tx-lifetime-2026-12-20.json)
+records the current firmware hashes, both new hardware observations and exact
+scope. The [RX correction record](results/station-hardware-crypto-rx-2026-12-20.json) and
 [initial integration record](results/station-hardware-crypto-2026-12-20.json)
-retains the previous images and test results:
+retain the previous images and test results:
 
 | Check | Result |
 | --- | --- |
 | Full managed IOsonata C6 library, Debug and Release | PASS; two existing UART volatile-increment warnings per configuration. |
 | Managed WifiStationDemo, Debug and Release | PASS; native station/WPA/lwIP and Direct Boot link checks pass. |
 | Managed-ELF MAC crypto checks | PASS: all five key entries, slot selection, TX reservation, RX status/interface checks, deferred rekey, old DMA discard and failure cleanup. |
+| Managed-ELF queue outcome checks | PASS: 12 lifetime/collision, DMA ownership, next-transfer and deadline cases per configuration; previous fatal outcome reproduced. |
 | Existing managed packet regression | PASS: 20 event/DMA/start cases per configuration. |
 | Existing raw TX regression | PASS: 16 cases per configuration, including the retained software-protected packet-test path. |
 | Native RV32 station/WPA/IP tests at O0 and Os | PASS: handshake, PMF, PTK/GTK renewal, same-key reinstall, queued TX packet numbers, RX replay/TIDs, key cleanup, DHCP, ARP, DNS, UDP and TCP. |
 | RX format with ASan/UBSan | PASS, including 20,000 malformed inputs. |
 | Physical C6 run after `f7b812f` | WPA2/key readback PASS; protected frames reached DMA; parser rejected their lengths and DHCP timed out. |
-| Physical C6 RX correction, DHCP and ping | NOT RUN. |
+| Physical C6 run after `25b6c54` | 61 protected frames delivered to IP, zero receive-validation drops; GTK reception observed. DHCP timed out; unicast RX and AP acceptance of encrypted TX remain unverified. |
+| Physical C6 reconnect after `25b6c54` | Queue lifetime expiry during authentication incorrectly stopped the MAC. Recovery correction requires a board test. |
 
 The native tests use an independent known-key AES-CCM peer at the radio boundary.
 They test the production station and IP code. The managed-ELF tests execute the

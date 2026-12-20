@@ -13,7 +13,7 @@ from pathlib import Path
 import struct
 
 from unicorn.riscv_const import UC_RISCV_REG_A0
-from run_wifi_mac_packet import Machine, BASE, RX, TX, RX_CB, COUNT, CAPACITY
+from run_wifi_mac_packet import Machine, BASE, RX, TX, RX_CB, COUNT, CAPACITY, EVENTS
 from run_wifi_mac_tx import frame, INPUT, AP, STA, KEY
 
 KEY_INPUT = INPUT + 0x1000
@@ -118,7 +118,7 @@ def check(path):
     for slot in range(5):
         m.check_key(slot)
     assert bytes(m.cpu.mem_read(m.address('s_KeyChange'), 5 * 23)) == bytes(5 * 23)
-    assert m.enabled == RX | TX and m.word(BASE + 0x080) == 0x88000000
+    assert m.enabled == EVENTS and m.word(BASE + 0x080) == 0x88000000
     assert m.resets == 0
 
     # The plaintext and IV reach DMA unchanged; the MAC supplies MIC and FCS.

@@ -75,7 +75,11 @@ class Peer:
                 return reply
             return None
         assert frame[23] == 17
-        source, destination, size, _ = struct.unpack_from('!4H', frame, 34)
+        source, destination, size, udp_checksum = struct.unpack_from('!4H', frame, 34)
+        assert size == len(frame) - 34
+        assert struct.unpack_from('!H', frame, 16)[0] == len(frame) - 14
+        assert udp_checksum != 0
+        assert checksum(frame[26:34] + struct.pack('!BBH', 0, 17, size) + frame[34:]) == 0
         data = frame[42:34 + size]
         if destination == 2469:
             self.echoes += 1

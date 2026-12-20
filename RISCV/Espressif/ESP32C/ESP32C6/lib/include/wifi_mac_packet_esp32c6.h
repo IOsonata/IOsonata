@@ -37,6 +37,11 @@ SOFTWARE.
 
 #include "wifi_mac_packet_format.h"
 
+// Local queue outcomes are distinct from the hardware completion word, with
+// bits15:12 nonzero so existing completion callers report transfer failure.
+#define WIFI_MAC_TX_LIFETIME  0x8000F001U
+#define WIFI_MAC_TX_COLLISION 0x8000F002U
+
 // One foreground owner; callbacks run on the existing application queue.
 // RX views expire on callback return. TX copies the caller's frame.
 typedef struct {
