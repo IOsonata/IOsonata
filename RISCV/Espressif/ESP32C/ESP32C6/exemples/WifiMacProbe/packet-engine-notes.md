@@ -5,6 +5,13 @@ independent PHY calibration and the MAC-ready request. This document records
 the packet-engine facts checked so far. It is not a working packet driver or
 a complete initialization sequence.
 
+The subsequent [WifiMacPacketTest](../WifiMacPacketTest/README.md) implements the
+combined packet initialization/RX/TX acceptance block. Its
+[register notes](../WifiMacPacketTest/register-notes.md) record the additional
+descriptor, metadata and TX evidence. The open questions below are retained as
+the historical startup-stage assessment; packet hardware acceptance is still
+pending.
+
 ## Reference and evidence limits
 
 Register operations and descriptor initialization below were checked in the

@@ -1,0 +1,74 @@
+/**-------------------------------------------------------------------------
+@file	wifi_mac_packet_esp32c6.h
+
+@brief	Private C6 packet-engine hardware acceptance interface.
+
+@author	Hoang Nguyen Hoan
+@date	Dec. 20, 2026
+
+@license
+
+MIT License
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------*/
+
+#ifndef __WIFI_MAC_PACKET_ESP32C6_H__
+#define __WIFI_MAC_PACKET_ESP32C6_H__
+
+#include "wifi_mac_packet_format.h"
+
+// One foreground owner; callbacks run on the existing application queue.
+// RX views expire on callback return. TX copies the caller's frame.
+typedef struct {
+	void (*Rx)(const WifiMacRxView_t *pView);
+	void (*Tx)(uint32_t Result, bool bAckRequested);
+	void (*Fault)(const char *pReason);
+} WifiMacPacketCfg_t;
+
+typedef struct {
+	volatile uint32_t RxIrqs;
+	volatile uint32_t TxIrqs;
+	uint32_t RxFrames;
+	uint32_t RxBadHeader;
+	uint32_t RxBadState;
+	uint32_t RxOversize;
+	uint32_t RxRecycled;
+	uint32_t RxExhaustions;
+	uint32_t RxReloads;
+	uint32_t TxSubmitted;
+	uint32_t TxCompleted;
+	uint32_t TxFailed;
+	uint32_t QueueRetries;
+} WifiMacPacketStats_t;
+
+bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg);
+bool WifiMacPacketChannel(uint8_t Channel);
+bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested);
+void WifiMacPacketCheckStatus(void);
+void WifiMacPacketHoldRx(bool bHold);
+bool WifiMacPacketPowerOff(void);
+void WifiMacPacketDump(const char *pStage);
+const WifiMacPacketStats_t *WifiMacPacketStats(void);
+uint32_t WifiMacPacketCycles(void);
+
+#endif

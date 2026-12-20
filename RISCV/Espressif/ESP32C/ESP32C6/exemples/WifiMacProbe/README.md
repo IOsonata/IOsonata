@@ -155,11 +155,13 @@ That archive was inspected as a reference and is not linked into this image.
 The full vendor startup also configures TX/RX timing, receive policy, HE state,
 last-buffer handling, response rates, antenna selection and coexistence
 priorities. A ready acknowledgement alone does not establish these settings.
-The next required work is to establish this initialization and the descriptor
-ownership/metadata rules, then verify beacon reception and frame transmission
-with hardware acknowledgements on the C6. The
-[packet-engine notes](packet-engine-notes.md) distinguish the pinned-library
-observations from operations that have actually been tested on hardware.
+The separate [WifiMacPacketTest](../WifiMacPacketTest/README.md) now implements
+packet initialization, descriptor ownership/recycling, beacon RX and probe-request
+TX with completion, ACK and response diagnostics. Its managed builds and packet
+format tests pass; its packet hardware acceptance remains pending. This startup
+program and its recorded result remain unchanged. The original
+[packet-engine notes](packet-engine-notes.md) preserve the investigation boundary
+at the time of the startup result.
 
 References:
 

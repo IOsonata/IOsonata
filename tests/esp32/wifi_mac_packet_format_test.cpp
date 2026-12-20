@@ -1,0 +1,175 @@
+/**-------------------------------------------------------------------------
+@file	wifi_mac_packet_format_test.cpp
+
+@brief	Discovery-frame and C6 metadata parser tests; no hardware model.
+
+@author	Hoang Nguyen Hoan
+@date	Dec. 20, 2026
+
+@license
+
+MIT License
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------*/
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "wifi_mac_packet_format.h"
+
+static const uint8_t s_Beacon[] = {0x80, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x02, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x02, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x00, 0x01, 0x00, 0x00, 0x03, 0x41, 0x50, 0x36, 0x03, 0x01, 0x06, 0x2E, 0xCD, 0xE4, 0x6F};
+static const uint8_t s_Broadcast[] = {0x40, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x02, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x30, 0x12, 0x00, 0x03, 0x41, 0x50, 0x36, 0x01, 0x08, 0x82, 0x84, 0x8B, 0x96, 0x0C, 0x12, 0x18, 0x24, 0x32, 0x04, 0x30, 0x48, 0x60, 0x6C};
+static const uint8_t s_Directed[] = {0x40, 0x00, 0x3A, 0x01, 0x02, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x02, 0x12, 0x34, 0x56, 0x78, 0x9A, 0x02, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x30, 0x12, 0x00, 0x03, 0x41, 0x50, 0x36, 0x01, 0x08, 0x82, 0x84, 0x8B, 0x96, 0x0C, 0x12, 0x18, 0x24, 0x32, 0x04, 0x30, 0x48, 0x60, 0x6C};
+
+static void Fcs(uint8_t *pFrame, size_t Length)
+{
+	uint32_t crc;
+	unsigned i;
+
+	crc = WifiMacFrameCrc(pFrame, Length - 4);
+	for (i = 0; i < 4; i++)
+	{
+		pFrame[Length - 4 + i] = crc >> (i * 8);
+	}
+}
+
+int main(void)
+{
+	static const unsigned csiLengths[] = {0, 1, 3, 4, 255, 256, 1023};
+	static const uint8_t mac[] = {2, 0x12, 0x34, 0x56, 0x78, 0x9A};
+	static const uint8_t bssid[] = {2, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE};
+	uint8_t data[2048];
+	uint8_t frame[128];
+	WifiMacRxView_t view;
+	WifiMacAdvertisement_t info;
+	WifiMacFrameResult_t result;
+	size_t total;
+	size_t offset;
+	size_t i;
+	size_t j;
+	uint32_t random;
+	unsigned round;
+
+	// IEEE CRC-32 known answer and an independently encoded beacon/FCS.
+	assert(WifiMacFrameCrc((const uint8_t *)"123456789", 9) == 0xCBF43926U);
+	assert(WifiMacAdvertisement(s_Beacon, sizeof(s_Beacon), &info) == WIFI_MAC_FRAME_VALID);
+	assert(info.Channel == 6 && info.SsidLength == 3 && !info.bProbeResponse);
+	assert(memcmp(info.Ssid, "AP6", 3) == 0 && memcmp(info.Bssid, bssid, 6) == 0);
+	for (i = 0; i < sizeof(s_Beacon); i++)
+	{
+		assert(WifiMacAdvertisement(s_Beacon, i, &info) != WIFI_MAC_FRAME_VALID);
+	}
+	memcpy(frame, s_Beacon, sizeof(s_Beacon));
+	frame[10] ^= 1;
+	assert(WifiMacAdvertisement(frame, sizeof(s_Beacon), &info) == WIFI_MAC_FRAME_BAD_FCS);
+	memcpy(frame, s_Beacon, sizeof(s_Beacon));
+	frame[0] = 0x50;
+	Fcs(frame, sizeof(s_Beacon));
+	assert(WifiMacAdvertisement(frame, sizeof(s_Beacon), &info) == WIFI_MAC_FRAME_VALID);
+	assert(info.bProbeResponse);
+
+	// Valid CRC must not rescue malformed information elements or fragments.
+	memcpy(frame, s_Beacon, sizeof(s_Beacon));
+	frame[37] = 33;
+	Fcs(frame, sizeof(s_Beacon));
+	assert(WifiMacAdvertisement(frame, sizeof(s_Beacon), &info) == WIFI_MAC_FRAME_BAD_IE);
+	memcpy(frame, s_Beacon, sizeof(s_Beacon));
+	frame[42] = 2;
+	Fcs(frame, sizeof(s_Beacon));
+	assert(WifiMacAdvertisement(frame, sizeof(s_Beacon), &info) == WIFI_MAC_FRAME_BAD_IE);
+	memcpy(frame, s_Beacon, sizeof(s_Beacon));
+	frame[43] = 0;
+	Fcs(frame, sizeof(s_Beacon));
+	assert(WifiMacAdvertisement(frame, sizeof(s_Beacon), &info) == WIFI_MAC_FRAME_BAD_IE);
+	memcpy(frame, s_Beacon, sizeof(s_Beacon));
+	frame[41] = 0; // Duplicate SSID element.
+	Fcs(frame, sizeof(s_Beacon));
+	assert(WifiMacAdvertisement(frame, sizeof(s_Beacon), &info) == WIFI_MAC_FRAME_BAD_IE);
+	memcpy(frame, s_Beacon, sizeof(s_Beacon));
+	frame[1] = 4;
+	Fcs(frame, sizeof(s_Beacon));
+	assert(WifiMacAdvertisement(frame, sizeof(s_Beacon), &info) == WIFI_MAC_FRAME_BAD_BOUNDS);
+
+	// C6 CSI length is a byte count, including values not divisible by four.
+	for (i = 0; i < sizeof(csiLengths) / sizeof(csiLengths[0]); i++)
+	{
+		memset(data, 0, sizeof(data));
+		data[0] = (uint8_t)-47;
+		data[33] = csiLengths[i];
+		data[34] = (csiLengths[i] >> 8) | 0xFC;
+		offset = 84 + csiLengths[i];
+		total = offset + 8 + sizeof(s_Beacon);
+		data[offset] = sizeof(s_Beacon);
+		data[offset + 1] = 0xC0; // Non-length flags must not alter length.
+		memcpy(data + offset + 8, s_Beacon, sizeof(s_Beacon));
+		assert(WifiMacRxView(data, total, &view));
+		assert(view.Rssi == -47 && view.Length == sizeof(s_Beacon) && view.State == 0);
+		assert(view.pFrame == data + offset + 8);
+		for (j = 0; j < total; j++)
+		{
+			assert(!WifiMacRxView(data, j, &view));
+		}
+		data[offset + 4] = 245;
+		assert(WifiMacRxView(data, total, &view) && view.State == 245);
+		data[offset] = 0xFF;
+		data[offset + 1] = 0xFF;
+		assert(!WifiMacRxView(data, total, &view));
+	}
+
+	// Compare the entire transmitted management frame to independent bytes.
+	assert(WifiMacProbeRequest(frame, sizeof(frame), mac, bssid,
+		(const uint8_t *)"AP6", 3, 0x123, false) == sizeof(s_Broadcast));
+	assert(memcmp(frame, s_Broadcast, sizeof(s_Broadcast)) == 0);
+	assert(WifiMacProbeRequest(frame, sizeof(frame), mac, bssid,
+		(const uint8_t *)"AP6", 3, 0x123, true) == sizeof(s_Directed));
+	assert(memcmp(frame, s_Directed, sizeof(s_Directed)) == 0);
+	assert(!WifiMacProbeRequest(frame, sizeof(s_Directed) - 1, mac, bssid,
+		(const uint8_t *)"AP6", 3, 0, true));
+	assert(!WifiMacProbeRequest(frame, sizeof(frame), mac, bssid, frame, 33, 0, true));
+	assert(!WifiMacProbeRequest(frame, sizeof(frame), mac, nullptr, frame, 0, 0, true));
+	assert(WifiMacProbeRequest(frame, sizeof(frame), mac, nullptr, nullptr, 0, 0, false) == 42);
+	assert(!WifiMacRxView(nullptr, 100, &view));
+	assert(!WifiMacRxView(data, sizeof(data), nullptr));
+
+	// Bounded malformed-input sweep under ASan/UBSan. No driver or MMIO mock.
+	random = 0x12345678;
+	for (round = 0; round < 20000; round++)
+	{
+		random = random * 1664525U + 1013904223U;
+		total = random % sizeof(data);
+		for (i = 0; i < total; i++)
+		{
+			random = random * 1664525U + 1013904223U;
+			data[i] = random >> 24;
+		}
+		if (WifiMacRxView(data, total, &view))
+		{
+			assert(view.pFrame >= data && view.pFrame + view.Length <= data + total);
+			(void)WifiMacAdvertisement(view.pFrame, view.Length, &info);
+		}
+		result = WifiMacAdvertisement(data, total, &info);
+		assert(result >= WIFI_MAC_FRAME_OTHER && result <= WIFI_MAC_FRAME_BAD_IE);
+	}
+	puts("PASS packet format: known frames, CRC, truncation, CSI, malformed IE, TX bytes and 20000 malformed inputs");
+	return 0;
+}

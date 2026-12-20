@@ -1,0 +1,1114 @@
+/**-------------------------------------------------------------------------
+@file	wifi_mac_packet_esp32c6.cpp
+
+@brief	Independent C6 packet initialization, RX DMA and legacy frame TX.
+
+@author	Hoang Nguyen Hoan
+@date	Dec. 20, 2026
+
+@license
+
+MIT License
+
+Copyright (c) 2026, I-SYST inc., all rights reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------*/
+
+#include <string.h>
+#include "app_evt_handler.h"
+#include "coredev/system_core_clock.h"
+#include "idelay.h"
+#include "interrupt_esp32.h"
+#include "phy_esp32.h"
+#include "system_modem_esp32c6.h"
+#include "syslog.h"
+#include "wifi_mac_packet_esp32c6.h"
+
+// Retained libphy ABI, checked against the pinned C6 PHY and its callers.
+extern "C" void phy_wifi_enable_set(uint8_t Enable);
+extern "C" void chip_v7_set_chan(uint16_t Channel, uint8_t Secondary);
+extern "C" void phy_get_max_pwr(uint8_t Rate, int8_t *pPower);
+extern "C" void phy_disable_low_rate(void);
+
+// Hardware observations and their pinned reference functions are recorded in
+// WifiMacPacketTest/register-notes.md. No libpp or net80211 code is linked.
+#define MAC_BASE             0x600A4000U
+#define MAC_RX_CONTROL       0x080U
+#define MAC_RX_BASE          0x084U
+#define MAC_RX_NEXT          0x088U
+#define MAC_RX_LAST          0x08CU
+#define MAC_CONTROL          0xC00U
+#define MAC_IRQ_ENABLE       0xC40U
+#define MAC_IRQ_EVENT        0xC48U
+#define MAC_IRQ_CLEAR        0xC4CU
+#define MAC_ADDRESS_HIGH     0xC70U
+#define MAC_TX_ERROR_CLEAR   0xCACU
+#define MAC_TX_ERROR         0xCB0U
+#define MAC_TX_DONE_CLEAR    0xCB4U
+#define MAC_TX_DONE          0xCB8U
+#define MAC_TX_QUEUE         0xD6CU
+#define MAC_READY            0xDDCU
+#define MAC_TX_RESULT        0x14E8U
+#define MAC_IRQ_RX           (1U << 14)
+#define MAC_IRQ_TX           (1U << 7)
+#define MAC_IRQ_MASK         (MAC_IRQ_RX | MAC_IRQ_TX)
+#define MAC_RX_ENABLE        (1U << 31)
+#define MAC_RX_RELOAD        1U
+#define MAC_DMA_OWNER        (1U << 31)
+#define MAC_DMA_EOF          (1U << 30)
+#define MAC_DMA_SIZE_MASK    0x3FFFU
+#define MAC_IRQ_SOURCE       0U
+#define MAC_IRQ_CPU          1U
+#define MAC_RX_COUNT         8U
+#define MAC_RX_BYTES         2048U
+#define MAC_RX_FRAME_MAX     4096U
+#define MAC_TX_BYTES         256U
+#define MAC_GUARD            0xDEADBEEFU
+#define MAC_TX_TIMEOUT_MS    500U
+
+// C6 uses fourteen-bit size/length, not the older ESP32 twelve-bit layout.
+typedef struct {
+	volatile uint32_t Control;
+	uint32_t Buffer;
+	volatile uint32_t Next;
+} MacDescriptor_t;
+
+typedef struct {
+	uint16_t Offset;
+	uint32_t Clear;
+	uint32_t Set;
+} MacSetting_t;
+
+static_assert(sizeof(MacDescriptor_t) == 12, "C6 DMA descriptor size");
+alignas(4) static MacDescriptor_t s_RxDesc[MAC_RX_COUNT];
+alignas(4) static uint8_t s_RxMem[MAC_RX_COUNT][MAC_RX_BYTES + 4];
+alignas(4) static uint8_t s_Frame[MAC_RX_FRAME_MAX];
+alignas(4) static MacDescriptor_t s_TxDesc;
+alignas(4) static uint8_t s_TxMem[MAC_TX_BYTES + 4];
+static int8_t s_Power[43][2];
+static WifiMacPacketCfg_t s_Cfg;
+static WifiMacPacketStats_t s_Stats;
+static MacDescriptor_t *s_pRxHead;
+static MacDescriptor_t *s_pRxTail;
+static MacDescriptor_t *s_pLastRx;
+static volatile bool s_bPending;
+static volatile bool s_bQueued;
+static bool s_bHoldRx;
+static bool s_bClocks;
+static bool s_bPhy;
+static bool s_bIrq;
+static bool s_bActive;
+static bool s_bBuffers;
+static bool s_bRearm;
+static bool s_bFault;
+static bool s_bTx;
+static bool s_bAck;
+static uint32_t s_TxStart;
+static uint32_t s_Cpu;
+static uint32_t s_Mie;
+static uint32_t s_ClockBefore[4];
+static const uintptr_t s_ClockAddress[] = {
+	0x600A9804U, 0x600A9814U, 0x600A980CU, 0x600AF018U,
+};
+static const unsigned s_DumpRegisters[] = {
+	MAC_READY, MAC_CONTROL, MAC_IRQ_ENABLE, MAC_IRQ_EVENT,
+	MAC_RX_CONTROL, MAC_RX_BASE, MAC_RX_NEXT, MAC_RX_LAST,
+	MAC_ADDRESS_HIGH, 0x0A8, MAC_TX_QUEUE, MAC_TX_ERROR, MAC_TX_DONE, MAC_TX_RESULT,
+	0xD68, 0x1488, 0x1490, 0x14AC, 0x14BC,
+};
+static uint32_t s_DumpValues[sizeof(s_DumpRegisters) / sizeof(s_DumpRegisters[0])];
+static uint32_t s_DumpDescriptors[MAC_RX_COUNT][3];
+
+static void MacDispatch(uint32_t Evt, void *pCtx);
+
+static uint32_t MacRead(unsigned Offset)
+{
+	return *(volatile uint32_t *)(MAC_BASE + Offset);
+}
+
+static void MacWrite(unsigned Offset, uint32_t Value)
+{
+	*(volatile uint32_t *)(MAC_BASE + Offset) = Value;
+}
+
+static void MacModify(unsigned Offset, uint32_t Clear, uint32_t Set)
+{
+	MacWrite(Offset, (MacRead(Offset) & ~Clear) | Set);
+}
+
+static void MacFence(void)
+{
+	__asm__ volatile ("fence iorw, iorw" ::: "memory");
+}
+
+uint32_t WifiMacPacketCycles(void)
+{
+	return IOsonataRiscvCycle32();
+}
+
+static uint32_t MacMie(void)
+{
+	uint32_t state;
+
+	__asm__ volatile ("csrr %0, mstatus" : "=r" (state));
+	return state & 8U;
+}
+
+static bool MacWait(unsigned Offset, uint32_t Mask, uint32_t Value)
+{
+	unsigned i;
+
+	for (i = 0; i < 10000; i++)
+	{
+		if ((MacRead(Offset) & Mask) == Value)
+		{
+			return true;
+		}
+		usDelay(1);
+	}
+	return false;
+}
+
+static void MacApply(const MacSetting_t *pSettings, unsigned Count)
+{
+	unsigned i;
+
+	for (i = 0; i < Count; i++)
+	{
+		MacModify(pSettings[i].Offset, pSettings[i].Clear, pSettings[i].Set);
+	}
+}
+
+static void MacCommonInit(void)
+{
+	// Common physical-chip timing, ACK rate map, watchdog and RX policy.
+	static const MacSetting_t settings[] = {
+		{0xC8C, 0, 0x8080A000}, {0xC8C, 0, 0x00001000},
+		{0xC8C, 0, 0x10000000}, {0xC98, 8, 0},
+		{0x0F8, 0xFFFF0000, 0}, {0x0FC, 0xFFFF0000, 0},
+		{0x100, 0xFFFF0000, 0}, {0x104, 0xFFFF0000, 0},
+		{0x0F8, 0, 0x01000000}, {0x0FC, 0, 0x01000000},
+		{0x0F8, 0, 0x04000000}, {0x0FC, 0, 0x04000000},
+		{0xC8C, 0, 0x200}, {0x110, 0, 1}, {0x110, 0, 0x10},
+		{0x114, 0, 0x80000000}, {0x114, 0x0FF00000, 0x01B00000},
+		{0xC9C, 0, 3},
+		{0xC58, 0x001FFC00, 0x00123400}, {0xC58, 0x3FF, 0xA0},
+		{0xC58, 0x7FE00000, 0x0BC00000},
+		{0xC54, 0x7FE00000, 0x14000000},
+		{0xC54, 0x001FFC00, 0x0009D800},
+		{0xC1C, 0xFFF, 0x11}, {0xC1C, 0, 0x80000000},
+		{0xC1C, 0, 0x40000000},
+		{0xC20, 0xFFF, 0xF0}, {0xC24, 0xFFF, 0xF0},
+		{0xCA4, 0xF0, 0x40},
+		{0xC60, 0, 0x7FFF0000}, {0xC60, 0, 0x80000000},
+		{0x308, 0, 2},
+	};
+	unsigned i;
+
+	MacApply(settings, sizeof(settings) / sizeof(settings[0]));
+	MacWrite(0x440, 0x00090A0B);
+	MacWrite(0x44C, 0x00090A0B);
+	MacWrite(0x444, 0x00050100);
+	MacWrite(0x450, 0x00050100);
+	for (i = 0; i < 4; i++)
+	{
+		MacModify(0x0D8 + i * 4, 0, 0x280);
+		MacModify(0x0D8 + i * 4, 0x400, 0);
+		MacModify(0x0D8 + i * 4, 0, 5);
+		MacModify(0x0D8 + i * 4, 0x2040, 0);
+	}
+	for (i = 0; i < 3; i++)
+	{
+		MacModify(0x0D8 + i * 4, 0x410, 0);
+		MacWrite(i * 8, 0);
+		MacWrite(4 + i * 8, i == 1 ? 0x40000000 : 0);
+		MacWrite(0x05C + i * 8, 0);
+		MacWrite(0x060 + i * 8, 0);
+	}
+}
+
+static void MacPowerInit(void)
+{
+	static const uint8_t rates[] = {0, 0, 5, 11, 10, 9, 16, 17, 18, 18};
+	unsigned i;
+	unsigned shift;
+	uint32_t rate;
+
+	for (i = 0; i < 43; i++)
+	{
+		phy_get_max_pwr(i, s_Power[i]);
+	}
+	for (i = 0; i < 12; i++)
+	{
+		shift = (i & 3U) * 8;
+		MacModify(0x430 + (i / 4) * 4, 0x3FU << shift,
+			((uint32_t)s_Power[16 + i][0] & 0x3FU) << shift);
+	}
+	for (i = 0; i < sizeof(rates); i++)
+	{
+		rate = i == 1 ? 1 : rates[i];
+		MacModify(0x408 + i * 4, 0x00FF3F00,
+			(i >= 6 ? 0x00800000U : 0U) | (rate << 16) |
+			(((uint32_t)s_Power[rates[i]][0] & 0x3FU) << 8));
+	}
+}
+
+static void MacHeInit(void)
+{
+	// The C6 HE-capable packet engine needs its common state initialized
+	// even though this diagnostic transmits only legacy, non-aggregate frames.
+	static const MacSetting_t settings[] = {
+		{0xC80, 0x80000000, 0}, {0xC80, 0x40000000, 0},
+		{0xC78, 0x00200000, 0}, {0xC78, 0x00800000, 0},
+		{0xC78, 0, 0x00080000}, {0xC78, 0xFF00, 0x7100},
+		{0xC78, 0xFE, 0x20}, {0xC78, 0x70000, 0x50000},
+		{0x474, 0, 0x80000000}, {0x470, 0xFFF000, 0x801000},
+		{0x09C, 4, 0}, {0x09C, 0, 8},
+		{0x458, 0x0FFFFFFF, 0x04081020},
+		{0x10C, 0xC0000, 0x80000}, {0x048, 0xFC, 0xF0},
+		{0xC2C, 0x1000, 0}, {0xDF8, 0, 0x8000}, {0xDF8, 0x4000, 0},
+		{0xC7C, 0, 0x400}, {0x400, 0x3F0, 0x350},
+		{0xC80, 0xFF8, 0xBE0},
+		{0xD60, 0x40000000, 0}, {0xD50, 0x40000000, 0},
+		{0xD40, 0x40000000, 0}, {0xD30, 0x40000000, 0},
+		{0xC98, 0, 4}, {0xCBC, 0, 0x80000000},
+		{0xC88, 0, 2}, {0xC88, 0, 1}, {0x2D4, 0xC0000000, 0x40000000},
+		{0x038, 0, 0x400000}, {0x038, 0x3FF800, 0x3FE800},
+		{0x03C, 0, 0x800}, {0x03C, 0x7FF, 0},
+		{0x03C, 0, 0x800000}, {0x03C, 0x7FF000, 0},
+		{0xC84, 0xFFFC0000, (7U << 25) | (31U << 18)},
+		{0x400, 0, 0x20000}, {0x020, 0x100, 0}, {0x020, 0x20000, 0},
+		{0x0E0, 0x100, 0}, {0x0E0, 2, 0},
+		{0x02C, 0x100, 0}, {0x02C, 0, 0x1FE00}, {0x02C, 0xFF, 0},
+		{0x034, 0xFF0000, 0},
+		{0x020, 0, 0x1FE00}, {0x020, 0xFF, 0}, {0x028, 0xFF0000, 0},
+	};
+	uint32_t delay;
+	unsigned i;
+
+	MacApply(settings, sizeof(settings) / sizeof(settings[0]));
+	delay = (((MacRead(0xDE0) >> 20) & 31U) + 1U) & 31U;
+	MacModify(0xDE0, 0x01F00000, delay << 20);
+	*(volatile uint32_t *)0x600A7128U =
+		(*(volatile uint32_t *)0x600A7128U & 0x00FFFFFFU) | 0xD2000000U;
+	for (i = 0x15F0; i <= 0x17CC; i += 4)
+	{
+		MacWrite(i, 0);
+	}
+	for (i = 0; i < 8; i++)
+	{
+		MacModify(0xD64 - i * 16, 4, 0);
+	}
+	MacPowerInit();
+}
+
+static void MacPacketInit(void)
+{
+	static const uint32_t filters[][3] = {
+		{0x23006, 0x608, 0xFFFF}, {0x23006, 0x808, 0xFFFF},
+		{0x23006, 0x8E88, 0xFFFF}, {0x2301C, 0x44004300, 0xFFFFFFFF},
+		{0x2301C, 0x43004400, 0xFFFFFFFF}, {0x23011, 1, 0xFF},
+	};
+	unsigned i;
+	uint8_t mac[6];
+
+	MacCommonInit();
+	MacHeInit();
+	for (i = 0; i < 6; i++)
+	{
+		MacWrite(0x120 + i * 4, filters[i][0]);
+		MacWrite(0x13C + i * 4, filters[i][1]);
+		MacWrite(0x158 + i * 4, filters[i][2]);
+	}
+	MacModify(0x11C, 0, 0x3F00);
+	MacModify(0x11C, 0, 0x7E);
+	MacModify(0x098, 0, 0x08000000);
+	phy_disable_low_rate();
+	// Disable key selection. These frames are ordinary unprotected discovery.
+	MacWrite(0x800, 0x30000);
+	MacWrite(0x804, 0x30000);
+	MacWrite(0x808, 0);
+	MacWrite(0x80C, 0);
+	MacWrite(0x810, 0);
+	for (i = 0; i < 8; i++)
+	{
+		MacModify(0x14BC - i * 116, 7, 0);
+		MacModify(0x14BC - i * 116, 8, 0);
+		MacModify(0x14BC - i * 116, 0, 0x20);
+		MacModify(0x14BC - i * 116, 0x10, 0);
+	}
+	MacModify(0x2CC, 7, 0);
+	MacModify(0x2CC, 0, 0x20);
+	MacModify(0x098, 0xFF, 1);
+	MacModify(0x098, 0xFF00, 0x100);
+	MacModify(MAC_RX_CONTROL, 0, 0x08000000);
+	// Awake-only single-radio test: no RTC conversion or Bluetooth schedule.
+	*(volatile uint32_t *)0x600AD030U &= ~0x08000000U;
+	MacModify(0xDD8, 0, 0x20);
+	MacModify(0x2FC, 0xFF, 0);
+	MacModify(0xDD8, 0xF, 1);
+	// Receive management/data through sniffer policy. Control promiscuity
+	// remains disabled; beacon and probe-response frames need no extra mask.
+	MacModify(0x0E4, 0, 0x20000);
+	MacModify(0x0E4, 0x38F, 0);
+	Esp32PhyMac(mac);
+	MacWrite(0x05C, (uint32_t)mac[0] | ((uint32_t)mac[1] << 8) |
+		((uint32_t)mac[2] << 16) | ((uint32_t)mac[3] << 24));
+	MacWrite(0x060, (uint32_t)mac[4] | ((uint32_t)mac[5] << 8) | 0x10000);
+}
+
+static bool MacDescriptorValid(const MacDescriptor_t *pDesc)
+{
+	uintptr_t address;
+	uintptr_t first;
+
+	address = (uintptr_t)pDesc;
+	first = (uintptr_t)s_RxDesc;
+	return address >= first && address < first + sizeof(s_RxDesc) &&
+		(address - first) % sizeof(MacDescriptor_t) == 0;
+}
+
+static bool MacGuards(void)
+{
+	unsigned i;
+
+	for (i = 0; i < MAC_RX_COUNT; i++)
+	{
+		if (*(volatile uint32_t *)(s_RxMem[i] + MAC_RX_BYTES) != MAC_GUARD)
+		{
+			return false;
+		}
+	}
+	return *(volatile uint32_t *)(s_TxMem + MAC_TX_BYTES) == MAC_GUARD;
+}
+
+static void MacRxPrepare(MacDescriptor_t *pDesc)
+{
+	unsigned index;
+
+	index = pDesc - s_RxDesc;
+	pDesc->Buffer = (uint32_t)(uintptr_t)s_RxMem[index];
+	*(uint32_t *)s_RxMem[index] = MAC_GUARD;
+	*(uint32_t *)(s_RxMem[index] + MAC_RX_BYTES) = MAC_GUARD;
+	pDesc->Control = MAC_DMA_OWNER | (MAC_RX_BYTES << 14) | MAC_RX_BYTES;
+}
+
+static void MacBuffersInit(void)
+{
+	unsigned i;
+
+	for (i = 0; i < MAC_RX_COUNT; i++)
+	{
+		MacRxPrepare(&s_RxDesc[i]);
+		s_RxDesc[i].Next = i + 1 < MAC_RX_COUNT ?
+			(uint32_t)(uintptr_t)&s_RxDesc[i + 1] : 0;
+	}
+	s_pRxHead = s_RxDesc;
+	s_pRxTail = &s_RxDesc[MAC_RX_COUNT - 1];
+	s_pLastRx = nullptr;
+	s_TxDesc.Control = 0;
+	s_TxDesc.Buffer = (uint32_t)(uintptr_t)s_TxMem;
+	s_TxDesc.Next = 0;
+	*(uint32_t *)(s_TxMem + MAC_TX_BYTES) = MAC_GUARD;
+	MacFence();
+	MacModify(0x07C, 0xFF, 0);
+	MacWrite(MAC_RX_BASE, (uint32_t)(uintptr_t)s_pRxHead);
+	s_bBuffers = true;
+}
+
+static void MacCapture(void)
+{
+	unsigned i;
+
+	for (i = 0; i < sizeof(s_DumpRegisters) / sizeof(s_DumpRegisters[0]); i++)
+	{
+		s_DumpValues[i] = MacRead(s_DumpRegisters[i]);
+	}
+	for (i = 0; i < MAC_RX_COUNT; i++)
+	{
+		s_DumpDescriptors[i][0] = s_RxDesc[i].Control;
+		s_DumpDescriptors[i][1] = s_RxDesc[i].Next;
+		s_DumpDescriptors[i][2] = *(volatile uint32_t *)(s_RxMem[i] + MAC_RX_BYTES);
+	}
+}
+
+static void MacPrintCapture(const char *pStage)
+{
+	unsigned i;
+
+	for (i = 0; i < sizeof(s_DumpRegisters) / sizeof(s_DumpRegisters[0]); i++)
+	{
+		SysLogPrintf(SysLogGet(), "%s [%08lx]=%08lx\r\n", pStage,
+			(unsigned long)(MAC_BASE + s_DumpRegisters[i]), (unsigned long)s_DumpValues[i]);
+	}
+	for (i = 0; i < MAC_RX_COUNT; i++)
+	{
+		SysLogPrintf(SysLogGet(), "%s RX%u desc=%08lx ctl=%08lx next=%08lx guard=%08lx\r\n",
+			pStage, i, (unsigned long)(uintptr_t)&s_RxDesc[i],
+			(unsigned long)s_DumpDescriptors[i][0], (unsigned long)s_DumpDescriptors[i][1],
+			(unsigned long)s_DumpDescriptors[i][2]);
+	}
+}
+
+static void MacRxDiagnostic(size_t Length)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	char line[49];
+	size_t offset;
+	size_t count;
+	size_t i;
+
+	// Bounded first metadata bytes make an unexpected C6 layout visible.
+	if (Length > 96)
+	{
+		Length = 96;
+	}
+	for (offset = 0; offset < Length; offset += 16)
+	{
+		count = Length - offset;
+		if (count > 16)
+		{
+			count = 16;
+		}
+		for (i = 0; i < count; i++)
+		{
+			line[i * 3] = hex[s_Frame[offset + i] >> 4];
+			line[i * 3 + 1] = hex[s_Frame[offset + i] & 15U];
+			line[i * 3 + 2] = ' ';
+		}
+		line[count * 3] = 0;
+		SysLogPrintf(SysLogGet(), "RX metadata +%u: %s\r\n", (unsigned)offset, line);
+	}
+}
+
+void WifiMacPacketDump(const char *pStage)
+{
+	if (s_bClocks)
+	{
+		MacCapture();
+		MacPrintCapture(pStage);
+	}
+}
+
+static void MacFail(const char *pReason)
+{
+	if (s_bFault)
+	{
+		return;
+	}
+	s_bFault = true;
+	s_bActive = false;
+	MacWrite(MAC_IRQ_ENABLE, 0);
+	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
+	MacModify(MAC_CONTROL, 0, 0xF0);
+	MacCapture();
+	// Disable is not used as a DMA drain guarantee. Reset terminates DMA.
+	Esp32C6WifiReset();
+	SysLogPrintf(SysLogGet(), "FAIL packet engine: %s\r\n", pReason);
+	MacPrintCapture("FAULT");
+	if (s_Cfg.Fault != nullptr)
+	{
+		s_Cfg.Fault(pReason);
+	}
+}
+
+static MacDescriptor_t *MacRxLast(void)
+{
+	uint32_t address;
+
+	address = MacRead(MAC_RX_LAST) & 0xFFFFFU;
+	if (address == 0)
+	{
+		return nullptr;
+	}
+	address |= MacRead(MAC_ADDRESS_HIGH) & 0xFFF00000U;
+	return (MacDescriptor_t *)(uintptr_t)address;
+}
+
+static bool MacRxRecycle(MacDescriptor_t *pFirst, MacDescriptor_t *pLast)
+{
+	MacDescriptor_t *p;
+	MacDescriptor_t *next;
+	MacDescriptor_t *hwLast;
+
+	p = pFirst;
+	while (p != nullptr)
+	{
+		next = (MacDescriptor_t *)(uintptr_t)p->Next;
+		MacRxPrepare(p);
+		s_Stats.RxRecycled++;
+		p = next;
+	}
+	MacFence();
+	if (s_pRxHead == nullptr)
+	{
+		s_pRxHead = pFirst;
+		MacWrite(MAC_RX_BASE, (uint32_t)(uintptr_t)pFirst);
+	}
+	else
+	{
+		s_pRxTail->Next = (uint32_t)(uintptr_t)pFirst;
+		MacFence();
+		MacModify(MAC_RX_CONTROL, 0, MAC_RX_RELOAD);
+		s_Stats.RxReloads++;
+		if (!MacWait(MAC_RX_CONTROL, MAC_RX_RELOAD, 0))
+		{
+			MacFail("RX descriptor reload timeout");
+			return false;
+		}
+		if (MacRead(MAC_RX_NEXT) == 0)
+		{
+			hwLast = MacRxLast();
+			if (!MacDescriptorValid(hwLast))
+			{
+				MacFail("RX reload last pointer outside static descriptors");
+				return false;
+			}
+			if (hwLast != pLast && hwLast->Next != 0)
+			{
+				MacWrite(MAC_RX_BASE, hwLast->Next);
+			}
+		}
+	}
+	s_pRxTail = pLast;
+	return true;
+}
+
+static void MacRxProcess(void)
+{
+	MacDescriptor_t *last;
+	MacDescriptor_t *p;
+	MacDescriptor_t *next;
+	MacDescriptor_t *complete;
+	MacDescriptor_t *first;
+	WifiMacRxView_t view;
+	unsigned count;
+	unsigned index;
+	size_t length;
+	size_t used;
+	bool oversize;
+	bool exhausted;
+
+	last = MacRxLast();
+	if (last == nullptr)
+	{
+		return;
+	}
+	if (!MacDescriptorValid(last))
+	{
+		MacFail("RX last pointer outside static descriptors");
+		return;
+	}
+	MacFence();
+	if (last == s_pLastRx && !(last->Control & MAC_DMA_EOF))
+	{
+		return;
+	}
+	p = s_pRxHead;
+	first = p;
+	complete = nullptr;
+	used = 0;
+	oversize = false;
+	exhausted = last == s_pRxTail && MacRead(MAC_RX_NEXT) == 0;
+	if (exhausted)
+	{
+		s_Stats.RxExhaustions++;
+	}
+	for (count = 0; p != nullptr && count < MAC_RX_COUNT; count++)
+	{
+		if (!MacDescriptorValid(p))
+		{
+			MacFail("RX link outside static descriptors");
+			return;
+		}
+		index = p - s_RxDesc;
+		length = (p->Control >> 14) & MAC_DMA_SIZE_MASK;
+		next = (MacDescriptor_t *)(uintptr_t)p->Next;
+		if (p->Buffer != (uint32_t)(uintptr_t)s_RxMem[index] ||
+			(p->Control & MAC_DMA_SIZE_MASK) != MAC_RX_BYTES ||
+			length > MAC_RX_BYTES || (next != nullptr && !MacDescriptorValid(next)))
+		{
+			MacFail("RX descriptor bounds or buffer changed");
+			return;
+		}
+		if (length > sizeof(s_Frame) - used)
+		{
+			oversize = true;
+		}
+		if (!oversize)
+		{
+			memcpy(s_Frame + used, s_RxMem[index], length);
+			used += length;
+		}
+		if (p->Control & MAC_DMA_EOF)
+		{
+			complete = p;
+			s_Stats.RxFrames++;
+			if (oversize)
+			{
+				s_Stats.RxOversize++;
+			}
+			else if (!WifiMacRxView(s_Frame, used, &view))
+			{
+				s_Stats.RxBadHeader++;
+				if (s_Stats.RxBadHeader <= 3)
+				{
+					SysLogPrintf(SysLogGet(), "RX metadata rejected; DMA bytes=%u\r\n", (unsigned)used);
+					MacRxDiagnostic(used);
+				}
+			}
+			else if (view.State != 0)
+			{
+				s_Stats.RxBadState++;
+				if (s_Stats.RxBadState <= 3)
+				{
+					SysLogPrintf(SysLogGet(), "RX hardware state=%u len=%u RSSI=%d; discarded\r\n",
+						view.State, (unsigned)view.Length, view.Rssi);
+					MacRxDiagnostic(used);
+				}
+			}
+			else if (s_Cfg.Rx != nullptr)
+			{
+				s_Cfg.Rx(&view);
+			}
+			used = 0;
+			oversize = false;
+		}
+		if (p == last)
+		{
+			break;
+		}
+		p = next;
+	}
+	if (p != last)
+	{
+		MacFail("RX last not reachable in bounded descriptor list");
+		return;
+	}
+	if (!MacGuards())
+	{
+		MacFail("DMA guard overwritten");
+		return;
+	}
+	if (complete != nullptr)
+	{
+		s_pRxHead = (MacDescriptor_t *)(uintptr_t)complete->Next;
+		complete->Next = 0;
+		s_pLastRx = complete;
+		(void)MacRxRecycle(first, complete);
+	}
+	else if (exhausted)
+	{
+		MacFail("RX list exhausted without a complete frame");
+	}
+}
+
+static void MacQueue(void)
+{
+	if (!s_bQueued)
+	{
+		s_bQueued = true;
+		if (!AppEvtHandlerQue(0, nullptr, MacDispatch))
+		{
+			s_bQueued = false;
+		}
+	}
+}
+
+static void MacInterrupt(void)
+{
+	uint32_t events;
+
+	// Mask only this MAC's event source while its queued foreground work
+	// owns the completion registers. UART and all other IRQs remain enabled.
+	events = MacRead(MAC_IRQ_EVENT) & MAC_IRQ_MASK;
+	MacWrite(MAC_IRQ_ENABLE, 0);
+	if (events & MAC_IRQ_RX)
+	{
+		s_Stats.RxIrqs = s_Stats.RxIrqs + 1;
+	}
+	if (events & MAC_IRQ_TX)
+	{
+		s_Stats.TxIrqs = s_Stats.TxIrqs + 1;
+	}
+	s_bPending = true;
+	MacQueue();
+}
+
+static void MacDispatch(uint32_t Evt, void *pCtx)
+{
+	uint32_t events;
+	uint32_t result;
+	uint32_t errors;
+
+	(void)Evt;
+	(void)pCtx;
+	s_bQueued = false;
+	if (!s_bActive || !s_bPending || s_bHoldRx)
+	{
+		return;
+	}
+	events = MacRead(MAC_IRQ_EVENT);
+	MacWrite(MAC_IRQ_CLEAR, events & MAC_IRQ_MASK);
+	s_bPending = false;
+	MacFence();
+	errors = MacRead(MAC_TX_ERROR) & 0x00010001U;
+	if (s_bTx && (MacRead(MAC_TX_DONE) & 1U))
+	{
+		result = MacRead(MAC_TX_RESULT);
+		MacModify(MAC_TX_QUEUE, 0xC0000000, 0);
+		MacModify(MAC_TX_DONE_CLEAR, 0, 1);
+		s_bTx = false;
+		s_Stats.TxCompleted++;
+		if ((result >> 12) & 15U)
+		{
+			s_Stats.TxFailed++;
+		}
+		if (s_Cfg.Tx != nullptr)
+		{
+			s_Cfg.Tx(result, s_bAck);
+		}
+	}
+	if (errors)
+	{
+		MacFail("TX queue hardware error");
+		return;
+	}
+	if (events & MAC_IRQ_RX)
+	{
+		MacRxProcess();
+	}
+	if (s_bActive)
+	{
+		// Rearm in the status hook after this bounded batch. Even saturated
+		// RX must let the bench check channel and TX completion deadlines.
+		s_bRearm = true;
+	}
+}
+
+static bool MacStorageValid(const void *pMemory, size_t Size)
+{
+	uintptr_t address;
+
+	address = (uintptr_t)pMemory;
+	return !(address & 3U) && address >= 0x40800000U &&
+		address < 0x40880000U && Size <= 0x40880000U - address;
+}
+
+bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
+{
+	unsigned i;
+	int status;
+
+	if (pCfg == nullptr || s_bClocks)
+	{
+		return false;
+	}
+	s_Cfg = *pCfg;
+	s_Cpu = SystemCoreClockGet();
+	s_Mie = MacMie();
+	// The bench enables UART IRQs first; preserve that running CPU state.
+	if (s_Mie == 0 || s_Cpu == 0)
+	{
+		SysLogPrintf(SysLogGet(), "FAIL packet bench requires running UART interrupts\r\n");
+		return false;
+	}
+	if (!MacStorageValid(s_RxDesc, sizeof(s_RxDesc)) ||
+		!MacStorageValid(s_RxMem, sizeof(s_RxMem)) ||
+		!MacStorageValid(&s_TxDesc, sizeof(s_TxDesc)) ||
+		!MacStorageValid(s_TxMem, sizeof(s_TxMem)))
+	{
+		SysLogPrintf(SysLogGet(), "FAIL descriptors must reside in C6 internal SRAM\r\n");
+		return false;
+	}
+	for (i = 0; i < 4; i++)
+	{
+		s_ClockBefore[i] = *(volatile uint32_t *)s_ClockAddress[i];
+	}
+	// Guards are valid even if PHY initialization fails before RX is bound.
+	for (i = 0; i < MAC_RX_COUNT; i++)
+	{
+		*(uint32_t *)(s_RxMem[i] + MAC_RX_BYTES) = MAC_GUARD;
+	}
+	*(uint32_t *)(s_TxMem + MAC_TX_BYTES) = MAC_GUARD;
+	if (!SystemHighFreqClockEnable())
+	{
+		return false;
+	}
+	if (rtc_clk_xtal_freq_get() != 40)
+	{
+		SystemHighFreqClockDisable();
+		return false;
+	}
+	Esp32C6WifiClockEnable();
+	s_bClocks = true;
+	Esp32C6WifiReset();
+	// Reset has RX enabled on the tested C6. Clear it before binding memory.
+	MacWrite(MAC_IRQ_ENABLE, 0);
+	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
+	MacModify(MAC_CONTROL, 0, 0xF0);
+	Esp32C6WifiPhyClockEnable();
+	Esp32PhyEnable();
+	s_bPhy = true;
+	SysLogPrintf(SysLogGet(), "BEGIN PHY calibration; independent packet engine\r\n");
+	msDelay(5);
+	status = Esp32PhyCalibrate();
+	Esp32C6WifiPhyCalibrationEnd();
+	SysLogPrintf(SysLogGet(), "%s PHY calibration status=%d\r\n",
+		status == 0 ? "PASS" : "FAIL", status);
+	if (status != 0)
+	{
+		return false;
+	}
+	phy_wifi_enable_set(1);
+	// CPU1 is reserved by this standalone bench; UART0 uses CPU2.
+	if (!Esp32EnableSourceIrq(MAC_IRQ_SOURCE, MAC_IRQ_CPU, 1, MacInterrupt))
+	{
+		SysLogPrintf(SysLogGet(), "FAIL MAC interrupt route\r\n");
+		return false;
+	}
+	s_bIrq = true;
+	return true;
+}
+
+bool WifiMacPacketChannel(uint8_t Channel)
+{
+	if (!s_bClocks || !s_bPhy || s_bFault || s_bTx || Channel < 1 || Channel > 11)
+	{
+		return false;
+	}
+	SysLogPrintf(SysLogGet(), "BEGIN channel=%u packet initialization\r\n", Channel);
+	msDelay(2); // Drain the checkpoint before entering synchronous vendor PHY code.
+	s_bActive = false;
+	MacWrite(MAC_IRQ_ENABLE, 0);
+	MacWrite(0xC44, 0);
+	MacWrite(0xC30, 0);
+	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
+	MacModify(MAC_CONTROL, 0, 0xF0);
+	// Reset before replacing DMA descriptors; do not assume RX-disable drains.
+	Esp32C6WifiReset();
+	if (s_bBuffers && !MacGuards())
+	{
+		MacFail("DMA guard overwritten before channel change");
+		return false;
+	}
+	MacWrite(MAC_IRQ_ENABLE, 0);
+	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
+	MacModify(MAC_CONTROL, 0, 0xF0);
+	MacModify(MAC_READY, 0, 2);
+	if (!MacWait(MAC_READY, 1, 1))
+	{
+		MacFail("MAC ready timeout");
+		return false;
+	}
+	chip_v7_set_chan(Channel, 0);
+	MacPacketInit();
+	MacBuffersInit();
+	s_bPending = false;
+	s_bHoldRx = false;
+	s_bRearm = false;
+	MacWrite(MAC_IRQ_CLEAR, 0xFFFFFFFF);
+	MacWrite(MAC_TX_ERROR_CLEAR, 0x00010001);
+	MacModify(MAC_TX_DONE_CLEAR, 0, 1);
+	s_bActive = true;
+	MacFence();
+	MacModify(MAC_CONTROL, 0xF0, 0);
+	MacModify(MAC_RX_CONTROL, 0, MAC_RX_ENABLE);
+	MacWrite(MAC_IRQ_ENABLE, MAC_IRQ_MASK);
+	SysLogPrintf(SysLogGet(), "READY channel=%u RX=%u x %u bytes base=%08lx high=%08lx\r\n",
+		Channel, MAC_RX_COUNT, MAC_RX_BYTES, (unsigned long)MacRead(MAC_RX_BASE),
+		(unsigned long)MacRead(MAC_ADDRESS_HIGH));
+	return true;
+}
+
+bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested)
+{
+	size_t wireLen;
+	size_t dmaLen;
+	uint32_t power;
+	uint32_t duration;
+
+	if (!s_bActive || s_bFault || s_bTx || pFrame == nullptr ||
+		Length < 24 || Length > MAC_TX_BYTES - 12 ||
+		bAckRequested == ((pFrame[4] & 1U) != 0))
+	{
+		return false;
+	}
+	wireLen = Length + 4;
+	dmaLen = wireLen + 8;
+	memset(s_TxMem, 0, dmaLen);
+	*(uint32_t *)s_TxMem = wireLen;
+	memcpy(s_TxMem + 8, pFrame, Length);
+	// The final four bytes are the C6 hardware FCS reservation, as in
+	// ppProcTxSecFrame. The eight-byte descriptor header is not transmitted.
+	s_TxDesc.Control = MAC_DMA_OWNER | MAC_DMA_EOF |
+		((uint32_t)dmaLen << 14) | MAC_TX_BYTES;
+	s_TxDesc.Buffer = (uint32_t)(uintptr_t)s_TxMem;
+	s_TxDesc.Next = 0;
+	power = (uint32_t)(int32_t)s_Power[0][0] |
+		((uint32_t)(int32_t)s_Power[0][0] << 16) |
+		((uint32_t)(int32_t)s_Power[0][1] << 24);
+	duration = (uint32_t)pFrame[2] | ((uint32_t)pFrame[3] << 8);
+	MacWrite(MAC_TX_ERROR_CLEAR, 0x00010001);
+	MacModify(MAC_TX_DONE_CLEAR, 0, 1);
+	MacModify(0xD60, 0x80000000, 0); // No RTS/CTS for these short frames.
+	MacModify(0xD64, 0xC, 0);
+	// Queue0: PTI=1, AIFSN=2, initial backoff=7 slots, lifetime=100 TU.
+	MacWrite(0xD68, 0x12007064);
+	MacWrite(0x1488, wireLen);       // Legacy rate code0: 1 Mbps long preamble.
+	MacWrite(0x1490, 0x00011110);    // Single-radio transmit priorities.
+	MacWrite(0x14AC, power);
+	MacWrite(0x14B8, 0);
+	MacWrite(0x14BC, 0x00400004);
+	MacWrite(0x14C0, duration | (duration << 16));
+	MacWrite(MAC_TX_QUEUE, ((uint32_t)(uintptr_t)&s_TxDesc & 0xFFFFFU) |
+		0x00200000U | (bAckRequested ? 0x01000000U : 0U));
+	s_bAck = bAckRequested;
+	s_bTx = true;
+	s_TxStart = WifiMacPacketCycles();
+	s_Stats.TxSubmitted++;
+	MacFence();
+	MacModify(MAC_TX_QUEUE, 0, 0xC0000000);
+	return true;
+}
+
+void WifiMacPacketCheckStatus(void)
+{
+	if (!s_bActive)
+	{
+		return;
+	}
+	if (s_bPending && !s_bQueued && !s_bHoldRx)
+	{
+		s_Stats.QueueRetries++;
+		MacQueue();
+	}
+	if (s_bTx && (uint32_t)(WifiMacPacketCycles() - s_TxStart) >=
+		(s_Cpu / 1000U) * MAC_TX_TIMEOUT_MS)
+	{
+		MacFail("TX completion deadline expired");
+		return;
+	}
+	if (s_bRearm)
+	{
+		s_bRearm = false;
+		MacFence();
+		MacWrite(MAC_IRQ_ENABLE, MAC_IRQ_MASK);
+	}
+}
+
+void WifiMacPacketHoldRx(bool bHold)
+{
+	s_bHoldRx = bHold;
+}
+
+const WifiMacPacketStats_t *WifiMacPacketStats(void)
+{
+	return &s_Stats;
+}
+
+static bool MacPoisonRetained(const void *pMemory, size_t Size)
+{
+	const volatile uint8_t *p;
+	size_t i;
+
+	p = (const volatile uint8_t *)pMemory;
+	for (i = 0; i < Size; i++)
+	{
+		if (p[i] != 0xA5)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool WifiMacPacketPowerOff(void)
+{
+	bool guards;
+	bool quiet;
+	bool clocks;
+	bool cpu;
+	bool mie;
+	unsigned i;
+	uint32_t value;
+
+	if (!s_bClocks)
+	{
+		return false;
+	}
+	s_bActive = false;
+	MacWrite(MAC_IRQ_ENABLE, 0);
+	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
+	MacModify(MAC_CONTROL, 0, 0xF0);
+	MacModify(MAC_TX_QUEUE, 0xC0000000, 0);
+	if (s_bIrq)
+	{
+		Esp32DisableSourceIrq(MAC_IRQ_SOURCE, MAC_IRQ_CPU);
+		s_bIrq = false;
+	}
+	Esp32C6WifiReset();
+	MacFence();
+	guards = MacGuards();
+	// After reset, poison the complete fixed DMA storage and observe a
+	// quiet interval before releasing clocks. No live descriptor is reused.
+	memset(s_RxMem, 0xA5, sizeof(s_RxMem));
+	memset(s_TxMem, 0xA5, sizeof(s_TxMem));
+	memset(s_RxDesc, 0xA5, sizeof(s_RxDesc));
+	memset(&s_TxDesc, 0xA5, sizeof(s_TxDesc));
+	MacFence();
+	msDelay(10);
+	quiet = MacPoisonRetained(s_RxMem, sizeof(s_RxMem)) &&
+		MacPoisonRetained(s_TxMem, sizeof(s_TxMem)) &&
+		MacPoisonRetained(s_RxDesc, sizeof(s_RxDesc)) &&
+		MacPoisonRetained(&s_TxDesc, sizeof(s_TxDesc));
+	if (s_bPhy)
+	{
+		phy_wifi_enable_set(0);
+		Esp32PhyDisable();
+		Esp32C6WifiPhyClockDisable();
+		s_bPhy = false;
+	}
+	Esp32C6WifiClockDisable();
+	SystemHighFreqClockDisable();
+	s_bClocks = false;
+	s_bTx = false;
+	s_bPending = false;
+	clocks = true;
+	for (i = 0; i < 4; i++)
+	{
+		value = *(volatile uint32_t *)s_ClockAddress[i];
+		if (value != s_ClockBefore[i])
+		{
+			clocks = false;
+		}
+		SysLogPrintf(SysLogGet(), "RELEASE [%08lx] before=%08lx after=%08lx\r\n",
+			(unsigned long)s_ClockAddress[i], (unsigned long)s_ClockBefore[i],
+			(unsigned long)value);
+	}
+	cpu = s_Cpu == SystemCoreClockGet();
+	mie = s_Mie == MacMie();
+	SysLogPrintf(SysLogGet(), "%s DMA guards; %s no DMA writes in 10 ms after reset\r\n",
+		guards ? "PASS" : "FAIL", quiet ? "PASS" : "FAIL");
+	SysLogPrintf(SysLogGet(), "%s clocks; %s CPU frequency; %s CPU interrupt state\r\n",
+		clocks ? "PASS" : "FAIL", cpu ? "PASS" : "FAIL", mie ? "PASS" : "FAIL");
+	return guards && quiet && clocks && cpu && mie;
+}

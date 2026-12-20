@@ -1,0 +1,122 @@
+# WifiMacPacketTest - ESP32-C6
+
+Independent C6 packet initialization, beacon receive and frame transmit hardware
+acceptance block. This managed IOcomposer project links IOsonata and the retained
+Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
+`libespnow.a` or `libmesh.a`, and does not call their MAC functions.
+
+**Status: implementation and Debug/Release managed builds complete; packet
+hardware acceptance NOT RUN.** The earlier
+[WifiMacProbe startup result](../WifiMacProbe/README.md) establishes PHY calibration
+and MAC-ready on the maintainer's C6, raw revision 1. It does not establish RX,
+TX, interrupts or the packet settings introduced here.
+
+## Build and run
+
+1. Build the normal `IOsonata_ESP32C6` library in the desired configuration.
+   Import `ioc` as the managed `WifiMacPacketTest` project. Build the same
+   Debug or Release configuration; each links its matching MCU archive.
+2. Keep the installed pinned C6 `libphy.a` and ROM linker maps under
+   `external/esp32-wifi/esp32c6`. The directory name is retained for installer
+   compatibility; the vendor MAC archives in it are not linked by this test.
+3. Flash `WifiMacPacketTest.bin` at offset `0x0` using the same Direct Boot
+   procedure as WifiMacProbe. No ESP-IDF bootloader or partition table is used.
+4. Open UART0 at **1,000,000 baud, 8-N-1**, TX GPIO16 and RX GPIO17, and
+   power-cycle near a 2.4 GHz AP. No credentials or UART commands are required.
+5. Capture the entire log through `PACKET BLOCK ...`. Allow about 20 seconds.
+
+The default scans channels 1 through 11. Set `WIFI_MAC_TEST_CHANNEL` in
+[src/board.h](src/board.h) to a known AP channel (1..11) to shorten the scan.
+This test does not transmit on channels 12..14. The initial legacy TX rate is
+1 Mbps; use an AP that permits that rate. A hidden SSID can still supply a beacon
+but may not answer the wildcard probe request.
+
+## Automatic sequence and acceptance
+
+| Stage | Required evidence |
+| --- | --- |
+| Initialize | PHY returns success; bounded MAC-ready handshake; RX list is bound before enabling RX; existing IRQ service routes MAC source 0 to CPU1 |
+| Beacon RX | Valid C6 metadata bounds, 802.11 beacon, bounded information elements and matching IEEE FCS; log includes BSSID, channel and RSSI |
+| RX exhaustion | Hold foreground RX processing for 1.5 seconds while hardware fills the eight descriptors; capture last/next and guards automatically |
+| RX recovery | Recycle completed descriptors and receive another beacon **after** the held frames have been processed |
+| Broadcast TX | Submit one probe request; observe queue0 completion separately from submission |
+| Directed TX | Submit two probe requests to the selected AP; report the raw completion word and reason; reason zero with ACK policy enabled is ACK success |
+| Radio round trip | Receive a valid probe response from the selected BSSID addressed to this board's factory MAC after sending a request |
+| Release | Disable MAC events and disconnect its route, reset MAC to terminate DMA, verify guards and a 10 ms quiet memory interval, release PHY/clocks and compare CPU/MIE/modem clocks |
+
+`PACKET BLOCK PASS` requires beacon RX, observed exhaustion and recovery, all
+three TX completions, broadcast success, at least one directed ACK, a matching
+probe response, RX/TX interrupt observations and successful cleanup. Submission
+alone never counts as TX success. A broadcast completion alone never counts as
+an ACK or over-the-air reception.
+
+`INCOMPLETE` means required radio evidence was not observed. For example, no AP
+may have been received, an AP may reject a legacy rate, or traffic may be too
+sparse to exhaust the RX list. `FAIL` means an explicit packet-engine error or
+cleanup failure. The log prints the reason, registers, descriptor controls,
+guards and counters automatically. There is no `s` command to reveal failures.
+
+## Implementation boundaries
+
+The test follows the existing `BleRadioTest`/`WifiMacProbe` pattern. Hardware
+access is in `tests/esp32/wifi_mac_packet_esp32c6.cpp`, separate from the bench
+application and the packet-format functions. Storage is static: eight 2 KiB
+RX buffers with guards, a 4 KiB assembly buffer, one 256-byte TX buffer with a
+guard and twelve-byte C6 DMA descriptors. Multi-descriptor frames are bounded;
+oversize frames are discarded through their EOF boundary.
+
+One foreground owner handles descriptors and callbacks through the existing
+application event queue. The ISR records events and disables only the MAC event
+bits until foreground completion processing finishes. The status hook rearms
+those bits so continuous reception cannot starve the bench deadlines. **No new
+global interrupt masking is added.** UART and other CPU interrupts remain
+available, including during the deliberate RX hold. Queue refusal is retried by
+the existing status-hook contract.
+
+This is a finite, awake hardware test. It reads `IOsonataRiscvCycle32()` for its
+short deadlines and lets `AppRun()` dispatch work. It does not add a timer
+callback, change `AppRun()`/`AppWait()`, or alter any production driver. It does
+not implement station association, WPA, Ethernet, lwIP or Bluetooth coexistence.
+Those remain later integration work after this packet block has board evidence.
+
+The [register notes](register-notes.md) identify the pinned hardware references,
+layout and deliberate limits. The passing startup probe is retained unchanged.
+
+## Repeatable local checks
+
+From the repository root:
+
+```sh
+python3 tests/esp32/test_wifi_mac_packet_format.py --sanitize
+python3 tests/esp32/check_wifi_mac_packet.py \
+  RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/Debug/WifiMacPacketTest.elf \
+  RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/Release/WifiMacPacketTest.elf
+```
+
+The format test compiles the actual encoder/parser and covers an independently
+encoded beacon/FCS, complete broadcast/directed request bytes, truncation, CSI
+lengths 0..1023, invalid information elements and 20,000 malformed inputs. It
+uses no model of UART, PHY, DMA, interrupts or any validated driver. The sanitizer
+option enables ASan/UBSan; only leak detection is disabled because it cannot
+attach under ptrace and the test uses fixed storage.
+
+The image check verifies managed configurations, source links, pinned PHY/ROM
+inputs, matching Debug/Release MCU archives, internal-SRAM DMA placement, Direct
+Boot entry, required application/PHY/IRQ symbols and absence of vendor MAC and
+Timer initialization. These checks establish build/link and software-format
+correctness, not radio operation.
+
+Headless managed builds use the normal IOcomposer executable:
+
+```sh
+/path/to/IOcomposer/eclipse -nosplash --launcher.suppressErrors \
+  -application org.eclipse.cdt.managedbuilder.core.headlessbuild \
+  -data /tmp/iosonata-c6-packet-workspace -no-indexer \
+  -import "$PWD/RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc" \
+  -cleanBuild WifiMacPacketTest/Debug -cleanBuild WifiMacPacketTest/Release \
+  -printErrorMarkers
+```
+
+Put the installed RISC-V toolchain on `PATH` first. The application deliberately
+reuses the full managed MCU archives rather than rebuilding unrelated library
+sources or changing their behavior for a host test.
