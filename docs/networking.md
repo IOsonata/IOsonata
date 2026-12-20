@@ -380,6 +380,16 @@ counts. The generic station example also runs the existing RFC 3610 CCM
 known-answer check through `Crypto` before starting the radio. These checks
 do not alter radio settings, packet validation or the Crypto provider.
 
+The run after `9b0ce68` passed the board CCM checks but received only the two
+cleartext WPA handshake data frames; no protected data reached station framing.
+The subsequent [transmit correction](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/results/station-tx-2026-12-20.json)
+selects interface 3 for complete software-CCMP frames, matching the pinned C6
+software-encryption path. The native transmitter previously left that field
+at interface 0. Actual managed-ELF checks cover the selector and unchanged DMA
+payload; physical DHCP success remains unconfirmed. No receive filter,
+authentication/replay rule, validated Crypto/PHY driver or shared IP behavior
+changes with this correction.
+
 ## nRF71 Wi-Fi
 
 The first Nordic Wi-Fi target is the nRF7120x project (`NRF7120E_XXAA`).

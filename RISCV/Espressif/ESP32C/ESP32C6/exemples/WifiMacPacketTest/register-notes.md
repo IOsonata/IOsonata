@@ -526,7 +526,7 @@ sets owner31/EOF30, clears bit29 and supplies the complete DMA length at bits27:
 | --- | --- | --- |
 | `+D68` | Lifetime, initial backoff, AIFSN and PTI; use normal channel contention | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca`, `hal_set_tx_pti` |
 | `+D6C` | Low20 descriptor address; bit21; ACK policy at bits26:24; bits31:30 start queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
-| `+1488` | Legacy on-air length plus rate code0 (1 Mbps, long preamble) | `mac_tx_set_plcp1` |
+| `+1488` | Legacy on-air length, rate code0 (1 Mbps, long preamble), and key selector at bits24:17 | `mac_tx_set_plcp1` |
 | `+1490` | Wi-Fi-only priorities | `hal_set_tx_pti` |
 | `+14AC` | Calibrated legacy/response power bytes | `hal_mac_tx_set_ppdu` |
 | `+14BC` | Legacy length/rate control, no aggregate/TXOP chain | `mac_tx_set_len`, `mac_tx_set_txop_q` |
@@ -573,3 +573,37 @@ policy (`+0E4`) and interface 0 security configuration (`+800`). It never reads
 key material. The policy decode in `dbg_read_rx_misc` shows that `+0D8` bits
 1 and 8 are unicast BSSID checks for dump and receive respectively; their
 pairing in `hal_mac_set_rxq_policy` is not evidence of a second DMA queue.
+
+## Software-protected station transmit selector
+
+The pinned C6 `libnet80211.a` provides a separate software-CCMP transmit path.
+In `ieee80211_ccmp_encrypt`, after the callback succeeds and its complete frame
+is copied back, the code at offsets `+F8..+102` clears the low 12 bits of the
+TX metadata word at offset 16 and sets `0xC0`. This leaves cipher type zero
+and selects interface 3, key entry 0. In pinned `libpp.a`,
+`mac_tx_set_plcp1` reads that selector byte and places it at `+1488[24:17]`.
+`dbg_read_key_entry` independently decodes the upper two selector bits as
+`bssid_sel` and the lower six as `key_entry_idx`.
+
+The native station already produces complete CCMP frames through `Crypto`,
+but its packet transmitter wrote only length/rate to `+1488`, leaving selector
+zero. Protected frames now use `0xC0 << 17` (`0x01800000`) in that register,
+following the C6 software-protected path. Cleartext discovery and EAPOL frames
+keep their existing selector. The packet bytes, DMA prefix, FCS reservation,
+rate, ACK policy, queues and receive configuration are unchanged. No MAC key
+is installed, and software authentication/replay validation is retained.
+
+The board log reported after `9b0ce68` passed the CCM encrypt/decrypt/bad-tag
+checks and completed WPA2 authorization, but only the two cleartext EAPOL data
+frames reached station framing. Five DHCP DISCOVER frames received radio ACKs,
+with no DHCP reply. This log establishes the missing protected receive traffic;
+it does not prove that the selector mismatch caused that loss. The corrected
+image still requires association, DHCP and ping on the physical board.
+
+`tests/esp32/run_wifi_mac_tx.py` checks the actual managed station or packet-test
+ELF. It reproduces selector zero in the previous image, then verifies the new
+selector and unchanged frame/DMA contents for protected data and management
+frames at several lengths, alternating with cleartext frames. An independent
+AES-CCM implementation authenticates the test payload copied into the DMA
+buffer. This checks the transmitted buffer and register programming, not the
+physical MAC's over-the-air behavior or an AP's acceptance.

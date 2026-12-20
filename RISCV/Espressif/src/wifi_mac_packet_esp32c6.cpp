@@ -1255,6 +1255,7 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested)
 	size_t dmaLen;
 	uint32_t power;
 	uint32_t duration;
+	uint32_t plcp;
 
 	if (!s_bActive || s_bFault || s_bTx || pFrame == nullptr ||
 		Length < 24 || Length > MAC_TX_BYTES - 12 ||
@@ -1264,6 +1265,14 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested)
 	}
 	wireLen = Length + 4;
 	dmaLen = wireLen + 8;
+	plcp = (uint32_t)wireLen;
+	if (pFrame[1] & 0x40U)
+	{
+		// The caller already applied CCMP. The pinned C6 software-CCMP
+		// path selects key byte 0xC0 (interface 3) in PLCP bits24:17.
+		// Interface 0 selects the MAC key path instead of this raw frame.
+		plcp |= 0xC0U << 17;
+	}
 	memset(s_Dma.TxMem, 0, dmaLen);
 	*(uint32_t *)s_Dma.TxMem = wireLen;
 	memcpy(s_Dma.TxMem + 8, pFrame, Length);
@@ -1283,7 +1292,7 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested)
 	MacModify(0xD64, 0xC, 0);
 	// Queue0: PTI=1, AIFSN=2, initial backoff=7 slots, lifetime=100 TU.
 	MacWrite(0xD68, 0x12007064);
-	MacWrite(0x1488, wireLen);       // Legacy rate code0: 1 Mbps long preamble.
+	MacWrite(0x1488, plcp);          // Legacy rate code0: 1 Mbps long preamble.
 	MacWrite(0x1490, 0x00011110);    // Single-radio transmit priorities.
 	MacWrite(0x14AC, power);
 	MacWrite(0x14B8, 0);

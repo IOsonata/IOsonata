@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 I-SYST inc.
+"""Check native C6 TX framing in managed station/packet-test images.
+
+The pinned C6 ieee80211_ccmp_encrypt selects key byte 0xC0 after software
+encryption. mac_tx_set_plcp1 places that byte in +1488[24:17]. The two upper
+bits select interface 3, as decoded by dbg_read_key_entry. Check that complete
+software-protected frames use that selector without altering their bytes.
+DMA/MMIO are observed, not a simulation of radio encryption or AP acceptance.
+Requires the dependencies of run_wifi_mac_packet and Python cryptography.
+"""
+import argparse
+from pathlib import Path
+import struct
+
+from cryptography.hazmat.primitives.ciphers.aead import AESCCM
+from unicorn.riscv_const import UC_RISCV_REG_A0, UC_RISCV_REG_A2
+from run_wifi_mac_packet import Machine, BASE, COUNT, CAPACITY, GUARD, TX
+
+
+KEY = bytes(range(16))
+STA = bytes.fromhex('020000000001')
+AP = bytes.fromhex('020000000002')
+INPUT = 0x4087c000
+
+
+def frame(protected, management, length):
+    fc = (0x00d0 if management else 0x0108) | (0x4000 if protected else 0)
+    header = struct.pack('<HH', fc, 314) + AP + STA + AP + b'\x30\0'
+    body = bytes((i * 17 + 3) & 255 for i in range(length))
+    if not protected:
+        return header + body, body
+    aad = bytes((header[0] if management else header[0] & 0x8f,
+                 (header[1] & 0xc7) | 0x40)) + header[4:22] + b'\0\0'
+    nonce = bytes((0x10 if management else 0,)) + STA + bytes.fromhex('000000000001')
+    ccmp = bytes.fromhex('0100002000000000')
+    return header + ccmp + AESCCM(KEY, tag_length=8).encrypt(nonce, body, aad), body
+
+
+def check(path):
+    m = Machine(path)
+    txdesc = m.dma + COUNT * 12 + COUNT * (CAPACITY + 4)
+    txbuf = txdesc + 12
+    cases = 0
+    # Alternate protected and cleartext traffic to detect a stale selector.
+    for management in (False, True):
+        for length in (1, 23, 344, 1508):
+            for protected in (True, False):
+                data, body = frame(protected, management, length)
+                m.cpu.mem_write(INPUT, data)
+                m.cpu.reg_write(UC_RISCV_REG_A2, 1)
+                m.call('WifiMacPacketTx', INPUT, len(data))
+                assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
+                plcp = m.word(BASE + 0x1488)
+                selector = (plcp >> 17) & 255
+                expected = 0xc0 if protected else 0
+                assert selector == expected, (
+                    f'software-protected={protected}: TX selector {selector:#04x}, '
+                    f'expected {expected:#04x} from pinned C6 software-CCMP path')
+                assert plcp & 0xfff == len(data) + 4
+                assert (plcp >> 12) & 31 == 0  # Existing 1 Mbps rate.
+                assert m.word(txdesc) == (0xc0000000 | ((len(data) + 12) << 14) | 2048)
+                assert m.word(txdesc + 4) == txbuf and m.word(txdesc + 8) == 0
+                dma = bytes(m.cpu.mem_read(txbuf, len(data) + 12))
+                assert dma[:8] == struct.pack('<II', len(data) + 4, 0)
+                assert dma[8:-4] == data and dma[-4:] == bytes(4)
+                assert bytes(m.cpu.mem_read(INPUT, len(data))) == data
+                assert m.word(txbuf + 2048) == GUARD
+                assert m.word(BASE + 0xd6c) == ((txdesc & 0xfffff) | 0xc1200000)
+                if protected:
+                    header = dma[8:32]
+                    aad = bytes((header[0] if management else header[0] & 0x8f,
+                                 (header[1] & 0xc7) | 0x40)) + header[4:22] + b'\0\0'
+                    nonce = bytes((0x10 if management else 0,)) + STA + bytes.fromhex('000000000001')
+                    assert AESCCM(KEY, tag_length=8).decrypt(nonce, dma[40:-4], aad) == body
+                m.put(BASE + 0xcb8, 1)
+                m.put(BASE + 0x14e8, 0)
+                m.raw |= TX
+                m.interrupt()
+                m.dispatch()
+                m.call('WifiMacPacketCheckStatus')
+                assert len(m.transmitted) == cases + 1
+                cases += 1
+    print(f'{path.parent.name}: {cases} TX selector/DMA checks PASS; RF NOT MODELED')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('elf', type=Path, nargs='+')
+    for path in parser.parse_args().elf:
+        check(path)

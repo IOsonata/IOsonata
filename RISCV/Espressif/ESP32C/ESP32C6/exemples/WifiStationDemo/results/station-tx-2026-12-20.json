@@ -1,0 +1,126 @@
+{
+  "date": "2026-12-20",
+  "branch": "network/esp32c6-open-mac",
+  "base_commit": "9b0ce68a269c7fb4e8276016b8d9bc670f685bc3",
+  "scope": "Correct the native C6 packet transmitter selector for complete software-CCMP frames. Physical DHCP success is not yet established.",
+  "pattern": "Wifi/NetIntrf and station framing retain ownership. Crypto creates/authenticates CCMP frames; the private C6 packet engine owns DMA and MAC register programming. No shared API change.",
+  "board_evidence": {
+    "reported_after_commit": "9b0ce68a269c7fb4e8276016b8d9bc670f685bc3",
+    "flashed_image_hash": "not supplied; inferred from the delivered diagnostic image and matching log fields",
+    "log_sha256": "a5fb9055bc6659c90b16f21650096797b6334b5877d65bb945f4528b57be19ca",
+    "board": "ESP32-C6-DevKitC-1-N8 revision 1",
+    "ap": "E2-04",
+    "channel": 11,
+    "rssi_dbm": -64,
+    "ccm_encrypt": "PASS",
+    "ccm_decrypt": "PASS",
+    "ccm_reject_bad_tag": "PASS",
+    "association_aid": 56,
+    "wpa2_authorized": true,
+    "data_rx": 2,
+    "data_rx_protected": 0,
+    "data_rx_description": "Two cleartext EAPOL handshake frames, FC 0x0208, lengths 131 and 187",
+    "dhcp_discover": 5,
+    "data_tx_completed": 5,
+    "radio_acks": 5,
+    "data_tx_failed": 0,
+    "ethernet_rx": 0,
+    "dhcp_rx": 0,
+    "rx_buffer_full_all_six_reports": 638,
+    "rx_fifo_full_all_six_reports": 0,
+    "mac_rx_first_report": 1115,
+    "mac_rx_last_report": 1402,
+    "mac_bad_state": 0,
+    "mac_bad_header": 0,
+    "result": "DHCP timeout at 30 s",
+    "limits": "No protected data reached station framing. Buffer-full did not increase during the six reports. Global hardware abort/error counters include other traffic. Radio ACK and a CCM vector pass do not prove AP acceptance of DHCP."
+  },
+  "reference": {
+    "repository": "https://github.com/espressif/esp32-wifi-lib",
+    "commit": "c1f74dcf9151ae21b7a3850b90952796a2806358",
+    "libnet80211_sha256": "8e3458bd0d3f3f2c3cf950eb3aedcf22f8939b0103e8a12defd96a845df4e8f7",
+    "libpp_sha256": "bab079bb63fa65e3b54e95ad4dce608daca0d55cc198fc7ef95716847687ab02",
+    "finding": "ieee80211_ccmp_encrypt +F8..+102 sets TX metadata selector byte 0xC0 after software encryption. mac_tx_set_plcp1 maps it into MAC +1488 bits24:17. dbg_read_key_entry decodes interface 3/key entry 0. Native code instead left these bits zero.",
+    "firmware_linkage": "Reference only; neither MAC archive is linked."
+  },
+  "production_change": "For frames with the Protected flag, set 0xC0 << 17 in queue0 PLCP. Cleartext transmission keeps its existing selector and rate.",
+  "unchanged": [
+    "packet bytes and software CCMP",
+    "authentication/replay checks",
+    "RX settings",
+    "DMA layout and recycling",
+    "IRQ handling",
+    "ACK policy",
+    "shared PHY",
+    "Crypto providers",
+    "UART",
+    "Timer",
+    "NVM",
+    "MPSL",
+    "shared IP/lwIP",
+    "public interfaces"
+  ],
+  "checks": [
+    {
+      "name": "Previous managed Release image regression",
+      "result": "Expected FAIL: selector 0x00 versus pinned software-CCMP selector 0xC0",
+      "elf_sha256": "0a329c3726a48857331d208b0b58dacc88f9cf0c57f08908732a4e5c8c1977fa"
+    },
+    {
+      "name": "Managed Debug/Release TX regression",
+      "result": "PASS; 16 cases per image, protected data/management and alternating cleartext, lengths 1/23/344/1508; selector, rate/ACK, descriptor, frame bytes, guards, FCS reservation and independent payload authentication. MMIO/DMA observation only; physical MAC not modeled."
+    },
+    {
+      "name": "Native station/WPA/CCMP/lwIP integration",
+      "result": "PASS O0 and Os; 29 association/WPA/CCMP/Ethernet/cleanup cases per configuration, PMF/renewal/reconnect, DHCP/ARP/DNS/UDP/TCP, IP-before-association, silent-server reporting and early RX checks; radio/entropy/time are fixtures."
+    }
+  ],
+  "mcu_managed": "PASS full Debug/Release clean builds; 595 archive members, zero errors, two existing UART volatile-increment warnings per configuration.",
+  "application_managed": "PASS station Debug/Release clean builds, zero errors/warnings; matching MCU archive, Direct Boot and native MAC/WPA/IP link.",
+  "station_managed": {
+    "inputs": {
+      "libphy.a": "69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7",
+      "esp32c6.rom.ld": "e0a0d43e31deeeaca4b967a02fb40faaa2f099d9a2f8d322c4a02b5f6f36c7df",
+      "esp32c6.rom.api.ld": "6c8bfc83dda3e441dc227bd81cd6fcf07d42371af4934b2061fd9994b825872b",
+      "esp32c6.rom.phy.ld": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
+    },
+    "images": [
+      {
+        "configuration": "Debug",
+        "elf_sha256": "efce418bef2442b071e6bd6cc9ee5f87cca33278b0474850f094b0f8219b4fcc",
+        "bin_sha256": "ca2a764f8abfc271a7c324fb191918be7accdbcff3fc355d5b2d9cdc76863d9b",
+        "bin_bytes": 313172,
+        "mcu_archive_sha256": "99d7ae071779d0626468eee0296d2c8a0f532974e944fe0a46f88a4c771ddeb6",
+        "mcu_archive_members": 595,
+        "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n 311634\t   1300\t 337316\t 650250\t  9ec0a\t/workspace/scratch/e0f7b07fa121/IOsonata-c6-open-mac/RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/ioc/Debug/WifiStationDemo.elf",
+        "hardware_result": "NOT RUN",
+        "country": "VN",
+        "credentials": "empty built-in defaults; runtime UART entry",
+        "wifi_config_sha256": "b45b97b6c92d7ff53d8c651a362a5bd7f355058adcff69c72d7fc4ff8afcd88d"
+      },
+      {
+        "configuration": "Release",
+        "elf_sha256": "fad26f49a97d9f364940cdb94870236ae09b7a2fb61a4405cc5f764128a8a7dd",
+        "bin_sha256": "171775de0025ab96d159b7cc8bb72e4f84a4fc95bb2d8023f3ab5ff64b4dd9d5",
+        "bin_bytes": 186212,
+        "mcu_archive_sha256": "1b4ef7d93085b13bf17fbd47a31ccc6781f334afee1f99edd75bee46d0c45ab4",
+        "mcu_archive_members": 595,
+        "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n 184702\t   1292\t 337320\t 523314\t  7fc32\t/workspace/scratch/e0f7b07fa121/IOsonata-c6-open-mac/RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/ioc/Release/WifiStationDemo.elf",
+        "hardware_result": "NOT RUN",
+        "country": "VN",
+        "credentials": "empty built-in defaults; runtime UART entry",
+        "wifi_config_sha256": "b45b97b6c92d7ff53d8c651a362a5bd7f355058adcff69c72d7fc4ff8afcd88d"
+      }
+    ]
+  },
+  "new_image_board_result": "NOT RUN; the selector mismatch is corrected, its responsibility for the observed DHCP timeout requires a board test.",
+  "next_board_test": "Release image, UART 1000000 8N1, credentials locally. Test E2-04 through IPv4 or 30-second timeout; if still failing, repeat on another 2.4 GHz WPA2 AP. After IPv4, run small and 1400-byte LAN ping checks.",
+  "retained_dependency": "Selected ESP-IDF WPA source/headers and esp-phy-lib; no Espressif MAC archives.",
+  "source_sha256": {
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/register-notes.md": "0796926d50821143bde4e67e7586e90fff8e5afd4254e4a874b686af8f340ab9",
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md": "55da95f1d8ccdb05faa684c93550a08dfec458b3a3bb047cfa71c5cef391cd90",
+    "RISCV/Espressif/src/wifi_mac_packet_esp32c6.cpp": "652914c49f0c888434bd031af1f343f0db21838da946ef750fbdb956eb03c6e8",
+    "docs/networking.md": "8ebd8950e81f08963ba39f805ab73b5422873fa355604bd729f3acb48773203f",
+    "tests/esp32/run_wifi_mac_tx.py": "27b8af14be13a00b9ee625f6c2f64e168edcd8d33856062b254c76e239f46fc5"
+  }
+}

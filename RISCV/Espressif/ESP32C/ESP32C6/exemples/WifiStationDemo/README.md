@@ -190,3 +190,30 @@ and address rejections, so zero did not prove that no protected frame reached
 DMA. The new image closes that observation gap and reads the MAC error counters.
 No receive filter, transmit setting, authentication check or retry policy was
 changed. The DHCP cause remains unresolved pending that board run.
+
+The next board run passed the CCM encrypt/decrypt/bad-tag checks. It received
+only two data frames, both cleartext WPA handshake messages. Five DHCP
+DISCOVER frames were acknowledged, but no protected data reached the station.
+Buffer-full remained at 638 through all six reports, so the log does not show
+continuing receive-buffer exhaustion.
+
+The [software-protected TX correction](results/station-tx-2026-12-20.json)
+addresses a separate, concrete mismatch found in the C6 transmit setup. The
+pinned Espressif software-CCMP path selects interface 3 for an already encrypted
+frame; the native MAC left that selector at interface 0. Protected transmissions
+now use the reference selector. This is not yet a demonstrated DHCP fix.
+Re-test E2-04 with the replacement image, retaining startup through IPv4 or
+the 30-second timeout. If it still fails, repeat on a second 2.4 GHz WPA2 AP.
+After an address is assigned, use the ping acceptance sequence above.
+
+The actual managed images can be checked independently of the radio:
+
+```sh
+python3 tests/esp32/run_wifi_mac_tx.py \
+  RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/ioc/Debug/WifiStationDemo.elf \
+  RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/ioc/Release/WifiStationDemo.elf
+```
+
+This checks the selector, frame bytes and DMA layout; it does not emulate
+physical radio encryption or replace the board test. There is no change to
+the validated Crypto provider, PHY, UART, timer, NVM or shared IP code.
