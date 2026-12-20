@@ -574,7 +574,12 @@ key material. The policy decode in `dbg_read_rx_misc` shows that `+0D8` bits
 1 and 8 are unicast BSSID checks for dump and receive respectively; their
 pairing in `hal_mac_set_rxq_policy` is not evidence of a second DMA queue.
 
-## Software-protected station transmit selector
+## Earlier software-protected station transmit selector
+
+This records the software-CCMP station path before the
+[hardware CCMP integration](../WifiStationDemo/hardware-crypto.md). Raw
+software-protected packet tests retain this selector; the current station uses
+interface 0, PTK slot 4 and the MAC hardware MIC reservation instead.
 
 The pinned C6 `libnet80211.a` provides a separate software-CCMP transmit path.
 In `ieee80211_ccmp_encrypt`, after the callback succeeds and its complete frame
@@ -585,13 +590,13 @@ and selects interface 3, key entry 0. In pinned `libpp.a`,
 `dbg_read_key_entry` independently decodes the upper two selector bits as
 `bssid_sel` and the lower six as `key_entry_idx`.
 
-The native station already produces complete CCMP frames through `Crypto`,
+The earlier native station produced complete CCMP frames through `Crypto`,
 but its packet transmitter wrote only length/rate to `+1488`, leaving selector
-zero. Protected frames now use `0xC0 << 17` (`0x01800000`) in that register,
+zero. The correction used `0xC0 << 17` (`0x01800000`) in that register,
 following the C6 software-protected path. Cleartext discovery and EAPOL frames
 keep their existing selector. The packet bytes, DMA prefix, FCS reservation,
 rate, ACK policy, queues and receive configuration are unchanged. No MAC key
-is installed, and software authentication/replay validation is retained.
+was installed, and software authentication/replay validation was retained.
 
 The board log reported after `9b0ce68` passed the CCM encrypt/decrypt/bad-tag
 checks and completed WPA2 authorization, but only the two cleartext EAPOL data

@@ -1,0 +1,134 @@
+# C6 station MAC hardware CCMP
+
+The station uses the C6 MAC's inline CCMP engine for WPA2-Personal data and
+pairwise protected management frames. This follows the existing
+`Wifi : NetIntrf : DeviceIntrf` implementation: the private MAC owner controls
+the radio, descriptors, key table and completion events. Applications keep the
+same generic Wi-Fi and IP interfaces.
+
+The generic `Crypto` provider still supplies WPA key derivation, EAPOL integrity
+and BIP-CMAC for group management frames. It does not encrypt/decrypt each Wi-Fi
+data frame. The MAC engine is part of the packet pipeline, not a second public
+Crypto provider. There is no new task, timeout timer or heap allocation.
+
+This implementation is built and tested below. Association, protected receive,
+DHCP and ping with hardware CCMP still require the C6 board test. A radio ACK
+alone does not establish that the AP authenticated or forwarded a DHCP packet.
+
+## C6 implementation evidence
+
+Register behavior was checked against the C6 objects in Espressif's
+[esp32-wifi-lib revision c1f74dcf9151ae21b7a3850b90952796a2806358](https://github.com/espressif/esp32-wifi-lib/tree/c1f74dcf9151ae21b7a3850b90952796a2806358):
+
+- `libpp.a` SHA-256:
+  `bab079bb63fa65e3b54e95ad4dce608daca0d55cc198fc7ef95716847687ab02`.
+- `libnet80211.a` SHA-256:
+  `8e3458bd0d3f3f2c3cf950eb3aedcf22f8939b0103e8a12defd96a845df4e8f7`.
+
+These files were inspected as references. Neither archive nor the ROM packet
+processor is linked into the demo. The existing `esp-phy-lib` dependency remains.
+
+| C6 register | Use and reference |
+| --- | --- |
+| `0x600A4800` | Interface 0 cipher control: `0x00030103` for CCMP, from `hal_crypto_enable`. C6 bit 17 enables protected-management RX. |
+| `0x600A4814` | Key-valid bitmap, written after entry contents are verified. |
+| `0x600A5800 + 40 * slot` | Key entries from `hal_crypto_set_key_entry`: BSSID, cipher/interface/key-ID metadata, 16-byte key, zeroed remaining storage. |
+| `0x600A4810` | Clear mask `0x003FFFC0` when enabling CCMP, following `hal_crypto_enable`. |
+| `0x600A5488` | TX selector in bits 24:17: interface 0, PTK slot 4 gives `4 << 17`, from `mac_tx_set_plcp1` and `dbg_read_key_entry`. |
+
+The station owns GTK slots 0..3 and PTK slot 4. For interface 0 and CCMP, the
+upper half of each entry's second word is respectively `08CC`, `48CC`, `88CC`,
+`C0CC`, `08EC`; the lower half contains the last two BSSID bytes. The key ID and
+the entry number are separate fields. All ten words of an owned entry are
+cleared on release, following `hal_crypto_clr_key_entry`.
+
+The [C6 RX metadata definition in ESP-IDF v5.5.1](https://github.com/espressif/esp-idf/blob/v5.5.1/components/esp_wifi/include/esp_wifi_he_types.h)
+places interface-match bits in byte 3, RX end state in byte 8, and RX state in
+the trailer after the CSI area. The parser exposes these fields without marking
+the frame authenticated. The MAC owner requires interface 0, zero error states,
+an installed matching PTK/GTK, valid CCMP IV fields and enabled CCMP before
+marking a protected frame usable. Nonzero hardware error states are discarded.
+
+The pinned C6 `ccmp_decap` path removes eight IV bytes and eight MIC bytes from
+the hardware result without decrypting it again. The station follows that
+layout and preserves its software replay checks. The RX parser continues to
+exclude the already stripped FCS.
+
+## Key and packet lifetime
+
+WPA callbacks stage PTK/GTK changes in fixed storage. The foreground MAC owner
+waits for the current TX to finish, stops its RX/DMA, disables the affected key
+entry, writes and reads back its contents, and then enables it. Completed RX
+descriptors are discarded at this boundary so old-key plaintext cannot advance
+the new key's replay state. The Ethernet link is published only after the
+pending hardware installation succeeds.
+
+Only the MAC's own event source is masked during that key-table transaction.
+This is needed because its DMA list and key state are replaced together. CPU
+interrupts, UART interrupts and other peripherals remain enabled. Normal packet
+processing uses the existing event/rearm sequence.
+
+Queued protected TX frames retain plaintext until submission. The station
+allocates the packet number then, writes the CCMP IV, and selects PTK slot 4.
+The DMA buffer reserves eight bytes for the hardware MIC and four for FCS, in
+addition to the existing eight-byte DMA prefix. A PTK change therefore does not
+reuse a packet number from an old queued frame. Reinstalling the same key keeps
+its packet numbers and does not rewrite the hardware entry.
+
+RX packet numbers advance only after successful hardware authentication and
+the existing address, format and replay checks. QoS traffic retains separate
+replay state per TID. Group data uses the GTK selected by its key ID. IGTK and
+BIP verification remain in the existing software path.
+
+Disconnect, close, channel initialization and MAC failure clear the owned key
+entries and staged key bytes. A key readback or idle-handshake failure resets
+the MAC, wipes keys and reports failure; it cannot publish an encrypted link.
+
+## Validation
+
+The [build and test record](results/station-hardware-crypto-2026-12-20.json)
+records the firmware hashes and exact scope:
+
+| Check | Result |
+| --- | --- |
+| Full managed IOsonata C6 library, Debug and Release | PASS; two existing UART volatile-increment warnings per configuration. |
+| Managed WifiStationDemo, Debug and Release | PASS; native station/WPA/lwIP and Direct Boot link checks pass. |
+| Managed-ELF MAC crypto checks | PASS: all five key entries, slot selection, TX reservation, RX status/interface checks, deferred rekey, old DMA discard and failure cleanup. |
+| Existing managed packet regression | PASS: 20 event/DMA/start cases per configuration. |
+| Existing raw TX regression | PASS: 16 cases per configuration, including the retained software-protected packet-test path. |
+| Native RV32 station/WPA/IP tests at O0 and Os | PASS: handshake, PMF, PTK/GTK renewal, same-key reinstall, queued TX packet numbers, RX replay/TIDs, key cleanup, DHCP, ARP, DNS, UDP and TCP. |
+| RX format with ASan/UBSan | PASS, including 20,000 malformed inputs. |
+| Physical C6 hardware CCMP, DHCP and ping | NOT RUN. |
+
+The native tests use an independent known-key AES-CCM peer at the radio boundary.
+They test the production station and IP code. The managed-ELF tests execute the
+actual MAC implementation against a register/DMA model; they do not emulate the
+physical AES engine, RF or timing. The models were updated for the hardware
+interface. No validated Crypto, PHY, UART, timer, NVM or shared IP implementation
+was changed to accommodate them.
+
+Run the MAC crypto checks against the actual managed images with:
+
+```sh
+python3 tests/esp32/run_wifi_mac_crypto.py \
+  RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/ioc/Debug/WifiStationDemo.elf \
+  RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/ioc/Release/WifiStationDemo.elf
+```
+
+## C6 board test
+
+Use the packaged Release binary on ESP32-C6-DevKitC-1-N8, flashed at `0x0` with
+the existing Direct Boot procedure. The package uses country `VN`, blank built-in
+credentials and UART entry. UART is 1,000,000 baud, 8N1, no flow control; disable
+terminal local echo. Credentials remain in RAM and the password is not echoed.
+
+Select E2-04 by its current scan number or enter its SSID with selection `0`.
+Keep the console from startup through the IPv4 address or 30-second DHCP timeout.
+`Wi-Fi MAC CCMP interface=0 keys=... control=00030103` confirms key installation
+and readback. PTK is bitmap bit 4; GTK bits depend on the AP's assigned key ID.
+The subsequent reports must show protected RX and Ethernet/DHCP receive traffic.
+
+After DHCP, run the README's small and 1400-byte ping tests, then repeat
+`d` / `r` five times. Use `q` to exercise close and resource/key cleanup. Repeat
+on a second 2.4 GHz WPA2 network if interoperability remains unresolved. Do not
+include the password when sharing the console log.

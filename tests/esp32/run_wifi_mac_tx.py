@@ -15,7 +15,7 @@ from pathlib import Path
 import struct
 
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
-from unicorn.riscv_const import UC_RISCV_REG_A0, UC_RISCV_REG_A2
+from unicorn.riscv_const import UC_RISCV_REG_A0, UC_RISCV_REG_A2, UC_RISCV_REG_A3
 from run_wifi_mac_packet import Machine, BASE, COUNT, CAPACITY, GUARD, TX
 
 
@@ -50,6 +50,7 @@ def check(path):
                 data, body = frame(protected, management, length)
                 m.cpu.mem_write(INPUT, data)
                 m.cpu.reg_write(UC_RISCV_REG_A2, 1)
+                m.cpu.reg_write(UC_RISCV_REG_A3, 0)
                 m.call('WifiMacPacketTx', INPUT, len(data))
                 assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
                 plcp = m.word(BASE + 0x1488)

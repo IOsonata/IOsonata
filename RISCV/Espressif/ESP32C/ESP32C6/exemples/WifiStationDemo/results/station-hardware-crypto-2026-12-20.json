@@ -1,0 +1,131 @@
+{
+  "date": "2026-12-20",
+  "branch": "network/esp32c6-open-mac",
+  "base_commit": "01f760855944ef5eb28e272fe41684aae09c7e19",
+  "change": "C6 station inline MAC CCMP, PTK/GTK key lifecycle, authenticated RX and queued-TX rekey handling",
+  "architecture": "Existing Wifi : NetIntrf : DeviceIntrf, private foreground MAC owner; public APIs unchanged",
+  "source_sha256": {
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_mac_packet_esp32c6.h": "db86d7e39391da13db10a90c40c3476a06721131d6784b99a6da697e8a3b92e8",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/include/wifi_mac_packet_format.h": "356dcb10ffb1293f8a8128cbc0b3ff0d42b1f40bb34003ef6a3d7d4e9439ea60",
+    "RISCV/Espressif/src/wifi_mac_packet_esp32c6.cpp": "cda7d3d6156c699d2a252f2b2536583f58468711c58fb55118d8539c3811d0be",
+    "RISCV/Espressif/src/wifi_mac_packet_format.cpp": "56a365db3ec9ddd286ae479bdd2b9c8300b0b5a97aef42f2286fcee7bbba6dc4",
+    "RISCV/Espressif/src/wifi_sta_frame_esp32c6.cpp": "e417fac84b0c75d580c9655913dae1e38ac9958a80a956046afbd4c977088888",
+    "RISCV/Espressif/src/wifi_station_esp32c6.cpp": "994a7e07b525d4768358401024a0e837add4d0287431e765a344791f523fd034"
+  },
+  "toolchain": "xPack RISC-V GCC 15.2.0-1",
+  "build": "Eclipse Embedded CDT managed cleanBuild: IOsonata_ESP32C6 and WifiStationDemo, Debug and Release",
+  "library_warnings": "Existing uart_esp32.cpp lines 402 and 411 volatile increment warnings; UART unchanged",
+  "dependencies": {
+    "libphy.a": "69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7",
+    "esp32c6.rom.ld": "e0a0d43e31deeeaca4b967a02fb40faaa2f099d9a2f8d322c4a02b5f6f36c7df",
+    "esp32c6.rom.api.ld": "6c8bfc83dda3e441dc227bd81cd6fcf07d42371af4934b2061fd9994b825872b",
+    "esp32c6.rom.phy.ld": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
+  },
+  "images": [
+    {
+      "configuration": "Debug",
+      "elf_sha256": "92dddcfbee7fdb3c7e7c685d092f5703e150f8460c9004c413141b379e085b98",
+      "bin_sha256": "9eca60a5220e6fdbb30217b7c600b66c32ce3485bd3c31123c6a6321841f87f6",
+      "bin_bytes": 318036,
+      "mcu_archive_sha256": "407b7ccfa7f91fb2d59a88f1f2e82bc0355f4758e68ae3ad1bae6d811532d02e",
+      "mcu_archive_members": 595,
+      "hardware_result": "NOT RUN",
+      "country": "VN",
+      "credentials": "empty built-in defaults; runtime UART entry",
+      "wifi_config_sha256": "b45b97b6c92d7ff53d8c651a362a5bd7f355058adcff69c72d7fc4ff8afcd88d",
+      "size_bytes": {
+        "text": 316644,
+        "data": 1300,
+        "bss": 339016
+      },
+      "application_build_errors": 0,
+      "application_build_warnings": 0,
+      "library_build_errors": 0,
+      "library_build_warnings": 2
+    },
+    {
+      "configuration": "Release",
+      "elf_sha256": "5f820a3faf09db9894eb529883cd2e4b3cb8c87ba97dcccf51b58de1c2b339ab",
+      "bin_sha256": "e7be4b406b81cd6d4a4b4bb8b39ede85a26a8af961bde80743d1c683573a63a8",
+      "bin_bytes": 189540,
+      "mcu_archive_sha256": "66cceefd9cd4bfa91a23ac6fb445c6ecdab8b733c28bb24291ed1d567d16d23a",
+      "mcu_archive_members": 595,
+      "hardware_result": "NOT RUN",
+      "country": "VN",
+      "credentials": "empty built-in defaults; runtime UART entry",
+      "wifi_config_sha256": "b45b97b6c92d7ff53d8c651a362a5bd7f355058adcff69c72d7fc4ff8afcd88d",
+      "size_bytes": {
+        "text": 188034,
+        "data": 1292,
+        "bss": 339024
+      },
+      "application_build_errors": 0,
+      "application_build_warnings": 0,
+      "library_build_errors": 0,
+      "library_build_warnings": 2
+    }
+  ],
+  "tests": {
+    "mac_crypto": {
+      "status": "PASS",
+      "images": [
+        "Debug",
+        "Release"
+      ],
+      "scope": "Actual managed MAC code: five key slots, readback, deferred updates, TX selector/MIC/FCS layout, RX metadata, old DMA discard, reset/failure cleanup",
+      "limit": "Register/DMA model; no physical AES or RF"
+    },
+    "raw_packet_tx": {
+      "status": "PASS",
+      "cases_per_configuration": 16,
+      "configurations": [
+        "Debug",
+        "Release"
+      ]
+    },
+    "packet_regression": {
+      "status": "PASS",
+      "cases_per_configuration": 20,
+      "configurations": [
+        "Debug",
+        "Release"
+      ],
+      "target": "Managed WifiMacPacketTest"
+    },
+    "station_protocol": {
+      "status": "PASS",
+      "optimizations": [
+        "O0",
+        "Os"
+      ],
+      "scope": "Production RV32 station/WPA/frame/lwIP with independent known-key AES-CCM radio peer: WPA2, PMF, PTK/GTK renewal, same-key reinstall, queued TX PN allocation, RX authentication and TID replay gates, key cleanup, broadcast/unicast DHCP, ARP, DNS, UDP and TCP",
+      "limit": "Radio, entropy and elapsed time modeled; no RF result"
+    },
+    "rx_parser": {
+      "status": "PASS",
+      "sanitizers": [
+        "AddressSanitizer",
+        "UndefinedBehaviorSanitizer"
+      ],
+      "malformed_inputs": 20000
+    }
+  },
+  "logs_sha256": {
+    "station-hwcrypto-library-debug.log": "0c29304fed7a7ea244441b7a6b611e3279b092476fe48ef8904c19db6df8481b",
+    "station-hwcrypto-library-release.log": "7e357a727b041412f8dfbcfbdd3e3e5cf3c8f0384458212509c4c494495db744",
+    "station-hwcrypto-debug.log": "4b866a20375ddb082857af2589fc520530cfe53e65d994be66ef256859f9d1f6",
+    "station-hwcrypto-release.log": "e0e6b839864ad4bca01b8db84c3e87db234ba15ab88040055278bcf77c7638b1",
+    "hwcrypto-packet-debug.log": "f298671bf28d7000e5e1c980c96d531c52377a29bbea8a03ae6d5cc4614e1232",
+    "hwcrypto-packet-release.log": "a6f611eb47f366a653fd96c9ef8c35e4446b0df76a2f01152b1fe74a20b67067",
+    "station-hwcrypto-crypto.log": "b7c89967fe52d075286570fb4ee1397024ce034e3c5f922d81b85d5923375698",
+    "station-hwcrypto-raw-tx.log": "095a2028e8575f1f47f99b1b74ae3fb7b1348e32f4b02228e95b3d4d1500f978",
+    "station-hwcrypto-packet-regression.log": "1410f6a16204ff67a5afea7c39ea20afd978c2905fbd60c4e50e5fc1d819be31",
+    "station-hwcrypto-native.log": "bc077a7cfc017c2853d42d760f58c0142f5123eb919a5bd88efcd859e5843dfc"
+  },
+  "validated_drivers_changed": [],
+  "hardware": {
+    "status": "NOT RUN",
+    "target": "ESP32-C6-DevKitC-1-N8",
+    "remaining": "Hardware CCMP TX/RX, DHCP, small/1400-byte ping, five reconnect cycles and close"
+  }
+}

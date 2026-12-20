@@ -88,6 +88,13 @@ extern "C" void phy_disable_low_rate(void);
 #define MAC_TX_BYTES         2048U
 #define MAC_GUARD            0xDEADBEEFU
 #define MAC_TX_TIMEOUT_MS    500U
+#define MAC_CRYPTO_CONTROL   0x800U
+#define MAC_KEY_VALID        0x814U
+#define MAC_KEY_TABLE        0x1800U
+#define MAC_KEY_STRIDE       40U
+#define MAC_KEY_COUNT        5U
+#define MAC_KEY_PAIRWISE     4U
+#define MAC_CRYPTO_CCMP      0x00030103U
 
 // C6 uses fourteen-bit size/length, not the older ESP32 twelve-bit layout.
 typedef struct {
@@ -130,6 +137,12 @@ typedef struct {
 	uint32_t Agc;
 } MacStartState_t;
 
+typedef struct {
+	uint8_t Key[16];
+	uint8_t Bssid[6];
+	uint8_t Index;
+} MacKey_t;
+
 static_assert(sizeof(MacDescriptor_t) == 12, "C6 DMA descriptor size");
 static_assert(sizeof(MacDmaMemory_t) == 18576, "C6 bounded DMA allocation");
 static_assert(offsetof(MacDmaMemory_t, RxMem) % 4 == 0, "C6 RX buffer alignment");
@@ -161,6 +174,14 @@ static uint32_t s_TxStart;
 static uint32_t s_Cpu;
 static uint32_t s_Mie;
 static uint8_t s_Channel;
+static MacKey_t s_KeyChange[MAC_KEY_COUNT];
+static uint32_t s_KeyPending;
+static uint32_t s_KeyValid;
+static bool s_bKeyClear;
+static uint32_t s_KeyInstalls;
+static uint32_t s_CcmpRx;
+static uint32_t s_CcmpDropped;
+static uint32_t s_CcmpTx;
 static const uintptr_t s_ClockAddress[] = {
 	0x600A9804U, 0x600A9814U, 0x600A980CU, 0x600AF018U, 0x600AF020U,
 };
@@ -200,6 +221,8 @@ static const char * const s_StartNames[MAC_START_COUNT] = {
 };
 
 static void MacDispatch(uint32_t Evt, void *pCtx);
+static void MacFail(const char *pReason);
+static void MacCryptoApply(void);
 
 static uint32_t MacRead(unsigned Offset)
 {
@@ -219,6 +242,81 @@ static void MacModify(unsigned Offset, uint32_t Clear, uint32_t Set)
 static void MacFence(void)
 {
 	__asm__ volatile ("fence iorw, iorw" ::: "memory");
+}
+
+static uint32_t MacWord(const uint8_t *pData)
+{
+	return (uint32_t)pData[0] | ((uint32_t)pData[1] << 8) |
+		((uint32_t)pData[2] << 16) | ((uint32_t)pData[3] << 24);
+}
+
+static void MacKeyWipe(void *pMemory, size_t Length)
+{
+	volatile uint8_t *p = (volatile uint8_t *)pMemory;
+
+	while (Length--)
+	{
+		*p++ = 0;
+	}
+}
+
+static void MacCryptoErase(void)
+{
+	unsigned slot;
+	unsigned word;
+
+	// Called with DMA stopped/reset and the Wi-Fi clock still owned. The
+	// station exclusively owns these five entries; BLE has a separate engine.
+	MacWrite(MAC_KEY_VALID, 0);
+	MacWrite(MAC_CRYPTO_CONTROL, 0x30000);
+	for (slot = 0; slot < MAC_KEY_COUNT; slot++)
+	{
+		for (word = 0; word < MAC_KEY_STRIDE; word += 4)
+		{
+			MacWrite(MAC_KEY_TABLE + slot * MAC_KEY_STRIDE + word, 0);
+		}
+	}
+	MacFence();
+	s_KeyValid = 0;
+}
+
+bool WifiMacPacketKeysReady(void)
+{
+	return s_bActive && !s_bFault && !s_KeyPending && !s_bKeyClear &&
+		(s_KeyValid & (1U << MAC_KEY_PAIRWISE));
+}
+
+bool WifiMacPacketKey(bool bPairwise, unsigned Index, const uint8_t *pKey, const uint8_t *pBssid)
+{
+	unsigned slot = bPairwise ? MAC_KEY_PAIRWISE : Index;
+	MacKey_t *key;
+
+	if (!s_bActive || s_bFault || !pKey || !pBssid || Index > 3 ||
+		(bPairwise && Index) || (pBssid[0] & 1) ||
+		MacRead(0x000) != MacWord(pBssid) ||
+		(MacRead(0x004) & 0x8000FFFFU) !=
+			(0x80000000U | pBssid[4] | ((uint32_t)pBssid[5] << 8)))
+	{
+		return false;
+	}
+	key = &s_KeyChange[slot];
+	memcpy(key->Key, pKey, sizeof(key->Key));
+	memcpy(key->Bssid, pBssid, sizeof(key->Bssid));
+	key->Index = Index;
+	s_KeyPending |= 1U << slot;
+	return true;
+}
+
+void WifiMacPacketKeysClear(void)
+{
+	MacKeyWipe(s_KeyChange, sizeof(s_KeyChange));
+	s_KeyPending = 0;
+	s_KeyValid = 0;
+	s_bKeyClear = s_bClocks;
+	if (!s_bProcessing && s_bActive)
+	{
+		MacCryptoApply();
+	}
 }
 
 static void MacStartCapture(MacStartStage_t Stage)
@@ -442,8 +540,11 @@ static void MacPacketInit(void)
 	MacModify(0x11C, 0, 0x7E);
 	MacModify(0x098, 0, 0x08000000);
 	phy_disable_low_rate();
-	// Disable key selection. These frames are ordinary unprotected discovery.
-	MacWrite(0x800, 0x30000);
+	// Each channel starts without station keys. Scan/discovery is unprotected.
+	MacCryptoErase();
+	MacKeyWipe(s_KeyChange, sizeof(s_KeyChange));
+	s_KeyPending = 0;
+	s_bKeyClear = false;
 	MacWrite(0x804, 0x30000);
 	MacWrite(0x808, 0);
 	MacWrite(0x80C, 0);
@@ -533,6 +634,134 @@ static void MacBuffersInit(void)
 	MacModify(0x07C, 0xFF, 0);
 	MacWrite(MAC_RX_BASE, (uint32_t)(uintptr_t)s_pRxHead);
 	s_bBuffers = true;
+}
+
+static void MacCryptoApply(void)
+{
+	uint32_t irqEnable;
+	uint32_t rxEnable;
+	uint32_t blockStops;
+	uint32_t metadata;
+	uint32_t offset;
+	uint32_t value;
+	uint32_t valid;
+	unsigned slot;
+	unsigned word;
+	MacKey_t *key;
+	bool verified = true;
+
+	if ((!s_KeyPending && !s_bKeyClear) || s_bTx || !s_bActive || s_bFault)
+	{
+		return;
+	}
+	// A received EAPOL callback can request a key change while a completed
+	// DMA batch is being delivered. Apply it only after that batch returns,
+	// with TX idle. Stop this MAC's RX/DMA while replacing the key table and
+	// discard queued old-key packets before publishing the new key state.
+	// CPU interrupts and every other peripheral remain enabled.
+	irqEnable = MacRead(MAC_IRQ_ENABLE);
+	rxEnable = MacRead(MAC_RX_CONTROL) & MAC_RX_ENABLE;
+	blockStops = MacRead(MAC_BLOCK_CONTROL) & MAC_BLOCK_STOP_MASK;
+	MacWrite(MAC_IRQ_ENABLE, 0);
+	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
+	if (!MacBlocksStop())
+	{
+		MacFail("MAC idle timeout during key installation");
+		return;
+	}
+	MacFence();
+	if (s_bKeyClear)
+	{
+		MacCryptoErase();
+	}
+	valid = s_KeyValid;
+	for (slot = 0; slot < MAC_KEY_COUNT; slot++)
+	{
+		if (!(s_KeyPending & (1U << slot)))
+		{
+			continue;
+		}
+		key = &s_KeyChange[slot];
+		offset = MAC_KEY_TABLE + slot * MAC_KEY_STRIDE;
+		MacModify(MAC_KEY_VALID, 1U << slot, 0);
+		// C6 hal_crypto_set_key_entry: CCMP=3, interface=0, group slots
+		// 0..3, pairwise slot4. Key ID belongs to the entry, not its slot.
+		metadata = ((uint32_t)key->Index << 30) | (3U << 18) |
+			((slot == MAC_KEY_PAIRWISE ? 7U : 6U) << 21) |
+			(key->Index != 3 ? 1U << 27 : 0U) |
+			key->Bssid[4] | ((uint32_t)key->Bssid[5] << 8);
+		MacWrite(offset, MacWord(key->Bssid));
+		MacWrite(offset + 4, metadata);
+		for (word = 0; word < 8; word++)
+		{
+			value = word < 4 ? MacWord(key->Key + word * 4) : 0;
+			MacWrite(offset + 8 + word * 4, value);
+			verified &= MacRead(offset + 8 + word * 4) == value;
+		}
+		verified &= MacRead(offset) == MacWord(key->Bssid);
+		verified &= MacRead(offset + 4) == metadata;
+		MacFence();
+		valid |= 1U << slot;
+		s_KeyInstalls++;
+	}
+	if (verified)
+	{
+		MacWrite(MAC_KEY_VALID, valid);
+		MacModify(0x810, 0x003FFFC0U, 0);
+		// C6 hal_crypto_enable(CCMP, interface0, SPP=false). Bit17 enables
+		// protected-management RX on C6; retain BIP verification in software.
+		MacWrite(MAC_CRYPTO_CONTROL, valid ? MAC_CRYPTO_CCMP : 0x30000);
+		MacFence();
+		verified = MacRead(MAC_KEY_VALID) == valid &&
+			MacRead(MAC_CRYPTO_CONTROL) == (valid ? MAC_CRYPTO_CCMP : 0x30000);
+	}
+	MacKeyWipe(s_KeyChange, sizeof(s_KeyChange));
+	s_KeyPending = 0;
+	s_bKeyClear = false;
+	if (!verified)
+	{
+		MacFail("CCMP key table readback failed");
+		return;
+	}
+	s_KeyValid = valid;
+	MacBuffersInit();
+	MacWrite(MAC_IRQ_CLEAR, MAC_IRQ_RX);
+	s_PendingEvents &= ~MAC_IRQ_RX;
+	MacFence();
+	MacModify(MAC_BLOCK_CONTROL, MAC_BLOCK_STOP_MASK, blockStops);
+	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, rxEnable);
+	MacWrite(MAC_IRQ_ENABLE, irqEnable);
+	SysLogPrintf(SysLogGet(), "Wi-Fi MAC CCMP interface=0 keys=%02lx installs=%lu control=%08lx\r\n",
+		(unsigned long)s_KeyValid, (unsigned long)s_KeyInstalls,
+		(unsigned long)MacRead(MAC_CRYPTO_CONTROL));
+}
+
+static bool MacRxCcmp(const WifiMacRxView_t *pView)
+{
+	const uint8_t *frame = pView->pFrame;
+	size_t header = 24;
+	unsigned slot;
+	unsigned keyid;
+
+	if (pView->Length < 40 || pView->State || pView->EndState ||
+		!(pView->Match & 1U) || s_KeyPending || s_bKeyClear ||
+		MacRead(MAC_CRYPTO_CONTROL) != MAC_CRYPTO_CCMP)
+	{
+		return false;
+	}
+	if ((frame[0] & 0x8CU) == 0x88U)
+	{
+		header = 26;
+	}
+	if (pView->Length < header + 16 || frame[header + 2] ||
+		(frame[header + 3] & 0x3FU) != 0x20)
+	{
+		return false;
+	}
+	keyid = frame[header + 3] >> 6;
+	slot = (frame[4] & 1U) ? keyid : MAC_KEY_PAIRWISE;
+	return ((frame[4] & 1U) || keyid == 0) &&
+		(s_KeyValid & MacRead(MAC_KEY_VALID) & (1U << slot));
 }
 
 static void MacCapture(void)
@@ -677,6 +906,10 @@ static void MacFail(const char *pReason)
 	MacCapture();
 	// Disable is not used as a DMA drain guarantee. Reset terminates DMA.
 	Esp32C6WifiReset();
+	MacCryptoErase();
+	MacKeyWipe(s_KeyChange, sizeof(s_KeyChange));
+	s_KeyPending = 0;
+	s_bKeyClear = false;
 	s_bTx = false;
 	SysLogPrintf(SysLogGet(), "FAIL packet engine: %s\r\n", pReason);
 	MacPrintCapture("FAULT");
@@ -881,19 +1114,29 @@ static void MacRxProcess(void)
 					MacRxDiagnostic(used);
 				}
 			}
-			else if (view.State != 0)
+			else if (view.State != 0 || view.EndState != 0)
 			{
 				s_Stats.RxBadState++;
 				if (s_Stats.RxBadState <= 3)
 				{
-					SysLogPrintf(SysLogGet(), "RX hardware state=%u len=%u RSSI=%d; discarded\r\n",
-						view.State, (unsigned)view.Length, view.Rssi);
+					SysLogPrintf(SysLogGet(), "RX hardware state=%u end=%u len=%u RSSI=%d; discarded\r\n",
+						view.State, view.EndState, (unsigned)view.Length, view.Rssi);
 					MacRxDiagnostic(used);
 				}
 			}
 			else if (s_Cfg.Rx != nullptr)
 			{
+				if (view.Length >= 2 && (view.pFrame[1] & 0x40U))
+				{
+					view.bCcmp = MacRxCcmp(&view);
+					s_CcmpRx += view.bCcmp;
+					s_CcmpDropped += !view.bCcmp;
+				}
 				s_Cfg.Rx(&view);
+				if (s_KeyPending || s_bKeyClear)
+				{
+					return; // MacCryptoApply discards this old-key DMA list.
+				}
 			}
 			used = 0;
 			oversize = false;
@@ -974,11 +1217,17 @@ void WifiMacPacketProcess(void)
 	uint32_t result;
 	uint32_t errors;
 
-	if (s_bProcessing || !s_bActive || !s_bPending || s_bHoldRx)
+	if (s_bProcessing || !s_bActive || s_bHoldRx)
 	{
 		return;
 	}
 	s_bProcessing = true;
+	if (!s_bPending)
+	{
+		MacCryptoApply();
+		s_bProcessing = false;
+		return;
+	}
 	events = s_PendingEvents;
 	MacWrite(MAC_IRQ_CLEAR, events & MAC_IRQ_MASK);
 	s_PendingEvents = 0;
@@ -1007,10 +1256,11 @@ void WifiMacPacketProcess(void)
 		s_bProcessing = false;
 		return;
 	}
-	if (events & MAC_IRQ_RX)
+	if ((events & MAC_IRQ_RX) && !s_KeyPending && !s_bKeyClear)
 	{
 		MacRxProcess();
 	}
+	MacCryptoApply();
 	if (s_bActive)
 	{
 		// Rearm in the status hook after this bounded batch. Even saturated
@@ -1045,6 +1295,10 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	s_bBuffers = false;
 	s_bRearm = false;
 	s_Stats = {};
+	s_KeyInstalls = 0;
+	s_CcmpRx = 0;
+	s_CcmpDropped = 0;
+	s_CcmpTx = 0;
 	s_Cfg = *pCfg;
 	s_Cpu = SystemCoreClockGet();
 	s_Mie = MacMie();
@@ -1249,7 +1503,7 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	return true;
 }
 
-bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested)
+bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp)
 {
 	size_t wireLen;
 	size_t dmaLen;
@@ -1258,15 +1512,31 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested)
 	uint32_t plcp;
 
 	if (!s_bActive || s_bFault || s_bTx || pFrame == nullptr ||
-		Length < 24 || Length > MAC_TX_BYTES - 12 ||
+		Length < 24 || Length > MAC_TX_BYTES - (bCcmp ? 20U : 12U) ||
 		bAckRequested == ((pFrame[4] & 1U) != 0))
 	{
 		return false;
 	}
-	wireLen = Length + 4;
+	if (bCcmp && (!WifiMacPacketKeysReady() || !bAckRequested ||
+		!(pFrame[1] & 0x40U) || Length < 32 || pFrame[26] || pFrame[27] != 0x20 ||
+		MacRead(MAC_CRYPTO_CONTROL) != MAC_CRYPTO_CCMP ||
+		!(MacRead(MAC_KEY_VALID) & (1U << MAC_KEY_PAIRWISE)) ||
+		MacWord(pFrame + 4) != MacRead(0x000) ||
+		((uint32_t)pFrame[8] | ((uint32_t)pFrame[9] << 8)) != (MacRead(0x004) & 0xFFFFU)))
+	{
+		return false;
+	}
+	wireLen = Length + (bCcmp ? 12U : 4U);
 	dmaLen = wireLen + 8;
 	plcp = (uint32_t)wireLen;
-	if (pFrame[1] & 0x40U)
+	if (bCcmp)
+	{
+		// C6 dbg_read_key_entry: PLCP bits24:23 select the interface and
+		// bits22:17 the key-table slot. Use interface0 / pairwise slot4.
+		plcp |= MAC_KEY_PAIRWISE << 17;
+		s_CcmpTx++;
+	}
+	else if (pFrame[1] & 0x40U)
 	{
 		// The caller already applied CCMP. The pinned C6 software-CCMP
 		// path selects key byte 0xC0 (interface 3) in PLCP bits24:17.
@@ -1276,8 +1546,8 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested)
 	memset(s_Dma.TxMem, 0, dmaLen);
 	*(uint32_t *)s_Dma.TxMem = wireLen;
 	memcpy(s_Dma.TxMem + 8, pFrame, Length);
-	// The final four bytes are the C6 hardware FCS reservation, as in
-	// ppProcTxSecFrame. The eight-byte descriptor header is not transmitted.
+	// The hardware fills the final MIC (CCMP only) and FCS reservation, as
+	// in ppProcTxSecFrame. The eight-byte DMA header is not transmitted.
 	s_Dma.TxDesc.Control = MAC_DMA_OWNER | MAC_DMA_EOF |
 		((uint32_t)dmaLen << 14) | MAC_TX_BYTES;
 	s_Dma.TxDesc.Buffer = (uint32_t)(uintptr_t)s_Dma.TxMem;
@@ -1387,6 +1657,10 @@ bool WifiMacPacketPowerOff(void)
 	}
 	Esp32C6WifiReset();
 	MacFence();
+	MacCryptoErase();
+	MacKeyWipe(s_KeyChange, sizeof(s_KeyChange));
+	s_KeyPending = 0;
+	s_bKeyClear = false;
 	guards = MacGuards();
 	// After reset, poison the complete fixed DMA storage and observe a
 	// quiet interval before releasing clocks. No live descriptor is reused.
@@ -1474,6 +1748,9 @@ void WifiMacPacketReceiveReport(void)
 		(unsigned long)(MacRead(0x35C) & 0xFFFF),
 		(unsigned long)MacRead(0x0D8), (unsigned long)MacRead(0x0E4),
 		(unsigned long)MacRead(0x800));
+	SysLogPrintf(SysLogGet(), "Wi-Fi MAC CCMP keys=%02lx pending=%02lx TX=%lu RX=%lu rejected=%lu\r\n",
+		(unsigned long)s_KeyValid, (unsigned long)s_KeyPending,
+		(unsigned long)s_CcmpTx, (unsigned long)s_CcmpRx, (unsigned long)s_CcmpDropped);
 }
 
 // Station policy follows the pinned hal_mac_set_bssid / hal_mac_rx_set_policy

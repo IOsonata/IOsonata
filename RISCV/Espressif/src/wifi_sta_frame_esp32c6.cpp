@@ -50,6 +50,7 @@ typedef struct {
 	uint8_t Eapol[NET_INTRF_FRAME_SIZE];
 	size_t Length;
 	size_t EapolLength;
+	bool bCcmp;
 } StaTx_t;
 typedef struct {
 	uint32_t TxAccepted;
@@ -111,6 +112,7 @@ static uint64_t Pn(const uint8_t *pData)
 
 void Esp32WifiFrameClear(void)
 {
+	WifiMacPacketKeysClear();
 	Wipe(&s_Ptk, sizeof(s_Ptk));
 	Wipe(s_Gtk, sizeof(s_Gtk));
 	Wipe(s_Igtk, sizeof(s_Igtk));
@@ -172,11 +174,27 @@ static int Install(StaKey_t *pKey, const uint8_t *pData, const uint8_t *pSeq, si
 int Esp32WifiFrameKey(bool Pairwise, unsigned Index, const uint8_t *pKey,
 	const uint8_t *pSeq, size_t SeqLen)
 {
+	StaKey_t *key;
+	bool same;
+	int result;
+
 	if (Index > 3 || (Pairwise && Index))
 	{
 		return -1;
 	}
-	return Install(Pairwise ? &s_Ptk : &s_Gtk[Index], pKey, pSeq, SeqLen);
+	key = Pairwise ? &s_Ptk : &s_Gtk[Index];
+	same = pKey && key->bValid && !memcmp(key->Key, pKey, sizeof(key->Key));
+	result = Install(key, pKey, pSeq, SeqLen);
+	if (result || same)
+	{
+		return result;
+	}
+	if (!WifiMacPacketKey(Pairwise, Index, pKey, s_Bssid))
+	{
+		Wipe(key, sizeof(*key));
+		return -1;
+	}
+	return 0;
 }
 
 int Esp32WifiFrameIgtk(unsigned Index, const uint8_t *pKey, const uint8_t *pSeq)
@@ -204,11 +222,9 @@ static void Header(uint8_t *pFrame, uint8_t Type, uint8_t Flags, const uint8_t *
 	s_Sequence = (s_Sequence + 1) & 0xFFF;
 }
 
-static bool Protect(StaTx_t *pTx, size_t PlainLength)
+static bool Protect(StaTx_t *pTx)
 {
-	uint8_t pn[6];
-	uint8_t *encrypted;
-	size_t length = 0;
+	uint8_t *iv = pTx->Frame + 24;
 	unsigned i;
 
 	if (!s_Ptk.bValid || s_Ptk.TxPn == 0xFFFFFFFFFFFFULL)
@@ -216,26 +232,18 @@ static bool Protect(StaTx_t *pTx, size_t PlainLength)
 		return false;
 	}
 	s_Ptk.TxPn++;
-	for (i = 0; i < 6; i++)
+	iv[0] = (uint8_t)s_Ptk.TxPn;
+	iv[1] = (uint8_t)(s_Ptk.TxPn >> 8);
+	iv[2] = 0;
+	iv[3] = 0x20; // Extended IV, pairwise key ID 0.
+	for (i = 2; i < 6; i++)
 	{
-		pn[5 - i] = s_Ptk.TxPn >> (i * 8);
+		iv[i + 2] = (uint8_t)(s_Ptk.TxPn >> (i * 8));
 	}
 	pTx->Frame[1] |= 0x40;
-	encrypted = s_pCrypto->CcmpEncrypt(s_Ptk.Key, pTx->Frame, PlainLength, 24, pn, 0, &length);
-	if (!encrypted)
-	{
-		return false;
-	}
-	if (length > sizeof(pTx->Frame))
-	{
-		Wipe(encrypted, length);
-		s_pOsi->_free(encrypted);
-		return false;
-	}
-	memcpy(pTx->Frame, encrypted, length);
-	Wipe(encrypted, length);
-	s_pOsi->_free(encrypted);
-	pTx->Length = length;
+	// Allocate the PN only when the queued plaintext reaches the MAC. A
+	// rekey can therefore replace the PTK without reusing queued old PNs.
+	// The MAC appends/authenticates the eight-byte MIC and encrypts the body.
 	return true;
 }
 
@@ -266,18 +274,8 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 	memcpy(body, llc, sizeof(llc));
 	memcpy(body + 6, pData + 12, Length - 12);
 	plainLength = 24 + 8 + Length - 14;
-	if (protect)
-	{
-		if (!Protect(tx, plainLength))
-		{
-			s_Stats.TxProtectFailed++;
-			return -1;
-		}
-	}
-	else
-	{
-		tx->Length = plainLength;
-	}
+	tx->Length = plainLength + (protect ? 8 : 0);
+	tx->bCcmp = protect;
 	if (Eapol)
 	{
 		tx->EapolLength = Length - 14;
@@ -304,17 +302,8 @@ bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Leng
 	*tx = {};
 	Header(tx->Frame, Subtype << 4, 0, s_Bssid);
 	memcpy(tx->Frame + 24 + (ProtectFrame ? 8 : 0), pBody, Length);
-	if (ProtectFrame)
-	{
-		if (!Protect(tx, 24 + Length))
-		{
-			return false;
-		}
-	}
-	else
-	{
-		tx->Length = 24 + Length;
-	}
+	tx->Length = 24 + Length + (ProtectFrame ? 8 : 0);
+	tx->bCcmp = ProtectFrame;
 	s_Count++;
 	return true;
 }
@@ -323,12 +312,29 @@ void Esp32WifiFrameProcess(void)
 {
 	StaTx_t *tx;
 
-	if (!s_Busy && s_Count)
+	if (!s_Busy && s_Count && !WifiMacPacketBusy())
 	{
 		tx = &s_Tx[s_Head];
-		if (WifiMacPacketTx(tx->Frame, tx->Length, true))
+		if (tx->bCcmp)
+		{
+			if (!WifiMacPacketKeysReady())
+			{
+				return;
+			}
+			if (!Protect(tx))
+			{
+				s_Stats.TxProtectFailed++;
+				Esp32WifiStaFail(1);
+				return;
+			}
+		}
+		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp))
 		{
 			s_Busy = true;
+		}
+		else
+		{
+			Esp32WifiStaFail(1);
 		}
 	}
 }
@@ -361,7 +367,7 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 		if (s_Stats.TxCompleted <= 8)
 		{
 			SysLogPrintf(SysLogGet(), "Wi-Fi data TX complete bytes=%u result=%08lx %s\r\n",
-				(unsigned)tx->Length, (unsigned long)Result,
+				(unsigned)(tx->Length + (tx->bCcmp ? 8 : 0)), (unsigned long)Result,
 				((Result >> 12) & 15U) ? "FAILED" : "ACK received");
 		}
 	}
@@ -441,7 +447,6 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 {
 	const uint8_t *frame = pView->pFrame;
 	const uint8_t *body;
-	uint8_t *plain = nullptr;
 	StaKey_t *key;
 	size_t header = 24;
 	size_t length;
@@ -517,7 +522,7 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 	if (protectedFrame)
 	{
 		s_Stats.RxProtected++;
-		if (length < 16)
+		if (length < 16 || body[2] || (body[3] & 0x3F) != 0x20)
 		{
 			s_Stats.RxFormatDropped++;
 			return;
@@ -537,14 +542,17 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 			s_Stats.RxReplayDropped++;
 			return;
 		}
-		plain = s_pCrypto->CcmpDecrypt(key->Key, frame, body, length, &length, false);
-		if (!plain)
+		// C6 DMA retains the IV and eight-byte MIC space. The packet owner
+		// admits only interface0 hardware-authenticated CCMP with RX state 0.
+		// Never send this plaintext back through the general decrypt engine.
+		if (!pView->bCcmp || pView->State || pView->EndState || !(pView->Match & 1U))
 		{
 			s_Stats.RxDecryptFailed++;
 			return;
 		}
 		key->RxPn[tid] = pn;
-		body = plain;
+		body += 8;
+		length -= 16;
 	}
 	if (data)
 	{
@@ -592,10 +600,5 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 	else if (!protectedFrame)
 	{
 		Esp32WifiStaManagement(frame, pView->Length, false);
-	}
-	if (plain)
-	{
-		Wipe(plain, length);
-		s_pOsi->_free(plain);
 	}
 }

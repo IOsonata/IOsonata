@@ -64,7 +64,14 @@ typedef struct {
 
 bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg);
 bool WifiMacPacketChannel(uint8_t Channel);
-bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested);
+// CCMP input includes the IV and plaintext, but excludes the hardware MIC/FCS.
+// Raw packet-test frames retain the existing complete-MPDU form.
+bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp = false);
+// Stage keys on interface 0. The foreground MAC owner installs them between
+// transfers, discards old RX DMA data and reports readiness after readback.
+bool WifiMacPacketKey(bool bPairwise, unsigned Index, const uint8_t *pKey, const uint8_t *pBssid);
+bool WifiMacPacketKeysReady(void);
+void WifiMacPacketKeysClear(void);
 void WifiMacPacketCheckStatus(void);
 void WifiMacPacketProcess(void);
 bool WifiMacPacketBusy(void);

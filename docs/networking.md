@@ -201,7 +201,7 @@ The MAC ISR records events and queues bounded foreground work.
 ### Implementation and dependencies
 
 - `wifi_mac_packet_esp32c6.cpp` owns PHY/clock acquisition, modem SRAM access,
-  RX descriptors, frame TX, MAC interrupts and reset/release. It is now in the
+  RX descriptors, frame TX, MAC interrupts, inline CCMP key slots and reset/release. It is now in the
   MCU library. `WifiMacPacketTest` links this same implementation. RX parsing,
   recycling and initialization retain the hardware-tested packet sequence.
 - `wifi_station_esp32c6.cpp` scans channels 1..11, selects a compatible AP,
@@ -213,7 +213,10 @@ The MAC ISR records events and queues bounded foreground work.
   are reused. Link-up follows successful EAPOL completion and key installation.
 - `wifi_sta_frame_esp32c6.cpp` owns bounded TX queues, Ethernet/802.11 framing,
   PTK/GTK/IGTK storage, CCMP packet numbers and protected management frames.
-  Crypto operations go through the existing adapter. Authentication failure,
+  Packet encryption and authentication use the MAC on interface 0; WPA key
+  derivation and group-management BIP-CMAC use the existing Crypto adapter.
+  Key changes wait for TX completion and discard queued old-key RX data.
+  Link-up waits for hardware key-table readback. Authentication failure,
   replay, cleartext data and unsupported frame formats are discarded.
 - `wifi_esp32c6.cpp` keeps the existing frame-oriented `DeviceIntrf` operations
   and four-frame receive CFIFO. Accepted TX is copied before return. A full
@@ -389,6 +392,15 @@ at interface 0. Actual managed-ELF checks cover the selector and unchanged DMA
 payload; physical DHCP success remains unconfirmed. No receive filter,
 authentication/replay rule, validated Crypto/PHY driver or shared IP behavior
 changes with this correction.
+
+The [MAC hardware-crypto integration](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/hardware-crypto.md)
+supersedes the station's software-CCMP path. It installs PTK/GTK entries on
+interface 0, submits plaintext plus a CCMP IV for hardware TX, and accepts
+hardware-authenticated RX before software replay checks. Repeated installs
+retain packet numbers. Disconnect, reset, fault and close clear the owned
+hardware slots and staged key copies. Generic Crypto, IP and public Wi-Fi
+interfaces are unchanged. The register/DMA and protocol tests pass; physical
+CCMP, DHCP and ping acceptance remain pending on the C6-N8.
 
 ## nRF71 Wi-Fi
 

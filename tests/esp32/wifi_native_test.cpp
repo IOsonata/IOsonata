@@ -44,6 +44,23 @@ void *__dso_handle;
 unsigned test_radio_auto;
 unsigned test_radio_len;
 uint8_t test_radio_rx[2048];
+unsigned test_tx_ccmp;
+unsigned test_rx_ccmp;
+unsigned test_rx_match = 1;
+unsigned test_rx_state;
+unsigned test_key_mask;
+unsigned test_key_pending;
+unsigned test_key_installs;
+uint8_t test_keys[5][16];
+uint8_t test_newkeys[5][16];
+__attribute__((noinline)) void test_radio_crypto_tx_hook(void)
+{
+	asm volatile("" ::: "memory");
+}
+__attribute__((noinline)) void test_radio_crypto_rx_hook(void)
+{
+	asm volatile("" ::: "memory");
+}
 __attribute__((noinline)) void test_radio_tx_hook(void)
 {
 	asm volatile("" ::: "memory");
@@ -127,6 +144,7 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 }
 bool WifiMacPacketChannel(uint8_t Channel)
 {
+	WifiMacPacketKeysClear();
 	test_channel = Channel;
 	return !s_Busy;
 }
@@ -134,7 +152,26 @@ bool WifiMacPacketStation(const uint8_t *)
 {
 	return !s_Busy;
 }
-bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool)
+bool WifiMacPacketKey(bool Pairwise, unsigned Index, const uint8_t *pKey, const uint8_t *)
+{
+	unsigned slot = Pairwise ? 4 : Index;
+
+	memcpy(test_newkeys[slot], pKey, 16);
+	test_key_pending |= 1U << slot;
+	return true;
+}
+bool WifiMacPacketKeysReady(void)
+{
+	return (test_key_mask & 16) && !test_key_pending;
+}
+void WifiMacPacketKeysClear(void)
+{
+	memset(test_keys, 0, sizeof(test_keys));
+	memset(test_newkeys, 0, sizeof(test_newkeys));
+	test_key_mask = 0;
+	test_key_pending = 0;
+}
+bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp)
 {
 	if (s_Busy || Length > sizeof(test_tx))
 	{
@@ -143,7 +180,9 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool)
 	memcpy(test_tx, pFrame, Length);
 	test_tx_len = Length;
 	test_tx_count++;
+	test_tx_ccmp = Ccmp;
 	s_Busy = true;
+	test_radio_crypto_tx_hook();
 	test_radio_tx_hook();
 	return true;
 }
@@ -158,15 +197,32 @@ bool WifiMacPacketBusy(void)
 void WifiMacPacketProcess(void)
 {
 	WifiMacRxView_t view;
+	unsigned slot;
 
 	if (test_radio_auto && s_Busy)
 	{
 		s_Busy = false;
 		s_Packet.Tx(0, true);
 	}
+	if (!s_Busy)
+	{
+		for (slot = 0; slot < 5; slot++)
+		{
+			if (test_key_pending & (1U << slot))
+			{
+				memcpy(test_keys[slot], test_newkeys[slot], 16);
+				test_key_mask |= 1U << slot;
+				test_key_installs++;
+			}
+		}
+		test_key_pending = 0;
+		memset(test_newkeys, 0, sizeof(test_newkeys));
+	}
 	if (test_radio_len)
 	{
-		view = {test_radio_rx, test_radio_len, -50, 0};
+		test_radio_crypto_rx_hook();
+		view = {test_radio_rx, test_radio_len, -50, (uint8_t)test_rx_state,
+			(uint8_t)test_rx_match, 0, test_rx_ccmp != 0};
 		test_radio_len = 0;
 		s_Packet.Rx(&view);
 	}
@@ -179,6 +235,7 @@ void WifiMacPacketReceiveReport(void)
 }
 bool WifiMacPacketPowerOff(void)
 {
+	WifiMacPacketKeysClear();
 	s_Owned = false;
 	s_Busy = false;
 	return true;
@@ -223,6 +280,10 @@ int test_connect(void)
 {
 	return WifiConnect(&s_Dev, &test_network);
 }
+int test_key(unsigned Pairwise, unsigned Index)
+{
+	return Esp32WifiFrameKey(Pairwise != 0, Index, test_packet, nullptr, 0);
+}
 void test_pump(void)
 {
 	WifiCheckStatus();
@@ -238,7 +299,8 @@ void test_done(unsigned Failed)
 }
 void test_receive(unsigned Length)
 {
-	WifiMacRxView_t view = {test_packet, Length, -50, 0};
+	WifiMacRxView_t view = {test_packet, Length, -50, (uint8_t)test_rx_state,
+		(uint8_t)test_rx_match, 0, test_rx_ccmp != 0};
 
 	s_Packet.Rx(&view);
 	test_pump();

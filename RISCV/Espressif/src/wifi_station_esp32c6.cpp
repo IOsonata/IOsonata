@@ -627,7 +627,7 @@ void Esp32WifiStaProcess(void)
 			}
 		}
 	}
-	if (s_PublishLink && !s_Failure)
+	if (s_PublishLink && !s_Failure && WifiMacPacketKeysReady())
 	{
 		s_PublishLink = false;
 		connected.ssid_len = strnlen(s_Network.Ssid, 32);

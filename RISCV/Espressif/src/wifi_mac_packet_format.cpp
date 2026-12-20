@@ -75,6 +75,9 @@ bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView)
 	pView->Length = frameLen;
 	pView->Rssi = (int8_t)pData[0];
 	pView->State = pData[offset + 4];
+	pView->Match = pData[3] >> 4;
+	pView->EndState = pData[8];
+	pView->bCcmp = false;
 	return true;
 }
 

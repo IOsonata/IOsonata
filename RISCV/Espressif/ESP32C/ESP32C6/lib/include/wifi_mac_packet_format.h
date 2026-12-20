@@ -44,6 +44,9 @@ typedef struct {
 	size_t Length;                 // Excludes stripped FCS and DMA padding.
 	int8_t Rssi;
 	uint8_t State;
+	uint8_t Match;                // C6 interface match bits from RX metadata.
+	uint8_t EndState;
+	bool bCcmp;                  // Set only by the MAC after hardware authentication.
 } WifiMacRxView_t;
 
 typedef struct {

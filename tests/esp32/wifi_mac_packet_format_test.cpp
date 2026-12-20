@@ -130,6 +130,7 @@ int main(void)
 	{
 		memset(data, 0, sizeof(data));
 		data[0] = (uint8_t)-47;
+		data[3] = 0x10;
 		data[33] = csiLengths[i];
 		data[34] = (csiLengths[i] >> 8) | 0xFC;
 		offset = 84 + csiLengths[i];
@@ -139,6 +140,7 @@ int main(void)
 		memcpy(data + offset + 8, s_Beacon, sizeof(s_Beacon));
 		assert(WifiMacRxView(data, total, &view));
 		assert(view.Rssi == -47 && view.Length == sizeof(s_Beacon) && view.State == 0);
+		assert(view.Match == 1 && view.EndState == 0 && !view.bCcmp);
 		assert(view.pFrame == data + offset + 8);
 		for (j = 0; j < total; j++)
 		{
@@ -164,6 +166,7 @@ int main(void)
 		assert(WifiMacRxView(data, s_CapturedRx[i].DmaLength, &view));
 		assert(view.pFrame == data + 92 && view.Length == s_CapturedRx[i].FrameLength);
 		assert(view.Rssi == (int8_t)s_CapturedRx[i].Prefix[0] && view.State == 0);
+		assert(view.Match == 8 && view.EndState == 0 && !view.bCcmp);
 		for (j = 0; j < 92 + s_CapturedRx[i].FrameLength; j++)
 		{
 			assert(!WifiMacRxView(data, j, &view));

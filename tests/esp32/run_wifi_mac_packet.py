@@ -25,7 +25,8 @@ from elftools.elf.elffile import ELFFile
 from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
 from unicorn.riscv_const import (UC_RISCV_REG_A0, UC_RISCV_REG_A1,
-                                UC_RISCV_REG_A2, UC_RISCV_REG_GP,
+                                UC_RISCV_REG_A2, UC_RISCV_REG_A3, UC_RISCV_REG_A4,
+                                UC_RISCV_REG_A5, UC_RISCV_REG_A6, UC_RISCV_REG_A7, UC_RISCV_REG_GP,
                                 UC_RISCV_REG_MSTATUS, UC_RISCV_REG_PC,
                                 UC_RISCV_REG_RA, UC_RISCV_REG_SP,
                                 UC_RISCV_REG_X0)
@@ -268,7 +269,9 @@ class Machine:
         address = self.address(target) if isinstance(target, str) else target
         self.cpu.reg_write(UC_RISCV_REG_SP, 0x4087f000)
         self.cpu.reg_write(UC_RISCV_REG_RA, STOP)
-        for reg, arg in zip((UC_RISCV_REG_A0, UC_RISCV_REG_A1), args):
+        for reg, arg in zip((UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A2,
+                             UC_RISCV_REG_A3, UC_RISCV_REG_A4, UC_RISCV_REG_A5,
+                             UC_RISCV_REG_A6, UC_RISCV_REG_A7), args):
             self.cpu.reg_write(reg, arg)
         self.cpu.emu_start(address, STOP, count=1000000)
         assert self.cpu.reg_read(UC_RISCV_REG_PC) == STOP, target

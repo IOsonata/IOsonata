@@ -9,6 +9,11 @@ maintainer C6-N8 run found 24 APs, associated on channel 11 and completed WPA2
 authorization, then timed out waiting for DHCP. IPv4 and application traffic
 are not yet validated on this board.
 
+The current image uses [MAC hardware CCMP](hardware-crypto.md) for protected
+data and unicast management frames. Keys are installed on the station's MAC
+interface before the Ethernet link is published. This supersedes the earlier
+software-CCMP transmit correction below; board DHCP acceptance is still pending.
+
 The separate [MqttDemo](../MqttDemo/README.md) and [CoapDemo](../CoapDemo/README.md)
 projects add application traffic and automatic recovery through the existing
 generic protocol applications. This station diagnostic keeps its manual commands.
@@ -123,7 +128,9 @@ does not prove that the AP accepted a transmitted Wi-Fi frame.
 | `data TX complete ... ACK received` | The AP acknowledged the radio frame. This alone does not establish that the AP accepted its protected contents or forwarded DHCP. |
 | `station RX seen=... data=... protected-seen=...` | Frames entering station framing, before header/address/type checks. Beacons and probe responses are handled separately. Earlier rejections are counted here. |
 | `data RX FC=...` | First eight data frame headers: control flags, length and address-match results only. No addresses, payload, password or key is printed. |
-| `protected RX ...` | Frames reached software authentication; key, replay, decrypt and format drops are counted separately. |
+| `protected RX ...` | Frames reached station security checks; key, replay, missing hardware authentication and format drops are counted separately. |
+| `MAC CCMP interface=0 keys=...` | Hardware key installation/readback completed; the mask identifies occupied slots, never key contents. PTK is bit 4 and GTK IDs 0..3 are bits 0..3. |
+| `MAC CCMP keys=... pending=... TX=... RX=... rejected=...` | Hardware-crypto submissions, authenticated receive indications and rejected receive indications. These do not prove DHCP completion. |
 | `MAC RX hw ...` | Read-only C6 hardware counters and receive-policy registers. Counters are cumulative 16-bit values, can wrap, and can include other stations. An abort count alone does not identify a lost DHCP reply. |
 | `Ethernet RX queued=... delivered=... dropped=...` | Authenticated frames entered the interface FIFO, were returned to IP, or were discarded at that boundary. |
 | `DHCP RX type=2 ... delivered to IP` | OFFER reached IP. Type 5 is ACK and type 6 is NAK. This does not by itself establish a lease. |
@@ -219,11 +226,11 @@ DISCOVER frames were acknowledged, but no protected data reached the station.
 Buffer-full remained at 638 through all six reports, so the log does not show
 continuing receive-buffer exhaustion.
 
-The [software-protected TX correction](results/station-tx-2026-12-20.json)
+The earlier [software-protected TX correction](results/station-tx-2026-12-20.json)
 addresses a separate, concrete mismatch found in the C6 transmit setup. The
 pinned Espressif software-CCMP path selects interface 3 for an already encrypted
-frame; the native MAC left that selector at interface 0. Protected transmissions
-now use the reference selector. This is not yet a demonstrated DHCP fix.
+frame; the native MAC left that selector at interface 0. That correction used
+the reference selector. This was not a demonstrated DHCP fix.
 Re-test E2-04 with the replacement image, retaining startup through IPv4 or
 the 30-second timeout. If it still fails, repeat on a second 2.4 GHz WPA2 AP.
 After an address is assigned, use the ping acceptance sequence above.

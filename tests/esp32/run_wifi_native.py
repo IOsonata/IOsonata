@@ -19,6 +19,7 @@ from elftools.elf.elffile import ELFFile
 from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_MEM_READ, UC_HOOK_CODE
 from unicorn.riscv_const import UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A2, UC_RISCV_REG_MSTATUS, UC_RISCV_REG_PC, UC_RISCV_REG_RA, UC_RISCV_REG_SP
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.keywrap import aes_key_wrap
 import wifi_wpa_build as wpa
 from wifi_protocol_peer import packet
@@ -28,7 +29,7 @@ STOP = 0x10f000
 MAC = bytes.fromhex('020000000001')
 AP = bytes.fromhex('020000000002')
 PEER = bytes.fromhex('020000000003')
-HOOKS = ('test_init', 'test_connect', 'test_pump', 'test_done', 'test_receive',
+HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'test_receive',
          'test_link', 'test_send', 'test_read', 'test_stop', 'test_free', 'test_disconnect', 'test_scan',
          'test_ip_start', 'test_ip_tick', 'test_ip_ready', 'test_ip_address', 'test_ip_udp_open',
          'test_ip_tcp_open', 'test_ip_udp_send', 'test_ip_tcp_send', 'test_ip_udp_read', 'test_ip_tcp_read', 'test_ip_close')
@@ -91,6 +92,12 @@ class Machine:
             self.symbols['ctor'] = struct.unpack_from('<I', constructors, offset)[0]
             self.call('ctor')
         self.call('test_prepare')
+        self.cpu.hook_add(UC_HOOK_CODE, self.crypto_tx,
+                          begin=self.symbols['test_radio_crypto_tx_hook'],
+                          end=self.symbols['test_radio_crypto_tx_hook'])
+        self.cpu.hook_add(UC_HOOK_CODE, self.crypto_rx,
+                          begin=self.symbols['test_radio_crypto_rx_hook'],
+                          end=self.symbols['test_radio_crypto_rx_hook'])
 
     def clock(self, cpu, access, address, size, value, data):
         if hasattr(self, 'symbols') and 'g_NetTestMs' in self.symbols:
@@ -112,12 +119,59 @@ class Machine:
         assert self.get('test_heap') == 0
         return self.cpu.reg_read(UC_RISCV_REG_A0)
     def receive(self, frame):
-        self.put('test_packet', frame)
+        self.put('test_packet', self.rx_plain(frame))
         self.call('test_receive', len(frame))
     def advance(self, us):
         self.now += us
         self.call('test_pump')
     def tx(self): return self.read('test_tx', self.get('test_tx_len'))
+
+    def crypto_tx(self, cpu, address, size, context):
+        if not self.get('test_tx_ccmp'):
+            return
+        assert self.get('test_key_mask') & 16 and not self.get('test_key_pending')
+        frame = self.tx()
+        key = self.read('test_keys', 80)[64:80]
+        iv = frame[24:32]
+        pn = int.from_bytes(iv[:2] + iv[4:], 'little')
+        assert pn and iv[2:4] == b'\0\x20'
+        encrypted = ccmp(frame[:24], frame[32:], key, pn)
+        self.put('test_tx', encrypted)
+        self.put('test_tx_len', struct.pack('<I', len(encrypted)))
+
+    def rx_plain(self, frame):
+        # Known-key AESCCM models only the MAC boundary. The production
+        # station must install the key and enforce PN/address/PMF checks.
+        # Separate managed-ELF tests cover the real C6 MMIO/DMA implementation.
+        self.put('test_rx_ccmp', struct.pack('<I', 0))
+        self.put('test_rx_state', struct.pack('<I', 0))
+        self.put('test_rx_match', struct.pack('<I', 1))
+        if len(frame) < 40 or not frame[1] & 0x40:
+            return frame
+        length = 26 if frame[0] & 0x8c == 0x88 else 24
+        iv = frame[length:length + 8]
+        slot = iv[3] >> 6 if frame[4] & 1 else 4
+        if not self.get('test_key_mask') & (1 << slot):
+            return frame
+        key = self.read('test_keys', 80)[slot * 16:slot * 16 + 16]
+        pn = int.from_bytes(iv[:2] + iv[4:], 'little')
+        aad = bytes([frame[0] & 0x8f if frame[0] & 12 == 8 else frame[0],
+                     (frame[1] & 0xc7) | 0x40]) + frame[4:22] + bytes([frame[22] & 15, 0])
+        priority = 0x10 if frame[0] & 12 == 0 else 0
+        if length == 26:
+            priority = frame[24] & 15
+            aad += bytes([priority, 0])
+        try:
+            body = AESCCM(key, tag_length=8).decrypt(
+                bytes([priority]) + frame[10:16] + pn.to_bytes(6, 'big'), frame[length + 8:], aad)
+        except InvalidTag:
+            self.put('test_rx_state', struct.pack('<I', 0xf4))
+            return frame
+        self.put('test_rx_ccmp', struct.pack('<I', 1))
+        return frame[:length + 8] + body + frame[-8:]
+
+    def crypto_rx(self, cpu, address, size, context):
+        self.put('test_radio_rx', self.rx_plain(self.read('test_radio_rx', self.get('test_radio_len'))))
 
 
 def header(fc, dst=MAC, third=AP, seq=0):
@@ -277,6 +331,7 @@ def check(elf):
     print('WPA2-PSK-SHA256/PMF association and key installation PASS')
     management_check(elf)
     rekey_check(elf)
+    hardware_key_check(elf)
     ip_check(elf)
     ip_check(elf, ip_start=True)
     dhcp_silence_check(elf)
@@ -293,9 +348,9 @@ def rx_diagnostics_check(elf):
     # Supported receive checks stay in force. The new counters must expose
     # discards before CCMP without consuming the valid packet's sequence.
     for position, mask in ((1, 0x80), (4, 2), (10, 2), (0, 0x40)):
-        frame = bytearray(valid)
+        frame = bytearray(valid[:24])
         frame[position] ^= mask
-        m.receive(frame)
+        m.receive(ccmp(bytes(frame), payload, ptk[32:], 1))
         assert m.call('test_read') == 0
     m.receive(valid)
     assert m.call('test_read') == 114
@@ -310,6 +365,68 @@ def rx_diagnostics_check(elf):
     assert log.count('Wi-Fi data RX FC=') == 8
     assert m.call('test_stop') == 1
     print('Early RX discard counters, unchanged packet validation and bounded header logs PASS')
+
+
+def hardware_key_check(elf):
+    m = Machine(elf)
+    associate(m)
+    ptk, gtk = handshake(m)
+    assert m.get('test_key_mask') == 0x12 and m.get('test_key_installs') == 2
+    assert m.read('test_keys', 80)[64:] == ptk[32:]
+    assert m.read('test_keys', 80)[16:32] == gtk
+    ethernet = PEER + MAC + b'\x08\0' + bytes(range(80))
+    payload = b'\xaa\xaa\x03\0\0\0\x08\0' + bytes(range(80))
+    m.put('test_packet', ethernet)
+    assert m.call('test_send', len(ethernet)) == len(ethernet)
+    assert plaintext(m.tx(), ptk[32:]) == (1, payload)
+    m.put('test_packet', ptk[32:])
+    assert m.call('test_key', 1, 0) == 0
+    assert not m.get('test_key_pending') and m.get('test_key_installs') == 2
+    # Queued frames have no PN yet. A replacement PTK must encrypt them
+    # under its own fresh PN only after the old-key TX completion.
+    m.put('test_packet', ethernet)
+    assert m.call('test_send', len(ethernet)) == len(ethernet)
+    replacement = bytes(range(0xc0, 0xd0))
+    m.put('test_packet', replacement)
+    assert m.call('test_key', 1, 0) == 0
+    m.call('test_pump')
+    assert m.get('test_key_pending') == 16
+    assert plaintext(m.tx(), ptk[32:]) == (1, payload)
+    m.call('test_done', 0)
+    assert not m.get('test_key_pending') and m.get('test_key_installs') == 3
+    assert plaintext(m.tx(), replacement) == (1, payload)
+    m.call('test_done', 0)
+    m.put('test_packet', replacement)
+    assert m.call('test_key', 1, 0) == 0
+    m.put('test_packet', ethernet)
+    assert m.call('test_send', len(ethernet)) == len(ethernet)
+    assert plaintext(m.tx(), replacement) == (2, payload)
+    m.call('test_done', 0)
+    # A successful-looking DMA buffer without MAC authentication or without
+    # interface0 match must not consume the receive PN or deliver plaintext.
+    encrypted = ccmp(header(0x4208, third=PEER), payload, replacement, 1)
+    good = m.rx_plain(encrypted)
+    for field in ('test_rx_ccmp', 'test_rx_match'):
+        m.rx_plain(encrypted)
+        m.put(field, struct.pack('<I', 0))
+        m.put('test_packet', good)
+        m.call('test_receive', len(good))
+        assert not m.call('test_read')
+    m.receive(encrypted)
+    assert m.call('test_read') == len(ethernet)
+    # QoS receive PN spaces are independent; duplicates within one TID fail.
+    for tid in (1, 7, 15):
+        qos = header(0x4288, third=PEER) + bytes([tid, 0])
+        packet = ccmp(qos, payload, replacement, 1)
+        m.receive(packet)
+        assert m.call('test_read') == len(ethernet)
+        m.receive(packet)
+        assert not m.call('test_read')
+    assert m.call('test_stop') == 1
+    assert m.get('test_key_mask') == m.get('test_key_pending') == 0
+    assert m.read('test_keys', 80) == bytes(80)
+    assert m.read('test_newkeys', 80) == bytes(80)
+    print('Hardware key handoff, queued-TX rekey PNs, identical PTK reinstall, RX trust/TIDs and key cleanup PASS')
 
 
 class IpPeer:
