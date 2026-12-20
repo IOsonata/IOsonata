@@ -41,7 +41,9 @@ processor is linked into the demo. The existing `esp-phy-lib` dependency remains
 
 The station owns GTK slots 0..3 and PTK slot 4. For interface 0 and CCMP, the
 upper half of each entry's second word is respectively `08CC`, `48CC`, `88CC`,
-`C0CC`, `08EC`; the lower half contains the last two BSSID bytes. The key ID and
+`C0CC`, `086C`; the lower half contains the last two BSSID bytes. Bits 23:21 of
+that word are the entry type: 6 for the group entries, 3 for the pairwise
+entry (see [Pairwise entry type](#pairwise-entry-type)). The key ID and
 the entry number are separate fields. All ten words of an owned entry are
 cleared on release, following `hal_crypto_clr_key_entry`.
 
@@ -135,7 +137,69 @@ foreground owner and bounded SysLog mechanism; no new timer or interrupt
 masking is introduced.
 
 See the [diagnostic build/test record](results/station-diagnostics-2026-12-21.json).
-The new image still needs the board run; the DHCP cause is unresolved.
+
+### Board result of the diagnostic image
+
+The maintainer's run of `89a3eed` (marker `Wi-Fi C6 diagnostics 20261221`)
+selected E2-04 on channel 11 at -62 dBm, associated with AID 117, completed
+WPA2 and installed key mask `12` (PTK slot 4, GTK slot 1). From link-up to the
+30-second DHCP timeout:
+
+| Observation | Count |
+| --- | --- |
+| Group data from the AP, hardware authenticated and delivered to IP | 42 (24 IPv4, 18 ARP) |
+| Key, replay, decrypt, format, hardware and authentication drops | 0 |
+| Unicast data from the AP to the station | 2, both cleartext EAPOL before key installation |
+| Pairwise authenticated receive indications | 0 |
+| DHCP DISCOVER submitted with PTK slot 4, radio ACK, completion bits 15:0 zero | 5 |
+| UDP port 67/68 frames received | 0 |
+
+Everything that uses a GTK entry works. Nothing protected by the PTK is seen
+in either direction: no unicast frame arrives after key installation, and the
+station's broadcast DISCOVER never comes back from the AP as a group frame.
+An AP normally repeats an accepted station broadcast to its BSS, but client
+isolation would also explain a missing repeat, so this log does not separate
+a transmit failure from a receive failure. The PTK entry is the hardware
+state both directions share.
+
+### Pairwise entry type
+
+`MacCryptoApply` wrote type 7 in bits 23:21 of the PTK entry (`08EC`). The
+pinned `hal_crypto_set_key_entry` selects this field as follows: 7 when the
+cipher field is WEP, otherwise 3 for entry 4 and above, otherwise 6. The
+earlier reading of that branch sequence took 7 as the pairwise value.
+
+Running the pinned function (the `libpp.a` above, section
+`.text.hal_crypto_set_key_entry`) under Unicorn, with interface 0 and a test
+BSSID, gives the upper half of the second entry word:
+
+| Entry | Cipher | Key ID | Upper half | Type |
+| --- | --- | --- | --- | --- |
+| 0..3 | CCMP | 0, 1, 2, 3 | `08CC`, `48CC`, `88CC`, `C0CC` | 6 |
+| 4 | CCMP | 0 | `086C` | 3 |
+| 4 | WEP-40, WEP-104 | 0 | `08E4`, `08E5` | 7 |
+
+The group values are the ones the station already wrote. The pinned station
+key path (`esp_wifi_set_sta_key_internal`, `ppInstallKey`, `ic_set_key`,
+`wDev_Insert_KeyEntry`) installs the PTK in entry 4 with interface 0, key ID 0
+and the BSSID, so `086C` is what the reference station writes. The open
+ESP32 driver [esp-wifi-hal](https://github.com/esp32-open-mac/esp-wifi-hal)
+(commit `9159617`, `esp-wifi-hal/src/ll.rs`) has separate pairwise and group
+flags in the same word on the older ESP32 MAC, always sets bit 22, and sets
+both flags only for WEP. With the values above that reads as bit 21 pairwise
+and bit 23 group.
+
+The station now writes type 3 for the PTK entry. Slot use, key ID, cipher,
+TX selector, RX checks and the key lifetime are unchanged. The key report
+adds `pairwise-entry=`, the upper half of the PTK entry as read back (`086c`
+once the PTK is installed). That half has no key or address bytes.
+
+How the MAC treats type 7 on a CCMP entry is not documented. The board's TX
+completion words have no state, match or error bits set (fields as decoded by
+the pinned `hal_mac_get_txq_complete`), so the MAC raised no key error with
+it. This is a correction to the reference value; it is not a demonstrated
+DHCP fix until the board run.
+See the [build/test record](results/station-pairwise-entry-2026-12-21.json).
 
 ## Key and packet lifetime
 
@@ -188,6 +252,11 @@ retain the previous images and test results:
 | Physical C6 run after `f7b812f` | WPA2/key readback PASS; protected frames reached DMA; parser rejected their lengths and DHCP timed out. |
 | Physical C6 run after `25b6c54` | 61 protected frames delivered to IP, zero receive-validation drops; GTK reception observed. DHCP timed out; unicast RX and AP acceptance of encrypted TX remain unverified. |
 | Physical C6 reconnect after `25b6c54` | Queue lifetime expiry during authentication incorrectly stopped the MAC. Recovery correction requires a board test. |
+| Physical C6 run of `89a3eed` | WPA2/key readback PASS; 42 group frames delivered to IP with zero drops; no pairwise RX; five DISCOVER frames ACKed; DHCP timed out. |
+| Pinned `hal_crypto_set_key_entry` under Unicorn | CCMP entry 4 is `086C` (type 3); entries 0..3 match the station; type 7 only for WEP. |
+| MAC crypto checks after the entry type correction | PASS Debug/Release with `086C`; the `89a3eed` image fails the corrected expectation. GNU build of the managed sources and options, not the Eclipse build. |
+| Station software checks after the correction | PASS 14/14 (`check_wifi_station.py`); raw TX 16 and queue outcome 12 cases per configuration PASS. |
+| Physical C6 run with the corrected entry | NOT RUN. |
 
 The native tests use an independent known-key AES-CCM peer at the radio boundary.
 They test the production station and IP code. The managed-ELF tests execute the
@@ -213,8 +282,9 @@ terminal local echo. Credentials remain in RAM and the password is not echoed.
 
 Select E2-04 by its current scan number or enter its SSID with selection `0`.
 Keep the console from startup through the IPv4 address or 30-second DHCP timeout.
-`Wi-Fi MAC CCMP interface=0 keys=... control=00030103` confirms key installation
-and readback. PTK is bitmap bit 4; GTK bits depend on the AP's assigned key ID.
+`Wi-Fi MAC CCMP interface=0 keys=... control=00030103 pairwise-entry=086c`
+confirms key installation and readback, and that the image has the pairwise
+entry type. PTK is bitmap bit 4; GTK bits depend on the AP's assigned key ID.
 The subsequent reports must show protected RX and Ethernet/DHCP receive traffic.
 
 After DHCP, run the README's small and 1400-byte ping tests, then repeat

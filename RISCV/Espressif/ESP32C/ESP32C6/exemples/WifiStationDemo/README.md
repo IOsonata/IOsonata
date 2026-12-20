@@ -20,7 +20,14 @@ still counts it. The current parser and frame delivery account for that layout.
 Authentication and replay checks remain required. See the
 [RX correction record](results/station-hardware-crypto-rx-2026-12-20.json).
 The corrected image delivered protected traffic on the board, but DHCP still
-timed out. See the [current diagnostic record](results/station-diagnostics-2026-12-21.json).
+timed out. See the [diagnostic record](results/station-diagnostics-2026-12-21.json).
+
+The board run of that diagnostic image shows group reception working and no
+frame protected by the pairwise key in either direction. The PTK key entry
+was written with the entry type the reference uses only for WEP keys; it now
+has the pairwise type. See [Pairwise entry type](hardware-crypto.md#pairwise-entry-type)
+and the [current record](results/station-pairwise-entry-2026-12-21.json).
+The corrected image has not run on the board.
 
 The separate [MqttDemo](../MqttDemo/README.md) and [CoapDemo](../CoapDemo/README.md)
 projects add application traffic and automatic recovery through the existing
@@ -137,7 +144,7 @@ does not prove that the AP accepted a transmitted Wi-Fi frame.
 | `station RX seen=... data=... protected-seen=...` | Frames entering station framing, before header/address/type checks. Beacons and probe responses are handled separately. Earlier rejections are counted here. |
 | `data RX FC=...` | First eight data frame headers: control flags, length and address-match results only. No addresses, payload, password or key is printed. |
 | `protected RX ...` | Frames reached station security checks; key, replay, missing hardware authentication and format drops are counted separately. |
-| `MAC CCMP interface=0 keys=...` | Hardware key installation/readback completed; the mask identifies occupied slots, never key contents. PTK is bit 4 and GTK IDs 0..3 are bits 0..3. |
+| `MAC CCMP interface=0 keys=... pairwise-entry=...` | Hardware key installation/readback completed; the mask identifies occupied slots, never key contents. PTK is bit 4 and GTK IDs 0..3 are bits 0..3. `pairwise-entry` is the type/cipher/key-ID half of the PTK entry as read back: `086c` for CCMP with the pairwise type. An image without this field predates the entry type correction. |
 | `MAC CCMP keys=... pending=... TX=... RX=... rejected=...` | Hardware-crypto submissions, authenticated receive indications and rejected receive indications. These do not prove DHCP completion. |
 | `MAC TX CCMP #... frame=... wire=... DMA=... PLCP=... key-valid=... desc=...` | First five protected submissions: the frame, on-air and DMA lengths, selector, key-valid mask and descriptor readback. No key bytes are logged. |
 | `AP data=... unicast-to-us=... group=... other-RA=...` | Data from the selected AP at the MAC receive boundary. Separates traffic addressed to this station, group traffic and another receiver. |

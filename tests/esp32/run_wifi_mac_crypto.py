@@ -18,7 +18,10 @@ from run_wifi_mac_tx import frame, INPUT, AP, STA, KEY
 
 KEY_INPUT = INPUT + 0x1000
 AP_INPUT = KEY_INPUT + 32
-META = (0x08cc, 0x48cc, 0x88cc, 0xc0cc, 0x08ec)
+# Upper half of each entry's second word, as written by the pinned C6
+# hal_crypto_set_key_entry for CCMP on interface 0: type 6 (group) in slots
+# 0..3, type 3 (pairwise) in slot 4. It writes type 7 only for WEP keys.
+META = (0x08cc, 0x48cc, 0x88cc, 0xc0cc, 0x086c)
 
 
 class CryptoMachine(Machine):

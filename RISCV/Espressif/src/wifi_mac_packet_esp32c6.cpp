@@ -704,8 +704,11 @@ static void MacCryptoApply(void)
 		MacModify(MAC_KEY_VALID, 1U << slot, 0);
 		// C6 hal_crypto_set_key_entry: CCMP=3, interface=0, group slots
 		// 0..3, pairwise slot4. Key ID belongs to the entry, not its slot.
+		// Bits23:21 are the entry type: 3 for a pairwise entry (slot 4 and
+		// up), 6 for a group entry. The reference writes 7 only for a WEP
+		// key, which serves both unicast and group frames.
 		metadata = ((uint32_t)key->Index << 30) | (3U << 18) |
-			((slot == MAC_KEY_PAIRWISE ? 7U : 6U) << 21) |
+			((slot == MAC_KEY_PAIRWISE ? 3U : 6U) << 21) |
 			(key->Index != 3 ? 1U << 27 : 0U) |
 			key->Bssid[4] | ((uint32_t)key->Bssid[5] << 8);
 		MacWrite(offset, MacWord(key->Bssid));
@@ -749,9 +752,11 @@ static void MacCryptoApply(void)
 	MacModify(MAC_BLOCK_CONTROL, MAC_BLOCK_STOP_MASK, blockStops);
 	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, rxEnable);
 	MacWrite(MAC_IRQ_ENABLE, irqEnable);
-	SysLogPrintf(SysLogGet(), "Wi-Fi MAC CCMP interface=0 keys=%02lx installs=%lu control=%08lx\r\n",
+	// The entry word's upper half holds type, cipher and key ID only.
+	SysLogPrintf(SysLogGet(), "Wi-Fi MAC CCMP interface=0 keys=%02lx installs=%lu control=%08lx pairwise-entry=%04lx\r\n",
 		(unsigned long)s_KeyValid, (unsigned long)s_KeyInstalls,
-		(unsigned long)MacRead(MAC_CRYPTO_CONTROL));
+		(unsigned long)MacRead(MAC_CRYPTO_CONTROL),
+		(unsigned long)(MacRead(MAC_KEY_TABLE + MAC_KEY_PAIRWISE * MAC_KEY_STRIDE + 4) >> 16));
 }
 
 static bool MacRxCcmp(const WifiMacRxView_t *pView)
