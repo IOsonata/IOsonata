@@ -44,6 +44,8 @@ SOFTWARE.
 static void StationEvent(WifiDev_t *, WIFI_EVT, const WifiEvtData_t *, void *);
 static void Report(uint32_t, void *);
 static void Credentials(void);
+static void ReportTimer(TimerDev_t *, uint32_t);
+static bool ResumeConsoleTimer(void);
 
 enum StationInput {
 	STATION_INPUT_COMMAND,
@@ -77,6 +79,7 @@ static const TimerCfg_t s_IpTimerCfg = {
 	.ClkSrc = TIMER_CLKSRC_DEFAULT,
 	.Freq = 1000000,
 	.IntPrio = 2,
+	.EvtHandler = ReportTimer,
 };
 // Initial C6 pool profile. Verify its high-water demand on the board before
 // reducing it. All radio and supplicant allocations use these fixed buffers.
@@ -126,6 +129,7 @@ static bool s_WasReady;
 static uint32_t s_WaitStart;
 static int32_t s_LastError;
 static volatile bool s_ReportQueued;
+static uint32_t s_LastReport;
 static WifiNetworkCfg_t s_Network = {
 	.Ssid = WIFI_DEMO_SSID,
 	.Password = WIFI_DEMO_PASSWORD,
@@ -369,6 +373,10 @@ static void ConsoleByte(uint8_t Command)
 			{
 				IpClose();
 				s_IpStarted = false;
+				if (!ResumeConsoleTimer())
+				{
+					SysLogPrintf(SysLogGet(), "Console timer restart failed; reset required\r\n");
+				}
 			}
 			s_AutoConnect = false;
 			s_WaitScan = false;
@@ -468,12 +476,35 @@ static void Report(uint32_t, void *)
 	}
 }
 
-static void ReportTimer(TimerDev_t *, int, void *)
+static bool ResumeConsoleTimer(void)
 {
-	if (!s_ReportQueued)
+	// IpInit owns trigger 0 while IP is running. After IpClose (including a
+	// failed IP start), keep console commands available using the same alarm.
+	if (s_IpTimer.FindAvailTrigger(&s_IpTimer) != 0)
+	{
+		return true;
+	}
+	return msTimerEnableTrigger(&s_IpTimer, 0, 100,
+		TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr) != 0;
+}
+
+static void ReportTimer(TimerDev_t *pTimer, uint32_t Event)
+{
+	uint32_t now;
+
+	if (!(Event & TIMER_EVT_TRIGGER(0)) || s_ReportQueued)
+	{
+		return;
+	}
+	now = TimerGetMilisecond(pTimer);
+	if ((uint32_t)(now - s_LastReport) >= 100U)
 	{
 		s_ReportQueued = true;
-		if (!AppEvtHandlerQue(0, nullptr, Report))
+		if (AppEvtHandlerQue(0, nullptr, Report))
+		{
+			s_LastReport = now;
+		}
+		else
 		{
 			s_ReportQueued = false;
 		}
@@ -482,6 +513,8 @@ static void ReportTimer(TimerDev_t *, int, void *)
 
 int main()
 {
+	bool timerReady;
+
 	AppEvtHandlerInit(g_AppEvtHandlerQueMem, sizeof(g_AppEvtHandlerQueMem));
 	if (!s_Uart.Init(s_UartCfg))
 	{
@@ -490,10 +523,14 @@ int main()
 	SysLogInit(SysLogGet(), &s_LogCfg, (DevIntrf_t *)s_Uart, 0, nullptr, 0);
 	SysLogPrintf(SysLogGet(), "Wi-Fi station: WPA2-Personal, DHCP\r\n");
 	SysLogPrintf(SysLogGet(), "Commands: c=credentials s=scan r=connect d=disconnect q=close\r\n");
-	if (!TimerInit(&s_IpTimer, &s_IpTimerCfg) ||
-		!msTimerEnableTrigger(&s_IpTimer, 1, 100, TIMER_TRIG_TYPE_CONTINUOUS, ReportTimer, nullptr))
+	timerReady = TimerInit(&s_IpTimer, &s_IpTimerCfg);
+	if (!timerReady)
 	{
-		SysLogPrintf(SysLogGet(), "IP/console timer initialization failed\r\n");
+		SysLogPrintf(SysLogGet(), "IP timer device initialization failed\r\n");
+	}
+	else if (TimerGetMaxTrigger(&s_IpTimer) < 1 || !ResumeConsoleTimer())
+	{
+		SysLogPrintf(SysLogGet(), "Console timer trigger 0 initialization failed\r\n");
 	}
 	else if (!s_Wifi.Init(s_WifiCfg))
 	{
@@ -516,6 +553,10 @@ int main()
 			s_AutoConnect = false;
 			SysLogPrintf(SysLogGet(), "Initial scan failed; r=connect\r\n");
 		}
+	}
+	if (timerReady && TimerGetMaxTrigger(&s_IpTimer) > 0 && !ResumeConsoleTimer())
+	{
+		SysLogPrintf(SysLogGet(), "Console timer restart failed; reset required\r\n");
 	}
 	AppRun();
 

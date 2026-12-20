@@ -19,8 +19,106 @@ static std::string s_CloseOrder;
 static size_t s_RxOffset;
 static unsigned s_Connects;
 static uint64_t s_Ticks;
+static AppEvtHandler_t s_TestQueued;
+static TimerTrigEvtHandler_t s_TestTimerCallback;
+static uint64_t s_TestTimerPeriod;
+static unsigned s_TestIpTicks;
+static bool s_TestAlarm;
+static bool s_TestQueueWorks = true;
+
+static uint64_t TickCount(TimerDev_t *pTimer)
+{
+	return s_Ticks * pTimer->Freq / 1000U;
+}
+
+static int MaxTrigger(TimerDev_t *) { return 1; }
+static int FindTrigger(TimerDev_t *) { return s_TestAlarm ? -1 : 0; }
+static void DisableTrigger(TimerDev_t *, int Trigger)
+{
+	assert(Trigger == 0);
+	s_TestAlarm = false;
+}
+static uint64_t EnableTrigger(TimerDev_t *, int Trigger, uint64_t Period,
+	TIMER_TRIG_TYPE Type, TimerTrigEvtHandler_t Handler, void *)
+{
+	// Match the C6's supported alarm number. Never accept an invented trigger 1.
+	if (Trigger != 0)
+	{
+		return 0;
+	}
+	assert(Type == TIMER_TRIG_TYPE_CONTINUOUS);
+	s_TestAlarm = true;
+	s_TestTimerCallback = Handler;
+	s_TestTimerPeriod = Period;
+	return Period;
+}
+bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
+{
+	assert(pCfg->DevNo == 1 && pCfg->Freq == 1000000);
+	pTimer->Freq = pCfg->Freq;
+	pTimer->EvtHandler = pCfg->EvtHandler;
+	pTimer->GetTickCount = TickCount;
+	pTimer->GetMaxTrigger = MaxTrigger;
+	pTimer->FindAvailTrigger = FindTrigger;
+	pTimer->EnableTrigger = EnableTrigger;
+	pTimer->DisableTrigger = DisableTrigger;
+	return true;
+}
+bool AppEvtHandlerInit(uint8_t *, size_t) { return true; }
+bool AppEvtHandlerQue(uint32_t, void *, AppEvtHandler_t Handler)
+{
+	assert(!s_TestQueued);
+	if (!s_TestQueueWorks)
+	{
+		return false;
+	}
+	s_TestQueued = Handler;
+	return true;
+}
+static void Tick(unsigned Milliseconds)
+{
+	assert(s_TestAlarm);
+	s_Ticks += Milliseconds;
+	if (s_TestTimerCallback)
+	{
+		s_TestTimerCallback(&s_IpTimer, 0, nullptr);
+	}
+	if (s_IpTimer.EvtHandler)
+	{
+		s_IpTimer.EvtHandler(&s_IpTimer, TIMER_EVT_TRIGGER(0));
+	}
+}
+static void Dispatch()
+{
+	AppEvtHandler_t handler = s_TestQueued;
+
+	assert(handler);
+	s_TestQueued = nullptr;
+	handler(0, nullptr);
+}
+void AppRun()
+{
+	WifiEvtData_t data = {};
+	unsigned i;
+
+	// Exercise real main() startup before input tests. The old demo fails here.
+	assert(s_IpStarted && s_TestAlarm && s_TestTimerPeriod == 10000000U);
+	StationEvent((WifiDev_t *)s_Wifi, WIFI_EVT_SCAN_DONE, &data, nullptr);
+	for (i = 0; i < 9; i++)
+	{
+		Tick(10);
+		assert(!s_TestQueued);
+	}
+	Tick(10);
+	assert(s_TestIpTicks == 10);
+	Dispatch();
+}
 
 SysLog_t *SysLogGet() { return nullptr; }
+bool SysLogInit(SysLog_t *, const SysLogCfg_t *, DevIntrf_t *, uint32_t, TimerDev_t *, uint32_t)
+{
+	return true;
+}
 int SysLogPrintf(SysLog_t *, const char *pFormat, ...)
 {
 	char text[256];
@@ -37,6 +135,7 @@ int SysLogPrintf(SysLog_t *, const char *pFormat, ...)
 
 bool UARTInit(UARTDev_t *, const UARTCfg_t *) { return true; }
 void UARTSetCtrlLineState(UARTDev_t *, uint32_t) {}
+bool WifiInit(WifiDev_t *, const WifiCfg_t *) { return true; }
 WifiStatus_t WifiStatus(WifiDev_t *) { return s_TestStatus; }
 bool WifiScan(WifiDev_t *) { return true; }
 bool WifiScanResults(WifiDev_t *, WifiScanResult_t *, uint16_t *pCount)
@@ -71,11 +170,20 @@ bool WifiClose(WifiDev_t *)
 	s_TestStatus = {};
 	return true;
 }
-void IpClose() { s_CloseOrder += 'I'; }
+static void IpTick(TimerDev_t *, int, void *) { s_TestIpTicks++; }
+bool IpInit(const IpCfg_t *, NetIntrfDev_t *, TimerDev_t *pTimer, int Trigger)
+{
+	return msTimerEnableTrigger(pTimer, Trigger, 10,
+		TIMER_TRIG_TYPE_CONTINUOUS, IpTick, nullptr) != 0;
+}
+void IpClose()
+{
+	TimerDisableTrigger(&s_IpTimer, 0);
+	s_CloseOrder += 'I';
+}
 bool IpReady() { return false; }
 bool IpAddress(uint8_t[4]) { return false; }
 
-static uint64_t TickCount(TimerDev_t *) { return s_Ticks; }
 static bool StartRx(DevIntrf_t *, uint32_t) { return true; }
 static void StopRx(DevIntrf_t *) {}
 static int RxData(DevIntrf_t *, uint8_t *pBuff, int Length)
@@ -128,13 +236,11 @@ int main()
 	DevIntrf_t *uart = (DevIntrf_t *)s_Uart;
 	unsigned connects;
 
-	s_IpTimer.Freq = 1000;
-	s_IpTimer.GetTickCount = TickCount;
 	uart->StartRx = StartRx;
 	uart->RxData = RxData;
 	uart->StopRx = StopRx;
 	// Configured builds retain their automatic connect behavior.
-	Connect();
+	assert(StationExampleMain() == 0);
 	if (WIFI_DEMO_SSID[0])
 	{
 		assert(s_Connects == 1 && !strcmp(s_Captured.Ssid, WIFI_DEMO_SSID));
@@ -208,6 +314,17 @@ int main()
 	Feed("q");
 	assert(s_CloseOrder == "IW" && !s_IpStarted && !s_WaitConnect);
 	EmptyCredentials();
+	assert(s_TestAlarm && s_TestTimerPeriod == 100000000U && !s_TestTimerCallback);
+	// Closing IP must leave console service alive; queue refusal retries.
+	s_TestQueueWorks = false;
+	Tick(100);
+	assert(!s_TestQueued && !s_ReportQueued);
+	s_TestQueueWorks = true;
+	Tick(100);
+	assert(s_TestQueued && s_TestIpTicks == 10);
+	Tick(100);
+	Dispatch();
 	puts("station console: input bounds, CRLF, paste, no password echo, cancellation, reconnect, close PASS");
+	puts("station startup: one C6 alarm, shared IP/console events, close/retry tick PASS");
 	return 0;
 }

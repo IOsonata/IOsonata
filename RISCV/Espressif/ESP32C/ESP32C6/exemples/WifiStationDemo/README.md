@@ -38,8 +38,11 @@ generic protocol applications. This station diagnostic keeps its manual commands
    Boot procedure, then reset. This example uses UART0, not USB CDC. Disable
    local echo in the terminal so it does not display the password itself.
 
-The application owns all buffers. Timer DevNo 1 serves IP (trigger 0) and the
-console/status report (trigger 1). Wi-Fi uses elapsed SYSTIMER checks and owns
+The application owns all buffers. Timer DevNo 1 has one trigger, numbered 0.
+IP uses that trigger; the existing `TimerCfg_t::EvtHandler` also observes its
+events and queues console/status work at 100 ms intervals. Before IP starts
+and after it closes, the application uses the same trigger for the console.
+There is no second trigger or additional Timer device. Wi-Fi uses elapsed SYSTIMER checks and owns
 no Timer device. Its foreground queue remains active while connected; CPU
 sleep and Wi-Fi power saving are not implemented. Initialization, native MAC,
 WPA, IP and station commands run on the existing foreground `AppRun` owner.
@@ -128,3 +131,11 @@ actual shared application, substitute the public device operations and run at
 O0/O2 with ASan/UBSan. They check input handling and application decisions;
 they do not establish UART hardware or radio behavior. The selected ESP-IDF
 WPA source/header dependency remains in these images.
+
+The [timer startup correction](results/timer-startup-2026-12-20.json) supersedes
+those images after the board reported `IP/console timer initialization failed`.
+The earlier example incorrectly requested trigger 1 on a timer with only
+trigger 0. Tests now run the actual station `main()` with that limit and
+reproduce the old failure. Station, MQTT and CoAP managed Debug/Release builds
+pass with the corrected application setup and unchanged MCU archives. The
+replacement station image still requires board association/DHCP testing.

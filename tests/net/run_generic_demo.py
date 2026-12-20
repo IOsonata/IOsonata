@@ -150,6 +150,12 @@ def main():
 				build_and_run(tmp, 'setup-' + label + opt, flags,
 					['tests/net/net_demo_setup_test.cpp', 'src/device_intrf.cpp', 'src/device.cpp'], opt)
 				print(label + ' setup ' + opt + ': ASan/UBSan PASS', flush=True)
+		flags = ['-I' + str(ROOT / 'tests/net/generic_stubs'),
+			'-I' + str(ROOT / 'include'), '-DNET_DEMO_TEST_MEDIUM=3']
+		for opt in ('-O0', '-O2'):
+			build_and_run(tmp, 'single-alarm-setup' + opt, flags,
+				['tests/net/net_demo_single_timer_test.cpp', 'src/device_intrf.cpp', 'src/device.cpp'], opt)
+			print('Single-alarm setup ' + opt + ': ASan/UBSan PASS', flush=True)
 	print('Generic network examples: selected host checks PASS; MCU hardware not exercised.', flush=True)
 
 

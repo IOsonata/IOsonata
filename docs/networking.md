@@ -289,7 +289,12 @@ no Timer device or hardware alarm and adds no timer callback to a peripheral
 driver. Upstream WPA eloop still uses private software deadline records,
 processed by the same foreground owner. `WifiCfg_t::pTimerCfg` remains for
 source compatibility and is `nullptr` in the C6 examples. IP and application
-reporting retain their existing shared Timer device.
+reporting retain their existing shared Timer device. The C6 exposes only
+trigger 0 on each Timer. Station, MQTT and CoAP examples use its device event
+callback alongside IP's trigger callback, and resume an application tick on
+the same trigger when IP closes. They do not request trigger 1 or allocate an
+additional Timer device. The generic MQTT/CoAP setup keeps its separate
+application trigger on timers that provide more than one.
 
 While scanning, connecting or connected, `WifiCheckStatus` keeps the existing
 foreground queue active. This detects an absent AP even when radio interrupts

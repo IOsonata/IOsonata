@@ -1,0 +1,165 @@
+{
+  "date": "2026-12-20",
+  "base_commit": "0d2f5f3862eaac854a8bb2571719ec319e11c239",
+  "reported_console": [
+    "Wi-Fi station: WPA2-Personal, DHCP",
+    "Commands: c=credentials s=scan r=connect d=disconnect q=close",
+    "IP/console timer initialization failed"
+  ],
+  "reported_revision": "Not printed in the log; the preceding supplied image was 0d2f5f3.",
+  "cause": "Examples requested trigger 1. The validated C6 timer exposes only trigger 0 and correctly rejects trigger 1.",
+  "change": "Use the existing timer device event handler alongside the IP trigger callback. Resume the application alarm after IP releases it. Keep separate application triggers on multi-alarm timers.",
+  "production_drivers": "UNCHANGED; MCU archive hashes match the prior supplied build.",
+  "regression_baseline": [
+    {
+      "example": "WifiStationDemo",
+      "result": "EXPECTED FAIL; trigger 1 rejected before IP starts"
+    },
+    {
+      "example": "MQTT/CoAP setup",
+      "result": "EXPECTED FAIL; trigger 1 rejected by single-alarm timer"
+    }
+  ],
+  "checks": [
+    {
+      "name": "station main startup and UART console",
+      "result": "PASS; empty/configured, O0/O2, ASan/UBSan",
+      "command": "python3 tests/esp32/run_wifi_demo.py"
+    },
+    {
+      "name": "generic LTE/Ethernet/custom application setup",
+      "result": "PASS; O0/O2, ASan/UBSan; multi-alarm behavior retained"
+    },
+    {
+      "name": "single-alarm application startup and recovery",
+      "result": "PASS; O0/O2, ASan/UBSan; shared IP tick, queue refusal, release/rearm and millisecond wrap"
+    },
+    {
+      "name": "generic MQTT/CoAP protocol checks",
+      "result": "PASS; ESP32-C6 headers, O0/O2, ASan/UBSan"
+    },
+    {
+      "name": "unchanged ESP32 timer/IRQ driver",
+      "result": "PASS; C3/C5/C6/C61, O0/O2, UBSan",
+      "command": "python3 tests/esp32/run_timer.py"
+    }
+  ],
+  "station_managed": {
+    "inputs": {
+      "libphy.a": "69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7",
+      "esp32c6.rom.ld": "e0a0d43e31deeeaca4b967a02fb40faaa2f099d9a2f8d322c4a02b5f6f36c7df",
+      "esp32c6.rom.api.ld": "6c8bfc83dda3e441dc227bd81cd6fcf07d42371af4934b2061fd9994b825872b",
+      "esp32c6.rom.phy.ld": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
+    },
+    "images": [
+      {
+        "configuration": "Debug",
+        "elf_sha256": "cae43c25221d0ea04c089bb7fa5038da8d66b047d54f0a80e9340d6a7156d21c",
+        "bin_sha256": "91a60656741320cbabda06120403e073440a5ae8912760211ec75868850b3d20",
+        "bin_bytes": 307796,
+        "mcu_archive_sha256": "f8a3af6ec9330bc9aea86679415b78a1a7175c00803ac0b9ca1755ae0bf54de0",
+        "mcu_archive_members": 595,
+        "hardware_result": "NOT RUN",
+        "country": "VN",
+        "credentials": "empty built-in defaults; runtime UART entry",
+        "wifi_config_sha256": "b45b97b6c92d7ff53d8c651a362a5bd7f355058adcff69c72d7fc4ff8afcd88d",
+        "size": {
+          "text": 306360,
+          "data": 1300,
+          "bss": 337208
+        }
+      },
+      {
+        "configuration": "Release",
+        "elf_sha256": "f4310ffe3e81b4b368761a2e056f6b5e2c386fd2dddd93306de20fed624a3adf",
+        "bin_sha256": "7e8318c482159a8f5e97f6dde9a4402c1900f101317160e218763ff4e63d1435",
+        "bin_bytes": 183140,
+        "mcu_archive_sha256": "16bc43055c7386a8b07f5d54f58055b7add12987186f368233e6927149111159",
+        "mcu_archive_members": 595,
+        "hardware_result": "NOT RUN",
+        "country": "VN",
+        "credentials": "empty built-in defaults; runtime UART entry",
+        "wifi_config_sha256": "b45b97b6c92d7ff53d8c651a362a5bd7f355058adcff69c72d7fc4ff8afcd88d",
+        "size": {
+          "text": 181598,
+          "data": 1292,
+          "bss": 337220
+        }
+      }
+    ]
+  },
+  "protocol_managed": [
+    {
+      "configuration": "Debug",
+      "elf_sha256": "de31dc3a76fff64f0922877690b768bdb96462651656da13d483bcd3e04e4f9f",
+      "bin_sha256": "668e03bbb1f33c0778a6ec7dce740b1dbd4661fec5fc0786a4bdf16532179659",
+      "bin_bytes": 330500,
+      "mcu_archive_sha256": "f8a3af6ec9330bc9aea86679415b78a1a7175c00803ac0b9ca1755ae0bf54de0",
+      "mcu_archive_members": 595,
+      "hardware_result": "NOT RUN",
+      "example": "MqttDemo",
+      "credentials": "dummy IEEE/password; not supplied to user",
+      "size": {
+        "text": 329164,
+        "data": 1220,
+        "bss": 328780
+      }
+    },
+    {
+      "configuration": "Release",
+      "elf_sha256": "53075cb42169f1c756921b525be112b27c42b9012fea6225f2a36993f46972e5",
+      "bin_sha256": "273265f4779204ad5c5910414e7ade1c603c24ebf0b9222e3585ed71e4f26e86",
+      "bin_bytes": 193812,
+      "mcu_archive_sha256": "16bc43055c7386a8b07f5d54f58055b7add12987186f368233e6927149111159",
+      "mcu_archive_members": 595,
+      "hardware_result": "NOT RUN",
+      "example": "MqttDemo",
+      "credentials": "dummy IEEE/password; not supplied to user",
+      "size": {
+        "text": 192502,
+        "data": 1212,
+        "bss": 328776
+      }
+    },
+    {
+      "configuration": "Debug",
+      "elf_sha256": "748cb1327ef99fa2381560a1844b310fa994d8b8c4ff39d16362bb90e8185444",
+      "bin_sha256": "4053c057231cc6f9186fc8cd6d857d8a5e6d8746b979730f1ba6ed13e8e2a147",
+      "bin_bytes": 332780,
+      "mcu_archive_sha256": "f8a3af6ec9330bc9aea86679415b78a1a7175c00803ac0b9ca1755ae0bf54de0",
+      "mcu_archive_members": 595,
+      "hardware_result": "NOT RUN",
+      "example": "CoapDemo",
+      "credentials": "dummy IEEE/password; not supplied to user",
+      "size": {
+        "text": 331440,
+        "data": 1196,
+        "bss": 330124
+      }
+    },
+    {
+      "configuration": "Release",
+      "elf_sha256": "9cd4086d60da70428703a5daeebff1e5d5a62d192f9ce7a7bbbfe19303df8f51",
+      "bin_sha256": "220198405f1f6bdc8c013ed175f9b788b7438d0dd6de81884890691d62723ab4",
+      "bin_bytes": 194556,
+      "mcu_archive_sha256": "16bc43055c7386a8b07f5d54f58055b7add12987186f368233e6927149111159",
+      "mcu_archive_members": 595,
+      "hardware_result": "NOT RUN",
+      "example": "CoapDemo",
+      "credentials": "dummy IEEE/password; not supplied to user",
+      "size": {
+        "text": 193232,
+        "data": 1188,
+        "bss": 330120
+      }
+    }
+  ],
+  "hardware_retest": "NOT RUN; replacement station image requires board test.",
+  "source_sha256": {
+    "exemples/net/wifi_station_demo.cpp": "30522e2bb549d6add97c7be8cd9ef280430a60a856f799a62d33bbcbafc0e3b9",
+    "exemples/net/net_demo.cpp": "2f64939a6eaafdb04cda715acb56fb7f8ed23d923b5e3b0b069174975abf6cb9",
+    "tests/esp32/wifi_station_console_test.cpp": "e02f57dcf2bab347b818bbafcc13c43f0fd7bc67aa5d8dc6964f351064587b24",
+    "tests/net/net_demo_setup_test.cpp": "58f6859b95ffec566edeb5c7ac1f8e2ba9d1591c4c6c06c9f50f3e6c7c586f83",
+    "tests/net/net_demo_single_timer_test.cpp": "c48569c84e0b321c279b5b21b5f23d989f0fa55372a1da1839daaf609f551c76"
+  }
+}

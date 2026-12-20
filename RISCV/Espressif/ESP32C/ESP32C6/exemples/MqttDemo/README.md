@@ -43,8 +43,10 @@ protocol session using the same boot's client ID/topic.
 
 All station notifications and commands remain on the existing `AppRun` owner.
 Notifications record loss; the next foreground application pump performs
-recovery. DevNo 1 serves IP on trigger 0 and the existing 20 ms application
-pump on trigger 1. Wi-Fi owns no Timer device; native MAC/WPA deadlines read
+recovery. DevNo 1 has one trigger, numbered 0. IP owns its trigger callback;
+the timer's device event callback also queues the existing 20 ms application
+work. If IP releases the trigger during recovery, the example resumes an idle
+application tick on trigger 0 so retries continue. Wi-Fi owns no Timer device; native MAC/WPA deadlines read
 the running SYSTIMER. The station keeps the foreground queue active while
 connected and does not implement CPU sleep or Wi-Fi power saving.
 
