@@ -52,13 +52,13 @@ does not isolate which changed operation caused the timeout. The pinned
 `hal_init` also requests ready before `mac_txrx_init` disables RX.
 
 The first ready-order correction preserved the passing probe sequence. No
-descriptor has been bound at that point. After the ready acknowledgement,
-RX/MAC are stopped, PHY Wi-Fi is enabled, channel/settings are applied, and the
-descriptor list is bound before RX/MAC restart. Subsequent channel changes keep
-the reset that terminates old DMA, leave the reset controls untouched through
-ready, then stop RX/MAC for configuration. The subsequent board run below
-confirms this sequence on the first channel and repeated channel changes. The
-later channel-selection correction below places tuning before that handshake.
+descriptor had been bound at that point. After the ready acknowledgement,
+RX/MAC were stopped, PHY Wi-Fi was enabled, channel/settings were applied, and
+the descriptor list was bound before RX/MAC restart. Subsequent channel changes
+kept the reset that terminates old DMA and requested ready before applying the
+stop bits again. The subsequent board run below confirms ready with this sequence
+on the first channel and repeated channel changes. Later corrections place PHY
+tuning before that handshake and remove the whole-MAC halt during configuration.
 
 The [next board run](results/c6-packet-no-rx-2026-12-20.txt), reported after
 `77da0b6`, confirms ready on every channel 1..11 and successful cleanup. It shows
@@ -85,21 +85,21 @@ channel-change path calls it after PHY channel selection. `ic_mac_init` calls
 `pm_get_tx_blocks_retention_mask` returns all ones when no sleep blocks are being
 retained, giving the `0x00FF1000` mask used by this awake test. This operation was
 missing. The corrected test applies it after the DMA list is bound, checks the
-stop bits cleared, then performs the existing MAC/RX restart. It does not add
+stop bits cleared, then enables RX. It does not add
 vendor MAC functions to the image.
 
 SRAM policy and `+CA8` are included in fault/final snapshots. Channel changes
 also print raw event, next/last descriptor, first descriptor control and block
 control, so an absent interrupt can be distinguished from an untouched RX list.
 
-### Latest board result and receiver-start audit
+### Receiver-start audit
 
 The [run reported after 6cdc5a9](results/c6-packet-sram-no-rx-2026-12-20.txt)
 confirms the SRAM region, attributes, master assignment and restoration.
 `+CA8` was zero before and after the clear on all eleven channels. There were
 still no RX events, descriptor completions or frames. The AP band/channel was
-not confirmed. Neither the SRAM request nor the block clear can be described as
-a demonstrated reception fix.
+not confirmed at that time. Neither the SRAM request nor the block clear can be
+described as a demonstrated reception fix.
 
 The pinned `libnet80211.a` (same Wi-Fi revision, SHA-256
 `8e3458bd0d3f3f2c3cf950eb3aedcf22f8939b0103e8a12defd96a845df4e8f7`)
@@ -109,8 +109,8 @@ shows `wifi_hw_start` calling `chm_init` before `ic_set_interrupt_handler`.
 `hal_init`, whose first operation is the ready request. In retained `libphy.a`,
 `chip_v7_set_chan` disables AGC, forces TX/RX off, tunes the RF, releases that
 force and enables AGC. The packet test had performed this after ready. It now
-finishes PHY channel selection before requesting ready. MAC/RX stop bits are
-still applied only after ready, and old DMA is still reset before channel reuse.
+finishes PHY channel selection before requesting ready. RX is disabled only
+after ready, and old DMA is still reset before channel reuse.
 No archive MAC routine is called. Whether this order difference caused the
 missing RX remains a hardware question.
 
@@ -146,6 +146,45 @@ Read-only radio snapshots include absolute addresses `0x600A9814` (clock gates),
 Wi-Fi enable at bit1 of `0x600A981C` and the TX/RX force field at bits11:8 of
 `0x600A0910`. Register readback is diagnostic evidence, not proof of radio clocks
 or over-the-air reception. No production implementation changes accompany it.
+
+### Latest board result and configuration sequence
+
+The [run reported after 212e63d](results/c6-packet-rx-start-no-rx-2026-12-20.txt)
+has zero hardware RX/error counters, unchanged descriptors and no RX interrupts
+on channels 1..11. PHY channel selection before ready did not establish reception.
+The maintainer subsequently confirmed a nearby 2.4 GHz, 20 MHz AP on channel 11,
+with -75 dBm at the Mac. This does not measure the signal at the C6. The binary
+hash was not supplied, and the supplied log is preserved without alteration.
+
+Every channel acknowledges `+DDC` bit0, but that bit is zero by the later
+`MAC active` print. The available reference does not establish that it should
+remain set. The new startup snapshots record the transition without making its
+later value a pass/fail condition.
+
+`hal_init` requests ready, masks/clears MAC events and calls `mac_txrx_init`.
+That operation disables RX, but neither it nor `hal_init` sets the whole-MAC
+halt mask `+C00[7:4]` during configuration. The test had added that halt after
+ready and cleared it before RX enable. This revision removes that pair; only
+RX is disabled while settings and the new descriptor list are applied. The
+old-DMA channel-change and shutdown stop/reset paths remain intact. The reference
+uses MAC halt helpers in other paths, so this is startup sequence alignment,
+not proof that halting always prevents reception or that this change fixes RX.
+
+Eight `START` snapshots record `+DDC`, `+C00`, `+080` and absolute `0x600A7030`
+after PHY tuning, ready, RX disable, common settings, HE settings, policy,
+descriptor binding and RX enable. They use 128 bytes of static storage and are
+printed after RX starts. The reads add no intervening UART waits or PHY writes.
+
+The AGC address and bit meaning were checked in Espressif's official
+[ROM ELF release 20241011](https://github.com/espressif/esp-rom-elfs/releases/tag/20241011):
+archive SHA-256 `921f000164a421c7628fbfee55b173384aafaa51883adc65cd27bf9b0af9e9a9`,
+`esp32c6_rev0_rom.elf` SHA-256
+`788e1d38724aeb8fd974fa10c4a7b089c02627d35342ce84b9e0b12b239f3551`.
+In that image, `disable_agc` sets bit29 at `0x600A7030`; `enable_agc` clears it
+and pulses bit23 at `0x600A702C`. The diagnostic reads only `0x600A7030` and
+does not invoke either routine or link code from the ROM ELF. The reported chip
+revision is 1, so these reference observations still require comparison with
+the board output. AGC control readback alone does not demonstrate reception.
 
 ## RX ownership and metadata
 

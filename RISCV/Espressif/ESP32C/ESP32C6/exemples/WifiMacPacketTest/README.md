@@ -6,19 +6,26 @@ Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
 `libespnow.a` or `libmesh.a`, and does not call their MAC functions.
 
 **Status: MAC-ready, modem SRAM policy setup and cleanup pass. RX still has no
-observed activity; TX was skipped. PHY channel selection now precedes MAC-ready,
-and hardware RX counters are logged automatically. This revision needs a board
-run; reception is not established.** The earlier
+observed activity; TX was skipped. A nearby 2.4 GHz AP on channel 11 is now
+confirmed. This revision removes the whole-MAC halt during initial configuration
+and records the ready/RX/AGC controls at each startup stage. It needs a board run;
+reception is not established.** The earlier
 [WifiMacProbe startup result](../WifiMacProbe/README.md) establishes PHY calibration
 and MAC-ready on the maintainer's C6, raw revision 1. It does not establish RX,
 TX, interrupts or the packet settings introduced here.
 
-The [latest board log](results/c6-packet-sram-no-rx-2026-12-20.txt), reported after
-`6cdc5a9`, confirms the bounded SRAM grant and exact policy restoration. MAC block
-stop bits were already zero on every channel; clearing them did not establish
-reception. Descriptors and RX interrupts remain unchanged. The flashed binary
-hash was not supplied. The nearby AP band/channel was not confirmed, so the log
-cannot distinguish an inactive receive path from no suitable signal.
+The [latest board log](results/c6-packet-rx-start-no-rx-2026-12-20.txt), reported
+after `212e63d`, still shows zero hardware RX/error counters, zero RX interrupts
+and unchanged descriptors on all eleven channels. PHY channel selection before
+ready did not establish reception. The flashed binary hash was not supplied.
+The maintainer subsequently confirmed a 2.4 GHz, 20 MHz AP on channel 11; its
+signal was -75 dBm at the Mac. That confirms a compatible AP, not the signal
+level at the C6 or a functioning C6 receiver.
+
+The preceding [SRAM setup log](results/c6-packet-sram-no-rx-2026-12-20.txt),
+reported after `6cdc5a9`, confirms the bounded SRAM grant and exact policy
+restoration. MAC block stop bits were already zero on every channel; clearing
+them did not establish reception.
 
 The startup audit found that the test selected the PHY channel after its ready
 handshake. In the pinned reference, `wifi_hw_start` calls `chm_init` (including
@@ -28,6 +35,22 @@ off. The test now completes that operation before ready, while preserving the
 reset MAC/RX controls that passed the earlier handshake tests. This is a
 source-order correction, not a board-confirmed explanation for zero RX.
 
+The next startup comparison found an additional whole-MAC halt in this test
+after the ready acknowledgement. The pinned `hal_init` keeps MAC running while
+`mac_txrx_init` disables RX and configures the engine. This revision removes
+that halt and its paired restart from initial configuration. It preserves the
+MAC stop/reset that terminates old DMA on channel changes and shutdown. This
+aligns the startup sequence with the reference; it does not prove that the
+extra halt caused the missing RX.
+
+`START` records eight stages from PHY tuning through RX enable. Each captures
+MAC-ready, MAC control, RX control and the PHY AGC control at `0x600A7030`.
+The ROM AGC-disable operation sets bit29 there; AGC-enable clears it. Captures
+are buffered and printed after RX enable rather than adding UART waits between
+the configuration operations. A ready bit changing after acknowledgement is
+recorded for comparison, not treated as a fault: its sustained value is not
+established by the available reference. These controls do not prove RF reception.
+
 `PHY channel` prints Wi-Fi enable, TX/RX force control and active clock state.
 `MAC active` prints the controls after packet initialization. `RX HW`, `RX DROP`
 and `RX BB` report hardware counters at each channel exit, including channel 11,
@@ -35,7 +58,7 @@ and on a fault. They can expose receive/abort/error activity even with no DMA
 completion. The final/fault dump also captures active radio clocks and PHY
 controls before reset. These diagnostics read state; they do not change clock,
 PHY, UART or interrupt drivers. The
-[managed build record](results/managed-rx-start-2026-12-20.json) records the checks
+[managed build record](results/managed-mac-init-2026-12-20.json) records the checks
 and image hashes for this revision.
 
 The [second packet-test log](results/c6-packet-no-rx-2026-12-20.txt), reported
@@ -66,14 +89,13 @@ reported. Some fault-dump lines are truncated in the supplied log; they are
 preserved as received.
 
 That implementation stopped MAC/RX before requesting ready and unnecessarily
-reset MAC again between calibration and the first channel. The corrected first
-channel follows WifiMacProbe: reset, calibrate, request ready with reset controls,
-then stop RX/MAC while configuring and binding descriptors. Later channel changes
-still reset MAC to terminate old DMA, but request ready before applying stop bits
-again. That revision deferred PHY Wi-Fi enable and channel selection until after
-ready; the current revision moves those two operations before ready as described
-above. Each channel prints the control values before the request and a separate
-ready result. The 10 ms ready deadline is unchanged.
+reset MAC again between calibration and the first channel. The first correction
+followed WifiMacProbe through the ready acknowledgement, then stopped RX/MAC to
+configure the engine. It passed ready but had no RX. The subsequent revisions
+moved PHY channel selection before ready and removed the whole-MAC halt during
+configuration as described above. Later channel changes still stop/reset old
+DMA before reusing the descriptors. Each channel prints the control values
+before the request and a separate ready result. The 10 ms deadline is unchanged.
 
 The bench now selects the UART's existing non-dropping FIFO mode and paces the
 register/descriptor dump at one line per millisecond at 1 Mbaud. This corrects

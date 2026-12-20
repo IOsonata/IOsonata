@@ -108,6 +108,25 @@ typedef struct {
 	uint32_t Set;
 } MacSetting_t;
 
+typedef enum {
+	MAC_START_PHY,
+	MAC_START_READY,
+	MAC_START_RX_OFF,
+	MAC_START_COMMON,
+	MAC_START_HE,
+	MAC_START_POLICY,
+	MAC_START_BUFFERS,
+	MAC_START_RX_ON,
+	MAC_START_COUNT,
+} MacStartStage_t;
+
+typedef struct {
+	uint32_t Ready;
+	uint32_t Control;
+	uint32_t Rx;
+	uint32_t Agc;
+} MacStartState_t;
+
 static_assert(sizeof(MacDescriptor_t) == 12, "C6 DMA descriptor size");
 static_assert(sizeof(MacDmaMemory_t) == 16784, "C6 bounded DMA allocation");
 static_assert(offsetof(MacDmaMemory_t, RxMem) % 4 == 0, "C6 RX buffer alignment");
@@ -170,6 +189,10 @@ static const unsigned s_RxCounterRegisters[] = {
 	0x384, 0x388, 0x310, 0x318, 0x320, 0x324,
 };
 static uint32_t s_DumpRxCounters[sizeof(s_RxCounterRegisters) / sizeof(s_RxCounterRegisters[0])];
+static MacStartState_t s_StartState[MAC_START_COUNT];
+static const char * const s_StartNames[MAC_START_COUNT] = {
+	"PHY", "ready", "RX-off", "common", "HE", "policy", "buffers", "RX-on",
+};
 
 static void MacDispatch(uint32_t Evt, void *pCtx);
 
@@ -191,6 +214,30 @@ static void MacModify(unsigned Offset, uint32_t Clear, uint32_t Set)
 static void MacFence(void)
 {
 	__asm__ volatile ("fence iorw, iorw" ::: "memory");
+}
+
+static void MacStartCapture(MacStartStage_t Stage)
+{
+	// Capture without UART delays between initialization operations. The
+	// ROM enable_agc clears bit29 here; these reads never change PHY state.
+	s_StartState[Stage].Ready = MacRead(MAC_READY);
+	s_StartState[Stage].Control = MacRead(MAC_CONTROL);
+	s_StartState[Stage].Rx = MacRead(MAC_RX_CONTROL);
+	s_StartState[Stage].Agc = *(volatile uint32_t *)0x600A7030U;
+}
+
+static void MacStartPrint(void)
+{
+	unsigned i;
+
+	for (i = 0; i < MAC_START_COUNT; i++)
+	{
+		SysLogPrintf(SysLogGet(), "START %s ready=%08lx control=%08lx RX=%08lx AGC=%08lx\r\n",
+			s_StartNames[i], (unsigned long)s_StartState[i].Ready,
+			(unsigned long)s_StartState[i].Control, (unsigned long)s_StartState[i].Rx,
+			(unsigned long)s_StartState[i].Agc);
+		msDelay(1);
+	}
 }
 
 uint32_t WifiMacPacketCycles(void)
@@ -365,7 +412,9 @@ static void MacPacketInit(void)
 	uint8_t mac[6];
 
 	MacCommonInit();
+	MacStartCapture(MAC_START_COMMON);
 	MacHeInit();
+	MacStartCapture(MAC_START_HE);
 	for (i = 0; i < 6; i++)
 	{
 		MacWrite(0x120 + i * 4, filters[i][0]);
@@ -407,6 +456,7 @@ static void MacPacketInit(void)
 	MacWrite(0x05C, (uint32_t)mac[0] | ((uint32_t)mac[1] << 8) |
 		((uint32_t)mac[2] << 16) | ((uint32_t)mac[3] << 24));
 	MacWrite(0x060, (uint32_t)mac[4] | ((uint32_t)mac[5] << 8) | 0x10000);
+	MacStartCapture(MAC_START_POLICY);
 }
 
 static bool MacDescriptorValid(const MacDescriptor_t *pDesc)
@@ -1033,6 +1083,7 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	// finish that PHY operation before establishing MAC-ready for this run.
 	phy_wifi_enable_set(1);
 	chip_v7_set_chan(Channel, 0);
+	MacStartCapture(MAC_START_PHY);
 	SysLogPrintf(SysLogGet(), "PHY channel=%u WiFi=%08lx TXRX=%08lx clocks=%08lx map=%08lx\r\n",
 		Channel, (unsigned long)*(volatile uint32_t *)0x600A981CU,
 		(unsigned long)*(volatile uint32_t *)0x600A0910U,
@@ -1051,11 +1102,15 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	}
 	SysLogPrintf(SysLogGet(), "PASS MAC ready; value=%08lx\r\n",
 		(unsigned long)MacRead(MAC_READY));
-	// Only after ready, stop RX/MAC while configuring and binding the list.
+	MacStartCapture(MAC_START_READY);
+	// hal_init leaves the MAC running while mac_txrx_init disables RX.
+	// There is no old DMA after reset. Do not insert a whole-MAC halt
+	// between the ready acknowledgement and the packet configuration.
 	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
-	MacModify(MAC_CONTROL, 0, 0xF0);
+	MacStartCapture(MAC_START_RX_OFF);
 	MacPacketInit();
 	MacBuffersInit();
+	MacStartCapture(MAC_START_BUFFERS);
 	// hal_mac_init clears the RX stop bit and all non-retained TX block
 	// stop bits. This awake test retains no sleeping TX blocks.
 	blocksBefore = MacRead(MAC_BLOCK_CONTROL);
@@ -1077,9 +1132,10 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	MacModify(MAC_TX_DONE_CLEAR, 0, 1);
 	s_bActive = true;
 	MacFence();
-	MacModify(MAC_CONTROL, 0xF0, 0);
 	MacModify(MAC_RX_CONTROL, 0, MAC_RX_ENABLE);
 	MacWrite(MAC_IRQ_ENABLE, MAC_IRQ_MASK);
+	MacStartCapture(MAC_START_RX_ON);
+	MacStartPrint();
 	SysLogPrintf(SysLogGet(), "MAC active; control=%08lx RX=%08lx ready=%08lx policy=%08lx\r\n",
 		(unsigned long)MacRead(MAC_CONTROL), (unsigned long)MacRead(MAC_RX_CONTROL),
 		(unsigned long)MacRead(MAC_READY), (unsigned long)MacRead(0x0E4));
