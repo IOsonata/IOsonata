@@ -321,9 +321,8 @@ void TestScanClampWindowLeInterval()
 }
 
 // LE Set Extended Scan Enable 7.8.65: Enable(1) Filter_Duplicates(1)
-// Duration(2) Period(2). A zeroed configuration keeps the duplicate filter
-// on; bNoDupFilter turns it off so packets from one advertiser that differ
-// only by their data are all reported.
+// Duration(2) Period(2). A zeroed configuration reports every packet;
+// BTSCAN_OPT_DUPLICATE_FILTER asks the controller to drop repeated reports.
 void TestScanDupFilter()
 {
 	uint8_t addr[6] = {};
@@ -338,11 +337,11 @@ void TestScanDupFilter()
 	if (se != nullptr)
 	{
 		CHECK(se->Param[0] == 1);
-		CHECK(se->Param[1] == 1);
+		CHECK(se->Param[1] == 0);
 	}
 
 	Setup(BTADDR_TYPE_PUBLIC, addr);
-	cfg.bNoDupFilter = true;
+	cfg.Options = BTSCAN_OPT_DUPLICATE_FILTER;
 	CHECK(BtGapScanInit(&cfg) == true);
 	CHECK(BtGapScanStart(nullptr, 0) == true);
 
@@ -351,12 +350,12 @@ void TestScanDupFilter()
 	if (se != nullptr)
 	{
 		CHECK(se->Param[0] == 1);
-		CHECK(se->Param[1] == 0);
+		CHECK(se->Param[1] == 1);
 	}
 
 	// Back to the default for the next scan configuration.
 	Setup(BTADDR_TYPE_PUBLIC, addr);
-	cfg.bNoDupFilter = false;
+	cfg.Options = 0;
 	CHECK(BtGapScanInit(&cfg) == true);
 	CHECK(BtGapScanStart(nullptr, 0) == true);
 
@@ -364,7 +363,7 @@ void TestScanDupFilter()
 	CHECK(se != nullptr);
 	if (se != nullptr)
 	{
-		CHECK(se->Param[1] == 1);
+		CHECK(se->Param[1] == 0);
 	}
 }
 

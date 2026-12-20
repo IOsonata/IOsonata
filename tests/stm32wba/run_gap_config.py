@@ -97,13 +97,13 @@ int main() {
  assert(BtGapScanStart(nullptr, 0) && addressType == 1);
  sc.Param.OwnAddrType = BTADDR_TYPE_PUBLIC;
  assert(BtGapScanInit(&sc));
- assert(BtGapScanStart(nullptr, 0) && addressType == 0 && filterDup == 1);
- sc.bNoDupFilter = true;
- assert(BtGapScanInit(&sc));
- assert(BtGapScanStart(nullptr, 0) && filterDup == 0);
- sc.bNoDupFilter = false;
+ assert(BtGapScanStart(nullptr, 0) && addressType == 0 && filterDup == 0);
+ sc.Options = BTSCAN_OPT_DUPLICATE_FILTER;
  assert(BtGapScanInit(&sc));
  assert(BtGapScanStart(nullptr, 0) && filterDup == 1);
+ sc.Options = 0;
+ assert(BtGapScanInit(&sc));
+ assert(BtGapScanStart(nullptr, 0) && filterDup == 0);
  sc.Param.OwnAddrType = BTADDR_TYPE_RAND;
  configStatus = 1;
  assert(BtGapScanInit(&sc) && s_OwnAddrType == 1); // already configured: no rewrite
