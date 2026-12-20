@@ -34,11 +34,9 @@ SOFTWARE.
 
 #include <assert.h>
 #include <string.h>
-#include "wifi_esp32c6.h"
+#include "wifi_sta_esp32c6.h"
 
-static int (*s_Rx)(void *, uint16_t, void *);
 static int s_Status;
-static int s_Freed;
 static int s_Received;
 static int s_Changes;
 static uint8_t s_Tx[NET_INTRF_FRAME_SIZE];
@@ -49,42 +47,21 @@ bool Esp32WifiProcess(void)
 {
 	if (s_PendingFrame)
 	{
-		s_Rx(s_PendingFrame, 64, &s_Freed);
+		Esp32WifiReceive(s_PendingFrame, 64);
 		s_PendingFrame = nullptr;
 	}
 	return false;
 }
 
-extern "C" int esp_wifi_get_mac(int Id, uint8_t *pMac)
+void Esp32PhyMac(uint8_t *pMac)
 {
-	assert(Id == 0);
 	memcpy(pMac, s_Mac, sizeof(s_Mac));
-
-	return 0;
 }
 
-extern "C" int esp_wifi_internal_reg_rxcb(int Id, int (*Cb)(void *, uint16_t, void *))
+int Esp32WifiFrameSend(const uint8_t *pData, size_t Len, bool Eapol)
 {
-	assert(Id == 0);
-	if (!s_Status)
-	{
-		s_Rx = Cb;
-	}
-
-	return s_Status;
-}
-
-extern "C" void esp_wifi_internal_free_rx_buffer(void *pBuffer)
-{
-	assert(pBuffer == &s_Freed);
-	s_Freed++;
-}
-
-extern "C" int esp_wifi_internal_tx(int Id, void *pData, uint16_t Len)
-{
-	assert(Id == 0 && Len >= 14 && Len <= sizeof(s_Tx));
+	assert(!Eapol && Len >= 14 && Len <= sizeof(s_Tx));
 	memcpy(s_Tx, pData, Len);
-
 	return s_Status;
 }
 
@@ -112,8 +89,6 @@ int main(void)
 	uint8_t rx[sizeof(frame)];
 	int i;
 
-	s_Status = -1;
-	assert(!Esp32WifiAttach(&sta, Event) && !s_Rx && !dev->pDevData);
 	s_Status = 0;
 	assert(Esp32WifiAttach(&sta, Event));
 	assert(!Esp32WifiAttach(&other, Event) && !Esp32WifiDetach(&other));
@@ -121,7 +96,7 @@ int main(void)
 	assert(dev->Type == DEVINTRF_TYPE_WIFI && DeviceIntrfGetHandle(dev) == &sta);
 	assert(!NetIntrfLinkUp(&sta) && !sta.PollLink);
 	assert(!DeviceIntrfTx(dev, 0, frame, sizeof(frame)));
-	s_Rx(frame, 64, &s_Freed);
+	Esp32WifiReceive(frame, 64);
 	Esp32WifiLink(&sta, true);
 	Esp32WifiLink(&sta, true);
 	assert(s_Changes == 1 && NetIntrfLinkUp(&sta) && !DeviceIntrfGetRate(dev));
@@ -133,23 +108,23 @@ int main(void)
 	frame[1513] = 42;
 	assert(DeviceIntrfTx(dev, 0, frame, sizeof(frame)) == sizeof(frame));
 	assert(!memcmp(s_Tx, frame, sizeof(frame)));
-	s_Rx(frame, 13, &s_Freed);
-	s_Rx(frame, sizeof(frame) + 1, &s_Freed);
+	Esp32WifiReceive(frame, 13);
+	Esp32WifiReceive(frame, sizeof(frame) + 1);
 	for (i = 0; i < 5; i++)
 	{
 		frame[0] = i;
-		s_Rx(frame, sizeof(frame), &s_Freed);
+		Esp32WifiReceive(frame, sizeof(frame));
 	}
-	assert(s_Freed == 8 && s_Received == 4);
+	assert(s_Received == 4);
 	for (i = 0; i < 4; i++)
 	{
 		assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == sizeof(rx));
 		assert(rx[0] == i && rx[1513] == 42);
 	}
-	s_Rx(frame, 64, &s_Freed);
+	Esp32WifiReceive(frame, 64);
 	assert(!DeviceIntrfRx(dev, 0, rx, 63));
 	assert(!DeviceIntrfRx(dev, 0, rx, sizeof(rx)));
-	s_Rx(frame, 64, &s_Freed);
+	Esp32WifiReceive(frame, 64);
 	Esp32WifiLink(&sta, false);
 	Esp32WifiLink(&sta, true);
 	assert(!DeviceIntrfRx(dev, 0, rx, sizeof(rx)));
@@ -162,15 +137,12 @@ int main(void)
 	s_PendingFrame = frame;
 	assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == 64);
 	assert(!s_PendingFrame && !memcmp(frame, rx, 64));
-	s_Status = -1;
-	assert(!Esp32WifiDetach(&sta) && NetIntrfLinkUp(&sta));
-	s_Status = 0;
-	assert(Esp32WifiDetach(&sta) && !s_Rx && !DeviceIntrfGetHandle(dev));
+	assert(Esp32WifiDetach(&sta) && !DeviceIntrfGetHandle(dev));
 	assert(Esp32WifiAttach(&other, Event));
 	Esp32WifiLink(&other, true);
 	assert(!DeviceIntrfTx(dev, 0, frame, 64));
 	DeviceIntrfPowerOff(&other.DevIntrf);
-	assert(!s_Rx && !NetIntrfLinkUp(&other));
+	assert(!NetIntrfLinkUp(&other));
 
 	return 0;
 }

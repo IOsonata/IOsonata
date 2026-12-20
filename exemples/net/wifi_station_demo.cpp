@@ -65,12 +65,6 @@ static const UARTCfg_t s_UartCfg = {
 	.TxMemSize = sizeof(s_UartTx),
 	.pTxMem = s_UartTx,
 };
-static const TimerCfg_t s_WifiTimerCfg = {
-	.DevNo = WIFI_TIMER_DEVNO,
-	.ClkSrc = TIMER_CLKSRC_DEFAULT,
-	.Freq = 1000000,
-	.IntPrio = 2,
-};
 static const TimerCfg_t s_IpTimerCfg = {
 	.DevNo = IP_TIMER_DEVNO,
 	.ClkSrc = TIMER_CLKSRC_DEFAULT,
@@ -99,7 +93,7 @@ static const WifiCfg_t s_WifiCfg = {
 	.DevNo = WIFI_DEVNO,
 	.pPools = s_Pools,
 	.PoolCount = sizeof(s_Pools) / sizeof(s_Pools[0]),
-	.pTimerCfg = &s_WifiTimerCfg,
+	.pTimerCfg = nullptr,
 	.Country = WIFI_DEMO_COUNTRY,
 	.WifiEvtCB = StationEvent,
 };

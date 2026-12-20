@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	wifi_mac_packet_format.h
 
-@brief	C6 diagnostic packet bounds and 802.11 discovery frame format.
+@brief	C6 packet bounds and 802.11 discovery frame format.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 20, 2026
@@ -38,7 +38,7 @@ SOFTWARE.
 #include <stdint.h>
 #include <stddef.h>
 
-// Private to WifiMacPacketTest. No vendor descriptor or stack ABI is exposed.
+// Private to the C6 station and packet acceptance test. No vendor descriptor or stack ABI is exposed.
 typedef struct {
 	const uint8_t *pFrame;
 	size_t Length;                 // Excludes stripped FCS and DMA padding.

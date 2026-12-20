@@ -3,7 +3,7 @@
 # Copyright (c) 2026 I-SYST inc.
 """GNU compile/link checks of C6 Wi-Fi examples using managed project sources/options.
 
-Builds the production sources needed by this example, with pinned radio archives
+Builds the production sources needed by this example, with the pinned PHY archive
 and external lwIP; no radio/hardware fixtures. Does not invoke Eclipse or build
 unrelated optional IOsonata components.
 """
@@ -70,8 +70,12 @@ def main():
                         default=['WifiStationDemo'])
     args = parser.parse_args()
     manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
-    for group in manifest.values():
+    for group_name, group in manifest.items():
+        if group_name == 'esp32-wifi-lib':
+            continue
         for item in group['files'].values():
+            if item['path'].endswith(('rom.pp.ld', 'rom.net80211.ld')):
+                continue
             p = ROOT.parent / 'external/esp32-wifi' / item['path']
             assert hashlib.sha256(p.read_bytes()).hexdigest() == item['sha256'], p
     library = BASE / 'lib/ioc'
@@ -148,6 +152,8 @@ def build_example(prefix, out, flags, archive, app, mode, count):
              '-L' + str(ROOT / 'RISCV/ldscript'), *scripts, *other,
              '-Wl,--gc-sections,-Map=' + str(elf.with_suffix('.map')),
              '--specs=nano.specs', '--specs=nosys.specs', *libs, '-Wl,--end-group', '-o', elf])
+        mapping = elf.with_suffix('.map').read_text()
+        assert not re.search(r'lib(?:core|net80211|pp|espnow|mesh)\.a\b', mapping), 'Vendor MAC linked'
         symbols = run([prefix + 'nm', '-C', elf])
         assert re.search(r'^42000008 T ResetEntry$', symbols, re.M), 'Direct Boot entry'
         required = ['UARTInit', 'TimerInit']

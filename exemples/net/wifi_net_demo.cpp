@@ -14,8 +14,6 @@
 
 #define WIFI_DEMO_WAIT_MS 30000U
 
-static_assert(WIFI_TIMER_DEVNO != NET_DEMO_TIMER_DEVNO,
-	"Wi-Fi owns its protocol timer; IP and application processing share another timer");
 
 enum WifiDemoState {
 	WIFI_DEMO_IDLE,
@@ -28,12 +26,6 @@ enum WifiDemoState {
 };
 
 static void StationEvent(WifiDev_t *, WIFI_EVT, const WifiEvtData_t *, void *);
-static const TimerCfg_t s_WifiTimerCfg = {
-	.DevNo = WIFI_TIMER_DEVNO,
-	.ClkSrc = TIMER_CLKSRC_DEFAULT,
-	.Freq = 1000000,
-	.IntPrio = NET_DEMO_INT_PRIO,
-};
 // Initial C6 pool profile. Verify its high-water demand on the board before
 // reducing it. All radio and supplicant allocations use these fixed buffers.
 alignas(8) static uint8_t s_Pool64[64 * 32];
@@ -56,7 +48,7 @@ static const WifiCfg_t s_WifiCfg = {
 	.DevNo = WIFI_DEVNO,
 	.pPools = s_Pools,
 	.PoolCount = sizeof(s_Pools) / sizeof(s_Pools[0]),
-	.pTimerCfg = &s_WifiTimerCfg,
+	.pTimerCfg = nullptr,
 	.Country = WIFI_DEMO_COUNTRY,
 	.WifiEvtCB = StationEvent,
 };

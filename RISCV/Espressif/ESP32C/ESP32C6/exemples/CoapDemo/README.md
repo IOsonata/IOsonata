@@ -10,7 +10,7 @@ implements the existing application-only `NetDemoCustom*` hooks.
 
 1. From the repository root, run `python3 Installer/install_esp32_wifi.py`.
    Keep lwIP 2.2.0 in `external/lwip` beside IOsonata. The pinned package
-   supplies the required radio archives and selected sources; no full ESP-IDF
+   supplies the retained PHY archive and selected WPA sources; no full ESP-IDF
    installation is required.
 2. Edit [src/wifi_config.h](src/wifi_config.h): country, test AP SSID and password.
    An empty SSID leaves the network stopped and prints a configuration message.
@@ -20,8 +20,8 @@ implements the existing application-only `NetDemoCustom*` hooks.
 3. Set the peer in [src/board.h](src/board.h), as described below.
 4. Import `ESP32C6/lib/ioc` and this `ioc` directory into IOcomposer. Build the
    library first, then `CoapDemo`, with matching Debug or Release configurations.
-   The application links the existing MCU archive and pinned radio archive
-   group. Project References remain empty. The normal Direct Boot linker
+   The application links the MCU archive and PHY archive, without the
+   Espressif MAC archives. Project References remain empty. The normal Direct Boot linker
    script and post-build step produce the `.bin` image.
 5. Connect a 3.3 V UART adapter to GPIO16 TX, GPIO17 RX and common ground.
    Open **1000000 baud, 8N1**, program using the normal C6 Direct Boot procedure
@@ -51,10 +51,14 @@ peer rate controls across transport recovery.
 
 All station notifications and commands remain on the existing `AppRun` owner.
 Notifications record loss; the next foreground application pump performs
-recovery. Timer DevNo 0 remains the radio protocol timer. DevNo 1 serves IP on
-trigger 0 and the existing 20 ms application pump on trigger 1. Association,
-DHCP and reconnect delays compare the existing millisecond clock; no additional
-timer device is allocated for them.
+recovery. DevNo 1 serves IP on trigger 0 and the existing 20 ms application
+pump on trigger 1. Wi-Fi owns no Timer device; native MAC/WPA deadlines read
+the running SYSTIMER. The station keeps the foreground queue active while
+connected and does not implement CPU sleep or Wi-Fi power saving.
+
+Use a 2.4 GHz WPA2-CCMP AP on channel 1..11 with the legacy 1 Mbps rate enabled.
+The initial native MAC uses 20 MHz and unaggregated legacy frames. PMF is
+supported. See the [native profile](../../../../../../docs/networking.md#esp32-c6-wi-fi).
 
 An ordinary AP disconnect prints its reason and retries association after 30
 seconds, retaining the initialized station and IP service. Connection or DHCP
@@ -90,16 +94,17 @@ python3 tests/esp32/check_wifi_station.py --output /tmp/c6-wifi-check
 
 Use `--prefix /path/to/riscv-none-elf-` when needed. It includes the actual
 protocol applications at O0/O2 under ASan/UBSan, Wi-Fi setup/recovery tests,
-station/frame/lwIP packet checks and Debug/Release firmware links for all three
+native association/WPA/encrypted-frame/lwIP checks and Debug/Release firmware links for all three
 C6 Wi-Fi examples. Both empty and dummy configured credentials are built.
 No GitHub workflow is invoked.
 
 The setup tests replace public hardware/IP/socket calls and test application
 policy. The packet tests run the real station owner, notifications, frame
-driver and lwIP with an independent peer; hardware acquisition and radio
-processing are modeled. GNU firmware checks use managed source links and real
-production objects, but do not run Eclipse. No C6 board association, traffic,
-recovery or performance result is claimed.
+driver and lwIP with an independent peer; the packet engine hardware boundary, entropy and elapsed time are modeled. GNU firmware checks use managed source links and real
+production objects, but do not run Eclipse. The complete MCU library and managed examples are also built with Eclipse;
+see the [build record](../WifiStationDemo/results/native-station-2026-12-20.json).
+C6 station association, traffic, recovery and performance remain unverified
+on hardware.
 
 See [generic protocol examples](../../../../../../docs/network-protocol-examples.md)
 and [station diagnostics](../WifiStationDemo/README.md).

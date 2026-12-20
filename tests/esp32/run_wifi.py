@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory(prefix='esp32-wifi-') as directory:
     for opt in ('-O0', '-O2'):
         binary = Path(directory) / 'wifi'
         flags = [opt, '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
-                 '-Iinclude', '-IRISCV/Espressif/ESP32C/ESP32C6/lib/include']
+                 '-Iinclude', '-IRISCV/Espressif/include', '-IRISCV/Espressif/ESP32C/ESP32C6/lib/include']
         fifo = Path(directory) / 'cfifo.o'
         subprocess.run(['gcc', '-std=gnu17', *flags, '-c', 'src/cfifo.c', '-o', fifo],
                        cwd=ROOT, check=True)

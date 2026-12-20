@@ -1,0 +1,39 @@
+RUN native
+RUN memory
+RUN system
+RUN logging
+PASS system
+RUN phy
+PASS memory
+RUN regulatory
+PASS regulatory
+RUN packet_format
+PASS logging
+RUN frames
+PASS packet_format
+RUN crypto
+PASS frames
+RUN device
+PASS phy
+RUN ip_packets
+PASS device
+RUN application_setup
+PASS application_setup
+RUN protocol_examples
+PASS ip_packets
+RUN firmware
+PASS native
+PASS firmware
+PASS crypto
+PASS protocol_examples
+14/14 checks passed; logs: <output>
+
+Debug: 20 MAC event/DMA/start cases PASS; RF NOT MODELED
+Release: 20 MAC event/DMA/start cases PASS; RF NOT MODELED
+
+WifiStationDemo Debug native managed link PASS; hardware NOT RUN
+WifiStationDemo Release native managed link PASS; hardware NOT RUN
+MqttDemo Debug native managed link PASS; hardware NOT RUN
+MqttDemo Release native managed link PASS; hardware NOT RUN
+CoapDemo Debug native managed link PASS; hardware NOT RUN
+CoapDemo Release native managed link PASS; hardware NOT RUN

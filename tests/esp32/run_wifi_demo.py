@@ -6,7 +6,7 @@
 The test replaces station, IP/socket, Crypto entropy and clock operations.
 It checks the application's connection and recovery decisions, not the
 underlying MCU drivers, network stack, RF operation or hardware timing.
-Use run_wifi_ip.py for actual station/frame/lwIP packet integration.
+Use run_wifi_native.py for actual station/frame/lwIP packet integration.
 """
 import os
 from pathlib import Path

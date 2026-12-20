@@ -96,7 +96,7 @@ typedef struct {
 	int DevNo;
 	const WifiMemPoolCfg_t *pPools;
 	uint32_t PoolCount;
-	const TimerCfg_t *pTimerCfg;	//!< Unused protocol timer, owned until Close.
+	const TimerCfg_t *pTimerCfg;	//!< Optional target timer configuration; nullptr for the native C6 MAC.
 	char Country[3];				//!< Two-letter country code, terminated.
 	DevIntrfEvtHandler_t EvtCB;
 	WifiEvtHandler_t WifiEvtCB;

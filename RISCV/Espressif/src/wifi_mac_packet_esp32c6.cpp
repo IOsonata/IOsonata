@@ -34,6 +34,7 @@ SOFTWARE.
 
 #include <string.h>
 #include "app_evt_handler.h"
+#include "net/wifi.h"
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
 #include "interrupt_esp32.h"
@@ -84,7 +85,7 @@ extern "C" void phy_disable_low_rate(void);
 #define MAC_RX_COUNT         8U
 #define MAC_RX_BYTES         2048U
 #define MAC_RX_FRAME_MAX     4096U
-#define MAC_TX_BYTES         256U
+#define MAC_TX_BYTES         2048U
 #define MAC_GUARD            0xDEADBEEFU
 #define MAC_TX_TIMEOUT_MS    500U
 
@@ -130,7 +131,7 @@ typedef struct {
 } MacStartState_t;
 
 static_assert(sizeof(MacDescriptor_t) == 12, "C6 DMA descriptor size");
-static_assert(sizeof(MacDmaMemory_t) == 16784, "C6 bounded DMA allocation");
+static_assert(sizeof(MacDmaMemory_t) == 18576, "C6 bounded DMA allocation");
 static_assert(offsetof(MacDmaMemory_t, RxMem) % 4 == 0, "C6 RX buffer alignment");
 static_assert(offsetof(MacDmaMemory_t, TxMem) % 4 == 0, "C6 TX buffer alignment");
 alignas(4) static MacDmaMemory_t s_Dma;
@@ -154,6 +155,7 @@ static bool s_bBuffers;
 static bool s_bRearm;
 static bool s_bFault;
 static bool s_bTx;
+static bool s_bProcessing;
 static bool s_bAck;
 static uint32_t s_TxStart;
 static uint32_t s_Cpu;
@@ -675,6 +677,7 @@ static void MacFail(const char *pReason)
 	MacCapture();
 	// Disable is not used as a DMA drain guarantee. Reset terminates DMA.
 	Esp32C6WifiReset();
+	s_bTx = false;
 	SysLogPrintf(SysLogGet(), "FAIL packet engine: %s\r\n", pReason);
 	MacPrintCapture("FAULT");
 	if (s_Cfg.Fault != nullptr)
@@ -929,7 +932,7 @@ static void MacQueue(void)
 	if (!s_bQueued)
 	{
 		s_bQueued = true;
-		if (!AppEvtHandlerQue(0, nullptr, MacDispatch))
+		if (!WifiEvtQue(0, nullptr, MacDispatch))
 		{
 			s_bQueued = false;
 		}
@@ -959,19 +962,23 @@ static void MacInterrupt(void)
 	MacQueue();
 }
 
-static void MacDispatch(uint32_t Evt, void *pCtx)
+static void MacDispatch(uint32_t, void *)
+{
+	s_bQueued = false;
+	WifiMacPacketProcess();
+}
+
+void WifiMacPacketProcess(void)
 {
 	uint32_t events;
 	uint32_t result;
 	uint32_t errors;
 
-	(void)Evt;
-	(void)pCtx;
-	s_bQueued = false;
-	if (!s_bActive || !s_bPending || s_bHoldRx)
+	if (s_bProcessing || !s_bActive || !s_bPending || s_bHoldRx)
 	{
 		return;
 	}
+	s_bProcessing = true;
 	events = s_PendingEvents;
 	MacWrite(MAC_IRQ_CLEAR, events & MAC_IRQ_MASK);
 	s_PendingEvents = 0;
@@ -997,6 +1004,7 @@ static void MacDispatch(uint32_t Evt, void *pCtx)
 	if (errors)
 	{
 		MacFail("TX queue hardware error");
+		s_bProcessing = false;
 		return;
 	}
 	if (events & MAC_IRQ_RX)
@@ -1009,6 +1017,7 @@ static void MacDispatch(uint32_t Evt, void *pCtx)
 		// RX must let the bench check channel and TX completion deadlines.
 		s_bRearm = true;
 	}
+	s_bProcessing = false;
 }
 
 static bool MacStorageValid(const void *pMemory, size_t Size)
@@ -1031,13 +1040,18 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	{
 		return false;
 	}
+	s_bFault = false;
+	s_bHoldRx = false;
+	s_bBuffers = false;
+	s_bRearm = false;
+	s_Stats = {};
 	s_Cfg = *pCfg;
 	s_Cpu = SystemCoreClockGet();
 	s_Mie = MacMie();
 	// The bench enables UART IRQs first; preserve that running CPU state.
 	if (s_Mie == 0 || s_Cpu == 0)
 	{
-		SysLogPrintf(SysLogGet(), "FAIL packet bench requires running UART interrupts\r\n");
+		SysLogPrintf(SysLogGet(), "FAIL packet engine requires enabled interrupts\r\n");
 		return false;
 	}
 	if (!MacStorageValid(&s_Dma, sizeof(s_Dma)))
@@ -1110,7 +1124,7 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	{
 		return false;
 	}
-	// CPU1 is reserved by this standalone bench; UART0 uses CPU2.
+	// The C6 MAC owns CPU1; UART0 uses CPU2. The router checks ownership.
 	if (!Esp32EnableSourceIrq(MAC_IRQ_SOURCE, MAC_IRQ_CPU, 1, MacInterrupt))
 	{
 		SysLogPrintf(SysLogGet(), "FAIL MAC interrupt route\r\n");
@@ -1428,4 +1442,44 @@ bool WifiMacPacketPowerOff(void)
 		clocks ? "PASS" : "FAIL", cpu ? "PASS" : "FAIL", mie ? "PASS" : "FAIL");
 	SysLogPrintf(SysLogGet(), "%s modem SRAM policy restored\r\n", ram ? "PASS" : "FAIL");
 	return guards && quiet && clocks && cpu && mie && ram;
+}
+
+// Station policy follows the pinned hal_mac_set_bssid / hal_mac_rx_set_policy
+// and hal_sniffer_disable sequences. Hardware performs immediate ACKs; frame
+// authentication and replay checks remain with the foreground station owner.
+bool WifiMacPacketStation(const uint8_t *pBssid)
+{
+	uint32_t low;
+	uint32_t high;
+
+	if (!s_bActive || s_bTx || s_bProcessing)
+	{
+		return false;
+	}
+	if (!pBssid)
+	{
+		MacModify(0x004, 0x80000000U, 0);
+		MacModify(0x0E4, 0x38F, 0x20000);
+		return true;
+	}
+	low = (uint32_t)pBssid[0] | ((uint32_t)pBssid[1] << 8) |
+		((uint32_t)pBssid[2] << 16) | ((uint32_t)pBssid[3] << 24);
+	high = (uint32_t)pBssid[4] | ((uint32_t)pBssid[5] << 8);
+	MacModify(0x004, 0x80000000U, 0);
+	MacWrite(0x000, low);
+	MacModify(0x004, 0x4000FFFFU, high | 0x80000000U);
+	MacModify(0x0D8, 0x410, 2);
+	MacModify(0x060, 0, 0x10000);
+	MacModify(0x0E4, 0x20000, 0x38F);
+	return true;
+}
+
+bool WifiMacPacketBusy(void)
+{
+	return s_bTx;
+}
+
+bool WifiMacPacketOwned(void)
+{
+	return s_bClocks;
 }

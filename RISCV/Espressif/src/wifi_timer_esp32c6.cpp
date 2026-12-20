@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	wifi_timer_esp32c6.cpp
 
-@brief	ESP32-C6 Wi-Fi software timers on the IOsonata Timer interface.
+@brief	Foreground WPA deadlines on the existing C6 SYSTIMER count.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 17, 2026
@@ -32,381 +32,182 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
-#include "coredev/interrupt.h"
-#include "coredev/timer.h"
-#include "net/wifi.h"
-#include "wifi_osi_esp32c6.h"
+#include "wifi_sta_esp32c6.h"
 
-// ESP-IDF v5.5.1 ETSTimer layout. As in ets_timer_legacy.c, Expire holds
-// the initialized marker and Arg holds the private timer, not the callback
-// argument. Repeated setfn retains the first callback until done.
-typedef struct WifiTimer {
-	Esp32WifiEtsTimer_t *pOwner;
-	struct WifiTimer *pNext;
-	uint64_t Deadline;
-	uint64_t Period;
+// Upstream eloop uses this private ABI. Every caller is the same foreground
+// owner; no radio ISR calls timer functions in the independent MAC.
+typedef struct {
+	void *pOwner;
 	void (*Handler)(void *);
 	void *pArg;
-} WifiTimer_t;
+	uint64_t Deadline;
+	uint64_t Period;
+	bool bArmed;
+} WifiDeadline_t;
 
-#define WIFI_TIMER_INITIALIZED 0x12121212UL
-#define WIFI_TIMER_MIN_PERIOD_US 50ULL
-#define WIFI_TIMER_DISPATCH_MAX 32
-
-static TimerDev_t s_Clock;
-static WifiTimer_t s_Timers[ESP32_WIFI_TIMER_COUNT];
-static WifiTimer_t *s_pFirst;
-static volatile bool s_Ready;
-static volatile bool s_Pending;
-static volatile bool s_Queued;
-static bool s_Processing;
+static WifiDeadline_t s_Deadlines[ESP32_WIFI_TIMER_COUNT];
+static bool s_Ready;
 static int32_t s_Error;
-static bool (*s_IsFromIsr)(void);
 
-static void Run(uint32_t, void *);
-
-static_assert(sizeof(Esp32WifiEtsTimer_t) == 20, "C6 ETSTimer ABI");
-static_assert(offsetof(Esp32WifiOsi_t, _timer_arm) == 224, "C6 timer ABI");
-static_assert(offsetof(Esp32WifiOsi_t, _esp_timer_get_time) == 264, "C6 clock ABI");
-
-static void Fault(int32_t Error)
+static WifiDeadline_t *Find(void *pOwner)
 {
-	if (!s_Error)
+	unsigned i;
+
+	for (i = 0; i < ESP32_WIFI_TIMER_COUNT; i++)
 	{
-		s_Error = Error;
+		if (pOwner && s_Deadlines[i].pOwner == pOwner)
+		{
+			return &s_Deadlines[i];
+		}
 	}
+	return nullptr;
 }
 
-static WifiTimer_t *Find(void *pTimer)
+static void SetFunction(void *pOwner, void *pHandler, void *pArg)
 {
-	Esp32WifiEtsTimer_t *ets = (Esp32WifiEtsTimer_t *)pTimer;
-	uintptr_t first = (uintptr_t)s_Timers;
-	uintptr_t address;
-	WifiTimer_t *timer;
+	WifiDeadline_t *item = Find(pOwner);
+	unsigned i;
 
-	if (!s_Ready || !ets || ets->Expire != WIFI_TIMER_INITIALIZED)
+	if (!s_Ready || !pOwner || !pHandler)
 	{
-		return nullptr;
+		s_Error = -1;
+		return;
 	}
-	address = (uintptr_t)ets->pArg;
-	if (address < first || address >= first + sizeof(s_Timers) ||
-		(address - first) % sizeof(WifiTimer_t))
-	{
-		return nullptr;
-	}
-	timer = (WifiTimer_t *)ets->pArg;
-	return timer->pOwner == ets ? timer : nullptr;
-}
-
-// The archive's arm/disarm callbacks may run in MAC interrupt context.
-// Their 64-bit deadlines and active-list links are shared with the foreground
-// dispatcher. Call these two list helpers with the previous MIE saved and
-// interrupts disabled. No radio callback or hardware programming runs here.
-static void Remove(WifiTimer_t *pTimer)
-{
-	WifiTimer_t **link = &s_pFirst;
-
-	while (*link && *link != pTimer)
-	{
-		link = &(*link)->pNext;
-	}
-	if (*link)
-	{
-		*link = pTimer->pNext;
-	}
-	pTimer->pNext = nullptr;
-}
-
-static void Insert(WifiTimer_t *pTimer)
-{
-	WifiTimer_t **link = &s_pFirst;
-
-	// Equal deadlines retain insertion order, as in esp_timer.c.
-	while (*link && (*link)->Deadline <= pTimer->Deadline)
-	{
-		link = &(*link)->pNext;
-	}
-	pTimer->pNext = *link;
-	*link = pTimer;
-}
-
-void Esp32WifiTimerCheckStatus(void)
-{
-	uintptr_t state;
-	bool request = false;
-
-	if (!s_Ready || !s_Pending || s_Queued)
+	if (item)
 	{
 		return;
 	}
-	// IRQ and foreground producers reserve one deferred dispatch together.
-	state = DisableInterrupt();
-	if (s_Pending && !s_Queued)
+	for (i = 0; i < ESP32_WIFI_TIMER_COUNT; i++)
 	{
-		s_Queued = true;
-		request = true;
+		if (!s_Deadlines[i].pOwner)
+		{
+			item = &s_Deadlines[i];
+			item->pOwner = pOwner;
+			item->Handler = (void (*)(void *))pHandler;
+			item->pArg = pArg;
+			return;
+		}
 	}
-	EnableInterrupt(state);
-	if (request && !WifiEvtQue(0, nullptr, Run))
-	{
-		// Pending remains set. WifiCheckStatus retries after the queue drains.
-		s_Queued = false;
-	}
+	s_Error = -2;
 }
 
-static void Expired(TimerDev_t *, int, void *)
+static void Arm(void *pOwner, uint32_t Period, bool Repeat)
 {
-	s_Pending = true;
-	Esp32WifiTimerCheckStatus();
-}
+	WifiDeadline_t *item = Find(pOwner);
 
-static void SetFunction(void *pTimer, void *pFunction, void *pArg)
-{
-	Esp32WifiEtsTimer_t *ets = (Esp32WifiEtsTimer_t *)pTimer;
-	WifiTimer_t *timer;
-	uint32_t i;
-
-	if (!s_Ready || !ets || !pFunction || s_IsFromIsr())
+	if (!item || !s_Ready)
 	{
-		Fault(-2);
+		s_Error = -3;
 		return;
 	}
-	// Only the foreground owner creates/deletes timer records. A new timer
-	// is not exposed to radio producers until setfn returns.
-	timer = Find(ets);
-	if (!timer)
+	item->Deadline = (uint64_t)Esp32WifiTime() + Period;
+	item->Period = Repeat ? (Period ? Period : 1) : 0;
+	item->bArmed = true;
+}
+
+static void ArmMs(void *pOwner, uint32_t Period, bool Repeat)
+{
+	WifiDeadline_t *item = Find(pOwner);
+
+	Arm(pOwner, 0, Repeat);
+	if (item)
 	{
-		for (i = 0; i < ESP32_WIFI_TIMER_COUNT; i++)
-		{
-			if (!s_Timers[i].pOwner)
-			{
-				timer = &s_Timers[i];
-				*timer = { ets, nullptr, 0, 0, (void (*)(void *))pFunction, pArg };
-				*ets = { nullptr, WIFI_TIMER_INITIALIZED, 0, nullptr, timer };
-				break;
-			}
-		}
-		if (!timer)
-		{
-			Fault(-3);
-		}
+		item->Deadline = (uint64_t)Esp32WifiTime() + (uint64_t)Period * 1000;
+		item->Period = Repeat ? (Period ? (uint64_t)Period * 1000 : 1) : 0;
 	}
 }
 
-static void Arm(void *pTimer, uint64_t Microseconds, bool Repeat)
+static void Disarm(void *pOwner)
 {
-	WifiTimer_t *timer;
-	WifiTimer_t *first;
-	uintptr_t state;
+	WifiDeadline_t *item = Find(pOwner);
+
+	if (item)
+	{
+		item->bArmed = false;
+	}
+}
+
+static void Done(void *pOwner)
+{
+	WifiDeadline_t *item = Find(pOwner);
+
+	if (item)
+	{
+		*item = {};
+	}
+}
+
+bool Esp32WifiTimerDue(void)
+{
+	unsigned i;
 	uint64_t now = Esp32WifiTime();
-	uint64_t deadline;
 
-	// Match the pinned esp_timer implementation's periodic minimum, including
-	// a zero request. Single-shot zero expires on the next foreground dispatch.
-	if (Repeat && Microseconds < WIFI_TIMER_MIN_PERIOD_US)
+	if (!s_Ready)
 	{
-		Microseconds = WIFI_TIMER_MIN_PERIOD_US;
+		return false;
 	}
-	state = DisableInterrupt();
-	timer = Find(pTimer);
-	if (timer)
+	for (i = 0; i < ESP32_WIFI_TIMER_COUNT; i++)
 	{
-		first = s_pFirst;
-		deadline = first ? first->Deadline : 0;
-		Remove(timer);
-		timer->Deadline = now + Microseconds;
-		timer->Period = Repeat ? Microseconds : 0;
-		Insert(timer);
-		if (s_pFirst != first || s_pFirst->Deadline != deadline)
+		if (s_Deadlines[i].bArmed && s_Deadlines[i].Deadline <= now)
 		{
-			s_Pending = true;
+			return true;
 		}
 	}
-	else
-	{
-		Fault(-2);
-	}
-	EnableInterrupt(state);
-	Esp32WifiTimerCheckStatus();
-}
-
-static void ArmMilliseconds(void *pTimer, uint32_t Milliseconds, bool Repeat)
-{
-	Arm(pTimer, (uint64_t)Milliseconds * 1000, Repeat);
-}
-
-static void ArmMicroseconds(void *pTimer, uint32_t Microseconds, bool Repeat)
-{
-	Arm(pTimer, Microseconds, Repeat);
-}
-
-static void Disarm(void *pTimer)
-{
-	WifiTimer_t *timer;
-	uintptr_t state;
-
-	state = DisableInterrupt();
-	timer = Find(pTimer);
-	if (timer)
-	{
-		if (timer == s_pFirst)
-		{
-			s_Pending = true;
-		}
-		Remove(timer);
-	}
-	EnableInterrupt(state);
-	Esp32WifiTimerCheckStatus();
-}
-
-static void Done(void *pTimer)
-{
-	WifiTimer_t *timer;
-	uintptr_t state;
-
-	if (!s_Ready || s_IsFromIsr())
-	{
-		Fault(-2);
-		return;
-	}
-	state = DisableInterrupt();
-	timer = Find(pTimer);
-	if (timer)
-	{
-		if (timer == s_pFirst)
-		{
-			s_Pending = true;
-		}
-		Remove(timer);
-		timer->pOwner->Expire = 0;
-		timer->pOwner->pArg = nullptr;
-		*timer = {};
-	}
-	EnableInterrupt(state);
-	Esp32WifiTimerCheckStatus();
+	return false;
 }
 
 void Esp32WifiTimerProcess(void)
 {
-	WifiTimer_t *timer;
-	uintptr_t state;
-	uint64_t now;
-	uint64_t deadline = 0;
-	bool alarm = false;
+	WifiDeadline_t *item;
 	void (*handler)(void *);
 	void *arg;
-	uint32_t count;
+	uint64_t now = Esp32WifiTime();
+	unsigned i;
 
-	if (!s_Ready || !s_Pending || s_Processing)
+	if (!s_Ready)
 	{
 		return;
 	}
-	s_Processing = true;
-	// Work is recorded in the active list. Consume the notification before
-	// reading that list; any subsequent IRQ leaves another notification set.
-	s_Pending = false;
-	TimerDisableTrigger(&s_Clock, 0);
-	for (count = 0; count < WIFI_TIMER_DISPATCH_MAX; count++)
+	for (i = 0; i < ESP32_WIFI_TIMER_COUNT; i++)
 	{
-		now = Esp32WifiTime();
-		state = DisableInterrupt();
-		timer = s_pFirst;
-		if (!timer || timer->Deadline > now)
+		item = &s_Deadlines[i];
+		if (!item->bArmed || item->Deadline > now)
 		{
-			EnableInterrupt(state);
-			break;
+			continue;
 		}
-		Remove(timer);
-		if (timer->Period)
-		{
-			// The legacy API does not skip overdue periods. Catch up in bounded
-			// foreground batches, retaining phase instead of using now + period.
-			timer->Deadline += timer->Period;
-			Insert(timer);
-		}
-		handler = timer->Handler;
-		arg = timer->pArg;
-		EnableInterrupt(state);
+		item->bArmed = item->Period != 0;
+		item->Deadline = now + item->Period;
+		handler = item->Handler;
+		arg = item->pArg;
 		handler(arg);
 	}
-	state = DisableInterrupt();
-	if (s_pFirst)
-	{
-		deadline = s_pFirst->Deadline;
-		alarm = true;
-	}
-	EnableInterrupt(state);
-	if (alarm)
-	{
-		now = Esp32WifiTime();
-		if (deadline <= now)
-		{
-			s_Pending = true;
-		}
-		else if (!nsTimerEnableTrigger(&s_Clock, 0, (deadline - now) * 1000,
-			TIMER_TRIG_TYPE_SINGLE, Expired, nullptr))
-		{
-			Fault(-4);
-		}
-	}
-	// An interrupt may have changed the list while the alarm was programmed.
-	// Its pending request is retained and will replace this alarm in foreground.
-	s_Processing = false;
-	Esp32WifiTimerCheckStatus();
 }
 
-static void Run(uint32_t, void *)
+bool Esp32WifiTimerInit(Esp32WifiOsi_t *pOsi, const TimerCfg_t *)
 {
-	Esp32WifiTimerProcess();
-	s_Queued = false;
-	Esp32WifiTimerCheckStatus();
-}
-
-bool Esp32WifiTimerInit(Esp32WifiOsi_t *pOsi, const TimerCfg_t *pCfg)
-{
-	if (!pOsi || !pCfg || !pOsi->_is_from_isr || s_Ready ||
-		pOsi->_is_from_isr() || pCfg->EvtHandler || pCfg->bTickInt)
+	if (!pOsi || s_Ready)
 	{
 		return false;
 	}
-	if (!TimerInit(&s_Clock, pCfg))
-	{
-		return false;
-	}
-	s_IsFromIsr = pOsi->_is_from_isr;
 	s_Error = 0;
 	s_Ready = true;
-	pOsi->_timer_arm = ArmMilliseconds;
-	pOsi->_timer_arm_us = ArmMicroseconds;
+	pOsi->_timer_setfn = SetFunction;
+	pOsi->_timer_arm_us = Arm;
+	pOsi->_timer_arm = ArmMs;
 	pOsi->_timer_disarm = Disarm;
 	pOsi->_timer_done = Done;
-	pOsi->_timer_setfn = SetFunction;
-	pOsi->_esp_timer_get_time = Esp32WifiTime;
 	return true;
 }
 
 bool Esp32WifiTimerShutdown(void)
 {
-	uint32_t i;
+	unsigned i;
 
-	// The station has stopped the radio before releasing its clock and timers.
-	if (!s_Ready || s_Processing || s_IsFromIsr())
-	{
-		return false;
-	}
-	if (!TimerPowerOff(&s_Clock))
-	{
-		return false;
-	}
-	s_Ready = false;
-	s_Pending = false;
-	s_pFirst = nullptr;
 	for (i = 0; i < ESP32_WIFI_TIMER_COUNT; i++)
 	{
-		s_Timers[i] = {};
+		s_Deadlines[i] = {};
 	}
-	// A queued Run contains no timer pointers. Retain its reservation until
-	// the owner consumes it, even when the station is initialized again.
+	s_Ready = false;
 	return true;
 }
 

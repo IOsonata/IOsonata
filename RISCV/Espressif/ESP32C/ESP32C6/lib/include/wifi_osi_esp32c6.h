@@ -305,28 +305,21 @@ void Esp32WifiNotifyCheckStatus(void);
 // it becomes harmless after shutdown and does not retain the old context.
 bool Esp32WifiNotifyShutdown(void);
 
-// Own one Timer device for the archive's scheduled callbacks.
-// The station supplies an unused DevNo through its normal TimerCfg_t. The
-// timer stays running until shutdown; no tick event or extra event handler
-// is used. Initialize before radio startup. EventInit and simple wait timeouts
-// do not require this adapter. Both initializers bind the same SYSTIMER clock.
+// Upstream WPA eloop deadlines run on the station foreground owner. The
+// retained TimerCfg argument is unused. No TimerInit, trigger, ISR or additional
+// counter is allocated; timestamps read the already-running C6 SYSTIMER.
 struct __Timer_Config;
 bool Esp32WifiTimerInit(Esp32WifiOsi_t *pOsi, const struct __Timer_Config *pCfg);
 bool Esp32WifiTimerShutdown(void);
 
-// Fixed capacity, including initialized timers that are currently disarmed.
 #define ESP32_WIFI_TIMER_COUNT 64
 
-// 0 = ready, -1 = uninitialized, -2 = invalid callback arguments/order,
-// -3 = fixed timer storage exhausted, -4 = hardware trigger refused.
-// Errors remain recorded until shutdown and initialization.
+// 0 = ready, -1 = uninitialized/invalid callback, -2 = records exhausted,
+// -3 = arm without a registered owner. Errors persist until initialization.
 int32_t Esp32WifiTimerStatus(void);
-
-// Foreground processing/retry, also used during synchronous station waits.
-// At most 32 expired callbacks run per call; overdue periodic expirations
-// remain pending. CheckStatus only requests work through WifiEvtQue.
+// At most one expiry per record per call. Only WPA uses these callbacks;
+// station scan/authentication/beacon deadlines are ordinary elapsed checks.
 void Esp32WifiTimerProcess(void);
-void Esp32WifiTimerCheckStatus(void);
 
 // Private station memory configuration. Blocks are eight-byte aligned and
 // supplied from exclusively owned HP SRAM. Sizes are in nondecreasing order;
@@ -351,28 +344,10 @@ typedef struct {
 bool Esp32WifiMemoryInit(Esp32WifiOsi_t *pOsi,
 						 const Esp32WifiMemPool_t *pPools, uint32_t Count);
 
-// Bind the radio queue, binary completion, task and elapsed-time callbacks used
-// by the pinned pp_create_task, pp_post and pp_delete_task. The clock reads the
-// existing SYSTIMER counter. The owner supplies the interrupt lock callbacks
-// first and completes the remaining OS table before radio initialization.
-// Init and shutdown run on the single foreground owner.
-bool Esp32WifiEventInit(Esp32WifiOsi_t *pOsi);
-
-// Private callbacks for the station OS adapter. They replace only the
-// ppTask loop, not radio initialization or the remaining OS callbacks.
-// The adapter must provide the complete version-8 table before starting
-// the vendor station. It passes these task callbacks to pp_create_task.
-int32_t Esp32WifiTaskCreate(void *pEntry, const char *pName, uint32_t Stack,
-					   void *pArg, uint32_t Priority, void *pHandle, uint32_t Cpu);
-void Esp32WifiTaskDelete(void *pHandle);
-
-// Run from the foreground owner after the radio queue signals work.
-// Consume at most the messages present on entry (the archive queue holds
-// 200), then return true if more work needs another foreground dispatch.
-// The radio queue callbacks request that dispatch through WifiEvtQue;
-// net/wifi.h declares the public queue and retry hooks. Do not call from an ISR.
-// During synchronous station commands the same owner may call this before
-// its application loop starts. Calls must be serialized, as for IpProcess.
+// Run bounded MAC, WPA deadlines and station work on the foreground owner.
+// Returns whether another dispatch is needed. Called by WifiCheckStatus and
+// by the frame interface during synchronous IP socket waits. It never drains
+// unrelated application events or delivers public station notifications inline.
 bool Esp32WifiProcess(void);
 
 #endif // __WIFI_OSI_ESP32C6_H__

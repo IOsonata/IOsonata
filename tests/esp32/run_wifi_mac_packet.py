@@ -130,7 +130,7 @@ class Machine:
         for i, desc in enumerate(self.desc):
             self.put(desc, 0x82000800, self.buffers[i], self.desc[i + 1] if i < 7 else 0)
             self.put(self.buffers[i] + CAPACITY, GUARD)
-        self.put(self.dma + 96 + COUNT * (CAPACITY + 4) + 12 + 256, GUARD)
+        self.put(self.dma + 96 + COUNT * (CAPACITY + 4) + 12 + 2048, GUARD)
         self.put(self.address('s_pRxHead'), self.desc[0])
         self.put(self.address('s_pRxTail'), self.desc[-1])
         self.put(self.address('s_Cpu'), 160000000)

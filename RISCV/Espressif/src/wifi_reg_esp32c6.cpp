@@ -407,3 +407,36 @@ extern "C" const wifi_regulatory_t regulatory_data[] = {
 		}
 	},
 };
+
+// The independent station initially uses the common 1-11 / 20 MHz profile.
+// Reject unknown domains and domains requiring DFS on these channels.
+bool Esp32WifiCountry(const char *pCountry)
+{
+	const wifi_regulatory_t *domain;
+	const wifi_reg_rule_t *rule;
+	unsigned i;
+	unsigned j;
+
+	if (!pCountry || pCountry[2])
+	{
+		return false;
+	}
+	for (i = 0; i < WIFI_MAX_SUPPORT_COUNTRY_NUM; i++)
+	{
+		if (regdomain_table[i].cn[0] != pCountry[0] || regdomain_table[i].cn[1] != pCountry[1])
+		{
+			continue;
+		}
+		domain = &regulatory_data[regdomain_table[i].regulatory_type];
+		for (j = 0; j < domain->n_reg_rules; j++)
+		{
+			rule = &domain->reg_rules[j];
+			if (rule->start_channel <= 1 && rule->end_channel >= 11 && !rule->is_dfs && rule->max_eirp >= 20)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+	return false;
+}

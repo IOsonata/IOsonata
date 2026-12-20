@@ -97,50 +97,41 @@ typedef WifiScanResult_t Esp32WifiAccessPoint_t;
 WIFI_SECURITY Esp32WifiSecurity(int AuthMode);
 
 // Private bring-up commands on the same foreground owner as Init. Return zero
-// when accepted, positive vendor/argument errors, or negative ownership/state
+// when accepted, positive argument errors, or negative ownership/state
 // and adapter errors. Disconnect returns zero when already disconnected.
 // Connect is asynchronous; only CONNECTED brings NetIntrf up. The configuration
-// is copied to vendor RAM. Caller may wipe its password after this call.
+// is copied to station RAM. Caller may wipe its password after this call.
 // SSID is a terminated string (1..32 bytes); password is 8..63 printable ASCII
 // characters or 64 hex PMK digits. Only WPA2-Personal with CCMP is supported.
-// Channel 0 has no preference; a nonzero hint remains subject to country rules.
+// Channel 0 scans 1..11; nonzero selects one of those channels.
 int Esp32WifiStationConnect(NetIntrfDev_t *pDev, const Esp32WifiNetworkCfg_t *pCfg);
 int Esp32WifiStationDisconnect(NetIntrfDev_t *pDev);
 int Esp32WifiStationScan(NetIntrfDev_t *pDev);
 
 // Read after SCAN_DONE on the foreground owner, outside the notification
 // callback. Count is capacity on entry and records copied on return. Releases
-// the entire vendor scan list, including results exceeding capacity.
+// the fixed scan list, including results exceeding capacity.
 int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, Esp32WifiAccessPoint_t *pRecords, uint16_t *pCount);
 
-// Internal initialization for one foreground station owner, following the
-// existing controller-start / NetIntrf attach pattern. Requires calibrated LF,
-// XTAL radio reference, caller-owned pools and an unused protocol Timer device.
-// Pool buffers and the device must remain alive while Status.bOwned is true,
-// including after a failed start whose cleanup could not complete. Config and
-// pool descriptions are copied; callbacks/context must outlive the station.
-// Starts station mode with RAM storage, caller-selected country and PS_NONE.
-// Installs the WPA2-Personal/CCMP supplicant. No SSID, scan, connection or IP
-// session is started here. WPA3, Enterprise, WPS and legacy WPA/TKIP are refused.
-// Init/Shutdown and deferred Wi-Fi/IP processing use the same foreground owner.
-// Notification handlers must queue lifecycle requests, not call them inline.
+// One foreground station owner, using the independent packet engine and the
+// existing NetIntrf attach pattern. Requires a 40 MHz XTAL reference, caller
+// pools and configured SysLog. No dedicated Timer device is claimed.
+// Pool buffers/device must remain alive while Status.bOwned is true. Pool
+// descriptions and configuration are copied; callbacks must outlive the owner.
+// WPA2-Personal/CCMP only, with optional/required PMF. No IP is started here.
+// Notification handlers queue lifecycle requests instead of calling inline.
 bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg);
 
-// Stop IP and finish transfers first. A failed stop/deinit retains resources
-// for retry; never release memory/interrupts underneath a live vendor radio.
-// Already queued notifications must drain before starting another session.
+// Stop IP and finish interface transfers first. Reset DMA before releasing
+// frame/key/pool storage. A failed cleanup that still owns resources reports
+// bOwned; packet guard/clock verification can fail after hardware is released.
+// Drain already queued notifications before restarting.
 bool Esp32WifiStationShutdown(NetIntrfDev_t *pDev);
 
-// Check on the foreground owner. Positive errors are vendor status codes.
-// Negative adapter errors: -100 + IRQ status, -200 + control status,
-// -300 + timer status, -400 + radio status, -500 + notification status;
-// -600 means an unsupported queue/event-group/retention callback was used;
-// -700 + WPA status reports a supplicant adapter failure.
-// Other negative errors: -1 adapter setup, -2 LF calibration/root, -3 attach,
-// -4 detach, -5 timer release, -6 notifications, -7 outstanding pool blocks,
-// -8 crypto initialization.
-// The first startup error survives cleanup. CleanupError is separate. Errors
-// also go through the already configured SysLog; no driver logging is changed.
+// Inspect on the foreground owner. -1 setup, -3 attach, -6 notification,
+// -7 outstanding pool blocks, -8 Crypto setup, -100 packet engine,
+// -700 supplicant/deadline processing. Startup/runtime errors and CleanupError
+// are separate; errors persist for diagnosis until the next initialization.
 Esp32WifiStationStatus_t Esp32WifiStationStatus(void);
 
 #endif

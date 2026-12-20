@@ -12,8 +12,7 @@ import xml.etree.ElementTree as ET
 import check_wifi_mac_probe as probe
 
 PROJECT = probe.BASE / 'exemples/WifiMacPacketTest/ioc'
-SOURCES = {'wifi_mac_packet_test.cpp', 'wifi_mac_packet_esp32c6.cpp',
-           'wifi_mac_packet_format.cpp'}
+SOURCES = {'wifi_mac_packet_test.cpp'}
 
 
 def main():
@@ -38,7 +37,7 @@ def main():
         result = probe.check_image(args.prefix, elf)
         symbols = probe.run(args.prefix, 'nm', '-S', '-C', '--defined-only', elf)
         # One allocation bounds the modem's permitted descriptor/buffer SRAM.
-        for name, size in [('s_Dma', 96 + 8 * 2052 + 12 + 260)]:
+        for name, size in [('s_Dma', 96 + 8 * 2052 + 12 + 2052)]:
             matches = re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [a-zA-Z] ' +
                                  re.escape(name) + r'$', symbols, re.M)
             probe.require(len(matches) == 1, 'Missing or ambiguous DMA object ' + name)

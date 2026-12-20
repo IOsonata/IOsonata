@@ -7,10 +7,9 @@
 
 #include "wifi_crypto_esp32c6.h"
 
-// Initialize after the vendor core, before station mode/start. The pinned
-// archive owns and frees the callback table through the existing OS pools.
-// Shutdown runs after radio stop, before vendor deinit. A failure retains
-// callbacks and storage for retry. Neither function creates a task or timer.
+// Bind the existing foreground/pool/crypto services before association.
+// The native driver adapter owns the callback table allocated by this module.
+// Shutdown runs after radio producers stop and releases supplicant allocations.
 int Esp32WifiWpaInit(const Esp32WifiOsi_t *pOsi, const Esp32WifiCrypto_t *pCrypto);
 int Esp32WifiWpaShutdown(void);
 int Esp32WifiWpaStatus(void);
@@ -25,7 +24,6 @@ void Esp32WpaFault(int Error);
 struct __Esp32_Wifi_Network;
 struct __Wifi_Scan_Result;
 int Esp32WifiRequestConnect(const struct __Esp32_Wifi_Network *pCfg);
-int Esp32WifiRequestDisconnect(void);
 int Esp32WifiRequestScan(void);
 int Esp32WifiRequestScanResults(struct __Wifi_Scan_Result *pRecords, uint16_t *pCount);
 

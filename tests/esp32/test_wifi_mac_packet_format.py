@@ -17,12 +17,12 @@ def main():
     parser.add_argument('--cxx', default='g++')
     parser.add_argument('--sanitize', action='store_true')
     args = parser.parse_args()
-    flags = ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-O1', '-g']
+    flags = ['-I' + str(ROOT.parents[1] / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include'), '-std=c++17', '-Wall', '-Wextra', '-Werror', '-O1', '-g']
     if args.sanitize:
         flags += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer']
     with tempfile.TemporaryDirectory(prefix='iosonata-packet-format-') as work:
         binary = Path(work) / 'packet-format'
-        subprocess.run([args.cxx, *flags, str(ROOT / 'wifi_mac_packet_format.cpp'),
+        subprocess.run([args.cxx, *flags, str(ROOT.parents[1] / 'RISCV/Espressif/src/wifi_mac_packet_format.cpp'),
                         str(ROOT / 'wifi_mac_packet_format_test.cpp'), '-o', str(binary)],
                        check=True)
         env = os.environ.copy()

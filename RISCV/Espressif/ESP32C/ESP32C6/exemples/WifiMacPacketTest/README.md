@@ -350,7 +350,7 @@ guards and counters automatically. There is no `s` command to reveal failures.
 ## Implementation boundaries
 
 The test follows the existing `BleRadioTest`/`WifiMacProbe` pattern. Hardware
-access is in `tests/esp32/wifi_mac_packet_esp32c6.cpp`, separate from the bench
+access is in `RISCV/Espressif/src/wifi_mac_packet_esp32c6.cpp`, separate from the bench
 application and the packet-format functions. Storage is static: eight 2 KiB
 RX buffers with guards, a 4 KiB assembly buffer, one 256-byte TX buffer with a
 guard and twelve-byte C6 DMA descriptors. Multi-descriptor frames are bounded;
@@ -418,3 +418,12 @@ Put the installed RISC-V toolchain on `PATH` first. For this clock correction,
 finish the `IOsonata_ESP32C6/Debug` and `IOsonata_ESP32C6/Release` managed builds
 before running the application build command above. Passing multiple projects
 to the headless builder does not establish their build order.
+
+## Station integration
+
+The packet engine and frame-format helpers now live in the C6 MCU library.
+This bench links the same implementation used by the native station. Its TX
+buffer is 2048 bytes so station data can carry the full Ethernet MTU; the DMA
+allocation is now 18576 bytes. The recorded hardware pass above belongs to
+the earlier packet image, not automatically to the station build. The new
+station tests and board procedure are in [WifiStationDemo](../WifiStationDemo/README.md).

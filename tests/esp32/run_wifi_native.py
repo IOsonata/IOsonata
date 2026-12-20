@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 I-SYST inc.
+"""Execute native station association/WPA/CCMP/Ethernet on RV32.
+
+Radio RX/TX, entropy and the SYSTIMER count are fixtures. Production public
+Wifi/NetIntrf, station state, WPA, crypto, deadlines and application queue run.
+Uses test credentials and independently generated protocol messages. No RF
+interoperability or physical IP result is claimed.
+"""
+import argparse
+import hashlib
+import hmac
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+from elftools.elf.elffile import ELFFile
+from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_MEM_READ, UC_HOOK_CODE
+from unicorn.riscv_const import UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A2, UC_RISCV_REG_MSTATUS, UC_RISCV_REG_PC, UC_RISCV_REG_RA, UC_RISCV_REG_SP
+from cryptography.hazmat.primitives.ciphers.aead import AESCCM
+from cryptography.hazmat.primitives.keywrap import aes_key_wrap
+import wifi_wpa_build as wpa
+from wifi_protocol_peer import packet
+
+ROOT = wpa.ROOT
+STOP = 0x10f000
+MAC = bytes.fromhex('020000000001')
+AP = bytes.fromhex('020000000002')
+PEER = bytes.fromhex('020000000003')
+HOOKS = ('test_init', 'test_connect', 'test_pump', 'test_done', 'test_receive',
+         'test_link', 'test_send', 'test_read', 'test_stop', 'test_free', 'test_disconnect', 'test_scan',
+         'test_ip_start', 'test_ip_tick', 'test_ip_ready', 'test_ip_address', 'test_ip_udp_open',
+         'test_ip_tcp_open', 'test_ip_udp_send', 'test_ip_tcp_send', 'test_ip_udp_read', 'test_ip_tcp_read', 'test_ip_close')
+
+
+def build(out, prefix, package, opt):
+    native = ('wifi_station_esp32c6.cpp', 'wifi_sta_frame_esp32c6.cpp', 'wifi_wpa_driver_esp32c6.cpp',
+              'wifi_esp32c6.cpp', 'wifi_evt_esp32c6.cpp', 'wifi_notify_esp32c6.cpp',
+              'wifi_timer_esp32c6.cpp', 'wifi_mem_esp32c6.cpp', 'wifi_log_esp32c6.cpp',
+              'wifi_reg_esp32c6.cpp', 'wifi_crypto_esp32c6.cpp', 'wifi_mac_packet_format.cpp')
+    sources = wpa.sources(package) + [ROOT / 'RISCV/Espressif/src' / x for x in native] + [ROOT / p for p in (
+        'tests/esp32/wifi_native_test.cpp', 'RISCV/src/iatomic.c', 'src/cfifo.c',
+        'src/app_evt_handler.cpp', 'src/app_run.cpp', 'src/net/wifi_evt.cpp',
+        'src/device.cpp', 'src/device_intrf.cpp', 'src/CppRuntimeOverload.cpp',
+        'src/crypto/crypto.cpp', 'src/crypto/crypto_default.cpp',
+        'src/crypto/crypto_aes_modes.cpp', 'src/crypto/crypto_aes_soft.cpp',
+        'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_softsha1.cpp',
+        'src/isha1.c', 'src/crypto/crypto_softrng.cpp', 'src/crypto/crypto_uecc.cpp',
+        'src/crypto/crypto_p256.cpp', 'micro-ecc/uECC.c')]
+    flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', opt, '-g', '-ffunction-sections',
+             '-fdata-sections', '-DESP32C6', '-DuECC_ENABLE_VLI_API=1', '-fno-pic', '-fno-pie',
+             *['-I' + str(ROOT / p) for p in ('include', 'RISCV/include', 'RISCV/Espressif/include',
+                'RISCV/Espressif/ESP32C/ESP32C6/include', 'RISCV/Espressif/ESP32C/ESP32C6/lib/include', 'micro-ecc')]]
+    lwip = ROOT.parent / 'external/lwip'
+    sources += sorted((lwip / 'src/core').glob('*.c')) + sorted((lwip / 'src/core/ipv4').glob('*.c'))
+    sources += [lwip / 'src/netif/ethernet.c', ROOT / 'src/net/ip_lwip.cpp']
+    flags = ['-I' + str(ROOT / 'tests/net/hostport'), '-I' + str(ROOT / 'include/net/lwip'),
+             '-I' + str(lwip / 'src/include'), *flags]
+    objects = []
+    for n, src in enumerate(sources):
+        obj = out / f'{n}.o'
+        extra = wpa.flags(package, src) if src in wpa.sources(package) or src.name in ('wifi_station_esp32c6.cpp', 'wifi_wpa_driver_esp32c6.cpp') else []
+        compiler = [prefix + 'gcc', '-std=c17'] if src.suffix == '.c' else [prefix + 'g++', '-std=gnu++20', '-fno-exceptions', '-fno-rtti']
+        subprocess.run([*compiler, *extra, *flags, '-c', src, '-o', obj], check=True)
+        objects.append(obj)
+    elf = out / 'native.elf'
+    subprocess.run([prefix + 'g++', *flags, '-nostartfiles', '-nostdlib',
+        '-Wl,--gc-sections,--no-relax,-Ttext=0x10000,-Tdata=0x40810000,-e,test_prepare',
+        *['-Wl,-u,' + n for n in HOOKS], *objects, '-Wl,--start-group', '-lc_nano', '-lgcc',
+        '-lnosys', '-Wl,--end-group', '-o', elf], check=True)
+    return elf
+
+
+class Machine:
+    def __init__(self, path):
+        self.cpu = Uc(UC_ARCH_RISCV, UC_MODE_RISCV32)
+        self.cpu.mem_map(0x1000, 0x110000)
+        self.cpu.mem_map(0x40800000, 0x80000)
+        self.cpu.mem_map(0x60000000, 0x100000)
+        self.now = 1
+        self.cpu.hook_add(UC_HOOK_MEM_READ, self.clock, begin=0x6000a000, end=0x6000a100)
+        with path.open('rb') as stream:
+            elf = ELFFile(stream)
+            for seg in elf.iter_segments():
+                if seg['p_type'] == 'PT_LOAD': self.cpu.mem_write(seg['p_vaddr'], seg.data())
+            self.symbols = {s.name: s['st_value'] for s in elf.get_section_by_name('.symtab').iter_symbols() if s.name and s['st_shndx'] != 'SHN_UNDEF'}
+            array = elf.get_section_by_name('.init_array')
+            constructors = array.data() if array else b''
+        for offset in range(0, len(constructors), 4):
+            self.symbols['ctor'] = struct.unpack_from('<I', constructors, offset)[0]
+            self.call('ctor')
+        self.call('test_prepare')
+
+    def clock(self, cpu, access, address, size, value, data):
+        if hasattr(self, 'symbols') and 'g_NetTestMs' in self.symbols:
+            self.now = max(self.now, struct.unpack('<Q', self.read('g_NetTestMs', 8))[0] * 1000)
+        values = {0x6000a004: 1 << 29, 0x6000a040: self.now * 16 >> 32, 0x6000a044: self.now * 16 & 0xffffffff}
+        if address in values: cpu.mem_write(address, struct.pack('<I', values[address]))
+
+    def read(self, name, size): return bytes(self.cpu.mem_read(self.symbols[name], size))
+    def get(self, name): return struct.unpack('<I', self.read(name, 4))[0]
+    def put(self, name, data): self.cpu.mem_write(self.symbols[name], bytes(data))
+    def call(self, name, *args):
+        before = self.cpu.reg_read(UC_RISCV_REG_MSTATUS)
+        self.cpu.reg_write(UC_RISCV_REG_SP, 0x108000)
+        self.cpu.reg_write(UC_RISCV_REG_RA, STOP)
+        for reg, value in zip((UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A2), args): self.cpu.reg_write(reg, value)
+        self.cpu.emu_start(self.symbols[name], STOP, count=30000000)
+        assert self.cpu.reg_read(UC_RISCV_REG_PC) == STOP, (name, hex(self.cpu.reg_read(UC_RISCV_REG_PC)))
+        assert self.cpu.reg_read(UC_RISCV_REG_MSTATUS) == before
+        assert self.get('test_heap') == 0
+        return self.cpu.reg_read(UC_RISCV_REG_A0)
+    def receive(self, frame):
+        self.put('test_packet', frame)
+        self.call('test_receive', len(frame))
+    def advance(self, us):
+        self.now += us
+        self.call('test_pump')
+    def tx(self): return self.read('test_tx', self.get('test_tx_len'))
+
+
+def header(fc, dst=MAC, third=AP, seq=0):
+    return struct.pack('<HH', fc, 314) + dst + AP + third + struct.pack('<H', seq << 4)
+
+
+def rsn(pmf=False, sha256=False):
+    return bytes.fromhex('30140100000fac040100000fac040100000fac') + bytes([6 if sha256 else 2]) + struct.pack('<H', 0x80 if pmf else 0)
+
+
+def beacon(pmf=False, sha256=False):
+    return header(0x80, bytes([255]) * 6) + bytes(8) + struct.pack('<HH', 100, 0x431) + b'\x00\x04IEEE\x01\x04\x82\x84\x8b\x96\x03\x01\x01' + rsn(pmf, sha256)
+
+
+def ccmp(frame, body, key, pn, keyid=0):
+    qos = frame[0] & 0x80 and frame[0] & 8
+    priority = frame[24] & 15 if qos else (0x10 if frame[0] & 12 == 0 else 0)
+    aad = bytes([frame[0] & 0x8f if frame[0] & 12 == 8 else frame[0], (frame[1] & 0xc7) | 0x40]) + frame[4:22] + bytes([frame[22] & 15, 0])
+    if qos: aad += bytes([frame[24] & 15, 0])
+    nonce = bytes([priority]) + frame[10:16] + pn.to_bytes(6, 'big')
+    c = pn.to_bytes(6, 'little')
+    return frame + c[:2] + bytes([0, 0x20 | keyid << 6]) + c[2:] + AESCCM(key, tag_length=8).encrypt(nonce, body, aad)
+
+
+def plaintext(frame, key):
+    c = frame[24:32]
+    pn = int.from_bytes(c[:2] + c[4:], 'little')
+    aad = bytes([frame[0] & 0x8f if frame[0] & 12 == 8 else frame[0], (frame[1] & 0xc7) | 0x40]) + frame[4:22] + bytes([frame[22] & 15, 0])
+    return pn, AESCCM(key, tag_length=8).decrypt(bytes([0x10 if frame[0] & 12 == 0 else 0]) + frame[10:16] + pn.to_bytes(6, 'big'), frame[32:], aad)
+
+
+def associate(m, pmf=False, sha256=False):
+    assert m.call('test_init') == 1
+    assert m.call('test_connect') == 1
+    m.receive(beacon(pmf, sha256))
+    # Finish any directed-SSID probe before switching to station receive policy.
+    if m.get('test_tx_count'): m.call('test_done', 0)
+    m.advance(300001)
+    assert m.tx()[0] == 0xb0, m.tx().hex()
+    m.call('test_done', 0)
+    m.receive(header(0xb0) + struct.pack('<HHH', 0, 2, 0))
+    assert m.tx()[0] == 0x00
+    assert b'IEEE' in m.tx() and rsn(pmf)[2:18] in m.tx()
+    m.call('test_done', 0)
+    m.receive(header(0x10) + struct.pack('<HHH', 0x431, 0, 0xc001))
+    assert m.call('test_link') == 0
+
+
+def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False):
+    pmk = hashlib.pbkdf2_hmac('sha1', b'password', b'IEEE', 4096, 32)
+    anonce = bytes(range(32, 64))
+    gtk = bytes(range(0xa0, 0xb0))
+    llc = b'\xaa\xaa\x03\0\0\0\x88\x8e'
+    m.receive(header(0x208, third=AP) + llc + packet(0x008b if sha256 else 0x008a, 1, anonce))
+    reply = m.tx()[32:]
+    assert m.tx()[24:32] == llc, m.tx().hex()
+    snonce = reply[17:49]
+    seed = min(MAC, AP) + max(MAC, AP) + min(anonce, snonce) + max(anonce, snonce)
+    ptk = b''.join(hmac.digest(pmk, b'Pairwise key expansion\0' + seed + bytes([n]), 'sha1') for n in range(4))[:48]
+    if sha256:
+        ptk = b''.join(hmac.digest(pmk, struct.pack('<H', n) + b'Pairwise key expansion' + seed + struct.pack('<H', 384), 'sha256') for n in (1, 2))[:48]
+    def eapol_mic(message):
+        if not sha256:
+            return hmac.digest(ptk[:16], message, 'sha1')[:16]
+        from cryptography.hazmat.primitives.cmac import CMAC
+        from cryptography.hazmat.primitives.ciphers import algorithms
+        mac = CMAC(algorithms.AES(ptk[:16]))
+        mac.update(bytes(message))
+        return mac.finalize()
+    copy = bytearray(reply); mic = bytes(copy[81:97]); copy[81:97] = bytes(16)
+    assert mic == eapol_mic(copy)
+    m.call('test_done', 0)
+    data = rsn(pmf, sha256) + b'\xdd\x16\x00\x0f\xac\x01\x01\x00' + gtk
+    if pmf: data += b'\xdd\x1c\x00\x0f\xac\x09\x04\x00' + bytes(6) + bytes(range(16))
+    if len(data) % 8: data += b'\xdd' + bytes((-len(data) - 1) % 8)
+    msg = packet(0x13cb if sha256 else 0x13ca, 2, anonce, aes_key_wrap(ptk[16:32], data))
+    msg[81:97] = eapol_mic(msg)
+    if badmic: msg[81] ^= 1
+    before = m.get('test_tx_count')
+    m.receive(header(0x208) + llc + msg)
+    assert m.call('test_link') == 0
+    if badmic:
+        assert m.get('test_tx_count') == before
+        return ptk, gtk
+    assert m.get('test_tx_count') == before + 1
+    m.call('test_done', failed_tx)
+    assert m.call('test_link') == (not failed_tx), m.read('test_log_text', m.get('test_log_len')).decode()
+    return ptk, gtk
+
+
+def check(elf):
+    cases = 0
+    for pmf in (False, True):
+        m = Machine(elf)
+        associate(m, pmf)
+        capacity = m.call('test_free')
+        ptk, gtk = handshake(m, pmf)
+        assert m.get('test_connected') == 1
+        payload = b'\xaa\xaa\x03\0\0\0\x08\x00' + bytes(range(100))
+        rx = ccmp(header(0x4208, third=PEER), payload, ptk[32:], 1)
+        m.receive(rx)
+        assert m.call('test_read') == 114
+        assert m.read('test_rx_frame', 114) == MAC + PEER + b'\x08\x00' + bytes(range(100))
+        m.receive(rx)
+        assert m.call('test_read') == 0  # Duplicate packet number.
+        corrupt = bytearray(ccmp(header(0x4208, third=PEER), payload, ptk[32:], 2)); corrupt[-1] ^= 1
+        m.receive(corrupt)
+        assert m.call('test_read') == 0
+        m.receive(ccmp(header(0x4208, third=PEER), payload, ptk[32:], 2))
+        assert m.call('test_read') == 114  # Failed MIC did not consume PN.
+        m.receive(header(0x208, third=PEER) + payload)
+        assert m.call('test_read') == 0  # Cleartext data never enters IP.
+        ethernet = PEER + MAC + b'\x08\x00' + bytes(range(100))
+        m.put('test_packet', ethernet)
+        assert m.call('test_send', len(ethernet)) == len(ethernet)
+        pn, plain = plaintext(m.tx(), ptk[32:])
+        assert pn == 1 and plain == payload
+        m.call('test_done', 0)
+        group = bytes.fromhex('ffffffffffff')
+        m.receive(ccmp(header(0x4208, dst=group, third=PEER), payload, gtk, 1, 1))
+        assert m.call('test_read') == 114
+        assert m.call('test_stop') == 1
+        m.call('test_pump')
+        assert m.call('test_free') >= capacity
+        assert m.call('test_init') == 1 and m.call('test_stop') == 1
+        cases += 12
+    for badmic, failed in ((True, False), (False, True)):
+        m = Machine(elf); associate(m); handshake(m, badmic=badmic, failed_tx=failed)
+        m.advance(15000001)
+        assert m.call('test_link') == 0 and m.get('test_disconnected') == 1
+        assert m.call('test_stop') == 1
+        cases += 2
+    m = Machine(elf)
+    assert m.call('test_init') == 1 and m.call('test_connect') == 1
+    m.advance(300001); m.call('test_pump')
+    assert m.get('test_disconnected') == 1 and m.get('test_reason') == 201
+    assert m.call('test_stop') == 1
+    cases += 1
+    m = Machine(elf)
+    associate(m, True, True)
+    handshake(m, True, sha256=True)
+    assert m.call('test_stop') == 1
+    print('WPA2-PSK-SHA256/PMF association and key installation PASS')
+    management_check(elf)
+    rekey_check(elf)
+    ip_check(elf)
+    print(f'{cases} native association/WPA/CCMP/Ethernet/cleanup checks PASS; hardware NOT RUN')
+
+
+class IpPeer:
+    def __init__(self, m, ptk, gtk):
+        import wifi_protocol_peer as ip
+        ip.MAC = MAC
+        ip.PEER_MAC = PEER
+        self.peer = ip.Peer()
+        self.m = m
+        self.key = ptk[32:]
+        self.gtk = gtk
+        self.pn = 0
+        m.cpu.hook_add(UC_HOOK_CODE, self.tx, begin=m.symbols['test_radio_tx_hook'], end=m.symbols['test_radio_tx_hook'])
+        # The radio fixture already executed during association. Invalidate
+        # Unicorn translations so the new code hook also sees later TX.
+        m.cpu.ctl_flush_tb()
+
+    def tx(self, cpu, address, size, data):
+        frame = self.m.tx()
+        if frame[0] != 8: return
+        pn, body = plaintext(frame, self.key)
+        assert body[:6] == bytes.fromhex('aaaa03000000')
+        reply = self.peer.reply(frame[16:22] + MAC + body[6:])
+        if reply:
+            self.pn += 1
+            group = bool(reply[0] & 1)
+            rx = ccmp(header(0x4208, reply[:6], reply[6:12]),
+                      bytes.fromhex('aaaa03000000') + reply[12:],
+                      self.gtk if group else self.key, self.pn, 1 if group else 0)
+            assert self.m.get('test_radio_len') == 0
+            self.m.put('test_radio_rx', rx)
+            self.m.put('test_radio_len', struct.pack('<I', len(rx)))
+
+    def pump(self, ms):
+        for _ in range((ms + 9) // 10): self.m.call('test_ip_tick', 10)
+
+
+def ip_check(elf):
+    m = Machine(elf)
+    associate(m)
+    ptk, gtk = handshake(m)
+    peer = IpPeer(m, ptk, gtk)
+    assert m.call('test_ip_start') == 1
+    for _ in range(900):
+        peer.pump(10)
+        if m.call('test_ip_ready'): break
+    assert m.call('test_ip_ready') == 1, m.read('test_log_text', m.get('test_log_len')).decode()
+    assert m.call('test_ip_address') == 1 and m.read('test_ip_data', 4) == bytes((192, 168, 1, 50))
+    assert peer.peer.offers and peer.peer.acks
+    assert m.call('test_ip_udp_open') == 1
+    for size in (1, 63, 128, 511, 1472):
+        data = bytes(i % 256 for i in range(size))
+        m.put('test_packet', data)
+        assert m.call('test_ip_udp_send', size) == size
+        peer.pump(100)
+        assert m.call('test_ip_udp_read') == size
+        assert m.read('test_ip_data', size) == data
+    for dns in (0, 1):
+        assert m.call('test_ip_tcp_open', dns) == 1
+        data = bytes(range(128))
+        m.put('test_packet', data)
+        assert m.call('test_ip_tcp_send', len(data)) == len(data)
+        peer.pump(100)
+        assert m.call('test_ip_tcp_read') == len(data)
+        assert m.read('test_ip_data', len(data)) == data
+    assert m.call('test_ip_close') == 1
+    print('Native encrypted path -> lwIP: DHCP, ARP, DNS, 5 UDP and 2 TCP echoes PASS')
+
+
+def management_check(elf):
+    from cryptography.hazmat.primitives.cmac import CMAC
+    from cryptography.hazmat.primitives.ciphers import algorithms
+    m = Machine(elf)
+    associate(m, True)
+    ptk, gtk = handshake(m, True)
+    # An unprotected disconnect cannot tear down a PMF association. Complete
+    # the station's encrypted SA Query using the independently built response.
+    m.receive(header(0xc0) + b'\x06\0')
+    assert m.call('test_link') == 1
+    _, request = plaintext(m.tx(), ptk[32:])
+    assert request[:2] == b'\x08\0'
+    m.call('test_done', 0)
+    m.receive(ccmp(header(0x40d0), b'\x08\x01' + request[2:], ptk[32:], 1))
+    m.advance(1100000)
+    assert m.call('test_link') == 1
+    m.receive(ccmp(header(0x40c0), b'\x03\0', ptk[32:], 2))
+    assert m.call('test_link') == 0 and m.get('test_reason') == 3
+    assert m.call('test_stop') == 1
+    # BIP-CMAC group management uses the installed IGTK, not the data GTK.
+    m = Machine(elf)
+    associate(m, True)
+    handshake(m, True)
+    frame = header(0xc0, bytes([255]) * 6) + b'\x03\0' + b'\x4c\x10\x04\0' + b'\x01' + bytes(5) + bytes(8)
+    mac = CMAC(algorithms.AES(bytes(range(16))))
+    mac.update(frame[:2] + frame[4:22] + frame[24:])
+    good = frame[:-8] + mac.finalize()[:8]
+    bad = bytearray(good); bad[-1] ^= 1
+    m.receive(bad)
+    assert m.call('test_link') == 1
+    m.receive(good)
+    assert m.call('test_link') == 0 and m.get('test_reason') == 3
+    assert m.call('test_stop') == 1
+    print('PMF SA Query, pairwise CCMP management and group BIP-CMAC PASS')
+
+
+def rekey_check(elf):
+    m = Machine(elf)
+    associate(m)
+    ptk, gtk = handshake(m)
+    llc = bytes.fromhex('aaaa03000000888e')
+    newkey = bytes(range(0xb0, 0xc0))
+    data = bytes.fromhex('dd16000fac010200') + newkey
+    msg = packet(0x1382, 3, bytes(32), aes_key_wrap(ptk[16:32], data), ptk[:16])
+    m.receive(ccmp(header(0x4208), llc + msg, ptk[32:], 1))
+    _, reply = plaintext(m.tx(), ptk[32:])
+    assert reply[:8] == llc and struct.unpack_from('!H', reply, 13)[0] == 0x302
+    m.call('test_done', 0)
+    assert m.call('test_link') == 1
+    payload = bytes.fromhex('aaaa030000000800') + bytes(range(80))
+    group = ccmp(header(0x4208, bytes([255]) * 6, PEER), payload, newkey, 1, 2)
+    m.receive(group)
+    assert m.call('test_read') == 94
+    # A later authenticated group exchange carrying the same key must retain
+    # the already-consumed receive packet number.
+    msg = packet(0x1382, 4, bytes(32), aes_key_wrap(ptk[16:32], data), ptk[:16])
+    m.receive(ccmp(header(0x4208), llc + msg, ptk[32:], 2))
+    m.call('test_done', 0)
+    m.receive(group)
+    assert m.call('test_read') == 0
+    m.receive(ccmp(header(0x4208, bytes([255]) * 6, PEER), payload, newkey, 2, 2))
+    assert m.call('test_read') == 94
+    assert m.call('test_disconnect') == 1
+    m.call('test_pump')
+    assert m.call('test_link') == 0
+    assert m.tx()[0] == 0xc0
+    m.call('test_done', 0)
+    m.call('test_pump')
+    # Reconnect without releasing the radio or recreating the station pools.
+    assert m.call('test_connect') == 1
+    m.receive(beacon())
+    m.call('test_done', 0)
+    m.advance(300001)
+    m.call('test_done', 0)
+    m.receive(header(0xb0) + struct.pack('<HHH', 0, 2, 0))
+    m.call('test_done', 0)
+    m.receive(header(0x10) + struct.pack('<HHH', 0x431, 0, 0xc001))
+    handshake(m)
+    assert m.get('test_connected') == 2
+    assert m.call('test_stop') == 1
+    print('Encrypted GTK renewal, repeated key installation and reconnect PASS')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--prefix', default='riscv-none-elf-')
+    parser.add_argument('--package', type=Path, default=ROOT.parent / 'external/esp32-wifi')
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix='wifi-native-') as temporary:
+        out = args.output or Path(temporary)
+        out.mkdir(parents=True, exist_ok=True)
+        for opt in ('-O0', '-Os'):
+            print(opt, flush=True)
+            check(build(out, args.prefix, args.package, opt))
+
+
+if __name__ == '__main__': main()

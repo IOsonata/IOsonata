@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	wifi_mac_packet_esp32c6.h
 
-@brief	Private C6 packet-engine hardware acceptance interface.
+@brief	Private C6 packet engine used by the station and hardware acceptance test.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 20, 2026
@@ -66,6 +66,10 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg);
 bool WifiMacPacketChannel(uint8_t Channel);
 bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested);
 void WifiMacPacketCheckStatus(void);
+void WifiMacPacketProcess(void);
+bool WifiMacPacketBusy(void);
+bool WifiMacPacketOwned(void);
+bool WifiMacPacketStation(const uint8_t *pBssid);
 void WifiMacPacketHoldRx(bool bHold);
 bool WifiMacPacketPowerOff(void);
 void WifiMacPacketDump(const char *pStage);

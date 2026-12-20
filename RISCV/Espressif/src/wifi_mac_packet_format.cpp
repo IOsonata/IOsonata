@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	wifi_mac_packet_format.cpp
 
-@brief	C6 diagnostic packet bounds and 802.11 discovery frame format.
+@brief	C6 packet bounds and 802.11 discovery frame format.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 20, 2026

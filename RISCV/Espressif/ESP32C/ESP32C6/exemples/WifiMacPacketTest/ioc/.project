@@ -37,25 +37,5 @@
 			<type>1</type>
 			<locationURI>PARENT-7-PROJECT_LOC/tests/esp32/wifi_mac_packet_test.cpp</locationURI>
 		</link>
-		<link>
-			<name>src/wifi_mac_packet_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/tests/esp32/wifi_mac_packet_esp32c6.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/wifi_mac_packet_esp32c6.h</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/tests/esp32/wifi_mac_packet_esp32c6.h</locationURI>
-		</link>
-		<link>
-			<name>src/wifi_mac_packet_format.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/tests/esp32/wifi_mac_packet_format.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/wifi_mac_packet_format.h</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/tests/esp32/wifi_mac_packet_format.h</locationURI>
-		</link>
 	</linkedResources>
 </projectDescription>

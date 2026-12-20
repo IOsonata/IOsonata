@@ -2547,11 +2547,6 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_log_esp32c6.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/net/wifi_station_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_station_esp32c6.cpp</locationURI>
-		</link>
-		<link>
 			<name>include/net/wifi_station_esp32c6.h</name>
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_station_esp32c6.h</locationURI>
@@ -2710,6 +2705,76 @@
 			<name>include/net/coap.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/coap.h</locationURI>
+		</link>
+		<link>
+			<name>include/wifi_mac_packet_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_mac_packet_esp32c6.h</locationURI>
+		</link>
+		<link>
+			<name>include/wifi_mac_packet_format.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_mac_packet_format.h</locationURI>
+		</link>
+		<link>
+			<name>include/wifi_sta_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_sta_esp32c6.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_mac_packet_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_mac_packet_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_mac_packet_format.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_mac_packet_format.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_sta_frame_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_sta_frame_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wpa</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/net/wpa/vendor</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/net/wpa/vendor/common</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/net/wpa/vendor/crypto</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/net/wpa/vendor/rsn_supp</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/net/wpa/vendor/utils</name>
+			<type>2</type>
+			<locationURI>virtual:/virtual</locationURI>
+		</link>
+		<link>
+			<name>src/net/wpa/wifi_station_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_station_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wpa/wifi_wpa_driver_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_wpa_driver_esp32c6.cpp</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>

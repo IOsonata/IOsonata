@@ -73,7 +73,7 @@ bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg)
 	size_t bytes = 0;
 
 	assert(!s_InEvent && !s_Status.bOwned && !s_Ip);
-	assert(pCfg->DevNo == 0 && pCfg->pTimerCfg->DevNo == 0);
+	assert(pCfg->DevNo == 0 && pCfg->pTimerCfg == nullptr);
 	assert(pCfg->WifiEvtCB && !pCfg->EvtCB && pCfg->PoolCount == 7);
 	for (i = 0; i < pCfg->PoolCount; i++)
 	{

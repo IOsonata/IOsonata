@@ -83,14 +83,12 @@
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker.esp32c6.mqttdemo.45" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker" name="GNU RISC-V Cross C Linker" commandLinePattern="${COMMAND} ${FLAGS} ${OUTPUT_FLAG} ${OUTPUT_PREFIX}${OUTPUT} ${INPUTS} -Wl,--end-group">
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections.esp32c6.mqttdemo.46" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections" valueType="boolean" value="true" />
-								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c6.mqttdemo.47" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf -Wl,--start-group" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c6.mqttdemo.47" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry -Wl,--start-group" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile.esp32c6.mqttdemo.48" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.api.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.phy.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.pp.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.net80211.ld&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths.esp32c6.mqttdemo.49" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Debug&quot;" />
@@ -98,26 +96,19 @@
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs.esp32c6.mqttdemo.50" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="IOsonata_ESP32C6" />
-									<listOptionValue builtIn="false" value="core" />
-									<listOptionValue builtIn="false" value="net80211" />
-									<listOptionValue builtIn="false" value="pp" />
 									<listOptionValue builtIn="false" value="phy" />
-									<listOptionValue builtIn="false" value="espnow" />
-									<listOptionValue builtIn="false" value="mesh" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnano.esp32c6.mqttdemo.51" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnano" valueType="boolean" value="true" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnosys.esp32c6.mqttdemo.52" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnosys" valueType="boolean" value="true" />
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker.esp32c6.mqttdemo.53" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker" name="GNU RISC-V Cross C++ Linker" commandLinePattern="${COMMAND} ${FLAGS} ${OUTPUT_FLAG} ${OUTPUT_PREFIX}${OUTPUT} ${INPUTS} -Wl,--end-group">
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections.esp32c6.mqttdemo.54" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections" valueType="boolean" value="true" />
-								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c6.mqttdemo.55" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf -Wl,--start-group" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c6.mqttdemo.55" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry -Wl,--start-group" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile.esp32c6.mqttdemo.56" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.api.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.phy.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.pp.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.net80211.ld&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths.esp32c6.mqttdemo.57" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Debug&quot;" />
@@ -125,12 +116,7 @@
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs.esp32c6.mqttdemo.58" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="IOsonata_ESP32C6" />
-									<listOptionValue builtIn="false" value="core" />
-									<listOptionValue builtIn="false" value="net80211" />
-									<listOptionValue builtIn="false" value="pp" />
 									<listOptionValue builtIn="false" value="phy" />
-									<listOptionValue builtIn="false" value="espnow" />
-									<listOptionValue builtIn="false" value="mesh" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnano.esp32c6.mqttdemo.59" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnano" valueType="boolean" value="true" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnosys.esp32c6.mqttdemo.60" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnosys" valueType="boolean" value="true" />
@@ -235,14 +221,12 @@
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker.esp32c6.mqttdemo.110" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.c.linker" name="GNU RISC-V Cross C Linker" commandLinePattern="${COMMAND} ${FLAGS} ${OUTPUT_FLAG} ${OUTPUT_PREFIX}${OUTPUT} ${INPUTS} -Wl,--end-group">
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections.esp32c6.mqttdemo.111" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.gcsections" valueType="boolean" value="true" />
-								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c6.mqttdemo.112" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf -Wl,--start-group" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other.esp32c6.mqttdemo.112" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry -Wl,--start-group" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile.esp32c6.mqttdemo.113" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.api.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.phy.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.pp.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.net80211.ld&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths.esp32c6.mqttdemo.114" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Release&quot;" />
@@ -250,26 +234,19 @@
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs.esp32c6.mqttdemo.115" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="IOsonata_ESP32C6" />
-									<listOptionValue builtIn="false" value="core" />
-									<listOptionValue builtIn="false" value="net80211" />
-									<listOptionValue builtIn="false" value="pp" />
 									<listOptionValue builtIn="false" value="phy" />
-									<listOptionValue builtIn="false" value="espnow" />
-									<listOptionValue builtIn="false" value="mesh" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnano.esp32c6.mqttdemo.116" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnano" valueType="boolean" value="true" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnosys.esp32c6.mqttdemo.117" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.linker.usenewlibnosys" valueType="boolean" value="true" />
 							</tool>
 							<tool id="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker.esp32c6.mqttdemo.118" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.tool.cpp.linker" name="GNU RISC-V Cross C++ Linker" commandLinePattern="${COMMAND} ${FLAGS} ${OUTPUT_FLAG} ${OUTPUT_PREFIX}${OUTPUT} ${INPUTS} -Wl,--end-group">
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections.esp32c6.mqttdemo.119" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.gcsections" valueType="boolean" value="true" />
-								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c6.mqttdemo.120" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry,--defsym,phy_printf=ets_printf -Wl,--start-group" />
+								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other.esp32c6.mqttdemo.120" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.other" valueType="string" name="Other linker flags" value="-Wl,--undefined=ResetEntry -Wl,--start-group" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile.esp32c6.mqttdemo.121" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.scriptfile" valueType="stringList" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../../ldscript/gcc_esp32c6.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.api.ld&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.phy.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.pp.ld&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../../external/esp32-wifi/esp32c6/esp32c6.rom.net80211.ld&quot;" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths.esp32c6.mqttdemo.122" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.paths" valueType="libPaths" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../../../lib/ioc/Release&quot;" />
@@ -277,12 +254,7 @@
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs.esp32c6.mqttdemo.123" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.libs" valueType="libs" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="IOsonata_ESP32C6" />
-									<listOptionValue builtIn="false" value="core" />
-									<listOptionValue builtIn="false" value="net80211" />
-									<listOptionValue builtIn="false" value="pp" />
 									<listOptionValue builtIn="false" value="phy" />
-									<listOptionValue builtIn="false" value="espnow" />
-									<listOptionValue builtIn="false" value="mesh" />
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnano.esp32c6.mqttdemo.124" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnano" valueType="boolean" value="true" />
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnosys.esp32c6.mqttdemo.125" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.linker.usenewlibnosys" valueType="boolean" value="true" />

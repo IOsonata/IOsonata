@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
  * Portable Wi-Fi interface checks. The private station owner is a fixture;
- * run_wifi_station.py checks that owner and run_wifi_wpa.py checks requests.
+ * run_wifi_native.py checks that owner, requests, WPA and IP together.
  */
 #include <assert.h>
 #include <stdio.h>

@@ -35,21 +35,11 @@ SOFTWARE.
 #include <string.h>
 #include "cfifo.h"
 #include "wifi_esp32c6.h"
-#include "wifi_osi_esp32c6.h"
+#include "wifi_sta_esp32c6.h"
+#include "phy_esp32.h"
 
-// ESP-IDF v5.5.1 esp_wifi.h and esp_private/wifi.h, station interface only.
-#define WIFI_IF_STA 0
 #define WIFI_RX_COUNT 4
 #define WIFI_HEADER_SIZE 14
-
-typedef int (*WifiRxCB_t)(void *, uint16_t, void *);
-
-extern "C" {
-int esp_wifi_get_mac(int Intrf, uint8_t *pMac);
-int esp_wifi_internal_reg_rxcb(int Intrf, WifiRxCB_t Cb);
-void esp_wifi_internal_free_rx_buffer(void *pBuffer);
-int esp_wifi_internal_tx(int Intrf, void *pData, uint16_t Len);
-}
 
 typedef struct {
 	uint16_t Len;
@@ -165,7 +155,7 @@ static int WifiTx(DevIntrf_t *pDev, const uint8_t *pData, int Len)
 	}
 
 	// The copying transmit entry point releases the caller's data on return.
-	return esp_wifi_internal_tx(WIFI_IF_STA, (void *)pData, Len) == 0 ? Len : 0;
+	return Esp32WifiFrameSend(pData, Len, false) == 0 ? Len : 0;
 }
 
 static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
@@ -204,8 +194,8 @@ static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 	return count;
 }
 
-// Single producer. Return every vendor buffer, including dropped frames.
-static int WifiReceive(void *pData, uint16_t Len, void *pBuffer)
+// Single foreground producer. The station owns and authenticates the frame.
+void Esp32WifiReceive(const uint8_t *pData, uint16_t Len)
 {
 	WifiFrame_t *frame = nullptr;
 
@@ -219,16 +209,11 @@ static int WifiReceive(void *pData, uint16_t Len, void *pBuffer)
 			CFifoPut(s_Rx);
 		}
 	}
-	if (pBuffer)
-	{
-		esp_wifi_internal_free_rx_buffer(pBuffer);
-	}
 	if (frame)
 	{
 		WifiNotify(DEVINTRF_EVT_RX_DATA);
 	}
 
-	return 0;
 }
 
 bool Esp32WifiAttach(NetIntrfDev_t *pDev, DevIntrfEvtHandler_t EvtCB)
@@ -236,15 +221,16 @@ bool Esp32WifiAttach(NetIntrfDev_t *pDev, DevIntrfEvtHandler_t EvtCB)
 	uint8_t mac[NET_INTRF_ADDR_SIZE];
 	DevIntrf_t *dev;
 
-	if (!pDev || s_pSta || pDev->DevIntrf.pDevData || esp_wifi_get_mac(WIFI_IF_STA, mac) != 0)
+	if (!pDev || s_pSta || pDev->DevIntrf.pDevData)
 	{
 		return false;
 	}
 	s_Rx = CFifoInit(s_RxMem, sizeof(s_RxMem), sizeof(WifiFrame_t), true);
-	if (!s_Rx || esp_wifi_internal_reg_rxcb(WIFI_IF_STA, WifiReceive) != 0)
+	if (!s_Rx)
 	{
 		return false;
 	}
+	Esp32PhyMac(mac);
 	memcpy(pDev->MacAddr, mac, sizeof(mac));
 	pDev->LinkUp = WifiLinkUp;
 	pDev->PollLink = nullptr;
@@ -282,7 +268,7 @@ bool Esp32WifiAttach(NetIntrfDev_t *pDev, DevIntrfEvtHandler_t EvtCB)
 
 bool Esp32WifiDetach(NetIntrfDev_t *pDev)
 {
-	if (!pDev || pDev != s_pSta || esp_wifi_internal_reg_rxcb(WIFI_IF_STA, nullptr) != 0)
+	if (!pDev || pDev != s_pSta)
 	{
 		return false;
 	}
