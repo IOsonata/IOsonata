@@ -1116,7 +1116,8 @@ static uint8_t BtAttWritePermError(uint16_t ConnHdl, BtAttDBEntry_t *pEntry,
 }
 
 //size_t BtGattWriteValue(uint16_t Hdl, uint8_t *pBuff, size_t Len)
-size_t BtAttWriteValue(BtAttDBEntry_t *pEntry, uint16_t Offset, uint8_t *pData, uint16_t Len)
+size_t BtAttWriteValue(uint16_t ConnHdl, BtAttDBEntry_t *pEntry,
+		uint16_t Offset, uint8_t *pData, uint16_t Len)
 {
 	size_t len = 0;
 	//BtAttDBEntry_t *entry = BtAttDBFindHandle(Hdl);//&s_BtGattEntryTbl[Hdl - 1];
@@ -1155,12 +1156,12 @@ size_t BtAttWriteValue(BtAttDBEntry_t *pEntry, uint16_t Offset, uint8_t *pData, 
 					p->pChar->bNotify = p->CccVal & BT_DESC_CLIENT_CHAR_CONFIG_NOTIFICATION ? true: false;
 					if (p->pChar->SetNotifCB)
 					{
-						p->pChar->SetNotifCB(p->pChar, p->pChar->bNotify, BT_CONN_HDL_INVALID);
+						p->pChar->SetNotifCB(p->pChar, p->pChar->bNotify, ConnHdl);
 					}
 					p->pChar->bIndic = p->CccVal & BT_DESC_CLIENT_CHAR_CONFIG_INDICATION ? true: false;
 					if (p->pChar->SetIndCB)
 					{
-						p->pChar->SetIndCB(p->pChar, p->pChar->bIndic, BT_CONN_HDL_INVALID);
+						p->pChar->SetIndCB(p->pChar, p->pChar->bIndic, ConnHdl);
 					}
 					len = 2;
 //					DEBUG_PRINTF("CccdHdl : %x\r\n", p->pChar->CccdHdl);
@@ -1195,7 +1196,12 @@ size_t BtAttWriteValue(BtAttDBEntry_t *pEntry, uint16_t Offset, uint8_t *pData, 
 						}
 						len = l;
 
-						if (p->pChar->WrCB)
+						if (p->pChar->WrConnCB != nullptr)
+						{
+							p->pChar->WrConnCB(ConnHdl, p->pChar, pData,
+								(int)Offset, (int)l);
+						}
+						else if (p->pChar->WrCB != nullptr)
 						{
 							p->pChar->WrCB(p->pChar, pData, (int)Offset, (int)l);
 						}
@@ -1231,7 +1237,12 @@ size_t BtAttWriteValue(BtAttDBEntry_t *pEntry, uint16_t Offset, uint8_t *pData, 
 			}
 			len = l;
 
-			if (p->pChar->WrCB)
+			if (p->pChar->WrConnCB != nullptr)
+			{
+				p->pChar->WrConnCB(ConnHdl, p->pChar, pData,
+					(int)Offset, (int)l);
+			}
+			else if (p->pChar->WrCB != nullptr)
 			{
 				p->pChar->WrCB(p->pChar, pData, (int)Offset, (int)l);
 			}
@@ -1261,7 +1272,7 @@ static size_t BtAttWriteValueForConn(uint16_t ConnHdl, BtAttDBEntry_t *pEntry,
 		return BtGattCccdSet(ConnHdl, pEntry->Hdl, cccd) ? 2 : 0;
 	}
 
-	return BtAttWriteValue(pEntry, Offset, pData, Len);
+	return BtAttWriteValue(ConnHdl, pEntry, Offset, pData, Len);
 }
 
 uint32_t BtAttError(BtAttReqRsp_t * const pRspAtt, uint16_t Hdl, uint8_t OpCode, uint8_t ErrCode)
@@ -1276,7 +1287,7 @@ uint32_t BtAttError(BtAttReqRsp_t * const pRspAtt, uint16_t Hdl, uint8_t OpCode,
 
 // Execute a queued long write for one connection: walk the prepare queue,
 // compact consecutive chunks that target the same handle into one contiguous
-// value, then apply it through BtAttWriteValue (which fires the char WrCB once
+// value, then apply it through BtAttWriteValue (which fires the selected write callback once
 // with the full value, same as a normal write). Queue records are laid out as
 // { uint16 Hdl, uint16 Offset, uint16 Len, uint8 Data[Len] } in arrival order;
 // clients send chunks in ascending offset, so concatenation rebuilds the value.
@@ -2691,7 +2702,7 @@ uint32_t BtAttProcessReq(uint16_t ConnHdl, BtAttReqRsp_t * const pReqAtt, int Re
 
 				if (flag == 0x01)
 				{
-					// Execute: apply the queued writes, firing each char WrCB.
+					// Execute: apply the queued writes, firing each selected write callback.
 					// A queued write that fails validation aborts the execute
 					// with an Error Response carrying the offending handle.
 					uint16_t failHdl = 0;

@@ -581,7 +581,7 @@ static void WbaDiscProcComplete(const aci_gatt_proc_complete_event_rp0 *p);
 // Server side write from a connected client. ST reports CCCD writes and
 // characteristic value writes through ACI_GATT_ATTRIBUTE_MODIFIED. Route a CCCD
 // write to BtGattCccdSet (which stores the per connection value and fires the
-// notify/indicate subscribe callbacks) and a value write to the char WrCB. This
+// notify/indicate subscribe callbacks) and a value write to its callback. This
 // mirrors the nRF52 BLE_GATTS_EVT_WRITE handler.
 static void WbaGattAttrModified(uint16_t ConnHdl, uint16_t AttrHdl,
 								uint16_t Offset, uint8_t *pData, uint16_t Len)
@@ -604,11 +604,19 @@ static void WbaGattAttrModified(uint16_t ConnHdl, uint16_t AttrHdl,
 				return;
 			}
 
-			if (AttrHdl == pChar->ValHdl && pChar->WrCB != nullptr)
+			if (AttrHdl == pChar->ValHdl)
 			{
 				// ST splits long attribute events; the callback receives each
 				// fragment at its byte offset, without ST's continuation bit.
-				pChar->WrCB(pChar, pData, (int)(Offset & 0x7FFFU), (int)Len);
+				if (pChar->WrConnCB != nullptr)
+				{
+					pChar->WrConnCB(ConnHdl, pChar, pData,
+						(int)(Offset & 0x7FFFU), (int)Len);
+				}
+				else if (pChar->WrCB != nullptr)
+				{
+					pChar->WrCB(pChar, pData, (int)(Offset & 0x7FFFU), (int)Len);
+				}
 				return;
 			}
 		}

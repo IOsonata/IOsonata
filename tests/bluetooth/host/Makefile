@@ -81,6 +81,7 @@ TEST_NAMES := \
 	bt_padv_hci_test \
 	bt_psync_test \
 	bt_gatt_cccd_test \
+	bt_gatt_conn_callback_test \
 	bt_gatt_srvc_test \
 	bt_gatt_hci_security_test \
 	bt_app_multilink_test \
@@ -412,6 +413,13 @@ bt_gatt_cccd_test_SOURCES := \
 	bt_gatt_cccd_test.cpp \
 	$(ROOT)/src/bluetooth/bt_gatt.cpp
 
+bt_gatt_conn_callback_test_SOURCES := \
+	bt_gatt_conn_callback_test.cpp \
+	$(ROOT)/src/bluetooth/bt_att.cpp \
+	$(ROOT)/src/bluetooth/bt_gatt.cpp \
+	$(ROOT)/src/bluetooth/bt_peer.cpp \
+	$(ROOT)/src/bluetooth/bt_uuid.cpp
+
 bt_gatt_txcomplete_test_SOURCES := \
 	bt_gatt_txcomplete_test.cpp \
 	$(ROOT)/src/bluetooth/bt_intrf.cpp \
@@ -562,6 +570,8 @@ test: $(TARGETS)
 	CXX="$(CXX)" $(PYTHON) bt_central_command_test.py
 	CXX="$(CXX)" $(PYTHON) bt_prbs_rx_test.py
 	CXX="$(CXX)" $(PYTHON) bt_prbs_port_test.py
+	CXX="$(CXX)" $(PYTHON) bt_gatt_conn_port_test.py
+	CXX="$(CXX)" $(PYTHON) ../../stm32wba/run_gatt_uuid.py
 	CXX="$(CXX)" $(PYTHON) ../../stm32wba/run_central_rx.py
 	CXX="$(CXX)" $(PYTHON) bt_status_queue_test.py
 	CXX="$(CXX)" $(PYTHON) bt_example_work_test.py

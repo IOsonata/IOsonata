@@ -326,7 +326,8 @@ void BtGattSrvcEvtHandler(BtGattSrvc_t * const pSrvc, uint32_t Evt,
 				for (int i = 0; i < pSrvc->NbChar; i++)
 				{
 					BtGattChar_t *pChar = &pSrvc->pCharArray[i];
-					if (pChar->WrCB == nullptr || pQueue == nullptr)
+					if ((pChar->WrConnCB == nullptr && pChar->WrCB == nullptr) ||
+						pQueue == nullptr)
 					{
 						continue;
 					}
@@ -337,7 +338,15 @@ void BtGattSrvcEvtHandler(BtGattSrvc_t * const pSrvc, uint32_t Evt,
 							s_LongWrScratch, sizeof(s_LongWrScratch),
 							&offset, &len))
 					{
-						pChar->WrCB(pChar, s_LongWrScratch, offset, len);
+						if (pChar->WrConnCB != nullptr)
+						{
+							pChar->WrConnCB(connHdl, pChar, s_LongWrScratch,
+								offset, len);
+						}
+						else
+						{
+							pChar->WrCB(pChar, s_LongWrScratch, offset, len);
+						}
 					}
 				}
 				break;
@@ -354,10 +363,18 @@ void BtGattSrvcEvtHandler(BtGattSrvc_t * const pSrvc, uint32_t Evt,
 					break;
 				}
 
-				if (pWrite->handle == pChar->ValHdl && pChar->WrCB != nullptr)
+				if (pWrite->handle == pChar->ValHdl)
 				{
-					pChar->WrCB(pChar, pWrite->data, pWrite->offset,
-						pWrite->len);
+					if (pChar->WrConnCB != nullptr)
+					{
+						pChar->WrConnCB(connHdl, pChar, pWrite->data,
+							pWrite->offset, pWrite->len);
+					}
+					else if (pChar->WrCB != nullptr)
+					{
+						pChar->WrCB(pChar, pWrite->data, pWrite->offset,
+							pWrite->len);
+					}
 					break;
 				}
 			}

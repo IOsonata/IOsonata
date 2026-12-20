@@ -94,6 +94,9 @@ void ResetLink()
 	s_RxEventCount = 0;
 }
 
+void UnusedWriteConn(uint16_t, BtChar_t *, uint8_t *, int, int) {}
+void UnusedTxConn(uint16_t, BtChar_t *, int) {}
+
 void TestInitializationValidation()
 {
 	ResetLink();
@@ -133,7 +136,15 @@ void TestInitializationValidation()
 	BT_CHECK(s_Test, !BtIntrfInit(&f.Intrf, &cfg));
 
 	cfg = f.Config();
+	f.Char[0].WrConnCB = UnusedWriteConn;
+	f.Char[1].WrConnCB = UnusedWriteConn;
+	f.Char[0].TxCompleteConnCB = UnusedTxConn;
+	f.Char[1].TxCompleteConnCB = UnusedTxConn;
 	BT_CHECK(s_Test, BtIntrfInit(&f.Intrf, &cfg));
+	BT_CHECK(s_Test, f.Char[0].WrConnCB == nullptr);
+	BT_CHECK(s_Test, f.Char[1].TxCompleteConnCB == nullptr);
+	BT_CHECK(s_Test, f.Char[1].WrConnCB == UnusedWriteConn);
+	BT_CHECK(s_Test, f.Char[0].TxCompleteConnCB == UnusedTxConn);
 	BT_CHECK(s_Test, f.Service.pContext == &f.Intrf);
 	BT_CHECK(s_Test, f.Char[0].WrCB != nullptr);
 	BT_CHECK(s_Test, f.Char[1].TxCompleteCB != nullptr);

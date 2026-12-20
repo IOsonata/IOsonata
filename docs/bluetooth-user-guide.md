@@ -170,6 +170,65 @@ Use `BtAppDisconnectConn()` to select a link and `BtAppDisconnectAll()`
 to disconnect all links. The no-argument `BtAppDisconnect()` selects the
 first connected link; it is not a broadcast operation.
 
+### Server callbacks for multiple clients
+
+Set `WrConnCB` and `TxCompleteConnCB` on a characteristic when its application
+state belongs to a particular connection:
+
+```cpp
+void DataWritten(uint16_t ConnHdl, BtChar_t *pChar, uint8_t *pData,
+                 int Offset, int Len);
+void DataSent(uint16_t ConnHdl, BtChar_t *pChar, int CharIdx);
+
+// Assign before registering the service.
+s_Chars[0].WrConnCB = DataWritten;
+s_Chars[1].TxCompleteConnCB = DataSent;
+```
+
+`WrConnCB` takes precedence over `WrCB`. If it is null, the existing `WrCB`
+is called when present. `TxCompleteConnCB` follows the same rule with
+`TxCompleteCB`; the two forms are never called together. Existing callback
+signatures and characteristic initializers remain valid. The fields were
+appended to `BtChar_t`, which changes its size: rebuild the MCU library and
+application together. Initialize characteristic structures to zero before
+assigning fields at runtime.
+
+The write callback receives the sending link, byte offset and data for a
+write request, write command or executed queued write. Consume or copy the
+data before returning. `pValue` and `ValueLen` remain shared across links:
+a read sees the shared value most recently updated by any link. Applications
+such as Mesh Data In that consume write-without-response data in the callback
+do not need a per-link characteristic value store.
+
+For notifications, completion reports the link whose transmitted packet group
+finished. For indications, it reports the link that sent the ATT confirmation.
+`CharIdx` is the characteristic index in the service's `pCharArray`. Notification
+completion does not acknowledge application processing at the peer. CCCD state,
+MTU, queued writes and pending transmissions remain in their existing per-link
+records. `SetNotifCB(pChar, false, ConnHdl)` identifies the disconnected link;
+other links keep their subscriptions.
+
+The generic HCI host and Nordic SoftDevice ports carry connection handles
+through write and TX completion. STM32WBA writes also carry the handle. Its
+current notification-complete event exposes only an attribute handle, and the
+port matches it to a pending peer; simultaneous notifications of the same
+characteristic on multiple WBA links cannot be reliably attributed. WBA
+indication confirmations include the connection handle. This callback addition
+does not remove that vendor-event limitation.
+
+For N Mesh Proxy/PB-GATT clients, configure the following resources consistently
+in the MCU library and application:
+
+| Resource | Required capacity |
+|---|---|
+| `BtAppCfg_t.CentralDevMax` | At least N remote centrals served by this peripheral |
+| Peer pool | `BT_PEER_POOL_MEMSIZE(N + other links)`, within `BT_DEV_CONN_MAX` |
+| `BT_GATT_CCCD_STATE_MAX` | Per link: two Mesh Data Out CCCDs plus other subscribed characteristics |
+| `BT_DEV_TXPEND_MAX` | Per link: one group per outstanding notification, plus other pending traffic |
+
+The Voci client table, SAR state and filters belong to Voci. Connectable
+advertising restart, service removal and Service Changed are separate work.
+
 ## BtIntrf: a GATT data interface
 
 `BtIntrf` derives from `DeviceIntrf` and wraps a service's RX write
@@ -195,7 +254,8 @@ requested length. A smaller destination does not preserve the rest for a later
 read. Size the receive buffer for the configured packet payload.
 
 Initialization installs the service context, RX write callback and TX
-completion callback. Do not overwrite them after initialization. Follow
+completion callback, clearing the corresponding connection-aware callbacks
+on those selected characteristics. Do not overwrite them after initialization. Follow
 `bleintrf_prbs_tx.cpp` for the application-facing setup.
 
 ## Pairing, security and bond persistence

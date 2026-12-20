@@ -65,6 +65,14 @@ The suite has expanded beyond the three groups above. The current
   input: `bt_att_*_test.cpp`.
 - GATT services, per-link CCCDs, security checks and TX completion:
   `bt_gatt_*_test.cpp`.
+- Connection-aware write and TX callbacks through the real ATT, GATT and peer
+  code: `bt_gatt_conn_callback_test.cpp`. Two links exercise standard/custom
+  UUIDs, new callback preference, legacy fallback, queued writes, notification
+  fragmentation, indication confirmation and disconnect isolation.
+- Nordic write callback dispatch and long-write assembly in Debug and Release:
+  `bt_gatt_conn_port_test.py`. WBA write callback preference and offset handling:
+  `../../stm32wba/run_gatt_uuid.py`. These compile production functions with
+  test vendor events; they do not validate SDK integration or radio behavior.
 - Peer pools, application multi-link behavior and selected Nordic startup
   paths: `bt_peer_pool_test.cpp`, `bt_app_*_test.cpp`.
 - SMP key distribution and signing counters: `bt_smp_keydist_test.cpp` and

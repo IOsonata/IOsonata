@@ -139,6 +139,15 @@ typedef struct __Bt_Att_DB_Entry		BtAttDBEntry_t;
 typedef void (*BtCharWrCb_t) (BtChar_t *pChar, uint8_t *pData, int Offset, int Len);
 
 /**
+ * @brief	Write callback identifying the receiving connection.
+ *
+ * WrConnCB takes precedence over WrCB when set. Consume or copy pData before
+ * returning; the received buffer is not retained for the application.
+ */
+typedef void (*BtCharWrConnCb_t)(uint16_t ConnHdl, BtChar_t *pChar,
+		uint8_t *pData, int Offset, int Len);
+
+/**
  * @brief	Callback on set notification
  */
 typedef void (*BtCharSetNotifCb_t) (BtChar_t *pChar, bool bEnable, uint16_t ConnHdl);
@@ -155,6 +164,16 @@ typedef void (*BtCharSetIndCb_t) (BtChar_t *pChar, bool bEnable, uint16_t ConnHd
  * @param	CharIdx
  */
 typedef void (*BtCharTxComplete_t) (BtChar_t *pChar, int CharIdx);
+
+/**
+ * @brief	TX completion callback identifying the sending connection.
+ *
+ * TxCompleteConnCB takes precedence over TxCompleteCB when set. Notifications
+ * complete after their transmitted packet group; indications complete after
+ * the peer confirms them. CharIdx is the index in the service's pCharArray.
+ */
+typedef void (*BtCharTxCompleteConn_t)(uint16_t ConnHdl, BtChar_t *pChar,
+		int CharIdx);
 
 /**
  * @brief	Authorize access to a characteristic
@@ -578,6 +597,10 @@ struct __Bt_Characteristic {
 	uint16_t CccdHdl;					//!< client char configuration descriptor handle
 	uint16_t SccdHdl;					//!< Server char configuration value
 	BtSrvc_t *pSrvc;					//!< Pointer to the service instance which this char belongs to.
+
+	// Optional application callbacks, appended to preserve existing initializers.
+	BtCharWrConnCb_t WrConnCB;		//!< Write with connection handle; used instead of WrCB when set
+	BtCharTxCompleteConn_t TxCompleteConnCB; //!< TX complete with connection handle; used instead of TxCompleteCB when set
 };
 
 /*

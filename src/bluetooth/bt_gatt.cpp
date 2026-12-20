@@ -732,14 +732,16 @@ __attribute__((weak)) bool BtGattCharIndicate(uint16_t ConnHdl,
 	return true;
 }
 
-static void BtGattTxCompleteChar(BtGattChar_t *pChar)
+static void BtGattTxCompleteChar(uint16_t ConnHdl, BtGattChar_t *pChar)
 {
-	if (pChar == nullptr || pChar->TxCompleteCB == nullptr)
+	int idx = 0;
+
+	if (pChar == nullptr ||
+		(pChar->TxCompleteConnCB == nullptr && pChar->TxCompleteCB == nullptr))
 	{
 		return;
 	}
 
-	int idx = 0;
 	if (pChar->pSrvc != nullptr)
 	{
 		for (int k = 0; k < pChar->pSrvc->NbChar; k++)
@@ -751,7 +753,14 @@ static void BtGattTxCompleteChar(BtGattChar_t *pChar)
 			}
 		}
 	}
-	pChar->TxCompleteCB(pChar, idx);
+	if (pChar->TxCompleteConnCB != nullptr)
+	{
+		pChar->TxCompleteConnCB(ConnHdl, pChar, idx);
+	}
+	else
+	{
+		pChar->TxCompleteCB(pChar, idx);
+	}
 }
 
 void BtGattHandleValueConfirm(uint16_t ConnHdl)
@@ -764,7 +773,7 @@ void BtGattHandleValueConfirm(uint16_t ConnHdl)
 	pConn->Conn.bIndCfmPending = false;
 	BtGattChar_t *pChar = (BtGattChar_t*)pConn->pIndChar;
 	pConn->pIndChar = nullptr;
-	BtGattTxCompleteChar(pChar);
+	BtGattTxCompleteChar(ConnHdl, pChar);
 }
 
 __attribute__((weak)) void BtGattClientNotified(uint16_t ConnHdl,
@@ -1090,7 +1099,7 @@ void BtGattSendCompleted(uint16_t ConnHdl, uint16_t NbPktSent)
 		pConn->TxPendHead = (uint8_t)((pConn->TxPendHead + 1) %
 			BT_DEV_TXPEND_MAX);
 		pConn->TxPendCount--;
-		BtGattTxCompleteChar(c);
+		BtGattTxCompleteChar(ConnHdl, c);
 	}
 
 	// Shared controller credits can be released by another connection, even

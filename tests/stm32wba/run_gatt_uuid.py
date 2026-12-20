@@ -58,11 +58,27 @@ static tBleStatus aci_gatt_add_char(uint16_t, uint8_t, Char_UUID_t *, uint16_t, 
 }
 static BtGattSrvc_t *registered;
 static int writeOffset, writeLen;
-static unsigned cccdWrites;
+static unsigned cccdWrites, legacyWrites, connWrites;
+static uint16_t writeConn;
+static uint8_t writeValue;
 void BtGattInsertSrvcList(BtGattSrvc_t *p) { registered = p; }
 BtGattSrvc_t *BtGattGetSrvcList() { return registered; }
 bool BtGattCccdSet(uint16_t, uint16_t, uint16_t) { cccdWrites++; return true; }
-static void Write(BtGattChar_t *, uint8_t *, int offset, int len) { writeOffset = offset; writeLen = len; }
+static void Write(BtGattChar_t *, uint8_t *, int offset, int len)
+{
+ legacyWrites++;
+ writeOffset = offset;
+ writeLen = len;
+}
+static void WriteConn(uint16_t conn, BtGattChar_t *chr, uint8_t *data, int offset, int len)
+{
+ CHECK(chr == &registered->pCharArray[0]);
+ connWrites++;
+ writeConn = conn;
+ writeOffset = offset;
+ writeLen = len;
+ writeValue = data[0];
+}
 '''
 code += registration
 app = (ROOT / 'ARM/ST/STM32WBAxx/src/bt_app_stm32wba.cpp').read_text()
@@ -87,7 +103,20 @@ int main()
  chars[0].WrCB = Write;
  uint8_t value[2] = {1, 0};
  WbaGattAttrModified(0, chars[0].ValHdl, 0x8003, value, 2);
- CHECK(writeOffset == 3 && writeLen == 2);
+ CHECK(writeOffset == 3 && writeLen == 2 && legacyWrites == 1);
+ chars[0].WrConnCB = WriteConn;
+ WbaGattAttrModified(0x21, chars[0].ValHdl, 0x8004, value, 2);
+ CHECK(writeConn == 0x21 && writeOffset == 4 && writeLen == 2 && writeValue == 1);
+ CHECK(connWrites == 1 && legacyWrites == 1);
+ chars[0].WrCB = nullptr;
+ value[0] = 2;
+ WbaGattAttrModified(0x42, chars[0].ValHdl, 0, value, 1);
+ CHECK(writeConn == 0x42 && writeOffset == 0 && writeLen == 1 && writeValue == 2);
+ CHECK(connWrites == 2 && legacyWrites == 1);
+ chars[0].WrConnCB = nullptr;
+ WbaGattAttrModified(0x21, chars[0].ValHdl, 0, value, 1);
+ CHECK(connWrites == 2 && legacyWrites == 1);
+ value[0] = 1;
  WbaGattAttrModified(0, chars[0].CccdHdl, 0x8000, value, 2);
  CHECK(cccdWrites == 0);
  WbaGattAttrModified(0, chars[0].CccdHdl, 0, value, 2);
@@ -124,4 +153,4 @@ with tempfile.TemporaryDirectory(prefix='wba-gatt-uuid-') as temporary:
             str(ROOT / 'src/bluetooth/bt_uuid.cpp'),
             '-Wl,--gc-sections', '-o', str(path / 'test')], check=True)
         subprocess.run([str(path / 'test')], check=True)
-        print(mode + ': WBA UUID registration and BLESec legacy encoding PASS')
+        print(mode + ': WBA UUID registration, write callbacks and BLESec legacy encoding PASS')

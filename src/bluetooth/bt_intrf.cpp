@@ -477,10 +477,13 @@ bool BtIntrfInit(BtDevIntrf_t *pIntrf, const BtIntrfCfg_t *pCfg)
 
 	if (pIntrf->RxCharIdx >= 0)
 	{
+		// BtIntrf owns the callbacks on its selected RX and TX characteristics.
+		pIntrf->pSrvc->pCharArray[pIntrf->RxCharIdx].WrConnCB = nullptr;
 		pIntrf->pSrvc->pCharArray[pIntrf->RxCharIdx].WrCB = BtIntrfRxWrCB;
 	}
 	if (pIntrf->TxCharIdx >= 0)
 	{
+		pIntrf->pSrvc->pCharArray[pIntrf->TxCharIdx].TxCompleteConnCB = nullptr;
 		pIntrf->pSrvc->pCharArray[pIntrf->TxCharIdx].TxCompleteCB =
 			BtIntrfTxComplete;
 	}
