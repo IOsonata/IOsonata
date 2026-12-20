@@ -5,34 +5,71 @@ acceptance block. This managed IOcomposer project links IOsonata and the retaine
 Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
 `libespnow.a` or `libmesh.a`, and does not call their MAC functions.
 
-**Status: MAC-ready remains set after initialization, and RX_NEXT now holds the
-first descriptor address. No completed RX frame or RX interrupt is observed;
-TX remains untested. Cleanup passes.** The latest board run was reported after
-`d55e076`; removing the whole-MAC halt changed the startup readbacks but did not
-establish reception. The WIFIPWR clock correction below has not yet been run
-on the board.
+**Status: hardware reception, completed RX descriptors and MAC interrupts are
+now observed. Software delivery and recycling remain unvalidated; no beacon
+has been decoded and TX remains untested. Cleanup passes.** The latest board
+run followed the WIFIPWR correction at `f9185db7`. The event-retention correction
+below has not yet been run on the board.
 
-The [latest board log](results/c6-packet-running-mac-no-rx-2026-12-20.txt) shows
-all eleven channels acknowledging ready and retaining it through RX enable.
-`RX_NEXT = 0x0001167c` matches the low 20 bits of the first descriptor address,
-`0x4081167c`. `RX_LAST` remains zero and all eight descriptors retain their
-initial control words. AGC-disable bit29 is clear in every startup snapshot.
-Hardware RX/error counters and software RX counts remain zero. These readbacks
-do not establish a working receiver or completed DMA transfer.
+The [latest board log](results/c6-packet-dma-no-dispatch-2026-12-20.txt) shows
+`WIFIPWR=enabled`, eight accepted frames on channel 11, and all eight descriptors
+filled with EOF bit30 set. The final `RX_LAST = 0x010116d4` points to the eighth
+descriptor, and `RX_NEXT = 0` indicates exhaustion. Hardware RX and baseband
+counters advance on the scanned channels. Despite 1,232,564 RX interrupts,
+software reports zero frames and zero recycled descriptors. Several channels
+drop all received packets for lack of buffers. This is a completion-dispatch
+failure after hardware reception, not evidence of absent RF activity.
 
 The exact flashed binary hash was not supplied. The log is preserved byte for
 byte; SHA-256:
-`e94a9d1f5e3c7e33fdb4b3835133dd3e3af7ff36dc864dd7f2fa6ed482ed3fe0`.
+`e76a5163590acb92d453614d577620e17367e2413259c479a7a3c5a61b381286`.
 A nearby 2.4 GHz, 20 MHz AP on channel 11 was already confirmed, with -75 dBm
 at the Mac. The maintainer has confirmed ESP32-C6-DevKitC-1-N8. Its
 ESP32-C6-WROOM-1 module uses the PCB antenna; the board has no GPIO-controlled
 external antenna switch. No antenna GPIO configuration is required. The signal
 at the C6 has not been measured.
 
+## RX event retention correction
+
+`MacInterrupt()` captured `INT_ST_WDEV` at `0x600A4C48`, disabled this MAC's
+event source, then discarded the captured event bits. `MacDispatch()` read
+that same masked status register after `INT_ENA_WDEV` had been cleared. It
+therefore saw zero, acknowledged no RX event and skipped `MacRxProcess()`.
+Rearming the source delivered the uncleared event again. This accounts for
+the interrupt count growing while the eight completed buffers remain full.
+
+The ISR now retains its event bits until queued foreground work acknowledges
+and processes them. The pending bits survive a full application queue and the
+bench's deliberate RX hold. The existing bounded foreground processing and
+status-hook rearm remain in place. RX/TX events arriving while the source is
+disabled remain in hardware for the next batch. No CPU interrupt masking or
+library-driver change is added. This follows the existing ISR-to-application-
+queue pattern; the foreground remains the descriptor-list owner.
+
+Channel diagnostics now show raw, masked and retained software event bits.
+Final/fault snapshots include raw state at `0x600A4C44` beside masked status.
+Descriptor ownership checks are unchanged: the captured C6 descriptors retain
+owner31 after completion, and this implementation uses EOF30 and RX_LAST.
+
+`tests/esp32/run_wifi_mac_packet.py` executes the actual managed Debug/Release
+images under RV32 emulation. It replays the observed descriptor control words
+with synthetic frame bytes and models the separate raw/masked interrupt
+registers. It checks event acknowledgement, partial/full-list recycling,
+fragment assembly, repeated exhaustion, queue refusal, held RX and overlapping
+RX/TX completion. The old images reproduce the failure. These checks do not
+model RF or establish hardware beacon RX/TX. See the
+[build and regression record](results/managed-rx-events-2026-12-20.json).
+
+Rebuild this example with the matching C6 MCU library from `f9185db7` or later.
+The MCU library is unchanged by this correction. Run the complete automatic
+bench again: software RX and recycling must advance, and packet-block PASS still
+requires beacon decoding, recovery, broadcast completion, directed ACK and a
+probe-response round trip.
+
 ## WIFIPWR startup correction
 
 The previous clock audit covered MAC, baseband and front-end gates but missed
-the separate WIFIPWR domain. In the latest log, `0x600AF018 = 0x00000006`
+the separate WIFIPWR domain. In the preceding log, `0x600AF018 = 0x00000006`
 leaves its gate, bit0, off, and `0x600AF020 = 0x44400000` leaves its
 active-state map bit18 off. ESP-IDF enables this domain in system startup,
 before Wi-Fi initialization. Direct Boot does not execute that startup code.
@@ -55,16 +92,22 @@ images and ownership checks.
 The awake test still disables RTC-based time conversion and uses the existing
 CPU cycle counter for deadlines. Enabling the Wi-Fi power/timing hardware clock
 does not allocate a Timer device, install a callback, or change the BLE timer
-frequency. The correction removes an observed startup omission; only a new
-board run can establish whether RX resumes. Beacon RX, exhaustion/recovery and
-TX remain unvalidated. See the [source comparison](register-notes.md#wifipwr-clock-omission).
+frequency. The subsequent board run confirms the enabled bits, hardware RX/DMA
+activity and exact clock restoration. Software beacon decoding, recycling
+recovery and TX still require validation after the event-retention correction.
+See the [source comparison](register-notes.md#wifipwr-clock-omission).
 
 ## Earlier startup results
 
+The [running-MAC log](results/c6-packet-running-mac-no-rx-2026-12-20.txt),
+reported after `d55e076`, showed ready retained through RX enable and RX_NEXT
+at the first descriptor. Hardware counters, RX_LAST and RX interrupts were
+still zero; the WIFIPWR gate had not yet been enabled.
+
 The [preceding startup log](results/c6-packet-rx-start-no-rx-2026-12-20.txt),
 reported after `212e63d`, had both ready and RX_NEXT at zero after configuration.
-The current result distinguishes that startup change from the unresolved lack
-of reception. The earlier [WifiMacProbe startup result](../WifiMacProbe/README.md)
+The later results distinguish startup handshakes from actual reception.
+The earlier [WifiMacProbe startup result](../WifiMacProbe/README.md)
 establishes PHY calibration and MAC-ready on the maintainer's C6, raw revision 1;
 it does not establish packet RX or TX.
 

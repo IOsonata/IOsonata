@@ -263,9 +263,49 @@ cover both acquire/release orders with an ECO0/ECO1 BLE timer running and with
 pre-existing register state. They establish ownership and restoration only;
 their MMIO model cannot establish clock oscillation or radio reception.
 
-The missing gate is observed on hardware and absent from the source. Whether
-it explains all of the zero-RX symptom remains unverified until the corrected
-image is run on the board. No RX/TX hardware PASS is claimed.
+The board run after `f9185db7` confirms WIFIPWR enabled, advancing hardware RX
+counters and eight completed descriptors. The clock gate and map return to
+their initial state on shutdown. Software still delivered no frames because
+of the event-loss bug described below. No complete packet-block PASS is claimed.
+
+## Masked MAC status and deferred completion
+
+The pinned C6 `hal_debug.o:print_isr_regs` reads and labels these registers:
+
+| Offset | C6 reference name | Use |
+| --- | --- | --- |
+| `+C40` | `INT_ENA_WDEV` | Event enable mask |
+| `+C44` | `INT_RAW_WDEV` | Latched event bits before masking |
+| `+C48` | `INT_ST_WDEV` | Enabled event bits |
+| `+C4C` | Clear register | Write captured event bits to acknowledge them |
+
+`hal_mac_interrupt_get_event` reads `+C48` and
+`hal_mac_interrupt_clr_event` writes `+C4C`. `wDev_ProcessFiq` retains the
+get-event result in a local value, acknowledges that value, and dispatches
+from it. These operations are reference evidence, not linked vendor code.
+
+The independent ISR read `+C48`, wrote zero to `+C40` to defer its bounded
+work, and retained only a boolean. Its foreground handler then reread `+C48`,
+which was zero under that mask, instead of retaining the captured RX/TX bits.
+It cleared zero, skipped RX and reenabled the original pending event. The
+board log after `f9185db7` shows the resulting repeated interrupts: 1,232,564
+RX IRQs, zero processed/recycled frames, and eight filled descriptors.
+
+The correction retains the ISR snapshot in private packet state. Foreground
+acknowledges that snapshot before reading completed descriptors, then rearms
+through the existing status hook. Queue refusal and the explicit RX hold do
+not clear the snapshot. The peripheral source remains disabled during that
+handoff, so no global interrupt mask or extra critical section is needed.
+New events after acknowledgement remain latched for the next rearm. Channel
+diagnostics show raw, masked and retained events; final/fault snapshots include
+raw and masked status.
+
+Regression replay uses the real managed ELF instructions, the board's eight
+descriptor control words and synthetic packet data. Its MMIO model separates
+raw, enable and masked status. The old Debug/Release images reproduce the
+zero-processing loop; the corrected images must acknowledge events, deliver
+bytes and restore all eight descriptors. This does not emulate PHY or establish
+real beacon decoding, RX recovery or TX completion; those remain board checks.
 
 ## RX ownership and metadata
 

@@ -57,6 +57,7 @@ extern "C" void phy_disable_low_rate(void);
 #define MAC_RX_LAST          0x08CU
 #define MAC_CONTROL          0xC00U
 #define MAC_IRQ_ENABLE       0xC40U
+#define MAC_IRQ_RAW          0xC44U
 #define MAC_IRQ_EVENT        0xC48U
 #define MAC_IRQ_CLEAR        0xC4CU
 #define MAC_ADDRESS_HIGH     0xC70U
@@ -139,6 +140,7 @@ static WifiMacPacketStats_t s_Stats;
 static MacDescriptor_t *s_pRxHead;
 static MacDescriptor_t *s_pRxTail;
 static MacDescriptor_t *s_pLastRx;
+static volatile uint32_t s_PendingEvents;
 static volatile bool s_bPending;
 static volatile bool s_bQueued;
 static bool s_bHoldRx;
@@ -168,7 +170,7 @@ static const uintptr_t s_RamAddress[] = {
 };
 static uint32_t s_RamBefore[sizeof(s_RamAddress) / sizeof(s_RamAddress[0])];
 static const unsigned s_DumpRegisters[] = {
-	MAC_READY, MAC_CONTROL, MAC_IRQ_ENABLE, MAC_IRQ_EVENT,
+	MAC_READY, MAC_CONTROL, MAC_IRQ_ENABLE, MAC_IRQ_RAW, MAC_IRQ_EVENT,
 	MAC_RX_CONTROL, MAC_RX_BASE, MAC_RX_NEXT, MAC_RX_LAST,
 	MAC_ADDRESS_HIGH, MAC_BLOCK_CONTROL, 0x0A8,
 	MAC_TX_QUEUE, MAC_TX_ERROR, MAC_TX_DONE, MAC_TX_RESULT,
@@ -879,6 +881,9 @@ static void MacInterrupt(void)
 	// owns the completion registers. UART and all other IRQs remain enabled.
 	events = MacRead(MAC_IRQ_EVENT) & MAC_IRQ_MASK;
 	MacWrite(MAC_IRQ_ENABLE, 0);
+	// INT_ST is masked by INT_ENA. Retain the cause before foreground
+	// dispatch; reading INT_ST again with this source disabled returns zero.
+	s_PendingEvents = events;
 	if (events & MAC_IRQ_RX)
 	{
 		s_Stats.RxIrqs = s_Stats.RxIrqs + 1;
@@ -904,8 +909,9 @@ static void MacDispatch(uint32_t Evt, void *pCtx)
 	{
 		return;
 	}
-	events = MacRead(MAC_IRQ_EVENT);
+	events = s_PendingEvents;
 	MacWrite(MAC_IRQ_CLEAR, events & MAC_IRQ_MASK);
+	s_PendingEvents = 0;
 	s_bPending = false;
 	MacFence();
 	errors = MacRead(MAC_TX_ERROR) & 0x00010001U;
@@ -1063,8 +1069,9 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	if (s_bBuffers)
 	{
 		MacCapture();
-		SysLogPrintf(SysLogGet(), "RX STATE ch=%u event=%08lx next=%08lx last=%08lx first=%08lx blocks=%08lx\r\n",
+		SysLogPrintf(SysLogGet(), "RX STATE ch=%u event=%08lx raw=%08lx pending=%08lx next=%08lx last=%08lx first=%08lx blocks=%08lx\r\n",
 			s_Channel, (unsigned long)MacRead(MAC_IRQ_EVENT),
+			(unsigned long)MacRead(MAC_IRQ_RAW), (unsigned long)s_PendingEvents,
 			(unsigned long)MacRead(MAC_RX_NEXT), (unsigned long)MacRead(MAC_RX_LAST),
 			(unsigned long)s_Dma.RxDesc[0].Control, (unsigned long)MacRead(MAC_BLOCK_CONTROL));
 		MacPrintRxCounters();
@@ -1136,6 +1143,7 @@ bool WifiMacPacketChannel(uint8_t Channel)
 		MacFail("MAC RX/TX blocks remain stopped");
 		return false;
 	}
+	s_PendingEvents = 0;
 	s_bPending = false;
 	s_bHoldRx = false;
 	s_bRearm = false;
@@ -1328,6 +1336,7 @@ bool WifiMacPacketPowerOff(void)
 	SystemHighFreqClockDisable();
 	s_bClocks = false;
 	s_bTx = false;
+	s_PendingEvents = 0;
 	s_bPending = false;
 	clocks = true;
 	for (i = 0; i < sizeof(s_ClockAddress) / sizeof(s_ClockAddress[0]); i++)

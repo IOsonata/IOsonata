@@ -1,0 +1,148 @@
+{
+  "inputs": {
+    "libphy.a": "69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7",
+    "esp32c6.rom.ld": "e0a0d43e31deeeaca4b967a02fb40faaa2f099d9a2f8d322c4a02b5f6f36c7df",
+    "esp32c6.rom.api.ld": "6c8bfc83dda3e441dc227bd81cd6fcf07d42371af4934b2061fd9994b825872b",
+    "esp32c6.rom.phy.ld": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
+  },
+  "images": [
+    {
+      "configuration": "Debug",
+      "elf_sha256": "11d07539819e62a4984b6ffcd56903ec0c1dbdf37b9671ca3d17927669c15091",
+      "bin_sha256": "59d8b9d383dfd927e72b292edabc29711bbb64cca080c065a325fa3abfc68b5f",
+      "bin_bytes": 92240,
+      "mcu_archive_sha256": "11d4ae1abbca99bbc4bbe95bfa26a2ad7692ad64dc65c34bd713440dcbdcc9b1",
+      "mcu_archive_members": 591,
+      "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  91000\t   1040\t  52868\t 144908\t  2360c\tRISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/Debug/WifiMacPacketTest.elf",
+      "hardware_result": "NOT RUN",
+      "dma_sram_start": "0x40810428",
+      "dma_sram_bytes": 16784,
+      "packet_hardware_result": "NOT RUN"
+    },
+    {
+      "configuration": "Release",
+      "elf_sha256": "8b15dc6a36b3e1baec74401932a0575d11ec43f66b0372e88672b79b6933e5e0",
+      "bin_sha256": "b96fdd95fae98d7602b4aa855006c033fdc83f805bcb2b010e2343ebd281ae25",
+      "bin_bytes": 65120,
+      "mcu_archive_sha256": "ed2d52a25207e7710765118b145615d39169e65b8c1ce6379f8c4c69e9475770",
+      "mcu_archive_members": 591,
+      "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  64074\t   1032\t  52864\t 117970\t  1ccd2\tRISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/Release/WifiMacPacketTest.elf",
+      "hardware_result": "NOT RUN",
+      "dma_sram_start": "0x40811684",
+      "dma_sram_bytes": 16784,
+      "packet_hardware_result": "NOT RUN"
+    }
+  ],
+  "date": "2026-12-20",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "branch": "network/esp32c6-open-mac",
+  "base_commit": "f9185db74b7bb82879f5e460974c41c1814ac31f",
+  "change": "Retain the MAC ISR event bits through foreground dispatch instead of rereading masked INT_ST after disabling INT_ENA. Acknowledge the retained bits and process RX before rearming.",
+  "toolchain": "xPack RISC-V GCC 15.2.0-1",
+  "builder": "Eclipse Embedded CDT 2025-09 managed headless builder",
+  "application_managed_errors": 0,
+  "application_managed_warnings": 0,
+  "mcu_libraries": "Reused matching full 591-object managed Debug/Release MCU archives rebuilt and checked for f9185db7. Both hashes unchanged; no MCU library source, header or project changed in this correction.",
+  "strict_target_compile": "PASS: -Os -Wall -Wextra -Werror; normal zero-initialized configuration members excluded with -Wno-missing-field-initializers.",
+  "largest_function_stack_bytes": {
+    "wifi_mac_packet_esp32c6.cpp": 112
+  },
+  "stack_measurement": "GCC -Os -fstack-usage: largest individual function frame, not cumulative call-chain or interrupt stack usage.",
+  "image_size_delta_bytes": {
+    "Debug": {
+      "text": 94,
+      "data": 0,
+      "bss": 8
+    },
+    "Release": {
+      "text": 68,
+      "data": 0,
+      "bss": 8
+    }
+  },
+  "event_dma_regression": {
+    "script": "tests/esp32/run_wifi_mac_packet.py",
+    "executed_code": "Actual managed Debug and Release ELF instructions, including packet event handling, descriptor processing and recycling; no source or ELF substitutions.",
+    "Debug": "PASS: 9 MAC event/DMA cases",
+    "Release": "PASS: 9 MAC event/DMA cases",
+    "cases": [
+      "Single completed descriptor appended to the remaining list; unrelated disabled raw event preserved",
+      "Three completed descriptors appended to the remaining list",
+      "Eight completed descriptors, exhausted list rebound",
+      "Sixteen successive exhausted batches, 128 frames delivered and 128 descriptors recycled",
+      "One frame assembled from two descriptors with EOF only on the second",
+      "Application queue refusal followed by status-hook retry",
+      "Held RX retains event and descriptors until release",
+      "TX arrives while the captured RX event is deferred; TX callback once and latched event acknowledged after rearm",
+      "Simultaneous RX/TX completion retained and acknowledged"
+    ],
+    "baseline": "Both f9185db7 managed images reproduce 8 repeated RX interrupts, frames=0, recycled=0 and raw RX=0x00004000 with eight completed descriptors.",
+    "hardware_evidence": "Board control words c0650800, c0650800, c04c0800, c0650800, c0580800, c06d0800, c04c0800, c0650800; owner31 and EOF30 remain set.",
+    "mmio_model": "INT_ST = INT_RAW & INT_ENA; write-one-to-clear acknowledgement; descriptor reload completion and base attachment modeled from the pinned C6 reference.",
+    "test_doubles": "Application queue/refusal, logging, application callbacks and CPU cycle count. Frame bytes are synthetic because the board log contains no payload.",
+    "limitations": "No RF, PHY, cache timing, AP response or physical DMA model. Passing checks establish software event handling for the modeled hardware semantics, not hardware beacon RX/recovery/TX."
+  },
+  "packet_format_tests": "Parser/encoder source unchanged. Existing sanitized format coverage remains in managed-build-2026-12-20.json; not rerun. The new regression executes WifiMacRxView from each actual managed ELF with synthetic frame bytes.",
+  "prior_board_result": {
+    "log": "c6-packet-dma-no-dispatch-2026-12-20.txt",
+    "log_sha256": "e76a5163590acb92d453614d577620e17367e2413259c479a7a3c5a61b381286",
+    "reported_after_commit": "f9185db74b7bb82879f5e460974c41c1814ac31f",
+    "exact_flashed_binary": "Not supplied",
+    "board": "ESP32-C6-DevKitC-1-N8, C6 revision 1",
+    "result": "Hardware reception and eight filled descriptors observed; software delivery/recycling fail. No beacon decoded; TX skipped. Packet block remains INCOMPLETE.",
+    "channel_11": {
+      "hardware_mpdu": 451,
+      "hardware_end": 451,
+      "hardware_ok": 8,
+      "hardware_fcs": 6,
+      "buffer_drops": 105
+    },
+    "final_software": {
+      "rx_irqs": 1232564,
+      "rx_frames": 0,
+      "rx_recycled": 0,
+      "beacons": 0,
+      "tx_submitted": 0
+    },
+    "clock_result": "WIFIPWR LP=00000007 map=44440000; both restore to 00000000 at shutdown.",
+    "cleanup": "PASS DMA guards, no DMA writes during 10 ms after reset, clocks, CPU frequency, CPU interrupt state and modem SRAM policy restoration."
+  },
+  "current_packet_hardware_acceptance": "NOT RUN: new board evidence is required for software beacon decoding, recycling recovery, broadcast completion, directed ACK and probe-response round trip.",
+  "production_source_changes": [],
+  "private_packet_source_changes": [
+    "tests/esp32/wifi_mac_packet_esp32c6.cpp"
+  ],
+  "architecture": "Existing ISR-to-AppEvtHandlerQue handoff; one foreground descriptor owner; bounded batch and status-hook rearm preserved. No extra interrupt masking, timeout timer, public API change or host-test conditional.",
+  "reference": {
+    "url": "https://github.com/espressif/esp32-wifi-lib/tree/c1f74dcf9151ae21b7a3850b90952796a2806358/esp32c6",
+    "libpp_sha256": "bab079bb63fa65e3b54e95ad4dce608daca0d55cc198fc7ef95716847687ab02",
+    "evidence": [
+      "hal_debug.o:print_isr_regs labels C48=INT_ST_WDEV, C44=INT_RAW_WDEV, C40=INT_ENA_WDEV",
+      "hal_mac_interrupt_get_event reads C48; hal_mac_interrupt_clr_event writes C4C",
+      "wDev_ProcessFiq retains captured events for acknowledgement and dispatch"
+    ],
+    "linkage": "Reference archive is absent from the image; only the retained PHY archive is linked."
+  },
+  "external_build_inputs": {
+    "Fusion": "a8d7224f36a0ec82345ef49a3db50e65f8d3bab8",
+    "lwip": "9076dab477ac4c1e7b6cfd36e21928a3fcf77017",
+    "lvgl": "0e7f96a7fdee996827def88d5c4c7dab92905703"
+  },
+  "source_sha256": {
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/.project": "6bc614f3edd7d8d5056c2952155f8eb66522773b3cca447a8efae81f639f4ca5",
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/.cproject": "018ff72123c224e5767f1fafaffebeae546037f9227d6416f2ee2a64deb3284c",
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/src/board.h": "4a12f2889e145ddd98723b7cc208a5ebb0a16300ad265fdf76beef9d96afcda5",
+    "tests/esp32/wifi_mac_packet_esp32c6.cpp": "da95c760b12a05d8d15a7f1c0938e945e2eb6a98c951de3b30f6fcc872e4ceae",
+    "tests/esp32/wifi_mac_packet_esp32c6.h": "4d2c8178d2ed079f41a799e7ccc821631824595e55e92964e935056df5debc67",
+    "tests/esp32/wifi_mac_packet_test.cpp": "677c4a40dc36721146f47e2944c8904325d9e92af5d44dd1e84407ef3e966884",
+    "tests/esp32/wifi_mac_packet_format.cpp": "19217e610536b5edbc1048fecd87dc1eec6c14cbfa03f56a542c5da7a2b87601",
+    "tests/esp32/wifi_mac_packet_format.h": "490667648402420ed2b17eba6f88cabb600bc40680b23dec5933db01315316ec",
+    "tests/esp32/check_wifi_mac_packet.py": "12e2b7e97e3d508cfed079d663246fb7e74c3f809a763daf56fe1d6bf5252330",
+    "RISCV/Espressif/src/system_esp32_pcr.c": "5c85105e4d1f5a1e1bb338b56e1eb91c27bb003a760b17b9fcee5e346835fc95",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/include/system_modem_esp32c6.h": "5c9bac9900f3f7ed2c376ef06ad1bf9fb1a32c045221e72dea28cbcc196c801b",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.project": "55c10994c5812a382b8c558af7d4b2db822ee128db09eb8c92a6772c8988f24c",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.cproject": "67bfaac71c173a8cf383c2ea263c8991ade3089c9ea9de0b6abe7f907cf68e38",
+    "tests/esp32/run_wifi_phy.py": "f1d598510b924a20a6aa53b43fa812a352bf3fdfa583423ec46edc894317153c",
+    "tests/esp32/run_wifi_mac_packet.py": "1efb61e025e4c91b38f9ce1c2dc11fc7a4d3d79b10f58bcb04649bd64ed7d0a0"
+  }
+}
