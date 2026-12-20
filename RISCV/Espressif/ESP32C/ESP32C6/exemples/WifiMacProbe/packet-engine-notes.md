@@ -9,8 +9,9 @@ The subsequent [WifiMacPacketTest](../WifiMacPacketTest/README.md) implements th
 combined packet initialization/RX/TX acceptance block. Its
 [register notes](../WifiMacPacketTest/register-notes.md) record the additional
 descriptor, metadata and TX evidence. The open questions below are retained as
-the historical startup-stage assessment; packet hardware acceptance is still
-pending.
+the historical startup-stage assessment. The subsequent maintainer run after
+`ecbc3f58` reports `PACKET BLOCK PASS`; its complete evidence and scope are
+recorded in the packet-test README.
 
 ## Reference and evidence limits
 
@@ -22,10 +23,11 @@ Its SHA-256 is
 The archive is inspected as a hardware reference; the startup probe does not
 link it or call its functions.
 
-These are observations of the pinned C6 implementation. Except for the startup
-result explicitly described in the README, they have not been exercised by an
-independent IOsonata implementation on hardware. Register names below follow
-the reference function names and do not imply a published C6 MAC register API.
+These are observations of the pinned C6 implementation as recorded at the
+startup stage. Later independent hardware validation and corrections belong
+to the linked packet-test records; this historical layout is not a substitute
+for the current implementation. Register names below follow the reference
+function names and do not imply a published C6 MAC register API.
 
 ## Receive registers
 

@@ -6,7 +6,9 @@ C6 `libpp.a` at
 SHA-256 `bab079bb63fa65e3b54e95ad4dce608daca0d55cc198fc7ef95716847687ab02`.
 The archive is a reference only; it is absent from the linked test image. The
 public C6 TRM and ROM symbol maps do not specify the complete Wi-Fi packet engine.
-These observations must therefore be confirmed by the independent board test.
+These observations require independent board evidence. The packet block now
+has a passing maintainer run after `ecbc3f58`; see the
+[hardware result](#hardware-packet-block-pass-after-ecbc3f58) below for its scope.
 
 Retained C6 `libphy.a`: Espressif `esp-phy-lib` commit
 [`45ce2703403784b4c3983a52e453988d61eb0e9d`](https://github.com/espressif/esp-phy-lib/tree/45ce2703403784b4c3983a52e453988d61eb0e9d),
@@ -266,7 +268,8 @@ their MMIO model cannot establish clock oscillation or radio reception.
 The board run after `f9185db7` confirms WIFIPWR enabled, advancing hardware RX
 counters and eight completed descriptors. The clock gate and map return to
 their initial state on shutdown. Software still delivered no frames because
-of the event-loss bug described below. No complete packet-block PASS is claimed.
+of the event-loss bug described below. That earlier run did not establish a
+complete packet-block PASS.
 
 ## Masked MAC status and deferred completion
 
@@ -404,7 +407,8 @@ This corrects an omitted idle check. The subsequent run after `976c93a6` has
 hardware RX success on every scanned channel and zero metadata errors. The
 earlier all-packet buffer drops do not recur during channel setup in that run.
 Emulation checks ordering and timeout behavior, not internal packet-engine
-timing or RF. Exhausted-list recovery remains incomplete, as detailed below.
+timing or RF. Exhausted-list recovery was still incomplete in that run; the
+following sections record its correction and subsequent hardware PASS.
 
 ## Exhausted-list rebind after 976c93a6
 
@@ -470,10 +474,46 @@ Additional cases cover repeated exhaustion, a full refill before the acceptance
 check and a TX event arriving during restart. Normal restart performs no reset
 and leaves the pending queue configuration and event intact in those checks.
 
-Hardware validation of this restart correction and the probe-response round
-trip remains pending. The [build record](results/managed-rx-restart-2026-12-20.json)
-keeps that distinction explicit. The log SHA-256 is
+The [build record](results/managed-rx-restart-2026-12-20.json) records the checks
+and pending hardware result at the time of that build. The failed preceding
+log SHA-256 is
 `dbc8b823cea5a6aaefcf96a40fb5497077b3690abb99dd1e83402ed602666573`.
+The next board run, described below, confirms the correction.
+
+## Hardware packet-block PASS after ecbc3f58
+
+The [complete maintainer log](results/c6-packet-pass-2026-12-20.txt) reports
+`PACKET BLOCK PASS`. It contains 536 processed/recycled frames, 212 beacons,
+zero metadata/state/oversize/advertisement errors, three successful TX
+completions, two directed ACKs and nine matching probe responses.
+
+The deliberate 1500 ms hold again fills all eight descriptors. At that point
+RX_NEXT is zero and the selected channel has eight hardware RX successes.
+After returning the buffers, `RX RESTART` reports NEXT `0x00011688` and LAST
+`0x010116dc`. The bench then observes a later beacon and prints
+`PASS RX after recycle`; held-frame callbacks alone cannot satisfy that check.
+The final hardware RX success count is 176, with 1 exhaustion, 1 restart and
+`resumed=1`. Buffer drops rise from 2081 during the hold to 2114 at the end,
+instead of the continuously stalled receiver in the preceding run.
+
+The selected AP is `E2-04 Master`, BSSID `c4:27:28:5e:53:e4`, channel 4.
+All three probe requests complete with reason zero. Both directed requests
+report ACK received. Nine valid probe responses from that AP are addressed
+to factory MAC `f0:f5:bd:27:4a:c8`. Final DMA guards, the 10 ms quiet interval
+after reset, modem clocks, CPU frequency/interrupt state and SRAM policy
+restoration all pass.
+
+This validates the independent legacy packet block for the reported run. It
+does not establish station association/security, IP integration, coexistence,
+sleep, repeated cold boots or sustained throughput. The console does not embed
+an image hash; the result is associated with the supplied `ecbc3f58` revision,
+without claiming a separately verified flashed binary/configuration.
+
+The [structured result](results/hardware-packet-pass-2026-12-20.json) retains
+these counts and limits. The original log SHA-256 is
+`12fd715c16a8f694716cbbbcdf20677abab9b6472b369cb0be546e99203e3c2b`.
+No implementation, managed project or validated driver changes accompany this
+evidence update; the tested firmware is retained.
 
 ## Legacy transmit queue0
 

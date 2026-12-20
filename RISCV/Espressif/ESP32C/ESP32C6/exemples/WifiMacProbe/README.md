@@ -5,8 +5,9 @@ This hardware diagnostic establishes the first prerequisite for replacing
 without linking any vendor MAC implementation?
 
 It does not receive beacons, transmit frames, associate or run IP. A startup
-PASS is not a Wi-Fi data-exchange result. The packet-engine initialization
-sequence is still being investigated.
+PASS is not a Wi-Fi data-exchange result. The separate
+[WifiMacPacketTest](../WifiMacPacketTest/README.md) now has a passing packet
+initialization/RX/TX hardware run after `ecbc3f58`.
 
 ## Hardware result reported on December 20, 2026
 
@@ -158,8 +159,9 @@ priorities. A ready acknowledgement alone does not establish these settings.
 The separate [WifiMacPacketTest](../WifiMacPacketTest/README.md) now implements
 packet initialization, descriptor ownership/recycling, beacon RX and probe-request
 TX with completion, ACK and response diagnostics. Its managed builds and packet
-format tests pass; its packet hardware acceptance remains pending. This startup
-program and its recorded result remain unchanged. The original
+format tests pass; the subsequent maintainer run after `ecbc3f58` reports
+`PACKET BLOCK PASS`, including exhaustion/recovery and probe-response round
+trip. This startup program and its recorded result remain unchanged. The original
 [packet-engine notes](packet-engine-notes.md) preserve the investigation boundary
 at the time of the startup result.
 

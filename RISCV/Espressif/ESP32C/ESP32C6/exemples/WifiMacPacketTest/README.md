@@ -5,41 +5,47 @@ acceptance block. This managed IOcomposer project links IOsonata and the retaine
 Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
 `libespnow.a` or `libmesh.a`, and does not call their MAC functions.
 
-**Status: beacon RX, RX processing on all scanned channels, broadcast TX and
-two directed ACKs are observed on hardware. Recovery after deliberate RX-buffer
-exhaustion still fails; no probe response reaches software. Cleanup passes.**
-The latest run followed `976c93a6`. The exhausted-list restart correction below
-still requires a board run.
+**Status: PACKET BLOCK PASS on the maintainer's ESP32-C6-DevKitC-1-N8,
+revision 1.** The [complete hardware log](results/c6-packet-pass-2026-12-20.txt),
+reported after `ecbc3f58`, confirms beacon reception, exhausted-list recovery, broadcast and
+directed TX, matching probe responses and successful cleanup.
 
-The [latest board log](results/c6-packet-beacon-tx-no-recovery-2026-12-20.txt)
-records 401 processed/recycled frames, 164 decoded beacons, zero metadata/state/
-advertisement errors, and all three TX completions with no TX failure. `E2-04`
-is received on channel 11; `E2-04 Master` is received on channel 4 and selected
-for the remaining test. Hardware RX counts advance on every scanned channel,
-including those that previously dropped every packet. Channel 5 has received
-frames but no matching-channel beacon, which is not a receiver failure.
+| Check | Observed result |
+| --- | --- |
+| Beacon RX | 212 beacons; at least one decoded on every scanned channel 1..11 |
+| Received/recycled frames | 536 / 536; zero metadata, state, oversize or advertisement errors |
+| Deliberate eight-buffer exhaustion | 1 exhaustion, 1 accepted restart, new beacon after recycling; recovery PASS |
+| Transmit | All 3 complete, 0 failures; 1 broadcast completion and 2 directed ACKs |
+| Probe-response round trip | 9 matching responses from the selected AP to the factory MAC |
+| Interrupt delivery | 533 RX and 3 TX interrupts; 1 application-queue retry |
+| Release | DMA guards, 10 ms post-reset quiet interval, clocks, CPU frequency/interrupt state and SRAM policy all PASS |
 
-After holding foreground processing for 1500 ms, all eight descriptors are full.
-Software returns those eight buffers, but RX_NEXT remains zero, RX_LAST remains
-at the old tail and the hardware success count stays at eight. Buffer drops
-rise from 2527 at the hold snapshot to 12510 at the final snapshot. TX continues
-to completion with ACKs; the receive list does not resume. A recycled-descriptor
-counter alone therefore cannot count as recovery.
+`E2-04` is received on channel 11. `E2-04 Master` is received and selected on
+channel 4, BSSID `c4:27:28:5e:53:e4`, with logged beacon/response RSSI -61 dBm.
+The log shows `RX RESTART count=1 next=00011688`, followed by
+`PASS RX after recycle` and probe responses. Hardware RX successes on the
+selected channel increase from 8 at the hold snapshot to 176 at the final
+snapshot. This confirms resumed reception after the held frames were processed.
 
-The exact flashed image hash was not supplied. The log is preserved byte for
-byte; SHA-256:
-`dbc8b823cea5a6aaefcf96a40fb5497077b3690abb99dd1e83402ed602666573`.
-The board is ESP32-C6-DevKitC-1-N8, revision 1, with the WROOM-1 PCB antenna and
-no GPIO-controlled antenna switch. Both named APs have now been received by the
-C6 on 2.4 GHz. No additional antenna or AP-band investigation is needed for
-this failure.
+The [hardware result record](results/hardware-packet-pass-2026-12-20.json)
+keeps the observed counts and acceptance scope separate from the earlier
+managed-build checks. The exact flashed image hash/configuration was not
+supplied. The original log is preserved byte for byte; SHA-256:
+`12fd715c16a8f694716cbbbcdf20677abab9b6472b369cb0be546e99203e3c2b`.
+
+This is one complete packet-block run. Station authentication/association,
+WPA, IP traffic, coexistence, sleep and sustained operation are outside this
+test. Recording the result changes no firmware or validated driver.
 
 ## Exhausted RX-list restart correction
 
 The partial-list recycle path appends returned buffers and requests descriptor
 reload. The fully exhausted path instead detached the complete list, prepared
 all eight buffers, wrote RX_BASE while the receiver was still active, and
-assumed attachment succeeded. That is the path which failed in this run.
+assumed attachment succeeded. That path failed in the
+[preceding run](results/c6-packet-beacon-tx-no-recovery-2026-12-20.txt): 401 frames
+were recycled, but RX_NEXT remained zero after the hold and the hardware
+success count stayed at eight.
 
 The empty-list path now reuses the existing packet-block idle handshake before
 writing RX_BASE, then restores the prior RX-enable and block-stop state. It
@@ -57,9 +63,9 @@ A later newly received beacon is still required for recovery PASS; attachment
 by itself does not satisfy it.
 
 The hardware trace establishes that the old rebind failed, but it does not
-expose the precise internal MAC timing. Using the same idle handshake that
-passed channel setup is the correction to validate next. The pinned reference
-and implementation differences are recorded in the
+expose the precise internal MAC timing. The subsequent `ecbc3f58` board run
+confirms successful recovery using the same idle handshake as channel setup.
+The pinned reference and implementation differences are recorded in the
 [register notes](register-notes.md#exhausted-list-rebind-after-976c93a6).
 
 The [build and regression record](results/managed-rx-restart-2026-12-20.json)
@@ -72,10 +78,9 @@ The model tests ordering and failure handling, not physical RX recovery.
 No validated library driver, global interrupt mask, timer, PHY code or public
 IOsonata API is changed. Both full 591-object MCU archives remain unchanged.
 
-Rebuild this example or use the matching supplied Release binary. Capture the
-complete automatic run again. Remaining board acceptance is RX restart/recovery
-and a probe response from the selected AP; retain the observed beacon/TX/ACK
-and cleanup results when comparing the next run.
+The subsequent `ecbc3f58` run passes RX restart/recovery and the matching
+probe-response round trip. Its hardware evidence is recorded above. No new
+image is required for this documentation update.
 
 ## RX length and channel setup corrections
 
@@ -127,7 +132,7 @@ changed to suit the model. These checks do not establish RF or hardware timing.
 Rebuild this example with the matching C6 MCU archive from `f9185db7` or later.
 Both full 591-object archive hashes are unchanged. The subsequent board run
 confirms beacon decoding, exhaustion, broadcast completion and directed ACKs.
-Recovery and a matching probe response remain outstanding.
+The `ecbc3f58` result also confirms recovery and matching probe responses.
 
 ## RX event retention correction
 
@@ -158,13 +163,14 @@ registers. It checks event acknowledgement, partial/full-list recycling,
 fragment assembly, repeated exhaustion, queue refusal, held RX and overlapping
 RX/TX completion. The old images reproduce the failure. The subsequent board
 run confirms event delivery and ordinary recycling. The later run after the
-format correction also confirms beacon decoding, but not recovery after exhaustion. See the earlier
+format correction also confirms beacon decoding; recovery is subsequently
+confirmed by `ecbc3f58`. See the earlier
 [build and regression record](results/managed-rx-events-2026-12-20.json).
 
 Rebuild this example with the matching C6 MCU library from `f9185db7` or later.
-The MCU library is unchanged by this correction. Run the complete automatic
-bench again: packet-block PASS still requires beacon decoding, recovery, broadcast completion, directed ACK and a
-probe-response round trip.
+The MCU library is unchanged by this correction. The complete automatic
+acceptance criteria below remain in force; all are observed in the `ecbc3f58`
+board run recorded above.
 
 ## WIFIPWR startup correction
 
@@ -194,8 +200,8 @@ CPU cycle counter for deadlines. Enabling the Wi-Fi power/timing hardware clock
 does not allocate a Timer device, install a callback, or change the BLE timer
 frequency. The subsequent board run confirms the enabled bits, hardware RX/DMA
 activity and exact clock restoration. The latest run confirms foreground
-processing, recycling, beacon decoding and TX after the format correction.
-Exhaustion recovery and a probe response remain outstanding.
+processing, recycling, beacon decoding and TX. The `ecbc3f58` run also confirms
+exhaustion recovery and matching probe responses.
 See the [source comparison](register-notes.md#wifipwr-clock-omission).
 
 ## Earlier startup results
@@ -266,8 +272,8 @@ at `0x600A4CA8`, as in the pinned `hal_mac_init`. The log prints SRAM access,
 block-control readback and raw RX state at channel changes. Cleanup releases the
 SRAM request after resetting DMA and checks that the prior SRAM policy returned.
 These changes are confined to this test; System Core, PHY and driver code remain
-unchanged. The board runs confirm the policy settings but still do not establish
-RX/TX operation.
+unchanged. Those early board runs confirmed the policy settings but did not
+yet establish RX/TX operation.
 The [DMA setup build record](results/managed-dma-fix-2026-12-20.json) contains
 the Debug/Release image hashes, DMA allocation addresses, unchanged MCU archive
 hashes and validation results for this correction.
@@ -366,7 +372,8 @@ short deadlines and lets `AppRun()` dispatch work. It does not add a timer
 callback or change `AppRun()`/`AppWait()`. The WIFIPWR clock correction is in
 the existing C6 System Core service described above. The packet test does
 not implement station association, WPA, Ethernet, lwIP or Bluetooth coexistence.
-Those remain later integration work after this packet block has board evidence.
+Those remain separate integration work; this packet block now has a passing
+maintainer hardware run.
 
 The [register notes](register-notes.md) identify the pinned hardware references,
 layout and deliberate limits. The passing startup probe is retained unchanged.
