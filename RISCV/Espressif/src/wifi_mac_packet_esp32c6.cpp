@@ -146,6 +146,17 @@ typedef struct {
 	uint8_t Index;
 } MacKey_t;
 
+typedef struct {
+	uint32_t Data;
+	uint32_t Unicast;
+	uint32_t Group;
+	uint32_t OtherReceiver;
+	uint32_t HardwareDropped;
+	uint32_t AuthDropped;
+	uint32_t PairwiseOk;
+	uint32_t GroupOk;
+} MacRxTrace_t;
+
 static_assert(sizeof(MacDescriptor_t) == 12, "C6 DMA descriptor size");
 static_assert(sizeof(MacDmaMemory_t) == 18576, "C6 bounded DMA allocation");
 static_assert(offsetof(MacDmaMemory_t, RxMem) % 4 == 0, "C6 RX buffer alignment");
@@ -185,6 +196,10 @@ static uint32_t s_KeyInstalls;
 static uint32_t s_CcmpRx;
 static uint32_t s_CcmpDropped;
 static uint32_t s_CcmpTx;
+static MacRxTrace_t s_RxTrace;
+static uint8_t s_TraceBssid[6];
+static uint8_t s_TraceMac[6];
+static bool s_bStationTrace;
 static const uintptr_t s_ClockAddress[] = {
 	0x600A9804U, 0x600A9814U, 0x600A980CU, 0x600AF018U, 0x600AF020U,
 };
@@ -767,6 +782,60 @@ static bool MacRxCcmp(const WifiMacRxView_t *pView)
 		(s_KeyValid & MacRead(MAC_KEY_VALID) & (1U << slot));
 }
 
+static void MacRxTrace(const WifiMacRxView_t *pView)
+{
+	const uint8_t *frame = pView->pFrame;
+	bool group;
+	bool log = false;
+	unsigned header;
+	unsigned keyid = 4;
+
+	if (!s_bStationTrace || pView->Length < 24 || (frame[0] & 12) != 8 ||
+		memcmp(frame + 10, s_TraceBssid, 6))
+	{
+		return;
+	}
+	s_RxTrace.Data++;
+	group = (frame[4] & 1U) != 0;
+	if (!group && memcmp(frame + 4, s_TraceMac, 6))
+	{
+		s_RxTrace.OtherReceiver++;
+		return;
+	}
+	s_RxTrace.Group += group;
+	s_RxTrace.Unicast += !group;
+	if (pView->State || pView->EndState)
+	{
+		log = ++s_RxTrace.HardwareDropped <= 2;
+	}
+	else if (frame[1] & 0x40U)
+	{
+		if (!pView->bCcmp)
+		{
+			log = ++s_RxTrace.AuthDropped <= 2;
+		}
+		else if (group)
+		{
+			log = ++s_RxTrace.GroupOk <= 2;
+		}
+		else
+		{
+			log = ++s_RxTrace.PairwiseOk <= 2;
+		}
+	}
+	if (log)
+	{
+		header = (frame[0] & 0x8CU) == 0x88U ? 26 : 24;
+		if ((frame[1] & 0x40U) && pView->Length >= header + 8)
+		{
+			keyid = frame[header + 3] >> 6;
+		}
+		SysLogPrintf(SysLogGet(), "Wi-Fi AP RX FC=%02x%02x bytes=%u group=%u match=%x state=%u end=%u CCMP=%u key-id=%u\r\n",
+			frame[1], frame[0], (unsigned)pView->Length, group, pView->Match,
+			pView->State, pView->EndState, pView->bCcmp, keyid);
+	}
+}
+
 static void MacCapture(void)
 {
 	unsigned i;
@@ -1120,6 +1189,7 @@ static void MacRxProcess(void)
 			}
 			else if (view.State != 0 || view.EndState != 0)
 			{
+				MacRxTrace(&view);
 				s_Stats.RxBadState++;
 				if (s_Stats.RxBadState <= 3)
 				{
@@ -1136,6 +1206,7 @@ static void MacRxProcess(void)
 					s_CcmpRx += view.bCcmp;
 					s_CcmpDropped += !view.bCcmp;
 				}
+				MacRxTrace(&view);
 				s_Cfg.Rx(&view);
 				if (s_KeyPending || s_bKeyClear)
 				{
@@ -1344,6 +1415,8 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	s_CcmpRx = 0;
 	s_CcmpDropped = 0;
 	s_CcmpTx = 0;
+	s_bStationTrace = false;
+	s_RxTrace = {};
 	s_Cfg = *pCfg;
 	s_Cpu = SystemCoreClockGet();
 	s_Mie = MacMie();
@@ -1442,6 +1515,7 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	{
 		return false;
 	}
+	s_bStationTrace = false;
 	if (s_bBuffers)
 	{
 		MacCapture();
@@ -1621,6 +1695,13 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	s_Stats.TxSubmitted++;
 	MacFence();
 	MacModify(MAC_TX_QUEUE, 0, 0xC0000000);
+	if (bCcmp && s_CcmpTx <= 5)
+	{
+		SysLogPrintf(SysLogGet(), "Wi-Fi MAC TX CCMP #%lu frame=%u wire=%u DMA=%u PLCP=%08lx key-valid=%02lx desc=%08lx\r\n",
+			(unsigned long)s_CcmpTx, (unsigned)Length, (unsigned)wireLen, (unsigned)dmaLen,
+			(unsigned long)MacRead(0x1488), (unsigned long)MacRead(MAC_KEY_VALID),
+			(unsigned long)s_Dma.TxDesc.Control);
+	}
 	return true;
 }
 
@@ -1796,6 +1877,12 @@ void WifiMacPacketReceiveReport(void)
 	SysLogPrintf(SysLogGet(), "Wi-Fi MAC CCMP keys=%02lx pending=%02lx TX=%lu RX=%lu rejected=%lu\r\n",
 		(unsigned long)s_KeyValid, (unsigned long)s_KeyPending,
 		(unsigned long)s_CcmpTx, (unsigned long)s_CcmpRx, (unsigned long)s_CcmpDropped);
+	SysLogPrintf(SysLogGet(), "Wi-Fi AP data=%lu unicast-to-us=%lu group=%lu other-RA=%lu\r\n",
+		(unsigned long)s_RxTrace.Data, (unsigned long)s_RxTrace.Unicast,
+		(unsigned long)s_RxTrace.Group, (unsigned long)s_RxTrace.OtherReceiver);
+	SysLogPrintf(SysLogGet(), "Wi-Fi AP CCMP pairwise-ok=%lu group-ok=%lu hw-drop=%lu auth-drop=%lu\r\n",
+		(unsigned long)s_RxTrace.PairwiseOk, (unsigned long)s_RxTrace.GroupOk,
+		(unsigned long)s_RxTrace.HardwareDropped, (unsigned long)s_RxTrace.AuthDropped);
 }
 
 // Station policy follows the pinned hal_mac_set_bssid / hal_mac_rx_set_policy
@@ -1812,10 +1899,19 @@ bool WifiMacPacketStation(const uint8_t *pBssid)
 	}
 	if (!pBssid)
 	{
+		s_bStationTrace = false;
 		MacModify(0x004, 0x80000000U, 0);
 		MacModify(0x0E4, 0x38F, 0x20000);
 		return true;
 	}
+	memcpy(s_TraceBssid, pBssid, sizeof(s_TraceBssid));
+	Esp32PhyMac(s_TraceMac);
+	s_RxTrace = {};
+	s_CcmpRx = 0;
+	s_CcmpDropped = 0;
+	s_CcmpTx = 0;
+	s_bStationTrace = true;
+	SysLogPrintf(SysLogGet(), "Wi-Fi C6 diagnostics 20261221; AP counters reset; no credentials or keys logged\r\n");
 	low = (uint32_t)pBssid[0] | ((uint32_t)pBssid[1] << 8) |
 		((uint32_t)pBssid[2] << 16) | ((uint32_t)pBssid[3] << 24);
 	high = (uint32_t)pBssid[4] | ((uint32_t)pBssid[5] << 8);

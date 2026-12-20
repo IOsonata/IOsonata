@@ -111,6 +111,32 @@ callback and station retry logic; it does not claim to fix the DHCP timeout.
 The console logs contain no firmware hash; these observations are associated
 with the reported revision, not an independently verified flashed image.
 
+### Follow-up and added diagnostics
+
+The follow-up log after the queue recovery change still completed WPA2 and
+delivered 54 protected frames through Ethernet without key, replay, decrypt,
+format or FIFO drops. Five DHCP DISCOVER frames received radio ACKs and no
+DHCP response reached IP. The log does not establish a new protected-RX
+regression or establish that the AP accepted the encrypted TX contents.
+
+The maintainer also captured DHCP on a Mac connected to E2-04. The supplied
+excerpt contains four REQUEST packets from three other clients and no packet
+with the previously logged C6 client address. This is a capture on another
+Wi-Fi client, not the AP's input or an over-the-air capture. Its absence of
+C6 traffic alone cannot localize the failure.
+
+The new image resets software CCMP counts at AP selection so scan rejections
+do not pollute connection diagnostics. Separate selected-AP counters distinguish
+pairwise RX, group RX, other receiver addresses and hardware/authentication
+drops. The first five protected TX submissions report lengths and selector
+readback. DHCP diagnostics report transaction/client matches and IP/UDP
+checksums without changing packet admission. All logging uses the existing
+foreground owner and bounded SysLog mechanism; no new timer or interrupt
+masking is introduced.
+
+See the [diagnostic build/test record](results/station-diagnostics-2026-12-21.json).
+The new image still needs the board run; the DHCP cause is unresolved.
+
 ## Key and packet lifetime
 
 WPA callbacks stage PTK/GTK changes in fixed storage. The foreground MAC owner

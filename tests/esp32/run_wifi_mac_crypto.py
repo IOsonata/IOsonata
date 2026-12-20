@@ -209,8 +209,46 @@ def check(path):
     print(f'{path.parent.name}: CCMP slots/TX/RX metadata/rekey/DMA discard/failure cleanup PASS; RF/AES hardware NOT MODELED')
 
 
+def check_rx_trace(path):
+    m = CryptoMachine(path)
+    m.stage(4)
+    m.stage(1)
+    m.apply()
+    # Use the MAC returned by the existing PHY fixture, not the independent
+    # software peer's STA address. Neither address changes production code.
+    station = bytes.fromhex('021020304050')
+
+    def packet(receiver=station, sender=AP, group=False):
+        header = struct.pack('<HH', 0x4208, 0) + receiver + sender + AP + bytes(2)
+        iv = b'\x01\0\0' + bytes((0x60 if group else 0x20,)) + bytes(4)
+        return header + iv + b'\xaa\xaa\x03\0\0\0\x08\0data' + bytes(8)
+
+    m.inject(packet())
+    m.inject(packet(b'\xff' * 6, group=True))
+    m.inject(packet(receiver=bytes.fromhex('020000000099')))
+    m.inject(packet(sender=bytes.fromhex('020000000098')))
+    delivered = len(m.received)
+    m.inject(packet(), state=0xf4)
+    assert len(m.received) == delivered
+    m.inject(packet(), match=8)
+    assert m.rx_flags[-1] == b'\x08\0\0'
+    # All AP data, local unicast, group, other RA, hardware error,
+    # missing authentication, authenticated pairwise, authenticated group.
+    assert struct.unpack('<8I', m.cpu.mem_read(m.address('s_RxTrace'), 32)) == (
+        5, 3, 1, 1, 1, 1, 1, 1)
+    m.call('WifiMacPacketStation', AP_INPUT)
+    assert bytes(m.cpu.mem_read(m.address('s_RxTrace'), 32)) == bytes(32)
+    for name in ('s_CcmpTx', 's_CcmpRx', 's_CcmpDropped'):
+        assert m.word(m.address(name)) == 0
+    m.call('WifiMacPacketStation', 0)
+    m.inject(packet())
+    assert bytes(m.cpu.mem_read(m.address('s_RxTrace'), 32)) == bytes(32)
+    print(f'{path.parent.name}: selected-AP unicast/group/drop counters and reconnect reset PASS')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('elf', type=Path, nargs='+')
     for path in parser.parse_args().elf:
         check(path)
+        check_rx_trace(path)

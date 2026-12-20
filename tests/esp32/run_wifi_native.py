@@ -510,6 +510,11 @@ def ip_check(elf, ip_start=False):
     log = m.read('test_log_text', m.get('test_log_len')).decode()
     for direction, kind in (('TX', 1), ('RX', 2), ('TX', 3), ('RX', 5)):
         assert f'DHCP {direction} type={kind} ' in log, log
+    traces = [line for line in log.splitlines() if 'Wi-Fi DHCP ' in line and 'xid=' in line]
+    assert len(traces) >= 4, log
+    assert all('client=1 transaction=1 IP-sum=ok' in line for line in traces), log
+    assert all('UDP-sum=ok' in line for line in traces if 'DHCP TX ' in line), log
+    assert all('UDP-sum=none' in line for line in traces if 'DHCP RX ' in line), log
     assert m.call('test_ip_udp_open') == 1
     for size in (1, 63, 128, 511, 1472):
         data = bytes(i % 256 for i in range(size))
@@ -546,6 +551,7 @@ def dhcp_silence_check(elf):
     assert log.count('Wi-Fi DHCP TX type=1 ') >= 3, log
     assert 'ACK received' in log and 'Wi-Fi DHCP RX' not in log, log
     assert 'DHCP TX=' in log and 'RX=0' in log, log
+    assert 'client=1 transaction=1 IP-sum=ok UDP-sum=ok' in log, log
     assert m.call('test_ip_close') == 1
     print('Silent DHCP server: retries and radio ACKs remain visible; six bounded foreground reports PASS')
 

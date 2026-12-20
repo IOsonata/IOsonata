@@ -19,7 +19,8 @@ then exposed an RX length error: C6 DMA strips the eight-byte MIC while metadata
 still counts it. The current parser and frame delivery account for that layout.
 Authentication and replay checks remain required. See the
 [RX correction record](results/station-hardware-crypto-rx-2026-12-20.json).
-The corrected image still needs the board DHCP/ping run.
+The corrected image delivered protected traffic on the board, but DHCP still
+timed out. See the [current diagnostic record](results/station-diagnostics-2026-12-21.json).
 
 The separate [MqttDemo](../MqttDemo/README.md) and [CoapDemo](../CoapDemo/README.md)
 projects add application traffic and automatic recovery through the existing
@@ -138,15 +139,30 @@ does not prove that the AP accepted a transmitted Wi-Fi frame.
 | `protected RX ...` | Frames reached station security checks; key, replay, missing hardware authentication and format drops are counted separately. |
 | `MAC CCMP interface=0 keys=...` | Hardware key installation/readback completed; the mask identifies occupied slots, never key contents. PTK is bit 4 and GTK IDs 0..3 are bits 0..3. |
 | `MAC CCMP keys=... pending=... TX=... RX=... rejected=...` | Hardware-crypto submissions, authenticated receive indications and rejected receive indications. These do not prove DHCP completion. |
+| `MAC TX CCMP #... frame=... wire=... DMA=... PLCP=... key-valid=... desc=...` | First five protected submissions: the frame, on-air and DMA lengths, selector, key-valid mask and descriptor readback. No key bytes are logged. |
+| `AP data=... unicast-to-us=... group=... other-RA=...` | Data from the selected AP at the MAC receive boundary. Separates traffic addressed to this station, group traffic and another receiver. |
+| `AP CCMP pairwise-ok=... group-ok=... hw-drop=... auth-drop=...` | Separate hardware authentication indications for unicast/group reception, hardware receive errors and missing authentication indications. Software replay and format checks still follow. |
 | `MAC RX hw ...` | Read-only C6 hardware counters and receive-policy registers. Counters are cumulative 16-bit values, can wrap, and can include other stations. An abort count alone does not identify a lost DHCP reply. |
 | `Ethernet RX queued=... delivered=... dropped=...` | Authenticated frames entered the interface FIFO, were returned to IP, or were discarded at that boundary. |
+| `Ethernet types ... DHCP-ports RX=... TX=...` | IPv4/ARP/IPv6/other frames presented to the FIFO, and UDP 67/68 candidates at the IP transfer boundary, including malformed DHCP messages. |
+| `DHCP TX/RX xid=... client=... transaction=... IP-sum=... UDP-sum=...` | First eight candidates per direction: transaction ID, BOOTP client match, match to the last accepted DISCOVER/REQUEST, and checksum results. `UDP-sum=none` is allowed for IPv4. This trace never rejects or modifies a packet. |
+| `DHCP TX/RX ... reason=...` | A candidate cannot be parsed because its IP/UDP length or fragmentation is unsuitable. A separate message identifies missing/invalid DHCP options. IP still applies its own input validation. |
 | `DHCP RX type=2 ... delivered to IP` | OFFER reached IP. Type 5 is ACK and type 6 is NAK. This does not by itself establish a lease. |
 | `IPv4 a.b.c.d` | IP reports an assigned address. |
 
-MAC counters are cumulative since radio initialization; frame counters start
-when selecting the AP and Ethernet counters start at link-up. The reports are
+MAC packet and hardware counters are cumulative since radio initialization;
+the software CCMP, selected-AP and station frame counters reset when selecting
+the AP, and Ethernet counters reset at link-up. The reports are
 observations only: receive validation, queue operation, DHCP retry timing and
 radio settings are unchanged.
+
+The diagnostic image prints `Wi-Fi C6 diagnostics 20261221` when selecting an
+AP. Earlier CCMP rejection totals included scan traffic, so they could not
+identify a failure during DHCP. The selected-AP counters fix that ambiguity.
+Keep the complete log through the DHCP timeout and sixth report. If also
+capturing DHCP on another LAN client, compare the printed transaction ID and
+the C6 client MAC; seeing only other clients is not evidence that the C6's
+radio frame was authenticated or forwarded by the AP.
 
 Run the following as one board acceptance sequence. Save the complete console
 log and the tested Git revision. Use Release for both the library and example.

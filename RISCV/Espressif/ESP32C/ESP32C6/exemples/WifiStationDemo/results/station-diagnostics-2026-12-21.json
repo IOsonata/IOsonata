@@ -1,0 +1,101 @@
+{
+  "date": "2026-12-21",
+  "branch": "network/esp32c6-open-mac",
+  "base_commit": "ec9edf4ab0ff0bbb5350cfca475996cf02425e7e",
+  "change": "Reset software CCMP diagnostic counts at AP selection; add bounded selected-AP unicast/group, TX descriptor and DHCP transaction/checksum diagnostics",
+  "fix_scope": "Correct misleading scan-inclusive connection counters. No new packet-path defect is established; DHCP remains unresolved.",
+  "architecture": "Existing private foreground MAC owner and Wifi : NetIntrf : DeviceIntrf transfer path; existing SysLog; no public API, packet-admission, interrupt-mask, retry, key-format or timer change",
+  "firmware_marker": "Wi-Fi C6 diagnostics 20261221",
+  "toolchain": "xPack RISC-V GCC 15.2.0-1",
+  "build": "Full managed C6 library, station and packet example Debug/Release via Eclipse Embedded CDT 2025-09 headless builder",
+  "library_warnings": "Two existing uart_esp32.cpp volatile-increment warnings per configuration; UART unchanged",
+  "build_environment": "Restored build dependencies; external/lv_conf.h points to the existing IOsonata LVGL configuration for assembly preprocessing. Managed project metadata and temporary VN configuration restored after build.",
+  "dependencies": {
+    "libphy.a": "69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7",
+    "esp32c6.rom.ld": "e0a0d43e31deeeaca4b967a02fb40faaa2f099d9a2f8d322c4a02b5f6f36c7df",
+    "esp32c6.rom.api.ld": "6c8bfc83dda3e441dc227bd81cd6fcf07d42371af4934b2061fd9994b825872b",
+    "esp32c6.rom.phy.ld": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
+  },
+  "other_dependencies": {
+    "lwip": "9076dab477ac4c1e7b6cfd36e21928a3fcf77017",
+    "lvgl": "7f07a129e8d77f4984fff8e623fd5be18ff42e74",
+    "Fusion": "a8d7224f36a0ec82345ef49a3db50e65f8d3bab8"
+  },
+  "configuration": {
+    "country": "VN",
+    "SSID": "",
+    "password": ""
+  },
+  "images": [
+    {
+      "configuration": "Debug",
+      "elf_sha256": "233b4c6e2befbb8a995e5f2f0b31104381bef315e5ecfa24cda77cc9c8cf5640",
+      "bin_sha256": "72b3d5632900b1d4fe156610671cd2430a507942cece4586d2f38ec4c7ae1fd1",
+      "bin_bytes": 322388,
+      "mcu_archive_sha256": "40996d8d18f80c86c713ba7ecbf9e156aa4464497da8c5ecc7ceeec27f289ce1",
+      "mcu_archive_members": 503,
+      "size": "text data bss dec hex\n320982 1300 339096 661378 a1782",
+      "hardware_result": "NOT RUN",
+      "country": "VN",
+      "credentials": "empty built-in defaults; runtime UART entry",
+      "wifi_config_sha256": "b45b97b6c92d7ff53d8c651a362a5bd7f355058adcff69c72d7fc4ff8afcd88d"
+    },
+    {
+      "configuration": "Release",
+      "elf_sha256": "07621eb24c290050a8d2cdc9e0d521e7b3956f71431fee54ca7bd928b15f32b8",
+      "bin_sha256": "4b04b84707897e81b9123d5a8f56aa75602ba015985de7399a4db791ee452fe7",
+      "bin_bytes": 192612,
+      "mcu_archive_sha256": "19bbbfe3c4a4d711e02fec554cd3ab15e6de71339f30505739fbfb689c7ae264",
+      "mcu_archive_members": 503,
+      "size": "text data bss dec hex\n191106 1292 339104 531502 81c2e",
+      "hardware_result": "NOT RUN",
+      "country": "VN",
+      "credentials": "empty built-in defaults; runtime UART entry",
+      "wifi_config_sha256": "b45b97b6c92d7ff53d8c651a362a5bd7f355058adcff69c72d7fc4ff8afcd88d"
+    }
+  ],
+  "source_sha256": {
+    "RISCV/Espressif/src/wifi_esp32c6.cpp": "7a1c7b1415086df7dc7b9b8178e3d41f557da3ae2467d352a74aa9462eb264c4",
+    "RISCV/Espressif/src/wifi_mac_packet_esp32c6.cpp": "063accb0eeabcf38ef791af268655cb24e240cd4d6685d719fc8254f9bddde87",
+    "tests/esp32/wifi_frame_test.cpp": "f6d2a2dd56d4b1906744015decf7c39fb954da18b8141b14ade25695950b8e1e",
+    "tests/esp32/run_wifi_mac_crypto.py": "1a7ac0f10401d1d54bb52ec2d883a4f26ce4c6d5f5982b647ede4cae36be71d9",
+    "tests/esp32/run_wifi_native.py": "5a88742d1f85c614001068637ec5376cfad374e5e30037f993eeca8fd0445f34"
+  },
+  "hardware_evidence": {
+    "reported_revision": "ec9edf4ab0ff0bbb5350cfca475996cf02425e7e",
+    "firmware_hash_in_log": false,
+    "target": "ESP32-C6-DevKitC-1-N8",
+    "result": "E2-04 channel 11, RSSI -64, association and WPA2 authorized; 54 protected frames delivered to IP with no key/replay/decrypt/format/FIFO drops. Five DHCP DISCOVER frames ACKed; no DHCP reply; timeout.",
+    "capture": "Maintainer confirms Mac connected to E2-04. Supplied en0 Ethernet capture has four DHCP REQUEST packets from three other clients, none from the previously logged C6 MAC.",
+    "limit": "Another Wi-Fi client capture cannot establish whether the AP accepted C6 encrypted contents or forwarded DHCP. The log does not establish a new protected-RX regression. New image not run on the physical board."
+  },
+  "tests": {
+    "host_frames": "PASS O0/O2 with ASan/UBSan; truncated messages, bounded logs, malformed options, bad checksums, wrong client/xid and unchanged delivery",
+    "native_station": "PASS 30 checks each O0/Os; association, WPA2, PMF, renewals, reconnect, DHCP/ARP/DNS/UDP/TCP; valid lwIP DHCP checksum/client/xid diagnostics and silent-server reporting",
+    "managed_crypto": "PASS Debug/Release station ELFs; five key slots, TX/RX metadata, rekey, cleanup; selected-AP pairwise/group, other receiver/AP, hardware/authentication drops and counter reset",
+    "managed_tx": "PASS 16 selector/DMA cases each Debug/Release station ELF",
+    "managed_tx_status": "PASS 12 lifetime/collision/ownership cases each Debug/Release station ELF",
+    "managed_packet": "PASS 20 event/DMA/start cases each Debug/Release packet-test ELF. Station linker removes test-only HoldRx; use the existing packet example, no production change.",
+    "managed_link": "PASS Direct Boot, matching library configuration, native MAC/WPA/lwIP; no vendor MAC archive or peripheral timer owned by Wi-Fi deadline code",
+    "limit": "Models execute production instructions but do not reproduce physical RF, inline AES or hardware timing."
+  },
+  "logs_sha256": {
+    "diagnostics-library-Debug.log": "c8fb3df9544170444e0f3271d2b99b0bdc44e644862c72a871cab3119d2de0af",
+    "diagnostics-library-Release.log": "359660ee9e391ea064302f550dcbe3d1847b5ee8a0e7743b0cdc2a81f0dd6d50",
+    "diagnostics-station-Debug.log": "5ba42393111c66c8ef81009662615f82eddbea8065ba18f8d5cf1dd8d1cfbb4f",
+    "diagnostics-station-Release.log": "2fe89f980f285d688e5284200e607c9f25d1d8c33145e9e626c91b307947ca2c",
+    "diagnostics-packet-Debug.log": "f51ecdf3fdb1cda5bf61c3fcfbd80be77eb5e0ed0ddd9062872c392bd3be9285",
+    "diagnostics-packet-Release.log": "82e8ca55338965536c5553b2deb52c6e01cde2aa8b3d0b2a5b793222b73f1da5",
+    "diagnostics-host.log": "7a8a0d3666ba2c2c59c3fad6b1e9b0dd64a8dbdc13de23d0e6ce3ab3d68b0d79",
+    "diagnostics-native.log": "5468de946f852b54c22259ed0dd4ba9141c21e35be11929dc36c23ff282375b4",
+    "diagnostics-run_wifi_mac_crypto.log": "17a58452a8309cffe0b7a999176bf1e72b3343b7a420cf0b10579ec94440a851",
+    "diagnostics-run_wifi_mac_packet.log": "1410f6a16204ff67a5afea7c39ea20afd978c2905fbd60c4e50e5fc1d819be31",
+    "diagnostics-run_wifi_mac_tx.log": "095a2028e8575f1f47f99b1b74ae3fb7b1348e32f4b02228e95b3d4d1500f978",
+    "diagnostics-run_wifi_mac_tx_status.log": "c750e830aad2450768837bb0a9985f0cac877c5575aaea1fcc134c3661765608"
+  },
+  "unrelated_validated_drivers_changed": [],
+  "hardware": {
+    "status": "NOT RUN FOR NEW DIAGNOSTIC IMAGE",
+    "remaining": "Capture startup through sixth data report or DHCP lease; correlate DHCP xid on LAN. Verify reconnect after d/r. AP acceptance of protected TX, unicast RX, DHCP and ping still require board evidence."
+  }
+}
