@@ -355,8 +355,20 @@ against the actual managed packet-test Debug/Release ELFs. The model remains a
 model; neither suite establishes RF timing or physical station interoperability.
 The retained [hardware packet result](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/results/hardware-packet-pass-2026-12-20.json)
 proves beacon RX, exhaustion/recovery, broadcast TX, directed ACK and probe
-responses on the earlier packet implementation. The station association,
-protected data, DHCP and application traffic require new C6 board evidence.
+responses on the earlier packet implementation. The subsequent C6-N8 station
+run after `7693248` scanned 24 APs, associated on channel 11 and completed WPA2
+authorization, then reported a 30-second DHCP timeout. Its log did not identify
+where DHCP traffic stopped. Protected IP traffic, DHCP and application traffic
+remain unvalidated on hardware.
+
+The station now logs the first eight DHCP messages in each direction and the
+first eight data TX completions. Six foreground reports, five seconds apart
+after link-up, separate radio counters, software frame rejection and Ethernet
+FIFO delivery. The reports use existing station deadlines, include no packet
+contents or secrets, and do not alter packet admission or retry behavior. See
+the [station investigation record](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/results/station-dhcp-2026-12-20.json).
+The integrated software test also exercises IP startup before association,
+unicast and broadcast DHCP replies, and silent-server retries.
 
 ## nRF71 Wi-Fi
 

@@ -3,9 +3,11 @@
 This managed IOcomposer project uses the shared
 [`wifi_station_demo.cpp`](../../../../../../exemples/net/wifi_station_demo.cpp)
 application, `Wifi : NetIntrf` and the existing bare-metal IP service.
-The native IOsonata MAC scans, connects to a WPA2-Personal/CCMP access point and obtains an IPv4
-address through DHCP. Radio association and DHCP have not yet been validated
-on a C6 board.
+The native IOsonata MAC scans and connects to a WPA2-Personal/CCMP access point;
+the existing IP service requests an IPv4 address through DHCP. The latest
+maintainer C6-N8 run found 24 APs, associated on channel 11 and completed WPA2
+authorization, then timed out waiting for DHCP. IPv4 and application traffic
+are not yet validated on this board.
 
 The separate [MqttDemo](../MqttDemo/README.md) and [CoapDemo](../CoapDemo/README.md)
 projects add application traffic and automatic recovery through the existing
@@ -81,6 +83,27 @@ Commands apply outside credential entry. Press Escape before issuing a command
 at an SSID/password prompt. Credentials are not saved to flash; reset prompts
 again when the built-in defaults are empty.
 
+The native station prints six data reports, five seconds apart after link-up.
+These run on its existing foreground owner, using its SYSTIMER deadline checks.
+The first eight DHCP messages in each direction and first eight data TX
+completions also print automatically. No packet contents, passwords or keys
+are logged. No status command is needed. For a DHCP failure, retain the output
+through the sixth report as well as the application's 30-second timeout.
+
+| Log | Meaning |
+| --- | --- |
+| `DHCP TX type=1 ... accepted=1` | DISCOVER entered the station TX queue. Type 3 is REQUEST. |
+| `data TX complete ... ACK received` | The AP acknowledged the radio frame. This alone does not establish that the AP accepted its protected contents or forwarded DHCP. |
+| `protected RX ...` | Frames reached software authentication; key, replay, decrypt and format drops are counted separately. |
+| `Ethernet RX queued=... delivered=... dropped=...` | Authenticated frames entered the interface FIFO, were returned to IP, or were discarded at that boundary. |
+| `DHCP RX type=2 ... delivered to IP` | OFFER reached IP. Type 5 is ACK and type 6 is NAK. This does not by itself establish a lease. |
+| `IPv4 a.b.c.d` | IP reports an assigned address. |
+
+MAC counters are cumulative since radio initialization; frame counters start
+when selecting the AP and Ethernet counters start at link-up. The reports are
+observations only: receive validation, queue operation, DHCP retry timing and
+radio settings are unchanged.
+
 Run the following as one board acceptance sequence. Save the complete console
 log and the tested Git revision. Use Release for both the library and example.
 
@@ -120,9 +143,10 @@ The complete MCU library and all four managed applications (station, MQTT,
 CoAP and packet test) are built separately with Eclipse. See
 [the native station build record](results/native-station-2026-12-20.json) for
 image hashes, sizes, toolchain and the distinction between software checks and
-hardware evidence. Existing hardware results cover the earlier packet test;
-association, protected station traffic, DHCP and application recovery still
-require the board acceptance sequence above.
+hardware evidence. The earlier packet test passed on hardware, and the later
+station run below establishes association and WPA2 authorization. Protected IP
+traffic, DHCP and application recovery still require the board acceptance
+sequence above.
 
 The [UART credential build record](results/uart-station-2026-12-20.json) records
 the later minimal-package check, console tests and managed Debug/Release images
@@ -139,3 +163,11 @@ trigger 0. Tests now run the actual station `main()` with that limit and
 reproduce the old failure. Station, MQTT and CoAP managed Debug/Release builds
 pass with the corrected application setup and unchanged MCU archives. The
 replacement station image still requires board association/DHCP testing.
+
+The subsequent [DHCP investigation record](results/station-dhcp-2026-12-20.json)
+records the successful timer startup, scan, association and WPA2 authorization
+reported after that image. It does not identify the DHCP failure's cause.
+The replacement diagnostic image adds bounded reports at the native station
+and Ethernet boundaries. Tests cover IP startup before association, broadcast
+and unicast DHCP replies, and a silent DHCP server without changing the
+validated timer, UART, PHY, Crypto or shared IP implementations.

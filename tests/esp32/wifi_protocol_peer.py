@@ -44,6 +44,7 @@ class Peer:
         for name in ('offers', 'acks', 'releases', 'echoes', 'pings', 'dns', 'tcp_echoes'):
             setattr(self, name, 0)
         self.dhcp = True
+        self.dhcp_broadcast = True
         self.tcp_sequence = {}
 
     def reply(self, frame):
@@ -116,7 +117,7 @@ class Peer:
         response += bytes((53, 1, 2 if kind == 1 else 5, 54, 4)) + PEER_IP
         response += b'\x33\x04' + struct.pack('!I', 3600)
         response += bytes.fromhex('0104ffffff000304c0a801010604') + PEER_IP + b'\xff'
-        return udp(67, 68, response, True)
+        return udp(67, 68, response, self.dhcp_broadcast)
 
 
 def packet(info, replay, nonce, data=b'', kck=None):

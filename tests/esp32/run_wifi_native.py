@@ -149,8 +149,12 @@ def plaintext(frame, key):
     return pn, AESCCM(key, tag_length=8).decrypt(bytes([0x10 if frame[0] & 12 == 0 else 0]) + frame[10:16] + pn.to_bytes(6, 'big'), frame[32:], aad)
 
 
-def associate(m, pmf=False, sha256=False):
+def associate(m, pmf=False, sha256=False, ip_start=False):
     assert m.call('test_init') == 1
+    if ip_start:
+        assert m.call('test_ip_start') == 1
+        m.put('test_radio_auto', struct.pack('<I', 0))
+        m.call('test_ip_tick', 60000)  # Console credential entry before link-up.
     assert m.call('test_connect') == 1
     m.receive(beacon(pmf, sha256))
     # Finish any directed-SSID probe before switching to station receive policy.
@@ -264,6 +268,8 @@ def check(elf):
     management_check(elf)
     rekey_check(elf)
     ip_check(elf)
+    ip_check(elf, ip_start=True)
+    dhcp_silence_check(elf)
     print(f'{cases} native association/WPA/CCMP/Ethernet/cleanup checks PASS; hardware NOT RUN')
 
 
@@ -302,18 +308,29 @@ class IpPeer:
         for _ in range((ms + 9) // 10): self.m.call('test_ip_tick', 10)
 
 
-def ip_check(elf):
+def ip_check(elf, ip_start=False):
     m = Machine(elf)
-    associate(m)
+    associate(m, ip_start=ip_start)
     ptk, gtk = handshake(m)
     peer = IpPeer(m, ptk, gtk)
-    assert m.call('test_ip_start') == 1
-    for _ in range(900):
+    peer.peer.dhcp_broadcast = not ip_start
+    if ip_start:
+        # The first DISCOVER may have left while completing the handshake,
+        # before this peer was attached. Let normal DHCP retries recover.
+        m.put('test_radio_auto', struct.pack('<I', 1))
+    else:
+        assert m.call('test_ip_start') == 1
+    for i in range(1500):
         peer.pump(10)
+        if i % 100 == 0:
+            m.receive(beacon())
         if m.call('test_ip_ready'): break
     assert m.call('test_ip_ready') == 1, m.read('test_log_text', m.get('test_log_len')).decode()
     assert m.call('test_ip_address') == 1 and m.read('test_ip_data', 4) == bytes((192, 168, 1, 50))
     assert peer.peer.offers and peer.peer.acks
+    log = m.read('test_log_text', m.get('test_log_len')).decode()
+    for direction, kind in (('TX', 1), ('RX', 2), ('TX', 3), ('RX', 5)):
+        assert f'DHCP {direction} type={kind} ' in log, log
     assert m.call('test_ip_udp_open') == 1
     for size in (1, 63, 128, 511, 1472):
         data = bytes(i % 256 for i in range(size))
@@ -331,7 +348,27 @@ def ip_check(elf):
         assert m.call('test_ip_tcp_read') == len(data)
         assert m.read('test_ip_data', len(data)) == data
     assert m.call('test_ip_close') == 1
-    print('Native encrypted path -> lwIP: DHCP, ARP, DNS, 5 UDP and 2 TCP echoes PASS')
+    print(f'Native encrypted path -> lwIP: DHCP, ARP, DNS, 5 UDP and 2 TCP echoes PASS; IP before association={ip_start}, broadcast DHCP={peer.peer.dhcp_broadcast}')
+
+
+def dhcp_silence_check(elf):
+    m = Machine(elf)
+    associate(m)
+    ptk, gtk = handshake(m)
+    peer = IpPeer(m, ptk, gtk)
+    peer.peer.dhcp = False
+    assert m.call('test_ip_start') == 1
+    for _ in range(35):
+        m.receive(beacon())
+        peer.pump(1000)
+    assert not m.call('test_ip_ready') and m.call('test_link')
+    log = m.read('test_log_text', m.get('test_log_len')).decode()
+    assert log.count('Wi-Fi data report=') == 6, log
+    assert log.count('Wi-Fi DHCP TX type=1 ') >= 3, log
+    assert 'ACK received' in log and 'Wi-Fi DHCP RX' not in log, log
+    assert 'DHCP TX=' in log and 'RX=0' in log, log
+    assert m.call('test_ip_close') == 1
+    print('Silent DHCP server: retries and radio ACKs remain visible; six bounded foreground reports PASS')
 
 
 def management_check(elf):

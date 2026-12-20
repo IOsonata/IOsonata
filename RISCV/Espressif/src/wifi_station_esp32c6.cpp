@@ -97,6 +97,8 @@ static bool s_Probed;
 static bool s_Leaving;
 static bool s_LeaveSent;
 static uint64_t s_LeaveDeadline;
+static uint64_t s_DataReportNext;
+static unsigned s_DataReports;
 
 static void Wipe(void *pData, size_t Length)
 {
@@ -163,6 +165,11 @@ static void Disconnect(void)
 	SysLogPrintf(SysLogGet(), "Wi-Fi station disconnect: state=%u reason=%u RX=%lu TX=%lu failed=%lu\r\n",
 		(unsigned)s_State, s_Failure, (unsigned long)WifiMacPacketStats()->RxFrames,
 		(unsigned long)WifiMacPacketStats()->TxCompleted, (unsigned long)WifiMacPacketStats()->TxFailed);
+	if (s_State == STA_ONLINE)
+	{
+		Esp32WifiFrameReport();
+		Esp32WifiReceiveReport();
+	}
 	s_State = STA_IDLE;
 	s_Leaving = false;
 	s_LeaveSent = false;
@@ -464,6 +471,7 @@ void Esp32WifiStaProcess(void)
 	uint8_t mac[6];
 	size_t length;
 	bool sent;
+	const WifiMacPacketStats_t *stats;
 	static const uint8_t auth[] = {0, 0, 1, 0, 0, 0};
 
 	if (!s_Status.bReady)
@@ -628,9 +636,25 @@ void Esp32WifiStaProcess(void)
 		connected.authmode = WIFI_AUTH_WPA2_PSK;
 		connected.aid = s_Aid;
 		Esp32WifiLink(s_pDev, true);
+		s_DataReports = 0;
+		s_DataReportNext = now + 5000000ULL;
 		SysLogPrintf(SysLogGet(), "Wi-Fi WPA2 authorized; Ethernet link up\r\n");
 		Post(ESP32_WIFI_EVT_CONNECTED, &connected, sizeof(connected));
 		Wipe(s_Network.Password, sizeof(s_Network.Password));
+	}
+	// Bounded bring-up reports use the station's existing foreground deadline
+	// checks. They neither allocate a timer nor change radio or IP processing.
+	if (s_State == STA_ONLINE && s_DataReports < 6 && now >= s_DataReportNext)
+	{
+		s_DataReports++;
+		s_DataReportNext = now + 5000000ULL;
+		stats = WifiMacPacketStats();
+		SysLogPrintf(SysLogGet(), "Wi-Fi data report=%u MAC RX=%lu bad-state=%lu bad-header=%lu RX IRQ=%lu TX IRQ=%lu\r\n",
+			s_DataReports, (unsigned long)stats->RxFrames, (unsigned long)stats->RxBadState,
+			(unsigned long)stats->RxBadHeader, (unsigned long)stats->RxIrqs,
+			(unsigned long)stats->TxIrqs);
+		Esp32WifiFrameReport();
+		Esp32WifiReceiveReport();
 	}
 	Esp32WifiFrameProcess();
 }

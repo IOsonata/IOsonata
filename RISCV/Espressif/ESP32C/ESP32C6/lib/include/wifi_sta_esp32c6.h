@@ -28,6 +28,7 @@ void Esp32WifiFrameClear(void);
 void Esp32WifiFrameRx(const WifiMacRxView_t *pView);
 void Esp32WifiFrameTxDone(uint32_t Result, bool Ack);
 void Esp32WifiFrameProcess(void);
+void Esp32WifiFrameReport(void);
 bool Esp32WifiFramePending(void);
 bool Esp32WifiFrameKeysReady(void);
 int Esp32WifiFrameKey(bool Pairwise, unsigned Index, const uint8_t *pKey,
@@ -37,6 +38,7 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol);
 bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Length,
 	bool Protect);
 void Esp32WifiReceive(const uint8_t *pData, uint16_t Length);
+void Esp32WifiReceiveReport(void);
 
 void Esp32WifiSupplicantOwner(const Esp32WifiOsi_t *pOsi);
 bool Esp32WifiSupplicantBegin(const Esp32WifiOsi_t *pOsi,

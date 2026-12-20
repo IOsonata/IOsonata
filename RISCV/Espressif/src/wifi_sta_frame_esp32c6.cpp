@@ -33,6 +33,7 @@ SOFTWARE.
 ----------------------------------------------------------------------------*/
 
 #include <string.h>
+#include "syslog.h"
 #include "wifi_sta_esp32c6.h"
 
 #define STA_TX_COUNT 4
@@ -50,7 +51,21 @@ typedef struct {
 	size_t Length;
 	size_t EapolLength;
 } StaTx_t;
+typedef struct {
+	uint32_t TxAccepted;
+	uint32_t TxRejected;
+	uint32_t TxProtectFailed;
+	uint32_t TxCompleted;
+	uint32_t TxFailed;
+	uint32_t RxProtected;
+	uint32_t RxKeyDropped;
+	uint32_t RxReplayDropped;
+	uint32_t RxDecryptFailed;
+	uint32_t RxEthernet;
+	uint32_t RxFormatDropped;
+} StaFrameStats_t;
 
+static StaFrameStats_t s_Stats;
 static StaKey_t s_Ptk;
 static StaKey_t s_Gtk[4];
 static StaKey_t s_Igtk[2];
@@ -108,6 +123,7 @@ void Esp32WifiFrameInit(const Esp32WifiOsi_t *pOsi, const Esp32WifiCrypto_t *pCr
 	s_pCrypto = pCrypto;
 	s_Pmf = Pmf;
 	s_Sequence = 0;
+	s_Stats = {};
 	memcpy(s_Mac, pMac, 6);
 	memcpy(s_Bssid, pBssid, 6);
 }
@@ -231,6 +247,10 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 		memcmp(pData + 6, s_Mac, 6) ||
 		(Eapol && (pData[12] != 0x88 || pData[13] != 0x8E)))
 	{
+		if (!Eapol)
+		{
+			s_Stats.TxRejected++;
+		}
 		return -1;
 	}
 	tx = &s_Tx[(s_Head + s_Count) % STA_TX_COUNT];
@@ -244,6 +264,7 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 	{
 		if (!Protect(tx, plainLength))
 		{
+			s_Stats.TxProtectFailed++;
 			return -1;
 		}
 	}
@@ -255,6 +276,10 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 	{
 		tx->EapolLength = Length - 14;
 		memcpy(tx->Eapol, pData + 14, tx->EapolLength);
+	}
+	else
+	{
+		s_Stats.TxAccepted++;
 	}
 	s_Count++;
 	return 0;
@@ -320,10 +345,36 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 	{
 		Esp32WifiSupplicantTx(tx->Eapol, tx->EapolLength, ((Result >> 12) & 15U) != 0);
 	}
+	else if ((tx->Frame[0] & 12) == 8)
+	{
+		s_Stats.TxCompleted++;
+		if ((Result >> 12) & 15U)
+		{
+			s_Stats.TxFailed++;
+		}
+		if (s_Stats.TxCompleted <= 8)
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi data TX complete bytes=%u result=%08lx %s\r\n",
+				(unsigned)tx->Length, (unsigned long)Result,
+				((Result >> 12) & 15U) ? "FAILED" : "ACK received");
+		}
+	}
 	Wipe(tx, sizeof(*tx));
 	s_Head = (s_Head + 1) % STA_TX_COUNT;
 	s_Count--;
 	s_Busy = false;
+}
+
+void Esp32WifiFrameReport(void)
+{
+	SysLogPrintf(SysLogGet(), "Wi-Fi data TX accepted=%lu rejected=%lu protect-failed=%lu completed=%lu failed=%lu pending=%u\r\n",
+		(unsigned long)s_Stats.TxAccepted, (unsigned long)s_Stats.TxRejected,
+		(unsigned long)s_Stats.TxProtectFailed, (unsigned long)s_Stats.TxCompleted,
+		(unsigned long)s_Stats.TxFailed, s_Count);
+	SysLogPrintf(SysLogGet(), "Wi-Fi protected RX=%lu key-drop=%lu replay-drop=%lu decrypt-failed=%lu Ethernet=%lu format-drop=%lu\r\n",
+		(unsigned long)s_Stats.RxProtected, (unsigned long)s_Stats.RxKeyDropped,
+		(unsigned long)s_Stats.RxReplayDropped, (unsigned long)s_Stats.RxDecryptFailed,
+		(unsigned long)s_Stats.RxEthernet, (unsigned long)s_Stats.RxFormatDropped);
 }
 
 static bool Bip(const uint8_t *pFrame, size_t Length)
@@ -422,6 +473,7 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 		header = 26;
 		if (pView->Length < header || (frame[24] & 0x80))
 		{
+			s_Stats.RxFormatDropped++;
 			return; // A-MSDU was not negotiated by this legacy station.
 		}
 		tid = frame[24] & 15;
@@ -434,8 +486,10 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 	length = pView->Length - header;
 	if (protectedFrame)
 	{
+		s_Stats.RxProtected++;
 		if (length < 16)
 		{
+			s_Stats.RxFormatDropped++;
 			return;
 		}
 		keyid = body[3] >> 6;
@@ -443,14 +497,20 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 		pn = (uint64_t)body[0] | ((uint64_t)body[1] << 8) |
 			((uint64_t)body[4] << 16) | ((uint64_t)body[5] << 24) |
 			((uint64_t)body[6] << 32) | ((uint64_t)body[7] << 40);
-		if ((!group && keyid) || !key->bValid || pn <= key->RxPn[tid] ||
-			(!data && group))
+		if ((!group && keyid) || !key->bValid || (!data && group))
 		{
+			s_Stats.RxKeyDropped++;
+			return;
+		}
+		if (pn <= key->RxPn[tid])
+		{
+			s_Stats.RxReplayDropped++;
 			return;
 		}
 		plain = s_pCrypto->CcmpDecrypt(key->Key, frame, body, length, &length, false);
 		if (!plain)
 		{
+			s_Stats.RxDecryptFailed++;
 			return;
 		}
 		key->RxPn[tid] = pn;
@@ -470,8 +530,13 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 				memcpy(s_Plain, frame + 4, 6);
 				memcpy(s_Plain + 6, frame + 16, 6);
 				memcpy(s_Plain + 12, body + 6, length - 6);
+				s_Stats.RxEthernet++;
 				Esp32WifiReceive(s_Plain, length + 6);
 			}
+		}
+		else
+		{
+			s_Stats.RxFormatDropped++;
 		}
 	}
 	else if (subtype == 10 || subtype == 12 || subtype == 13)

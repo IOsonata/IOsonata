@@ -33,6 +33,7 @@ SOFTWARE.
 ----------------------------------------------------------------------------*/
 
 #include <string.h>
+#include "syslog.h"
 #include "cfifo.h"
 #include "wifi_esp32c6.h"
 #include "wifi_sta_esp32c6.h"
@@ -51,6 +52,83 @@ static hCFifo_t s_Rx;
 static NetIntrfDev_t *s_pSta;
 static bool s_Associated;
 static bool s_Enabled;
+static uint32_t s_RxQueued;
+static uint32_t s_RxDelivered;
+static uint32_t s_RxDropped;
+static uint32_t s_DhcpTx;
+static uint32_t s_DhcpRx;
+
+static unsigned ReadBe16(const uint8_t *pData)
+{
+	return ((unsigned)pData[0] << 8) | pData[1];
+}
+
+// Observe only complete IPv4/UDP DHCP messages. Never log packet contents,
+// credentials or keys, and never change packet admission based on this trace.
+static unsigned DhcpType(const uint8_t *pData, size_t Length)
+{
+	const uint8_t *ip;
+	const uint8_t *udp;
+	const uint8_t *bootp;
+	size_t header;
+	size_t total;
+	size_t size;
+	size_t pos;
+	unsigned option;
+	unsigned count;
+	static const uint8_t cookie[] = {99, 130, 83, 99};
+
+	if (Length < 34 || pData[12] != 8 || pData[13] != 0)
+	{
+		return 0;
+	}
+	ip = pData + 14;
+	header = (ip[0] & 15U) * 4U;
+	total = ReadBe16(ip + 2);
+	if ((ip[0] >> 4) != 4 || header < 20 || total > Length - 14 ||
+		total < header + 248 || ip[9] != 17 || (ReadBe16(ip + 6) & 0x3FFF))
+	{
+		return 0;
+	}
+	udp = ip + header;
+	size = ReadBe16(udp + 4);
+	if (size < 248 || size > total - header ||
+		!((ReadBe16(udp) == 68 && ReadBe16(udp + 2) == 67) ||
+		(ReadBe16(udp) == 67 && ReadBe16(udp + 2) == 68)))
+	{
+		return 0;
+	}
+	bootp = udp + 8;
+	size -= 8;
+	if (memcmp(bootp + 236, cookie, sizeof(cookie)))
+	{
+		return 0;
+	}
+	pos = 240;
+	while (pos < size)
+	{
+		option = bootp[pos++];
+		if (option == 255 || (option && pos == size))
+		{
+			break;
+		}
+		if (!option)
+		{
+			continue;
+		}
+		count = bootp[pos++];
+		if (count > size - pos)
+		{
+			break;
+		}
+		if (option == 53 && count == 1)
+		{
+			return bootp[pos];
+		}
+		pos += count;
+	}
+	return 0;
+}
 
 static bool WifiLinkUp(NetIntrfDev_t *pDev)
 {
@@ -78,6 +156,14 @@ static void WifiState(bool bEnabled, bool bAssociated)
 		if (up)
 		{
 			CFifoFlush(s_Rx);
+		}
+		else
+		{
+			s_RxQueued = 0;
+			s_RxDelivered = 0;
+			s_RxDropped = 0;
+			s_DhcpTx = 0;
+			s_DhcpRx = 0;
 		}
 		WifiNotify(DEVINTRF_EVT_STATECHG);
 	}
@@ -149,19 +235,30 @@ static void WifiStop(DevIntrf_t *)
 
 static int WifiTx(DevIntrf_t *pDev, const uint8_t *pData, int Len)
 {
+	unsigned dhcp;
+	bool accepted;
+
 	if (!WifiStart(pDev, 0) || !pData || Len < WIFI_HEADER_SIZE || Len > NET_INTRF_FRAME_SIZE)
 	{
 		return 0;
 	}
 
 	// The copying transmit entry point releases the caller's data on return.
-	return Esp32WifiFrameSend(pData, Len, false) == 0 ? Len : 0;
+	accepted = Esp32WifiFrameSend(pData, Len, false) == 0;
+	dhcp = DhcpType(pData, Len);
+	if (dhcp && ++s_DhcpTx <= 8)
+	{
+		SysLogPrintf(SysLogGet(), "Wi-Fi DHCP TX type=%u bytes=%d accepted=%u\r\n",
+			dhcp, Len, accepted);
+	}
+	return accepted ? Len : 0;
 }
 
 static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 {
 	WifiFrame_t *frame;
 	int count = 0;
+	unsigned dhcp;
 
 	if (!WifiStart(pDev, 0))
 	{
@@ -187,6 +284,17 @@ static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 		{
 			count = frame->Len;
 			memcpy(pData, frame->Data, count);
+			s_RxDelivered++;
+			dhcp = DhcpType(pData, count);
+			if (dhcp && ++s_DhcpRx <= 8)
+			{
+				SysLogPrintf(SysLogGet(), "Wi-Fi DHCP RX type=%u bytes=%d delivered to IP\r\n",
+					dhcp, count);
+			}
+		}
+		else
+		{
+			s_RxDropped++;
 		}
 		CFifoRelease(s_Rx, 1);
 	}
@@ -207,6 +315,11 @@ void Esp32WifiReceive(const uint8_t *pData, uint16_t Len)
 			frame->Len = Len;
 			memcpy(frame->Data, pData, Len);
 			CFifoPut(s_Rx);
+			s_RxQueued++;
+		}
+		else
+		{
+			s_RxDropped++;
 		}
 	}
 	if (frame)
@@ -214,6 +327,13 @@ void Esp32WifiReceive(const uint8_t *pData, uint16_t Len)
 		WifiNotify(DEVINTRF_EVT_RX_DATA);
 	}
 
+}
+
+void Esp32WifiReceiveReport(void)
+{
+	SysLogPrintf(SysLogGet(), "Wi-Fi Ethernet RX queued=%lu delivered=%lu dropped=%lu DHCP TX=%lu RX=%lu\r\n",
+		(unsigned long)s_RxQueued, (unsigned long)s_RxDelivered,
+		(unsigned long)s_RxDropped, (unsigned long)s_DhcpTx, (unsigned long)s_DhcpRx);
 }
 
 bool Esp32WifiAttach(NetIntrfDev_t *pDev, DevIntrfEvtHandler_t EvtCB)
