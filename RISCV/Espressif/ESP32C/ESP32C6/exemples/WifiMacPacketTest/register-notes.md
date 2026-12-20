@@ -325,12 +325,13 @@ real beacon decoding, RX recovery or TX completion; those remain board checks.
 | Reload | Set `+080` bit0 after linking the new tail; wait with a deadline |
 | Frame metadata | 84 bytes, then CSI byte count from byte33 and byte34 bits1:0 |
 | Trailer | Eight bytes after CSI; low14 bits of its first word give frame length; byte4 gives RX state |
-| Frame bytes | At `92 + CSI`, length includes FCS |
+| Frame bytes | At `92 + CSI`, length is trailer `sig_len - 4`; hardware strips FCS and DMA padding is not frame data |
 
 RX metadata is parsed only after EOF and after all completed descriptor bytes
 have been copied into the fixed assembly buffer. This diagnostic accepts state
-zero; nonzero hardware states are counted and rejected. CRC and information-
-element checks happen in the application packet parser.
+zero; nonzero hardware states are counted and rejected. Information-element
+checks happen in the application packet parser. FCS is absent from DMA, so
+software does not attempt a second CRC check or label it as a software PASS.
 
 The foreground is the sole descriptor-list owner. It detaches only complete
 frames, validates links and guards, prepares returned descriptors, fences memory,
@@ -343,6 +344,67 @@ an automatic descriptor dump.
 The stop/channel-change path resets MAC before replacing descriptors. Clearing
 RX enable alone is never treated as a DMA drain guarantee. Fault diagnostics
 capture hardware state, reset MAC promptly, then print the snapshot.
+
+## RX format and busy-block evidence after cd8588b4
+
+The [new log](results/c6-packet-metadata-rejected-2026-12-20.txt) has 245 software
+frames, 245 recycled descriptors, 245 reloads and 248 RX interrupts. The
+interrupt-storm correction is observed on hardware. Every frame is rejected by
+`WifiMacRxView`, before the application sees it. Three dumped prefixes have
+CSI length zero, RX state zero and beacon frame-control `80 00` at offset 92.
+
+The first two trailer lengths are 272 and 372, while their DMA lengths are 360
+and 460: only 268 and 368 bytes remain after offset 92. The third has trailer
+length 313, DMA length 404 and room for 312 bytes. Removing the four stripped
+FCS bytes yields 309 frame bytes and three alignment bytes. The old bound used
+the on-air length directly, rejecting all three. Merely relaxing that bound
+would read beyond valid frame data and leave the advertisement parser checking
+four nonexistent FCS bytes; both private format functions are corrected.
+
+Primary reference cross-checks:
+
+- Espressif's [sniffer source](https://docs.espressif.com/projects/rust/esp-radio/main/esp32c6/src/esp_radio/wifi/sniffer.rs.html)
+  documents payload without FCS and subtracts four from `sig_len` for successful
+  non-MISC frames. Its linked
+  [ESP-IDF example](https://github.com/espressif/esp-idf/blob/4dbfecac7e3/examples/network/simple_sniffer/main/cmd_sniffer.c)
+  does the same subtraction before copying the payload.
+- The pinned C6 `wDev_SnifferRxData` copies bytes bounded by completed descriptor
+  lengths. For a single descriptor it copies the 84-byte metadata, then the
+  eight-byte trailer and frame bytes after any CSI. It does not subtract four
+  during this copy. Together with the actual DMA dumps, this locates the FCS
+  omission before the application callback, in the received DMA layout.
+- `wDev_ProcessRxSucData` obtains the frame at `92 + CSI` and the state byte at
+  `88 + CSI`. The independent code continues to admit only state zero.
+
+The full payloads were not captured. Regression vectors preserve the 96 logged
+bytes exactly and use filler only for unknown bytes to check the length bounds.
+They cannot establish the AP's SSID or validate a complete received beacon.
+The synthetic ELF-replay payloads were wrong to include FCS; they now follow the
+captured layout, including explicit padding cases. Production drivers are not
+modified for that model correction.
+
+Separately, channels 2, 3, 5 and 10 have no completed RX descriptor and no next
+pointer. Their buffer-drop counts equal their MPDU counts (1259, 1173, 1349 and
+1012). Their post-bind block-control snapshots show bit14 set. The old sequence
+only cleared RX-enable and immediately proceeded to configure the packet engine
+and bind its list. A ready MAC can receive before that point.
+
+In the same pinned `libpp.a`, `hal_mac_deinit` sets `+CA8` mask `0x00FF1000`,
+waits 20 us, waits for `+CA8 & 0x6000` to become zero, then waits 5 us. The pinned
+`chm_phy_change_channel.constprop.0` uses that operation through `ic_mac_deinit`
+and later releases the blocks through `ic_mac_init`. The private test now uses
+the block stop/idle handshake after ready, before packet settings and RX_BASE.
+It uses the existing bounded `MacWait`; timeout triggers the existing capture,
+reset and automatic fault report. The later block release remains in place.
+It does not set the whole-MAC `+C00` halt bits during startup and does not change
+CPU interrupt enable, the IOsonata interrupt service, delay implementation or
+PHY code. Old DMA is still terminated by reset before any descriptor reuse.
+
+This corrects an omitted idle check. The correlation with failed channels and
+the reference sequence support it; hardware confirmation of the buffer-drop
+cause and cure remains pending. Emulation checks ordering and timeout behavior,
+not internal packet-engine timing or RF. Current hardware acceptance remains
+INCOMPLETE until beacon decoding, exhaustion/recovery and TX are observed.
 
 ## Legacy transmit queue0
 

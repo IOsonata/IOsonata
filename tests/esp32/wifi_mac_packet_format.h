@@ -41,7 +41,7 @@ SOFTWARE.
 // Private to WifiMacPacketTest. No vendor descriptor or stack ABI is exposed.
 typedef struct {
 	const uint8_t *pFrame;
-	size_t Length;                 // Includes the four-byte IEEE 802.11 FCS.
+	size_t Length;                 // Excludes stripped FCS and DMA padding.
 	int8_t Rssi;
 	uint8_t State;
 } WifiMacRxView_t;
@@ -59,12 +59,11 @@ typedef enum {
 	WIFI_MAC_FRAME_OTHER,
 	WIFI_MAC_FRAME_VALID,
 	WIFI_MAC_FRAME_BAD_BOUNDS,
-	WIFI_MAC_FRAME_BAD_FCS,
 	WIFI_MAC_FRAME_BAD_IE,
 } WifiMacFrameResult_t;
 
-uint32_t WifiMacFrameCrc(const uint8_t *pData, size_t Length);
 bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView);
+// Frame excludes FCS. The caller must reject nonzero hardware RX state first.
 WifiMacFrameResult_t WifiMacAdvertisement(const uint8_t *pFrame, size_t Length,
 	WifiMacAdvertisement_t *pInfo);
 // Output excludes FCS. The C6 TX path reserves four bytes for hardware FCS.

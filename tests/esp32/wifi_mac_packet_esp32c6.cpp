@@ -63,6 +63,7 @@ extern "C" void phy_disable_low_rate(void);
 #define MAC_ADDRESS_HIGH     0xC70U
 #define MAC_BLOCK_CONTROL    0xCA8U
 #define MAC_BLOCK_STOP_MASK  0x00FF1000U
+#define MAC_BLOCK_BUSY_MASK  0x00006000U
 #define MAC_TX_ERROR_CLEAR   0xCACU
 #define MAC_TX_ERROR         0xCB0U
 #define MAC_TX_DONE_CLEAR    0xCB4U
@@ -1122,10 +1123,20 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	SysLogPrintf(SysLogGet(), "PASS MAC ready; value=%08lx\r\n",
 		(unsigned long)MacRead(MAC_READY));
 	MacStartCapture(MAC_START_READY);
-	// hal_init leaves the MAC running while mac_txrx_init disables RX.
-	// There is no old DMA after reset. Do not insert a whole-MAC halt
-	// between the ready acknowledgement and the packet configuration.
+	// A ready MAC can already be receiving when RX is disabled. Disabling
+	// RX alone does not wait for that frame to finish. The failed channels
+	// reported +CA8 bit14 active and no attached RX list. Use the pinned
+	// hal_mac_deinit block-stop/idle handshake before programming RX_BASE.
+	// This follows ready; it does not assert the whole-MAC +C00 halt bits.
 	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
+	MacModify(MAC_BLOCK_CONTROL, 0, MAC_BLOCK_STOP_MASK);
+	usDelay(20);
+	if (!MacWait(MAC_BLOCK_CONTROL, MAC_BLOCK_BUSY_MASK, 0))
+	{
+		MacFail("MAC blocks did not become idle before RX setup");
+		return false;
+	}
+	usDelay(5);
 	MacStartCapture(MAC_START_RX_OFF);
 	MacPacketInit();
 	MacBuffersInit();

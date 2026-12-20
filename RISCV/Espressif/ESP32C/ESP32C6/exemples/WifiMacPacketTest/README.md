@@ -5,29 +5,78 @@ acceptance block. This managed IOcomposer project links IOsonata and the retaine
 Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
 `libespnow.a` or `libmesh.a`, and does not call their MAC functions.
 
-**Status: hardware reception, completed RX descriptors and MAC interrupts are
-now observed. Software delivery and recycling remain unvalidated; no beacon
-has been decoded and TX remains untested. Cleanup passes.** The latest board
-run followed the WIFIPWR correction at `f9185db7`. The event-retention correction
-below has not yet been run on the board.
+**Status: software RX and recycling are now observed on the board: 245 frames,
+245 recycled descriptors and 248 RX interrupts. All 245 frames were rejected by
+the metadata parser. Beacon decoding, exhaustion recovery and TX remain unvalidated.
+Cleanup passes.** The latest board run followed `cd8588b4`; the format and idle
+handshake corrections below still require a hardware run.
 
-The [latest board log](results/c6-packet-dma-no-dispatch-2026-12-20.txt) shows
-`WIFIPWR=enabled`, eight accepted frames on channel 11, and all eight descriptors
-filled with EOF bit30 set. The final `RX_LAST = 0x010116d4` points to the eighth
-descriptor, and `RX_NEXT = 0` indicates exhaustion. Hardware RX and baseband
-counters advance on the scanned channels. Despite 1,232,564 RX interrupts,
-software reports zero frames and zero recycled descriptors. Several channels
-drop all received packets for lack of buffers. This is a completion-dispatch
-failure after hardware reception, not evidence of absent RF activity.
+The [latest board log](results/c6-packet-metadata-rejected-2026-12-20.txt) confirms
+that retaining the MAC interrupt event fixed the repeated-interrupt/no-dispatch
+failure. Three metadata dumps begin with an 802.11 beacon header at offset 92.
+The parser incorrectly counted four FCS bytes which the C6 had not put in DMA.
+Channels 2, 3, 5 and 10 also reported buffer drops for every received MPDU, with
+RX_NEXT and RX_LAST both zero. These are separate packet initialization and
+format issues; the radio is receiving.
 
 The exact flashed binary hash was not supplied. The log is preserved byte for
 byte; SHA-256:
-`e76a5163590acb92d453614d577620e17367e2413259c479a7a3c5a61b381286`.
+`e5fdf713b9835948b2d34c3d796ec9a7a3722da8439bfedb9263286ada0c3a59`.
 A nearby 2.4 GHz, 20 MHz AP on channel 11 was already confirmed, with -75 dBm
-at the Mac. The maintainer has confirmed ESP32-C6-DevKitC-1-N8. Its
-ESP32-C6-WROOM-1 module uses the PCB antenna; the board has no GPIO-controlled
-external antenna switch. No antenna GPIO configuration is required. The signal
-at the C6 has not been measured.
+at the Mac. The board is ESP32-C6-DevKitC-1-N8, revision 1, with the WROOM-1 PCB
+antenna and no GPIO-controlled antenna switch. The signal at the C6 has not
+been measured.
+
+## RX length and channel setup corrections
+
+The C6 metadata's `sig_len` includes FCS, but the DMA frame excludes it.
+The three captured packets establish these bounds:
+
+| DMA bytes | Metadata/CSI/trailer | sig_len | Frame bytes without FCS | DMA padding |
+| --- | --- | --- | --- | --- |
+| 360 | 92 | 272 | 268 | 0 |
+| 460 | 92 | 372 | 368 | 0 |
+| 404 | 92 | 313 | 309 | 3 |
+
+`WifiMacRxView()` now subtracts four after checking for underflow and bounds the
+remaining bytes against the completed DMA data. It excludes alignment padding.
+The advertisement parser consumes that FCS-free view; it no longer attempts to
+read or compute a missing FCS. Nonzero hardware RX states remain rejected by
+`MacRxProcess()`. Beacon/response logs say `RX-state=0`, not `FCS=PASS`.
+Espressif's [sniffer implementation](https://docs.espressif.com/projects/rust/esp-radio/main/esp32c6/src/esp_radio/wifi/sniffer.rs.html)
+and the pinned DMA-copy path corroborate this layout. Full captured beacon
+payloads were not supplied, so the metadata regression does not claim to decode
+the AP's actual SSID.
+
+The no-buffer channels showed `+CA8` bit14 set at the post-bind checkpoint.
+The previous startup sequence disabled RX but did not wait for the packet
+blocks to become idle. The pinned C6 `hal_mac_deinit` sets the block-stop mask,
+waits 20 us, waits for bits13/14 to clear, then waits 5 us. The private packet
+implementation now performs that handshake after ready and before configuring
+and binding RX. Its existing 10 ms bounded wait reports an automatic fault if
+idle is never reached. Blocks are released after the prepared list is bound.
+This is a source-supported correction to missing synchronization; the next
+board run must establish whether it resolves those channels' buffer drops.
+
+This change follows the existing ISR-to-application-queue pattern with one
+foreground descriptor owner. It changes only the private packet test, its
+format code, tests and documentation. MCU library drivers, PHY, timers, global
+interrupt state and public IOsonata APIs are unchanged. TX's hardware FCS
+reservation is also unchanged.
+
+The [build and regression record](results/managed-rx-format-2026-12-20.json)
+records passing managed Debug/Release builds, strict target compilation,
+ASan/UBSan format checks using all three real prefixes, and 16 event/DMA/start
+cases in each real managed ELF. The replay now models stripped FCS and padding;
+its old synthetic payload had incorrectly included FCS. It also checks that
+hardware-error frames are discarded and that startup waits for idle before
+binding RX, with a bounded failure if busy persists. No validated driver was
+changed to suit the model. These checks do not establish RF or hardware timing.
+
+Rebuild this example with the matching C6 MCU archive from `f9185db7` or later.
+Both full 591-object archive hashes are unchanged. Run the complete automatic
+bench again; packet-block PASS still requires beacon decoding, exhaustion and
+recovery, broadcast completion, a directed ACK and a matching probe response.
 
 ## RX event retention correction
 
@@ -56,14 +105,14 @@ images under RV32 emulation. It replays the observed descriptor control words
 with synthetic frame bytes and models the separate raw/masked interrupt
 registers. It checks event acknowledgement, partial/full-list recycling,
 fragment assembly, repeated exhaustion, queue refusal, held RX and overlapping
-RX/TX completion. The old images reproduce the failure. These checks do not
-model RF or establish hardware beacon RX/TX. See the
+RX/TX completion. The old images reproduce the failure. The subsequent board
+run confirms event delivery and ordinary recycling, but not beacon decoding or
+recovery after exhaustion. See the earlier
 [build and regression record](results/managed-rx-events-2026-12-20.json).
 
 Rebuild this example with the matching C6 MCU library from `f9185db7` or later.
 The MCU library is unchanged by this correction. Run the complete automatic
-bench again: software RX and recycling must advance, and packet-block PASS still
-requires beacon decoding, recovery, broadcast completion, directed ACK and a
+bench again: packet-block PASS still requires beacon decoding, recovery, broadcast completion, directed ACK and a
 probe-response round trip.
 
 ## WIFIPWR startup correction
@@ -93,8 +142,8 @@ The awake test still disables RTC-based time conversion and uses the existing
 CPU cycle counter for deadlines. Enabling the Wi-Fi power/timing hardware clock
 does not allocate a Timer device, install a callback, or change the BLE timer
 frequency. The subsequent board run confirms the enabled bits, hardware RX/DMA
-activity and exact clock restoration. Software beacon decoding, recycling
-recovery and TX still require validation after the event-retention correction.
+activity and exact clock restoration. The latest run confirms foreground
+processing and recycling. Beacon decoding, exhaustion recovery and TX still require validation after the format correction.
 See the [source comparison](register-notes.md#wifipwr-clock-omission).
 
 ## Earlier startup results
@@ -219,8 +268,8 @@ but may not answer the wildcard probe request.
 
 | Stage | Required evidence |
 | --- | --- |
-| Initialize | Existing System Core service grants modem access to the bounded DMA allocation; PHY returns success; channel selection completes before the bounded MAC-ready handshake; RX list is bound and MAC block stops are cleared before enabling RX; existing IRQ service routes MAC source 0 to CPU1 |
-| Beacon RX | Valid C6 metadata bounds, 802.11 beacon, bounded information elements and matching IEEE FCS; log includes BSSID, channel and RSSI |
+| Initialize | Existing System Core service grants modem access to the bounded DMA allocation; PHY returns success; channel selection completes before the bounded MAC-ready handshake; MAC blocks become idle before RX setup, RX list is bound and block stops are cleared before enabling RX; existing IRQ service routes MAC source 0 to CPU1 |
+| Beacon RX | Valid C6 metadata bounds, 802.11 beacon, hardware RX state zero and bounded information elements; log includes BSSID, channel and RSSI |
 | RX exhaustion | Hold foreground RX processing for 1.5 seconds while hardware fills the eight descriptors; capture last/next and guards automatically |
 | RX recovery | Recycle completed descriptors and receive another beacon **after** the held frames have been processed |
 | Broadcast TX | Submit one probe request; observe queue0 completion separately from submission |
@@ -282,9 +331,9 @@ python3 tests/esp32/check_wifi_mac_packet.py \
 ```
 
 The format test compiles the actual encoder/parser and covers an independently
-encoded beacon/FCS, complete broadcast/directed request bytes, truncation, CSI
-lengths 0..1023, invalid information elements and 20,000 malformed inputs. It
-uses no model of UART, PHY, DMA, interrupts or any validated driver. The sanitizer
+encoded FCS-free beacon, the three captured C6 metadata prefixes, complete
+broadcast/directed request bytes, truncation, CSI lengths 0..1023, invalid
+information elements and 20,000 malformed inputs. It uses no model of UART, PHY, DMA, interrupts or any validated driver. The sanitizer
 option enables ASan/UBSan; only leak detection is disabled because it cannot
 attach under ptrace and the test uses fixed storage.
 

@@ -152,7 +152,7 @@ static void PacketRx(const WifiMacRxView_t *pView)
 				ssid[i] = info.Ssid[i] >= 32 && info.Ssid[i] <= 126 ? info.Ssid[i] : '.';
 			}
 			ssid[info.SsidLength] = 0;
-			SysLogPrintf(SysLogGet(), "BEACON ch=%u RSSI=%d BSSID=%02x:%02x:%02x:%02x:%02x:%02x SSID=%s FCS=PASS\r\n",
+			SysLogPrintf(SysLogGet(), "BEACON ch=%u RSSI=%d BSSID=%02x:%02x:%02x:%02x:%02x:%02x SSID=%s RX-state=0\r\n",
 				s_Channel, pView->Rssi, info.Bssid[0], info.Bssid[1], info.Bssid[2],
 				info.Bssid[3], info.Bssid[4], info.Bssid[5], ssid);
 		}
@@ -163,7 +163,7 @@ static void PacketRx(const WifiMacRxView_t *pView)
 		s_Responses++;
 		if (s_Responses <= TX_ATTEMPTS)
 		{
-			SysLogPrintf(SysLogGet(), "PROBE RESPONSE to factory MAC from selected AP; RSSI=%d FCS=PASS\r\n",
+			SysLogPrintf(SysLogGet(), "PROBE RESPONSE to factory MAC from selected AP; RSSI=%d RX-state=0\r\n",
 				pView->Rssi);
 		}
 	}

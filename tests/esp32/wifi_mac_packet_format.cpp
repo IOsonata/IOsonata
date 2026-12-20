@@ -40,24 +40,6 @@ static uint16_t Read16(const uint8_t *pData)
 	return (uint16_t)pData[0] | ((uint16_t)pData[1] << 8);
 }
 
-uint32_t WifiMacFrameCrc(const uint8_t *pData, size_t Length)
-{
-	uint32_t crc;
-	unsigned bit;
-	size_t i;
-
-	crc = 0xFFFFFFFFU;
-	for (i = 0; i < Length; i++)
-	{
-		crc ^= pData[i];
-		for (bit = 0; bit < 8; bit++)
-		{
-			crc = (crc >> 1) ^ ((0U - (crc & 1U)) & 0xEDB88320U);
-		}
-	}
-	return ~crc;
-}
-
 bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView)
 {
 	size_t csi;
@@ -77,7 +59,15 @@ bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView)
 		return false;
 	}
 	frameLen = Read16(pData + offset) & 0x3FFFU;
-	if (frameLen < 4 || frameLen > Length - offset - 8)
+	// sig_len includes the on-air FCS, but C6 DMA omits those four bytes.
+	// The captured 360/460/404-byte packets contain 268/368/309 frame bytes;
+	// the last also has three alignment bytes which are not frame data.
+	if (frameLen < 4)
+	{
+		return false;
+	}
+	frameLen -= 4;
+	if (frameLen == 0 || frameLen > Length - offset - 8)
 	{
 		return false;
 	}
@@ -95,7 +85,6 @@ WifiMacFrameResult_t WifiMacAdvertisement(const uint8_t *pFrame, size_t Length,
 	size_t end;
 	uint8_t id;
 	uint8_t len;
-	uint32_t fcs;
 	bool ssidSeen;
 	bool channelSeen;
 
@@ -107,17 +96,13 @@ WifiMacFrameResult_t WifiMacAdvertisement(const uint8_t *pFrame, size_t Length,
 	{
 		return WIFI_MAC_FRAME_OTHER;
 	}
-	if (Length < 40 || (pFrame[1] & 0x47U) || (pFrame[22] & 15U))
+	if (Length < 36 || (pFrame[1] & 0x47U) || (pFrame[22] & 15U))
 	{
 		return WIFI_MAC_FRAME_BAD_BOUNDS;
 	}
-	end = Length - 4;
-	fcs = (uint32_t)pFrame[end] | ((uint32_t)pFrame[end + 1] << 8) |
-		((uint32_t)pFrame[end + 2] << 16) | ((uint32_t)pFrame[end + 3] << 24);
-	if (fcs != WifiMacFrameCrc(pFrame, end))
-	{
-		return WIFI_MAC_FRAME_BAD_FCS;
-	}
+	// MacRxProcess admits hardware RX state zero before invoking the bench.
+	// No software CRC check is possible: the C6 does not deliver the FCS.
+	end = Length;
 	memset(pInfo, 0, sizeof(*pInfo));
 	memcpy(pInfo->Receiver, pFrame + 4, 6);
 	memcpy(pInfo->Bssid, pFrame + 16, 6);

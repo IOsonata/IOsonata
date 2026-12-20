@@ -1,0 +1,627 @@
+WifiMacPacketTest C6; independent beacon RX and frame TX
+
+C6 revision=1 CPU=160000000 Hz; no vendor MAC, no timeout timer
+
+Factory MAC=f0:f5:bd:27:4a:c8
+
+WiFi clocks; LP=00000007 map=44440000 WIFIPWR=enabled
+
+BEGIN modem SRAM; master=00000003 filter=00000001 paths=0000000f
+
+PASS modem SRAM; start=40811684 bytes=16784 master=00000001 filter=00000003
+
+BEGIN PHY calibration; independent packet engine
+
+PASS PHY calibration status=0
+
+BEGIN channel=1 packet initialization
+
+PHY channel=1 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=1 RX=8 x 2048 bytes base=00811684 high=40800000
+
+RX metadata rejected; DMA bytes=360
+
+RX metadata +0: AA 20 10 81 00 00 00 00 00 00 00 B2 57 B0 01 00 
+
+RX metadata +16: D2 01 19 0B A0 AA 00 4F 00 00 00 00 00 00 00 00 
+
+RX metadata +32: 00 00 70 54 00 00 00 00 00 00 00 00 00 00 00 00 
+
+RX metadata +48: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+
+RX metadata +64: 00 00 00 00 00 00 00 00 00 02 00 00 00 00 00 00 
+
+RX metadata +80: 00 00 00 00 10 01 14 01 00 00 00 00 80 00 00 00 
+
+RX metadata rejected; DMA bytes=460
+
+RX metadata +0: AC 00 74 81 00 00 00 00 00 00 00 A0 08 42 02 00 
+
+RX metadata +16: A5 FD 19 0B A0 AC 00 4F 00 00 00 00 00 00 00 00 
+
+RX metadata +32: 00 00 10 05 00 00 00 00 00 00 00 00 00 00 00 00 
+
+RX metadata +48: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+
+RX metadata +64: 00 00 00 00 00 00 00 00 00 02 00 00 00 00 00 00 
+
+RX metadata +80: 00 00 00 00 74 01 78 01 00 00 00 00 80 00 00 00 
+
+RX metadata rejected; DMA bytes=404
+
+RX metadata +0: A5 20 39 81 00 00 00 00 00 00 00 BD 57 6E 02 00 
+
+RX metadata +16: A7 FD 32 03 A0 A5 00 4F 00 00 00 00 00 00 00 00 
+
+RX metadata +32: 00 00 50 0C 00 00 00 00 00 00 00 00 00 00 00 00 
+
+RX metadata +48: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+
+RX metadata +64: 00 00 00 00 00 00 00 00 00 02 00 00 00 00 00 00 
+
+RX metadata +80: 00 00 00 00 39 01 3D 01 00 00 00 00 80 00 00 00 
+
+SCAN channel=1 beacons=0 RX IRQ=40
+
+RX STATE ch=1 event=00000000 raw=0000043c pending=00000000 next=00011684 last=010116d8 first=82000800 blocks=00000000
+
+RX HW ch=1 MPDU=1189 end=1189 ok=40 FCS=63 abort=0
+
+RX DROP ch=1 buffers=10 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=1 CCK-AGC=83 OFDM=572 AGC-exit=0 BB-off=0
+
+BEGIN channel=2 packet initialization
+
+PHY channel=2 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00004000 after=00004000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=2 RX=8 x 2048 bytes base=00811684 high=40800000
+
+SCAN channel=2 beacons=0 RX IRQ=40
+
+RX STATE ch=2 event=00000000 raw=0000061c pending=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+RX HW ch=2 MPDU=1259 end=1259 ok=0 FCS=35 abort=0
+
+RX DROP ch=2 buffers=1259 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=2 CCK-AGC=130 OFDM=849 AGC-exit=0 BB-off=0
+
+BEGIN channel=3 packet initialization
+
+PHY channel=3 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00004000 after=00004000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=3 RX=8 x 2048 bytes base=00811684 high=40800000
+
+SCAN channel=3 beacons=0 RX IRQ=40
+
+RX STATE ch=3 event=00000000 raw=0000061c pending=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+RX HW ch=3 MPDU=1173 end=1173 ok=0 FCS=33 abort=0
+
+RX DROP ch=3 buffers=1173 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=3 CCK-AGC=37 OFDM=840 AGC-exit=0 BB-off=0
+
+BEGIN channel=4 packet initialization
+
+PHY channel=4 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=4 RX=8 x 2048 bytes base=00811684 high=40800000
+
+SCAN channel=4 beacons=0 RX IRQ=62
+
+RX STATE ch=4 event=00000000 raw=0000043c pending=00000000 next=000116cc last=010116c0 first=82000800 blocks=00000000
+
+RX HW ch=4 MPDU=1102 end=1102 ok=22 FCS=57 abort=0
+
+RX DROP ch=4 buffers=4 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=4 CCK-AGC=28 OFDM=885 AGC-exit=0 BB-off=0
+
+BEGIN channel=5 packet initialization
+
+PHY channel=5 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00004000 after=00004000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=5 RX=8 x 2048 bytes base=00811684 high=40800000
+
+SCAN channel=5 beacons=0 RX IRQ=62
+
+RX STATE ch=5 event=00000000 raw=0000061c pending=00000000 next=00000000 last=00000000 first=82000800 blocks=00004000
+
+RX HW ch=5 MPDU=1349 end=1349 ok=0 FCS=52 abort=0
+
+RX DROP ch=5 buffers=1349 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=5 CCK-AGC=112 OFDM=1003 AGC-exit=0 BB-off=0
+
+BEGIN channel=6 packet initialization
+
+PHY channel=6 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=6 RX=8 x 2048 bytes base=00811684 high=40800000
+
+SCAN channel=6 beacons=0 RX IRQ=131
+
+RX STATE ch=6 event=00000000 raw=0000043c pending=00000000 next=000116c0 last=010116b4 first=82000800 blocks=00004000
+
+RX HW ch=6 MPDU=517 end=517 ok=69 FCS=30 abort=0
+
+RX DROP ch=6 buffers=6 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=6 CCK-AGC=18 OFDM=268 AGC-exit=0 BB-off=0
+
+BEGIN channel=7 packet initialization
+
+PHY channel=7 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=7 RX=8 x 2048 bytes base=00811684 high=40800000
+
+SCAN channel=7 beacons=0 RX IRQ=176
+
+RX STATE ch=7 event=00000000 raw=0000043c pending=00000000 next=000116b4 last=010116a8 first=82000800 blocks=00000000
+
+RX HW ch=7 MPDU=506 end=506 ok=44 FCS=7 abort=0
+
+RX DROP ch=7 buffers=0 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=7 CCK-AGC=74 OFDM=183 AGC-exit=0 BB-off=0
+
+BEGIN channel=8 packet initialization
+
+PHY channel=8 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=8 RX=8 x 2048 bytes base=00811684 high=40800000
+
+SCAN channel=8 beacons=0 RX IRQ=202
+
+RX STATE ch=8 event=00000000 raw=0000043c pending=00000000 next=0001169c last=01011690 first=82000800 blocks=00004000
+
+RX HW ch=8 MPDU=955 end=955 ok=26 FCS=58 abort=0
+
+RX DROP ch=8 buffers=0 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=8 CCK-AGC=61 OFDM=617 AGC-exit=0 BB-off=0
+
+BEGIN channel=9 packet initialization
+
+PHY channel=9 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=9 RX=8 x 2048 bytes base=00811684 high=40800000
+
+SCAN channel=9 beacons=0 RX IRQ=221
+
+RX STATE ch=9 event=00000000 raw=0000043c pending=00000000 next=0001169c last=01011690 first=82000800 blocks=00000000
+
+RX HW ch=9 MPDU=504 end=504 ok=18 FCS=28 abort=0
+
+RX DROP ch=9 buffers=3 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=9 CCK-AGC=121 OFDM=212 AGC-exit=0 BB-off=0
+
+BEGIN channel=10 packet initialization
+
+PHY channel=10 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00004000 after=00004000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=10 RX=8 x 2048 bytes base=00811684 high=40800000
+
+SCAN channel=10 beacons=0 RX IRQ=221
+
+RX STATE ch=10 event=00000000 raw=0000061c pending=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+RX HW ch=10 MPDU=1012 end=1015 ok=0 FCS=46 abort=0
+
+RX DROP ch=10 buffers=1012 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=10 CCK-AGC=298 OFDM=326 AGC-exit=0 BB-off=0
+
+BEGIN channel=11 packet initialization
+
+PHY channel=11 WiFi=10000802 TXRX=00000050 clocks=0001e7ff map=44444000
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+START PHY ready=00000000 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START ready ready=00000001 control=00000000 RX=80000000 AGC=c3c5a6f5
+
+START RX-off ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START common ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START HE ready=00000001 control=00000000 RX=00000000 AGC=c3c5a6f5
+
+START policy ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START buffers ready=00000001 control=00000000 RX=08000000 AGC=c3c5a6f5
+
+START RX-on ready=00000001 control=00000000 RX=88000000 AGC=c3c5a6f5
+
+MAC active; control=00000000 RX=88000000 ready=00000001 policy=0003c000
+
+READY channel=11 RX=8 x 2048 bytes base=00811684 high=40800000
+
+SCAN channel=11 beacons=0 RX IRQ=247
+
+No valid beacon. TX skipped: no AP/channel evidence.
+
+FINAL [600a4ddc]=00000001
+
+FINAL [600a4c00]=00000000
+
+FINAL [600a4c40]=00004080
+
+FINAL [600a4c44]=0000043c
+
+FINAL [600a4c48]=00000000
+
+FINAL [600a4080]=88000000
+
+FINAL [600a4084]=00811684
+
+FINAL [600a4088]=0001169c
+
+FINAL [600a408c]=01011690
+
+FINAL [600a4c70]=40800000
+
+FINAL [600a4ca8]=00004000
+
+FINAL [600a40a8]=42524252
+
+FINAL [600a4d6c]=00000000
+
+FINAL [600a4cb0]=00000000
+
+FINAL [600a4cb8]=00000000
+
+FINAL [600a54e8]=00000000
+
+FINAL [600a4d68]=00000000
+
+FINAL [600a5488]=00000000
+
+FINAL [600a5490]=00000000
+
+FINAL [600a54ac]=14141414
+
+FINAL [600a54bc]=004002e0
+
+FINAL RX0 desc=40811684 ctl=82000800 next=40811690 guard=deadbeef
+
+FINAL RX1 desc=40811690 ctl=82000800 next=00000000 guard=deadbeef
+
+FINAL RX2 desc=4081169c ctl=82000800 next=408116a8 guard=deadbeef
+
+FINAL RX3 desc=408116a8 ctl=82000800 next=408116b4 guard=deadbeef
+
+FINAL RX4 desc=408116b4 ctl=82000800 next=408116c0 guard=deadbeef
+
+FINAL RX5 desc=408116c0 ctl=82000800 next=408116cc guard=deadbeef
+
+FINAL RX6 desc=408116cc ctl=82000800 next=408116d8 guard=deadbeef
+
+FINAL RX7 desc=408116d8 ctl=82000800 next=40811684 guard=deadbeef
+
+FINAL SRAM [60098010]=00000001
+
+FINAL SRAM [60099000]=00000003
+
+FINAL SRAM [60099010]=40811684
+
+FINAL SRAM [60099014]=40815813
+
+FINAL SRAM [60099018]=00000006
+
+FINAL SRAM [600990c4]=0000000f
+
+FINAL RADIO [600a9814]=0001e7ff
+
+FINAL RADIO [600a980c]=44444000
+
+FINAL RADIO [600a9810]=00000000
+
+FINAL RADIO [600a9818]=00000000
+
+FINAL RADIO [600a981c]=10000802
+
+FINAL RADIO [600a0910]=00000050
+
+FINAL RADIO [600af018]=00000007
+
+FINAL RADIO [600af020]=44440000
+
+RX HW ch=11 MPDU=214 end=214 ok=26 FCS=17 abort=0
+
+RX DROP ch=11 buffers=5 FIFO=0 BT-block=0 freq-hop=0
+
+RX BB ch=11 CCK-AGC=24 OFDM=108 AGC-exit=0 BB-off=0
+
+SRAM RELEASE [60098010] before=00000003 after=00000003
+
+SRAM RELEASE [60099000] before=00000001 after=00000001
+
+SRAM RELEASE [60099010] before=00000000 after=00000000
+
+SRAM RELEASE [60099014] before=ffffffff after=ffffffff
+
+SRAM RELEASE [60099018] before=00000000 after=00000000
+
+SRAM RELEASE [600990c4] before=0000000f after=0000000f
+
+RELEASE [600a9804] before=00200000 after=00200000
+
+RELEASE [600a9814] before=00000000 after=00000000
+
+RELEASE [600a980c] before=00000000 after=00000000
+
+RELEASE [600af018] before=00000000 after=00000000
+
+RELEASE [600af020] before=00000000 after=00000000
+
+PASS DMA guards; PASS no DMA writes in 10 ms after reset
+
+PASS clocks; PASS CPU frequency; PASS CPU interrupt state
+
+PASS modem SRAM policy restored
+
+RX frames=245 beacons=0 bad-header=245 bad-state=0 oversize=0 bad-advertisement=0
+
+RX recycled=245 reloads=245 exhausted=0 resumed=0
+
+TX submitted=0 completed=0 failed=0 broadcast=0 ACK=0 responses=0
+
+IRQ RX=248 TX=0 queue-retries=0
+
+NOT OBSERVED beacon RX; NOT OBSERVED RX exhaustion/recovery
+
+NOT OBSERVED broadcast completion; NOT OBSERVED directed ACK; NOT OBSERVED probe-response round trip
+
+PACKET BLOCK INCOMPLETE - required radio evidence not observed
+
+Capture the complete log. Power-cycle to repeat; UART requires no commands.

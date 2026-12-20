@@ -6,9 +6,11 @@
 The board captured eight EOF descriptors with owner31 still set and repeated
 RX interrupts. The C6 reference names +C48 INT_ST, +C44 INT_RAW and +C40
 INT_ENA. Model INT_ST = INT_RAW & INT_ENA and write-one-to-clear at +C4C.
-No driver source, instruction or ELF is replaced. Application queue, logging,
-callbacks and cycle-count calls are test doubles. DMA completion is injected;
-this checks event retention and descriptor recycling, never RF reception.
+No driver source or managed ELF instruction is replaced. Application queue,
+logging, callbacks, PHY/reset calls and the C6 cycle CSR are test doubles.
+DMA completion and MAC busy/idle transitions are injected. Frames exclude the
+hardware-stripped FCS; metadata retains its on-air length. This checks event
+retention, frame bounds, recycling and startup ordering, never RF or timing.
 
 Requires pyelftools and Unicorn with RV32 support.
 """
@@ -16,7 +18,6 @@ Requires pyelftools and Unicorn with RV32 support.
 import argparse
 from pathlib import Path
 import struct
-import zlib
 
 from elftools.elf.elffile import ELFFile
 from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32
@@ -24,7 +25,8 @@ from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
 from unicorn.riscv_const import (UC_RISCV_REG_A0, UC_RISCV_REG_A1,
                                 UC_RISCV_REG_A2, UC_RISCV_REG_GP,
                                 UC_RISCV_REG_MSTATUS, UC_RISCV_REG_PC,
-                                UC_RISCV_REG_RA, UC_RISCV_REG_SP)
+                                UC_RISCV_REG_RA, UC_RISCV_REG_SP,
+                                UC_RISCV_REG_X0)
 
 BASE = 0x600a4000
 ENA, RAW, STATUS, CLEAR = (BASE + x for x in (0xc40, 0xc44, 0xc48, 0xc4c))
@@ -35,23 +37,22 @@ BOARD_CONTROLS = (0xc0650800, 0xc0650800, 0xc04c0800, 0xc0650800,
                   0xc0580800, 0xc06d0800, 0xc04c0800, 0xc0650800)
 
 
-def packet(length, tag):
-    """Synthetic beacon bytes; the supplied board log contains no payload."""
+def packet(length, tag, padding=0):
+    """Synthetic beacon; DMA strips FCS and can end with alignment bytes."""
     frame = bytearray(36)
     frame[0] = 0x80
     frame[4:10] = b'\xff' * 6
     frame[10:16] = frame[16:22] = bytes.fromhex('021020304050')
     frame[24] = tag
     frame += b'\x00\x08C6-model\x03\x01\x0b'
-    while len(frame) < length - 4:
-        count = min(255, length - 4 - len(frame) - 2)
+    while len(frame) < length - padding:
+        count = min(255, length - padding - len(frame) - 2)
         assert count >= 0
         frame += bytes((221, count)) + bytes(count)
-    frame += struct.pack('<I', zlib.crc32(frame))
     metadata = bytearray(92)
     metadata[0] = 201  # -55 dBm, synthetic.
-    struct.pack_into('<H', metadata, 84, len(frame))
-    return bytes(metadata + frame), bytes(frame)
+    struct.pack_into('<H', metadata, 84, len(frame) + 4)
+    return bytes(metadata + frame + b'\xa5' * padding), bytes(frame)
 
 
 class Machine:
@@ -84,13 +85,30 @@ class Machine:
         self.expected = []
         self.transmitted = []
         self.cleared = []
+        self.cycles = 0
+        self.channel_setup = False
+        self.block_busy = 0
+        self.busy_reads = 0
+        self.keep_busy = False
+        self.block_stopped = False
+        self.ready_requested = False
+        self.setup_binds = 0
         self.hooks = {
             self.address('AppEvtHandlerQue'): 'queue',
             self.address('SysLogPrintf'): 'log',
             self.address('IOsonataRiscvCycle32'): 'cycles',
             self.address('MacFail'): 'fault',
+            self.address('phy_wifi_enable_set'): 'phy',
+            self.address('chip_v7_set_chan'): 'channel',
+            self.address('phy_get_max_pwr'): 'power',
+            self.address('phy_disable_low_rate'): 'phy',
+            self.address('Esp32PhyMac'): 'mac',
+            self.address('Esp32C6WifiReset'): 'reset',
             RX_CB: 'rx', TX_CB: 'tx'
         }
+        # The ROM is not part of the managed ELF. Give its modeled PHY
+        # entry a valid instruction so Unicorn reaches the callback hook.
+        self.cpu.mem_write(self.address('phy_disable_low_rate'), bytes.fromhex('67800000'))
         self.cpu.hook_add(UC_HOOK_CODE, self.code)
         self.cpu.hook_add(UC_HOOK_MEM_READ, self.read_mmio,
                           begin=BASE, end=BASE + 0x1fff)
@@ -106,6 +124,8 @@ class Machine:
         self.put(self.address('s_pRxHead'), self.desc[0])
         self.put(self.address('s_pRxTail'), self.desc[-1])
         self.put(self.address('s_Cpu'), 160000000)
+        self.put(self.address('SystemusCycleFactor'), 160 << 16)
+        self.put(self.address('SystemmsCycleCnt'), 160000)
         self.put(self.address('s_Cfg'), RX_CB, TX_CB, 0)
         self.cpu.mem_write(self.address('s_bActive'), b'\x01')
         self.cpu.mem_write(self.address('s_bBuffers'), b'\x01')
@@ -136,6 +156,14 @@ class Machine:
                                STATUS: self.raw & self.enabled}[address])
         elif address == BASE + 0x080:
             self.put(address, self.word(address) & ~1)  # Reload completed.
+        elif self.channel_setup and address == BASE + 0xddc:
+            self.put(address, int(self.ready_requested))
+        elif self.channel_setup and address == BASE + 0xca8:
+            if self.block_stopped and not self.keep_busy:
+                self.busy_reads += 1
+                if self.busy_reads >= 3:
+                    self.block_busy = 0
+            self.put(address, (self.word(address) & ~0x6000) | self.block_busy)
 
     def write_mmio(self, cpu, access, address, size, value, data):
         if address == ENA:
@@ -144,11 +172,29 @@ class Machine:
             self.cleared.append(value)
             self.raw &= ~value
         elif address == BASE + 0x084:
+            if self.channel_setup:
+                assert self.block_stopped and not self.block_busy, 'RX bound before MAC idle'
+                self.setup_binds += 1
             self.put(BASE + 0x088, value & 0xfffff)
+        elif self.channel_setup and address == BASE + 0xca8:
+            self.block_stopped = value & 0x00ff1000 == 0x00ff1000
+            if self.block_stopped:
+                assert self.ready_requested, 'Block stop before ready'
+        elif self.channel_setup and address == BASE + 0xddc:
+            self.ready_requested = bool(value & 2)
         elif address == BASE + 0xcb4:
             self.put(BASE + 0xcb8, self.word(BASE + 0xcb8) & ~value)
 
     def code(self, cpu, address, size, data):
+        # Model the C6 cycle CSR used by unchanged, inline IOsonata delays.
+        # This is sequencing coverage, not a measurement of hardware timing.
+        if size == 4:
+            instruction = self.word(address)
+            if instruction & 0xfffff07f == 0x7e202073:
+                self.cycles += 160
+                cpu.reg_write(UC_RISCV_REG_X0 + ((instruction >> 7) & 31), self.cycles)
+                cpu.reg_write(UC_RISCV_REG_PC, address + 4)
+                return
         name = self.hooks.get(address)
         if name is None:
             return
@@ -170,6 +216,21 @@ class Machine:
             self.received.append(bytes(cpu.mem_read(pointer, length)))
         elif name == 'tx':
             self.transmitted.append((a0, a1))
+        elif name == 'channel':
+            self.block_busy = 0x4000
+            self.busy_reads = 0
+        elif name == 'power':
+            cpu.mem_write(a1, b'\x14\x14')
+        elif name == 'mac':
+            cpu.mem_write(a0, bytes.fromhex('021020304050'))
+        elif name == 'reset':
+            cpu.mem_write(BASE, bytes(0x2000))
+            self.put(BASE + 0x080, 0x80000000)
+            self.put(BASE + 0xc70, self.dma & 0xfff00000)
+            self.raw = self.enabled = 0
+            self.ready_requested = self.block_stopped = False
+        elif name == 'cycles':
+            result = self.cycles
         cpu.reg_write(UC_RISCV_REG_A0, result)
         cpu.reg_write(UC_RISCV_REG_PC, cpu.reg_read(UC_RISCV_REG_RA))
 
@@ -183,7 +244,7 @@ class Machine:
         assert self.cpu.reg_read(UC_RISCV_REG_PC) == STOP, target
         assert self.cpu.reg_read(UC_RISCV_REG_MSTATUS) == 8
 
-    def receive(self, count, fragmented=False):
+    def receive(self, count, fragmented=False, padding=0, state=0):
         desc = self.word(self.address('s_pRxHead'))
         fragments = []
         if fragmented:
@@ -201,10 +262,13 @@ class Machine:
                     control |= 1 << 30
             else:
                 length = (control >> 14) & 0x3fff
-                payload, frame = packet(length - 92, i)
-                self.expected.append(frame)
+                payload, frame = packet(length - 92, i, padding)
+                payload = bytearray(payload)
+                payload[88] = state
+                if state == 0:
+                    self.expected.append(frame)
                 assert len(payload) == length
-            self.cpu.mem_write(self.buffers[index], payload)
+            self.cpu.mem_write(self.buffers[index], bytes(payload))
             self.put(desc, control)
             self.put(BASE + 0x08c, 0x01000000 | (desc & 0xfffff))
             desc = self.word(desc + 8)
@@ -314,6 +378,46 @@ def check(path):
         assert m.raw == 0 and m.stats(1) == 1
         assert m.stats(10) == 1 and m.transmitted == [(0, 1)]
         cases += 1
+    for padding in (1, 2, 3):
+        m = Machine(path)
+        m.receive(1, padding=padding)
+        m.interrupt()
+        m.dispatch()
+        m.verify(1, 1)
+        cases += 1
+    m = Machine(path)
+    m.receive(1, state=245)
+    m.interrupt()
+    m.dispatch()
+    m.verify(1, 1)
+    assert m.stats(4) == 1 and not m.received
+    cases += 1
+    for old_list in (False, True):
+        m = Machine(path)
+        m.channel_setup = True
+        m.cpu.mem_write(m.address('s_bClocks'), b'\x01')
+        m.cpu.mem_write(m.address('s_bPhy'), b'\x01')
+        m.cpu.mem_write(m.address('s_bBuffers'), bytes((old_list,)))
+        for channel in (1, 2, 11):
+            m.call('WifiMacPacketChannel', channel)
+            assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
+            assert m.enabled == RX | TX and not m.block_stopped
+            assert m.word(BASE + 0x088) == m.desc[0] & 0xfffff
+            assert m.word(m.desc[0]) == 0x82000800
+        assert m.setup_binds == 3
+        cases += 1
+    m = Machine(path)
+    m.channel_setup = m.keep_busy = True
+    m.cpu.mem_write(m.address('s_bClocks'), b'\x01')
+    m.cpu.mem_write(m.address('s_bPhy'), b'\x01')
+    try:
+        m.call('WifiMacPacketChannel', 11)
+    except AssertionError as error:
+        assert str(error) == 'MAC fault: MAC blocks did not become idle before RX setup', error
+    else:
+        raise AssertionError('Busy MAC did not fail with a deadline')
+    assert m.setup_binds == 0 and m.enabled == 0
+    cases += 1
     return cases
 
 
@@ -323,7 +427,7 @@ def main():
     args = parser.parse_args()
     for path in args.elf:
         cases = check(path)
-        print(f'{path.parent.name}: {cases} MAC event/DMA cases PASS; RF NOT MODELED')
+        print(f'{path.parent.name}: {cases} MAC event/DMA/start cases PASS; RF NOT MODELED')
 
 
 if __name__ == '__main__':
