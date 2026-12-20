@@ -5,27 +5,77 @@ acceptance block. This managed IOcomposer project links IOsonata and the retaine
 Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
 `libespnow.a` or `libmesh.a`, and does not call their MAC functions.
 
-**Status: software RX and recycling are now observed on the board: 245 frames,
-245 recycled descriptors and 248 RX interrupts. All 245 frames were rejected by
-the metadata parser. Beacon decoding, exhaustion recovery and TX remain unvalidated.
-Cleanup passes.** The latest board run followed `cd8588b4`; the format and idle
-handshake corrections below still require a hardware run.
+**Status: beacon RX, RX processing on all scanned channels, broadcast TX and
+two directed ACKs are observed on hardware. Recovery after deliberate RX-buffer
+exhaustion still fails; no probe response reaches software. Cleanup passes.**
+The latest run followed `976c93a6`. The exhausted-list restart correction below
+still requires a board run.
 
-The [latest board log](results/c6-packet-metadata-rejected-2026-12-20.txt) confirms
-that retaining the MAC interrupt event fixed the repeated-interrupt/no-dispatch
-failure. Three metadata dumps begin with an 802.11 beacon header at offset 92.
-The parser incorrectly counted four FCS bytes which the C6 had not put in DMA.
-Channels 2, 3, 5 and 10 also reported buffer drops for every received MPDU, with
-RX_NEXT and RX_LAST both zero. These are separate packet initialization and
-format issues; the radio is receiving.
+The [latest board log](results/c6-packet-beacon-tx-no-recovery-2026-12-20.txt)
+records 401 processed/recycled frames, 164 decoded beacons, zero metadata/state/
+advertisement errors, and all three TX completions with no TX failure. `E2-04`
+is received on channel 11; `E2-04 Master` is received on channel 4 and selected
+for the remaining test. Hardware RX counts advance on every scanned channel,
+including those that previously dropped every packet. Channel 5 has received
+frames but no matching-channel beacon, which is not a receiver failure.
 
-The exact flashed binary hash was not supplied. The log is preserved byte for
+After holding foreground processing for 1500 ms, all eight descriptors are full.
+Software returns those eight buffers, but RX_NEXT remains zero, RX_LAST remains
+at the old tail and the hardware success count stays at eight. Buffer drops
+rise from 2527 at the hold snapshot to 12510 at the final snapshot. TX continues
+to completion with ACKs; the receive list does not resume. A recycled-descriptor
+counter alone therefore cannot count as recovery.
+
+The exact flashed image hash was not supplied. The log is preserved byte for
 byte; SHA-256:
-`e5fdf713b9835948b2d34c3d796ec9a7a3722da8439bfedb9263286ada0c3a59`.
-A nearby 2.4 GHz, 20 MHz AP on channel 11 was already confirmed, with -75 dBm
-at the Mac. The board is ESP32-C6-DevKitC-1-N8, revision 1, with the WROOM-1 PCB
-antenna and no GPIO-controlled antenna switch. The signal at the C6 has not
-been measured.
+`dbc8b823cea5a6aaefcf96a40fb5497077b3690abb99dd1e83402ed602666573`.
+The board is ESP32-C6-DevKitC-1-N8, revision 1, with the WROOM-1 PCB antenna and
+no GPIO-controlled antenna switch. Both named APs have now been received by the
+C6 on 2.4 GHz. No additional antenna or AP-band investigation is needed for
+this failure.
+
+## Exhausted RX-list restart correction
+
+The partial-list recycle path appends returned buffers and requests descriptor
+reload. The fully exhausted path instead detached the complete list, prepared
+all eight buffers, wrote RX_BASE while the receiver was still active, and
+assumed attachment succeeded. That is the path which failed in this run.
+
+The empty-list path now reuses the existing packet-block idle handshake before
+writing RX_BASE, then restores the prior RX-enable and block-stop state. It
+preserves the TX queue and pending events; normal recovery does not reset MAC
+or retune PHY. The ordinary append/reload path is unchanged. Processing still
+belongs to the existing foreground application queue and remains bounded.
+
+After rebinding, the code waits for RX_NEXT to name a descriptor or for a fresh
+EOF at the returned tail if hardware has already filled the whole list again.
+The tail's old EOF was cleared during preparation. Each wait is bounded. A
+failure to reach idle or attach the list invokes the existing automatic fault
+capture/reset path. `RX RESTART` reports the accepted restart, and `restarts`
+is included in the summary. Exhaustion and recovery are now reported separately.
+A later newly received beacon is still required for recovery PASS; attachment
+by itself does not satisfy it.
+
+The hardware trace establishes that the old rebind failed, but it does not
+expose the precise internal MAC timing. Using the same idle handshake that
+passed channel setup is the correction to validate next. The pinned reference
+and implementation differences are recorded in the
+[register notes](register-notes.md#exhausted-list-rebind-after-976c93a6).
+
+The [build and regression record](results/managed-rx-restart-2026-12-20.json)
+records passing managed Debug/Release builds and 20 event/DMA/start cases in
+each managed image. The model now follows hardware RX_NEXT instead of injecting
+frames at the software head, and reproduces the observed lost active rebind.
+It checks repeated exhausted-list recovery, a refill before the attachment
+check, bounded idle/attachment failures and a TX completion during restart.
+The model tests ordering and failure handling, not physical RX recovery.
+No validated library driver, global interrupt mask, timer, PHY code or public
+IOsonata API is changed. Both full 591-object MCU archives remain unchanged.
+
+Rebuild this example or use the matching supplied Release binary. Capture the
+complete automatic run again. Remaining board acceptance is RX restart/recovery
+and a probe response from the selected AP; retain the observed beacon/TX/ACK
+and cleanup results when comparing the next run.
 
 ## RX length and channel setup corrections
 
@@ -55,8 +105,9 @@ waits 20 us, waits for bits13/14 to clear, then waits 5 us. The private packet
 implementation now performs that handshake after ready and before configuring
 and binding RX. Its existing 10 ms bounded wait reports an automatic fault if
 idle is never reached. Blocks are released after the prepared list is bound.
-This is a source-supported correction to missing synchronization; the next
-board run must establish whether it resolves those channels' buffer drops.
+The subsequent run after `976c93a6` has hardware RX success on all scanned
+channels and no metadata errors. The earlier all-packet buffer-drop condition
+does not recur during channel setup in that run.
 
 This change follows the existing ISR-to-application-queue pattern with one
 foreground descriptor owner. It changes only the private packet test, its
@@ -64,7 +115,7 @@ format code, tests and documentation. MCU library drivers, PHY, timers, global
 interrupt state and public IOsonata APIs are unchanged. TX's hardware FCS
 reservation is also unchanged.
 
-The [build and regression record](results/managed-rx-format-2026-12-20.json)
+The [format build and regression record](results/managed-rx-format-2026-12-20.json)
 records passing managed Debug/Release builds, strict target compilation,
 ASan/UBSan format checks using all three real prefixes, and 16 event/DMA/start
 cases in each real managed ELF. The replay now models stripped FCS and padding;
@@ -74,9 +125,9 @@ binding RX, with a bounded failure if busy persists. No validated driver was
 changed to suit the model. These checks do not establish RF or hardware timing.
 
 Rebuild this example with the matching C6 MCU archive from `f9185db7` or later.
-Both full 591-object archive hashes are unchanged. Run the complete automatic
-bench again; packet-block PASS still requires beacon decoding, exhaustion and
-recovery, broadcast completion, a directed ACK and a matching probe response.
+Both full 591-object archive hashes are unchanged. The subsequent board run
+confirms beacon decoding, exhaustion, broadcast completion and directed ACKs.
+Recovery and a matching probe response remain outstanding.
 
 ## RX event retention correction
 
@@ -106,8 +157,8 @@ with synthetic frame bytes and models the separate raw/masked interrupt
 registers. It checks event acknowledgement, partial/full-list recycling,
 fragment assembly, repeated exhaustion, queue refusal, held RX and overlapping
 RX/TX completion. The old images reproduce the failure. The subsequent board
-run confirms event delivery and ordinary recycling, but not beacon decoding or
-recovery after exhaustion. See the earlier
+run confirms event delivery and ordinary recycling. The later run after the
+format correction also confirms beacon decoding, but not recovery after exhaustion. See the earlier
 [build and regression record](results/managed-rx-events-2026-12-20.json).
 
 Rebuild this example with the matching C6 MCU library from `f9185db7` or later.
@@ -143,7 +194,8 @@ CPU cycle counter for deadlines. Enabling the Wi-Fi power/timing hardware clock
 does not allocate a Timer device, install a callback, or change the BLE timer
 frequency. The subsequent board run confirms the enabled bits, hardware RX/DMA
 activity and exact clock restoration. The latest run confirms foreground
-processing and recycling. Beacon decoding, exhaustion recovery and TX still require validation after the format correction.
+processing, recycling, beacon decoding and TX after the format correction.
+Exhaustion recovery and a probe response remain outstanding.
 See the [source comparison](register-notes.md#wifipwr-clock-omission).
 
 ## Earlier startup results

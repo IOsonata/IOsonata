@@ -271,6 +271,18 @@ static bool MacWait(unsigned Offset, uint32_t Mask, uint32_t Value)
 	return false;
 }
 
+static bool MacBlocksStop(void)
+{
+	MacModify(MAC_BLOCK_CONTROL, 0, MAC_BLOCK_STOP_MASK);
+	usDelay(20);
+	if (!MacWait(MAC_BLOCK_CONTROL, MAC_BLOCK_BUSY_MASK, 0))
+	{
+		return false;
+	}
+	usDelay(5);
+	return true;
+}
+
 static void MacApply(const MacSetting_t *pSettings, unsigned Count)
 {
 	unsigned i;
@@ -684,6 +696,53 @@ static MacDescriptor_t *MacRxLast(void)
 	return (MacDescriptor_t *)(uintptr_t)address;
 }
 
+static bool MacRxRestart(MacDescriptor_t *pFirst, MacDescriptor_t *pLast)
+{
+	uint32_t rxEnable;
+	uint32_t blockStops;
+	uint32_t next;
+	unsigned i;
+
+	// The whole completed list has been detached and prepared. A plain
+	// RX_BASE write with RX still active left NEXT zero on the C6 after
+	// the deliberate eight-buffer hold. Bind while idle, as at startup.
+	rxEnable = MacRead(MAC_RX_CONTROL) & MAC_RX_ENABLE;
+	blockStops = MacRead(MAC_BLOCK_CONTROL) & MAC_BLOCK_STOP_MASK;
+	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
+	if (!MacBlocksStop())
+	{
+		MacFail("MAC idle timeout during exhausted RX restart");
+		return false;
+	}
+	MacFence();
+	MacWrite(MAC_RX_BASE, (uint32_t)(uintptr_t)pFirst);
+	MacFence();
+	// Preserve pending TX queues and events. Do not reset or retune MAC/PHY.
+	MacModify(MAC_BLOCK_CONTROL, MAC_BLOCK_STOP_MASK, blockStops);
+	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, rxEnable);
+	for (i = 0; i < 10000; i++)
+	{
+		next = MacRead(MAC_RX_NEXT) & 0xFFFFFU;
+		MacFence();
+		// RX may already have consumed the entire returned list. Its tail
+		// EOF was cleared by MacRxPrepare, so a new EOF also proves progress.
+		if (next != 0 || (pLast->Control & MAC_DMA_EOF))
+		{
+			s_Stats.RxRestarts++;
+			if (s_Stats.RxRestarts <= 3)
+			{
+				SysLogPrintf(SysLogGet(), "RX RESTART count=%lu next=%08lx last=%08lx\r\n",
+					(unsigned long)s_Stats.RxRestarts, (unsigned long)next,
+					(unsigned long)MacRead(MAC_RX_LAST));
+			}
+			return true;
+		}
+		usDelay(1);
+	}
+	MacFail("RX list not accepted after exhausted RX restart");
+	return false;
+}
+
 static bool MacRxRecycle(MacDescriptor_t *pFirst, MacDescriptor_t *pLast)
 {
 	MacDescriptor_t *p;
@@ -702,7 +761,10 @@ static bool MacRxRecycle(MacDescriptor_t *pFirst, MacDescriptor_t *pLast)
 	if (s_pRxHead == nullptr)
 	{
 		s_pRxHead = pFirst;
-		MacWrite(MAC_RX_BASE, (uint32_t)(uintptr_t)pFirst);
+		if (!MacRxRestart(pFirst, pLast))
+		{
+			return false;
+		}
 	}
 	else
 	{
@@ -1129,14 +1191,11 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	// hal_mac_deinit block-stop/idle handshake before programming RX_BASE.
 	// This follows ready; it does not assert the whole-MAC +C00 halt bits.
 	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
-	MacModify(MAC_BLOCK_CONTROL, 0, MAC_BLOCK_STOP_MASK);
-	usDelay(20);
-	if (!MacWait(MAC_BLOCK_CONTROL, MAC_BLOCK_BUSY_MASK, 0))
+	if (!MacBlocksStop())
 	{
 		MacFail("MAC blocks did not become idle before RX setup");
 		return false;
 	}
-	usDelay(5);
 	MacStartCapture(MAC_START_RX_OFF);
 	MacPacketInit();
 	MacBuffersInit();

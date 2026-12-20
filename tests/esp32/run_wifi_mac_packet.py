@@ -11,6 +11,8 @@ logging, callbacks, PHY/reset calls and the C6 cycle CSR are test doubles.
 DMA completion and MAC busy/idle transitions are injected. Frames exclude the
 hardware-stripped FCS; metadata retains its on-air length. This checks event
 retention, frame bounds, recycling and startup ordering, never RF or timing.
+DMA follows hardware RX_NEXT. The board's failed active rebind after exhaustion
+is a regression condition; idle/attachment failures can be injected separately.
 
 Requires pyelftools and Unicorn with RV32 support.
 """
@@ -93,6 +95,14 @@ class Machine:
         self.block_stopped = False
         self.ready_requested = False
         self.setup_binds = 0
+        self.needs_idle = False
+        self.reject_bind = False
+        self.rejected_binds = 0
+        self.rebinds = 0
+        self.fill_on_restart = False
+        self.pending_fill = False
+        self.tx_during_stop = False
+        self.resets = 0
         self.hooks = {
             self.address('AppEvtHandlerQue'): 'queue',
             self.address('SysLogPrintf'): 'log',
@@ -158,12 +168,19 @@ class Machine:
             self.put(address, self.word(address) & ~1)  # Reload completed.
         elif self.channel_setup and address == BASE + 0xddc:
             self.put(address, int(self.ready_requested))
-        elif self.channel_setup and address == BASE + 0xca8:
+        elif address == BASE + 0xca8:
             if self.block_stopped and not self.keep_busy:
                 self.busy_reads += 1
+                if self.busy_reads == 2 and self.tx_during_stop:
+                    self.tx_during_stop = False
+                    self.put(BASE + 0xcb8, 1)
+                    self.raw |= TX
                 if self.busy_reads >= 3:
                     self.block_busy = 0
             self.put(address, (self.word(address) & ~0x6000) | self.block_busy)
+        elif address == BASE + 0x088 and self.pending_fill:
+            self.pending_fill = False
+            self.receive(COUNT)
 
     def write_mmio(self, cpu, access, address, size, value, data):
         if address == ENA:
@@ -172,13 +189,25 @@ class Machine:
             self.cleared.append(value)
             self.raw &= ~value
         elif address == BASE + 0x084:
+            if self.needs_idle:
+                # Reproduce the board's lost active rebind after full-list
+                # exhaustion. Idle recovery is checked as a sequence, not
+                # asserted to be a complete physical model of the MAC.
+                if (not self.block_stopped or self.block_busy or
+                        self.word(BASE + 0x080) & 0x80000000 or self.reject_bind):
+                    self.rejected_binds += 1
+                    return
+                self.rebinds += 1
+                self.needs_idle = False
+                self.pending_fill = self.fill_on_restart
+                self.fill_on_restart = False
             if self.channel_setup:
                 assert self.block_stopped and not self.block_busy, 'RX bound before MAC idle'
                 self.setup_binds += 1
             self.put(BASE + 0x088, value & 0xfffff)
-        elif self.channel_setup and address == BASE + 0xca8:
+        elif address == BASE + 0xca8:
             self.block_stopped = value & 0x00ff1000 == 0x00ff1000
-            if self.block_stopped:
+            if self.block_stopped and self.channel_setup:
                 assert self.ready_requested, 'Block stop before ready'
         elif self.channel_setup and address == BASE + 0xddc:
             self.ready_requested = bool(value & 2)
@@ -224,6 +253,7 @@ class Machine:
         elif name == 'mac':
             cpu.mem_write(a0, bytes.fromhex('021020304050'))
         elif name == 'reset':
+            self.resets += 1
             cpu.mem_write(BASE, bytes(0x2000))
             self.put(BASE + 0x080, 0x80000000)
             self.put(BASE + 0xc70, self.dma & 0xfff00000)
@@ -245,7 +275,12 @@ class Machine:
         assert self.cpu.reg_read(UC_RISCV_REG_MSTATUS) == 8
 
     def receive(self, count, fragmented=False, padding=0, state=0):
-        desc = self.word(self.address('s_pRxHead'))
+        # DMA must use the hardware next pointer. Starting from the software
+        # head hid the board's failed restart in the previous model.
+        assert self.word(BASE + 0x080) & 0x80000000, 'RX disabled'
+        pointer = self.word(BASE + 0x088) & 0xfffff
+        assert pointer != 0, 'No hardware RX descriptor available'
+        desc = (self.dma & 0xfff00000) | pointer
         fragments = []
         if fragmented:
             payload, frame = packet(3000, 1)
@@ -273,6 +308,10 @@ class Machine:
             self.put(BASE + 0x08c, 0x01000000 | (desc & 0xfffff))
             desc = self.word(desc + 8)
         self.put(BASE + 0x088, desc & 0xfffff)
+        if desc == 0:
+            self.needs_idle = True
+            self.block_busy = 0x4000
+            self.busy_reads = 0
         self.raw |= RX
 
     def interrupt(self):
@@ -293,6 +332,9 @@ class Machine:
         assert self.enabled == 0
         self.call('WifiMacPacketCheckStatus')
         assert self.enabled == RX | TX
+        assert self.word(BASE + 0x088) & 0xfffff, 'RX list not attached'
+        assert self.word(BASE + 0x080) == 0x88000000
+        assert self.word(BASE + 0xca8) & 0x00ff1000 == 0
         head = self.word(self.address('s_pRxHead'))
         seen = []
         while head:
@@ -327,6 +369,7 @@ def check(path):
         m.dispatch()
         m.verify((batch + 1) * 8, (batch + 1) * 8)
     assert m.stats(0) == 16 and m.stats(7) == 16
+    assert m.stats(13) == 16 and m.rebinds == 16 and m.resets == 0
     cases += 1
     m = Machine(path)
     m.receive(2, fragmented=True)
@@ -417,6 +460,56 @@ def check(path):
     else:
         raise AssertionError('Busy MAC did not fail with a deadline')
     assert m.setup_binds == 0 and m.enabled == 0
+    cases += 1
+    for failure, message in (
+            ('busy', 'MAC idle timeout during exhausted RX restart'),
+            ('bind', 'RX list not accepted after exhausted RX restart')):
+        m = Machine(path)
+        m.keep_busy = failure == 'busy'
+        m.reject_bind = failure == 'bind'
+        m.receive(COUNT)
+        m.interrupt()
+        try:
+            m.dispatch()
+        except AssertionError as error:
+            assert str(error) == 'MAC fault: ' + message, error
+        else:
+            raise AssertionError('RX restart did not fail with a deadline')
+        assert m.stats(13) == 0 and m.enabled == 0 and m.rebinds == 0
+        cases += 1
+    m = Machine(path)
+    m.fill_on_restart = True
+    m.receive(COUNT)
+    m.interrupt()
+    m.dispatch()
+    assert m.stats(2) == 8 and m.stats(13) == 1
+    assert m.received == m.expected[:8]
+    assert m.word(BASE + 0x088) == 0 and m.word(m.desc[-1]) & (1 << 30)
+    # Hardware refilled all eight before the acceptance check. New tail EOF
+    # is progress even though NEXT is zero again; process the new event once.
+    m.call('WifiMacPacketCheckStatus')
+    m.interrupt()
+    m.dispatch()
+    m.verify(16, 16)
+    assert m.stats(13) == 2 and m.resets == 0
+    cases += 1
+    m = Machine(path)
+    m.tx_during_stop = True
+    m.cpu.mem_write(m.address('s_bTx'), b'\x01')
+    m.cpu.mem_write(m.address('s_bAck'), b'\x01')
+    m.put(BASE + 0xd6c, 0xc1215704)
+    m.put(BASE + 0xd68, 0x12007064)
+    m.receive(COUNT)
+    m.interrupt()
+    m.dispatch()
+    m.verify(8, 8)
+    assert m.word(BASE + 0xd6c) == 0xc1215704
+    assert m.word(BASE + 0xd68) == 0x12007064
+    assert m.stats(13) == 1 and m.resets == 0 and m.raw & TX
+    m.interrupt()
+    m.dispatch()
+    m.verify(8, 8)
+    assert m.transmitted == [(0, 1)] and m.stats(10) == 1 and m.raw == 0
     cases += 1
     return cases
 

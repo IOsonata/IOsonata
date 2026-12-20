@@ -229,9 +229,10 @@ static void Finish(void)
 		(unsigned long)stats->RxFrames, (unsigned long)s_Beacons,
 		(unsigned long)stats->RxBadHeader, (unsigned long)stats->RxBadState,
 		(unsigned long)stats->RxOversize, (unsigned long)s_BadFrames);
-	SysLogPrintf(SysLogGet(), "RX recycled=%lu reloads=%lu exhausted=%lu resumed=%u\r\n",
+	SysLogPrintf(SysLogGet(), "RX recycled=%lu reloads=%lu exhausted=%lu restarts=%lu resumed=%u\r\n",
 		(unsigned long)stats->RxRecycled, (unsigned long)stats->RxReloads,
-		(unsigned long)stats->RxExhaustions, (unsigned)s_bResumed);
+		(unsigned long)stats->RxExhaustions, (unsigned long)stats->RxRestarts,
+		(unsigned)s_bResumed);
 	SysLogPrintf(SysLogGet(), "TX submitted=%lu completed=%lu failed=%lu broadcast=%lu ACK=%lu responses=%lu\r\n",
 		(unsigned long)stats->TxSubmitted, (unsigned long)stats->TxCompleted,
 		(unsigned long)stats->TxFailed, (unsigned long)s_BroadcastDone,
@@ -239,9 +240,10 @@ static void Finish(void)
 	SysLogPrintf(SysLogGet(), "IRQ RX=%lu TX=%lu queue-retries=%lu\r\n",
 		(unsigned long)stats->RxIrqs, (unsigned long)stats->TxIrqs,
 		(unsigned long)stats->QueueRetries);
-	SysLogPrintf(SysLogGet(), "%s beacon RX; %s RX exhaustion/recovery\r\n",
+	SysLogPrintf(SysLogGet(), "%s beacon RX; %s RX exhaustion; %s RX recovery\r\n",
 		s_Beacons ? "PASS" : "NOT OBSERVED",
-		stats->RxExhaustions && s_bResumed ? "PASS" : "NOT OBSERVED");
+		stats->RxExhaustions ? "PASS" : "NOT OBSERVED",
+		s_bResumed ? "PASS" : "NOT OBSERVED");
 	SysLogPrintf(SysLogGet(), "%s broadcast completion; %s directed ACK; %s probe-response round trip\r\n",
 		s_BroadcastDone ? "PASS" : "NOT OBSERVED", s_Acks ? "PASS" : "NOT OBSERVED",
 		s_Responses ? "PASS" : "NOT OBSERVED");

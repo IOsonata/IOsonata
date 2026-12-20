@@ -337,9 +337,9 @@ The foreground is the sole descriptor-list owner. It detaches only complete
 frames, validates links and guards, prepares returned descriptors, fences memory,
 appends the list and requests reload. If hardware ran out at the old tail, the
 reference's `RX_NEXT == 0` recovery rebinds the next full pointer. An empty active
-list binds the returned head directly. Partial frames remain attached; oversize
-complete frames are dropped. A fully exhausted list without any EOF fails with
-an automatic descriptor dump.
+list uses the checked idle/rebind operation described below. Partial frames
+remain attached; oversize complete frames are dropped. A fully exhausted list
+without any EOF fails with an automatic descriptor dump.
 
 The stop/channel-change path resets MAC before replacing descriptors. Clearing
 RX enable alone is never treated as a DMA drain guarantee. Fault diagnostics
@@ -400,11 +400,80 @@ It does not set the whole-MAC `+C00` halt bits during startup and does not chang
 CPU interrupt enable, the IOsonata interrupt service, delay implementation or
 PHY code. Old DMA is still terminated by reset before any descriptor reuse.
 
-This corrects an omitted idle check. The correlation with failed channels and
-the reference sequence support it; hardware confirmation of the buffer-drop
-cause and cure remains pending. Emulation checks ordering and timeout behavior,
-not internal packet-engine timing or RF. Current hardware acceptance remains
-INCOMPLETE until beacon decoding, exhaustion/recovery and TX are observed.
+This corrects an omitted idle check. The subsequent run after `976c93a6` has
+hardware RX success on every scanned channel and zero metadata errors. The
+earlier all-packet buffer drops do not recur during channel setup in that run.
+Emulation checks ordering and timeout behavior, not internal packet-engine
+timing or RF. Exhausted-list recovery remains incomplete, as detailed below.
+
+## Exhausted-list rebind after 976c93a6
+
+The [new board log](results/c6-packet-beacon-tx-no-recovery-2026-12-20.txt) confirms
+the preceding format and startup corrections: 401 frames processed/recycled,
+164 beacons decoded, and zero bad-header, bad-state or bad-advertisement counts.
+Every scanned channel has hardware RX successes. All three TX requests complete
+with reason zero, including two with directed ACK policy. This establishes
+beacon reception, broadcast completion and directed ACKs for that run.
+
+The remaining failure is isolated by the deliberate hold:
+
+| Evidence | Held | Final |
+| --- | --- | --- |
+| RX_NEXT | 0 | 0 |
+| RX_LAST | `0x010116d8`, eighth descriptor | Same |
+| Descriptor controls | All EOF, owner still set | All reset to `0x82000800` |
+| Hardware RX success | 8 | 8 |
+| Buffer drops | 2527 | 12510 |
+| Probe responses | Not yet requested | 0 |
+
+All held frames are processed, but the base write in the empty-list branch of
+`MacRxRecycle` does not restore hardware progress. The log therefore establishes
+a real exhausted-list restart defect, not a metadata or application timeout.
+It does not prove which internal hardware timing condition loses the rebind.
+Raw event bit26 remains set, but the pinned normal interrupt-enable mask excludes
+that bit and `wDev_ProcessFiq` has no dedicated handling for it. No unsupported
+bit-clear recovery is added on that evidence.
+
+The pinned `wdevProcessRxSucDataAll` calls `wDev_ProcessRxSucData` at each EOF;
+its sniffer/discard path calls `wDev_DiscardFrame`, which detaches that one frame
+and immediately calls `wDev_AppendRxBlocks`. With eight one-descriptor frames,
+that first append still has seven descriptors on the old software list and
+uses reload through the old tail. The independent foreground implementation
+instead recycles a bounded batch together and reaches an empty list after the
+hold. Thus copying the reference's bare empty-list base write did not establish
+correct restart for this batch transition. The ordinary partial-list append/
+reload sequence has already worked on the board and is retained.
+
+The independent empty-list path now disables RX, uses the same block-stop/idle
+handshake as channel initialization, fences prepared descriptors and writes the
+head to RX_BASE. It restores the prior stop-mask and RX-enable fields without
+resetting MAC, retuning PHY, clearing pending events or changing queue0. The
+existing handshake is factored into a private helper; its sequence is unchanged.
+It remains a bounded foreground operation with CPU interrupt enable preserved.
+
+Attachment must then be observed within a bounded wait: either RX_NEXT is
+nonzero, or the prepared tail obtains a new EOF because hardware has already
+consumed the entire list again. The old tail EOF is cleared before binding.
+Failure reports an explicit fault through the existing capture/reset path.
+Successful attachment increments `RxRestarts` and prints the next/last pointers
+for the first three restarts. The acceptance bench still excludes the held
+frames and requires a later beacon before declaring recovery PASS.
+
+The replay model previously started an injected DMA batch from the software
+head, which allowed reception even with hardware RX_NEXT zero. It now uses
+RX_NEXT and refuses DMA when no hardware descriptor exists. The observed lost
+active rebind is injected as a regression condition; it is not presented as a
+complete physical MAC model. Both old managed images reproduce eight processed/
+recycled frames with RX_NEXT still zero. The corrected images exercise idle
+restart and verify bounded failures if either idle or attachment is denied.
+Additional cases cover repeated exhaustion, a full refill before the acceptance
+check and a TX event arriving during restart. Normal restart performs no reset
+and leaves the pending queue configuration and event intact in those checks.
+
+Hardware validation of this restart correction and the probe-response round
+trip remains pending. The [build record](results/managed-rx-restart-2026-12-20.json)
+keeps that distinction explicit. The log SHA-256 is
+`dbc8b823cea5a6aaefcf96a40fb5497077b3690abb99dd1e83402ed602666573`.
 
 ## Legacy transmit queue0
 

@@ -1,0 +1,188 @@
+{
+  "inputs": {
+    "libphy.a": "69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7",
+    "esp32c6.rom.ld": "e0a0d43e31deeeaca4b967a02fb40faaa2f099d9a2f8d322c4a02b5f6f36c7df",
+    "esp32c6.rom.api.ld": "6c8bfc83dda3e441dc227bd81cd6fcf07d42371af4934b2061fd9994b825872b",
+    "esp32c6.rom.phy.ld": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
+  },
+  "images": [
+    {
+      "configuration": "Debug",
+      "elf_sha256": "dfa042949394dcaef87bca3e8557b863806bc33dbc7c4cdb2f94e96158552ed0",
+      "bin_sha256": "90d7e27d93d0081c4168e5eed8ef08dcfa21e2a9df7425dd71aa1d2bfc8a56c3",
+      "bin_bytes": 93008,
+      "mcu_archive_sha256": "11d4ae1abbca99bbc4bbe95bfa26a2ad7692ad64dc65c34bd713440dcbdcc9b1",
+      "mcu_archive_members": 591,
+      "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  91726\t   1040\t  52872\t 145638\t  238e6\tRISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/Debug/WifiMacPacketTest.elf",
+      "hardware_result": "NOT RUN",
+      "dma_sram_start": "0x40810428",
+      "dma_sram_bytes": 16784,
+      "packet_hardware_result": "NOT RUN"
+    },
+    {
+      "configuration": "Release",
+      "elf_sha256": "1390202ac8ea2f3244ced03aca22670690551280fb90529a66e59acf4b3e9bae",
+      "bin_sha256": "a64b688d13891b3f24eaae99e02a16ea2e2a15d773b58ffc4ba12b7f35987639",
+      "bin_bytes": 65888,
+      "mcu_archive_sha256": "ed2d52a25207e7710765118b145615d39169e65b8c1ce6379f8c4c69e9475770",
+      "mcu_archive_members": 591,
+      "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  64654\t   1032\t  52868\t 118554\t  1cf1a\tRISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/Release/WifiMacPacketTest.elf",
+      "hardware_result": "NOT RUN",
+      "dma_sram_start": "0x40811688",
+      "dma_sram_bytes": 16784,
+      "packet_hardware_result": "NOT RUN"
+    }
+  ],
+  "toolchain": "xPack RISC-V GCC 15.2.0-1",
+  "builder": "Eclipse Embedded CDT 2025-09 managed headless builder",
+  "external_build_inputs": {
+    "Fusion": "a8d7224f36a0ec82345ef49a3db50e65f8d3bab8",
+    "lwip": "9076dab477ac4c1e7b6cfd36e21928a3fcf77017",
+    "lvgl": "0e7f96a7fdee996827def88d5c4c7dab92905703"
+  },
+  "date": "2026-12-20",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "branch": "network/esp32c6-open-mac",
+  "base_commit": "976c93a64bb41811e7715f6979f54cf2cf2c37f8",
+  "change": "Quiesce packet blocks before rebinding a fully exhausted RX list, restore prior RX/block state without a normal-path reset, and verify attachment or fresh tail EOF within a bounded wait. Report restart faults automatically and distinguish exhaustion from recovery.",
+  "application_managed_errors": 0,
+  "application_managed_warnings": 0,
+  "build_log_sha256": "a8d138476164f3e1f42187146c376eceb53cfefbc12f076256d01ae9ed1dab05",
+  "mcu_libraries": "Matching full 591-object managed Debug/Release archives reused. Both hashes unchanged from 976c93a6; no MCU library implementation, header or project modified.",
+  "strict_target_compile": "PASS: changed packet implementation and bench; -Os -Wall -Wextra -Werror, with normal zero-initialized configuration members excluded by -Wno-missing-field-initializers.",
+  "largest_function_stack_bytes": {
+    "wifi_mac_packet_esp32c6.cpp": 112,
+    "wifi_mac_packet_test.cpp": 144
+  },
+  "stack_measurement": "GCC -Os -fstack-usage individual function frames, not cumulative call-chain or interrupt stack.",
+  "image_size_delta_bytes": {
+    "Debug": {
+      "text": 696,
+      "data": 0,
+      "bss": 4
+    },
+    "Release": {
+      "text": 478,
+      "data": 0,
+      "bss": 4
+    }
+  },
+  "packet_format_tests": "Format sources unchanged. Prior ASan/UBSan results retained in managed-rx-format-2026-12-20.json; not rerun for this restart-only change.",
+  "prior_board_result": {
+    "log": "c6-packet-beacon-tx-no-recovery-2026-12-20.txt",
+    "log_sha256": "dbc8b823cea5a6aaefcf96a40fb5497077b3690abb99dd1e83402ed602666573",
+    "reported_after_commit": "976c93a64bb41811e7715f6979f54cf2cf2c37f8",
+    "exact_flashed_binary": "Not supplied",
+    "board": "ESP32-C6-DevKitC-1-N8, revision 1",
+    "result": "Beacon reception, RX on every scanned channel, broadcast completion and two directed ACKs observed. After all eight buffers fill, software recycles them but hardware RX_NEXT stays zero and the RX success count stays at eight. No probe response received. Packet block INCOMPLETE.",
+    "final_software": {
+      "rx_irqs": 394,
+      "rx_frames": 401,
+      "rx_recycled": 401,
+      "rx_reloads": 392,
+      "bad_header": 0,
+      "bad_state": 0,
+      "oversize": 0,
+      "bad_advertisement": 0,
+      "beacons": 164,
+      "rx_exhaustions": 1,
+      "rx_resumed": 0,
+      "tx_submitted": 3,
+      "tx_completed": 3,
+      "tx_failed": 0,
+      "broadcast_completed": 1,
+      "directed_acks": 2,
+      "probe_responses": 0,
+      "tx_irqs": 3,
+      "queue_retries": 1
+    },
+    "held_to_final": {
+      "rx_next": [
+        "0x00000000",
+        "0x00000000"
+      ],
+      "rx_last": [
+        "0x010116d8",
+        "0x010116d8"
+      ],
+      "hardware_rx_success": [
+        8,
+        8
+      ],
+      "buffer_drops": [
+        2527,
+        12510
+      ]
+    },
+    "cleanup": "PASS guards, no DMA writes in 10 ms after reset, clocks, CPU frequency, CPU interrupt state and modem SRAM policy restoration."
+  },
+  "current_packet_hardware_acceptance": "NOT RUN: restart correction still requires hardware RX recovery and probe-response round trip. Prior beacon/TX/ACK results remain recorded, not inferred for the new image.",
+  "production_source_changes": [],
+  "private_packet_source_changes": [
+    "tests/esp32/wifi_mac_packet_esp32c6.cpp",
+    "tests/esp32/wifi_mac_packet_esp32c6.h",
+    "tests/esp32/wifi_mac_packet_test.cpp"
+  ],
+  "architecture": "Existing AppEvtHandlerQue foreground owner, bounded processing and static storage. No CPU interrupt masking, Timer dependency, heap, RTOS or public IOsonata API change. Validated drivers unchanged.",
+  "references": [
+    {
+      "url": "https://github.com/espressif/esp32-wifi-lib/tree/c1f74dcf9151ae21b7a3850b90952796a2806358/esp32c6",
+      "libpp_sha256": "bab079bb63fa65e3b54e95ad4dce608daca0d55cc198fc7ef95716847687ab02",
+      "evidence": [
+        "wDev_AppendRxBlocks writes RX_BASE directly for an empty software list; otherwise it appends, reloads and may rebind from the hardware last descriptor.",
+        "wdevProcessRxSucDataAll processes each EOF. Its sniffer/discard path returns each frame immediately through wDev_DiscardFrame and wDev_AppendRxBlocks, unlike the independent bounded-batch recycle.",
+        "hal_mac_deinit sets CA8 stop mask 0x00ff1000, waits 20 us, waits for CA8&0x6000 to clear, then waits 5 us. The same handshake already used for channel setup is reused before empty-list rebinding.",
+        "The pinned normal IRQ mask excludes raw bit26, and wDev_ProcessFiq has no dedicated handling for it. No guessed event-bit clearing is added."
+      ],
+      "linkage": "Reference archive not linked; retained libphy.a is linked.",
+      "limit": "The board establishes that the old empty-list rebind failed; neither disassembly nor emulation establishes the exact internal timing cause or proves the new hardware recovery."
+    }
+  ],
+  "source_sha256": {
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/.project": "6bc614f3edd7d8d5056c2952155f8eb66522773b3cca447a8efae81f639f4ca5",
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/.cproject": "018ff72123c224e5767f1fafaffebeae546037f9227d6416f2ee2a64deb3284c",
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/src/board.h": "4a12f2889e145ddd98723b7cc208a5ebb0a16300ad265fdf76beef9d96afcda5",
+    "tests/esp32/wifi_mac_packet_esp32c6.cpp": "e9842ec3427fd5f751f72eadb395f4d6c1774dfe8862183683a01c9847755f0b",
+    "tests/esp32/wifi_mac_packet_esp32c6.h": "ed238974e857aa34a38283d84442bd5eb4bf5fc90925946014335c0751769289",
+    "tests/esp32/wifi_mac_packet_test.cpp": "775ecfadf4a8b9fdeea93453f76301d11eecea449d34baffc646c8f7209a8723",
+    "tests/esp32/wifi_mac_packet_format.cpp": "b0545bf688369e0f45380b3bdfce254286aca3f29a53056d92cee0acc0958d53",
+    "tests/esp32/wifi_mac_packet_format.h": "8f07b82232b3b7d7a602b6d67486174aa46039f14a2decdd6f115df9fdd5b05a",
+    "tests/esp32/check_wifi_mac_packet.py": "12e2b7e97e3d508cfed079d663246fb7e74c3f809a763daf56fe1d6bf5252330",
+    "RISCV/Espressif/src/system_esp32_pcr.c": "5c85105e4d1f5a1e1bb338b56e1eb91c27bb003a760b17b9fcee5e346835fc95",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/include/system_modem_esp32c6.h": "5c9bac9900f3f7ed2c376ef06ad1bf9fb1a32c045221e72dea28cbcc196c801b",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.project": "55c10994c5812a382b8c558af7d4b2db822ee128db09eb8c92a6772c8988f24c",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.cproject": "67bfaac71c173a8cf383c2ea263c8991ade3089c9ea9de0b6abe7f907cf68e38",
+    "tests/esp32/run_wifi_phy.py": "f1d598510b924a20a6aa53b43fa812a352bf3fdfa583423ec46edc894317153c",
+    "tests/esp32/run_wifi_mac_packet.py": "468fd7b670cb795daf977cce73506acd28db0e787fab42e9d58bb66b654cc672",
+    "tests/esp32/wifi_mac_packet_format_test.cpp": "8a6ee91573db0074810c91f3445d6ebc9331adcef4d718d3d6ee9bb013c6aa5c"
+  },
+  "event_dma_start_regression": {
+    "script": "tests/esp32/run_wifi_mac_packet.py",
+    "executed_code": "Actual managed Debug/Release packet implementation and format functions; no managed ELF instruction or source substitution.",
+    "Debug": "PASS: 20 cases",
+    "Release": "PASS: 20 cases",
+    "cases": [
+      "Single completed descriptor appended to the remaining list; unrelated disabled raw event preserved",
+      "Three completed descriptors appended to the remaining list",
+      "Eight completed descriptors, exhausted list rebound",
+      "Sixteen successive exhausted batches: 128 frames delivered, 128 descriptors recycled, 16 accepted restarts, no reset",
+      "One frame assembled from two descriptors with EOF only on the second",
+      "Application queue refusal followed by status-hook retry",
+      "Held RX retains event and descriptors until release",
+      "TX arrives while the captured RX event is deferred; TX callback once and latched event acknowledged after rearm",
+      "Simultaneous RX/TX completion retained and acknowledged",
+      "DMA alignment padding of one, two and three bytes is not passed to the application (three cases)",
+      "Nonzero hardware RX state is discarded while its descriptor is recycled",
+      "First start and restart on channels 1, 2 and 11 wait for idle before RX_BASE; each starts with or without an old list (two cases)",
+      "Busy blocks never clear: bounded fault before any RX_BASE write",
+      "Exhausted-list busy state never clears: bounded automatic fault before rebinding",
+      "Exhausted-list attachment denied: bounded automatic fault after attempted rebind",
+      "Hardware refills the entire returned list before the attachment check: fresh tail EOF establishes progress; the later event delivers all new frames once",
+      "TX completion arrives during the idle wait: normal restart performs no reset, preserves queue configuration and pending event, then delivers TX callback once"
+    ],
+    "baseline": "Both untouched 976c93a6 managed images replay the injected lost-active-rebind condition: eight frames processed/recycled, RX_NEXT zero, later DMA injection correctly refused.",
+    "test_doubles": "Application queue/refusal, logging, callbacks, PHY entry points, existing reset service and C6 cycle CSR. ROM PHY entry is a synthetic return stub because ROM bytes are not in the managed ELF.",
+    "model_correction": "Injected DMA starts from hardware RX_NEXT, not the software head. Full-list exhaustion injects the observed lost active rebind. This is a regression condition, not a complete physical model of the MAC.",
+    "limitations": "No RF, PHY internals, physical DMA or packet-engine timing. Tests check code ordering, preserved TX events and bounded failure handling. Hardware restart and probe-response acceptance remain pending."
+  }
+}

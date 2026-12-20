@@ -59,6 +59,7 @@ typedef struct {
 	uint32_t TxCompleted;
 	uint32_t TxFailed;
 	uint32_t QueueRetries;
+	uint32_t RxRestarts;
 } WifiMacPacketStats_t;
 
 bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg);
