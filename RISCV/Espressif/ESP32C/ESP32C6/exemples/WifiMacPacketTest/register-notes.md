@@ -147,7 +147,7 @@ Wi-Fi enable at bit1 of `0x600A981C` and the TX/RX force field at bits11:8 of
 `0x600A0910`. Register readback is diagnostic evidence, not proof of radio clocks
 or over-the-air reception. No production implementation changes accompany it.
 
-### Latest board result and configuration sequence
+### Configuration sequence audit after 212e63d
 
 The [run reported after 212e63d](results/c6-packet-rx-start-no-rx-2026-12-20.txt)
 has zero hardware RX/error counters, unchanged descriptors and no RX interrupts
@@ -185,6 +185,40 @@ and pulses bit23 at `0x600A702C`. The diagnostic reads only `0x600A7030` and
 does not invoke either routine or link code from the ROM ELF. The reported chip
 revision is 1, so these reference observations still require comparison with
 the board output. AGC control readback alone does not demonstrate reception.
+
+### Board result reported after d55e076
+
+The [next complete log](results/c6-packet-running-mac-no-rx-2026-12-20.txt)
+contains 88 startup snapshots over channels 1..11. After each ready request,
+`+DDC = 1` remains unchanged through RX enable. All snapshots have `+C00 = 0`
+and AGC-disable bit29 clear. `+088 = 0x0001167c` matches the low 20 bits of the
+first descriptor at `0x4081167c`; `+08C` remains zero. This is a changed RX
+pointer readback, not proof that DMA fetched or completed a packet.
+
+All eight descriptor controls remain `0x82000800`. There are zero RX events,
+frames and hardware RX/error counts on all eleven channels. No beacon is
+selected, so TX is skipped. Guards, the post-reset DMA quiet check, clock/CPU/
+interrupt state and SRAM policy restoration all pass. This run therefore
+remains `PACKET BLOCK INCOMPLETE`.
+
+The supplied file is preserved without alteration. Its SHA-256 is
+`e94a9d1f5e3c7e33fdb4b3835133dd3e3af7ff36dc864dd7f2fa6ed482ed3fe0`.
+It was reported after `d55e0766113632d2f5a10ae483c2299e322ddb23`; the flashed
+image hash was not supplied. No new image is built for this evidence update.
+
+Further comparison with the pinned PHY and MAC reference did not identify a
+confirmed correction. The retained calibration calls `bb_init`, which performs
+baseband/RX calibration and register initialization. Its combo-mode exit clears
+Wi-Fi enable; the test explicitly sets it before channel selection. The retained
+channel operation releases TX/RX force and enables AGC. The test's common setup
+sets `+308` bit1 as in `mac_txrx_init`; the reference's hardware-statistics clear
+operation pulses bit0 separately. The optional RX statistics API allocates
+software records and does not provide another hardware counter-enable step.
+None of these comparisons establishes RF reception from the zero counters.
+
+The compatible channel-11 AP is already confirmed. Exact board/module and
+antenna details are still needed to check the board's RF path. No GPIO, clock,
+PHY, interrupt or other production-driver change is justified by this log alone.
 
 ## RX ownership and metadata
 

@@ -5,22 +5,34 @@ acceptance block. This managed IOcomposer project links IOsonata and the retaine
 Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
 `libespnow.a` or `libmesh.a`, and does not call their MAC functions.
 
-**Status: MAC-ready, modem SRAM policy setup and cleanup pass. RX still has no
-observed activity; TX was skipped. A nearby 2.4 GHz AP on channel 11 is now
-confirmed. This revision removes the whole-MAC halt during initial configuration
-and records the ready/RX/AGC controls at each startup stage. It needs a board run;
-reception is not established.** The earlier
-[WifiMacProbe startup result](../WifiMacProbe/README.md) establishes PHY calibration
-and MAC-ready on the maintainer's C6, raw revision 1. It does not establish RX,
-TX, interrupts or the packet settings introduced here.
+**Status: MAC-ready remains set after initialization, and RX_NEXT now holds the
+first descriptor address. No completed RX frame or RX interrupt is observed;
+TX remains untested. Cleanup passes.** The latest board run was reported after
+`d55e076`; removing the whole-MAC halt changed the startup readbacks but did not
+establish reception. No further firmware change accompanies this result.
 
-The [latest board log](results/c6-packet-rx-start-no-rx-2026-12-20.txt), reported
-after `212e63d`, still shows zero hardware RX/error counters, zero RX interrupts
-and unchanged descriptors on all eleven channels. PHY channel selection before
-ready did not establish reception. The flashed binary hash was not supplied.
-The maintainer subsequently confirmed a 2.4 GHz, 20 MHz AP on channel 11; its
-signal was -75 dBm at the Mac. That confirms a compatible AP, not the signal
-level at the C6 or a functioning C6 receiver.
+The [latest board log](results/c6-packet-running-mac-no-rx-2026-12-20.txt) shows
+all eleven channels acknowledging ready and retaining it through RX enable.
+`RX_NEXT = 0x0001167c` matches the low 20 bits of the first descriptor address,
+`0x4081167c`. `RX_LAST` remains zero and all eight descriptors retain their
+initial control words. AGC-disable bit29 is clear in every startup snapshot.
+Hardware RX/error counters and software RX counts remain zero. These readbacks
+do not establish a working receiver or completed DMA transfer.
+
+The exact flashed binary hash was not supplied. The log is preserved byte for
+byte; SHA-256:
+`e94a9d1f5e3c7e33fdb4b3835133dd3e3af7ff36dc864dd7f2fa6ed482ed3fe0`.
+A nearby 2.4 GHz, 20 MHz AP on channel 11 was already confirmed, with -75 dBm
+at the Mac. The signal at the C6, exact board/module and antenna arrangement
+have not been established. The example configures UART pins, but no external
+antenna-switch pins. This is an outstanding board check, not a diagnosed cause.
+
+The [preceding startup log](results/c6-packet-rx-start-no-rx-2026-12-20.txt),
+reported after `212e63d`, had both ready and RX_NEXT at zero after configuration.
+The current result distinguishes that startup change from the unresolved lack
+of reception. The earlier [WifiMacProbe startup result](../WifiMacProbe/README.md)
+establishes PHY calibration and MAC-ready on the maintainer's C6, raw revision 1;
+it does not establish packet RX or TX.
 
 The preceding [SRAM setup log](results/c6-packet-sram-no-rx-2026-12-20.txt),
 reported after `6cdc5a9`, confirms the bounded SRAM grant and exact policy
@@ -37,7 +49,7 @@ source-order correction, not a board-confirmed explanation for zero RX.
 
 The next startup comparison found an additional whole-MAC halt in this test
 after the ready acknowledgement. The pinned `hal_init` keeps MAC running while
-`mac_txrx_init` disables RX and configures the engine. This revision removes
+`mac_txrx_init` disables RX and configures the engine. Commit `d55e076` removes
 that halt and its paired restart from initial configuration. It preserves the
 MAC stop/reset that terminates old DMA on channel changes and shutdown. This
 aligns the startup sequence with the reference; it does not prove that the
@@ -76,8 +88,8 @@ at `0x600A4CA8`, as in the pinned `hal_mac_init`. The log prints SRAM access,
 block-control readback and raw RX state at channel changes. Cleanup releases the
 SRAM request after resetting DMA and checks that the prior SRAM policy returned.
 These changes are confined to this test; System Core, PHY and driver code remain
-unchanged. The latest board run above confirms the policy settings but still
-does not establish RX/TX operation.
+unchanged. The board runs confirm the policy settings but still do not establish
+RX/TX operation.
 The [DMA setup build record](results/managed-dma-fix-2026-12-20.json) contains
 the Debug/Release image hashes, DMA allocation addresses, unchanged MCU archive
 hashes and validation results for this correction.
