@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare C6 regulatory bytes with pinned Espressif data and execute its lookup."""
+"""Compare C6 regulatory bytes with pinned source data and run native country checks."""
 import argparse
 import hashlib
 import json
@@ -46,25 +46,17 @@ def reference(package):
     return countries, types, domain, b''.join(rules)
 
 
-def build(out, prefix, package, opt):
-    archive = package / 'esp32c6/libnet80211.a'
-    manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
-    expected = manifest['esp32-wifi-lib']['files']['esp32c6/libnet80211.a']['sha256']
-    assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected
-    vendor = out / 'ieee80211_regdomain.o'
-    vendor.write_bytes(subprocess.check_output([prefix + 'ar', 'p', archive, vendor.name]))
+def build(out, prefix, opt):
     flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', opt,
              '-ffunction-sections', '-fdata-sections']
     obj = out / 'regulatory.o'
     subprocess.run([prefix + 'g++', *flags, '-std=gnu++23', '-Wall', '-Wextra',
                     '-Werror', '-fno-exceptions', '-fno-rtti', '-c',
                     ROOT / 'RISCV/Espressif/src/wifi_reg_esp32c6.cpp', '-o', obj], check=True)
-    runtime = subprocess.check_output([prefix + 'gcc', *flags,
-                                      '-print-file-name=libc.a'], text=True).strip()
     elf = out / 'regulatory.elf'
     subprocess.run([prefix + 'ld', '--gc-sections', '--no-relax', '-Ttext=0x10000',
-                    '-Tdata=0x80000', '-e', 'ieee80211_get_regdomain',
-                    obj, vendor, runtime, '-o', elf], check=True)
+                    '-Tdata=0x80000', '-e', '_Z16Esp32WifiCountryPKc',
+                    obj, '-o', elf], check=True)
     return elf
 
 
@@ -85,17 +77,26 @@ def check(path, expected):
             assert symbol['st_size'] == len(raw)
             assert not elf.get_section(symbol['st_shndx'])['sh_flags'] & 1  # read-only
             assert bytes(cpu.mem_read(symbol['st_value'], len(raw))) == raw
-        entry = symbols['ieee80211_get_regdomain']['st_value']
-        base = symbols['regulatory_data']['st_value']
-    # Execute the actual pinned lookup for all countries, including its default.
-    for name, kind in [*countries, ('ZZ', None), ('ca', None), ('\0\0', None)]:
-        cpu.mem_write(0x100000, name.encode() + b'\0')
-        cpu.reg_write(UC_RISCV_REG_A0, 0x100000)
+        entry = symbols['_Z16Esp32WifiCountryPKc']['st_value']
+    # The production station accepts the initial 1-11 / 20 dBm profile only
+    # when the pinned country rules permit it. No binary MAC lookup is used.
+    for name, kind in [*countries, ('ZZ', None), ('ca', None), ('\0\0', None),
+                       ('CAx', None), (None, None)]:
+        permitted = False
+        if kind:
+            record = rules[10 * types[kind]:10 * (types[kind] + 1)]
+            for i in range(record[0]):
+                start, end, limits = struct.unpack_from('<BBH', record, 2 + 4 * i)
+                permitted |= (start <= 1 and end >= 11 and
+                              ((limits >> 3) & 63) >= 20 and not (limits & 512))
+        if name is not None:
+            cpu.mem_write(0x100000, name.encode() + b'\0')
+        cpu.reg_write(UC_RISCV_REG_A0, 0x100000 if name is not None else 0)
         cpu.reg_write(UC_RISCV_REG_SP, 0x108000)
         cpu.reg_write(UC_RISCV_REG_RA, 0x10f000)
         cpu.emu_start(entry, 0x10f000, count=100000)
         assert cpu.reg_read(UC_RISCV_REG_PC) == 0x10f000
-        assert cpu.reg_read(UC_RISCV_REG_A0) == (base + 10 * types[kind] if kind else 0)
+        assert cpu.reg_read(UC_RISCV_REG_A0) == int(permitted), name
 
 
 def main():
@@ -109,10 +110,10 @@ def main():
     assert names.count('src/net/wifi_reg_esp32c6.cpp') == 1
     with tempfile.TemporaryDirectory(prefix='wifi-regulatory-') as directory:
         for opt in ('-O0', '-Os'):
-            elf = build(Path(directory), args.prefix, args.package, opt)
+            elf = build(Path(directory), args.prefix, opt)
             check(elf, expected)
             print(f'ESP32-C6 Wi-Fi regulatory {opt}: 176 countries, 22 rule sets, '
-                  '179 archive lookups PASS (RF not exercised)')
+                  '181 native country checks PASS (RF not exercised)')
 
 
 if __name__ == '__main__':

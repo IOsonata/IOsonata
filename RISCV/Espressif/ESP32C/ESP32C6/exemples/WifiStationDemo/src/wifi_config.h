@@ -37,8 +37,9 @@ SOFTWARE.
 
 // Set country to the location where the board operates. Defaults to Canada.
 #define WIFI_DEMO_COUNTRY "CA"
-// Empty SSID leaves the example in scan-only mode. Credentials are compiled
-// into firmware; use a dedicated test AP and do not commit real credentials.
+// Empty SSID prompts for credentials over UART after the startup scan.
+// UART credentials stay in RAM. Optional defaults below are compiled into
+// firmware; do not commit real credentials.
 #define WIFI_DEMO_SSID ""
 #define WIFI_DEMO_PASSWORD ""
 

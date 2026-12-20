@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Install the ESP32-C6 station archives and ROM maps without the ESP-IDF SDK."""
+"""Install C6 PHY, WPA supplicant sources and ROM maps for the IOsonata MAC.
+
+The external/esp32-wifi directory is an IOsonata package, not a checkout of
+esp32-wifi-lib. No Espressif MAC archives or complete ESP-IDF SDK are installed.
+"""
 import argparse
 import json
 from pathlib import Path
@@ -15,7 +19,7 @@ def main():
     parser.add_argument('--output', type=Path, default=script.parents[2] / 'external/esp32-wifi',
                         help='package directory (default: external/esp32-wifi beside IOsonata)')
     parser.add_argument('--source', type=Path,
-                        help='offline directory containing esp32-wifi-lib, esp-phy-lib and esp-idf checkouts')
+                        help='offline directory containing esp-phy-lib and esp-idf checkouts')
     args = parser.parse_args()
     manifest = json.loads(script.with_name('esp32_wifi_files.json').read_text())
     for repo, group in manifest.items():
@@ -24,6 +28,7 @@ def main():
             base = (args.source / repo).resolve().as_uri()
         for source, item in group['files'].items():
             install_file(f'{base}/{source}', args.output / item['path'], item['sha256'])
+    print('C6 PHY, WPA sources and ROM maps verified in', args.output.resolve())
 
 
 if __name__ == '__main__':

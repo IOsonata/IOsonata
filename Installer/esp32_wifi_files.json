@@ -1,33 +1,4 @@
 {
-  "esp32-wifi-lib": {
-    "commit": "c1f74dcf9151ae21b7a3850b90952796a2806358",
-    "files": {
-      "esp32c6/libcore.a": {
-        "path": "esp32c6/libcore.a",
-        "sha256": "ad1286e6e1b564d091fb3855446921b3d23d3414e12e16b1a3beb3edc8365002"
-      },
-      "esp32c6/libespnow.a": {
-        "path": "esp32c6/libespnow.a",
-        "sha256": "fcb09070f14ba7937cc63e2c510b8cedc7f8d6ef8ea3be5faf71528cdc0b3f4c"
-      },
-      "esp32c6/libmesh.a": {
-        "path": "esp32c6/libmesh.a",
-        "sha256": "0e734b7769e04475cafef2d49751efb553c6a4445f6ae44aa99780772a7b868b"
-      },
-      "esp32c6/libnet80211.a": {
-        "path": "esp32c6/libnet80211.a",
-        "sha256": "8e3458bd0d3f3f2c3cf950eb3aedcf22f8939b0103e8a12defd96a845df4e8f7"
-      },
-      "esp32c6/libpp.a": {
-        "path": "esp32c6/libpp.a",
-        "sha256": "bab079bb63fa65e3b54e95ad4dce608daca0d55cc198fc7ef95716847687ab02"
-      },
-      "LICENSE": {
-        "path": "LICENSE-wifi",
-        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-      }
-    }
-  },
   "esp-phy-lib": {
     "commit": "45ce2703403784b4c3983a52e453988d61eb0e9d",
     "files": {
@@ -55,14 +26,6 @@
       "components/esp_rom/esp32c6/ld/esp32c6.rom.phy.ld": {
         "path": "esp32c6/esp32c6.rom.phy.ld",
         "sha256": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
-      },
-      "components/esp_rom/esp32c6/ld/esp32c6.rom.pp.ld": {
-        "path": "esp32c6/esp32c6.rom.pp.ld",
-        "sha256": "141b8a7a80b0ad0eb14dcb20fff3a5b1ae815021cae618dca7ac1f19f8e0abd6"
-      },
-      "components/esp_rom/esp32c6/ld/esp32c6.rom.net80211.ld": {
-        "path": "esp32c6/esp32c6.rom.net80211.ld",
-        "sha256": "edde651b8a76e7b06909192779b27c65142efe259697fbbda4ab54169fef6800"
       },
       "LICENSE": {
         "path": "LICENSE-idf",

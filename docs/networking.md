@@ -221,13 +221,28 @@ The MAC ISR records events and queues bounded foreground work.
   DNS/TCP waits advance bounded native radio work through this receive path.
 
 Run `python3 Installer/install_esp32_wifi.py` for the pinned files in
-`external/esp32-wifi` beside IOsonata. This package still includes reference
-MAC archives, but the station, MQTT, CoAP and packet-test projects link only
+`external/esp32-wifi` beside IOsonata. This is an IOsonata package directory,
+not the `esp32-wifi-lib` repository. The installer downloads the retained
+PHY archive, selected open-source WPA supplicant files and ROM maps. It does
+not download Espressif MAC archives. The station, MQTT, CoAP and packet-test projects link only
 `libIOsonata_ESP32C6.a` and `libphy.a`. They use the normal C6 Direct Boot,
 ROM/API and PHY linker scripts. No `libcore`, `libnet80211`, `libpp`, `libespnow`,
 `libmesh`, ROM pp or ROM net80211 code is linked. The selected ESP-IDF v5.5.1 WPA
 sources/headers and retained esp-phy-lib are still required. A full ESP-IDF
 installation is unnecessary. Shared IP requires `external/lwip` 2.2.0.
+
+Rerun the installer after updating a checkout that predates the WPA source
+list. A missing `external/esp32-wifi/wpa/src/utils/common.c` means those source
+files are not installed; it does not indicate a dependency on the removed
+MAC library. From the IOsonata repository root, run:
+
+```sh
+python3 Installer/install_esp32_wifi.py
+```
+
+Then refresh the C6 library project in IOcomposer and clean/rebuild it before
+the example. The installer verifies pinned hashes and repairs missing files.
+It leaves unrelated existing files alone; old MAC archives are unused.
 
 ### Supported station profile
 
@@ -325,6 +340,10 @@ or unauthenticated traffic, reconnect, DHCP, ARP, DNS and UDP/TCP echoes through
 software-encrypted 802.11 frames. The full-MTU UDP case sends 1472 payload bytes.
 The former binary-MAC worker, vendor-buffer and hardware-timer harnesses were
 retired with that path; their history remains in Git at `81e3d43`.
+The obsolete binary-MAC control/interrupt checks were also retired; their
+history remains at `40ba093`. Current logging and country checks execute the
+native adapters without loading MAC archive objects. Country-table bytes are
+still compared with the pinned ESP-IDF source.
 
 `run_wifi_mac_packet.py` separately runs descriptor/interrupt/recycling cases
 against the actual managed packet-test Debug/Release ELFs. The model remains a

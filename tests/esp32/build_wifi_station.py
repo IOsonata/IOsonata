@@ -70,12 +70,8 @@ def main():
                         default=['WifiStationDemo'])
     args = parser.parse_args()
     manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
-    for group_name, group in manifest.items():
-        if group_name == 'esp32-wifi-lib':
-            continue
+    for group in manifest.values():
         for item in group['files'].values():
-            if item['path'].endswith(('rom.pp.ld', 'rom.net80211.ld')):
-                continue
             p = ROOT.parent / 'external/esp32-wifi' / item['path']
             assert hashlib.sha256(p.read_bytes()).hexdigest() == item['sha256'], p
     library = BASE / 'lib/ioc'

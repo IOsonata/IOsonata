@@ -43,11 +43,18 @@ SOFTWARE.
 
 static void StationEvent(WifiDev_t *, WIFI_EVT, const WifiEvtData_t *, void *);
 static void Report(uint32_t, void *);
+static void Credentials(void);
+
+enum StationInput {
+	STATION_INPUT_COMMAND,
+	STATION_INPUT_SSID,
+	STATION_INPUT_PASSWORD,
+};
 
 alignas(4) uint8_t g_AppEvtHandlerQueMem[APPEVT_HANDLER_QUE_MEMSIZE(32)];
 static const IOPinCfg_t s_UartPins[] = UART_PINS;
 alignas(4) static uint8_t s_UartTx[CFIFO_MEMSIZE(2048)];
-alignas(4) static uint8_t s_UartRx[CFIFO_MEMSIZE(64)];
+alignas(4) static uint8_t s_UartRx[CFIFO_MEMSIZE(256)];
 static const UARTCfg_t s_UartCfg = {
 	.DevNo = UART_DEVNO,
 	.pIOPinMap = s_UartPins,
@@ -119,6 +126,33 @@ static bool s_WasReady;
 static uint32_t s_WaitStart;
 static int32_t s_LastError;
 static volatile bool s_ReportQueued;
+static WifiNetworkCfg_t s_Network = {
+	.Ssid = WIFI_DEMO_SSID,
+	.Password = WIFI_DEMO_PASSWORD,
+	.Security = WIFI_SECURITY_WPA2_PSK,
+};
+static StationInput s_InputState;
+static char s_Input[WIFI_PASSWORD_SIZE];
+static unsigned s_InputLength;
+static bool s_InputInvalid;
+static bool s_SkipLf;
+
+static void Wipe(void *pData, size_t Length)
+{
+	volatile uint8_t *p = (volatile uint8_t *)pData;
+
+	while (Length--)
+	{
+		*p++ = 0;
+	}
+}
+
+static void InputClear(void)
+{
+	Wipe(s_Input, sizeof(s_Input));
+	s_InputLength = 0;
+	s_InputInvalid = false;
+}
 
 static void Failure(const char *pOperation)
 {
@@ -142,25 +176,14 @@ static bool Scan(void)
 
 static void Connect(void)
 {
-	WifiNetworkCfg_t cfg = {
-		.Ssid = WIFI_DEMO_SSID,
-		.Password = WIFI_DEMO_PASSWORD,
-		.Security = WIFI_SECURITY_WPA2_PSK,
-	};
-	volatile uint8_t *wipe = (volatile uint8_t *)&cfg;
 	bool result;
-	size_t i;
 
-	if (!cfg.Ssid[0])
+	if (!s_Network.Ssid[0])
 	{
-		SysLogPrintf(SysLogGet(), "Set SSID/password in wifi_config.h; scan-only mode\r\n");
+		Credentials();
 		return;
 	}
-	result = s_Wifi.Connect(cfg);
-	for (i = 0; i < sizeof(cfg); i++)
-	{
-		wipe[i] = 0;
-	}
+	result = s_Wifi.Connect(s_Network);
 	if (!result)
 	{
 		Failure("Connect");
@@ -169,7 +192,107 @@ static void Connect(void)
 	s_WaitConnect = true;
 	s_WaitDhcp = false;
 	s_WaitStart = TimerGetMilisecond(&s_IpTimer);
-	SysLogPrintf(SysLogGet(), "Connecting to %s\r\n", WIFI_DEMO_SSID);
+	SysLogPrintf(SysLogGet(), "Connecting to %s\r\n", s_Network.Ssid);
+}
+
+static void Credentials(void)
+{
+	WifiStatus_t status = s_Wifi.Status();
+
+	if (!status.bReady || s_WaitScan || s_WaitConnect || status.bConnected)
+	{
+		SysLogPrintf(SysLogGet(), "Credential entry needs an idle station; wait for scan or use d to disconnect\r\n");
+		return;
+	}
+	Wipe(&s_Network, sizeof(s_Network));
+	s_Network.Security = WIFI_SECURITY_WPA2_PSK;
+	InputClear();
+	s_InputState = STATION_INPUT_SSID;
+	SysLogPrintf(SysLogGet(), "Credentials stay in RAM; ESC cancels.\r\nSSID: ");
+}
+
+static void CredentialByte(uint8_t Value)
+{
+	unsigned limit = s_InputState == STATION_INPUT_SSID ? WIFI_SSID_SIZE - 1 : WIFI_PASSWORD_SIZE - 1;
+	unsigned i;
+	bool valid;
+	char c;
+
+	if (Value == 27 || Value == 3)
+	{
+		InputClear();
+		Wipe(&s_Network, sizeof(s_Network));
+		s_Network.Security = WIFI_SECURITY_WPA2_PSK;
+		s_InputState = STATION_INPUT_COMMAND;
+		SysLogPrintf(SysLogGet(), "\r\nCredential entry cancelled; c=configure\r\n");
+		return;
+	}
+	if (Value == '\b' || Value == 127)
+	{
+		if (s_InputLength)
+		{
+			s_Input[--s_InputLength] = 0;
+			if (s_InputState == STATION_INPUT_SSID)
+			{
+				SysLogPrintf(SysLogGet(), "\b \b");
+			}
+		}
+		return;
+	}
+	if (Value != '\r' && Value != '\n')
+	{
+		if (Value < 32 || (s_InputState == STATION_INPUT_PASSWORD && Value > 126) ||
+			s_InputLength == limit)
+		{
+			s_InputInvalid = true;
+			return;
+		}
+		s_Input[s_InputLength++] = (char)Value;
+		if (s_InputState == STATION_INPUT_SSID)
+		{
+			SysLogPrintf(SysLogGet(), "%c", Value);
+		}
+		return;
+	}
+	if (s_InputState == STATION_INPUT_SSID)
+	{
+		// Ignore an empty command terminator after 'c', or blank input lines.
+		if (!s_InputLength && !s_InputInvalid)
+		{
+			return;
+		}
+		if (s_InputInvalid)
+		{
+			InputClear();
+			SysLogPrintf(SysLogGet(), "\r\nSSID must be 1-32 bytes. SSID: ");
+			return;
+		}
+		memcpy(s_Network.Ssid, s_Input, s_InputLength + 1);
+		InputClear();
+		s_InputState = STATION_INPUT_PASSWORD;
+		SysLogPrintf(SysLogGet(), "\r\nPassword (not echoed): ");
+		return;
+	}
+	valid = !s_InputInvalid && s_InputLength >= 8;
+	if (s_InputLength == 64)
+	{
+		for (i = 0; i < s_InputLength; i++)
+		{
+			c = s_Input[i];
+			valid &= (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+		}
+	}
+	if (!valid)
+	{
+		InputClear();
+		SysLogPrintf(SysLogGet(), "\r\nUse 8-63 printable characters or 64 hex PMK digits. Password: ");
+		return;
+	}
+	memcpy(s_Network.Password, s_Input, s_InputLength + 1);
+	InputClear();
+	s_InputState = STATION_INPUT_COMMAND;
+	SysLogPrintf(SysLogGet(), "\r\n");
+	Connect();
 }
 
 static void StationEvent(WifiDev_t *, WIFI_EVT Event, const WifiEvtData_t *pData, void *)
@@ -201,7 +324,66 @@ static void StationEvent(WifiDev_t *, WIFI_EVT Event, const WifiEvtData_t *pData
 		case WIFI_EVT_DISCONNECTED:
 			s_WaitConnect = false;
 			s_WaitDhcp = false;
+			s_WaitScan = false;
+			s_AutoConnect = false;
 			SysLogPrintf(SysLogGet(), "Disconnected: reason=%u; r=reconnect\r\n", pData->Reason);
+			break;
+	}
+}
+
+static void ConsoleByte(uint8_t Command)
+{
+	if (s_SkipLf)
+	{
+		s_SkipLf = false;
+		if (Command == '\n')
+		{
+			return;
+		}
+	}
+	s_SkipLf = Command == '\r';
+	if (s_InputState != STATION_INPUT_COMMAND)
+	{
+		CredentialByte(Command);
+		return;
+	}
+	switch (Command)
+	{
+		case 'c':
+			Credentials();
+			break;
+		case 'r':
+			Connect();
+			break;
+		case 's':
+			Scan();
+			break;
+		case 'd':
+			if (!s_Wifi.Disconnect())
+			{
+				Failure("Disconnect");
+			}
+			break;
+		case 'q':
+			if (s_IpStarted)
+			{
+				IpClose();
+				s_IpStarted = false;
+			}
+			s_AutoConnect = false;
+			s_WaitScan = false;
+			s_WaitConnect = false;
+			s_WaitDhcp = false;
+			InputClear();
+			Wipe(&s_Network, sizeof(s_Network));
+			if (!s_Wifi.Close())
+			{
+				Failure("Close; q=retry");
+			}
+			else
+			{
+				SysLogPrintf(SysLogGet(), "Closed; reset to start again\r\n");
+			}
 			break;
 	}
 }
@@ -236,43 +418,15 @@ static void Report(uint32_t, void *)
 			Connect();
 		}
 	}
-	// Read one buffered command per pass; all station/IP work stays on AppRun.
-	if (s_Uart.Rx(0, &command, 1) == 1)
+	// Drain a bounded input batch so a pasted SSID/password pair fits in the
+	// application's RX FIFO. All input, station and IP work stays on AppRun.
+	for (i = 0; i < 128; i++)
 	{
-		switch (command)
+		if (s_Uart.Rx(0, &command, 1) != 1)
 		{
-			case 'r':
-				Connect();
-				break;
-			case 's':
-				Scan();
-				break;
-			case 'd':
-				if (!s_Wifi.Disconnect())
-				{
-					Failure("Disconnect");
-				}
-				break;
-			case 'q':
-				if (s_IpStarted)
-				{
-					IpClose();
-					s_IpStarted = false;
-				}
-				s_AutoConnect = false;
-				s_WaitScan = false;
-				s_WaitConnect = false;
-				s_WaitDhcp = false;
-				if (!s_Wifi.Close())
-				{
-					Failure("Close; q=retry");
-				}
-				else
-				{
-					SysLogPrintf(SysLogGet(), "Closed; reset to start again\r\n");
-				}
-				break;
+			break;
 		}
+		ConsoleByte(command);
 	}
 	status = s_Wifi.Status();
 	if (status.Error != s_LastError)
@@ -335,7 +489,7 @@ int main()
 	}
 	SysLogInit(SysLogGet(), &s_LogCfg, (DevIntrf_t *)s_Uart, 0, nullptr, 0);
 	SysLogPrintf(SysLogGet(), "Wi-Fi station: WPA2-Personal, DHCP\r\n");
-	SysLogPrintf(SysLogGet(), "Commands: s=scan r=connect d=disconnect q=close\r\n");
+	SysLogPrintf(SysLogGet(), "Commands: c=credentials s=scan r=connect d=disconnect q=close\r\n");
 	if (!TimerInit(&s_IpTimer, &s_IpTimerCfg) ||
 		!msTimerEnableTrigger(&s_IpTimer, 1, 100, TIMER_TRIG_TYPE_CONTINUOUS, ReportTimer, nullptr))
 	{

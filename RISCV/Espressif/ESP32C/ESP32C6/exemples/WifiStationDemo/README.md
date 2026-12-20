@@ -14,13 +14,18 @@ generic protocol applications. This station diagnostic keeps its manual commands
 ## Build and run
 
 1. Install the pinned radio package from the repository root:
-   `python3 Installer/install_esp32_wifi.py`. It supplies selected ESP-IDF
-   sources, archives and ROM maps; a full ESP-IDF installation is unnecessary.
+   `python3 Installer/install_esp32_wifi.py`. Rerun it after updating an older
+   checkout: it supplies the open-source WPA supplicant files (including
+   `wpa/src/utils/common.c`), retained PHY archive and ROM maps in
+   `external/esp32-wifi`. That directory name does not mean the binary MAC
+   library is required. No Espressif MAC archives or full ESP-IDF SDK are installed.
    Keep the SDK's lwIP 2.2.0 checkout in `external/lwip` beside IOsonata.
 2. Edit [`src/wifi_config.h`](src/wifi_config.h). Set the country to the board's
-   operating location (default `CA`). An empty SSID runs only the scan. For
-   connection, set a test AP's SSID and password. Credentials are compiled into
-   the firmware; do not commit real credentials. The initial station profile
+   operating location (default `CA`). Leave SSID and password empty for UART
+   entry after the startup scan. Entered credentials stay in RAM until reset,
+   close or replacement; the firmware does not echo the password. Optional
+   defaults in this header are compiled into the firmware; do not commit real
+   credentials. The initial station profile
    accepts WPA2-Personal/CCMP, with an 8-63 character password or 64 hexadecimal
    PMK digits. Open, WPA3-only and Enterprise networks are unsupported.
 3. Import `ESP32C6/lib/ioc` and this `ioc` directory into IOcomposer. Build the
@@ -30,7 +35,8 @@ generic protocol applications. This station diagnostic keeps its manual commands
    managed post-build step. There is no ESP-IDF bootloader/partition image.
 4. Connect a 3.3 V UART adapter: GPIO16 TX, GPIO17 RX and common ground.
    Open the console at **1000000 baud, 8N1**, flash using the existing C6 Direct
-   Boot procedure, then reset. This example uses UART0, not USB CDC.
+   Boot procedure, then reset. This example uses UART0, not USB CDC. Disable
+   local echo in the terminal so it does not display the password itself.
 
 The application owns all buffers. Timer DevNo 1 serves IP (trigger 0) and the
 console/status report (trigger 1). Wi-Fi uses elapsed SYSTIMER checks and owns
@@ -53,19 +59,31 @@ resources. Packet guard/clock verification may fail after hardware release.
 Failures and disconnection reasons print automatically. There is no status
 command required to see them. At startup the scan reports the number found
 and prints up to eight AP records; excess scan records are released. With
-configured credentials, the application then attempts one connection.
+compiled credentials, the application then attempts one connection. Otherwise
+it prints `SSID:`, then `Password (not echoed):`. Enter each value followed by
+Enter. CR, LF and CRLF are accepted; backspace edits, and Escape or Ctrl-C
+cancels and clears the partial credentials. A pasted pair of lines is accepted.
+After the password line, connection and DHCP start automatically. To leave the
+station idle after scanning, cancel at the credential prompt.
 
 | Command | Operation |
 | --- | --- |
+| `c` | Enter or replace credentials while idle. Disconnect first if connected. |
 | `s` | Scan; completion and results print automatically. |
-| `r` | Connect with the configured credentials, or retry after disconnection. |
+| `r` | Connect with the RAM/default credentials, or prompt if none are set. |
 | `d` | Disconnect. |
-| `q` | Close IP, stop the station and release resources; repeat if cleanup failed. Reset to start again after a successful close. |
+| `q` | Clear RAM credentials, close IP, stop the station and release resources; repeat if cleanup failed. Reset to start again after a successful close. |
+
+Commands apply outside credential entry. Press Escape before issuing a command
+at an SSID/password prompt. Credentials are not saved to flash; reset prompts
+again when the built-in defaults are empty.
 
 Run the following as one board acceptance sequence. Save the complete console
 log and the tested Git revision. Use Release for both the library and example.
 
-- Empty credentials: `Scan complete` followed by AP records and scan-only notice.
+- Empty defaults: `Scan complete` followed by AP records and the SSID/password
+  prompts. Enter the test AP credentials locally; do not include the password
+  in the saved console log.
 - Configured AP: `Connected` followed by `IPv4 a.b.c.d`. Ping that address from
   the same LAN to check frame RX/TX through the existing ICMP implementation.
   Run at least 20 requests with a small payload, then 20 with a 1400-byte
@@ -102,3 +120,11 @@ image hashes, sizes, toolchain and the distinction between software checks and
 hardware evidence. Existing hardware results cover the earlier packet test;
 association, protected station traffic, DHCP and application recovery still
 require the board acceptance sequence above.
+
+The [UART credential build record](results/uart-station-2026-12-20.json) records
+the later minimal-package check, console tests and managed Debug/Release images
+with country `VN` and empty built-in credentials. Console tests include the
+actual shared application, substitute the public device operations and run at
+O0/O2 with ASan/UBSan. They check input handling and application decisions;
+they do not establish UART hardware or radio behavior. The selected ESP-IDF
+WPA source/header dependency remains in these images.

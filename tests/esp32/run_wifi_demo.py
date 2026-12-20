@@ -44,6 +44,16 @@ def main():
                 subprocess.run([str(binary)], env=env, check=True, timeout=30)
                 print(('configured' if configured else 'empty'), opt, 'ASan/UBSan PASS', flush=True)
 
+                station = ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/src'
+                subprocess.run(['g++', *flags, '-I' + str(out), '-I' + str(station),
+                                '-I' + str(ROOT / 'include'),
+                                str(ROOT / 'tests/esp32/wifi_station_console_test.cpp'),
+                                str(ROOT / 'src/device_intrf.cpp'), str(ROOT / 'src/cfifo.c'),
+                                '-Wl,--gc-sections', '-o', str(binary)], check=True)
+                subprocess.run([str(binary)], env=env, check=True, timeout=30)
+                print('station console', ('configured' if configured else 'empty'), opt,
+                      'ASan/UBSan PASS', flush=True)
+
 
 if __name__ == '__main__':
     main()

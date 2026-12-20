@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Run pinned C6 Wi-Fi logging through production SysLog on RV32.
+"""Run the C6 Wi-Fi/PHY log adapter through production SysLog on RV32.
 
-The archive's wifi_log, the new log adapter, SysLog, CFifo and integer printf
-formatter are real code. No UART or radio is simulated: records are read from
-the existing SysLog store, and one application DeviceIntrf sink checks delivery.
+The log adapter, SysLog, CFifo and integer printf formatter are real code.
+Records are read from the existing SysLog store, and one application DeviceIntrf
+sink checks delivery. No vendor MAC archive, UART or radio model is required.
 """
 import argparse
-import hashlib
-import json
 from pathlib import Path
 import struct
 import subprocess
@@ -29,9 +27,6 @@ SUPPORT = r'''
 #include "wifi_osi_esp32c6.h"
 extern "C" {
 Esp32WifiOsi_t test_ops;
-Esp32WifiOsi_t *g_osi_funcs_p = &test_ops;
-unsigned g_log_level;
-void wifi_log(int, int, int, const char *, ...);
 int net80211_printf(const char *, ...);
 int pp_printf(const char *, ...);
 int phy_printf(const char *, ...);
@@ -41,7 +36,6 @@ char test_output[512];
 unsigned test_length;
 unsigned test_heap_calls;
 DevIntrf_t test_sink;
-uint32_t test_stamp(void) { return 1234; }
 void *_sbrk(int) { test_heap_calls++; return (void *)-1; }
 bool test_start(DevIntrf_t *, uint32_t) { return true; }
 void test_stop(DevIntrf_t *) {}
@@ -57,8 +51,6 @@ int test_init(unsigned Records, unsigned Width)
 	SysLogCfg_t cfg = {test_memory, (uint32_t)SYSLOG_MEMSIZE(Records, Width), Width, true};
 	memset(&test_ops, 0xa5, sizeof(test_ops));
 	if (Esp32WifiLogInit(nullptr) || !Esp32WifiLogInit(&test_ops)) { return 0; }
-	test_ops._log_timestamp = test_stamp;
-	g_log_level = 3;
 	test_length = 0;
 	memset(test_output, 0, sizeof(test_output));
 	return SysLogInitNoTimer(SysLogGet(), &cfg, nullptr, 0, 0);
@@ -76,11 +68,19 @@ void test_attach(void)
 	test_flush();
 }
 void test_dormant(void) { SysLogGet()->Marker = 0; }
+void test_logv(unsigned Level, const char *pFormat, ...)
+{
+	va_list args;
+
+	va_start(args, pFormat);
+	test_ops._log_writev(Level, "wifi", pFormat, args);
+	va_end(args);
+}
 int test_emit(unsigned Kind)
 {
 	switch (Kind)
 	{
-		case 0: wifi_log(1, 1, 1, "start failed: %d %08x %s", -42, 0xa1b2c3d4U, "radio"); break;
+		case 0: test_logv(1, "start failed: %d %08x %s\n", -42, 0xa1b2c3d4U, "radio"); break;
 		case 1: test_ops._log_write(2, "wifi", "%s=%d\r\n", "retry", -7); break;
 		case 2: return net80211_printf("n:%d %x %s\r\n", -12, 0xfeedU, "sta");
 		case 3: return pp_printf("pp:%u\n", 1234567890U);
@@ -88,7 +88,7 @@ int test_emit(unsigned Kind)
 		case 5: return mesh_printf("mesh:%02x\n", 7U);
 		case 6: test_ops._log_write(0, "wifi", "hidden"); break;
 		case 7: test_ops._log_write(1, "wifi", nullptr); break;
-		case 8: wifi_log(1, 1, 4, "hidden"); break;
+		case 8: test_logv(0, "hidden"); break;
 		case 9: return pp_printf("%0200u", 7U);
 		case 10: return pp_printf(nullptr);
 	}
@@ -99,13 +99,7 @@ int test_emit(unsigned Kind)
 ROOTS = ('test_init', 'test_take', 'test_attach', 'test_dormant', 'test_emit', 'test_flush')
 
 
-def build(out, prefix, package, opt):
-    archive = package / 'esp32c6/libnet80211.a'
-    manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
-    expected = manifest['esp32-wifi-lib']['files']['esp32c6/libnet80211.a']['sha256']
-    assert hashlib.sha256(archive.read_bytes()).hexdigest() == expected
-    vendor = out / 'ieee80211_debug.o'
-    vendor.write_bytes(subprocess.check_output([prefix + 'ar', 'p', archive, vendor.name]))
+def build(out, prefix, opt):
     source = out / 'support.cpp'
     source.write_text(SUPPORT)
     flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', '-msmall-data-limit=0', opt,
@@ -113,7 +107,7 @@ def build(out, prefix, package, opt):
              '-I' + str(ROOT / 'RISCV/include'),
              '-I' + str(ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include'),
              '-I' + str(ROOT / 'include')]
-    objects = [vendor]
+    objects = []
     for path in (source, ROOT / 'RISCV/Espressif/src/wifi_log_esp32c6.cpp',
                  ROOT / 'src/syslog.cpp', ROOT / 'src/device_intrf.cpp', ROOT / 'src/cfifo.c',
                  ROOT / 'RISCV/src/iatomic.c'):
@@ -180,11 +174,10 @@ def check(elf):
         m.cpu.reg_write(UC_RISCV_REG_MSTATUS, interrupts)
         assert m.call('test_init', 8, 128) == 1
         table = bytes(m.cpu.mem_read(m.symbols['test_ops'], 488))
-        assert all(b == 0xa5 for i, b in enumerate(table) if i not in range(332, 344))
+        assert all(b == 0xa5 for i, b in enumerate(table) if i not in range(332, 340))
         m.call('test_emit', 0)
         records = m.records()
-        assert len(records) == 3
-        assert b''.join(records) == b'E (1234) wifi:start failed: -42 a1b2c3d4 radio\n'
+        assert records == [b'start failed: -42 a1b2c3d4 radio\n']
         for code, expected in ((1, b'retry=-7\r\n'), (2, b'n:-12 feed sta\r\n'),
                                (3, b'pp:1234567890\n'), (4, b'phy:ready\n'), (5, b'mesh:07\n')):
             m.call('test_emit', code)
@@ -210,7 +203,7 @@ def check(elf):
         m.call('test_flush')
         length = m.word(m.symbols['test_length'])
         output = bytes(m.cpu.mem_read(m.symbols['test_output'], length))
-        assert output == b'E (1234) wifi:start failed: -42 a1b2c3d4 radio\nretry=-7\r\n'
+        assert output == b'start failed: -42 a1b2c3d4 radio\nretry=-7\r\n'
         cases += 5
     return cases
 
@@ -218,16 +211,15 @@ def check(elf):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', default='riscv-none-elf-')
-    parser.add_argument('--package', type=Path, default=ROOT.parent / 'external/esp32-wifi')
     args = parser.parse_args()
     project = ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.project'
     links = [x.findtext('name') for x in ET.parse(project).findall('linkedResources/link')]
     assert links.count('src/net/wifi_log_esp32c6.cpp') == 1
     with tempfile.TemporaryDirectory(prefix='wifi-log-') as directory:
         for opt in ('-O0', '-Os'):
-            elf = build(Path(directory), args.prefix, args.package, opt)
+            elf = build(Path(directory), args.prefix, opt)
             count = check(elf)
-            print(f'ESP32-C6 Wi-Fi logging {opt}: {count} vendor/SysLog cases PASS')
+            print(f'ESP32-C6 Wi-Fi logging {opt}: {count} adapter/SysLog cases PASS')
 
 
 if __name__ == '__main__':

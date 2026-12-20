@@ -44,8 +44,9 @@ layout and the remaining prerequisites.
 ## Build and run
 
 1. Use branch `network/esp32c6-open-mac` and install the pinned package:
-   `python3 Installer/install_esp32_wifi.py`. The existing installer downloads
-   the full package; this project's linker uses only `libphy.a` and the core,
+   `python3 Installer/install_esp32_wifi.py`. The installer downloads the
+   retained PHY and WPA source package, without the Espressif MAC archives.
+   This project's linker uses only `libphy.a` and the core,
    API and PHY ROM maps from it. A full ESP-IDF installation is unnecessary.
 2. Build the existing `ESP32C6/lib/ioc` MCU library in IOcomposer. Use the same
    configuration for the library and the application. Existing libraries built
