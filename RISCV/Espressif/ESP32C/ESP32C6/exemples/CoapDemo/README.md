@@ -8,9 +8,9 @@ implements the existing application-only `NetDemoCustom*` hooks.
 
 ## Build and run
 
-1. From the repository root, run `python3 Installer/install_esp32_wifi.py`.
-   Keep lwIP 2.2.0 in `external/lwip` beside IOsonata. The pinned package
-   supplies the retained PHY archive and selected WPA sources; no full ESP-IDF
+1. From the repository root, run `python3 Installer/install_esp32_ble.py`.
+   Keep lwIP 2.2.0 in `external/lwip` beside IOsonata. The project links the
+   C6 PHY archive and ROM maps in `external/esp32-ble/esp32c6`; no full ESP-IDF
    installation is required.
 2. Edit [src/wifi_config.h](src/wifi_config.h): country, test AP SSID and password.
    An empty SSID leaves the network stopped and prints a configuration message.

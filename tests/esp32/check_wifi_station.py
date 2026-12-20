@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-RV32 = ('native', 'memory', 'system', 'logging', 'phy', 'regulatory')
+RV32 = ('native', 'memory', 'system', 'logging', 'phy')
 
 
 def main():

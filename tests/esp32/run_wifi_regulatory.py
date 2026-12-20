@@ -3,7 +3,6 @@
 """Compare C6 regulatory bytes with pinned source data and run native country checks."""
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import re
 import struct
@@ -19,11 +18,14 @@ from unicorn.riscv_const import (UC_RISCV_REG_A0, UC_RISCV_REG_PC,
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def reference(package):
-    manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
-    item = manifest['esp-idf']['files']['components/esp_wifi/regulatory/esp_wifi_regulatory.c']
-    raw = (package / item['path']).read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == item['sha256']
+# components/esp_wifi/regulatory/esp_wifi_regulatory.c of ESP-IDF commit
+# fcae32885b0296b32044cb99ecbdc50d98dddb83, the file the table was taken from
+REFERENCE_SHA256 = 'd55f093bef86e77a7f854fb3b1f276d5d017707ea0d1d8acb33e4993615a5767'
+
+
+def reference(path):
+    raw = path.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == REFERENCE_SHA256, path
     source = raw.decode().split('#else\n')[1].split('#endif')[0]
     enum = source.split('typedef enum {')[1].split('}')[0]
     types = {name.strip(): index for index, name in enumerate(enum.strip().split(','))
@@ -102,9 +104,10 @@ def check(path, expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', default='riscv-none-elf-')
-    parser.add_argument('--package', type=Path, default=ROOT.parent / 'external/esp32-wifi')
+    parser.add_argument('--reference', type=Path, required=True,
+                        help='esp_wifi_regulatory.c of the pinned ESP-IDF commit')
     args = parser.parse_args()
-    expected = reference(args.package)
+    expected = reference(args.reference)
     project = ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.project'
     names = [link.findtext('name') for link in ET.parse(project).findall('linkedResources/link')]
     assert names.count('src/net/wifi_reg_esp32c6.cpp') == 1

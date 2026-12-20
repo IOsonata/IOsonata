@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / 'RISCV/Espressif/ESP32C/ESP32C6'
 PROJECT = BASE / 'exemples/WifiMacProbe/ioc'
-RADIO = ROOT.parent / 'external/esp32-wifi'
+RADIO = ROOT.parent / 'external/esp32-ble'
 SCRIPTS = {'gcc_esp32c6.ld', 'esp32c6.rom.ld', 'esp32c6.rom.api.ld',
            'esp32c6.rom.phy.ld'}
 FORBIDDEN_ARCHIVES = re.compile(r'lib(?:core|net80211|pp|espnow|mesh)\.a\b')
@@ -72,12 +72,12 @@ def check_project():
 
 
 def check_inputs():
-    manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
+    manifest = json.loads((ROOT / 'Installer/esp32_ble_files.json').read_text())
     records = {}
     for group in manifest.values():
         for item in group['files'].values():
             name = Path(item['path']).name
-            if name != 'libphy.a' and name not in SCRIPTS:
+            if not item['path'].startswith('esp32c6/') or (name != 'libphy.a' and name not in SCRIPTS):
                 continue
             path = RADIO / item['path']
             actual = digest(path)

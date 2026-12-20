@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-21",
+  "branch": "network/esp32c6-native-wpa",
+  "base_commit": "7e0f8655d0c4081ed687ae992bf040bd9c35ea86",
+  "change": "WPA2 key exchange written for IOsonata (src/net/wifi_wpa.cpp) in place of the hostap supplicant; external/esp32-wifi and its installer removed; PHY archive and ROM maps taken from external/esp32-ble.",
+  "toolchain": "xPack RISC-V GCC 15.2.0-1",
+  "build": "tests/esp32/build_wifi_station.py: GNU compile and link from the library and example project files, Debug and Release, with the external/esp32-wifi directory absent. The Eclipse managed build was not run.",
+  "dependencies": {
+    "libphy.a": "external/esp32-ble/esp32c6, SHA-256 69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7",
+    "lwip": "external/lwip STABLE-2_2_0_RELEASE"
+  },
+  "sizes_WifiStationDemo": {
+    "Debug": {
+      "before_7e0f8655": {
+        "text": 320824,
+        "data": 1296,
+        "bss": 339084
+      },
+      "after": {
+        "text": 277040,
+        "data": 1296,
+        "bss": 335368
+      }
+    },
+    "Release": {
+      "before_7e0f8655": {
+        "text": 191026,
+        "data": 1288,
+        "bss": 339108
+      },
+      "after": {
+        "text": 166124,
+        "data": 1272,
+        "bss": 335380
+      }
+    }
+  },
+  "source_sha256": {
+    "include/net/wifi_wpa.h": "48b71daeea847c5985e7e6b7fc8a17d82be20c732fbc36cfb6892db3af711e6c",
+    "src/net/wifi_wpa.cpp": "9ec6594092cd3a84dc62f7f11471fcce782863d19afee40c304818950a95c602",
+    "RISCV/Espressif/src/wifi_station_esp32c6.cpp": "808093151745e343d474c299875cdac91cb545a86fe99ba39298609fcf92e7a5",
+    "RISCV/Espressif/src/wifi_sta_frame_esp32c6.cpp": "43e2b9799cea6ddea3673cf2d615ca8a87b98a2ff3fb30b2535bfd3af084cb41",
+    "RISCV/Espressif/src/wifi_notify_esp32c6.cpp": "87ee77e49f545b9183e1d77cc21ddad67a9bfb08849f5467adbada8ec2856ee5",
+    "RISCV/Espressif/src/wifi_device_esp32c6.cpp": "ce1f19c848da83a808a0e7f751892b7c4b1cd3b800e360265e81a1a307ccc4b0",
+    "RISCV/Espressif/src/wifi_request_esp32c6.cpp": "2cead9b020f605c5d7a3ce9cc8842c6047222f7290dc106e324fea2013a41ee4",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.project": "12db0ddd6bce369a1cee9892bca72171c9b99cc0a0af2826b3bf6f5b48c5728a",
+    "RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.cproject": "f9ee2d7de27ecdf8bfde913c0f7470980b4e6e240f471016fd77fdff68016c9f"
+  },
+  "tests": {
+    "key_exchange_host": "tests/net/run_wifi_wpa.py PASS at O0 and O2 with ASan and UBSan: access point model written with hashlib, hmac and cryptography; PSK and PSK-SHA256, with and without management frame protection, group and pairwise key renewal, repeats, ignored frames, message 3 failures.",
+    "station_checks": "tests/esp32/check_wifi_station.py 12/12 PASS: native, memory, system, logging, phy, packet_format, frames, device, ip_packets, application_setup, protocol_examples, firmware.",
+    "native_station": "tests/esp32/run_wifi_native.py 30 checks PASS at O0 and Os, test harness unchanged.",
+    "frames_compared": "Message 2 and message 4 of the four profiles are byte for byte those of the hostap build at 7e0f8655, nonce and MIC aside.",
+    "mac_crypto": "tests/esp32/run_wifi_mac_crypto.py PASS on the Debug and Release station images.",
+    "mac_tx": "tests/esp32/run_wifi_mac_tx.py PASS, 16 cases per image.",
+    "mac_tx_status": "tests/esp32/run_wifi_mac_tx_status.py PASS, 12 cases per image.",
+    "regulatory": "tests/esp32/run_wifi_regulatory.py PASS with --reference given; it is no longer in the default list because its reference file was installed by the removed installer.",
+    "removed": "tests/esp32/run_wifi_crypto.py and wifi_crypto_test.cpp, with the vendor crypto function table they tested.",
+    "not_run": "Eclipse managed build; tests/esp32/run_wifi_rx_report.py (already failing at 89a3eedc); the board."
+  },
+  "hardware": {
+    "status": "NOT RUN",
+    "expect": "Same console sequence as before up to \"Wi-Fi WPA2 authorized; Ethernet link up\".",
+    "note": "The DHCP result of 7e0f8655 is still open and is independent of this change."
+  }
+}

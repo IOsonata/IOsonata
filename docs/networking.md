@@ -207,14 +207,17 @@ The MAC ISR records events and queues bounded foreground work.
 - `wifi_station_esp32c6.cpp` scans channels 1..11, selects a compatible AP,
   performs Open System authentication and association, checks deadlines and
   beacon loss, and reports connection/disconnection through the existing API.
-- `wifi_wpa_driver_esp32c6.cpp` supplies the private calls expected by the pinned
-  WPA supplicant. Its `esp_wifi_*` names terminate at the IOsonata station;
-  they do not call a binary MAC. The existing supplicant and Crypto adapters
-  are reused. Link-up follows successful EAPOL completion and key installation.
+- `src/net/wifi_wpa.cpp` is the WPA2-Personal key exchange: the PMK from the
+  passphrase, the 4-way handshake and the group key handshake, with PSK or
+  PSK-SHA256 key management. It is generic code on the Crypto engines with
+  no allocation and no timer. The station gives it the received EAPOL frames
+  and the transmission results, sends the frames it builds and installs the
+  keys it delivers. Link-up follows the acknowledgement of message 4 and key
+  installation.
 - `wifi_sta_frame_esp32c6.cpp` owns bounded TX queues, Ethernet/802.11 framing,
   PTK/GTK/IGTK storage, CCMP packet numbers and protected management frames.
-  Packet encryption and authentication use the MAC on interface 0; WPA key
-  derivation and group-management BIP-CMAC use the existing Crypto adapter.
+  Packet encryption and authentication use the MAC on interface 0;
+  group-management BIP-CMAC uses the station's Crypto object.
   Key changes wait for TX completion and discard queued old-key RX data.
   Link-up waits for hardware key-table readback. Authentication failure,
   replay, cleartext data and unsupported frame formats are discarded.
@@ -223,24 +226,23 @@ The MAC ISR records events and queues bounded foreground work.
   queue returns zero to IP; link loss flushes received frames. Synchronous
   DNS/TCP waits advance bounded native radio work through this receive path.
 
-Run `python3 Installer/install_esp32_wifi.py` for the pinned files in
-`external/esp32-wifi` beside IOsonata. This is an IOsonata package directory,
-not the `esp32-wifi-lib` repository. The installer downloads the retained
-PHY archive, selected open-source WPA supplicant files and ROM maps. It does
-not download Espressif MAC archives. The station, MQTT, CoAP and packet-test projects link only
+Run `python3 Installer/install_esp32_ble.py` for the pinned files in
+`external/esp32-ble` beside IOsonata. The Wi-Fi projects use the C6 PHY archive
+and ROM maps in `external/esp32-ble/esp32c6`, the same files the BLE examples
+link; they do not link the Bluetooth controller archives installed with them.
+The station, MQTT, CoAP and packet-test projects link only
 `libIOsonata_ESP32C6.a` and `libphy.a`. They use the normal C6 Direct Boot,
 ROM/API and PHY linker scripts. No `libcore`, `libnet80211`, `libpp`, `libespnow`,
-`libmesh`, ROM pp or ROM net80211 code is linked. The selected ESP-IDF v5.5.1 WPA
-sources/headers and retained esp-phy-lib are still required. A full ESP-IDF
-installation is unnecessary. Shared IP requires `external/lwip` 2.2.0.
+`libmesh`, ROM pp or ROM net80211 code is linked, and no WPA supplicant source
+is installed: the key exchange is built from `src/net/wifi_wpa.cpp`. A full
+ESP-IDF installation is unnecessary. Shared IP requires `external/lwip` 2.2.0.
 
-Rerun the installer after updating a checkout that predates the WPA source
-list. A missing `external/esp32-wifi/wpa/src/utils/common.c` means those source
-files are not installed; it does not indicate a dependency on the removed
-MAC library. From the IOsonata repository root, run:
+`install_esp32_wifi.py` and its `external/esp32-wifi` directory are no longer
+used; a checkout that still has that directory can delete it. From the
+IOsonata repository root, run:
 
 ```sh
-python3 Installer/install_esp32_wifi.py
+python3 Installer/install_esp32_ble.py
 ```
 
 Then refresh the C6 library project in IOcomposer and clean/rebuild it before
@@ -289,8 +291,8 @@ already supplies paced reconnect and session recovery.
 
 Wi-Fi reads the running C6 SYSTIMER count for elapsed deadlines. It allocates
 no Timer device or hardware alarm and adds no timer callback to a peripheral
-driver. Upstream WPA eloop still uses private software deadline records,
-processed by the same foreground owner. `WifiCfg_t::pTimerCfg` remains for
+driver. The key exchange has no timer of its own; the station's handshake
+deadline covers it. `WifiCfg_t::pTimerCfg` remains for
 source compatibility and is `nullptr` in the C6 examples. IP and application
 reporting retain their existing shared Timer device. The C6 exposes only
 trigger 0 on each Timer. Station, MQTT and CoAP examples use its device event

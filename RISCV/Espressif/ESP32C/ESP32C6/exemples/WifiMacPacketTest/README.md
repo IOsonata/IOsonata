@@ -306,8 +306,8 @@ Debug/Release image hashes, unchanged MCU archive hashes and the checks run.
    Import `ioc` as the managed `WifiMacPacketTest` project. Build the same
    Debug or Release configuration; each links its matching MCU archive.
 2. Keep the installed pinned C6 `libphy.a` and ROM linker maps under
-   `external/esp32-wifi/esp32c6`. The directory name is retained for installer
-   compatibility; the vendor MAC archives in it are not linked by this test.
+   `external/esp32-ble/esp32c6`, installed by `Installer/install_esp32_ble.py`.
+   The Bluetooth controller archives in that directory are not linked by this test.
 3. Flash `WifiMacPacketTest.bin` at offset `0x0` using the same Direct Boot
    procedure as WifiMacProbe. No ESP-IDF bootloader or partition table is used.
 4. Open UART0 at **1,000,000 baud, 8-N-1**, TX GPIO16 and RX GPIO17, and

@@ -35,12 +35,11 @@ generic protocol applications. This station diagnostic keeps its manual commands
 
 ## Build and run
 
-1. Install the pinned radio package from the repository root:
-   `python3 Installer/install_esp32_wifi.py`. Rerun it after updating an older
-   checkout: it supplies the open-source WPA supplicant files (including
-   `wpa/src/utils/common.c`), retained PHY archive and ROM maps in
-   `external/esp32-wifi`. That directory name does not mean the binary MAC
-   library is required. No Espressif MAC archives or full ESP-IDF SDK are installed.
+1. Install the pinned radio files from the repository root:
+   `python3 Installer/install_esp32_ble.py`. The project links the C6 PHY
+   archive and ROM maps in `external/esp32-ble/esp32c6`, the same files the BLE
+   examples use. The WPA2 key exchange is built from `src/net/wifi_wpa.cpp`;
+   no WPA supplicant source, Espressif MAC archive or ESP-IDF SDK is needed.
    Keep the SDK's lwIP 2.2.0 checkout in `external/lwip` beside IOsonata.
 2. Edit [`src/wifi_config.h`](src/wifi_config.h). Set the country to the board's
    operating location (default `CA`). Leave SSID and password empty for UART
