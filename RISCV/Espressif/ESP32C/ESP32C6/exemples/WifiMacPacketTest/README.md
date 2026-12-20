@@ -5,11 +5,32 @@ acceptance block. This managed IOcomposer project links IOsonata and the retaine
 Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
 `libespnow.a` or `libmesh.a`, and does not call their MAC functions.
 
-**Status: the first packet-test board run failed at MAC-ready. The startup
-sequence is corrected; hardware confirmation is pending.** The earlier
+**Status: MAC-ready now passes on channels 1 through 11. No RX activity was
+observed; TX was skipped. The missing modem SRAM request and MAC block-enable
+step are corrected; their hardware confirmation is pending.** The earlier
 [WifiMacProbe startup result](../WifiMacProbe/README.md) establishes PHY calibration
 and MAC-ready on the maintainer's C6, raw revision 1. It does not establish RX,
 TX, interrupts or the packet settings introduced here.
+
+The [second packet-test log](results/c6-packet-no-rx-2026-12-20.txt), reported
+after `77da0b6`, confirms the startup-order correction on every scanned channel
+and successful cleanup. All RX descriptors retained their initial values, with
+zero RX interrupts and zero frames. This is not a parser rejection; the log does
+not establish why the hardware produced no completed RX descriptors.
+
+Review found two omitted startup operations. The test now places its RX/TX
+descriptors and buffers in one 16,784-byte static allocation and calls the
+existing `Esp32C6ModemRamEnable()` before handing it to DMA. CPU-accessible SRAM
+alone does not establish modem access under the Direct Boot memory policy.
+After binding the descriptors, it also clears the active-state block-stop mask
+at `0x600A4CA8`, as in the pinned `hal_mac_init`. The log prints SRAM access,
+block-control readback and raw RX state at channel changes. Cleanup releases the
+SRAM request after resetting DMA and checks that the prior SRAM policy returned.
+These changes are confined to this test; System Core, PHY and driver code remain
+unchanged. The next board run must establish RX/TX operation.
+The [DMA setup build record](results/managed-dma-fix-2026-12-20.json) contains
+the Debug/Release image hashes, DMA allocation addresses, unchanged MCU archive
+hashes and validation results for this correction.
 
 The [first packet-test log](results/c6-packet-ready-failure-2026-12-20.txt), reported
 after commit `1f58903`, shows a MAC-ready timeout before DMA setup; PHY calibration
@@ -57,14 +78,14 @@ but may not answer the wildcard probe request.
 
 | Stage | Required evidence |
 | --- | --- |
-| Initialize | PHY returns success; bounded MAC-ready handshake; RX list is bound before enabling RX; existing IRQ service routes MAC source 0 to CPU1 |
+| Initialize | Existing System Core service grants modem access to the bounded DMA allocation; PHY returns success; bounded MAC-ready handshake; RX list is bound and MAC block stops are cleared before enabling RX; existing IRQ service routes MAC source 0 to CPU1 |
 | Beacon RX | Valid C6 metadata bounds, 802.11 beacon, bounded information elements and matching IEEE FCS; log includes BSSID, channel and RSSI |
 | RX exhaustion | Hold foreground RX processing for 1.5 seconds while hardware fills the eight descriptors; capture last/next and guards automatically |
 | RX recovery | Recycle completed descriptors and receive another beacon **after** the held frames have been processed |
 | Broadcast TX | Submit one probe request; observe queue0 completion separately from submission |
 | Directed TX | Submit two probe requests to the selected AP; report the raw completion word and reason; reason zero with ACK policy enabled is ACK success |
 | Radio round trip | Receive a valid probe response from the selected BSSID addressed to this board's factory MAC after sending a request |
-| Release | Disable MAC events and disconnect its route, reset MAC to terminate DMA, verify guards and a 10 ms quiet memory interval, release PHY/clocks and compare CPU/MIE/modem clocks |
+| Release | Disable MAC events and disconnect its route, reset MAC to terminate DMA, verify guards and a 10 ms quiet memory interval, release modem SRAM access and verify its prior policy, release PHY/clocks and compare CPU/MIE/modem clocks |
 
 `PACKET BLOCK PASS` requires beacon RX, observed exhaustion and recovery, all
 three TX completions, broadcast success, at least one directed ACK, a matching
@@ -86,6 +107,9 @@ application and the packet-format functions. Storage is static: eight 2 KiB
 RX buffers with guards, a 4 KiB assembly buffer, one 256-byte TX buffer with a
 guard and twelve-byte C6 DMA descriptors. Multi-descriptor frames are bounded;
 oversize frames are discarded through their EOF boundary.
+The descriptors and their RX/TX buffers share one allocation for the modem's
+bounded SRAM access request, following the existing C6 controller pattern.
+The CPU-only assembly buffer and application state remain outside that region.
 
 One foreground owner handles descriptors and callbacks through the existing
 application event queue. The ISR records events and disables only the MAC event
@@ -123,7 +147,8 @@ option enables ASan/UBSan; only leak detection is disabled because it cannot
 attach under ptrace and the test uses fixed storage.
 
 The image check verifies managed configurations, source links, pinned PHY/ROM
-inputs, matching Debug/Release MCU archives, internal-SRAM DMA placement, Direct
+inputs, matching Debug/Release MCU archives, DMA placement within the SRAM range
+accepted by the existing modem service, its enable/release calls, Direct
 Boot entry, required application/PHY/IRQ symbols and absence of vendor MAC and
 Timer initialization. These checks establish build/link and software-format
 correctness, not radio operation.

@@ -28,6 +28,7 @@ branches are not used to select register values.
 | Local operation | Pinned reference functions | Relevant state |
 | --- | --- | --- |
 | Ready, disable/restart | `hal_init`, MAC enable/disable helpers | `+DDC` request bit1, ready bit0; `+C00` bits7:4 stop MAC; `+080` bit31 controls RX |
+| Active MAC blocks | `hal_mac_init`, `hal_mac_deinit`, `pm_get_tx_blocks_retention_mask` | Clear `+CA8` mask `0x00FF1000` when no TX blocks are retained for sleep; check readback before RX starts |
 | Common timing/rates | `mac_txrx_init`, `hal_he_set_mac_delay`, `hal_he_set_bbrxhung_time` | `+C54/+C58` physical timing; `+C1C/+C20/+C24` RX watchdog; `+440/+444/+44C/+450` response rate map |
 | HE-capable engine defaults | `hal_he_init`, `hal_init_bf`, `hal_init_tb_tx`, multi-BSSID/cohost helpers | Common HE/BF state, RU/UORA defaults, inactive secondary interfaces, cleared queue-memory area `+15F0..+17CC` |
 | Calibrated power | `hal_init_tx_pwr`, `hal_init_tb_power`, `hal_init_imrsp_power` | Two calibrated bytes per rate from PHY; common response power tables; legacy queue0 power at `+14AC` |
@@ -55,8 +56,40 @@ descriptor has been bound at that point. After the ready acknowledgement,
 RX/MAC are stopped, PHY Wi-Fi is enabled, channel/settings are applied, and the
 descriptor list is bound before RX/MAC restart. Subsequent channel changes keep
 the reset that terminates old DMA, leave the reset controls untouched through
-ready, then stop RX/MAC for configuration. New hardware logs must confirm both
-the first channel and repeated channel changes; the software build cannot do so.
+ready, then stop RX/MAC for configuration. The subsequent board run below
+confirms this sequence on the first channel and repeated channel changes.
+
+The [next board run](results/c6-packet-no-rx-2026-12-20.txt), reported after
+`77da0b6`, confirms ready on every channel 1..11 and successful cleanup. It shows
+no RX interrupt, descriptor completion or received frame; TX is skipped. This
+log does not include SRAM policy or `+CA8`, so it does not isolate the remaining
+cause. The following omissions were identified by reading the existing C6 code
+and pinned reference, and are corrected for the next hardware run.
+
+### Modem SRAM and active block setup
+
+The C6 System Core already implements `Esp32C6ModemRamEnable(Start, Size)` and
+`Esp32C6ModemRamDisable()`. The existing C6 Bluetooth controller uses these for
+its static radio allocation. The packet test had only checked CPU SRAM addresses
+and had never requested modem access. It now follows that existing pattern with
+one 16,784-byte allocation containing all packet DMA descriptors and buffers.
+The existing service accepts `[0x40810000, 0x40880000)`, manages the modem master
+and HP_APM region, and refuses to repurpose another user's memory policy. The
+test does not write those registers or change the service. It reads the master,
+region, attributes and path state for diagnostics and restoration checks.
+
+The pinned `wifi_hw_start` calls `ic_mac_init` after MAC reset; the pinned
+channel-change path calls it after PHY channel selection. `ic_mac_init` calls
+`hal_mac_init`, which clears `0x00FF0000 & retention_mask`, plus bit12, at `+CA8`.
+`pm_get_tx_blocks_retention_mask` returns all ones when no sleep blocks are being
+retained, giving the `0x00FF1000` mask used by this awake test. This operation was
+missing. The corrected test applies it after the DMA list is bound, checks the
+stop bits cleared, then performs the existing MAC/RX restart. It does not add
+vendor MAC functions to the image.
+
+SRAM policy and `+CA8` are included in fault/final snapshots. Channel changes
+also print raw event, next/last descriptor, first descriptor control and block
+control, so an absent interrupt can be distinguished from an untouched RX list.
 
 ## RX ownership and metadata
 

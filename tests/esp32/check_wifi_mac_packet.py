@@ -31,20 +31,23 @@ def main():
     probe.require(actual == SOURCES, 'Unexpected managed packet-test sources')
     probe.REQUIRED |= {'chip_v7_set_chan', 'phy_get_max_pwr', 'phy_wifi_enable_set',
                        'Esp32EnableSourceIrq', 'Esp32DisableSourceIrq',
+                       'Esp32C6ModemRamEnable', 'Esp32C6ModemRamDisable',
                        'AppEvtHandlerQue', 'AppCheckStatus', 'IOsonataRiscvCycle32'}
     images = []
     for elf in args.elf:
         result = probe.check_image(args.prefix, elf)
         symbols = probe.run(args.prefix, 'nm', '-S', '-C', '--defined-only', elf)
-        for name, size in [('s_RxDesc', 96), ('s_RxMem', 8 * 2052),
-                           ('s_TxDesc', 12), ('s_TxMem', 260)]:
+        # One allocation bounds the modem's permitted descriptor/buffer SRAM.
+        for name, size in [('s_Dma', 96 + 8 * 2052 + 12 + 260)]:
             matches = re.findall(r'^([0-9a-f]+) ([0-9a-f]+) [a-zA-Z] ' +
                                  re.escape(name) + r'$', symbols, re.M)
             probe.require(len(matches) == 1, 'Missing or ambiguous DMA object ' + name)
             address, count = (int(x, 16) for x in matches[0])
             probe.require(address % 4 == 0 and count == size and
-                          0x40800000 <= address < address + count <= 0x40880000,
+                          0x40810000 <= address < address + count <= 0x40880000,
                           'DMA object outside aligned C6 SRAM: ' + name)
+            result['dma_sram_start'] = hex(address)
+            result['dma_sram_bytes'] = count
         result['packet_hardware_result'] = 'NOT RUN'
         images.append(result)
         print(result['configuration'] + ': managed independent packet link PASS; hardware NOT RUN')

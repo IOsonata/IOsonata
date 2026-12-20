@@ -1,0 +1,72 @@
+{
+  "inputs": {
+    "libphy.a": "69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7",
+    "esp32c6.rom.ld": "e0a0d43e31deeeaca4b967a02fb40faaa2f099d9a2f8d322c4a02b5f6f36c7df",
+    "esp32c6.rom.api.ld": "6c8bfc83dda3e441dc227bd81cd6fcf07d42371af4934b2061fd9994b825872b",
+    "esp32c6.rom.phy.ld": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
+  },
+  "images": [
+    {
+      "configuration": "Debug",
+      "elf_sha256": "65e5eaf57ecc419d1f1ac9f5f004fae382679ca0627daa8f2dc8e47d1192f359",
+      "bin_sha256": "5a7761359772e849e0c0fbd8a53290e2d05f80ae4dbd5b8636f824ef21dcf487",
+      "bin_bytes": 89680,
+      "mcu_archive_sha256": "0658f6610eda7510539ee8cba344f38f02151092104d9db062e07599b748473c",
+      "mcu_archive_members": 591,
+      "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  88628\t   1040\t  52644\t 142312\t  22be8\tRISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/Debug/WifiMacPacketTest.elf",
+      "hardware_result": "NOT RUN",
+      "dma_sram_start": "0x40810428",
+      "dma_sram_bytes": 16784,
+      "packet_hardware_result": "NOT RUN"
+    },
+    {
+      "configuration": "Release",
+      "elf_sha256": "908742332ac5461c7a45610df37d20ab71ae12da61e16d9bebddf696c8402b69",
+      "bin_sha256": "fb2d0a953e49434600d7184ad8f2811ac56a83db18535ce599593733c3ca84c9",
+      "bin_bytes": 63584,
+      "mcu_archive_sha256": "a6a0c5287aa3c951c6c25e32b38859c723ea110ec609e4366c16947492ed8e77",
+      "mcu_archive_members": 591,
+      "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  62402\t   1032\t  52640\t 116074\t  1c56a\tRISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/Release/WifiMacPacketTest.elf",
+      "hardware_result": "NOT RUN",
+      "dma_sram_start": "0x408115a8",
+      "dma_sram_bytes": 16784,
+      "packet_hardware_result": "NOT RUN"
+    }
+  ],
+  "date": "2026-12-20",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "branch": "network/esp32c6-open-mac",
+  "base_commit": "77da0b6e59f6e70e9838f95d58c60e57e4f3bfa3",
+  "change": "Request existing modem SRAM access for one static DMA allocation, clear the MAC active-state block-stop mask, and verify SRAM policy restoration after DMA reset.",
+  "toolchain": "xPack RISC-V GCC 15.2.0-1",
+  "builder": "Eclipse Embedded CDT managed headless builder",
+  "managed_errors": 0,
+  "managed_warnings": 0,
+  "mcu_libraries": "Unchanged full 591-object Debug and Release managed archives from baseline 3cdd117",
+  "strict_target_compile": "PASS for changed hardware-test C++ file: -Wall -Wextra -Werror; missing-field-initializers excluded for normal zero-initialized configuration members",
+  "largest_function_stack_bytes": {
+    "wifi_mac_packet_esp32c6.cpp": 112
+  },
+  "negative_image_check": "PASS: updated checker rejects the previous 77da0b6 Release image for missing Esp32C6ModemRamEnable/Esp32C6ModemRamDisable",
+  "packet_format_tests": "Encoder/parser and their tests are unchanged; prior sanitized PASS recorded in managed-build-2026-12-20.json. Not rerun for this hardware-startup correction.",
+  "prior_board_result": {
+    "result": "INCOMPLETE: MAC ready passes on channels 1..11; no RX activity; TX skipped",
+    "log": "c6-packet-no-rx-2026-12-20.txt",
+    "reported_after_commit": "77da0b6e59f6e70e9838f95d58c60e57e4f3bfa3",
+    "exact_flashed_configuration": "Not reported",
+    "cleanup": "PASS: guards, quiet DMA, modem clocks, CPU frequency, CPU interrupt state"
+  },
+  "corrected_packet_hardware_acceptance": "NOT RUN",
+  "source_sha256": {
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/.cproject": "018ff72123c224e5767f1fafaffebeae546037f9227d6416f2ee2a64deb3284c",
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/ioc/.project": "6bc614f3edd7d8d5056c2952155f8eb66522773b3cca447a8efae81f639f4ca5",
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/src/board.h": "4a12f2889e145ddd98723b7cc208a5ebb0a16300ad265fdf76beef9d96afcda5",
+    "tests/esp32/wifi_mac_packet_esp32c6.cpp": "3c0a6515ea4218ac598dfc17194a1c4a5e3aeef011b8215c966be8e29973d959",
+    "tests/esp32/wifi_mac_packet_esp32c6.h": "4d2c8178d2ed079f41a799e7ccc821631824595e55e92964e935056df5debc67",
+    "tests/esp32/wifi_mac_packet_format.cpp": "19217e610536b5edbc1048fecd87dc1eec6c14cbfa03f56a542c5da7a2b87601",
+    "tests/esp32/wifi_mac_packet_format.h": "490667648402420ed2b17eba6f88cabb600bc40680b23dec5933db01315316ec",
+    "tests/esp32/wifi_mac_packet_format_test.cpp": "fc93ed15c8a636a99a942a4afd184f089f4157d6d600934ffd8fb0daa973f8a7",
+    "tests/esp32/wifi_mac_packet_test.cpp": "677c4a40dc36721146f47e2944c8904325d9e92af5d44dd1e84407ef3e966884",
+    "tests/esp32/check_wifi_mac_packet.py": "12e2b7e97e3d508cfed079d663246fb7e74c3f809a763daf56fe1d6bf5252330"
+  }
+}
