@@ -69,17 +69,18 @@ def main():
                         choices=('WifiStationDemo', 'MqttDemo', 'CoapDemo'),
                         default=['WifiStationDemo'])
     args = parser.parse_args()
-    manifest = json.loads((ROOT / 'Installer/esp32_wifi_files.json').read_text())
-    for group in manifest.values():
-        for item in group['files'].values():
-            p = ROOT.parent / 'external/esp32-wifi' / item['path']
-            assert hashlib.sha256(p.read_bytes()).hexdigest() == item['sha256'], p
+    # The examples link the PHY archive and the ROM maps that install_esp32_ble.py installs
+    manifest = json.loads((ROOT / 'Installer/esp32_ble_files.json').read_text())
+    for group in ('esp-phy-lib', 'esp-idf'):
+        for item in manifest[group]['files'].values():
+            if item['path'].startswith('esp32c6/'):
+                p = ROOT.parent / 'external/esp32-ble' / item['path']
+                assert hashlib.sha256(p.read_bytes()).hexdigest() == item['sha256'], p
     library = BASE / 'lib/ioc'
     selected = {name: src for name, src in links(library).items()
                 if src.suffix in ('.cpp', '.c', '.S') and
                 (src.name in CORE or src.name.startswith(('wifi_', 'crypto_')) or
-                 '/src/crypto/' in str(src) or '/external/lwip/' in str(src) or
-                 '/external/esp32-wifi/' in str(src))}
+                 '/src/crypto/' in str(src) or '/external/lwip/' in str(src))}
     assert CORE <= {p.name for p in selected.values()}, CORE - {p.name for p in selected.values()}
     lib_configs = {c.get('name'): c for c in ET.parse(library / '.cproject').findall('.//configuration')}
     for mode in ('Debug', 'Release'):

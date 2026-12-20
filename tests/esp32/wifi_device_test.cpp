@@ -10,7 +10,6 @@
 #include "syslog.h"
 #include "wifi_station_esp32c6.h"
 extern "C" {
-#include "esp_wifi.h"
 void WifiDeviceCCheck(const WifiCfg_t *);
 }
 
@@ -44,12 +43,11 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 {
 	assert(!s_Status.bOwned);
 	assert(pCfg && pCfg->pPools && pCfg->PoolCount == 1);
-	assert(pCfg->pCrypto == nullptr);
 	s_Device = pDev;
 	s_Config = *pCfg;
 	s_Pool = pCfg->pPools[0];
 	assert(s_Pool.pMem == s_Memory && s_Pool.BlockSize == 64 && s_Pool.Count == 2);
-	assert(pCfg->pTimerCfg == &s_Timer && memcmp(pCfg->Country, "CA", 3) == 0);
+	assert(memcmp(pCfg->Country, "CA", 3) == 0);
 	pDev->LinkUp = Link;
 	pDev->DevIntrf.EvtCB = pCfg->EvtCB;
 	s_Status = {ESP32_WIFI_START_NONE, s_InitError, 0, s_InitError == 0,
@@ -142,9 +140,9 @@ int main()
 	WifiCfg_t invalid;
 	WifiDev_t other = {};
 	WifiNetworkCfg_t network = {};
-	wifi_event_sta_connected_t connected = {};
-	wifi_event_sta_disconnected_t disconnected = {};
-	wifi_event_sta_scan_done_t scan = {};
+	WifiEvtData_t connected = {};
+	WifiEvtData_t disconnected = {};
+	WifiEvtData_t scan = {};
 	uint8_t unaligned[sizeof(connected) + 1];
 	DeviceIntrf *base = &s_Wifi;
 	WifiStatus_t status;
@@ -176,11 +174,10 @@ int main()
 	assert(strcmp(s_Network.Password, "password") == 0 && s_Network.Channel == 6);
 	assert(s_Wifi.Status().Error == 0 && !s_Wifi.Status().bConnected);
 
-	memset(connected.ssid, 'A', sizeof(connected.ssid));
-	connected.ssid_len = 32;
-	connected.channel = 11;
-	connected.authmode = WIFI_AUTH_WPA2_PSK;
-	memset(connected.bssid, 0x12, sizeof(connected.bssid));
+	memset(connected.Ssid, 'A', 32);
+	connected.Channel = 11;
+	connected.Security = WIFI_SECURITY_WPA2_PSK;
+	memset(connected.Bssid, 0x12, sizeof(connected.Bssid));
 	memcpy(unaligned + 1, &connected, sizeof(connected));
 	s_Link = true;
 	s_Config.Notify(ESP32_WIFI_EVT_CONNECTED, unaligned + 1, sizeof(connected), nullptr);
@@ -193,13 +190,13 @@ int main()
 	s_Config.Notify(ESP32_WIFI_EVT_CONNECTED, nullptr, sizeof(connected), nullptr);
 	s_Config.Notify(0x7fff, &connected, sizeof(connected), nullptr);
 	assert(s_Events == events);
-	disconnected.reason = 15;
+	disconnected.Reason = 15;
 	s_Link = false;
 	s_Config.Notify(ESP32_WIFI_EVT_DISCONNECTED, &disconnected, sizeof(disconnected), nullptr);
 	assert(s_Event == WIFI_EVT_DISCONNECTED && s_EventData.Reason == 15);
 	assert(!s_Wifi.Status().bConnected);
-	scan.number = 20;
-	scan.status = 2;
+	scan.Count = 20;
+	scan.Status = 2;
 	s_Config.Notify(ESP32_WIFI_EVT_SCAN_DONE, &scan, sizeof(scan), nullptr);
 	assert(s_Event == WIFI_EVT_SCAN_DONE && s_EventData.Count == 20 && s_EventData.Status == 2);
 	count = 0;
@@ -208,10 +205,6 @@ int main()
 	assert(s_Event == WIFI_EVT_STARTED);
 	s_Config.Notify(ESP32_WIFI_EVT_STA_STOP, nullptr, 0, nullptr);
 	assert(s_Event == WIFI_EVT_STOPPED);
-	assert(Esp32WifiSecurity(WIFI_AUTH_OPEN) == WIFI_SECURITY_OPEN);
-	assert(Esp32WifiSecurity(WIFI_AUTH_WPA3_PSK) == WIFI_SECURITY_WPA3_PSK);
-	assert(Esp32WifiSecurity(WIFI_AUTH_WPA3_EXT_PSK_MIXED_MODE) == WIFI_SECURITY_WPA3_PSK);
-	assert(Esp32WifiSecurity(999) == WIFI_SECURITY_UNKNOWN);
 
 	s_CommandError = 0x3006;
 	assert(!s_Wifi.Scan() && s_Wifi.Status().Error == s_CommandError);

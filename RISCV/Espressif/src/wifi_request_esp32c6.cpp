@@ -34,36 +34,9 @@ SOFTWARE.
 
 #include <string.h>
 #include "wifi_sta_esp32c6.h"
-#include "wifi_wpa_esp32c6.h"
-extern "C" {
-#include "esp_wifi.h"
-}
 
-WIFI_SECURITY Esp32WifiSecurity(int AuthMode)
-{
-	switch (AuthMode)
-	{
-		case WIFI_AUTH_OPEN: return WIFI_SECURITY_OPEN;
-		case WIFI_AUTH_WEP: return WIFI_SECURITY_WEP;
-		case WIFI_AUTH_WPA_PSK: return WIFI_SECURITY_WPA_PSK;
-		case WIFI_AUTH_WPA2_PSK: return WIFI_SECURITY_WPA2_PSK;
-		case WIFI_AUTH_WPA_WPA2_PSK: return WIFI_SECURITY_WPA_WPA2_PSK;
-		case WIFI_AUTH_WPA3_PSK:
-		case WIFI_AUTH_WPA3_EXT_PSK:
-		case WIFI_AUTH_WPA3_EXT_PSK_MIXED_MODE:
-			return WIFI_SECURITY_WPA3_PSK;
-		case WIFI_AUTH_WPA2_WPA3_PSK:
-			return WIFI_SECURITY_WPA2_WPA3_PSK;
-		case WIFI_AUTH_ENTERPRISE:
-		case WIFI_AUTH_WPA_ENTERPRISE:
-		case WIFI_AUTH_WPA3_ENTERPRISE:
-		case WIFI_AUTH_WPA2_WPA3_ENTERPRISE:
-		case WIFI_AUTH_WPA3_ENT_192:
-			return WIFI_SECURITY_ENTERPRISE;
-		case WIFI_AUTH_OWE: return WIFI_SECURITY_OWE;
-		default: return WIFI_SECURITY_UNKNOWN;
-	}
-}
+// Code WifiConnect reports for a refused network description
+#define REQUEST_INVALID 0x102
 
 int Esp32WifiRequestConnect(const Esp32WifiNetworkCfg_t *pCfg)
 {
@@ -75,13 +48,13 @@ int Esp32WifiRequestConnect(const Esp32WifiNetworkCfg_t *pCfg)
 
 	if (!pCfg)
 	{
-		return ESP_ERR_INVALID_ARG;
+		return REQUEST_INVALID;
 	}
 	ssidLen = strnlen(pCfg->Ssid, sizeof(pCfg->Ssid));
 	passwordLen = strnlen(pCfg->Password, sizeof(pCfg->Password));
 	if (!ssidLen || ssidLen > 32 || passwordLen < 8 || passwordLen > 64 || pCfg->Channel > 11)
 	{
-		return ESP_ERR_INVALID_ARG;
+		return REQUEST_INVALID;
 	}
 	for (i = 0; i < passwordLen; i++)
 	{
@@ -90,7 +63,7 @@ int Esp32WifiRequestConnect(const Esp32WifiNetworkCfg_t *pCfg)
 			(c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) ||
 			(passwordLen < 64 && (c < 32 || c > 126)))
 		{
-			return ESP_ERR_INVALID_ARG;
+			return REQUEST_INVALID;
 		}
 	}
 	if (pCfg->bBssid)
@@ -101,7 +74,7 @@ int Esp32WifiRequestConnect(const Esp32WifiNetworkCfg_t *pCfg)
 		}
 		if (!any || (pCfg->Bssid[0] & 1))
 		{
-			return ESP_ERR_INVALID_ARG;
+			return REQUEST_INVALID;
 		}
 	}
 	return Esp32WifiStaBegin(pCfg);

@@ -36,9 +36,6 @@ SOFTWARE.
 #include "net/wifi.h"
 #include "syslog.h"
 #include "wifi_station_esp32c6.h"
-extern "C" {
-#include "esp_wifi.h"
-}
 
 static WifiDev_t *s_pDev;
 static WifiEvtHandler_t s_Handler;
@@ -47,18 +44,10 @@ static int32_t s_Error;
 static bool s_InCall;
 static bool s_InNotify;
 
-static_assert(sizeof(wifi_event_sta_scan_done_t) == 8, "C6 scan event ABI");
-static_assert(sizeof(wifi_event_sta_connected_t) == 48, "C6 connection event ABI");
-static_assert(sizeof(wifi_event_sta_disconnected_t) == 41, "C6 disconnection event ABI");
-
 static void Notify(int32_t Event, const void *pData, size_t Size, void *)
 {
 	WifiEvtData_t data = {};
 	WIFI_EVT event;
-	wifi_event_sta_scan_done_t scan;
-	wifi_event_sta_connected_t connected;
-	wifi_event_sta_disconnected_t disconnected;
-	size_t length;
 
 	if (!s_Handler || !s_pDev)
 	{
@@ -73,42 +62,25 @@ static void Notify(int32_t Event, const void *pData, size_t Size, void *)
 			event = WIFI_EVT_STOPPED;
 			break;
 		case ESP32_WIFI_EVT_SCAN_DONE:
-			if (!pData || Size != sizeof(scan))
-			{
-				return;
-			}
-			memcpy(&scan, pData, sizeof(scan));
 			event = WIFI_EVT_SCAN_DONE;
-			data.Status = scan.status;
-			data.Count = scan.number;
 			break;
 		case ESP32_WIFI_EVT_CONNECTED:
-			if (!pData || Size != sizeof(connected))
-			{
-				return;
-			}
-			memcpy(&connected, pData, sizeof(connected));
 			event = WIFI_EVT_CONNECTED;
-			length = connected.ssid_len <= 32 ? connected.ssid_len : 32;
-			memcpy(data.Ssid, connected.ssid, length);
-			memcpy(data.Bssid, connected.bssid, sizeof(data.Bssid));
-			data.Channel = connected.channel;
-			data.Security = Esp32WifiSecurity(connected.authmode);
 			break;
 		case ESP32_WIFI_EVT_DISCONNECTED:
-			if (!pData || Size != sizeof(disconnected))
-			{
-				return;
-			}
-			memcpy(&disconnected, pData, sizeof(disconnected));
 			event = WIFI_EVT_DISCONNECTED;
-			length = disconnected.ssid_len <= 32 ? disconnected.ssid_len : 32;
-			memcpy(data.Ssid, disconnected.ssid, length);
-			memcpy(data.Bssid, disconnected.bssid, sizeof(data.Bssid));
-			data.Reason = disconnected.reason;
 			break;
 		default:
 			return;
+	}
+	if (event != WIFI_EVT_STARTED && event != WIFI_EVT_STOPPED)
+	{
+		// These events come with the event data the station filled
+		if (!pData || Size != sizeof(data))
+		{
+			return;
+		}
+		memcpy(&data, pData, sizeof(data));
 	}
 	s_InNotify = true;
 	s_Handler(s_pDev, event, &data, s_pContext);
@@ -164,7 +136,6 @@ bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg)
 	}
 	cfg.pPools = pools;
 	cfg.PoolCount = pCfg->PoolCount;
-	cfg.pTimerCfg = pCfg->pTimerCfg;
 	memcpy(cfg.Country, pCfg->Country, sizeof(cfg.Country));
 	cfg.EvtCB = pCfg->EvtCB;
 	cfg.Notify = Notify;

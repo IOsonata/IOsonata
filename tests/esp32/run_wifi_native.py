@@ -21,10 +21,9 @@ from unicorn.riscv_const import UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.keywrap import aes_key_wrap
-import wifi_wpa_build as wpa
 from wifi_protocol_peer import packet
 
-ROOT = wpa.ROOT
+ROOT = Path(__file__).resolve().parents[2]
 STOP = 0x10f000
 MAC = bytes.fromhex('020000000001')
 AP = bytes.fromhex('020000000002')
@@ -35,13 +34,13 @@ HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'tes
          'test_ip_tcp_open', 'test_ip_udp_send', 'test_ip_tcp_send', 'test_ip_udp_read', 'test_ip_tcp_read', 'test_ip_close')
 
 
-def build(out, prefix, package, opt):
-    native = ('wifi_station_esp32c6.cpp', 'wifi_sta_frame_esp32c6.cpp', 'wifi_wpa_driver_esp32c6.cpp',
-              'wifi_esp32c6.cpp', 'wifi_evt_esp32c6.cpp', 'wifi_notify_esp32c6.cpp',
-              'wifi_timer_esp32c6.cpp', 'wifi_mem_esp32c6.cpp', 'wifi_log_esp32c6.cpp',
-              'wifi_reg_esp32c6.cpp', 'wifi_crypto_esp32c6.cpp', 'wifi_mac_packet_format.cpp')
-    sources = wpa.sources(package) + [ROOT / 'RISCV/Espressif/src' / x for x in native] + [ROOT / p for p in (
-        'tests/esp32/wifi_native_test.cpp', 'RISCV/src/iatomic.c', 'src/cfifo.c',
+def build(out, prefix, opt):
+    native = ('wifi_station_esp32c6.cpp', 'wifi_sta_frame_esp32c6.cpp', 'wifi_request_esp32c6.cpp',
+              'wifi_device_esp32c6.cpp', 'wifi_esp32c6.cpp', 'wifi_evt_esp32c6.cpp', 'wifi_notify_esp32c6.cpp',
+              'wifi_mem_esp32c6.cpp', 'wifi_log_esp32c6.cpp', 'wifi_reg_esp32c6.cpp',
+              'wifi_mac_packet_format.cpp')
+    sources = [ROOT / 'RISCV/Espressif/src' / x for x in native] + [ROOT / p for p in (
+        'tests/esp32/wifi_native_test.cpp', 'src/net/wifi_wpa.cpp', 'RISCV/src/iatomic.c', 'src/cfifo.c',
         'src/app_evt_handler.cpp', 'src/app_run.cpp', 'src/net/wifi_evt.cpp',
         'src/device.cpp', 'src/device_intrf.cpp', 'src/CppRuntimeOverload.cpp',
         'src/crypto/crypto.cpp', 'src/crypto/crypto_default.cpp',
@@ -61,9 +60,8 @@ def build(out, prefix, package, opt):
     objects = []
     for n, src in enumerate(sources):
         obj = out / f'{n}.o'
-        extra = wpa.flags(package, src) if src in wpa.sources(package) or src.name in ('wifi_station_esp32c6.cpp', 'wifi_wpa_driver_esp32c6.cpp') else []
         compiler = [prefix + 'gcc', '-std=c17'] if src.suffix == '.c' else [prefix + 'g++', '-std=gnu++20', '-fno-exceptions', '-fno-rtti']
-        subprocess.run([*compiler, *extra, *flags, '-c', src, '-o', obj], check=True)
+        subprocess.run([*compiler, *flags, '-c', src, '-o', obj], check=True)
         objects.append(obj)
     elf = out / 'native.elf'
     subprocess.run([prefix + 'g++', *flags, '-nostartfiles', '-nostdlib',
@@ -642,7 +640,6 @@ def rekey_check(elf):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', default='riscv-none-elf-')
-    parser.add_argument('--package', type=Path, default=ROOT.parent / 'external/esp32-wifi')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='wifi-native-') as temporary:
@@ -650,7 +647,7 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         for opt in ('-O0', '-Os'):
             print(opt, flush=True)
-            check(build(out, args.prefix, args.package, opt))
+            check(build(out, args.prefix, opt))
 
 
 if __name__ == '__main__': main()

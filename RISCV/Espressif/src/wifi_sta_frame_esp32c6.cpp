@@ -34,6 +34,7 @@ SOFTWARE.
 
 #include <string.h>
 #include "syslog.h"
+#include "crypto/icrypto.h"
 #include "wifi_sta_esp32c6.h"
 
 #define STA_TX_COUNT 4
@@ -85,8 +86,7 @@ static unsigned s_Count;
 static uint16_t s_Sequence;
 static bool s_Busy;
 static bool s_Pmf;
-static const Esp32WifiOsi_t *s_pOsi;
-static const Esp32WifiCrypto_t *s_pCrypto;
+static MacEngine *s_pMac;
 
 static void Wipe(void *pData, size_t Length)
 {
@@ -123,12 +123,10 @@ void Esp32WifiFrameClear(void)
 	s_Busy = false;
 }
 
-void Esp32WifiFrameInit(const Esp32WifiOsi_t *pOsi, const Esp32WifiCrypto_t *pCrypto,
-	const uint8_t *pMac, const uint8_t *pBssid, bool Pmf)
+void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf)
 {
 	Esp32WifiFrameClear();
-	s_pOsi = pOsi;
-	s_pCrypto = pCrypto;
+	s_pMac = pMacEngine;
 	s_Pmf = Pmf;
 	s_Sequence = 0;
 	s_Stats = {};
@@ -255,7 +253,7 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 	bool protect = s_Ptk.bValid;
 	static const uint8_t llc[] = {0xAA, 0xAA, 3, 0, 0, 0};
 
-	if (!s_pOsi || !pData || Length < 14 || Length > NET_INTRF_FRAME_SIZE ||
+	if (!s_pMac || !pData || Length < 14 || Length > NET_INTRF_FRAME_SIZE ||
 		!Esp32WifiStaAssociated() || (!Eapol && !Esp32WifiStaAuthorized()) ||
 		s_Count >= (Eapol ? STA_TX_COUNT : STA_TX_COUNT - 1) ||
 		memcmp(pData + 6, s_Mac, 6) ||
@@ -355,7 +353,7 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 	tx = &s_Tx[s_Head];
 	if (tx->EapolLength)
 	{
-		Esp32WifiSupplicantTx(tx->Eapol, tx->EapolLength, ((Result >> 12) & 15U) != 0);
+		Esp32WifiStaEapolDone(tx->Eapol, tx->EapolLength, ((Result >> 12) & 15U) != 0);
 	}
 	else if ((tx->Frame[0] & 12) == 8)
 	{
@@ -397,6 +395,7 @@ static bool Bip(const uint8_t *pFrame, size_t Length)
 {
 	const uint8_t *mmie;
 	StaKey_t *key;
+	CryptoKey cmac = {};
 	uint8_t mic[16];
 	uint8_t difference = 0;
 	uint64_t pn;
@@ -427,7 +426,12 @@ static bool Bip(const uint8_t *pFrame, size_t Length)
 	memcpy(s_Plain + 2, pFrame + 4, 18);
 	memcpy(s_Plain + 20, pFrame + 24, Length - 24);
 	memset(s_Plain + Length - 12, 0, 8);
-	if (s_pCrypto->Omac(key->Key, s_Plain, Length - 4, mic))
+	cmac.Type = CRYPTO_KEY_AES_128;
+	cmac.Loc = CRYPTO_KEY_LOC_PLAIN;
+	cmac.Usage = CRYPTO_KEY_USE_SIGN;
+	cmac.Plain.pData = key->Key;
+	cmac.Plain.Len = sizeof(key->Key);
+	if (s_pMac->Mac(CRYPTO_MAC_CMAC, cmac, s_Plain, Length - 4, mic, sizeof(mic)) != CRYPTO_STATUS_OK)
 	{
 		return false;
 	}
@@ -561,7 +565,7 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 		{
 			if (eapol && !group && Esp32WifiStaAssociated())
 			{
-				Esp32WifiSupplicantRx(frame + 10, body + 8, length - 8);
+				Esp32WifiStaEapol(body + 8, length - 8);
 			}
 			else if (!eapol && protectedFrame && Esp32WifiStaAuthorized())
 			{

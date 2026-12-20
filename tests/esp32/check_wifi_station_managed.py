@@ -4,7 +4,6 @@
 """Inspect complete managed C6 station/MQTT/CoAP builds, without rebuilding."""
 import argparse
 import json
-import re
 from pathlib import Path
 import check_wifi_mac_probe as check
 
@@ -44,13 +43,6 @@ def main():
             result['size'] = '\n'.join(' '.join(line.split()[:-1]) for line in result['size'].splitlines())
             images.append(result)
             print(app, mode, 'native managed link PASS; hardware NOT RUN')
-    # The deadline implementation must not allocate a peripheral timer.
-    archive = check.BASE / 'lib/ioc/Release/libIOsonata_ESP32C6.a'
-    symbols = check.run(args.prefix, 'nm', '-A', '-C', archive)
-    for line in symbols.splitlines():
-        if ':wifi_timer_esp32c6.o:' in line:
-            check.require(not re.search(r' U (?:TimerInit|.*TimerEnableTrigger|TimerPowerOff)\b', line),
-                          'Wi-Fi deadline code owns a peripheral timer')
     args.output.write_text(json.dumps({'inputs': check.check_inputs(), 'images': images}, indent=2) + '\n')
 
 

@@ -34,20 +34,14 @@ SOFTWARE.
 
 #include <string.h>
 #include "cfifo.h"
-#include "net/wifi.h"
-#include "wifi_osi_esp32c6.h"
-
-// Pinned ESP-IDF event-base ABI: an externally visible const pointer, not
-// a character array. libnet80211's wifi_event_post loads this pointer.
-extern "C" const char * const WIFI_EVENT = "WIFI_EVENT";
+#include "wifi_station_esp32c6.h"
 
 #define WIFI_NOTIFY_COUNT 8
-#define WIFI_NOTIFY_DATA_SIZE 48
 
 typedef struct {
 	int32_t Event;
 	uint32_t Size;
-	uint8_t Data[WIFI_NOTIFY_DATA_SIZE];
+	WifiEvtData_t Data;
 } WifiNotification_t;
 
 alignas(CFifo_t) static uint8_t s_Memory[CFIFO_TOTAL_MEMSIZE(WIFI_NOTIFY_COUNT, sizeof(WifiNotification_t))];
@@ -62,43 +56,11 @@ static int32_t s_Error;
 
 static void Run(uint32_t, void *);
 
-static_assert(offsetof(Esp32WifiOsi_t, _event_post) == 180, "C6 Wi-Fi event ABI");
-
 static void Fault(int32_t Error)
 {
 	if (!s_Error)
 	{
 		s_Error = Error;
-	}
-}
-
-// ESP-IDF v5.5.1 esp_wifi_types_generic.h; sizes also used by the pinned
-// scan_done, cnx_auth_done, cnx_do_handoff and chm_set_home_channel callers.
-// These station events contain only inline data. Pointer-bearing events
-// (FTM, NAN, neighbor reports, DPP) require their own ownership handling.
-static int EventSize(int32_t Event)
-{
-	switch (Event)
-	{
-		case ESP32_WIFI_EVT_READY:
-		case ESP32_WIFI_EVT_STA_START:
-		case ESP32_WIFI_EVT_STA_STOP:
-		case ESP32_WIFI_EVT_BEACON_TIMEOUT:
-			return 0;
-		case ESP32_WIFI_EVT_SCAN_DONE:
-		case ESP32_WIFI_EVT_AUTHMODE_CHANGE:
-			return 8;
-		case ESP32_WIFI_EVT_CONNECTED:
-			return 48;
-		case ESP32_WIFI_EVT_DISCONNECTED:
-			return 41;
-		case ESP32_WIFI_EVT_RSSI_LOW:
-		case ESP32_WIFI_EVT_BEACON_OFFSET:
-			return 4;
-		case ESP32_WIFI_EVT_CHANNEL_CHANGE:
-			return 16;
-		default:
-			return -1;
 	}
 }
 
@@ -116,52 +78,37 @@ void Esp32WifiNotifyCheckStatus(void)
 	}
 }
 
-static int32_t Post(const char *pBase, int32_t Event, void *pData,
-					size_t Size, uint32_t Wait)
+bool Esp32WifiNotifyPost(int32_t Event, const WifiEvtData_t *pData)
 {
 	WifiNotification_t *record;
-	int size;
 
-	(void)Wait;
 	if (!s_Ready)
 	{
-		return 0x103;	// ESP_ERR_INVALID_STATE
+		return false;
 	}
-	if (s_IsFromIsr() || pBase != WIFI_EVENT || (Size && pData == nullptr))
+	if (s_IsFromIsr())
 	{
 		Fault(-2);
-		return 0x102;	// ESP_ERR_INVALID_ARG
-	}
-	size = EventSize(Event);
-	if (size < 0)
-	{
-		Fault(-4);
-		return 0x106;	// ESP_ERR_NOT_SUPPORTED
-	}
-	if (Size != (size_t)size)
-	{
-		Fault(-2);
-		return 0x102;
+		return false;
 	}
 	record = (WifiNotification_t *)CFifoResv(s_Queue);
 	if (record == nullptr)
 	{
-		// The same owner must return from the vendor call before delivering
-		// notifications. Waiting here cannot free storage. Report capacity
-		// exhaustion, as the vendor event API does on allocation failure.
+		// The owner delivers queued notifications after the station call
+		// returns, so waiting here cannot free a record.
 		Fault(-3);
-		return 0x101;	// ESP_ERR_NO_MEM
+		return false;
 	}
 	record->Event = Event;
-	record->Size = Size;
-	if (Size)
+	record->Size = pData ? sizeof(WifiEvtData_t) : 0;
+	if (pData)
 	{
-		memcpy(record->Data, pData, Size);
+		record->Data = *pData;
 	}
 	CFifoPut(s_Queue);
 	Esp32WifiNotifyCheckStatus();
 
-	return 0;
+	return true;
 }
 
 bool Esp32WifiNotifyProcess(void)
@@ -188,7 +135,7 @@ bool Esp32WifiNotifyProcess(void)
 		CFifoRelease(s_Queue, 1);
 		// Release before invoking the owner: it may issue a command which
 		// posts another event. The local copy stays valid until it returns.
-		s_Handler(record.Event, record.Size ? record.Data : nullptr,
+		s_Handler(record.Event, record.Size ? &record.Data : nullptr,
 				  record.Size, s_pContext);
 	}
 	s_Processing = false;
@@ -218,7 +165,6 @@ bool Esp32WifiNotifyInit(Esp32WifiOsi_t *pOsi, Esp32WifiNotifyHandler_t Handler,
 	s_IsFromIsr = pOsi->_is_from_isr;
 	s_Error = 0;
 	s_Ready = true;
-	pOsi->_event_post = Post;
 
 	return true;
 }

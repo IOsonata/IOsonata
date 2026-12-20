@@ -68,7 +68,6 @@ bool Esp32WifiProcess(void)
 	s_Processing = true;
 	WifiMacPacketProcess();
 	WifiMacPacketCheckStatus();
-	Esp32WifiTimerProcess();
 	Esp32WifiStaProcess();
 	s_Processing = false;
 	return Esp32WifiStaPending();
@@ -88,7 +87,7 @@ void WifiCheckStatus(void)
 	// This also detects a silent AP when no radio IRQ or IP tick arrives.
 	// This initial always-awake station has no low-power idle policy and owns
 	// no Timer device, alarm ISR, or alternate worker.
-	if (!s_Queued && (Esp32WifiStaPending() || Esp32WifiTimerDue()))
+	if (!s_Queued && Esp32WifiStaPending())
 	{
 		s_Queued = true;
 		if (!WifiEvtQue(0, nullptr, Run))

@@ -5,7 +5,7 @@
 
 Runs the native association/WPA/IP integration, existing component checks,
 generic protocol/recovery checks, then the real firmware compile/link check.
-Saves each command's output and a JSON result list. Requires the pinned radio package and lwIP beside IOsonata,
+Saves each command's output and a JSON result list. Requires external/esp32-ble (install_esp32_ble.py) and lwIP beside IOsonata,
 GCC/G++, OpenSSL development files, pyelftools, Unicorn and cryptography.
 These checks do not invoke Eclipse or establish board/radio timing results.
 """
@@ -41,7 +41,6 @@ def main():
     commands.append(('packet_format', [sys.executable, str(ROOT / 'tests/esp32/test_wifi_mac_packet_format.py'), '--sanitize']))
     commands += [(name, [sys.executable, str(ROOT / path)]) for name, path in (
         ('frames', 'tests/esp32/run_wifi.py'),
-        ('crypto', 'tests/esp32/run_wifi_crypto.py'),
         ('device', 'tests/esp32/run_wifi_device.py'),
         ('ip_packets', 'tests/net/run.py'),
         ('application_setup', 'tests/esp32/run_wifi_demo.py'))]

@@ -38,13 +38,11 @@ SOFTWARE.
 #include "coredev/timer.h"
 #include "net/wifi.h"
 #include "wifi_esp32c6.h"
-#include "wifi_crypto_esp32c6.h"
+#include "wifi_osi_esp32c6.h"
 
 typedef struct {
 	const Esp32WifiMemPool_t *pPools;
 	uint32_t PoolCount;
-	const TimerCfg_t *pTimerCfg;
-	const Esp32WifiCrypto_t *pCrypto;	//!< nullptr selects the IOsonata Crypto adapter.
 	char Country[3];
 	DevIntrfEvtHandler_t EvtCB;
 	Esp32WifiNotifyHandler_t Notify;
@@ -94,7 +92,6 @@ typedef struct __Esp32_Wifi_Network {
 
 typedef WifiScanResult_t Esp32WifiAccessPoint_t;
 
-WIFI_SECURITY Esp32WifiSecurity(int AuthMode);
 
 // Private bring-up commands on the same foreground owner as Init. Return zero
 // when accepted, positive argument errors, or negative ownership/state
@@ -120,6 +117,9 @@ int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, Esp32WifiAccessPoint_t *pRe
 // descriptions and configuration are copied; callbacks must outlive the owner.
 // WPA2-Personal/CCMP only, with optional/required PMF. No IP is started here.
 // Notification handlers queue lifecycle requests instead of calling inline.
+// Queue one station event for the notification receiver. pData is nullptr
+// for an event without data.
+bool Esp32WifiNotifyPost(int32_t Event, const WifiEvtData_t *pData);
 bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg);
 
 // Stop IP and finish interface transfers first. Reset DMA before releasing

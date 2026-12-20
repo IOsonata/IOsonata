@@ -2537,11 +2537,6 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_irq_esp32c6.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/net/wifi_timer_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_timer_esp32c6.cpp</locationURI>
-		</link>
-		<link>
 			<name>src/net/wifi_log_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_log_esp32c6.cpp</locationURI>
@@ -2567,6 +2562,16 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/net/wifi_evt.cpp</locationURI>
 		</link>
 		<link>
+			<name>include/net/wifi_wpa.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/wifi_wpa.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_wpa.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/wifi_wpa.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/net/wifi_phy_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_phy_esp32c6.cpp</locationURI>
@@ -2587,102 +2592,12 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_reg_esp32c6.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/net/wifi_crypto_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_crypto_esp32c6.cpp</locationURI>
-		</link>
-		<link>
-			<name>include/net/wifi_crypto_esp32c6.h</name>
-			<type>1</type>
-			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_crypto_esp32c6.h</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/rsn_supp/wpa.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/rsn_supp/wpa.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/rsn_supp/pmksa_cache.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/rsn_supp/pmksa_cache.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/rsn_supp/wpa_ie.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/rsn_supp/wpa_ie.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/common/wpa_common.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/common/wpa_common.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/utils/common.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/utils/common.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/utils/wpabuf.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/utils/wpabuf.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/crypto/sha1.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/crypto/sha1.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/crypto/sha256.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/crypto/sha256.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/crypto/sha1-prf.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/crypto/sha1-prf.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/crypto/sha256-prf.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/crypto/sha256-prf.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/crypto/aes-wrap.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/crypto/aes-wrap.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/crypto/aes-unwrap.c</name>
-			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/external/esp32-wifi/wpa/src/crypto/aes-unwrap.c</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/wifi_wpa_os_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_wpa_os_esp32c6.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/wifi_wpa_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_wpa_esp32c6.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/wifi_wpa_crypto_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_wpa_crypto_esp32c6.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/wifi_request_esp32c6.cpp</name>
+			<name>src/net/wifi_request_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_request_esp32c6.cpp</locationURI>
 		</link>
 		<link>
-			<name>include/net/wifi_wpa_esp32c6.h</name>
-			<type>1</type>
-			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_wpa_esp32c6.h</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/wifi_device_esp32c6.cpp</name>
+			<name>src/net/wifi_device_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_device_esp32c6.cpp</locationURI>
 		</link>
@@ -2737,44 +2652,9 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_sta_frame_esp32c6.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/net/wpa</name>
-			<type>2</type>
-			<locationURI>virtual:/virtual</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor</name>
-			<type>2</type>
-			<locationURI>virtual:/virtual</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/common</name>
-			<type>2</type>
-			<locationURI>virtual:/virtual</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/crypto</name>
-			<type>2</type>
-			<locationURI>virtual:/virtual</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/rsn_supp</name>
-			<type>2</type>
-			<locationURI>virtual:/virtual</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/vendor/utils</name>
-			<type>2</type>
-			<locationURI>virtual:/virtual</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/wifi_station_esp32c6.cpp</name>
+			<name>src/net/wifi_station_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_station_esp32c6.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/wpa/wifi_wpa_driver_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_wpa_driver_esp32c6.cpp</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>

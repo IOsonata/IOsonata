@@ -40,17 +40,6 @@ SOFTWARE.
 #include <stddef.h>
 #include <stdint.h>
 
-// Writable storage required by the pinned legacy timer callbacks. Keep this
-// separate from the caller's callback/context/deadline data. Expire and pArg
-// are owned by the Wi-Fi timer adapter until _timer_done returns.
-typedef struct {
-	void *pNext;
-	uint32_t Expire;
-	uint32_t Period;
-	void (*Function)(void *);
-	void *pArg;
-} Esp32WifiEtsTimer_t;
-
 // ESP-IDF v5.5.1, commit fcae32885b0296b32044cb99ecbdc50d98dddb83,
 // components/esp_wifi/include/esp_private/wifi_os_adapter.h, C6 layout.
 // The following ABI structure is from Espressif Systems (Shanghai) CO LTD,
@@ -279,19 +268,18 @@ enum ESP32_WIFI_EVT {
 typedef void (*Esp32WifiNotifyHandler_t)(int32_t Event, const void *pData,
 										 size_t Size, void *pContext);
 
-// Bind the station's notification receiver before vendor startup. Post copies
-// data into eight fixed records, then queues delivery through WifiEvtQue.
-// Posting and delivery belong to the same foreground owner. No callbacks run
-// within the vendor post call. Data is valid only during Handler; it is the
-// pinned vendor event structure, not a public generic Wi-Fi data format.
+// Bind the station's notification receiver. Esp32WifiNotifyPost, declared in
+// wifi_station_esp32c6.h with the event data type, copies the
+// event data into one of eight fixed records and queues delivery through
+// WifiEvtQue. Posting and delivery belong to the same foreground owner. No
+// handler runs within the post call. Data is a WifiEvtData_t, or nullptr for
+// an event without data, and is valid only during Handler.
 bool Esp32WifiNotifyInit(Esp32WifiOsi_t *pOsi, Esp32WifiNotifyHandler_t Handler,
 						void *pContext);
 
-// After a vendor command, the station checks for lost/unsupported events:
-// 0 = ready, -1 = uninitialized, -2 = invalid arguments/context,
-// -3 = notification storage exhausted, -4 = unsupported event.
-// Faults stay recorded until shutdown and initialization. A full notification
-// queue returns ESP_ERR_NO_MEM immediately, including an infinite vendor wait.
+// The station checks for lost events: 0 = ready, -1 = uninitialized,
+// -2 = posted from an interrupt, -3 = notification storage exhausted.
+// Faults stay recorded until shutdown and initialization.
 int32_t Esp32WifiNotifyStatus(void);
 
 // Run only after vendor calls have returned, never inside their wait/lock
@@ -304,22 +292,6 @@ void Esp32WifiNotifyCheckStatus(void);
 // handler runs or in an ISR. A queued delivery must drain before reinitializing;
 // it becomes harmless after shutdown and does not retain the old context.
 bool Esp32WifiNotifyShutdown(void);
-
-// Upstream WPA eloop deadlines run on the station foreground owner. The
-// retained TimerCfg argument is unused. No TimerInit, trigger, ISR or additional
-// counter is allocated; timestamps read the already-running C6 SYSTIMER.
-struct __Timer_Config;
-bool Esp32WifiTimerInit(Esp32WifiOsi_t *pOsi, const struct __Timer_Config *pCfg);
-bool Esp32WifiTimerShutdown(void);
-
-#define ESP32_WIFI_TIMER_COUNT 64
-
-// 0 = ready, -1 = uninitialized/invalid callback, -2 = records exhausted,
-// -3 = arm without a registered owner. Errors persist until initialization.
-int32_t Esp32WifiTimerStatus(void);
-// At most one expiry per record per call. Only WPA uses these callbacks;
-// station scan/authentication/beacon deadlines are ordinary elapsed checks.
-void Esp32WifiTimerProcess(void);
 
 // Private station memory configuration. Blocks are eight-byte aligned and
 // supplied from exclusively owned HP SRAM. Sizes are in nondecreasing order;
@@ -344,7 +316,7 @@ typedef struct {
 bool Esp32WifiMemoryInit(Esp32WifiOsi_t *pOsi,
 						 const Esp32WifiMemPool_t *pPools, uint32_t Count);
 
-// Run bounded MAC, WPA deadlines and station work on the foreground owner.
+// Run bounded MAC and station work on the foreground owner.
 // Returns whether another dispatch is needed. Called by WifiCheckStatus and
 // by the frame interface during synchronous IP socket waits. It never drains
 // unrelated application events or delivers public station notifications inline.
