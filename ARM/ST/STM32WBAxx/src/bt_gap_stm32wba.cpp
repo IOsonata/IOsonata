@@ -765,7 +765,7 @@ bool BtGapScanInit(BtGapScanCfg_t * const pCfg)
 		BT_GAP_HCI_SCAN_ACTIVE : BT_GAP_HCI_SCAN_PASSIVE;
 	s_GapWba.ScanInterval = interval;
 	s_GapWba.ScanWindow = window;
-	s_GapWba.ScanFilterDup = 1;
+	s_GapWba.ScanFilterDup = pCfg->bNoDupFilter ? 0 : 1;
 
 	return true;
 }

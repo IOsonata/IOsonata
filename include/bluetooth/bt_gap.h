@@ -290,6 +290,9 @@ typedef struct __Bt_Gap_Scan_Cfg {
 	BtGapScanParam_t Param;		//!< Scan parameters
 	uint8_t BaseUid[16];		//!< Base UUID to look for
 	uint16_t ServUid;			//!< Service Uid to look for
+	bool bNoDupFilter;			//!< true - report every received packet, controller duplicate filter off.
+								//!< false (default) - controller drops repeated reports from the same advertiser.
+								//!< SoftDevice ports have no duplicate filter and report every packet
 } BtGapScanCfg_t;
 
 typedef struct __Bt_Gap_Config {

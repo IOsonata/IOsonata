@@ -52,7 +52,7 @@ using tBleStatus = uint8_t;
 #define CONFIG_DATA_RANDOM_ADDRESS_OFFSET 0x2e
 #define CONFIG_DATA_RANDOM_ADDRESS_LEN 6
 static struct { uint16_t ScanInterval, ScanWindow; uint8_t ScanType, ScanFilterDup; } s_GapWba;
-static uint8_t s_OwnAddrType, addressType;
+static uint8_t s_OwnAddrType, addressType, filterDup;
 static bool s_bRandomAddrSet;
 static uint8_t randomAddr[6];
 static bool s_bScanning;
@@ -62,7 +62,7 @@ static uint8_t configStatus;
 static uint8_t hci_read_bd_addr(uint8_t *p) { memset(p, 0x12, 6); return 0; }
 static uint8_t aci_hal_write_config_data(uint8_t off, uint8_t len, const uint8_t *p) { assert(off == 0x2e && len == 6); memcpy(randomAddr, p, 6); return configStatus; }
 struct Scan_Param_Phy_t { uint8_t Scan_Type; uint16_t Scan_Interval, Scan_Window; };
-static uint8_t aci_gap_start_scan(uint8_t, uint8_t, uint8_t own, uint8_t, uint16_t, uint16_t, uint8_t, uint8_t, Scan_Param_Phy_t *) { addressType = own; return 0; }
+static uint8_t aci_gap_start_scan(uint8_t, uint8_t, uint8_t own, uint8_t dup, uint16_t, uint16_t, uint8_t, uint8_t, Scan_Param_Phy_t *) { addressType = own; filterDup = dup; return 0; }
 static uint8_t aci_gap_terminate_gap_proc(uint8_t proc) { assert(proc == GAP_OBSERVATION_PROC); scanStops++; return scanStopStatus; }
 void BtScanEnded() { s_bScanning = false; }
 '''
@@ -97,7 +97,13 @@ int main() {
  assert(BtGapScanStart(nullptr, 0) && addressType == 1);
  sc.Param.OwnAddrType = BTADDR_TYPE_PUBLIC;
  assert(BtGapScanInit(&sc));
- assert(BtGapScanStart(nullptr, 0) && addressType == 0);
+ assert(BtGapScanStart(nullptr, 0) && addressType == 0 && filterDup == 1);
+ sc.bNoDupFilter = true;
+ assert(BtGapScanInit(&sc));
+ assert(BtGapScanStart(nullptr, 0) && filterDup == 0);
+ sc.bNoDupFilter = false;
+ assert(BtGapScanInit(&sc));
+ assert(BtGapScanStart(nullptr, 0) && filterDup == 1);
  sc.Param.OwnAddrType = BTADDR_TYPE_RAND;
  configStatus = 1;
  assert(BtGapScanInit(&sc) && s_OwnAddrType == 1); // already configured: no rewrite
@@ -119,4 +125,4 @@ with tempfile.TemporaryDirectory() as temp:
     for opt in ['-O0', '-O2']:
         subprocess.run(['g++', '-std=c++17', opt, '-fsanitize=undefined', '-fno-sanitize-recover=all', '-I' + str(ROOT / 'include'), str(p / 'test.cpp'), '-o', str(p / 'test')], check=True)
         subprocess.run([str(p / 'test')], check=True)
-        print('PASS WBA GAP:', opt, 'interval bounds, active reconfiguration, address selection, scan stop')
+        print('PASS WBA GAP:', opt, 'interval bounds, active reconfiguration, address selection, duplicate filter, scan stop')

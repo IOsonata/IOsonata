@@ -132,6 +132,12 @@ For scanning:
 4. Implement `BtAppScanReport()`; return true to continue scanning or false
    to stop.
 
+The controller duplicate filter is on by default: repeated reports from the
+same advertiser are dropped. Set `bNoDupFilter` in `BtGapScanCfg_t` when every
+packet is needed, for example when one advertiser sends changing data such as
+Bluetooth Mesh. SoftDevice ports have no duplicate filter and report every
+packet.
+
 Copy report data that must outlive the callback. Parse advertising lengths
 before reading records. The SDC scan initialization reference also selects
 controller scan support at link time.

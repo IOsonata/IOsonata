@@ -320,6 +320,54 @@ void TestScanClampWindowLeInterval()
 	}
 }
 
+// LE Set Extended Scan Enable 7.8.65: Enable(1) Filter_Duplicates(1)
+// Duration(2) Period(2). A zeroed configuration keeps the duplicate filter
+// on; bNoDupFilter turns it off so packets from one advertiser that differ
+// only by their data are all reported.
+void TestScanDupFilter()
+{
+	uint8_t addr[6] = {};
+	Setup(BTADDR_TYPE_PUBLIC, addr);
+
+	BtGapScanCfg_t cfg = MakeScanCfg(100, 100);
+	CHECK(BtGapScanInit(&cfg) == true);
+	CHECK(BtGapScanStart(nullptr, 0) == true);
+
+	const CapturedCmd *se = FindCmd(BT_HCI_CMD_CTLR_SET_EXT_SCAN_ENABLE);
+	CHECK(se != nullptr);
+	if (se != nullptr)
+	{
+		CHECK(se->Param[0] == 1);
+		CHECK(se->Param[1] == 1);
+	}
+
+	Setup(BTADDR_TYPE_PUBLIC, addr);
+	cfg.bNoDupFilter = true;
+	CHECK(BtGapScanInit(&cfg) == true);
+	CHECK(BtGapScanStart(nullptr, 0) == true);
+
+	se = FindCmd(BT_HCI_CMD_CTLR_SET_EXT_SCAN_ENABLE);
+	CHECK(se != nullptr);
+	if (se != nullptr)
+	{
+		CHECK(se->Param[0] == 1);
+		CHECK(se->Param[1] == 0);
+	}
+
+	// Back to the default for the next scan configuration.
+	Setup(BTADDR_TYPE_PUBLIC, addr);
+	cfg.bNoDupFilter = false;
+	CHECK(BtGapScanInit(&cfg) == true);
+	CHECK(BtGapScanStart(nullptr, 0) == true);
+
+	se = FindCmd(BT_HCI_CMD_CTLR_SET_EXT_SCAN_ENABLE);
+	CHECK(se != nullptr);
+	if (se != nullptr)
+	{
+		CHECK(se->Param[1] == 1);
+	}
+}
+
 // --- Link procedures on an established connection ---
 //
 // LE Read PHY 7.8.47, LE Set PHY 7.8.49 and LE Set Data Length 7.8.33. The
@@ -630,6 +678,7 @@ int main()
 	TestScanClampLower();
 	TestScanClampUpper();
 	TestScanClampWindowLeInterval();
+	TestScanDupFilter();
 	TestReadPhyEnumToMask();
 	TestReadPhyRejectsUnknownValue();
 	TestReadPhyRefusesBadArguments();
