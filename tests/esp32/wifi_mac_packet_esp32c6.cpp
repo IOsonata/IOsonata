@@ -458,6 +458,9 @@ static void MacPrintCapture(const char *pStage)
 	{
 		SysLogPrintf(SysLogGet(), "%s [%08lx]=%08lx\r\n", pStage,
 			(unsigned long)(MAC_BASE + s_DumpRegisters[i]), (unsigned long)s_DumpValues[i]);
+		// At the bench's 1 Mbaud, one millisecond drains this complete line.
+		// Pace the snapshot instead of overrunning the bounded log storage.
+		msDelay(1);
 	}
 	for (i = 0; i < MAC_RX_COUNT; i++)
 	{
@@ -465,6 +468,7 @@ static void MacPrintCapture(const char *pStage)
 			pStage, i, (unsigned long)(uintptr_t)&s_RxDesc[i],
 			(unsigned long)s_DumpDescriptors[i][0], (unsigned long)s_DumpDescriptors[i][1],
 			(unsigned long)s_DumpDescriptors[i][2]);
+		msDelay(1);
 	}
 }
 
@@ -861,10 +865,9 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	Esp32C6WifiClockEnable();
 	s_bClocks = true;
 	Esp32C6WifiReset();
-	// Reset has RX enabled on the tested C6. Clear it before binding memory.
+	// Preserve the reset state through calibration and the ready request,
+	// as in the board-validated WifiMacProbe. No DMA list is bound yet.
 	MacWrite(MAC_IRQ_ENABLE, 0);
-	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
-	MacModify(MAC_CONTROL, 0, 0xF0);
 	Esp32C6WifiPhyClockEnable();
 	Esp32PhyEnable();
 	s_bPhy = true;
@@ -878,7 +881,6 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	{
 		return false;
 	}
-	phy_wifi_enable_set(1);
 	// CPU1 is reserved by this standalone bench; UART0 uses CPU2.
 	if (!Esp32EnableSourceIrq(MAC_IRQ_SOURCE, MAC_IRQ_CPU, 1, MacInterrupt))
 	{
@@ -899,26 +901,39 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	msDelay(2); // Drain the checkpoint before entering synchronous vendor PHY code.
 	s_bActive = false;
 	MacWrite(MAC_IRQ_ENABLE, 0);
-	MacWrite(0xC44, 0);
-	MacWrite(0xC30, 0);
-	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
-	MacModify(MAC_CONTROL, 0, 0xF0);
-	// Reset before replacing DMA descriptors; do not assume RX-disable drains.
-	Esp32C6WifiReset();
-	if (s_bBuffers && !MacGuards())
+	if (s_bBuffers)
 	{
-		MacFail("DMA guard overwritten before channel change");
-		return false;
+		MacWrite(0xC44, 0);
+		MacWrite(0xC30, 0);
+		MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
+		MacModify(MAC_CONTROL, 0, 0xF0);
+		// Reset terminates old DMA before replacing descriptors. The first
+		// channel has no old list and keeps the calibrated startup state.
+		Esp32C6WifiReset();
+		if (!MacGuards())
+		{
+			MacFail("DMA guard overwritten before channel change");
+			return false;
+		}
 	}
 	MacWrite(MAC_IRQ_ENABLE, 0);
-	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
-	MacModify(MAC_CONTROL, 0, 0xF0);
+	// hal_init requests ready with the reset MAC/RX controls. Applying the
+	// MAC stop bits here, before the handshake, failed on the C6 board.
+	SysLogPrintf(SysLogGet(), "BEGIN MAC ready; control=%08lx RX=%08lx ready=%08lx\r\n",
+		(unsigned long)MacRead(MAC_CONTROL), (unsigned long)MacRead(MAC_RX_CONTROL),
+		(unsigned long)MacRead(MAC_READY));
 	MacModify(MAC_READY, 0, 2);
 	if (!MacWait(MAC_READY, 1, 1))
 	{
 		MacFail("MAC ready timeout");
 		return false;
 	}
+	SysLogPrintf(SysLogGet(), "PASS MAC ready; value=%08lx\r\n",
+		(unsigned long)MacRead(MAC_READY));
+	// Only after ready, stop RX/MAC while configuring and binding the list.
+	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
+	MacModify(MAC_CONTROL, 0, 0xF0);
+	phy_wifi_enable_set(1);
 	chip_v7_set_chan(Channel, 0);
 	MacPacketInit();
 	MacBuffersInit();

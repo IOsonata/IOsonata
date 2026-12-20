@@ -5,11 +5,33 @@ acceptance block. This managed IOcomposer project links IOsonata and the retaine
 Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
 `libespnow.a` or `libmesh.a`, and does not call their MAC functions.
 
-**Status: implementation and Debug/Release managed builds complete; packet
-hardware acceptance NOT RUN.** The earlier
+**Status: the first packet-test board run failed at MAC-ready. The startup
+sequence is corrected; hardware confirmation is pending.** The earlier
 [WifiMacProbe startup result](../WifiMacProbe/README.md) establishes PHY calibration
 and MAC-ready on the maintainer's C6, raw revision 1. It does not establish RX,
 TX, interrupts or the packet settings introduced here.
+
+The [first packet-test log](results/c6-packet-ready-failure-2026-12-20.txt), reported
+after commit `1f58903`, shows a MAC-ready timeout before DMA setup; PHY calibration
+and cleanup both passed. The exact flashed configuration was not
+reported. Some fault-dump lines are truncated in the supplied log; they are
+preserved as received.
+
+That implementation stopped MAC/RX before requesting ready and unnecessarily
+reset MAC again between calibration and the first channel. The corrected first
+channel follows WifiMacProbe: reset, calibrate, request ready with reset controls,
+then stop RX/MAC while configuring and binding descriptors. Later channel changes
+still reset MAC to terminate old DMA, but request ready before applying stop bits
+again. PHY Wi-Fi enable is also deferred until ready. Each channel prints the
+control values before the request and a separate ready result. The 10 ms ready
+deadline is unchanged.
+
+The bench now selects the UART's existing non-dropping FIFO mode and paces the
+register/descriptor dump at one line per millisecond at 1 Mbaud. This corrects
+the diagnostic's output configuration; UART and SysLog implementations are
+unchanged. No packet hardware PASS is claimed from the corrected managed builds.
+The [corrected build record](results/managed-ready-fix-2026-12-20.json) contains
+Debug/Release image hashes, unchanged MCU archive hashes and the checks run.
 
 ## Build and run
 

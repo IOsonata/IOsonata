@@ -69,6 +69,7 @@ static const UARTCfg_t s_UartCfg = {
 	.StopBits = 1,
 	.FlowControl = UART_FLWCTRL_NONE,
 	.bIntMode = true,
+	.bFifoBlocking = true,
 	.TxMemSize = sizeof(s_UartTx),
 	.pTxMem = s_UartTx,
 };

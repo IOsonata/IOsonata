@@ -41,6 +41,23 @@ station state, association/BSSID filtering, key installation, aggregates, HT/HE
 transmission and coexistence scheduling. The test initializes the common engine
 state needed for legacy discovery without presenting those features as complete.
 
+### Ready ordering established by the first board runs
+
+WifiMacProbe passed the ready request with `+C00 = 0` and `+080 = 0x80000000`,
+with reset before PHY calibration and no intervening reset. The first packet
+test instead stopped MAC/RX before ready and reset again after calibration; its
+ready request timed out. The supplied [failure log](results/c6-packet-ready-failure-2026-12-20.txt)
+does not isolate which changed operation caused the timeout. The pinned
+`hal_init` also requests ready before `mac_txrx_init` disables RX.
+
+The corrected first-channel order preserves the passing probe sequence. No
+descriptor has been bound at that point. After the ready acknowledgement,
+RX/MAC are stopped, PHY Wi-Fi is enabled, channel/settings are applied, and the
+descriptor list is bound before RX/MAC restart. Subsequent channel changes keep
+the reset that terminates old DMA, leave the reset controls untouched through
+ready, then stop RX/MAC for configuration. New hardware logs must confirm both
+the first channel and repeated channel changes; the software build cannot do so.
+
 ## RX ownership and metadata
 
 `wDev_Rxbuf_Init`, `wdevProcessRxSucDataAll`, `wDev_ProcessRxSucData` and
