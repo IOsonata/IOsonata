@@ -250,7 +250,10 @@ static void ScanChoices()
 	WifiEvtData_t data = {};
 	unsigned connects = s_Connects;
 	unsigned i;
+	size_t logStart;
 	const char *special = "Hoan\xe2\x80\x99s iPhone";
+	const char *passwords[] = {"01234567", "12345678", "00000000", "98765432"};
+	const char *endings[] = {"\r\n", "\n\r", "\r\r\n", "\n\n"};
 
 	for (i = 0; i < 32; i++)
 	{
@@ -280,6 +283,39 @@ static void ScanChoices()
 	assert(!strcmp(s_Captured.Ssid, special));
 	assert(!s_Captured.bBssid && s_Captured.Channel == 0);
 	EmptyInput();
+	// Eight digits are a valid WPA2 passphrase, including leading zeros.
+	for (i = 0; i < 4; i++)
+	{
+		logStart = s_TestLog.size();
+		Feed(std::string("dc") + endings[i] + "10" + endings[i]);
+		assert(s_InputState == STATION_INPUT_PASSWORD);
+		assert(s_TestLog.substr(logStart).find("rejected") == std::string::npos);
+		assert(s_TestLog.substr(logStart).find("Use 8-63") == std::string::npos);
+		s_TestRx = std::string(passwords[i]) + endings[i];
+		s_RxOffset = 0;
+		Report(0, nullptr);
+		assert(s_InputState == STATION_INPUT_COMMAND && s_WaitConnect);
+		assert(!strcmp(s_Captured.Password, passwords[i]));
+		assert(!strcmp(s_Captured.Ssid, special));
+		assert(s_TestLog.find(passwords[i]) == std::string::npos);
+		EmptyInput();
+	}
+	// Failure diagnostics distinguish length from extra bytes without secrets.
+	Feed("dc\n10\n");
+	connects = s_Connects;
+	Feed("0123456\n");
+	assert(s_TestLog.find("Password rejected: retained=7 printable characters, control/non-ASCII-input=0, over-64-characters=0") != std::string::npos);
+	Feed("01234567\t\n");
+	assert(s_TestLog.find("Password rejected: retained=8 printable characters, control/non-ASCII-input=1, over-64-characters=0") != std::string::npos);
+	Feed(std::string("01234567") + char(0x80) + "\n");
+	Feed(std::string(65, '1') + "\n");
+	assert(s_TestLog.find("Password rejected: retained=64 printable characters, control/non-ASCII-input=0, over-64-characters=1") != std::string::npos);
+	assert(s_InputState == STATION_INPUT_PASSWORD && s_Connects == connects);
+	EmptyInput();
+	// A clean retry has no stale failure flags and preserves leading zeros.
+	Feed("01234567\n");
+	assert(s_Connects == connects + 1 && !strcmp(s_Captured.Password, "01234567"));
+	assert(s_TestLog.find("01234567") == std::string::npos);
 	Feed("dc\n32\nlocal-secret\n");
 	assert(strlen(s_Captured.Ssid) == 32 && s_Captured.Ssid[0] == 'z');
 	// Manual entry still accepts numeric names and literal '#' punctuation.
@@ -310,6 +346,12 @@ static void ScanChoices()
 	Report(0, nullptr);
 	Feed("c\n");
 	assert(s_ScanCount == 0 && s_InputState == STATION_INPUT_SSID);
+	Feed("manual\n01234567\n");
+	assert(s_InputState == STATION_INPUT_COMMAND && s_WaitConnect);
+	assert(!strcmp(s_Captured.Password, "01234567"));
+	assert(!strcmp(s_Captured.Ssid, "manual"));
+	assert(s_TestLog.find("01234567") == std::string::npos);
+	Feed("dc\n");
 	Feed(std::string(1, char(3)));
 	EmptyCredentials();
 	s_TestScanWorks = true;
@@ -433,7 +475,7 @@ int main()
 	assert(s_TestQueued && s_TestIpTicks == 10);
 	Tick(100);
 	Dispatch();
-	puts("station console: UTF-8 editing, exact SSID bytes, numbered scan selection, input bounds, CRLF, paste, no password echo, cancellation, reconnect, close PASS");
+	puts("station console: eight-digit passwords, line endings, refusal diagnostics, UTF-8 editing, exact SSID bytes, numbered scan selection, input bounds, paste, no password echo, cancellation, reconnect, close PASS");
 	puts("station startup: one C6 alarm, shared IP/console events, close/retry tick PASS");
 	return 0;
 }

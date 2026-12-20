@@ -78,6 +78,16 @@ CRLF are accepted; backspace removes one complete UTF-8 character, and Escape
 or Ctrl-C cancels and clears the partial credentials. A pasted SSID/password
 pair of lines is accepted at the manual SSID prompt. Passwords remain 8-63
 printable ASCII characters or 64 hexadecimal PMK digits and are never echoed.
+An eight-digit password is valid, including leading zeros; no letter or symbol
+is required. Empty lines at the password prompt are ignored, including extra
+line terminators following the SSID/network selection.
+
+If input is rejected, the console prints the retained character count and
+separate flags for control/non-ASCII input and excess length. A flag of `1`
+means that condition occurred somewhere on the line. The password and rejected
+byte values are never printed. These flags remain set until the line is
+submitted or cancelled, so an invalid/truncated password cannot be silently
+accepted. Re-enter the complete password after a rejection.
 After the password line, connection and DHCP start automatically. To leave the
 station idle after scanning, cancel at the credential prompt.
 
@@ -238,3 +248,12 @@ example, its tests and documentation. The same managed MCU libraries are used.
 Console tests cover punctuation, spaces, 2/3/4-byte UTF-8 editing, byte-length
 limits, scan selection/replacement, cancellation and password non-disclosure.
 The special-character board case and DHCP still require the maintainer's test.
+
+The [password input investigation](results/station-password-2026-12-20.json)
+records the later report of an eight-digit password being rejected. Eight-digit
+ASCII passwords pass the previous and current application tests; the board's
+exact input failure is not yet reproduced. Extra line terminators could produce
+a password error before any password was entered; that separate console defect
+is corrected. The new refusal diagnostics distinguish missing characters,
+unsupported input and excess length without displaying the password. The UART,
+Wi-Fi validation and all other MCU library code remain unchanged.

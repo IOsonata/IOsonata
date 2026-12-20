@@ -55,6 +55,11 @@ enum StationInput {
 	STATION_INPUT_PASSWORD,
 };
 
+enum StationInputError {
+	STATION_INPUT_BAD_CHAR = 1,
+	STATION_INPUT_TOO_LONG = 2,
+};
+
 alignas(4) uint8_t g_AppEvtHandlerQueMem[APPEVT_HANDLER_QUE_MEMSIZE(32)];
 static const IOPinCfg_t s_UartPins[] = UART_PINS;
 alignas(4) static uint8_t s_UartTx[CFIFO_MEMSIZE(2048)];
@@ -142,7 +147,7 @@ static WifiNetworkCfg_t s_Network = {
 static StationInput s_InputState;
 static char s_Input[WIFI_PASSWORD_SIZE];
 static unsigned s_InputLength;
-static bool s_InputInvalid;
+static uint8_t s_InputInvalid;
 static bool s_SkipLf;
 
 static void Wipe(void *pData, size_t Length)
@@ -159,7 +164,7 @@ static void InputClear(void)
 {
 	Wipe(s_Input, sizeof(s_Input));
 	s_InputLength = 0;
-	s_InputInvalid = false;
+	s_InputInvalid = 0;
 }
 
 static void CheckCrypto(void)
@@ -359,10 +364,14 @@ static void CredentialByte(uint8_t Value)
 	}
 	if (Value != '\r' && Value != '\n')
 	{
-		if (Value < 32 || (s_InputState != STATION_INPUT_SSID && Value > 126) ||
-			s_InputLength == limit)
+		if (Value < 32 || (s_InputState != STATION_INPUT_SSID && Value > 126))
 		{
-			s_InputInvalid = true;
+			s_InputInvalid |= STATION_INPUT_BAD_CHAR;
+			return;
+		}
+		if (s_InputLength == limit)
+		{
+			s_InputInvalid |= STATION_INPUT_TOO_LONG;
 			return;
 		}
 		s_Input[s_InputLength++] = (char)Value;
@@ -372,12 +381,14 @@ static void CredentialByte(uint8_t Value)
 		}
 		return;
 	}
+	// Blank lines and extra command terminators must not reject an empty
+	// password before the user has entered it. Validation still requires 8.
+	if (!s_InputLength && !s_InputInvalid)
+	{
+		return;
+	}
 	if (s_InputState == STATION_INPUT_SCAN)
 	{
-		if (!s_InputLength && !s_InputInvalid)
-		{
-			return;
-		}
 		valid = !s_InputInvalid;
 		for (i = 0; i < s_InputLength; i++)
 		{
@@ -405,15 +416,13 @@ static void CredentialByte(uint8_t Value)
 	}
 	if (s_InputState == STATION_INPUT_SSID)
 	{
-		// Ignore an empty command terminator after 'c', or blank input lines.
-		if (!s_InputLength && !s_InputInvalid)
-		{
-			return;
-		}
 		if (s_InputInvalid)
 		{
+			SysLogPrintf(SysLogGet(), "\r\nSSID rejected: retained=%u bytes, control-input=%u, over-32-bytes=%u.\r\n",
+				s_InputLength, !!(s_InputInvalid & STATION_INPUT_BAD_CHAR),
+				!!(s_InputInvalid & STATION_INPUT_TOO_LONG));
 			InputClear();
-			SysLogPrintf(SysLogGet(), "\r\nSSID must be 1-32 bytes. SSID: ");
+			SysLogPrintf(SysLogGet(), "Re-enter the complete SSID (1-32 bytes). SSID: ");
 			return;
 		}
 		memcpy(s_Network.Ssid, s_Input, s_InputLength + 1);
@@ -433,8 +442,11 @@ static void CredentialByte(uint8_t Value)
 	}
 	if (!valid)
 	{
+		SysLogPrintf(SysLogGet(), "\r\nPassword rejected: retained=%u printable characters, control/non-ASCII-input=%u, over-64-characters=%u.\r\n",
+			s_InputLength, !!(s_InputInvalid & STATION_INPUT_BAD_CHAR),
+			!!(s_InputInvalid & STATION_INPUT_TOO_LONG));
 		InputClear();
-		SysLogPrintf(SysLogGet(), "\r\nUse 8-63 printable characters or 64 hex PMK digits. Password: ");
+		SysLogPrintf(SysLogGet(), "Use 8-63 printable ASCII characters (digits allowed), or 64 hex PMK digits. Password: ");
 		return;
 	}
 	memcpy(s_Network.Password, s_Input, s_InputLength + 1);
