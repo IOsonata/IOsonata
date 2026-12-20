@@ -5,12 +5,38 @@ acceptance block. This managed IOcomposer project links IOsonata and the retaine
 Espressif PHY archive. It does not link `libpp.a`, `libnet80211.a`, `libcore.a`,
 `libespnow.a` or `libmesh.a`, and does not call their MAC functions.
 
-**Status: MAC-ready now passes on channels 1 through 11. No RX activity was
-observed; TX was skipped. The missing modem SRAM request and MAC block-enable
-step are corrected; their hardware confirmation is pending.** The earlier
+**Status: MAC-ready, modem SRAM policy setup and cleanup pass. RX still has no
+observed activity; TX was skipped. PHY channel selection now precedes MAC-ready,
+and hardware RX counters are logged automatically. This revision needs a board
+run; reception is not established.** The earlier
 [WifiMacProbe startup result](../WifiMacProbe/README.md) establishes PHY calibration
 and MAC-ready on the maintainer's C6, raw revision 1. It does not establish RX,
 TX, interrupts or the packet settings introduced here.
+
+The [latest board log](results/c6-packet-sram-no-rx-2026-12-20.txt), reported after
+`6cdc5a9`, confirms the bounded SRAM grant and exact policy restoration. MAC block
+stop bits were already zero on every channel; clearing them did not establish
+reception. Descriptors and RX interrupts remain unchanged. The flashed binary
+hash was not supplied. The nearby AP band/channel was not confirmed, so the log
+cannot distinguish an inactive receive path from no suitable signal.
+
+The startup audit found that the test selected the PHY channel after its ready
+handshake. In the pinned reference, `wifi_hw_start` calls `chm_init` (including
+PHY channel selection) before `ic_set_interrupt_handler` calls `hal_init` and
+requests ready. Channel selection temporarily disables AGC and forces TX/RX
+off. The test now completes that operation before ready, while preserving the
+reset MAC/RX controls that passed the earlier handshake tests. This is a
+source-order correction, not a board-confirmed explanation for zero RX.
+
+`PHY channel` prints Wi-Fi enable, TX/RX force control and active clock state.
+`MAC active` prints the controls after packet initialization. `RX HW`, `RX DROP`
+and `RX BB` report hardware counters at each channel exit, including channel 11,
+and on a fault. They can expose receive/abort/error activity even with no DMA
+completion. The final/fault dump also captures active radio clocks and PHY
+controls before reset. These diagnostics read state; they do not change clock,
+PHY, UART or interrupt drivers. The
+[managed build record](results/managed-rx-start-2026-12-20.json) records the checks
+and image hashes for this revision.
 
 The [second packet-test log](results/c6-packet-no-rx-2026-12-20.txt), reported
 after `77da0b6`, confirms the startup-order correction on every scanned channel
@@ -27,7 +53,8 @@ at `0x600A4CA8`, as in the pinned `hal_mac_init`. The log prints SRAM access,
 block-control readback and raw RX state at channel changes. Cleanup releases the
 SRAM request after resetting DMA and checks that the prior SRAM policy returned.
 These changes are confined to this test; System Core, PHY and driver code remain
-unchanged. The next board run must establish RX/TX operation.
+unchanged. The latest board run above confirms the policy settings but still
+does not establish RX/TX operation.
 The [DMA setup build record](results/managed-dma-fix-2026-12-20.json) contains
 the Debug/Release image hashes, DMA allocation addresses, unchanged MCU archive
 hashes and validation results for this correction.
@@ -43,9 +70,10 @@ reset MAC again between calibration and the first channel. The corrected first
 channel follows WifiMacProbe: reset, calibrate, request ready with reset controls,
 then stop RX/MAC while configuring and binding descriptors. Later channel changes
 still reset MAC to terminate old DMA, but request ready before applying stop bits
-again. PHY Wi-Fi enable is also deferred until ready. Each channel prints the
-control values before the request and a separate ready result. The 10 ms ready
-deadline is unchanged.
+again. That revision deferred PHY Wi-Fi enable and channel selection until after
+ready; the current revision moves those two operations before ready as described
+above. Each channel prints the control values before the request and a separate
+ready result. The 10 ms ready deadline is unchanged.
 
 The bench now selects the UART's existing non-dropping FIFO mode and paces the
 register/descriptor dump at one line per millisecond at 1 Mbaud. This corrects
@@ -65,7 +93,9 @@ Debug/Release image hashes, unchanged MCU archive hashes and the checks run.
 3. Flash `WifiMacPacketTest.bin` at offset `0x0` using the same Direct Boot
    procedure as WifiMacProbe. No ESP-IDF bootloader or partition table is used.
 4. Open UART0 at **1,000,000 baud, 8-N-1**, TX GPIO16 and RX GPIO17, and
-   power-cycle near a 2.4 GHz AP. No credentials or UART commands are required.
+   power-cycle near an AP confirmed to broadcast on **2.4 GHz, channel 1..11**.
+   An SSID alone does not identify its band or channel. No credentials or UART
+   commands are required.
 5. Capture the entire log through `PACKET BLOCK ...`. Allow about 20 seconds.
 
 The default scans channels 1 through 11. Set `WIFI_MAC_TEST_CHANNEL` in
@@ -78,7 +108,7 @@ but may not answer the wildcard probe request.
 
 | Stage | Required evidence |
 | --- | --- |
-| Initialize | Existing System Core service grants modem access to the bounded DMA allocation; PHY returns success; bounded MAC-ready handshake; RX list is bound and MAC block stops are cleared before enabling RX; existing IRQ service routes MAC source 0 to CPU1 |
+| Initialize | Existing System Core service grants modem access to the bounded DMA allocation; PHY returns success; channel selection completes before the bounded MAC-ready handshake; RX list is bound and MAC block stops are cleared before enabling RX; existing IRQ service routes MAC source 0 to CPU1 |
 | Beacon RX | Valid C6 metadata bounds, 802.11 beacon, bounded information elements and matching IEEE FCS; log includes BSSID, channel and RSSI |
 | RX exhaustion | Hold foreground RX processing for 1.5 seconds while hardware fills the eight descriptors; capture last/next and guards automatically |
 | RX recovery | Recycle completed descriptors and receive another beacon **after** the held frames have been processed |

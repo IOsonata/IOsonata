@@ -51,13 +51,14 @@ ready request timed out. The supplied [failure log](results/c6-packet-ready-fail
 does not isolate which changed operation caused the timeout. The pinned
 `hal_init` also requests ready before `mac_txrx_init` disables RX.
 
-The corrected first-channel order preserves the passing probe sequence. No
+The first ready-order correction preserved the passing probe sequence. No
 descriptor has been bound at that point. After the ready acknowledgement,
 RX/MAC are stopped, PHY Wi-Fi is enabled, channel/settings are applied, and the
 descriptor list is bound before RX/MAC restart. Subsequent channel changes keep
 the reset that terminates old DMA, leave the reset controls untouched through
 ready, then stop RX/MAC for configuration. The subsequent board run below
-confirms this sequence on the first channel and repeated channel changes.
+confirms this sequence on the first channel and repeated channel changes. The
+later channel-selection correction below places tuning before that handshake.
 
 The [next board run](results/c6-packet-no-rx-2026-12-20.txt), reported after
 `77da0b6`, confirms ready on every channel 1..11 and successful cleanup. It shows
@@ -90,6 +91,61 @@ vendor MAC functions to the image.
 SRAM policy and `+CA8` are included in fault/final snapshots. Channel changes
 also print raw event, next/last descriptor, first descriptor control and block
 control, so an absent interrupt can be distinguished from an untouched RX list.
+
+### Latest board result and receiver-start audit
+
+The [run reported after 6cdc5a9](results/c6-packet-sram-no-rx-2026-12-20.txt)
+confirms the SRAM region, attributes, master assignment and restoration.
+`+CA8` was zero before and after the clear on all eleven channels. There were
+still no RX events, descriptor completions or frames. The AP band/channel was
+not confirmed. Neither the SRAM request nor the block clear can be described as
+a demonstrated reception fix.
+
+The pinned `libnet80211.a` (same Wi-Fi revision, SHA-256
+`8e3458bd0d3f3f2c3cf950eb3aedcf22f8939b0103e8a12defd96a845df4e8f7`)
+shows `wifi_hw_start` calling `chm_init` before `ic_set_interrupt_handler`.
+`chm_init` selects the current channel through `chm_set_current_channel` and
+`chm_phy_change_channel.constprop.0`. `ic_set_interrupt_handler` then calls
+`hal_init`, whose first operation is the ready request. In retained `libphy.a`,
+`chip_v7_set_chan` disables AGC, forces TX/RX off, tunes the RF, releases that
+force and enables AGC. The packet test had performed this after ready. It now
+finishes PHY channel selection before requesting ready. MAC/RX stop bits are
+still applied only after ready, and old DMA is still reset before channel reuse.
+No archive MAC routine is called. Whether this order difference caused the
+missing RX remains a hardware question.
+
+The active clock masks were checked against ESP-IDF v5.5.1's C6
+`modem_syscon_struct.h`, `modem_syscon_ll.h` and `modem_clock_hal.c`. The current
+System Core requests Wi-Fi BB/MAC/APB bits `0x7FF` and FE bits `0x1E000`, matching
+those documented operations. This audit provides no basis to alter that driver.
+`phy_init_param_set(1)` also matches `components/esp_phy/src/phy_init.c`.
+
+The test now reads the following counters used by pinned `dbg_read_rx_count`
+and `esp_test_get_hw_rx_statistics`. It neither calls vendor diagnostics nor
+clears counters. Values are raw hardware counts at channel exit, not software
+frame counts or guaranteed monotonic totals across MAC resets or counter wraps.
+
+| Log field | MAC offset | Field width |
+| --- | --- | --- |
+| MPDU / receive end / data success | `+30C` / `+380` / `+37C` | Low 16 bits |
+| FCS error / abort | `+358` / `+354` | Low 16 bits |
+| Buffer full / FIFO overflow | `+360` / `+35C` | Low 16 bits |
+| BT block / frequency-hop error | `+384` / `+388` | Low 16 bits |
+| CCK AGC / OFDM receive error | `+310` / `+318` | Low 10 bits |
+| OFDM AGC exit / BB off | `+320` / `+324` | Low 10 bits |
+
+These counts can distinguish hardware receive errors from the absence of DMA
+completion. All-zero counts alone do not prove an empty channel or working RF.
+`BT-block` names the hardware error counter; it does not assert Bluetooth is
+running. Final/fault snapshots capture the counters before reset.
+
+Read-only radio snapshots include absolute addresses `0x600A9814` (clock gates),
+`0x600A980C` (clock-state map), `0x600A9810` (reset), `0x600A9818` (forced clocks),
+`0x600A981C` (PHY Wi-Fi enable), `0x600A0910` (TX/RX force control), `0x600AF018`
+(LP clocks) and `0x600AF020` (LP clock-state map). The PHY functions above identify
+Wi-Fi enable at bit1 of `0x600A981C` and the TX/RX force field at bits11:8 of
+`0x600A0910`. Register readback is diagnostic evidence, not proof of radio clocks
+or over-the-air reception. No production implementation changes accompany it.
 
 ## RX ownership and metadata
 

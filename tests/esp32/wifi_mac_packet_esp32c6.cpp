@@ -158,6 +158,18 @@ static const unsigned s_DumpRegisters[] = {
 static uint32_t s_DumpValues[sizeof(s_DumpRegisters) / sizeof(s_DumpRegisters[0])];
 static uint32_t s_DumpDescriptors[MAC_RX_COUNT][3];
 static uint32_t s_DumpRamValues[sizeof(s_RamAddress) / sizeof(s_RamAddress[0])];
+// Read-only diagnostics: active radio state and hardware RX counters remain
+// useful even when the packet engine produces no DMA completion or interrupt.
+static const uintptr_t s_RadioAddress[] = {
+	0x600A9814U, 0x600A980CU, 0x600A9810U, 0x600A9818U,
+	0x600A981CU, 0x600A0910U, 0x600AF018U, 0x600AF020U,
+};
+static uint32_t s_DumpRadioValues[sizeof(s_RadioAddress) / sizeof(s_RadioAddress[0])];
+static const unsigned s_RxCounterRegisters[] = {
+	0x30C, 0x380, 0x37C, 0x358, 0x354, 0x360, 0x35C,
+	0x384, 0x388, 0x310, 0x318, 0x320, 0x324,
+};
+static uint32_t s_DumpRxCounters[sizeof(s_RxCounterRegisters) / sizeof(s_RxCounterRegisters[0])];
 
 static void MacDispatch(uint32_t Evt, void *pCtx);
 
@@ -474,6 +486,39 @@ static void MacCapture(void)
 	{
 		s_DumpRamValues[i] = *(volatile uint32_t *)s_RamAddress[i];
 	}
+	for (i = 0; i < sizeof(s_RadioAddress) / sizeof(s_RadioAddress[0]); i++)
+	{
+		s_DumpRadioValues[i] = *(volatile uint32_t *)s_RadioAddress[i];
+	}
+	for (i = 0; i < sizeof(s_RxCounterRegisters) / sizeof(s_RxCounterRegisters[0]); i++)
+	{
+		s_DumpRxCounters[i] = MacRead(s_RxCounterRegisters[i]);
+	}
+}
+
+static void MacPrintRxCounters(void)
+{
+	// Widths and meanings come from the pinned dbg_read_rx_count and
+	// esp_test_get_hw_rx_statistics. Reads do not clear these counters.
+	SysLogPrintf(SysLogGet(), "RX HW ch=%u MPDU=%lu end=%lu ok=%lu FCS=%lu abort=%lu\r\n",
+		s_Channel, (unsigned long)(s_DumpRxCounters[0] & 0xFFFFU),
+		(unsigned long)(s_DumpRxCounters[1] & 0xFFFFU),
+		(unsigned long)(s_DumpRxCounters[2] & 0xFFFFU),
+		(unsigned long)(s_DumpRxCounters[3] & 0xFFFFU),
+		(unsigned long)(s_DumpRxCounters[4] & 0xFFFFU));
+	msDelay(1);
+	SysLogPrintf(SysLogGet(), "RX DROP ch=%u buffers=%lu FIFO=%lu BT-block=%lu freq-hop=%lu\r\n",
+		s_Channel, (unsigned long)(s_DumpRxCounters[5] & 0xFFFFU),
+		(unsigned long)(s_DumpRxCounters[6] & 0xFFFFU),
+		(unsigned long)(s_DumpRxCounters[7] & 0xFFFFU),
+		(unsigned long)(s_DumpRxCounters[8] & 0xFFFFU));
+	msDelay(1);
+	SysLogPrintf(SysLogGet(), "RX BB ch=%u CCK-AGC=%lu OFDM=%lu AGC-exit=%lu BB-off=%lu\r\n",
+		s_Channel, (unsigned long)(s_DumpRxCounters[9] & 0x3FFU),
+		(unsigned long)(s_DumpRxCounters[10] & 0x3FFU),
+		(unsigned long)(s_DumpRxCounters[11] & 0x3FFU),
+		(unsigned long)(s_DumpRxCounters[12] & 0x3FFU));
+	msDelay(1);
 }
 
 static void MacPrintCapture(const char *pStage)
@@ -502,6 +547,13 @@ static void MacPrintCapture(const char *pStage)
 			(unsigned long)s_RamAddress[i], (unsigned long)s_DumpRamValues[i]);
 		msDelay(1);
 	}
+	for (i = 0; i < sizeof(s_RadioAddress) / sizeof(s_RadioAddress[0]); i++)
+	{
+		SysLogPrintf(SysLogGet(), "%s RADIO [%08lx]=%08lx\r\n", pStage,
+			(unsigned long)s_RadioAddress[i], (unsigned long)s_DumpRadioValues[i]);
+		msDelay(1);
+	}
+	MacPrintRxCounters();
 }
 
 static void MacRxDiagnostic(size_t Length)
@@ -898,8 +950,8 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	Esp32C6WifiClockEnable();
 	s_bClocks = true;
 	Esp32C6WifiReset();
-	// Preserve the reset state through calibration and the ready request,
-	// as in the board-validated WifiMacProbe. No DMA list is bound yet.
+	// Leave the MAC/RX stop controls at their reset values for calibration.
+	// The ready request also requires them clear. No DMA list is bound yet.
 	MacWrite(MAC_IRQ_ENABLE, 0);
 	SysLogPrintf(SysLogGet(), "BEGIN modem SRAM; master=%08lx filter=%08lx paths=%08lx\r\n",
 		(unsigned long)s_RamBefore[0], (unsigned long)s_RamBefore[1],
@@ -948,12 +1000,15 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	}
 	if (s_bBuffers)
 	{
+		MacCapture();
 		SysLogPrintf(SysLogGet(), "RX STATE ch=%u event=%08lx next=%08lx last=%08lx first=%08lx blocks=%08lx\r\n",
 			s_Channel, (unsigned long)MacRead(MAC_IRQ_EVENT),
 			(unsigned long)MacRead(MAC_RX_NEXT), (unsigned long)MacRead(MAC_RX_LAST),
 			(unsigned long)s_Dma.RxDesc[0].Control, (unsigned long)MacRead(MAC_BLOCK_CONTROL));
+		MacPrintRxCounters();
 	}
 	SysLogPrintf(SysLogGet(), "BEGIN channel=%u packet initialization\r\n", Channel);
+	s_Channel = Channel;
 	msDelay(2); // Drain the checkpoint before entering synchronous vendor PHY code.
 	s_bActive = false;
 	MacWrite(MAC_IRQ_ENABLE, 0);
@@ -973,6 +1028,16 @@ bool WifiMacPacketChannel(uint8_t Channel)
 		}
 	}
 	MacWrite(MAC_IRQ_ENABLE, 0);
+	// wifi_hw_start selects the channel through chm_init before hal_init
+	// requests ready. Channel tuning disables AGC and forces TX/RX off;
+	// finish that PHY operation before establishing MAC-ready for this run.
+	phy_wifi_enable_set(1);
+	chip_v7_set_chan(Channel, 0);
+	SysLogPrintf(SysLogGet(), "PHY channel=%u WiFi=%08lx TXRX=%08lx clocks=%08lx map=%08lx\r\n",
+		Channel, (unsigned long)*(volatile uint32_t *)0x600A981CU,
+		(unsigned long)*(volatile uint32_t *)0x600A0910U,
+		(unsigned long)*(volatile uint32_t *)0x600A9814U,
+		(unsigned long)*(volatile uint32_t *)0x600A980CU);
 	// hal_init requests ready with the reset MAC/RX controls. Applying the
 	// MAC stop bits here, before the handshake, failed on the C6 board.
 	SysLogPrintf(SysLogGet(), "BEGIN MAC ready; control=%08lx RX=%08lx ready=%08lx\r\n",
@@ -989,8 +1054,6 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	// Only after ready, stop RX/MAC while configuring and binding the list.
 	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
 	MacModify(MAC_CONTROL, 0, 0xF0);
-	phy_wifi_enable_set(1);
-	chip_v7_set_chan(Channel, 0);
 	MacPacketInit();
 	MacBuffersInit();
 	// hal_mac_init clears the RX stop bit and all non-retained TX block
@@ -1012,12 +1075,14 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	MacWrite(MAC_IRQ_CLEAR, 0xFFFFFFFF);
 	MacWrite(MAC_TX_ERROR_CLEAR, 0x00010001);
 	MacModify(MAC_TX_DONE_CLEAR, 0, 1);
-	s_Channel = Channel;
 	s_bActive = true;
 	MacFence();
 	MacModify(MAC_CONTROL, 0xF0, 0);
 	MacModify(MAC_RX_CONTROL, 0, MAC_RX_ENABLE);
 	MacWrite(MAC_IRQ_ENABLE, MAC_IRQ_MASK);
+	SysLogPrintf(SysLogGet(), "MAC active; control=%08lx RX=%08lx ready=%08lx policy=%08lx\r\n",
+		(unsigned long)MacRead(MAC_CONTROL), (unsigned long)MacRead(MAC_RX_CONTROL),
+		(unsigned long)MacRead(MAC_READY), (unsigned long)MacRead(0x0E4));
 	SysLogPrintf(SysLogGet(), "READY channel=%u RX=%u x %u bytes base=%08lx high=%08lx\r\n",
 		Channel, MAC_RX_COUNT, MAC_RX_BYTES, (unsigned long)MacRead(MAC_RX_BASE),
 		(unsigned long)MacRead(MAC_ADDRESS_HIGH));

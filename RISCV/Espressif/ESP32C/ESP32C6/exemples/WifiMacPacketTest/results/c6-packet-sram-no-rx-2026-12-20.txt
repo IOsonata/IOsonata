@@ -1,0 +1,277 @@
+WifiMacPacketTest C6; independent beacon RX and frame TX
+
+C6 revision=1 CPU=160000000 Hz; no vendor MAC, no timeout timer
+
+Factory MAC=f0:f5:bd:27:4a:c8
+
+BEGIN modem SRAM; master=00000003 filter=00000001 paths=0000000f
+
+PASS modem SRAM; start=408115a8 bytes=16784 master=00000001 filter=00000003
+
+BEGIN PHY calibration; independent packet engine
+
+PASS PHY calibration status=0
+
+BEGIN channel=1 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=1 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=1 beacons=0 RX IRQ=0
+
+RX STATE ch=1 event=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+BEGIN channel=2 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=2 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=2 beacons=0 RX IRQ=0
+
+RX STATE ch=2 event=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+BEGIN channel=3 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=3 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=3 beacons=0 RX IRQ=0
+
+RX STATE ch=3 event=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+BEGIN channel=4 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=4 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=4 beacons=0 RX IRQ=0
+
+RX STATE ch=4 event=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+BEGIN channel=5 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=5 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=5 beacons=0 RX IRQ=0
+
+RX STATE ch=5 event=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+BEGIN channel=6 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=6 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=6 beacons=0 RX IRQ=0
+
+RX STATE ch=6 event=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+BEGIN channel=7 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=7 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=7 beacons=0 RX IRQ=0
+
+RX STATE ch=7 event=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+BEGIN channel=8 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=8 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=8 beacons=0 RX IRQ=0
+
+RX STATE ch=8 event=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+BEGIN channel=9 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=9 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=9 beacons=0 RX IRQ=0
+
+RX STATE ch=9 event=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+BEGIN channel=10 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=10 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=10 beacons=0 RX IRQ=0
+
+RX STATE ch=10 event=00000000 next=00000000 last=00000000 first=82000800 blocks=00000000
+
+BEGIN channel=11 packet initialization
+
+BEGIN MAC ready; control=00000000 RX=80000000 ready=00000000
+
+PASS MAC ready; value=00000001
+
+MAC blocks; before=00000000 after=00000000
+
+READY channel=11 RX=8 x 2048 bytes base=008115a8 high=40800000
+
+SCAN channel=11 beacons=0 RX IRQ=0
+
+No valid beacon. TX skipped: no AP/channel evidence.
+
+FINAL [600a4ddc]=00000000
+
+FINAL [600a4c00]=00000000
+
+FINAL [600a4c40]=00004080
+
+FINAL [600a4c48]=00000000
+
+FINAL [600a4080]=88000000
+
+FINAL [600a4084]=008115a8
+
+FINAL [600a4088]=00000000
+
+FINAL [600a408c]=00000000
+
+FINAL [600a4c70]=40800000
+
+FINAL [600a4ca8]=00000000
+
+FINAL [600a40a8]=00000000
+
+FINAL [600a4d6c]=00000000
+
+FINAL [600a4cb0]=00000000
+
+FINAL [600a4cb8]=00000000
+
+FINAL [600a54e8]=00000000
+
+FINAL [600a4d68]=00000000
+
+FINAL [600a5488]=00000000
+
+FINAL [600a5490]=00000000
+
+FINAL [600a54ac]=14141414
+
+FINAL [600a54bc]=004002e0
+
+FINAL RX0 desc=408115a8 ctl=82000800 next=408115b4 guard=deadbeef
+
+FINAL RX1 desc=408115b4 ctl=82000800 next=408115c0 guard=deadbeef
+
+FINAL RX2 desc=408115c0 ctl=82000800 next=408115cc guard=deadbeef
+
+FINAL RX3 desc=408115cc ctl=82000800 next=408115d8 guard=deadbeef
+
+FINAL RX4 desc=408115d8 ctl=82000800 next=408115e4 guard=deadbeef
+
+FINAL RX5 desc=408115e4 ctl=82000800 next=408115f0 guard=deadbeef
+
+FINAL RX6 desc=408115f0 ctl=82000800 next=408115fc guard=deadbeef
+
+FINAL RX7 desc=408115fc ctl=82000800 next=00000000 guard=deadbeef
+
+FINAL SRAM [60098010]=00000001
+
+FINAL SRAM [60099000]=00000003
+
+FINAL SRAM [60099010]=408115a8
+
+FINAL SRAM [60099014]=40815737
+
+FINAL SRAM [60099018]=00000006
+
+FINAL SRAM [600990c4]=0000000f
+
+SRAM RELEASE [60098010] before=00000003 after=00000003
+
+SRAM RELEASE [60099000] before=00000001 after=00000001
+
+SRAM RELEASE [60099010] before=00000000 after=00000000
+
+SRAM RELEASE [60099014] before=ffffffff after=ffffffff
+
+SRAM RELEASE [60099018] before=00000000 after=00000000
+
+SRAM RELEASE [600990c4] before=0000000f after=0000000f
+
+RELEASE [600a9804] before=00200000 after=00200000
+
+RELEASE [600a9814] before=00000000 after=00000000
+
+RELEASE [600a980c] before=00000000 after=00000000
+
+RELEASE [600af018] before=00000000 after=00000000
+
+PASS DMA guards; PASS no DMA writes in 10 ms after reset
+
+PASS clocks; PASS CPU frequency; PASS CPU interrupt state
+
+PASS modem SRAM policy restored
+
+RX frames=0 beacons=0 bad-header=0 bad-state=0 oversize=0 bad-advertisement=0
+
+RX recycled=0 reloads=0 exhausted=0 resumed=0
+
+TX submitted=0 completed=0 failed=0 broadcast=0 ACK=0 responses=0
+
+IRQ RX=0 TX=0 queue-retries=0
+
+NOT OBSERVED beacon RX; NOT OBSERVED RX exhaustion/recovery
+
+NOT OBSERVED broadcast completion; NOT OBSERVED directed ACK; NOT OBSERVED probe-response round trip
+
+PACKET BLOCK INCOMPLETE - required radio evidence not observed
+
+Capture the complete log. Power-cycle to repeat; UART requires no commands.
