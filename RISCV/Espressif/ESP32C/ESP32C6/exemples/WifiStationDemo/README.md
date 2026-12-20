@@ -63,24 +63,34 @@ resources. Packet guard/clock verification may fail after hardware release.
 
 Failures and disconnection reasons print automatically. There is no status
 command required to see them. At startup the scan reports the number found
-and prints up to eight AP records; excess scan records are released. With
+and prints up to 32 numbered AP records; excess scan records are released. With
 compiled credentials, the application then attempts one connection. Otherwise
-it prints `SSID:`, then `Password (not echoed):`. Enter each value followed by
-Enter. CR, LF and CRLF are accepted; backspace edits, and Escape or Ctrl-C
-cancels and clears the partial credentials. A pasted pair of lines is accepted.
+choose a network number and press Enter, then enter the password at
+`Password (not echoed):`. Selection copies the SSID bytes directly from the
+scan, including spaces, punctuation, accented letters and other UTF-8 characters.
+It selects the network name, without pinning a BSSID or channel.
+
+Choose `0` for manual `SSID:` entry, which is also used when the scan has no
+records. Set the terminal text encoding to UTF-8 for non-ASCII names. The SSID
+limit is 32 bytes, not 32 displayed characters. Names are preserved exactly,
+including leading/trailing spaces; do not add quotes around them. CR, LF and
+CRLF are accepted; backspace removes one complete UTF-8 character, and Escape
+or Ctrl-C cancels and clears the partial credentials. A pasted SSID/password
+pair of lines is accepted at the manual SSID prompt. Passwords remain 8-63
+printable ASCII characters or 64 hexadecimal PMK digits and are never echoed.
 After the password line, connection and DHCP start automatically. To leave the
 station idle after scanning, cancel at the credential prompt.
 
 | Command | Operation |
 | --- | --- |
-| `c` | Enter or replace credentials while idle. Disconnect first if connected. |
+| `c` | Choose a scanned network or type its SSID, then enter the password. Disconnect first if connected. |
 | `s` | Scan; completion and results print automatically. |
 | `r` | Connect with the RAM/default credentials, or prompt if none are set. |
 | `d` | Disconnect. |
 | `q` | Clear RAM credentials, close IP, stop the station and release resources; repeat if cleanup failed. Reset to start again after a successful close. |
 
 Commands apply outside credential entry. Press Escape before issuing a command
-at an SSID/password prompt. Credentials are not saved to flash; reset prompts
+at a network-number, SSID or password prompt. Credentials are not saved to flash; reset prompts
 again when the built-in defaults are empty.
 
 The native station prints six data reports, five seconds apart after link-up.
@@ -117,9 +127,11 @@ radio settings are unchanged.
 Run the following as one board acceptance sequence. Save the complete console
 log and the tested Git revision. Use Release for both the library and example.
 
-- Empty defaults: `Scan complete` followed by AP records and the SSID/password
-  prompts. Enter the test AP credentials locally; do not include the password
-  in the saved console log.
+- Empty defaults: `Scan complete` followed by numbered AP records. Select the
+  test network by number and enter its password locally; do not include the
+  password in the saved console log. For a name with special characters, check
+  `Selected SSID:` against the scan. Also check manual UTF-8 entry and backspace
+  if the terminal supports UTF-8 input.
 - Configured AP: `Connected` followed by `IPv4 a.b.c.d`. Ping that address from
   the same LAN to check frame RX/TX through the existing ICMP implementation.
   Run at least 20 requests with a small payload, then 20 with a 1400-byte
@@ -217,3 +229,12 @@ python3 tests/esp32/run_wifi_mac_tx.py \
 This checks the selector, frame bytes and DMA layout; it does not emulate
 physical radio encryption or replace the board test. There is no change to
 the validated Crypto provider, PHY, UART, timer, NVM or shared IP code.
+
+The [SSID console correction](results/station-ssid-2026-12-20.json) adds numbered
+scan selection and fixes byte-at-a-time backspace, which could split a UTF-8
+character. The previous parser already passed non-ASCII input bytes through;
+this change does not alter their encoding. All changes are in the shared
+example, its tests and documentation. The same managed MCU libraries are used.
+Console tests cover punctuation, spaces, 2/3/4-byte UTF-8 editing, byte-length
+limits, scan selection/replacement, cancellation and password non-disclosure.
+The special-character board case and DHCP still require the maintainer's test.

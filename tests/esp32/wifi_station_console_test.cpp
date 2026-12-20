@@ -13,6 +13,9 @@
 
 static WifiStatus_t s_TestStatus = {true, true, false, 0, 0};
 static WifiNetworkCfg_t s_Captured;
+static WifiScanResult_t s_TestScanResults[32];
+static uint16_t s_TestScanCount;
+static bool s_TestScanWorks = true;
 static std::string s_TestLog;
 static std::string s_TestRx;
 static std::string s_CloseOrder;
@@ -139,9 +142,19 @@ void UARTSetCtrlLineState(UARTDev_t *, uint32_t) {}
 bool WifiInit(WifiDev_t *, const WifiCfg_t *) { return true; }
 WifiStatus_t WifiStatus(WifiDev_t *) { return s_TestStatus; }
 bool WifiScan(WifiDev_t *) { return true; }
-bool WifiScanResults(WifiDev_t *, WifiScanResult_t *, uint16_t *pCount)
+bool WifiScanResults(WifiDev_t *, WifiScanResult_t *pRecords, uint16_t *pCount)
 {
-	*pCount = 0;
+	if (!s_TestScanWorks)
+	{
+		*pCount = 0;
+		return false;
+	}
+	if (*pCount > s_TestScanCount)
+	{
+		*pCount = s_TestScanCount;
+	}
+	memcpy(pRecords, s_TestScanResults, *pCount * sizeof(*pRecords));
+	s_TestScanCount = 0;
 	return true;
 }
 bool WifiConnect(WifiDev_t *, const WifiNetworkCfg_t *pCfg)
@@ -232,10 +245,83 @@ static void EmptyCredentials()
 	}
 }
 
+static void ScanChoices()
+{
+	WifiEvtData_t data = {};
+	unsigned connects = s_Connects;
+	unsigned i;
+	const char *special = "Hoan\xe2\x80\x99s iPhone";
+
+	for (i = 0; i < 32; i++)
+	{
+		snprintf(s_TestScanResults[i].Ssid, WIFI_SSID_SIZE, "scan-%u", i + 1);
+	}
+	s_TestScanResults[1].Ssid[0] = 0;
+	strcpy(s_TestScanResults[9].Ssid, special);
+	memset(s_TestScanResults[31].Ssid, 'z', 32);
+	s_TestScanResults[31].Ssid[32] = 0;
+	s_TestScanCount = 32;
+	data.Count = 32;
+	Feed("sc");
+	assert(s_WaitScan && s_InputState == STATION_INPUT_COMMAND);
+	StationEvent((WifiDev_t *)s_Wifi, WIFI_EVT_SCAN_DONE, &data, nullptr);
+	Report(0, nullptr);
+	assert(s_ScanCount == 32 && s_TestScanCount == 0);
+	assert(s_TestLog.find(std::string("AP 10: ") + special) != std::string::npos);
+	Feed("c\r\n");
+	assert(s_InputState == STATION_INPUT_SCAN);
+	// Invalid, oversized and hidden entries cannot submit a different SSID.
+	Feed("99\n1a\n-1\n123\n2\n");
+	assert(s_InputState == STATION_INPUT_SCAN && s_Connects == connects);
+	Feed("12\b0\r\n");
+	assert(s_InputState == STATION_INPUT_PASSWORD);
+	assert(!strcmp(s_Network.Ssid, special));
+	Feed("local-secret\r\n");
+	assert(!strcmp(s_Captured.Ssid, special));
+	assert(!s_Captured.bBssid && s_Captured.Channel == 0);
+	EmptyInput();
+	Feed("dc\n32\nlocal-secret\n");
+	assert(strlen(s_Captured.Ssid) == 32 && s_Captured.Ssid[0] == 'z');
+	// Manual entry still accepts numeric names and literal '#' punctuation.
+	Feed("dc\r\n0\r\n0\r\nlocal-secret\r\n");
+	assert(!strcmp(s_Captured.Ssid, "0"));
+	Feed("dc\n0\n#10\nlocal-secret\n");
+	assert(!strcmp(s_Captured.Ssid, "#10"));
+	Feed("dc\n");
+	Feed(std::string(1, char(27)));
+	assert(s_InputState == STATION_INPUT_COMMAND);
+	EmptyCredentials();
+	// A later scan replaces the numbered list; no stale index is selectable.
+	s_TestScanCount = 1;
+	strcpy(s_TestScanResults[0].Ssid, "refreshed");
+	data.Count = 1;
+	Feed("s");
+	assert(s_ScanCount == 0);
+	StationEvent((WifiDev_t *)s_Wifi, WIFI_EVT_SCAN_DONE, &data, nullptr);
+	Report(0, nullptr);
+	Feed("c\n10\n");
+	assert(s_InputState == STATION_INPUT_SCAN);
+	Feed("1\nlocal-secret\n");
+	assert(!strcmp(s_Captured.Ssid, "refreshed"));
+	// Failed result retrieval falls back to manual entry, without old names.
+	Feed("ds");
+	s_TestScanWorks = false;
+	StationEvent((WifiDev_t *)s_Wifi, WIFI_EVT_SCAN_DONE, &data, nullptr);
+	Report(0, nullptr);
+	Feed("c\n");
+	assert(s_ScanCount == 0 && s_InputState == STATION_INPUT_SSID);
+	Feed(std::string(1, char(3)));
+	EmptyCredentials();
+	s_TestScanWorks = true;
+	assert(s_TestLog.find("local-secret") == std::string::npos);
+}
+
 int main()
 {
 	DevIntrf_t *uart = (DevIntrf_t *)s_Uart;
 	unsigned connects;
+	const char *characters[] = {"\xc3\xa9", "\xe2\x80\x99", "\xf0\x9f\x93\xb1"};
+	const char *special = " Hoan\xe2\x80\x99s Wi-Fi & #2!% ";
 
 	uart->StartRx = StartRx;
 	uart->RxData = RxData;
@@ -295,6 +381,27 @@ int main()
 	Feed("dc\r\nAP\r\n");
 	Feed(std::string(64, 'A') + "\n");
 	assert(strlen(s_Captured.Password) == 64 && s_Connects == connects + 2);
+	// Preserve spaces, punctuation and UTF-8 exactly through the UART app path.
+	Feed("dc\r\n");
+	s_TestRx = std::string(special) + "\r\nlocal-secret\r\n";
+	s_RxOffset = 0;
+	Report(0, nullptr);
+	assert(!strcmp(s_Captured.Ssid, special));
+	assert(!strcmp(s_Captured.Password, "local-secret"));
+	// Backspace removes one complete UTF-8 character, not its final byte.
+	for (const char *character : characters)
+	{
+		Feed(std::string("dc\r\nA") + character + "\bB\nlocal-secret\n");
+		assert(!strcmp(s_Captured.Ssid, "AB"));
+		Feed(std::string("dc\n") + character + "\177AP\nlocal-secret\n");
+		assert(!strcmp(s_Captured.Ssid, "AP"));
+	}
+	// The 32-byte SSID limit counts UTF-8 bytes, not displayed characters.
+	Feed("dc\n" + std::string(30, 'a') + "\xe2\x80\x99\n");
+	assert(s_InputState == STATION_INPUT_SSID);
+	Feed(std::string(29, 'a') + "\xe2\x80\x99\nlocal-secret\n");
+	assert(strlen(s_Captured.Ssid) == 32);
+	assert(std::string(s_Captured.Ssid) == std::string(29, 'a') + "\xe2\x80\x99");
 	// Cancel both stages and erase the completed SSID as well as partial input.
 	Feed("dcAP\npartial");
 	Feed(std::string(1, char(27)));
@@ -303,6 +410,7 @@ int main()
 	Feed("cpartial");
 	Feed(std::string(1, char(3)));
 	EmptyCredentials();
+	ScanChoices();
 	// Report must yield after a bounded batch even with continuous input.
 	s_TestRx.assign(200, '\n');
 	s_RxOffset = 0;
@@ -325,7 +433,7 @@ int main()
 	assert(s_TestQueued && s_TestIpTicks == 10);
 	Tick(100);
 	Dispatch();
-	puts("station console: input bounds, CRLF, paste, no password echo, cancellation, reconnect, close PASS");
+	puts("station console: UTF-8 editing, exact SSID bytes, numbered scan selection, input bounds, CRLF, paste, no password echo, cancellation, reconnect, close PASS");
 	puts("station startup: one C6 alarm, shared IP/console events, close/retry tick PASS");
 	return 0;
 }

@@ -50,6 +50,7 @@ static bool ResumeConsoleTimer(void);
 
 enum StationInput {
 	STATION_INPUT_COMMAND,
+	STATION_INPUT_SCAN,
 	STATION_INPUT_SSID,
 	STATION_INPUT_PASSWORD,
 };
@@ -122,6 +123,8 @@ static TimerDev_t s_IpTimer;
 static bool s_IpStarted;
 static bool s_ScanDone;
 static bool s_WaitScan;
+static WifiScanResult_t s_ScanResults[32];
+static uint16_t s_ScanCount;
 static uint32_t s_ScanStart;
 static bool s_AutoConnect;
 static bool s_WaitConnect;
@@ -233,6 +236,7 @@ static bool Scan(void)
 		Failure("Scan");
 		return false;
 	}
+	s_ScanCount = 0;
 	s_WaitScan = true;
 	s_ScanStart = TimerGetMilisecond(&s_IpTimer);
 	return true;
@@ -271,14 +275,67 @@ static void Credentials(void)
 	Wipe(&s_Network, sizeof(s_Network));
 	s_Network.Security = WIFI_SECURITY_WPA2_PSK;
 	InputClear();
-	s_InputState = STATION_INPUT_SSID;
-	SysLogPrintf(SysLogGet(), "Credentials stay in RAM; ESC cancels.\r\nSSID: ");
+	SysLogPrintf(SysLogGet(), "Credentials stay in RAM; ESC cancels.\r\n");
+	if (s_ScanCount)
+	{
+		s_InputState = STATION_INPUT_SCAN;
+		SysLogPrintf(SysLogGet(), "Network number (1-%u from scan, 0=type SSID): ", s_ScanCount);
+	}
+	else
+	{
+		s_InputState = STATION_INPUT_SSID;
+		SysLogPrintf(SysLogGet(), "SSID (UTF-8, spaces and punctuation; 1-32 bytes)\r\nSSID: ");
+	}
+}
+
+static void CredentialBackspace(void)
+{
+	unsigned first;
+	unsigned length;
+	uint8_t lead;
+
+	if (!s_InputLength)
+	{
+		return;
+	}
+	first = s_InputLength - 1;
+	if (s_InputState == STATION_INPUT_SSID)
+	{
+		// Keep the original bytes; only group complete UTF-8 characters for
+		// editing. A byte outside such a sequence is deleted on its own.
+		while (first && ((uint8_t)s_Input[first] & 0xC0U) == 0x80U)
+		{
+			first--;
+		}
+		length = s_InputLength - first;
+		lead = (uint8_t)s_Input[first];
+		if (!((length == 2 && lead >= 0xC2 && lead <= 0xDF) ||
+			(length == 3 && lead >= 0xE0 && lead <= 0xEF) ||
+			(length == 4 && lead >= 0xF0 && lead <= 0xF4)))
+		{
+			first = s_InputLength - 1;
+		}
+	}
+	while (s_InputLength > first)
+	{
+		s_Input[--s_InputLength] = 0;
+	}
+	if (s_InputState == STATION_INPUT_SSID)
+	{
+		// Redraw rather than assuming a UTF-8 character occupies one column.
+		SysLogPrintf(SysLogGet(), "\rSSID: %s                                \rSSID: %s", s_Input, s_Input);
+	}
+	else if (s_InputState == STATION_INPUT_SCAN)
+	{
+		SysLogPrintf(SysLogGet(), "\b \b");
+	}
 }
 
 static void CredentialByte(uint8_t Value)
 {
 	unsigned limit = s_InputState == STATION_INPUT_SSID ? WIFI_SSID_SIZE - 1 : WIFI_PASSWORD_SIZE - 1;
 	unsigned i;
+	unsigned selection = 0;
 	bool valid;
 	char c;
 
@@ -293,29 +350,57 @@ static void CredentialByte(uint8_t Value)
 	}
 	if (Value == '\b' || Value == 127)
 	{
-		if (s_InputLength)
-		{
-			s_Input[--s_InputLength] = 0;
-			if (s_InputState == STATION_INPUT_SSID)
-			{
-				SysLogPrintf(SysLogGet(), "\b \b");
-			}
-		}
+		CredentialBackspace();
 		return;
+	}
+	if (s_InputState == STATION_INPUT_SCAN)
+	{
+		limit = 2;
 	}
 	if (Value != '\r' && Value != '\n')
 	{
-		if (Value < 32 || (s_InputState == STATION_INPUT_PASSWORD && Value > 126) ||
+		if (Value < 32 || (s_InputState != STATION_INPUT_SSID && Value > 126) ||
 			s_InputLength == limit)
 		{
 			s_InputInvalid = true;
 			return;
 		}
 		s_Input[s_InputLength++] = (char)Value;
-		if (s_InputState == STATION_INPUT_SSID)
+		if (s_InputState != STATION_INPUT_PASSWORD)
 		{
 			SysLogPrintf(SysLogGet(), "%c", Value);
 		}
+		return;
+	}
+	if (s_InputState == STATION_INPUT_SCAN)
+	{
+		if (!s_InputLength && !s_InputInvalid)
+		{
+			return;
+		}
+		valid = !s_InputInvalid;
+		for (i = 0; i < s_InputLength; i++)
+		{
+			c = s_Input[i];
+			valid &= c >= '0' && c <= '9';
+			selection = selection * 10U + (unsigned)(c - '0');
+		}
+		InputClear();
+		if (!valid || selection > s_ScanCount ||
+			(selection && !s_ScanResults[selection - 1].Ssid[0]))
+		{
+			SysLogPrintf(SysLogGet(), "\r\nChoose a listed nonempty SSID, or 0 to type it.\r\nNetwork number (1-%u, 0=type SSID): ", s_ScanCount);
+			return;
+		}
+		if (!selection)
+		{
+			s_InputState = STATION_INPUT_SSID;
+			SysLogPrintf(SysLogGet(), "\r\nSSID (UTF-8, spaces and punctuation; 1-32 bytes)\r\nSSID: ");
+			return;
+		}
+		memcpy(s_Network.Ssid, s_ScanResults[selection - 1].Ssid, sizeof(s_Network.Ssid));
+		s_InputState = STATION_INPUT_PASSWORD;
+		SysLogPrintf(SysLogGet(), "\r\nSelected SSID: %s\r\nPassword (not echoed): ", s_Network.Ssid);
 		return;
 	}
 	if (s_InputState == STATION_INPUT_SSID)
@@ -458,9 +543,7 @@ static void ConsoleByte(uint8_t Command)
 
 static void Report(uint32_t, void *)
 {
-	WifiScanResult_t records[8];
 	WifiStatus_t status;
-	uint16_t count = sizeof(records) / sizeof(records[0]);
 	uint16_t i;
 	uint8_t address[4];
 	uint8_t command;
@@ -471,14 +554,17 @@ static void Report(uint32_t, void *)
 	if (s_ScanDone)
 	{
 		s_ScanDone = false;
-		if (!s_Wifi.ScanResults(records, &count))
+		s_ScanCount = sizeof(s_ScanResults) / sizeof(s_ScanResults[0]);
+		if (!s_Wifi.ScanResults(s_ScanResults, &s_ScanCount))
 		{
+			s_ScanCount = 0;
 			Failure("Read scan results");
 		}
-		for (i = 0; i < count; i++)
+		for (i = 0; i < s_ScanCount; i++)
 		{
-			SysLogPrintf(SysLogGet(), "AP %s channel=%u RSSI=%d security=%u\r\n",
-				records[i].Ssid, records[i].Channel, records[i].Rssi, records[i].Security);
+			SysLogPrintf(SysLogGet(), "AP %u: %s channel=%u RSSI=%d security=%u\r\n",
+				i + 1, s_ScanResults[i].Ssid, s_ScanResults[i].Channel,
+				s_ScanResults[i].Rssi, s_ScanResults[i].Security);
 		}
 		if (s_AutoConnect)
 		{

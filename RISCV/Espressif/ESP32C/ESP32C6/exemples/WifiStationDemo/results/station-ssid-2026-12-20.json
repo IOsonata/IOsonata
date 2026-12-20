@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-20",
+  "branch": "network/esp32c6-open-mac",
+  "base_commit": "c19ee439eb6ada25d59b31a7bf599830c87c2def",
+  "scope": "Generic station example credential input: exact SSID selection from a numbered scan and UTF-8 backspace correction.",
+  "pattern": "Existing foreground AppRun command handling, application-owned static buffers, Wifi.ScanResults and Wifi.Connect. No public API or driver change.",
+  "reported_problem": "SSID with special characters cannot be entered; exact SSID and terminal encoding not supplied.",
+  "confirmed_defect": "The previous console already accepted non-ASCII SSID bytes, but backspace removed only the last byte of a multibyte character. A regression using a two-byte UTF-8 character fails against the previous source.",
+  "changes": [
+    "Keep up to 32 scan records in application storage and print their numbers.",
+    "Credential entry selects a numbered nonempty SSID by copying its exact bytes; 0 selects manual entry. No BSSID or channel pin is introduced.",
+    "Preserve manual spaces, punctuation and non-ASCII bytes. Backspace groups a complete 2/3/4-byte UTF-8 sequence and redraws the line.",
+    "Keep the 32-byte SSID limit, hidden password, existing password validation, RAM-only storage and cancellation wiping."
+  ],
+  "checks": [
+    {
+      "name": "Previous source regression",
+      "result": "Expected FAIL: editing A + two-byte UTF-8 character + Backspace + B produces a damaged SSID instead of AB."
+    },
+    {
+      "name": "Actual generic application with public device substitutes",
+      "result": "PASS at O0/O2, with empty and configured defaults, ASan/UBSan. Special-character paste, exact leading/trailing spaces, 2/3/4-byte backspace/DEL, 32-byte boundary, scan indices through 32, invalid/hidden entries, scan replacement/failure, manual numeric/hash names, CRLF, password non-echo, cancellation, reconnect and shared timer startup/close."
+    },
+    {
+      "name": "Managed station builds",
+      "result": "Debug/Release PASS, zero errors/warnings, Direct Boot and native station/WPA/IP link checked. MCU archives match the preceding delivery byte for byte."
+    }
+  ],
+  "station_managed": {
+    "inputs": {
+      "libphy.a": "69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7",
+      "esp32c6.rom.ld": "e0a0d43e31deeeaca4b967a02fb40faaa2f099d9a2f8d322c4a02b5f6f36c7df",
+      "esp32c6.rom.api.ld": "6c8bfc83dda3e441dc227bd81cd6fcf07d42371af4934b2061fd9994b825872b",
+      "esp32c6.rom.phy.ld": "7332fd77b2aeb34d5d9881e86e26a7521f2b315b3ad4116082f92eb1b6a19f35"
+    },
+    "images": [
+      {
+        "configuration": "Debug",
+        "elf_sha256": "927adc1994612dd4e05979b4d7532f9408f68deb8db3cdde1ec4d04e87c3cead",
+        "bin_sha256": "69df91e7f67a56bd42d8052757b23cb9257f13c594ad03d04a7c7a41c3a611cc",
+        "bin_bytes": 314196,
+        "mcu_archive_sha256": "99d7ae071779d0626468eee0296d2c8a0f532974e944fe0a46f88a4c771ddeb6",
+        "mcu_archive_members": 595,
+        "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n 312886\t   1300\t 338860\t 653046\t  9f6f6\t/workspace/scratch/e0f7b07fa121/IOsonata-c6-open-mac/RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/ioc/Debug/WifiStationDemo.elf",
+        "hardware_result": "NOT RUN",
+        "country": "VN",
+        "credentials": "empty built-in defaults; runtime UART entry",
+        "wifi_config_sha256": "b45b97b6c92d7ff53d8c651a362a5bd7f355058adcff69c72d7fc4ff8afcd88d"
+      },
+      {
+        "configuration": "Release",
+        "elf_sha256": "f12c45d1f8625347a23ae11d3109619be70b9d088d0903a8252751c08d2450bc",
+        "bin_sha256": "bf3911aae4669d0975812240ddd4635de4e7e8c28218d4ab04826d55d96786ef",
+        "bin_bytes": 186980,
+        "mcu_archive_sha256": "1b4ef7d93085b13bf17fbd47a31ccc6781f334afee1f99edd75bee46d0c45ab4",
+        "mcu_archive_members": 595,
+        "size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n 185508\t   1292\t 338856\t 525656\t  80558\t/workspace/scratch/e0f7b07fa121/IOsonata-c6-open-mac/RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/ioc/Release/WifiStationDemo.elf",
+        "hardware_result": "NOT RUN",
+        "country": "VN",
+        "credentials": "empty built-in defaults; runtime UART entry",
+        "wifi_config_sha256": "b45b97b6c92d7ff53d8c651a362a5bd7f355058adcff69c72d7fc4ff8afcd88d"
+      }
+    ]
+  },
+  "hardware_result": "NOT RUN. The precise user entry failure and DHCP result need the new board test.",
+  "next_board_test": "Flash Release at 0x0. UART 1000000 8N1, local echo off. Choose the test SSID by scan number, then enter the password locally. Capture through IPv4 or the 30-second failure. Manual input uses selection 0 and a UTF-8 terminal.",
+  "retained_dependency": "Selected ESP-IDF WPA source/headers and esp-phy-lib; no Espressif MAC archives.",
+  "source_sha256": {
+    "RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md": "846e602a421f57a4876d71e6ee978139e8073fbc7aff725034ca92a0645eb54a",
+    "exemples/net/wifi_station_demo.cpp": "02d4e175266b378687149578dd524e6721d89adc168e8ce4a4c44a5eacf9423c",
+    "tests/esp32/wifi_station_console_test.cpp": "2ffff2c92376eff7ab531cbb8e2d28c1c259586d5d34bd37a493080590d7e642"
+  }
+}
