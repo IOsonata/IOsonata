@@ -63,10 +63,9 @@ typedef struct {
 static Esp32WifiOsi_t s_Osi;
 static Crypto s_Crypto;
 static WifiWpaDev_t s_Wpa;
-static Esp32WifiStationCfg_t s_Cfg;
 static Esp32WifiStationStatus_t s_Status;
 static NetIntrfDev_t *s_pDev;
-static Esp32WifiNetworkCfg_t s_Network;
+static WifiNetworkCfg_t s_Network;
 static StaAp_t s_Aps[STA_SCAN_COUNT];
 static StaAp_t s_Peer;
 static StaState s_State;
@@ -129,14 +128,6 @@ static bool FromIsr(void)
 	return false;
 }
 
-static void Notify(int32_t Event, const void *pData, size_t Size, void *)
-{
-	if (s_Cfg.Notify)
-	{
-		s_Cfg.Notify(Event, pData, Size, s_Cfg.pContext);
-	}
-}
-
 static void Post(int32_t Event, const WifiEvtData_t *pData)
 {
 	if (s_Notify && !Esp32WifiNotifyPost(Event, pData))
@@ -178,7 +169,7 @@ static void Disconnect(void)
 	Esp32WifiFrameClear();
 	Wipe(&s_Network, sizeof(s_Network));
 	s_Failure = 0;
-	Post(ESP32_WIFI_EVT_DISCONNECTED, &event);
+	Post(WIFI_EVT_DISCONNECTED, &event);
 }
 
 static bool Matches(const StaAp_t *pAp)
@@ -592,7 +583,7 @@ void Esp32WifiStaProcess(void)
 			{
 				s_State = STA_IDLE;
 				scan.Count = s_ApCount;
-				Post(ESP32_WIFI_EVT_SCAN_DONE, &scan);
+				Post(WIFI_EVT_SCAN_DONE, &scan);
 			}
 		}
 		else if (s_Probe)
@@ -689,15 +680,16 @@ void Esp32WifiStaProcess(void)
 		connected.Channel = s_Channel;
 		connected.Security = WIFI_SECURITY_WPA2_PSK;
 		Esp32WifiLink(s_pDev, true);
-		Post(ESP32_WIFI_EVT_CONNECTED, &connected);
+		Post(WIFI_EVT_CONNECTED, &connected);
 		Wipe(s_Network.Password, sizeof(s_Network.Password));
 	}
 	Esp32WifiFrameProcess();
 }
 
-int Esp32WifiStaBegin(const Esp32WifiNetworkCfg_t *pCfg)
+int Esp32WifiStationConnect(NetIntrfDev_t *pDev, const WifiNetworkCfg_t *pCfg)
 {
-	if (!s_Status.bReady || s_Status.Error || s_State != STA_IDLE || !pCfg || pCfg->Channel > 11)
+	if (pDev != s_pDev || !s_Status.bReady || s_Status.Error || s_State != STA_IDLE || !pCfg ||
+		pCfg->Channel > 11)
 	{
 		return -1;
 	}
@@ -718,9 +710,9 @@ int Esp32WifiStaBegin(const Esp32WifiNetworkCfg_t *pCfg)
 	return 0;
 }
 
-int Esp32WifiStaScan(void)
+int Esp32WifiStationScan(NetIntrfDev_t *pDev)
 {
-	if (!s_Status.bReady || s_Status.Error || s_State != STA_IDLE)
+	if (pDev != s_pDev || !s_Status.bReady || s_Status.Error || s_State != STA_IDLE)
 	{
 		return -1;
 	}
@@ -739,12 +731,12 @@ int Esp32WifiStaScan(void)
 	return 0;
 }
 
-int Esp32WifiStaScanResults(WifiScanResult_t *pRecords, uint16_t *pCount)
+int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, WifiScanResult_t *pRecords, uint16_t *pCount)
 {
 	unsigned count;
 	unsigned i;
 
-	if (s_State != STA_IDLE || !pCount || (*pCount && !pRecords))
+	if (pDev != s_pDev || s_State != STA_IDLE || !pCount || (*pCount && !pRecords))
 	{
 		return -1;
 	}
@@ -758,10 +750,6 @@ int Esp32WifiStaScanResults(WifiScanResult_t *pRecords, uint16_t *pCount)
 	return 0;
 }
 
-int Esp32WifiStationConnect(NetIntrfDev_t *pDev, const Esp32WifiNetworkCfg_t *pCfg)
-{
-	return pDev == s_pDev ? Esp32WifiRequestConnect(pCfg) : -1;
-}
 int Esp32WifiStationDisconnect(NetIntrfDev_t *pDev)
 {
 	if (pDev != s_pDev || !s_Status.bReady)
@@ -780,16 +768,8 @@ int Esp32WifiStationDisconnect(NetIntrfDev_t *pDev)
 	}
 	return 0;
 }
-int Esp32WifiStationScan(NetIntrfDev_t *pDev)
-{
-	return pDev == s_pDev ? Esp32WifiStaScan() : -1;
-}
-int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, WifiScanResult_t *pRecords, uint16_t *pCount)
-{
-	return pDev == s_pDev ? Esp32WifiStaScanResults(pRecords, pCount) : -1;
-}
 
-bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg)
+bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const WifiCfg_t *pCfg, Esp32WifiNotifyHandler_t Notify)
 {
 	WifiMacPacketCfg_t packet = {Receive, Esp32WifiFrameTxDone, RadioFault};
 	WifiWpaCfg_t wpa = {};
@@ -801,9 +781,7 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	}
 	s_Status = {};
 	s_Status.bOwned = true;
-	s_Status.Stage = ESP32_WIFI_START_MEMORY;
 	s_pDev = pDev;
-	s_Cfg = *pCfg;
 	s_Osi = {};
 	s_Osi._is_from_isr = FromIsr;
 	s_State = STA_IDLE;
@@ -826,7 +804,6 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	}
 	if (!s_Status.Error)
 	{
-		s_Status.Stage = ESP32_WIFI_START_RADIO;
 		if (!WifiMacPacketInit(&packet))
 		{
 			s_Status.Error = -100;
@@ -834,7 +811,6 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	}
 	if (!s_Status.Error)
 	{
-		s_Status.Stage = ESP32_WIFI_START_CRYPTO;
 		s_Supplicant = s_Crypto.Init();
 		if (!s_Supplicant)
 		{
@@ -843,7 +819,6 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	}
 	if (!s_Status.Error)
 	{
-		s_Status.Stage = ESP32_WIFI_START_SUPPLICANT;
 		wpa.pMac = &s_Crypto;
 		wpa.pCipher = &s_Crypto;
 		wpa.pRng = &s_Rng;
@@ -856,7 +831,6 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	}
 	if (!s_Status.Error)
 	{
-		s_Status.Stage = ESP32_WIFI_START_ATTACH;
 		s_Attached = Esp32WifiAttach(pDev, pCfg->EvtCB);
 		if (!s_Attached)
 		{
@@ -868,9 +842,8 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 		Esp32WifiStationShutdown(pDev);
 		return false;
 	}
-	s_Status.Stage = ESP32_WIFI_START_READY;
 	s_Status.bReady = true;
-	Post(ESP32_WIFI_EVT_STA_START, nullptr);
+	Post(WIFI_EVT_STARTED, nullptr);
 	return true;
 }
 

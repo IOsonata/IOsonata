@@ -41,57 +41,15 @@ SOFTWARE.
 #include "wifi_osi_esp32c6.h"
 
 typedef struct {
-	char Country[3];
-	DevIntrfEvtHandler_t EvtCB;
-	Esp32WifiNotifyHandler_t Notify;
-	void *pContext;
-} Esp32WifiStationCfg_t;
-
-enum ESP32_WIFI_START_STAGE {
-	ESP32_WIFI_START_NONE,
-	ESP32_WIFI_START_CONFIG,
-	ESP32_WIFI_START_MEMORY,
-	ESP32_WIFI_START_INTERRUPT,
-	ESP32_WIFI_START_SYSTEM,
-	ESP32_WIFI_START_CLOCK,
-	ESP32_WIFI_START_EVENT,
-	ESP32_WIFI_START_CONTROL,
-	ESP32_WIFI_START_TIMER,
-	ESP32_WIFI_START_RADIO,
-	ESP32_WIFI_START_NOTIFY,
-	ESP32_WIFI_START_VENDOR,
-	ESP32_WIFI_START_STORAGE,
-	ESP32_WIFI_START_MODE,
-	ESP32_WIFI_START_COUNTRY,
-	ESP32_WIFI_START_POWER,
-	ESP32_WIFI_START_RADIO_START,
-	ESP32_WIFI_START_ATTACH,
-	ESP32_WIFI_START_READY,
-	ESP32_WIFI_START_CRYPTO,
-	ESP32_WIFI_START_SUPPLICANT,
-};
-
-typedef struct {
-	ESP32_WIFI_START_STAGE Stage;
 	int32_t Error;
 	int32_t CleanupError;
 	bool bReady;
 	bool bOwned;
 } Esp32WifiStationStatus_t;
 
-typedef struct __Esp32_Wifi_Network {
-	char Ssid[33];
-	char Password[65];
-	uint8_t Bssid[6];
-	uint8_t Channel;
-	bool bBssid;
-	bool bPmfRequired;
-} Esp32WifiNetworkCfg_t;
-
-typedef WifiScanResult_t Esp32WifiAccessPoint_t;
 
 
-// Private bring-up commands on the same foreground owner as Init. Return zero
+// Station commands on the same foreground owner as Init. Return zero
 // when accepted, positive argument errors, or negative ownership/state
 // and adapter errors. Disconnect returns zero when already disconnected.
 // Connect is asynchronous; only CONNECTED brings NetIntrf up. The configuration
@@ -99,14 +57,14 @@ typedef WifiScanResult_t Esp32WifiAccessPoint_t;
 // SSID is a terminated string (1..32 bytes); password is 8..63 printable ASCII
 // characters or 64 hex PMK digits. Only WPA2-Personal with CCMP is supported.
 // Channel 0 scans 1..11; nonzero selects one of those channels.
-int Esp32WifiStationConnect(NetIntrfDev_t *pDev, const Esp32WifiNetworkCfg_t *pCfg);
+int Esp32WifiStationConnect(NetIntrfDev_t *pDev, const WifiNetworkCfg_t *pCfg);
 int Esp32WifiStationDisconnect(NetIntrfDev_t *pDev);
 int Esp32WifiStationScan(NetIntrfDev_t *pDev);
 
 // Read after SCAN_DONE on the foreground owner, outside the notification
 // callback. Count is capacity on entry and records copied on return. Releases
 // the fixed scan list, including results exceeding capacity.
-int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, Esp32WifiAccessPoint_t *pRecords, uint16_t *pCount);
+int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, WifiScanResult_t *pRecords, uint16_t *pCount);
 
 // One foreground station owner, using the independent packet engine and the
 // existing NetIntrf attach pattern. Requires a 40 MHz XTAL reference, caller
@@ -118,7 +76,7 @@ int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, Esp32WifiAccessPoint_t *pRe
 // Queue one station event for the notification receiver. pData is nullptr
 // for an event without data.
 bool Esp32WifiNotifyPost(int32_t Event, const WifiEvtData_t *pData);
-bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg);
+bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const WifiCfg_t *pCfg, Esp32WifiNotifyHandler_t Notify);
 
 // Stop IP and finish interface transfers first. Reset DMA before releasing
 // frame/key/pool storage. A failed cleanup that still owns resources reports

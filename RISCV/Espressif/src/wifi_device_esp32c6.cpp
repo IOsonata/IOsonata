@@ -44,34 +44,17 @@ static int32_t s_Error;
 static bool s_InCall;
 static bool s_InNotify;
 
+// Error reported for a network description WifiConnect refuses
+#define WIFI_ERROR_INVALID 0x102
+
 static void Notify(int32_t Event, const void *pData, size_t Size, void *)
 {
 	WifiEvtData_t data = {};
-	WIFI_EVT event;
+	WIFI_EVT event = (WIFI_EVT)Event;
 
-	if (!s_Handler || !s_pDev)
+	if (!s_Handler || !s_pDev || Event < WIFI_EVT_STARTED || Event > WIFI_EVT_DISCONNECTED)
 	{
 		return;
-	}
-	switch (Event)
-	{
-		case ESP32_WIFI_EVT_STA_START:
-			event = WIFI_EVT_STARTED;
-			break;
-		case ESP32_WIFI_EVT_STA_STOP:
-			event = WIFI_EVT_STOPPED;
-			break;
-		case ESP32_WIFI_EVT_SCAN_DONE:
-			event = WIFI_EVT_SCAN_DONE;
-			break;
-		case ESP32_WIFI_EVT_CONNECTED:
-			event = WIFI_EVT_CONNECTED;
-			break;
-		case ESP32_WIFI_EVT_DISCONNECTED:
-			event = WIFI_EVT_DISCONNECTED;
-			break;
-		default:
-			return;
 	}
 	if (event != WIFI_EVT_STARTED && event != WIFI_EVT_STOPPED)
 	{
@@ -119,7 +102,6 @@ static bool Complete(const char *pName, int Result)
 
 bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg)
 {
-	Esp32WifiStationCfg_t cfg = {};
 	bool result;
 
 	if (!pDev || !pCfg || pCfg->DevNo != 0 || s_InCall || s_InNotify ||
@@ -127,15 +109,12 @@ bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg)
 	{
 		return false;
 	}
-	memcpy(cfg.Country, pCfg->Country, sizeof(cfg.Country));
-	cfg.EvtCB = pCfg->EvtCB;
-	cfg.Notify = Notify;
 	s_pDev = pDev;
 	s_Handler = pCfg->WifiEvtCB;
 	s_pContext = pCfg->pContext;
 	s_Error = 0;
 	s_InCall = true;
-	result = Esp32WifiStationInit(pDev, &cfg);
+	result = Esp32WifiStationInit(pDev, pCfg, Notify);
 	if (result)
 	{
 		pDev->DevIntrf.PowerOff = PowerOff;
@@ -186,31 +165,52 @@ WifiStatus_t WifiStatus(WifiDev_t *pDev)
 
 bool WifiConnect(WifiDev_t *pDev, const WifiNetworkCfg_t *pCfg)
 {
-	Esp32WifiNetworkCfg_t cfg = {};
-	volatile uint8_t *wipe = (volatile uint8_t *)&cfg;
+	size_t ssidLen;
+	size_t passwordLen;
 	size_t i;
-	int result;
+	uint8_t any = 0;
+	char c;
+	bool valid;
 
 	if (!Begin(pDev))
 	{
 		return false;
 	}
-	if (!pCfg || pCfg->Security != WIFI_SECURITY_WPA2_PSK)
+	valid = pCfg && pCfg->Security == WIFI_SECURITY_WPA2_PSK && pCfg->Channel <= 11;
+	if (valid)
 	{
-		return Complete("connect", 0x102);
+		ssidLen = strnlen(pCfg->Ssid, sizeof(pCfg->Ssid));
+		passwordLen = strnlen(pCfg->Password, sizeof(pCfg->Password));
+		valid = ssidLen >= 1 && ssidLen <= 32 && passwordLen >= 8 && passwordLen <= 64;
+		for (i = 0; valid && i < passwordLen; i++)
+		{
+			// 64 characters are the PMK in hex, fewer are a printable passphrase
+			c = pCfg->Password[i];
+			if (passwordLen == 64)
+			{
+				valid = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+			}
+			else
+			{
+				valid = c >= 32 && c <= 126;
+			}
+		}
+		if (valid && pCfg->bBssid)
+		{
+			for (i = 0; i < sizeof(pCfg->Bssid); i++)
+			{
+				any |= pCfg->Bssid[i];
+			}
+			valid = any != 0 && (pCfg->Bssid[0] & 1) == 0;
+		}
 	}
-	memcpy(cfg.Ssid, pCfg->Ssid, sizeof(cfg.Ssid));
-	memcpy(cfg.Password, pCfg->Password, sizeof(cfg.Password));
-	memcpy(cfg.Bssid, pCfg->Bssid, sizeof(cfg.Bssid));
-	cfg.Channel = pCfg->Channel;
-	cfg.bBssid = pCfg->bBssid;
-	cfg.bPmfRequired = pCfg->bPmfRequired;
-	result = Esp32WifiStationConnect(pDev, &cfg);
-	for (i = 0; i < sizeof(cfg); i++)
+	if (!valid)
 	{
-		wipe[i] = 0;
+		return Complete("connect", WIFI_ERROR_INVALID);
 	}
-	return Complete("connect", result);
+
+	// The station copies the description; the caller may wipe its own
+	return Complete("connect", Esp32WifiStationConnect(pDev, pCfg));
 }
 
 bool WifiDisconnect(WifiDev_t *pDev)

@@ -14,8 +14,9 @@ void WifiDeviceCCheck(const WifiCfg_t *);
 }
 
 static Esp32WifiStationStatus_t s_Status;
-static Esp32WifiStationCfg_t s_Config;
-static Esp32WifiNetworkCfg_t s_Network;
+static WifiCfg_t s_Config;
+static Esp32WifiNotifyHandler_t s_Notify;
+static WifiNetworkCfg_t s_Network;
 static NetIntrfDev_t *s_Device;
 static int s_InitError;
 static int s_CloseError;
@@ -35,7 +36,7 @@ static bool Link(NetIntrfDev_t *pDev)
 	return s_Link;
 }
 
-bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg)
+bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const WifiCfg_t *pCfg, Esp32WifiNotifyHandler_t Notify)
 {
 	assert(!s_Status.bOwned);
 	assert(pCfg);
@@ -46,9 +47,10 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	}
 	s_Device = pDev;
 	s_Config = *pCfg;
+	s_Notify = Notify;
 	pDev->LinkUp = Link;
 	pDev->DevIntrf.EvtCB = pCfg->EvtCB;
-	s_Status = {ESP32_WIFI_START_NONE, s_InitError, 0, s_InitError == 0,
+	s_Status = {s_InitError, 0, s_InitError == 0,
 		s_InitError == 0 || s_RetainOnFailure};
 	return s_InitError == 0;
 }
@@ -72,7 +74,7 @@ Esp32WifiStationStatus_t Esp32WifiStationStatus(void)
 	return s_Status;
 }
 
-int Esp32WifiStationConnect(NetIntrfDev_t *pDev, const Esp32WifiNetworkCfg_t *pCfg)
+int Esp32WifiStationConnect(NetIntrfDev_t *pDev, const WifiNetworkCfg_t *pCfg)
 {
 	assert(pDev == s_Device && s_Status.bReady);
 	s_Network = *pCfg;
@@ -94,7 +96,7 @@ int Esp32WifiStationScan(NetIntrfDev_t *pDev)
 	return s_CommandError;
 }
 
-int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, Esp32WifiAccessPoint_t *pRecords, uint16_t *pCount)
+int Esp32WifiStationScanResults(NetIntrfDev_t *pDev, WifiScanResult_t *pRecords, uint16_t *pCount)
 {
 	assert(pDev == s_Device && s_Status.bReady);
 	s_Commands++;
@@ -167,6 +169,27 @@ int main()
 	assert(!s_Wifi.Connect(network));
 	assert(s_Commands == commands && s_Wifi.Status().Error == 0x102);
 	network.Security = WIFI_SECURITY_WPA2_PSK;
+	// Descriptions WifiConnect refuses before the station sees them
+	network.Channel = 12;
+	assert(!s_Wifi.Connect(network) && s_Commands == commands && s_Wifi.Status().Error == 0x102);
+	network.Channel = 6;
+	memcpy(network.Password, "1234567", 8);
+	assert(!s_Wifi.Connect(network) && s_Commands == commands);
+	memcpy(network.Password, "pass\x01word", 10);
+	assert(!s_Wifi.Connect(network) && s_Commands == commands);
+	memset(network.Password, 'a', 64);
+	network.Password[10] = 'g';
+	assert(!s_Wifi.Connect(network) && s_Commands == commands);
+	memset(network.Password, 0, sizeof(network.Password));
+	memcpy(network.Password, "password", 9);
+	network.Ssid[0] = 0;
+	assert(!s_Wifi.Connect(network) && s_Commands == commands);
+	memcpy(network.Ssid, "example", 8);
+	network.bBssid = true;
+	assert(!s_Wifi.Connect(network) && s_Commands == commands);
+	network.Bssid[0] = 1;
+	assert(!s_Wifi.Connect(network) && s_Commands == commands);
+	network.Bssid[0] = 2;
 	assert(s_Wifi.Connect(network));
 	memset(&network, 0, sizeof(network));
 	assert(strcmp(s_Network.Password, "password") == 0 && s_Network.Channel == 6);
@@ -178,30 +201,30 @@ int main()
 	memset(connected.Bssid, 0x12, sizeof(connected.Bssid));
 	memcpy(unaligned + 1, &connected, sizeof(connected));
 	s_Link = true;
-	s_Config.Notify(ESP32_WIFI_EVT_CONNECTED, unaligned + 1, sizeof(connected), nullptr);
+	s_Notify(WIFI_EVT_CONNECTED, unaligned + 1, sizeof(connected), nullptr);
 	assert(s_Event == WIFI_EVT_CONNECTED && s_EventData.Security == WIFI_SECURITY_WPA2_PSK);
 	assert(s_EventData.Ssid[32] == 0 && strlen(s_EventData.Ssid) == 32);
 	assert(s_EventData.Channel == 11 && s_EventData.Bssid[5] == 0x12);
 	assert(s_Wifi.LinkUp() && s_Wifi.Status().bConnected);
 	events = s_Events;
-	s_Config.Notify(ESP32_WIFI_EVT_CONNECTED, &connected, sizeof(connected) - 1, nullptr);
-	s_Config.Notify(ESP32_WIFI_EVT_CONNECTED, nullptr, sizeof(connected), nullptr);
-	s_Config.Notify(0x7fff, &connected, sizeof(connected), nullptr);
+	s_Notify(WIFI_EVT_CONNECTED, &connected, sizeof(connected) - 1, nullptr);
+	s_Notify(WIFI_EVT_CONNECTED, nullptr, sizeof(connected), nullptr);
+	s_Notify(0x7fff, &connected, sizeof(connected), nullptr);
 	assert(s_Events == events);
 	disconnected.Reason = 15;
 	s_Link = false;
-	s_Config.Notify(ESP32_WIFI_EVT_DISCONNECTED, &disconnected, sizeof(disconnected), nullptr);
+	s_Notify(WIFI_EVT_DISCONNECTED, &disconnected, sizeof(disconnected), nullptr);
 	assert(s_Event == WIFI_EVT_DISCONNECTED && s_EventData.Reason == 15);
 	assert(!s_Wifi.Status().bConnected);
 	scan.Count = 20;
 	scan.Status = 2;
-	s_Config.Notify(ESP32_WIFI_EVT_SCAN_DONE, &scan, sizeof(scan), nullptr);
+	s_Notify(WIFI_EVT_SCAN_DONE, &scan, sizeof(scan), nullptr);
 	assert(s_Event == WIFI_EVT_SCAN_DONE && s_EventData.Count == 20 && s_EventData.Status == 2);
 	count = 0;
 	assert(s_Wifi.ScanResults(nullptr, &count) && count == 0);
-	s_Config.Notify(ESP32_WIFI_EVT_STA_START, nullptr, 0, nullptr);
+	s_Notify(WIFI_EVT_STARTED, nullptr, 0, nullptr);
 	assert(s_Event == WIFI_EVT_STARTED);
-	s_Config.Notify(ESP32_WIFI_EVT_STA_STOP, nullptr, 0, nullptr);
+	s_Notify(WIFI_EVT_STOPPED, nullptr, 0, nullptr);
 	assert(s_Event == WIFI_EVT_STOPPED);
 
 	s_CommandError = 0x3006;
@@ -218,7 +241,7 @@ int main()
 	s_CloseError = 0;
 	assert(s_Wifi.Close() && !s_Wifi.Status().bOwned);
 	events = s_Events;
-	s_Config.Notify(ESP32_WIFI_EVT_STA_START, nullptr, 0, nullptr);
+	s_Notify(WIFI_EVT_STARTED, nullptr, 0, nullptr);
 	assert(s_Events == events);
 	assert(s_Wifi.Close());
 	count = 8;

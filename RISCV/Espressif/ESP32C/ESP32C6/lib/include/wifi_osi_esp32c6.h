@@ -249,22 +249,6 @@ int32_t Esp32WifiRadioStatus(void);
 // Release outstanding PHY/MAC requests, including failed-startup cleanup.
 void Esp32WifiRadioShutdown(void);
 
-// Private station event IDs from the pinned esp_wifi_types_generic.h.
-// Only these inline-data station notifications are supported initially.
-enum ESP32_WIFI_EVT {
-	ESP32_WIFI_EVT_READY = 0,
-	ESP32_WIFI_EVT_SCAN_DONE = 1,
-	ESP32_WIFI_EVT_STA_START = 2,
-	ESP32_WIFI_EVT_STA_STOP = 3,
-	ESP32_WIFI_EVT_CONNECTED = 4,
-	ESP32_WIFI_EVT_DISCONNECTED = 5,
-	ESP32_WIFI_EVT_AUTHMODE_CHANGE = 6,
-	ESP32_WIFI_EVT_RSSI_LOW = 18,
-	ESP32_WIFI_EVT_BEACON_TIMEOUT = 21,
-	ESP32_WIFI_EVT_CHANNEL_CHANGE = 43,
-	ESP32_WIFI_EVT_BEACON_OFFSET = 46,
-};
-
 typedef void (*Esp32WifiNotifyHandler_t)(int32_t Event, const void *pData,
 										 size_t Size, void *pContext);
 
@@ -272,8 +256,9 @@ typedef void (*Esp32WifiNotifyHandler_t)(int32_t Event, const void *pData,
 // wifi_station_esp32c6.h with the event data type, copies the
 // event data into one of eight fixed records and queues delivery through
 // WifiEvtQue. Posting and delivery belong to the same foreground owner. No
-// handler runs within the post call. Data is a WifiEvtData_t, or nullptr for
-// an event without data, and is valid only during Handler.
+// handler runs within the post call. Event is a WIFI_EVT. Data is a
+// WifiEvtData_t, or nullptr for an event without data, and is valid only
+// during Handler.
 bool Esp32WifiNotifyInit(Esp32WifiOsi_t *pOsi, Esp32WifiNotifyHandler_t Handler,
 						void *pContext);
 

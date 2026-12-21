@@ -21,8 +21,7 @@ def main():
                      '-I' + str(ROOT / 'include'),
                      '-I' + str(ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include')]
             objects = []
-            for n, path in enumerate(('RISCV/Espressif/src/wifi_device_esp32c6.cpp',
-                        'RISCV/Espressif/src/wifi_request_esp32c6.cpp', 'src/device_intrf.cpp',
+            for n, path in enumerate(('RISCV/Espressif/src/wifi_device_esp32c6.cpp', 'src/device_intrf.cpp',
                         'tests/esp32/wifi_device_test.cpp', 'tests/esp32/wifi_device_c_test.c')):
                 source = ROOT / path
                 cpp = source.suffix == '.cpp'

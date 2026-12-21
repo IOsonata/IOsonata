@@ -35,7 +35,7 @@ HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'tes
 
 
 def build(out, prefix, opt):
-    native = ('wifi_station_esp32c6.cpp', 'wifi_sta_frame_esp32c6.cpp', 'wifi_request_esp32c6.cpp',
+    native = ('wifi_station_esp32c6.cpp', 'wifi_sta_frame_esp32c6.cpp',
               'wifi_device_esp32c6.cpp', 'wifi_esp32c6.cpp', 'wifi_evt_esp32c6.cpp', 'wifi_notify_esp32c6.cpp',
               'wifi_log_esp32c6.cpp', 'wifi_reg_esp32c6.cpp',
               'wifi_mac_packet_format.cpp')

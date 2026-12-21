@@ -18,9 +18,6 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 void Esp32WifiStaUnprotected(void);
 void Esp32WifiStaEapol(const uint8_t *pData, size_t Length);
 void Esp32WifiStaEapolDone(const uint8_t *pData, size_t Length, bool Failed);
-int Esp32WifiStaBegin(const Esp32WifiNetworkCfg_t *pCfg);
-int Esp32WifiStaScan(void);
-int Esp32WifiStaScanResults(WifiScanResult_t *pRecords, uint16_t *pCount);
 
 void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf);
 void Esp32WifiFrameClear(void);
@@ -37,7 +34,4 @@ bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Leng
 	bool Protect);
 void Esp32WifiReceive(const uint8_t *pData, uint16_t Length);
 
-int Esp32WifiRequestConnect(const Esp32WifiNetworkCfg_t *pCfg);
-int Esp32WifiRequestScan(void);
-int Esp32WifiRequestScanResults(WifiScanResult_t *pRecords, uint16_t *pCount);
 #endif
