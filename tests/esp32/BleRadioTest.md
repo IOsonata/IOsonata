@@ -3,9 +3,11 @@
 The ESP32 Bluetooth projects use the normal IOsonata reset entry, UART and
 Eclipse managed projects, and link the shared applications in
 `exemples/bluetooth`. C6 has `BleAdvertiser`, `UartBleDemo`,
-`UartBleCentralDemo` and `BleSecurityDemo`. C3 has `BleAdvertiser`, which
-starts the broadcaster. Cold boot and over-the-air advertising still need
-verification on a C3 board.
+`UartBleCentralDemo` and `BleSecurityDemo`. C3 has `BleAdvertiser`,
+`UartBleDemo` and `UartBleCentralDemo`: its controller is configured for
+the broadcaster, peripheral, central and observer roles. None of the C3
+Bluetooth roles has run on a board yet: cold boot, advertising, connection
+and scanning still need verification.
 
 The ESP32-C6 port uses controller 898f73c for one advertising set and
 up to two links shared between peripheral and central roles. The application selects the role and link count.
@@ -402,6 +404,15 @@ On C6, UART0 uses interrupt mode with a 512-byte transmit FIFO. The
 driver enables the TX FIFO empty interrupt when data remains queued.
 No manual flush is needed.
 
+### C3 peripheral and central tests
+
+Build the C3 library, then `UartBleDemo` or `UartBleCentralDemo` in the same
+configuration. UART0 is on GPIO21 (TX) and GPIO20 (RX) at 1000000 baud; the
+connection LED is an external LED on GPIO6. Run the `UartBleDemo` steps of
+[Generic C6 examples](#generic-c6-examples) and the C6 central test, with
+the C3 pins. Start with the broadcaster test: it has not been confirmed on
+a board either.
+
 ### C3 broadcaster test
 
 1. Run `BleAdvertiser`. Remove power and reconnect the board. Expect
@@ -471,8 +482,13 @@ registering VHCI. The archive initializes the baseband during enable. The
 controller allocates from `g_BtHciCtlrMemPool`, using up to 32 KiB, and routes
 MAC and baseband interrupts to CPU inputs 16 and 17 when requested by the
 archive. `BtHciCtlrMemPoolSizeNeeded()` reports the peak used or the size a
-failed allocation needed. This port currently supports the broadcaster role;
-it rejects connection, scan and periodic-advertising configurations.
+failed allocation needed. The role sets the controller features: scanning
+for the observer and central roles; connection, link encryption, channel
+assessment and LE Ping when the configuration has links. The controller
+counts one activity for the advertising set, one for scanning or initiating
+and one per link, ten at most. Periodic-advertising configurations are
+rejected. The memory a configuration with links needs has not been
+measured on a board; a short pool is reported with the size needed.
 
 The C3 port completes startup requests on the calling stack and queues radio
 work through `BtEvtQue()`. During synchronous commands, including Reset, it
