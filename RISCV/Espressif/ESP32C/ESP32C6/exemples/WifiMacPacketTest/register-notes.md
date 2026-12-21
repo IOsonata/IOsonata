@@ -320,6 +320,17 @@ ESP32-C6-DevKitC-1-N8.
   22.5 ms, average 6.3 ms, median 5.7 ms. At this rate a frame arrives every
   10 ms and the board answers within about 1 ms, so the receive buffers
   hold one or two frames, not eight.
+- The same, 2026-12-22, `ping -l 8 -i 0.01 -c 1000 -s 1400` (8 requests at
+  once, then 100 per second). Before 48c3d80c, with 3 places for data frames
+  in the transmit queue: 992 of 1000, the first 3 of the 8 answered and seq 3
+  to 7 lost, and seq 634, 638 and 639 lost while replies took 27 to 62 ms.
+  With the transmit queue on a CFIFO of 8 frames (48c3d80c), clean build:
+  1000 of 1000, 4.3 to 32.8 ms, average 6.8 ms; the replies to the first 8
+  come 18 to 33 ms after the requests, about 2 ms apart. One run of the same
+  change right after flashing lost seq 0 to 5 and nothing after them. lwIP
+  keeps only the newest outgoing packet per address while it waits for the
+  ARP reply (`ARP_QUEUEING` 0), which gives that pattern when the next hop
+  is not yet resolved; it was not seen again.
 - `WifiHttpServer`, 2026-12-21: DHCP, page and status in a browser, ping with
   small and 1400-byte payloads. With the transmit rate following the ACKs and
   the backoff drawn from the contention window, `ping -c 100 -s 1400`: 100 of
