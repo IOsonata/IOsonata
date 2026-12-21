@@ -55,6 +55,12 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "board.h"
 
 #ifdef CORE_PINS
+// Core pin assignment, {core, port, pin}. On a multi-core MCU each pin is
+// owned by one core. CORE_PINS lists the pins of the board that are assigned
+// to a core, for example the console UART pins of a network core.
+// This only selects which core owns a pin. It is not GPIO control: direction,
+// pull and pin function are still set with IOPinCfg by the core that owns
+// the pin.
 static const IOPinCoreCfg_t s_CorePins[] = CORE_PINS;
 #endif
 #ifdef BLE_STATUS_DISPLAY
@@ -832,6 +838,8 @@ int main()
 {
 
 #ifdef CORE_PINS
+	// Assign the pins to their core. The main core does it before the other
+	// core is started, otherwise that core cannot use them.
 	if (!IOPinCoreCfg(s_CorePins, sizeof(s_CorePins) / sizeof(s_CorePins[0])))
 	{
 		return 1;
