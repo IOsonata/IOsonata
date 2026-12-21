@@ -57,6 +57,11 @@ void btdm_controller_task(void *);
 void ble_base_funcs_reset(void);
 void ble_42_adv_funcs_reset(void);
 void ble_ext_adv_funcs_reset(void);
+void ble_scan_funcs_reset(void);
+void ble_ext_scan_funcs_reset(void);
+void ble_enc_funcs_reset(void);
+void ble_init_funcs_reset(void);
+void ble_con_funcs_reset(void);
 void rw_schedule(void);
 void ble_txpwr_set_inter(uint8_t, uint8_t, uint8_t);
 void esp_rom_delay_us(uint32_t);
@@ -93,7 +98,14 @@ static_assert(offsetof(BtIp_t, HciPacket) == 0x4c);
 static_assert(sizeof(BtMsg_t) == 8);
 #endif
 
+// ESP-IDF v5.5.1 BT_CTRL_BLE_MAX_ACT_LIMIT. One activity is an advertising
+// set, a scan or initiation, or a link.
+#define BT_ACTIVITY_MAX 10U
+
 static BtConfig_t s_Config;
+static uint8_t s_Activities;
+static bool s_Link;
+static bool s_Scan;
 static bool s_Initialized;
 static volatile bool s_Active;
 static volatile bool s_Failed;
@@ -587,11 +599,24 @@ static int Remove(void *pHandle)
 	return 0;
 }
 
+// The ROM function tables take the archive's entries for each enabled
+// feature, in the order of ESP-IDF v5.5.1 btdm_funcs_table_ready_wrapper.
 static void Tables(void)
 {
 	ble_base_funcs_reset();
 	ble_42_adv_funcs_reset();
 	ble_ext_adv_funcs_reset();
+	if (s_Scan)
+	{
+		ble_scan_funcs_reset();
+		ble_ext_scan_funcs_reset();
+	}
+	if (s_Link)
+	{
+		ble_enc_funcs_reset();
+		ble_init_funcs_reset();
+		ble_con_funcs_reset();
+	}
 }
 
 // Monotonic time as ESP-IDF esp_timer_get_time, independent of the CPU clock
@@ -638,7 +663,7 @@ static int Init(void)
 	s_Config.controller_task_stack_size = 4096;
 	s_Config.controller_task_prio = 23;
 	s_Config.bluetooth_mode = 1;
-	s_Config.ble_max_act = 1;
+	s_Config.ble_max_act = s_Activities;
 	s_Config.ble_adv_dup_filt_max = 30;
 	s_Config.hci_tl_type = 1;
 	s_Config.txpwr_dft = 9;
@@ -648,6 +673,13 @@ static int Init(void)
 	s_Config.slave_ce_len_min = 5;
 	s_Config.ble_50_feat_supp = true;
 	s_Config.adv_en = true;
+	s_Config.scan_en = s_Scan;
+	// Links need the connection and the link encryption features. Channel
+	// assessment and LE Ping are on in the ESP-IDF v5.5.1 defaults.
+	s_Config.connect_en = s_Link;
+	s_Config.enc_en = s_Link;
+	s_Config.ble_chan_ass_en = s_Link;
+	s_Config.ble_ping_en = s_Link;
 
 	btdm_controller_rom_data_init();
 	status = btdm_osi_funcs_register(&s_Osi);
@@ -696,11 +728,19 @@ void Esp32C3ControllerStop(void)
 	}
 }
 
-bool Esp32C3ControllerStart(void)
+bool Esp32C3ControllerStart(uint8_t Activities, bool bLink, bool bScan)
 {
 	int status;
 	BtHciCtlrError_t error = BT_HCI_CTLR_ERROR_CTLR_INIT;
 
+	if (!Activities || Activities > BT_ACTIVITY_MAX)
+	{
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, Activities);
+		return false;
+	}
+	s_Activities = Activities;
+	s_Link = bLink;
+	s_Scan = bScan;
 	if (!g_BtHciCtlrMemPool.pMem || ((uintptr_t)g_BtHciCtlrMemPool.pMem & 7U) ||
 		g_BtHciCtlrMemPool.Size < BT_UNIT)
 	{

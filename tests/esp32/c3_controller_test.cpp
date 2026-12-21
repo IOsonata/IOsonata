@@ -109,6 +109,13 @@ void phy_bbpll_en_usb(bool) {}
 void ble_base_funcs_reset(void) {}
 void ble_42_adv_funcs_reset(void) {}
 void ble_ext_adv_funcs_reset(void) {}
+static unsigned s_ScanTables;
+static unsigned s_LinkTables;
+void ble_scan_funcs_reset(void) { s_ScanTables++; }
+void ble_ext_scan_funcs_reset(void) { s_ScanTables++; }
+void ble_enc_funcs_reset(void) { s_LinkTables++; }
+void ble_init_funcs_reset(void) { s_LinkTables++; }
+void ble_con_funcs_reset(void) { s_LinkTables++; }
 void ble_txpwr_set_inter(uint8_t, uint8_t, uint8_t) {}
 
 int register_chipv7_phy(const uint8_t *, Esp32PhyCalibration_t *pCal, int Mode)
@@ -211,7 +218,15 @@ int btdm_controller_init(BtConfig_t *pCfg)
 	void *handle = nullptr;
 	uint8_t mac[6];
 
-	assert(pCfg->adv_en && !pCfg->connect_en && !pCfg->sleep_mode);
+	assert(pCfg->adv_en && !pCfg->sleep_mode);
+	// Links bring the connection and encryption features together; the
+	// activity count covers advertising, scanning and every link.
+	assert(pCfg->connect_en == s_Link && pCfg->enc_en == s_Link && pCfg->scan_en == s_Scan);
+	assert(pCfg->ble_max_act == s_Activities && pCfg->ble_max_act >= 1U + s_Scan + s_Link);
+	s_Api->_btdm_rom_table_ready();
+	assert(s_ScanTables == (s_Scan ? 2U : 0U) && s_LinkTables == (s_Link ? 3U : 0U));
+	s_ScanTables = 0;
+	s_LinkTables = 0;
 	assert(pCfg->ble_50_feat_supp && pCfg->hci_tl_type == 1);
 	if (s_Failure == 3)
 	{
@@ -270,7 +285,7 @@ void TestC3ColdStart(void)
 	for (i = 2; i <= 3; i++)
 	{
 		s_Failure = i;
-		assert(!Esp32C3ControllerStart());
+		assert(!Esp32C3ControllerStart(1, false, false));
 		assert(BtHciCtlrErrorValueGet() == (i == 2 ? 42 : -33));
 		assert(!s_Hf && !s_Irq && !s_Enabled && !s_Modem);
 	}
@@ -280,6 +295,23 @@ void TestC3ColdStart(void)
 	s_SysTimer = 16ULL * 3600000000ULL + 15U;
 	assert(s_Api->_get_time_us() == 3600000000LL);
 	s_Failure = 0;
+	// No activity and more than the controller's limit are refused before
+	// any resource is taken.
+	assert(!Esp32C3ControllerStart(0, false, false));
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CFG_SET);
+	assert(!Esp32C3ControllerStart(11, true, true));
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CFG_SET && BtHciCtlrErrorValueGet() == 11);
+	assert(!s_Hf && !s_Irq && !s_Enabled && !s_Modem);
+	// A peripheral with two links and a central that also scans: the
+	// feature tables and the configuration follow the request, and stop
+	// releases everything.
+	assert(Esp32C3ControllerStart(3, true, false));
+	assert(s_Enabled && s_Hf == 1 && s_Modem && s_RfOpen);
+	Esp32C3ControllerStop();
+	assert(!s_Hf && !s_Irq && !s_Enabled && !s_Modem && !s_RfOpen);
+	assert(Esp32C3ControllerStart(4, true, true));
+	Esp32C3ControllerStop();
+	assert(!s_Hf && !s_Irq && !s_Enabled && !s_Modem && !s_RfOpen);
 }
 
 void TestC3Command(void (*Handler)(void))

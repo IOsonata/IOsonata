@@ -341,7 +341,24 @@ int main()
 	cfg.RxFifoMemSize = sizeof(rxmem);
 	s_Hci.Command = BtHciCtlrCommand;
 #if defined(ESP32C3)
+	// Ten links and the advertising set exceed the controller's activities.
+	cfg.Role = BT_GAP_ROLE_PERIPHERAL;
+	cfg.CentralDevMax = 10;
+	BtHciCtlrPeripheralSupport();
+	BtHciCtlrLinkSupport();
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CFG_SET);
+	cfg.CentralDevMax = 9;
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CTLR_ENABLE);
+	TestC3Stopped();
+	// Links to peripherals belong to the central role.
 	cfg.Role = BT_GAP_ROLE_BROADCASTER;
+	cfg.CentralDevMax = 0;
+	cfg.PeriphDevMax = 1;
+	assert(!BtHciCtlrEnable(&s_Ctlr, &cfg));
+	assert(BtHciCtlrErrorGet() == BT_HCI_CTLR_ERROR_CFG_SET);
+	cfg.PeriphDevMax = 0;
 	assert(!s_Callbacks);
 #else
 	cfg.Role = BT_GAP_ROLE_CENTRAL;
