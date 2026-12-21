@@ -419,6 +419,7 @@ def check(elf):
     cases += 1
     print('Authentication/association frames without ACK sent again with the Retry bit PASS')
     retry_check(elf)
+    queue_check(elf)
     rate_check(elf)
     ht_check(elf)
     ba_check(elf)
@@ -799,6 +800,26 @@ def ht_check(elf):
           'has no WMM or does not take HT PASS')
 
 
+def queue_check(elf):
+    # Eight frames wait to be sent, the one being sent included; data frames
+    # leave the last one for EAPOL. They go out in order.
+    m = Machine(elf)
+    associate(m)
+    ptk, _ = handshake(m)
+    accepted = []
+    for n in range(8):
+        ethernet = PEER + MAC + b'\x08\0' + bytes([n]) * 60
+        m.put('test_packet', ethernet)
+        accepted.append(m.call('test_send', len(ethernet)))
+    assert accepted == [74] * 7 + [0], accepted
+    for n in range(7):
+        assert plaintext(m.tx(), ptk[32:])[1] == b'\xaa\xaa\x03\0\0\0\x08\0' + bytes([n]) * 60, n
+        m.call('test_done', 0)
+    assert not m.get('test_disconnected')
+    assert m.call('test_stop') == 1
+    print('Transmit queue: seven data frames waiting, sent in order PASS')
+
+
 def ba_check(elf):
     llc = b'\xaa\xaa\x03\0\0\0\x08\0'
     key = None
@@ -1169,6 +1190,29 @@ def rekey_check(elf):
     assert m.call('test_read') == 0
     m.receive(ccmp(header(0x4208, bytes([255]) * 6, PEER), payload, newkey, 2, 2))
     assert m.call('test_read') == 94
+    # Pairwise key renewal: a new handshake under the current key. Messages 2
+    # and 4 go out protected; the completion of message 4 reads it from the
+    # frame in the transmit queue and installs the new key.
+    pmk = hashlib.pbkdf2_hmac('sha1', b'password', b'IEEE', 4096, 32)
+    anonce = bytes(range(64, 96))
+    m.receive(ccmp(header(0x4208), llc + packet(0x008a, 5, anonce), ptk[32:], 3))
+    _, reply = plaintext(m.tx(), ptk[32:])
+    assert reply[:8] == llc
+    snonce = reply[8 + 17:8 + 49]
+    seed = min(MAC, AP) + max(MAC, AP) + min(anonce, snonce) + max(anonce, snonce)
+    renewed = b''.join(hmac.digest(pmk, b'Pairwise key expansion\0' + seed + bytes([n]), 'sha1') for n in range(4))[:48]
+    m.call('test_done', 0)
+    data = rsn() + data
+    data += b'\xdd' + bytes((-len(data) - 1) % 8)
+    msg = packet(0x13ca, 6, anonce, aes_key_wrap(renewed[16:32], data), renewed[:16])
+    m.receive(ccmp(header(0x4208), llc + msg, ptk[32:], 4))
+    _, reply = plaintext(m.tx(), ptk[32:])
+    assert reply[:8] == llc and struct.unpack('>Q', reply[8 + 9:8 + 17])[0] == 6
+    m.call('test_done', 0)
+    m.call('test_pump')
+    assert m.read('test_keys', 80)[64:80] == renewed[32:] and m.call('test_link') == 1
+    m.receive(ccmp(header(0x4208, third=PEER), payload, renewed[32:], 1))
+    assert m.call('test_read') == 94
     assert m.call('test_disconnect') == 1
     m.call('test_pump')
     assert m.call('test_link') == 0
@@ -1187,7 +1231,7 @@ def rekey_check(elf):
     handshake(m)
     assert m.get('test_connected') == 2
     assert m.call('test_stop') == 1
-    print('Encrypted GTK renewal, repeated key installation and reconnect PASS')
+    print('Encrypted GTK renewal, repeated key installation, PTK renewal and reconnect PASS')
 
 
 def main():

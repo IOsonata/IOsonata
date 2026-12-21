@@ -248,7 +248,8 @@ library project in IOcomposer before the example.
 ### Supported station profile
 
 The first native profile is a single always-awake 2.4 GHz station, channels
-1..11, 20 MHz. The station sends one frame at a time (no A-MPDU). The selected
+1..11, 20 MHz. The station sends one frame at a time (no A-MPDU); up to seven
+data frames wait to be sent, and one more place is kept for EAPOL. The selected
 AP must permit the 1 Mbps rate; an AP configured to exclude legacy rates is
 refused. When the AP has HT Capabilities and the WMM Parameter element, the
 station asks for 802.11n (HT) and WMM. If the AP takes them, data frames are

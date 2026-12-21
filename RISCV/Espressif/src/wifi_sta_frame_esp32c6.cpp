@@ -34,10 +34,14 @@ SOFTWARE.
 
 #include <stddef.h>
 #include <string.h>
+#include "cfifo.h"
 #include "crypto/icrypto.h"
 #include "wifi_sta_esp32c6.h"
 
-#define STA_TX_COUNT 4
+// Frames waiting to be sent, the one being sent included. Data frames leave
+// the last one for EAPOL. A burst of IP packets, such as the answers to an
+// A-MPDU of requests, fills it.
+#define STA_TX_COUNT 8
 #define STA_FRAME_MAX 1600
 // Transmissions of a frame, the first one included, as the 802.11 short
 // retry limit. The MAC sends a frame once per submission.
@@ -112,13 +116,13 @@ typedef struct {
 	uint8_t CwMax;
 } StaEdca_t;
 
-// A free slot is all zero: Esp32WifiFrameClear and TxWipe leave it so, and a
-// frame writes no byte at or after its Length.
+// A free block is all zero: Esp32WifiFrameClear and TxWipe leave it so, and a
+// frame writes no byte at or after its Length. An EAPOL message stays in Frame
+// as it was given: the MAC encrypts its own copy of the frame.
 typedef struct {
 	uint8_t Frame[STA_FRAME_MAX];
-	uint8_t Eapol[NET_INTRF_FRAME_SIZE];
 	size_t Length;
-	size_t EapolLength;
+	size_t EapolLength;			// EAPOL message after the LLC header and EtherType
 	unsigned Attempts;
 	unsigned PtkGeneration;		// Pairwise key of the packet number in Frame
 	unsigned Rate;				// s_RateLadder index of the last transmission
@@ -142,13 +146,12 @@ static const uint8_t s_Llc[] = {0xAA, 0xAA, 3, 0, 0, 0};
 static StaKey_t s_Ptk;
 static StaKey_t s_Gtk[4];
 static StaKey_t s_Igtk[2];
-static StaTx_t s_Tx[STA_TX_COUNT];
+alignas(CFifo_t) static uint8_t s_TxMem[CFIFO_TOTAL_MEMSIZE(STA_TX_COUNT, sizeof(StaTx_t))];
+static hCFifo_t s_TxFifo;
 static StaBa_t s_Ba[STA_BA_COUNT];
 static uint8_t s_Plain[STA_FRAME_MAX];
 static uint8_t s_Mac[6];
 static uint8_t s_Bssid[6];
-static unsigned s_Head;
-static unsigned s_Count;
 static uint16_t s_Sequence;		// Management and non-QoS data
 static uint16_t s_QosSequence;	// QoS data, TID 0
 static unsigned s_PtkGeneration;
@@ -215,10 +218,9 @@ void Esp32WifiFrameClear(void)
 	Wipe(&s_Ptk, sizeof(s_Ptk));
 	Wipe(s_Gtk, sizeof(s_Gtk));
 	Wipe(s_Igtk, sizeof(s_Igtk));
-	Wipe(s_Tx, sizeof(s_Tx));
+	Wipe(s_TxMem, sizeof(s_TxMem));
+	s_TxFifo = CFifoInit(s_TxMem, sizeof(s_TxMem), sizeof(StaTx_t), true);
 	Wipe(s_Plain, sizeof(s_Plain));
-	s_Count = 0;
-	s_Head = 0;
 	s_Busy = false;
 }
 
@@ -611,11 +613,10 @@ static void Header(uint8_t *pFrame, uint8_t Type, uint8_t Flags, const uint8_t *
 	*sequence = (*sequence + 1) & 0xFFF;
 }
 
-// Wipes what a frame used, leaving the slot all zero
+// Wipes what a frame used, leaving the block all zero
 static void TxWipe(StaTx_t *pTx)
 {
 	Wipe(pTx->Frame, pTx->Length);
-	Wipe(pTx->Eapol, pTx->EapolLength);
 	Wipe(&pTx->Length, sizeof(*pTx) - offsetof(StaTx_t, Length));
 }
 
@@ -654,13 +655,13 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 
 	if (!s_pMac || !pData || Length < 14 || Length > NET_INTRF_FRAME_SIZE ||
 		!Esp32WifiStaAssociated() || (!Eapol && !Esp32WifiStaAuthorized()) ||
-		s_Count >= (Eapol ? STA_TX_COUNT : STA_TX_COUNT - 1) ||
+		CFifoAvail(s_TxFifo) < (Eapol ? 1 : 2) ||
 		memcmp(pData + 6, s_Mac, 6) ||
 		(Eapol && (pData[12] != 0x88 || pData[13] != 0x8E)))
 	{
 		return -1;
 	}
-	tx = &s_Tx[(s_Head + s_Count) % STA_TX_COUNT];
+	tx = (StaTx_t *)CFifoResv(s_TxFifo);
 	Header(tx->Frame, s_Qos ? 0x88 : 0x08, 1, pData);
 	header = HeaderLength(tx->Frame);
 	body = tx->Frame + header + (protect ? 8 : 0);
@@ -670,12 +671,8 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 	tx->Length = plainLength + (protect ? 8 : 0);
 	tx->bCcmp = protect;
 	tx->bBase = Eapol;
-	if (Eapol)
-	{
-		tx->EapolLength = Length - 14;
-		memcpy(tx->Eapol, pData + 14, tx->EapolLength);
-	}
-	s_Count++;
+	tx->EapolLength = Eapol ? Length - 14 : 0;
+	CFifoPut(s_TxFifo);
 	return 0;
 }
 
@@ -684,17 +681,21 @@ bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Leng
 {
 	StaTx_t *tx;
 
-	if (s_Count == STA_TX_COUNT || Length > 512 || (Length && !pBody))
+	if (Length > 512 || (Length && !pBody))
 	{
 		return false;
 	}
-	tx = &s_Tx[(s_Head + s_Count) % STA_TX_COUNT];
+	tx = (StaTx_t *)CFifoResv(s_TxFifo);
+	if (!tx)
+	{
+		return false;
+	}
 	Header(tx->Frame, Subtype << 4, 0, s_Bssid);
 	memcpy(tx->Frame + 24 + (ProtectFrame ? 8 : 0), pBody, Length);
 	tx->Length = 24 + Length + (ProtectFrame ? 8 : 0);
 	tx->bCcmp = ProtectFrame;
 	tx->bBase = true;
-	s_Count++;
+	CFifoPut(s_TxFifo);
 	return true;
 }
 
@@ -712,9 +713,9 @@ void Esp32WifiFrameProcess(void)
 			BaExpire(&s_Ba[i]);
 		}
 	}
-	if (!s_Busy && s_Count && !WifiMacPacketBusy())
+	tx = (StaTx_t *)CFifoPeek(s_TxFifo);
+	if (!s_Busy && tx && !WifiMacPacketBusy())
 	{
-		tx = &s_Tx[s_Head];
 		if (tx->bCcmp)
 		{
 			if (!WifiMacPacketKeysReady())
@@ -753,7 +754,7 @@ void Esp32WifiFrameProcess(void)
 
 bool Esp32WifiFramePending(void)
 {
-	return s_Count != 0;
+	return CFifoUsed(s_TxFifo) != 0;
 }
 
 // Completion reason in bits 15:12 of the MAC result, as the pinned
@@ -773,11 +774,11 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 	StaTx_t *tx;
 	bool failed;
 
-	if (!s_Busy || !s_Count)
+	tx = (StaTx_t *)CFifoPeek(s_TxFifo);
+	if (!s_Busy || !tx)
 	{
 		return;
 	}
-	tx = &s_Tx[s_Head];
 	failed = ((Result >> 12) & 15U) != 0;
 	tx->Attempts++;
 	// Only an ACK or its absence tells about the rate, not a collision
@@ -796,11 +797,11 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 	}
 	if (tx->EapolLength)
 	{
-		Esp32WifiStaEapolDone(tx->Eapol, tx->EapolLength, failed);
+		Esp32WifiStaEapolDone(tx->Frame + HeaderLength(tx->Frame) + (tx->bCcmp ? 8 : 0) + 8,
+			tx->EapolLength, failed);
 	}
 	TxWipe(tx);
-	s_Head = (s_Head + 1) % STA_TX_COUNT;
-	s_Count--;
+	CFifoRelease(s_TxFifo, 1);
 	s_Busy = false;
 }
 
