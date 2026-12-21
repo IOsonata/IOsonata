@@ -258,7 +258,9 @@ were not. A frame that gets no ACK is sent up to seven times in all: twice at
 the rate, twice at the rate below, then at the lowest rate. Its backoff is
 drawn from a window of 15 slots for the first transmission, doubled for each
 one after it, up to 1023. While the AP asks for ERP protection, the station
-uses only DSSS and CCK rates, up to 11 Mbps.
+uses only DSSS and CCK rates, up to 11 Mbps. 2, 5.5 and 11 Mbps use the short
+preamble when the AP capability allows it and its ERP element does not ask for
+the long one.
 The association advertises the legacy rate set and no HT/HE/WMM, aggregation,
 power-save, roaming or coexistence capability. There is no SoftAP or simultaneous
 BLE/Wi-Fi support in this profile.

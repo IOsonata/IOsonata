@@ -105,6 +105,8 @@ static unsigned s_RateFailures;
 static unsigned s_RateUp;
 static bool s_RateProbe;		// s_Rate was raised, no frame sent at it yet
 static bool s_Protection;
+static bool s_ShortPreamble;	// AP capability
+static bool s_LongPreamble;		// ERP Barker_Preamble_Mode
 static uint32_t s_Random;		// Backoff draws, xorshift32
 static bool s_Busy;
 static bool s_Pmf;
@@ -208,6 +210,30 @@ static unsigned RateBase(void)
 	return RateDown(0);
 }
 
+// Rate code of a ladder index. 2, 5.5 and 11 Mbps use the short preamble
+// when the AP allows it; 1 Mbps always uses the long one.
+static WIFI_MAC_RATE RateCode(unsigned Index)
+{
+	WIFI_MAC_RATE rate = s_RateLadder[Index];
+
+	if (s_ShortPreamble && !s_LongPreamble)
+	{
+		switch (rate)
+		{
+			case WIFI_MAC_RATE_2M:
+				return WIFI_MAC_RATE_2M_SHORT;
+			case WIFI_MAC_RATE_5M5:
+				return WIFI_MAC_RATE_5M5_SHORT;
+			case WIFI_MAC_RATE_11M:
+				return WIFI_MAC_RATE_11M_SHORT;
+			default:
+				break;
+		}
+	}
+
+	return rate;
+}
+
 // Rate of the next transmission of a frame
 static unsigned RateOf(const StaTx_t *pTx)
 {
@@ -287,7 +313,7 @@ static unsigned Backoff(const StaTx_t *pTx)
 }
 
 void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf,
-	uint16_t Rates, uint16_t BasicRates, bool Protection)
+	uint16_t Rates, uint16_t BasicRates, bool ShortPreamble, uint8_t Erp)
 {
 	Esp32WifiFrameClear();
 	s_pMac = pMacEngine;
@@ -297,7 +323,9 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	memcpy(s_Bssid, pBssid, 6);
 	s_Rates = Rates;
 	s_BasicRates = BasicRates;
-	s_Protection = Protection;
+	s_Protection = (Erp & 2) != 0;
+	s_ShortPreamble = ShortPreamble;
+	s_LongPreamble = (Erp & 4) != 0;
 	s_Rate = RateDown(STA_RATE_START);
 	s_RateSuccesses = 0;
 	s_RateFailures = 0;
@@ -312,11 +340,14 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	}
 }
 
-void Esp32WifiFrameProtection(bool Protection)
+void Esp32WifiFrameErp(uint8_t Erp)
 {
-	if (Protection != s_Protection)
+	bool protection = (Erp & 2) != 0;
+
+	s_LongPreamble = (Erp & 4) != 0;
+	if (protection != s_Protection)
 	{
-		s_Protection = Protection;
+		s_Protection = protection;
 		s_Rate = RateDown(s_Rate);
 		s_RateSuccesses = 0;
 		s_RateFailures = 0;
@@ -524,7 +555,7 @@ void Esp32WifiFrameProcess(void)
 			}
 		}
 		tx->Rate = RateOf(tx);
-		rate = s_RateLadder[tx->Rate];
+		rate = RateCode(tx->Rate);
 		duration = WifiMacAckDuration(rate);
 		tx->Frame[2] = (uint8_t)duration;
 		tx->Frame[3] = (uint8_t)(duration >> 8);

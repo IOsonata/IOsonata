@@ -59,7 +59,7 @@ typedef struct {
 	uint16_t BasicRates;
 	bool bPmf;
 	bool bSha256;
-	bool bProtection;		// ERP Use_Protection
+	uint8_t Erp;			// ERP element, zero if none
 	bool bUsable;
 } StaAp_t;
 
@@ -183,8 +183,9 @@ static bool Matches(const StaAp_t *pAp)
 		(!s_Network.bPmfRequired || pAp->bPmf);
 }
 
-// Use_Protection bit of the ERP element of a beacon or probe response
-static bool ErpProtection(const uint8_t *pFrame, size_t Length)
+// ERP element of a beacon or probe response, zero if none: bit 1
+// Use_Protection, bit 2 Barker_Preamble_Mode
+static uint8_t ErpElement(const uint8_t *pFrame, size_t Length)
 {
 	size_t pos = 36;
 
@@ -192,12 +193,12 @@ static bool ErpProtection(const uint8_t *pFrame, size_t Length)
 	{
 		if (pFrame[pos] == 42 && pFrame[pos + 1] >= 1)
 		{
-			return (pFrame[pos + 2] & 2) != 0;
+			return pFrame[pos + 2];
 		}
 		pos += pFrame[pos + 1] + 2;
 	}
 
-	return false;
+	return 0;
 }
 
 static void Advertisement(const WifiMacRxView_t *pView)
@@ -225,7 +226,7 @@ static void Advertisement(const WifiMacRxView_t *pView)
 		!memcmp(advertisement.Bssid, s_Peer.Public.Bssid, 6))
 	{
 		s_LastBeacon = Esp32WifiTime();
-		Esp32WifiFrameProtection(ErpProtection(p, pView->Length));
+		Esp32WifiFrameErp(ErpElement(p, pView->Length));
 	}
 	if (s_State != STA_SCAN)
 	{
@@ -292,7 +293,7 @@ static void Advertisement(const WifiMacRxView_t *pView)
 		}
 		pos += length + 2;
 	}
-	ap.bProtection = ErpProtection(p, pView->Length);
+	ap.Erp = ErpElement(p, pView->Length);
 	ap.bUsable &= (ap.Rates & (1U << WIFI_MAC_RATE_1M)) && validRates &&
 		(ap.Capability & 0x11) == 0x11 && !(ap.Capability & 2);
 	// Once a real AP is observed, a directed-SSID probe can reveal a hidden
@@ -661,7 +662,7 @@ void Esp32WifiStaProcess(void)
 		}
 		Esp32PhyMac(mac);
 		Esp32WifiFrameInit(&s_Crypto, mac, s_Peer.Public.Bssid, s_Peer.bPmf,
-			s_Peer.Rates, s_Peer.BasicRates, s_Peer.bProtection);
+			s_Peer.Rates, s_Peer.BasicRates, (s_Peer.Capability & 0x20) != 0, s_Peer.Erp);
 		memcpy(link.StaAddr, mac, 6);
 		memcpy(link.ApAddr, s_Peer.Public.Bssid, 6);
 		link.pSsid = (const uint8_t *)s_Network.Ssid;

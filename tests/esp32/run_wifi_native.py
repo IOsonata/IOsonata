@@ -195,13 +195,15 @@ RATES_B = b'\x82\x84\x8b\x96'
 RATES_G = b'\x82\x84\x8b\x96\x0c\x12\x18\x24', b'\x30\x48\x60\x6c'
 # MAC rate codes
 R1, R2, R5, R11, R6, R9, R12, R18, R24 = 0x00, 0x01, 0x02, 0x03, 0x0b, 0x0f, 0x0a, 0x0e, 0x09
+R11S = 0x07  # 11 Mbps, short preamble
+CAP = 0x431  # ESS, privacy, short preamble, short slot
 
 
-def beacon(pmf=False, sha256=False, rates=(RATES_B, b''), erp=None):
+def beacon(pmf=False, sha256=False, rates=(RATES_B, b''), erp=None, cap=CAP):
     body = b'\x00\x04IEEE\x01' + bytes([len(rates[0])]) + rates[0] + b'\x03\x01\x01'
     if erp is not None: body += bytes([42, 1, erp])
     if rates[1]: body += bytes([50, len(rates[1])]) + rates[1]
-    return header(0x80, bytes([255]) * 6) + bytes(8) + struct.pack('<HH', 100, 0x431) + body + rsn(pmf, sha256)
+    return header(0x80, bytes([255]) * 6) + bytes(8) + struct.pack('<HH', 100, cap) + body + rsn(pmf, sha256)
 
 
 def ccmp(frame, body, key, pn, keyid=0):
@@ -234,14 +236,14 @@ def resent(m, result):
     return again
 
 
-def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RATES_B, b''), erp=None):
+def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RATES_B, b''), erp=None, cap=CAP):
     assert m.call('test_init') == 1
     if ip_start:
         assert m.call('test_ip_start') == 1
         m.put('test_radio_auto', struct.pack('<I', 0))
         m.call('test_ip_tick', 60000)  # Console credential entry before link-up.
     assert m.call('test_connect') == 1
-    m.receive(beacon(pmf, sha256, rates, erp))
+    m.receive(beacon(pmf, sha256, rates, erp, cap))
     # Finish any directed-SSID probe before switching to station receive policy.
     if m.get('test_tx_count'): m.call('test_done', 0)
     m.advance(300001)
@@ -496,13 +498,22 @@ def rate_check(elf):
             send(m, rate)
             m.call('test_done', 0)
 
-    # 802.11b AP: data at 11 Mbps, EAPOL and management at 1 Mbps.
+    # 802.11b AP: data at 11 Mbps with the short preamble, EAPOL and
+    # management at 1 Mbps. Without the short preamble capability, or with
+    # ERP Barker_Preamble_Mode, the long preamble.
     m = Machine(elf)
     associate(m)
     handshake(m)
-    send(m, R11)
+    send(m, R11S)
     m.call('test_done', 0)
     assert m.call('test_stop') == 1
+    for cap, erp in ((CAP & ~0x20, None), (CAP, 4)):
+        m = Machine(elf)
+        associate(m, erp=erp, cap=cap)
+        handshake(m)
+        send(m, R11)
+        m.call('test_done', 0)
+        assert m.call('test_stop') == 1
     # 802.11g AP: start at 12 Mbps. Ten frames acknowledged at once raise the
     # rate; a raised rate not acknowledged at once goes back and the next raise
     # needs twenty frames. Two frames in a row without ACK lower the rate.
@@ -556,18 +567,21 @@ def rate_check(elf):
     assert max(first) < 16 and len(set(first)) >= 6, first
     assert m.call('test_stop') == 1
     # ERP protection: OFDM stops at once and starts again when it ends.
+    # Barker_Preamble_Mode follows the beacons too.
     m = Machine(elf)
     associate(m, rates=RATES_G, erp=2)
     handshake(m)
-    run(m, R11, 10)
+    run(m, R11S, 10)
     m.receive(beacon(rates=RATES_G, erp=0))
-    run(m, R11, 10)
+    run(m, R11S, 10)
     run(m, R12, 1)
-    m.receive(beacon(rates=RATES_G, erp=2))
+    m.receive(beacon(rates=RATES_G, erp=6))
     run(m, R11, 1)
+    m.receive(beacon(rates=RATES_G, erp=2))
+    run(m, R11S, 1)
     assert m.call('test_stop') == 1
     print('Rates: management and EAPOL at the lowest basic rate, data from 12 Mbps or the best below, '
-          'AARF up/down, fallback per transmission, duration per rate, ERP protection, '
+          'AARF up/down, fallback per transmission, duration per rate, ERP protection, short preamble, '
           'backoff from a doubling window PASS')
 
 
