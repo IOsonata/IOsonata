@@ -201,9 +201,10 @@ The MAC ISR records events and queues bounded foreground work.
 ### Implementation and dependencies
 
 - `wifi_mac_packet_esp32c6.cpp` owns PHY/clock acquisition, modem SRAM access,
-  RX descriptors, frame TX, MAC interrupts, inline CCMP key slots and reset/release. It is now in the
-  MCU library. `WifiMacPacketTest` links this same implementation. RX parsing,
-  recycling and initialization retain the hardware-tested packet sequence.
+  RX descriptors, frame TX, MAC interrupts, inline CCMP key slots and reset/release. It is in the
+  MCU library; `WifiMacPacketTest` links this same implementation. Registers,
+  descriptors and key entries are described in the
+  [MAC register notes](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/register-notes.md).
 - `wifi_station_esp32c6.cpp` scans channels 1..11, selects a compatible AP,
   performs Open System authentication and association, checks deadlines and
   beacon loss, and reports connection/disconnection through the existing API.
@@ -237,17 +238,8 @@ ROM/API and PHY linker scripts. No `libcore`, `libnet80211`, `libpp`, `libespnow
 is installed: the key exchange is built from `src/net/wifi_wpa.cpp`. A full
 ESP-IDF installation is unnecessary. Shared IP requires `external/lwip` 2.2.0.
 
-`install_esp32_wifi.py` and its `external/esp32-wifi` directory are no longer
-used; a checkout that still has that directory can delete it. From the
-IOsonata repository root, run:
-
-```sh
-python3 Installer/install_esp32_ble.py
-```
-
-Then refresh the C6 library project in IOcomposer and clean/rebuild it before
-the example. The installer verifies pinned hashes and repairs missing files.
-It leaves unrelated existing files alone; old MAC archives are unused.
+The installer verifies pinned hashes and repairs missing files. Build the C6
+library project in IOcomposer before the example.
 
 ### Supported station profile
 
@@ -336,7 +328,7 @@ system services, logging, PHY/regulatory checks, C/C++ interface
 and application recovery checks, generic protocols, packet-format sanitizers
 and real GNU firmware links from managed source/options. It saves one log per
 check and `results.json`; no workflow is invoked. Dependencies are GCC/G++,
-OpenSSL development files, Unicorn, pyelftools and cryptography. Pass
+a RISC-V GCC, Unicorn, pyelftools and cryptography. Pass
 `--prefix /path/to/riscv-none-elf-` when needed.
 
 `run_wifi_native.py` executes production station/WPA/Crypto/frame/IP code at
@@ -345,72 +337,22 @@ are fixtures. A known-credential independent peer exercises association,
 EAPOL TX completion, both PSK variants, PMF, GTK renewal, rejected malformed
 or unauthenticated traffic, reconnect, DHCP, ARP, DNS and UDP/TCP echoes through
 software-encrypted 802.11 frames. The full-MTU UDP case sends 1472 payload bytes.
-The former binary-MAC worker, vendor-buffer and hardware-timer harnesses were
-retired with that path; their history remains in Git at `81e3d43`.
-The obsolete binary-MAC control/interrupt checks were also retired; their
-history remains at `40ba093`. Current logging and country checks execute the
-native adapters without loading MAC archive objects. Country-table bytes are
-still compared with the pinned ESP-IDF source.
+`tests/net/run_wifi_wpa.py` runs the key exchange alone on the host, at O0 and
+O2 with sanitizers. The logging and country checks execute the adapters
+without any MAC archive object. `run_wifi_regulatory.py --reference <file>`
+compares the country table with the ESP-IDF source it was taken from.
 
 `run_wifi_mac_packet.py` separately runs descriptor/interrupt/recycling cases
 against the actual managed packet-test Debug/Release ELFs. The model remains a
 model; neither suite establishes RF timing or physical station interoperability.
-The retained [hardware packet result](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/results/hardware-packet-pass-2026-12-20.json)
-proves beacon RX, exhaustion/recovery, broadcast TX, directed ACK and probe
-responses on the earlier packet implementation. The subsequent C6-N8 station
-run after `7693248` scanned 24 APs, associated on channel 11 and completed WPA2
-authorization, then reported a 30-second DHCP timeout. Its log did not identify
-where DHCP traffic stopped. The cause was the type of the pairwise key entry
-in the MAC key table. With it corrected, the 2026-12-21 run of `0f98c1b`
-completed DHCP with protected unicast frames in both directions. Ping and
-application traffic remain unvalidated on hardware.
 
-The station now logs the first eight DHCP messages in each direction and the
-first eight data TX completions. Six foreground reports, five seconds apart
-after link-up, separate radio counters, software frame rejection and Ethernet
-FIFO delivery. The reports use existing station deadlines, include no packet
-payloads or secrets, and do not alter packet admission or retry behavior. See
-the [station investigation record](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/results/station-dhcp-2026-12-20.json).
-The integrated software test also exercises IP startup before association,
-unicast and broadcast DHCP replies, and silent-server retries.
-
-The following board log reported five ACKed DHCP DISCOVER frames, continued
-beacons and zero protected frames reaching software authentication. The cause
-remains unresolved: ACK does not prove the AP accepted protected contents, and
-the initial counter excluded earlier header/address rejections. The
-[receive investigation](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/results/station-rx-2026-12-20.json)
-adds those counters, bounded data-header summaries and read-only MAC error
-counts. The generic station example also runs the existing RFC 3610 CCM
-known-answer check through `Crypto` before starting the radio. These checks
-do not alter radio settings, packet validation or the Crypto provider.
-
-The run after `9b0ce68` passed the board CCM checks but received only the two
-cleartext WPA handshake data frames; no protected data reached station framing.
-The subsequent [transmit correction](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/results/station-tx-2026-12-20.json)
-selects interface 3 for complete software-CCMP frames, matching the pinned C6
-software-encryption path. The native transmitter previously left that field
-at interface 0. Actual managed-ELF checks cover the selector and unchanged DMA
-payload; physical DHCP success remains unconfirmed. No receive filter,
-authentication/replay rule, validated Crypto/PHY driver or shared IP behavior
-changes with this correction.
-
-The [MAC hardware-crypto integration](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/hardware-crypto.md)
-supersedes the station's software-CCMP path. It installs PTK/GTK entries on
-interface 0, submits plaintext plus a CCMP IV for hardware TX, and accepts
-hardware-authenticated RX before software replay checks. Repeated installs
-retain packet numbers. Disconnect, reset, fault and close clear the owned
-hardware slots and staged key copies. Generic Crypto, IP and public Wi-Fi
-interfaces are unchanged. The register/DMA and protocol tests pass. On the
-C6-N8, hardware CCMP in both directions and DHCP are confirmed by the
-2026-12-21 run of `0f98c1b`; ping acceptance remains pending.
-
-The first hardware-CCMP board run completed WPA2 and key readback but exposed
-an RX length mismatch. The C6 strips the MIC from DMA while retaining its size
-in the on-air metadata length. The parser now removes that length before its
-bounds check; station delivery removes only the retained IV. Captured metadata
-regressions and the corrected DMA model cover this boundary. Authentication,
-key selection and replay checks are retained. DHCP was confirmed on the board
-after the pairwise entry type correction.
+On an ESP32-C6-DevKitC-1-N8, `WifiMacPacketTest` passed beacon RX, RX list
+exhaustion and recovery, broadcast TX, directed TX with ACK and probe
+responses. On 2026-12-21 `WifiStationDemo` scanned, associated on channel 11,
+completed the WPA2-Personal handshake with the IOsonata key exchange and
+obtained an address through DHCP, with CCMP done by the MAC in both
+directions. Not yet run on the board: ping, application traffic, disconnect
+and reconnect, key renewal, PMF, PSK-SHA256 and a second access point.
 
 ## nRF71 Wi-Fi
 

@@ -6,7 +6,7 @@
 Runs the native association/WPA/IP integration, existing component checks,
 generic protocol/recovery checks, then the real firmware compile/link check.
 Saves each command's output and a JSON result list. Requires external/esp32-ble (install_esp32_ble.py) and lwIP beside IOsonata,
-GCC/G++, OpenSSL development files, pyelftools, Unicorn and cryptography.
+GCC/G++, a RISC-V GCC, pyelftools, Unicorn and cryptography.
 These checks do not invoke Eclipse or establish board/radio timing results.
 """
 import argparse

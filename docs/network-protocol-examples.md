@@ -220,7 +220,8 @@ in that order before a paced restart. Failed cleanup retains storage. These
 deadlines use the existing application clock and foreground pump.
 
 Both examples have Debug/Release GNU firmware link checks, protocol and recovery
-tests. Radio association, traffic and recovery still require C6 board validation.
+tests. The station has associated and obtained an address on the board; MQTT
+and CoAP traffic and recovery over C6 Wi-Fi still require board validation.
 The CMSIS Wi-Fi file under
 `DriverTemplates` still returns unsupported operations, and the
 `DEVINTRF_TYPE_WIFI` identifier alone does not implement network access.

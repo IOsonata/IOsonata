@@ -4,7 +4,7 @@
 """Exercise C6 MAC key ownership and CCMP DMA in real managed station ELFs.
 
 Expected key-table words and TX slot selection come from pinned C6 reference
-functions documented in WifiStationDemo/hardware-crypto.md. This models only
+functions documented in WifiMacPacketTest/register-notes.md. This models only
 register storage, DMA and busy/idle transitions. Actual AES/MIC processing,
 radio ACKs, AP interoperability and elapsed hardware timing are NOT modeled.
 """

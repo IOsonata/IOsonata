@@ -95,10 +95,10 @@ No GitHub workflow is invoked.
 The setup tests replace public hardware/IP/socket calls and test application
 policy. The packet tests run the real station owner, notifications, frame
 driver and lwIP with an independent peer; the packet engine hardware boundary, entropy and elapsed time are modeled. GNU firmware checks use managed source links and real
-production objects, but do not run Eclipse. The complete MCU library and managed examples are also built with Eclipse;
-see the [build record](../WifiStationDemo/results/native-station-2026-12-20.json).
-C6 station association, traffic, recovery and performance remain unverified
-on hardware.
+production objects, but do not run Eclipse.
+The C6 station has associated and obtained an address on the board, see
+[WifiStationDemo](../WifiStationDemo/README.md). This example's traffic and
+recovery over Wi-Fi have not been run on hardware.
 
 See [generic protocol examples](../../../../../../docs/network-protocol-examples.md)
-and [station diagnostics](../WifiStationDemo/README.md).
+and the [station example](../WifiStationDemo/README.md).
