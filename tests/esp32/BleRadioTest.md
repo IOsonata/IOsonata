@@ -1,11 +1,11 @@
 # ESP32-C3 and ESP32-C6 Bluetooth radio bring-up
 
-`BleRadioTest` uses the normal IOsonata reset entry, UART and Eclipse managed
-projects. On C6, `BtAppInit()` starts a connectable peripheral named
-`IOsonata`. The application calls `BtAppConnInit()` from
-`BtAppInitUserServices()` to use the standard GAP and GATT services.
-On C3, the same `BtAppInit()` call starts the broadcaster. Cold boot and
-over-the-air advertising still need verification on a C3 board.
+The ESP32 Bluetooth projects use the normal IOsonata reset entry, UART and
+Eclipse managed projects, and link the shared applications in
+`exemples/bluetooth`. C6 has `BleAdvertiser`, `UartBleDemo`,
+`UartBleCentralDemo` and `BleSecurityDemo`. C3 has `BleAdvertiser`, which
+starts the broadcaster. Cold boot and over-the-air advertising still need
+verification on a C3 board.
 
 The ESP32-C6 port uses controller 898f73c for one advertising set and
 up to two links shared between peripheral and central roles. The application selects the role and link count.
@@ -391,11 +391,12 @@ copied from another machine. The compiler is the normal xPack RISC-V GCC.
 
 1. Build the matching `lib/ioc` project under
    `RISCV/Espressif/ESP32C/ESP32C3` or `ESP32C6`.
-2. Import `exemples/BleRadioTest/ioc` from the same target and select the
-   same Debug or Release configuration.
-3. Program the direct-boot `BleRadioTest.bin` at flash offset zero using
-   the same procedure as CoreClockTest. Open UART0 at **1000000 baud, 8N1**
-   and reset. The C3 TX pin is GPIO21 and the C6 TX pin is GPIO16.
+2. Import the `ioc` directory of the example from the same target, for
+   example `exemples/BleAdvertiser/ioc`, and select the same Debug or
+   Release configuration.
+3. Program the direct-boot `.bin` at flash offset zero using the same
+   procedure as CoreClockTest. Open UART0 at **1000000 baud, 8N1** and
+   reset. The C3 TX pin is GPIO21 and the C6 TX pin is GPIO16.
 
 On C6, UART0 uses interrupt mode with a 512-byte transmit FIFO. The
 driver enables the TX FIFO empty interrupt when data remains queued.
@@ -403,26 +404,18 @@ No manual flush is needed.
 
 ### C3 broadcaster test
 
-1. Remove power and reconnect the board. Wait for the controller and PHY
-   versions followed by `BtAppInit returned success`.
+1. Run `BleAdvertiser`. Remove power and reconnect the board. Expect
+   `BleAdvertiser` on UART0. The LED output is GPIO6.
 2. Start a fresh scan. Check for repeated nonconnectable advertising reports
-   from `IOsonata` with the configured 100 ms interval.
+   from `Advertising` with the configured 50 ms interval.
 3. Remove power, clear the scan results and repeat. Check that new reports
    arrive without a debugger or a second reset.
 
 ### C6 peripheral test
 
-1. Wait for `BtAppInit returned success`. Start a fresh scan in nRF Connect.
-2. Connect to `IOsonata`. UART should print `Connected handle N`.
-3. Discover services. Under Generic Access (0x1800), read Device Name
-   (0x2A00). Expect `IOsonata`. Some phones hide the standard services.
-   The scan result alone does not verify a GATT read.
-4. Keep the connection open for 60 seconds, then read the name again.
-5. Disconnect. Expect `Disconnected handle N` for the same handle.
-   The generic host resumes advertising. Restart the scan to see fresh
-   reports and reconnect without resetting the board.
-6. Complete three connect/read/disconnect cycles. Power cycle the C6
-   and repeat the connection test with a fresh scan.
+Run `UartBleDemo` as described under [Generic C6 examples](#generic-c6-examples).
+Complete three connect, write, notify and disconnect cycles, then power
+cycle the C6 and repeat with a fresh scan.
 
 If the test stalls, record the last UART line and the phone's connection
 or GATT error. Keep the matching ELF for debugger inspection.

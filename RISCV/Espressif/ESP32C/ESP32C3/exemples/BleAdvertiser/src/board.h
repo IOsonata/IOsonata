@@ -7,7 +7,7 @@ This file contains all I/O definitions for a specific board for the
 application firmware.  This files should be located in each project and
 modified to suit the need for the application use case.
 
-ESP32-C3-DevKitM-1 hardware (BleRadioTest):
+ESP32-C3-DevKitM-1 hardware (BleAdvertiser):
   - On-board WS2812B RGB LED on GPIO 8
   - USB <-> UART bridge (CP2102N) wired to UART0:
       TXD0 = GPIO 21 (C3 -> host)
@@ -86,5 +86,12 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 	{ UART_CTS_PORT, UART_CTS_PIN, UART_CTS_PINOP, IOPINDIR_INPUT,  IOPINRES_NONE, IOPINTYPE_NORMAL }, \
 	{ UART_RTS_PORT, UART_RTS_PIN, UART_RTS_PINOP, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL }, \
 }
+
+// The UART driver runs in interrupt mode.
+#define UART_DMA_MODE       false
+
+#define TIMER_DEVNO 0
+// External LED from GPIO6 through a series resistor to GND, as Blinky.
+#define LED_PINS_MAP { { 0, 6, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL } }
 
 #endif

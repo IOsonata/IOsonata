@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <projectDescription>
-	<name>BleRadioTest</name>
+	<name>BleAdvertiser</name>
 	<comment>ESP32C3 Bluetooth radio test</comment>
 	<projects>
 	</projects>
@@ -36,9 +36,9 @@
 			<locationURI>PARENT-1-PROJECT_LOC/src/board.h</locationURI>
 		</link>
 		<link>
-			<name>src/ble_radio_test.cpp</name>
+			<name>src/ble_advertiser.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/tests/esp32/ble_radio_test.cpp</locationURI>
+			<locationURI>PARENT-7-PROJECT_LOC/exemples/bluetooth/ble_advertiser.cpp</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>
