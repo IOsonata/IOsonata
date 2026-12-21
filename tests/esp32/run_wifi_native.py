@@ -598,7 +598,7 @@ def rekey_check(elf):
     assert m.tx()[0] == 0xc0
     m.call('test_done', 0)
     m.call('test_pump')
-    # Reconnect without releasing the radio or recreating the station pools.
+    # Reconnect without releasing the radio or initializing the station again.
     assert m.call('test_connect') == 1
     m.receive(beacon())
     m.call('test_done', 0)

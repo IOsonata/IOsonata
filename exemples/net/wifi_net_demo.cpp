@@ -97,7 +97,7 @@ bool NetDemoCustomInit(TimerDev_t *pTimer)
 	}
 	s_pTimer = pTimer;
 	// A failed Close retains ownership. Retry it without overwriting the
-	// device or pools, and allow queued work to drain before another Init.
+	// device, and allow queued work to drain before another Init.
 	if (s_Wifi.Status().bOwned)
 	{
 		Restart();

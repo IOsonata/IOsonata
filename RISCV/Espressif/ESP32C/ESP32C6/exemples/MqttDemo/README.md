@@ -58,13 +58,12 @@ An ordinary AP disconnect prints its reason and retries association after 30
 seconds, retaining the initialized station and IP service. Connection or DHCP
 timeout, a stopped station or a station fault closes the socket, then IP, then
 Wi-Fi, and attempts startup after 30 seconds. A failed Wi-Fi close retains the
-static device and all pools; cleanup is retried before another initialization.
+static device; cleanup is retried before another initialization.
 A short disconnect/reconnect cannot make an old protocol session usable again.
 All failures print automatically; no status command is required.
 
-The application uses the same 161792-byte fixed radio pool profile as
-`WifiStationDemo`. Actual pool demand, stack peaks and radio timing need board
-measurement. There is no heap fallback.
+The radio uses fixed buffers in the library and no heap, as in
+`WifiStationDemo`. Stack peaks and radio timing need board measurement.
 
 Use Release for both projects and save the complete console with the revision:
 

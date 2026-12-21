@@ -57,7 +57,8 @@ register dump.
 ## Board checks
 
 Run on an ESP32-C6-DevKitC-1-N8 on 2026-12-21: scan, association, WPA2 key
-exchange and DHCP. Still to run:
+exchange and DHCP, with an access point without PMF. Still to run, with a
+Release build:
 
 1. Connect and wait for the address. Ping it from the same network: 20
    requests with a small payload, then 20 with a 1400-byte payload.
@@ -66,6 +67,44 @@ exchange and DHCP. Still to run:
 4. Switch the access point off and on: disconnection is reported; `r`
    connects again.
 5. `q`, reset, connect again.
+
+The station uses PMF whenever the access point offers it, and PSK-SHA256
+whenever the access point lists it. The console does not show which was
+used; read it on the access point (`hostapd_cli all_sta`: `[MFP]` in the
+flags, `AKMSuiteSelector=000fac-2` for PSK, `000fac-6` for PSK-SHA256).
+Repeat step 1 for each of these access point settings:
+
+6. PMF optional, PSK.
+7. PMF required, PSK-SHA256.
+8. Group key renewal every 60 seconds and pairwise key renewal every 120
+   seconds. Ping without stopping for 5 minutes. After each group key
+   renewal, clear the board's entry from the ARP cache of the computer
+   (`sudo arp -d <address>` on macOS, `sudo ip neigh flush to <address>` on
+   Linux) and ping again: the ARP request reaches the board as a group frame
+   encrypted with the new key.
+9. A second access point of another make.
+
+With hostapd (2.4 GHz, 1 Mbps allowed by default with `hw_mode=g`):
+
+```
+interface=wlan0
+driver=nl80211
+ssid=c6-test
+hw_mode=g
+channel=6
+wpa=2
+wpa_passphrase=<8 to 63 characters>
+rsn_pairwise=CCMP
+# 6: PMF optional, PSK
+wpa_key_mgmt=WPA-PSK
+ieee80211w=1
+# 7: PMF required, PSK-SHA256 (replace the two lines above)
+#wpa_key_mgmt=WPA-PSK-SHA256
+#ieee80211w=2
+# 8: key renewal
+#wpa_group_rekey=60
+#wpa_ptk_rekey=120
+```
 
 ## Tests without a board
 
