@@ -5,7 +5,8 @@
 
 Gets an address by DHCP and shows it on the console. Open that address in a
 browser. The page comes from flash, its script reads /status once a second and
-its button toggles the first LED of the board. From a computer:
+its button toggles the first LED of the board, a GPIO LED of LED_PINS_MAP or
+an addressable RGB LED on SPI with LED_SPI_PINS in board.h. From a computer:
 
 	curl http://<address>/status
 	curl "http://<address>/hello?name=Hoan"
@@ -61,6 +62,10 @@ SOFTWARE.
 #ifdef WIFI_DEVNO
 #include "net_demo.h"
 #include "wifi_net_demo.h"
+#endif
+#if !defined(LED_PINS_MAP) && defined(LED_SPI_PINS)
+#include "coredev/spi.h"
+#include "miscdev/led_ws2812.h"
 #endif
 
 // Ethernet only. The Wi-Fi setup of the network examples always uses DHCP.
@@ -163,6 +168,34 @@ static const IpCfg_t s_IpCfg = {
 #endif
 #ifdef LED_PINS_MAP
 static const IOPinCfg_t s_Leds[] = LED_PINS_MAP;
+#elif defined(LED_SPI_PINS)
+// Addressable RGB LED (WS2812) on the MOSI line of an SPI port, as in led_demo.cpp
+static const IOPinCfg_t s_LedSpiPins[] = LED_SPI_PINS;
+static const SPICfg_t s_LedSpiCfg = {
+	.DevNo = LED_SPI_DEVNO,
+	.Phy = SPIPHY_NORMAL,
+	.Mode = SPIMODE_MASTER,
+	.pIOPinMap = s_LedSpiPins,
+	.NbIOPins = sizeof(s_LedSpiPins) / sizeof(s_LedSpiPins[0]),
+	.Rate = LED_SPI_RATE,
+	.DataSize = 8,
+	.MaxRetry = 0,
+	.BitOrder = SPIDATABIT_MSB,
+	.DataPhase = SPIDATAPHASE_FIRST_CLK,
+	.ClkPol = SPICLKPOL_HIGH,
+	.ChipSel = SPICSEL_MAN,
+	.bDmaEn = false,
+	.bIntEn = false,
+	.IntPrio = 6,
+	.DummyByte = 0,
+	.EvtCB = nullptr,
+};
+static const WS2812_CFG s_LedCfg = {
+	.NbLed = 1,
+	.Order = WS2812_ORDER_GRB,
+	.Brightness = 32,
+	.DevCs = 0,
+};
 #endif
 
 static UART s_Uart;
@@ -175,6 +208,11 @@ static uint32_t s_WifiRetry;
 static bool s_WifiStarted;
 #else
 static Ethernet s_Ethernet;
+#endif
+#if !defined(LED_PINS_MAP) && defined(LED_SPI_PINS)
+static SPI s_LedSpi;
+static LedWs2812 s_Led;
+static bool s_LedOn;
 #endif
 static HttpServer s_Http;
 static uint32_t s_Requests;
@@ -245,6 +283,17 @@ static void LedHandler(const HttpRequest_t *pReq, HttpResponse_t *pRsp, void *pC
 	s_Requests++;
 #ifdef LED_PINS_MAP
 	IOPinToggle(s_Leds[0].PortNo, s_Leds[0].PinNo);
+#elif defined(LED_SPI_PINS)
+	// The driver of a LED chain has no toggle. White or off.
+	s_LedOn = !s_LedOn;
+	if (s_LedOn)
+	{
+		s_Led.On();
+	}
+	else
+	{
+		s_Led.Off();
+	}
 #endif
 	pRsp->Status = 204;
 }
@@ -378,6 +427,15 @@ int main()
 	SysLogInit(SysLogGet(), &s_LogCfg, (DevIntrf_t *)s_Uart, 0, nullptr, 0);
 #ifdef LED_PINS_MAP
 	IOPinCfg(s_Leds, sizeof(s_Leds) / sizeof(s_Leds[0]));
+#elif defined(LED_SPI_PINS)
+	if (s_LedSpi.Init(s_LedSpiCfg) == false || s_Led.Init(s_LedCfg, s_LedSpi) == false)
+	{
+		SysLogPrintf(SysLogGet(), "LED initialization failed\r\n");
+	}
+	else
+	{
+		s_Led.Off();
+	}
 #endif
 	if (TimerInit(&s_Timer, &s_TimerCfg) == false)
 	{
