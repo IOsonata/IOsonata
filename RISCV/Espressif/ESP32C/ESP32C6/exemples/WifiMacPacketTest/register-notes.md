@@ -185,10 +185,14 @@ with the new key.
 
 The vendor library draws the backoff of each transmission in software
 (`lmacTxFrame`: `hal_random` masked by the contention window, `2^n - 1`) and
-writes it to `+D68`; each retry raises `n` up to its maximum. The station does
-the same: a window of 15 slots for the first transmission of a frame, doubled
-for each one after it, up to 1023. The packet test and scan probe requests use
-a fixed 7 slots.
+writes it to `+D68`; each retry raises `n` up to its maximum. `lmacSetAcParam`
+keeps AIFSN, ECWmin and ECWmax of each access category as given, and
+`hal_mac_tx_config_edca` writes that AIFSN to `+D68` bits 27:24 (2 for DCF).
+The station does the same: AIFSN and a window of `2^ECWmin - 1` slots for the
+first transmission of a frame, doubled for each one after it, up to
+`2^ECWmax - 1`, from the AP's WMM parameters (AC_BE for data, AC_VO for
+management), or AIFSN 2 and 15 to 1023 slots without WMM. The packet test and
+scan probe requests use AIFSN 2 and a fixed 7 slots.
 The rate and the duration field are set for each transmission
 (`docs/networking.md`, supported station profile).
 

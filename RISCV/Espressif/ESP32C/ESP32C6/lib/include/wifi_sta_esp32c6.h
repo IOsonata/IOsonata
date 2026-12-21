@@ -29,6 +29,11 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 // 7 of the AP (bit n for MCS n) for an HT association, zero otherwise; HT
 // needs Qos. Data frames then use these MCS in place of the OFDM rates.
 void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs);
+// WMM Parameter element of the AP, at least 24 bytes after the element ID
+// and length, from the association response or a beacon. On a WMM
+// association, data frames take its AC_BE AIFSN and contention window and
+// management frames its AC_VO ones.
+void Esp32WifiFrameWmm(const uint8_t *pElement);
 // ERP element of a beacon of the AP
 void Esp32WifiFrameErp(uint8_t Erp);
 void Esp32WifiFrameClear(void);

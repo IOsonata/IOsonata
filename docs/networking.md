@@ -260,11 +260,15 @@ basic rate of the AP. Data frames start at MCS 1 (13 Mbps) on an HT association
 and at 12 Mbps otherwise, or the highest rate of the AP below it, and the rate
 follows the ACKs (AARF): it rises one step after ten frames acknowledged at
 their first transmission, up to eighty after a raise that failed, and falls
-after two that were not. A frame that gets no ACK is sent up to seven times in all: twice at
-the rate, twice at the rate below, then at the lowest rate. Its backoff is
-drawn from a window of 15 slots for the first transmission, doubled for each
-one after it, up to 1023, after AIFSN 2, for every frame: the WMM parameters of
-the AP are not applied. While the AP asks for ERP protection, the station
+after two that were not. A frame that gets no ACK is sent up to seven times
+in all: twice at the rate, twice at the rate below, then at the lowest rate.
+Each transmission waits AIFSN slots, then a backoff drawn from the contention
+window of the first transmission, doubled for each one after it, up to its
+maximum. On a WMM association data frames take AIFSN and the window of the
+AP's AC_BE, management frames those of AC_VO, from the association response
+and then from each beacon (AIFSN at least 2, window at most 1023 slots;
+admission control and TXOP limits are not used). Otherwise AIFSN is 2 and the
+window 15 to 1023 slots. While the AP asks for ERP protection, the station
 uses only DSSS and CCK rates, up to 11 Mbps. 2, 5.5 and 11 Mbps use the short
 preamble when the AP capability allows it and its ERP element does not ask for
 the long one.

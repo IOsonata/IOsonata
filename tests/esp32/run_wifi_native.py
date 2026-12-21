@@ -652,6 +652,9 @@ def ht_check(elf):
     key = ptk[32:]
     assert m.get('test_tx_rate') == R1  # Message 4.
     assert struct.unpack('<H', m.tx()[22:24])[0] >> 4 == 1  # QoS sequence: M2 0, M4 1.
+    # WMM channel access of the AP: data frames (EAPOL too) AC_BE, AIFSN 3,
+    # CW 15 to 1023
+    assert m.get('test_tx_aifsn') == 3 and m.get('test_tx_backoff') < 16
     send(m, M1)
     assert m.tx()[1] == 0x41 and m.tx()[24:26] == b'\0\0'
     assert struct.unpack('<H', m.tx()[22:24])[0] >> 4 == 2
@@ -696,13 +699,44 @@ def ht_check(elf):
     assert m.tx()[0] == 0xd0 and m.tx()[24:] == bytes([3, 1, 9, 37, 0, 0x02, 0x10, 0x88, 0x13])
     assert struct.unpack('<H', m.tx()[22:24])[0] >> 4 == 2  # Authentication 0, association 1.
     assert m.get('test_tx_rate') == R1
-    m.call('test_done', 0)
+    # Management frames take AC_VO: AIFSN 2, CW 3 to 7
+    backoff = [m.get('test_tx_backoff')]
+    for _ in range(TX_ATTEMPTS - 1):
+        assert m.get('test_tx_aifsn') == 2
+        m.call('test_tx_result', TX_NO_ACK)
+        backoff.append(m.get('test_tx_backoff'))
+    assert all(b < min(4 << n, 8) for n, b in enumerate(backoff)), backoff
+    m.call('test_tx_result', TX_NO_ACK)
+    first = []
+    for token in range(24):
+        m.receive(header(0xd0) + bytes([3, 0, token, 0x02, 0x10, 0, 0, 0x10, 0]))
+        assert m.tx()[26] == token and m.get('test_tx_aifsn') == 2
+        first.append(m.get('test_tx_backoff'))
+        m.call('test_done', 0)
+    assert set(first) == {0, 1, 2, 3}, first
     # ERP protection: CCK only
     m.receive(beacon(rates=RATES_G, erp=2, ht=True))
     run(m, R11S, 1)
     m.receive(beacon(rates=RATES_G, erp=0, ht=True))
     run(m, R11S, 10)
     run(m, M1, 1)
+    # New WMM parameters in a beacon: AC_BE AIFSN 7, CW 31; AC_VO AIFSN 1,
+    # which a station may not use: 2.
+    wmm = bytearray(AP_WMM)
+    wmm[10:12] = bytes([0x07, 0x55])
+    wmm[22:24] = bytes([0x61, 0x32])
+    m.receive(beacon(rates=RATES_G, ht=True, wmm=False) + bytes(wmm))
+    first = []
+    for _ in range(32):
+        m.put('test_packet', ethernet)
+        assert m.call('test_send', len(ethernet)) == len(ethernet)
+        assert m.tx()[0] == 0x88 and m.get('test_tx_aifsn') == 7
+        first.append(m.get('test_tx_backoff'))
+        m.call('test_done', 0)
+    assert max(first) < 32 and max(first) >= 16, first
+    m.receive(header(0xd0) + bytes([3, 0, 10, 0x02, 0x10, 0, 0, 0x10, 0]))
+    assert m.tx()[0] == 0xd0 and m.get('test_tx_aifsn') == 2
+    m.call('test_done', 0)
     assert m.call('test_stop') == 1
     # PMF: the ADDBA request must be protected, and so is the response.
     m = Machine(elf)
@@ -723,15 +757,17 @@ def ht_check(elf):
         m = Machine(elf)
         associate(m, rates=RATES_G, ht=True, wmm=wmm, ht_response=response)
         ptk, _ = handshake(m)
+        m.receive(beacon(rates=RATES_G, ht=True, wmm=wmm))
         send(m, R12, 0x08)
+        assert m.get('test_tx_aifsn') == 2  # DCF
         m.call('test_done', 0)
         m.receive(ccmp(header(0x4288, third=AP) + b'\x80\0', subframe(MAC, PEER, msdu, True), ptk[32:], 1))
         assert m.call('test_read') == 0
         m.receive(ccmp(header(0x4288, third=PEER) + b'\0\0', payload, ptk[32:], 2))
         assert m.call('test_read') == len(ethernet)
         assert m.call('test_stop') == 1
-    print('HT and WMM: association elements, QoS data TID 0, MCS rates, A-MSDU receive, '
-          'ADDBA refused, ERP protection, legacy when the AP has no WMM or does not take HT PASS')
+    print('HT and WMM: association elements, QoS data TID 0, MCS rates, WMM channel access, '
+          'A-MSDU receive, ADDBA refused, ERP protection, legacy when the AP has no WMM or does not take HT PASS')
 
 
 def rx_diagnostics_check(elf):

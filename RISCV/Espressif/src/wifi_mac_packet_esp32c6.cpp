@@ -1446,7 +1446,7 @@ bool WifiMacPacketChannel(uint8_t Channel)
 }
 
 bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp,
-	WIFI_MAC_RATE Rate, unsigned Backoff)
+	WIFI_MAC_RATE Rate, unsigned Backoff, unsigned Aifsn)
 {
 	size_t wireLen;
 	size_t dmaLen;
@@ -1461,7 +1461,7 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	if (!s_bActive || s_bFault || s_bTx || pFrame == nullptr ||
 		Length < 24 || Length > MAC_TX_BYTES - (bCcmp ? 20U : 12U) ||
 		bAckRequested == ((pFrame[4] & 1U) != 0) || !WifiMacRateValid(Rate) ||
-		Backoff > 1023)
+		Backoff > 1023 || Aifsn < 1 || Aifsn > 15)
 	{
 		return false;
 	}
@@ -1526,9 +1526,9 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	MacModify(0xD60, bHt ? 0xBFFFFFFFU : 0x80000000U, 0);
 	MacModify(0xD64, 0xC, 0);
 	// Queue0, as C6 hal_mac_tx_config_edca and hal_mac_tx_config_timeout:
-	// PTI 1 in bits 31:28, AIFSN 2 in bits 27:24, backoff slots in bits 21:12,
-	// lifetime 100 TU in bits 11:0.
-	MacWrite(0xD68, 0x12000064 | ((uint32_t)Backoff << 12));
+	// PTI 1 in bits 31:28, AIFSN in bits 27:24 (lmacSetAcParam keeps the
+	// WMM value), backoff slots in bits 21:12, lifetime 100 TU in bits 11:0.
+	MacWrite(0xD68, 0x10000064 | ((uint32_t)Aifsn << 24) | ((uint32_t)Backoff << 12));
 	MacWrite(0x1488, plcp);
 	MacWrite(0x1490, 0x00011110);    // Single-radio transmit priorities.
 	MacWrite(0x14AC, power);

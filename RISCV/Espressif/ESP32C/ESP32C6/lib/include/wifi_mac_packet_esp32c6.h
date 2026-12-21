@@ -72,13 +72,15 @@ bool WifiMacPacketChannel(uint8_t Channel);
 // CCMP input includes the IV and plaintext, but excludes the hardware MIC/FCS.
 // Raw packet-test frames retain the existing complete-MPDU form. Rate is a
 // DSSS, CCK, OFDM or HT MCS 0 to 7 code (HT: one frame without A-MPDU,
-// 20 MHz); the frame's duration field must match it (WifiMacAckDuration). Backoff: slots waited after the medium is free and
-// AIFS, 0 to 1023; the caller draws it from its contention window. The MAC
-// sends the frame once. A frame without ACK is reported as failed,
+// 20 MHz); the frame's duration field must match it (WifiMacAckDuration).
+// Aifsn: slots waited after SIFS once the medium is free, 1 to 15 (2 for
+// DCF, the WMM value of the access category otherwise). Backoff: slots waited
+// after that, 0 to 1023; the caller draws it from its contention window. The
+// MAC sends the frame once. A frame without ACK is reported as failed,
 // completion reason 5 in bits 15:12 of the result, and the caller sends it
 // again.
 bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp,
-	WIFI_MAC_RATE Rate, unsigned Backoff);
+	WIFI_MAC_RATE Rate, unsigned Backoff, unsigned Aifsn);
 // Stage keys on interface 0. The foreground MAC owner installs them between
 // transfers, discards old RX DMA data and reports readiness after readback.
 bool WifiMacPacketKey(bool bPairwise, unsigned Index, const uint8_t *pKey, const uint8_t *pBssid);

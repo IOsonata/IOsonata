@@ -110,7 +110,7 @@ def check(path):
     m = CryptoMachine(path)
     data, body = frame(True, False, 100)
     m.cpu.mem_write(INPUT, data[:-8])
-    m.call('WifiMacPacketTx', INPUT, len(data) - 8, 1, 1, 0, 7)
+    m.call('WifiMacPacketTx', INPUT, len(data) - 8, 1, 1, 0, 7, 2)
     assert not m.result() and not m.ready()
     for slot in range(5):
         m.stage(slot)
@@ -130,7 +130,7 @@ def check(path):
             encrypted, body = frame(True, management, length)
             plain = encrypted[:32] + body
             m.cpu.mem_write(INPUT, plain)
-            m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7)
+            m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7, 2)
             assert m.result()
             txdesc = m.dma + COUNT * 12 + COUNT * (CAPACITY + 4)
             txbuf = txdesc + 12
@@ -158,7 +158,7 @@ def check(path):
         header = struct.pack('<HH', 0x4188, 0) + AP + STA + AP + b'\0\0' + b'\0\0'
         plain = header + b'\x01\0\0\x20' + bytes(4) + bytes(range(256)) * (length // 256) + bytes(length % 256)
         m.cpu.mem_write(INPUT, plain)
-        m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7)
+        m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7, 2)
         assert m.result()
         txdesc = m.dma + COUNT * 12 + COUNT * (CAPACITY + 4)
         txbuf = txdesc + 12
@@ -173,7 +173,7 @@ def check(path):
         shifted = header[:24] + b'\x01\0\0\x20' + bytes(4) + bytes(length)
         shifted = struct.pack('<H', 0x4188) + shifted[2:]
         m.cpu.mem_write(INPUT, shifted)
-        m.call('WifiMacPacketTx', INPUT, len(shifted), 1, 1, 0, 7)
+        m.call('WifiMacPacketTx', INPUT, len(shifted), 1, 1, 0, 7, 2)
         assert not m.result()
 
     # The board delivered sig_len=98/282 as DMA lengths 180/364. Keep the

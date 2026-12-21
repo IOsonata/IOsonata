@@ -62,6 +62,8 @@ SOFTWARE.
 // doubled for each one after it, up to 1023. The backoff is drawn from it.
 #define STA_CW_MIN_EXP 4
 #define STA_CW_MAX_EXP 10
+// AIFSN of DCF, and the smallest a station may use
+#define STA_AIFSN 2
 
 typedef struct {
 	uint8_t Key[16];
@@ -69,6 +71,14 @@ typedef struct {
 	uint64_t TxPn;
 	bool bValid;
 } StaKey_t;
+// Channel access of one access category: AIFSN and the exponents of the
+// contention window, CW = 2^n - 1
+typedef struct {
+	uint8_t Aifsn;
+	uint8_t CwMin;
+	uint8_t CwMax;
+} StaEdca_t;
+
 // A free slot is all zero: Esp32WifiFrameClear and TxWipe leave it so, and a
 // frame writes no byte at or after its Length.
 typedef struct {
@@ -112,6 +122,10 @@ static uint32_t s_Rates;		// AP rates, bit (1 << WIFI_MAC_RATE)
 static uint32_t s_BasicRates;
 static bool s_Qos;				// WMM association: data frames are QoS data, TID 0
 static bool s_Ht;				// HT association
+// Data frames take AC_BE of the AP, management frames AC_VO. DCF before a
+// WMM association.
+static StaEdca_t s_DataEdca;
+static StaEdca_t s_MgmtEdca;
 static unsigned s_Rate;			// s_RateLadder index of data frames
 static unsigned s_RateSuccesses;
 static unsigned s_RateFailures;
@@ -319,14 +333,20 @@ static void RateResult(bool Acked)
 }
 
 // Backoff of the next transmission of a frame, in slots
+static const StaEdca_t *Edca(const StaTx_t *pTx)
+{
+	return (pTx->Frame[0] & 0x0CU) == 0x08U ? &s_DataEdca : &s_MgmtEdca;
+}
+
 static unsigned Backoff(const StaTx_t *pTx)
 {
+	const StaEdca_t *edca = Edca(pTx);
 	unsigned exp;
 
-	exp = STA_CW_MIN_EXP + pTx->Attempts;
-	if (exp > STA_CW_MAX_EXP)
+	exp = edca->CwMin + pTx->Attempts;
+	if (exp > edca->CwMax)
 	{
-		exp = STA_CW_MAX_EXP;
+		exp = edca->CwMax;
 	}
 	s_Random ^= s_Random << 13;
 	s_Random ^= s_Random >> 17;
@@ -345,6 +365,8 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	s_QosSequence = 0;
 	s_Qos = false;
 	s_Ht = false;
+	s_DataEdca = {STA_AIFSN, STA_CW_MIN_EXP, STA_CW_MAX_EXP};
+	s_MgmtEdca = s_DataEdca;
 	memcpy(s_Mac, pMac, 6);
 	memcpy(s_Bssid, pBssid, 6);
 	s_Rates = Rates;
@@ -379,6 +401,42 @@ void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs)
 	s_RateFailures = 0;
 	s_RateUp = STA_RATE_UP;
 	s_RateProbe = false;
+}
+
+void Esp32WifiFrameWmm(const uint8_t *pElement)
+{
+	const uint8_t *record;
+	StaEdca_t *edca;
+	unsigned i;
+
+	if (!s_Qos)
+	{
+		return;
+	}
+	// Four records after the QoS information and reserved bytes: ACI/AIFSN
+	// (AIFSN bits 3:0, ACI bits 6:5: 0 BE, 1 BK, 2 VI, 3 VO), then ECWmin
+	// in bits 3:0 and ECWmax in bits 7:4, then the TXOP limit. The
+	// contention window is kept to the 1023 slots of the MAC. Admission
+	// control is not used.
+	for (i = 0; i < 4; i++)
+	{
+		record = pElement + 10 + i * 4;
+		if (((record[0] >> 5) & 3U) == 0)
+		{
+			edca = &s_DataEdca;
+		}
+		else if (((record[0] >> 5) & 3U) == 3)
+		{
+			edca = &s_MgmtEdca;
+		}
+		else
+		{
+			continue;
+		}
+		edca->Aifsn = (record[0] & 15U) < STA_AIFSN ? STA_AIFSN : record[0] & 15U;
+		edca->CwMax = (record[1] >> 4) > STA_CW_MAX_EXP ? STA_CW_MAX_EXP : record[1] >> 4;
+		edca->CwMin = (record[1] & 15U) > edca->CwMax ? edca->CwMax : record[1] & 15U;
+	}
 }
 
 void Esp32WifiFrameErp(uint8_t Erp)
@@ -618,7 +676,7 @@ void Esp32WifiFrameProcess(void)
 		duration = WifiMacAckDuration(rate);
 		tx->Frame[2] = (uint8_t)duration;
 		tx->Frame[3] = (uint8_t)(duration >> 8);
-		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, rate, Backoff(tx)))
+		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, rate, Backoff(tx), Edca(tx)->Aifsn))
 		{
 			s_Busy = true;
 		}

@@ -60,7 +60,7 @@ def check(path):
             for protected in (True, False):
                 data, body = frame(protected, management, length)
                 m.cpu.mem_write(INPUT, data)
-                m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, 0, 7)
+                m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, 0, 7, 2)
                 assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
                 plcp = m.word(BASE + 0x1488)
                 selector = (plcp >> 17) & 255
@@ -99,20 +99,21 @@ def check(path):
 
 
 def check_backoff(m, sent):
-    # Backoff slots in bits 21:12 of +D68 (C6 hal_mac_tx_config_edca); a
-    # value above 1023 is refused and writes nothing.
+    # AIFSN in bits 27:24 and backoff slots in bits 21:12 of +D68 (C6
+    # hal_mac_tx_config_edca); AIFSN 0 or above 15, or a backoff above 1023,
+    # is refused and writes nothing.
     data, _ = frame(False, False, 23)
     m.cpu.mem_write(INPUT, data)
-    values = (0, 1, 7, 15, 512, 1023)
-    for backoff in values + (1024, 0xffffffff):
+    values = ((0, 2), (1, 2), (7, 2), (15, 2), (512, 2), (1023, 2), (7, 1), (7, 3), (3, 7), (0, 15))
+    for backoff, aifsn in values + ((1024, 2), (0xffffffff, 2), (7, 0), (7, 16)):
         before = m.word(BASE + 0xd68)
-        m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, 0, backoff)
-        if backoff > 1023:
-            assert m.cpu.reg_read(UC_RISCV_REG_A0) == 0, f'backoff {backoff} accepted'
+        m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, 0, backoff, aifsn)
+        if backoff > 1023 or not 1 <= aifsn <= 15:
+            assert m.cpu.reg_read(UC_RISCV_REG_A0) == 0, f'backoff {backoff} AIFSN {aifsn} accepted'
             assert m.word(BASE + 0xd68) == before
             continue
-        assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1, f'backoff {backoff} refused'
-        assert m.word(BASE + 0xd68) == 0x12000064 | (backoff << 12), hex(m.word(BASE + 0xd68))
+        assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1, f'backoff {backoff} AIFSN {aifsn} refused'
+        assert m.word(BASE + 0xd68) == 0x10000064 | (aifsn << 24) | (backoff << 12), hex(m.word(BASE + 0xd68))
         m.put(BASE + 0xcb8, 1)
         m.put(BASE + 0x14e8, 0)
         m.raw |= TX
@@ -121,7 +122,7 @@ def check_backoff(m, sent):
         m.call('WifiMacPacketCheckStatus')
         sent += 1
         assert len(m.transmitted) == sent
-    return len(values) + 2
+    return len(values) + 4
 
 
 def check_rates(m, txdesc, sent):
@@ -135,7 +136,7 @@ def check_rates(m, txdesc, sent):
         m.put(BASE + 0x14b0, 0xffffffff)
         m.put(BASE + 0xd60, 0xffffffff)
         before = (m.word(BASE + 0x1488), m.word(BASE + 0x14bc), m.word(BASE + 0x14ac))
-        m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, rate, 7)
+        m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, rate, 7, 2)
         if rate not in RESPONSE:
             assert m.cpu.reg_read(UC_RISCV_REG_A0) == 0, f'rate code {rate:#04x} accepted'
             assert (m.word(BASE + 0x1488), m.word(BASE + 0x14bc),

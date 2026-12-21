@@ -234,12 +234,30 @@ static uint8_t ErpElement(const uint8_t *pFrame, size_t Length)
 	return 0;
 }
 
+// WMM Parameter element of a beacon, nullptr if none
+static const uint8_t *WmmElement(const uint8_t *pFrame, size_t Length)
+{
+	size_t pos = 36;
+
+	while (pos + 2 <= Length && pFrame[pos + 1] <= Length - pos - 2)
+	{
+		if (WmmParameter(pFrame + pos))
+		{
+			return pFrame + pos;
+		}
+		pos += pFrame[pos + 1] + 2;
+	}
+
+	return nullptr;
+}
+
 static void Advertisement(const WifiMacRxView_t *pView)
 {
 	WifiMacAdvertisement_t advertisement;
 	StaAp_t ap = {};
 	WifiRsn_t rsn = {};
 	const uint8_t *p = pView->pFrame;
+	const uint8_t *wmm;
 	size_t pos;
 	size_t length;
 	unsigned i;
@@ -260,6 +278,12 @@ static void Advertisement(const WifiMacRxView_t *pView)
 	{
 		s_LastBeacon = Esp32WifiTime();
 		Esp32WifiFrameErp(ErpElement(p, pView->Length));
+		// The AP can change its WMM parameters at any beacon
+		wmm = WmmElement(p, pView->Length);
+		if (wmm)
+		{
+			Esp32WifiFrameWmm(wmm);
+		}
 	}
 	if (s_State != STA_SCAN)
 	{
@@ -405,7 +429,7 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 	uint8_t mcs = 0;
 	uint16_t status;
 	size_t pos;
-	bool wmm = false;
+	const uint8_t *wmm = nullptr;
 
 	if (Length < 26)
 	{
@@ -447,14 +471,24 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 		for (pos = 30; pos + 2 <= Length && pFrame[pos + 1] <= Length - pos - 2;
 			pos += pFrame[pos + 1] + 2)
 		{
-			wmm |= WmmParameter(pFrame + pos);
+			if (WmmParameter(pFrame + pos))
+			{
+				wmm = pFrame + pos;
+			}
 			if (HtMcs(pFrame + pos))
 			{
 				mcs = HtMcs(pFrame + pos);
 			}
 		}
-		wmm &= PeerHt();
-		Esp32WifiFrameAssociated(wmm, wmm ? mcs : 0);
+		if (!PeerHt())
+		{
+			wmm = nullptr;
+		}
+		Esp32WifiFrameAssociated(wmm != nullptr, wmm ? mcs : 0);
+		if (wmm)
+		{
+			Esp32WifiFrameWmm(wmm);
+		}
 		SysLogPrintf(SysLogGet(), "Wi-Fi associated: AID=%u %s\r\n", s_Aid,
 			wmm && mcs ? "HT 20 MHz, WMM" : "legacy");
 		s_State = STA_WPA;
@@ -720,7 +754,7 @@ void Esp32WifiStaProcess(void)
 			length = WifiMacProbeRequest(probe, sizeof(probe), mac, nullptr,
 				(const uint8_t *)s_Network.Ssid, strnlen(s_Network.Ssid, 32), 0, false);
 			// A scan probe request waits a fixed 7 slots
-			if (length && WifiMacPacketTx(probe, length, false, false, WIFI_MAC_RATE_1M, 7))
+			if (length && WifiMacPacketTx(probe, length, false, false, WIFI_MAC_RATE_1M, 7, 2))
 			{
 				s_Probe = false;
 				s_Probed = true;
