@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 I-SYST inc.
-"""Check managed WifiMacProbe images for independent PHY linkage.
+"""Shared checks of managed C6 Wi-Fi images and their projects.
 
-This inspects real built images, their linker maps and managed configuration.
+Used by check_wifi_mac_packet.py and check_wifi_station_managed.py, which set
+PROJECT and adjust REQUIRED and FORBIDDEN_SYMBOLS for their image. This
+inspects real built images, their linker maps and managed configuration.
 It does not emulate a radio or establish a hardware result.
 """
 
-import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -17,7 +18,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / 'RISCV/Espressif/ESP32C/ESP32C6'
-PROJECT = BASE / 'exemples/WifiMacProbe/ioc'
+PROJECT = None
 RADIO = ROOT.parent / 'external/esp32-ble'
 SCRIPTS = {'gcc_esp32c6.ld', 'esp32c6.rom.ld', 'esp32c6.rom.api.ld',
            'esp32c6.rom.phy.ld'}
@@ -66,7 +67,7 @@ def check_project():
                       [v.get('value').strip('"') for v in o.findall('listOptionValue')]
                       for o in linker.findall('option')}
             require(values.get('libs') == ['IOsonata_ESP32C6', 'phy'],
-                    'Only the IOsonata and PHY archives belong in this probe')
+                    'Only the IOsonata and PHY archives belong in this image')
             require({Path(p).name for p in values.get('scriptfile', [])} == SCRIPTS,
                     'Unexpected or missing ROM linker map')
 
@@ -122,23 +123,3 @@ def check_image(prefix, elf):
             'mcu_archive_members': len(run(prefix, 'ar', 't', library).splitlines()),
             'size': run(prefix, 'size', elf).strip(),
             'hardware_result': 'NOT RUN'}
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('elf', nargs='+', type=Path)
-    parser.add_argument('--prefix', default='riscv-none-elf-')
-    parser.add_argument('--output', type=Path, help='Optional JSON result file')
-    args = parser.parse_args()
-    check_project()
-    inputs = check_inputs()
-    images = [check_image(args.prefix, path) for path in args.elf]
-    for image in images:
-        print(image['configuration'] + ': independent PHY link PASS; hardware NOT RUN')
-        print(image['size'])
-    if args.output:
-        args.output.write_text(json.dumps({'inputs': inputs, 'images': images}, indent=2) + '\n')
-
-
-if __name__ == '__main__':
-    main()

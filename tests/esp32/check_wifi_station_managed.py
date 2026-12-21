@@ -5,7 +5,7 @@
 import argparse
 import json
 from pathlib import Path
-import check_wifi_mac_probe as check
+import check_wifi_image as check
 
 
 def main():
