@@ -163,8 +163,8 @@ void WifiCheckStatus(void);
 /// pool buffers must remain alive while Status.bOwned is true, including after
 /// failed Init/Close. Configuration and pool descriptions are copied. Callback
 /// context must outlive the station. Operations share one foreground owner.
-/// C6: DevNo 0, calibrated LF/XTAL, 8-byte-aligned HP SRAM pools, at most
-/// 16 pools of at most 32 blocks. No heap and no implicit task are created.
+/// The target port defines the valid DevNo and the pool limits. No heap and
+/// no implicit task are created.
 bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg);
 
 /// Stop IP and finish frame transfers before Close. False retains resources;
@@ -175,9 +175,10 @@ WifiStatus_t WifiStatus(WifiDev_t *pDev);
 
 /// Nonblocking scan/connect requests. True means accepted, not connected.
 /// Connection/disconnection is reported by WifiEvtCB and NetIntrf link state.
-/// C6 supports WPA2-Personal/CCMP: terminated SSID 1..32 bytes, password 8..63
-/// printable ASCII characters or 64 hexadecimal PMK digits. Other security
-/// profiles return false. The caller may wipe credentials after return.
+/// The target port defines the security profiles it accepts and returns
+/// false for the others. For WPA2-Personal the SSID is 1..32 bytes,
+/// terminated, and the password is 8..63 printable ASCII characters or 64
+/// hexadecimal PMK digits. The caller may wipe credentials after return.
 bool WifiConnect(WifiDev_t *pDev, const WifiNetworkCfg_t *pCfg);
 bool WifiDisconnect(WifiDev_t *pDev);
 bool WifiScan(WifiDev_t *pDev);

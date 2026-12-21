@@ -72,7 +72,12 @@ typedef enum {
 	ESP_WIFI_REGULATORY_TYPE_MAX,
 } esp_wifi_regulatory_type_t;
 
-extern "C" const wifi_regdomain_t regdomain_table[WIFI_MAX_SUPPORT_COUNTRY_NUM] = {
+extern "C" {
+extern const wifi_regdomain_t regdomain_table[WIFI_MAX_SUPPORT_COUNTRY_NUM];
+extern const wifi_regulatory_t regulatory_data[];
+}
+
+const wifi_regdomain_t regdomain_table[WIFI_MAX_SUPPORT_COUNTRY_NUM] = {
 	{{'0', '1'}, ESP_WIFI_REGULATORY_TYPE_DEFAULT},
 	{{'E', 'U'}, ESP_WIFI_REGULATORY_TYPE_CE},
 	{{'A', 'D'}, ESP_WIFI_REGULATORY_TYPE_CE},
@@ -251,159 +256,159 @@ extern "C" const wifi_regdomain_t regdomain_table[WIFI_MAX_SUPPORT_COUNTRY_NUM] 
 	{{'Z', 'W'}, ESP_WIFI_REGULATORY_TYPE_CE},
 };
 
-extern "C" const wifi_regulatory_t regulatory_data[] = {
-	/* ESP_WIFI_REGULATORY_TYPE_DEFAULT */
+const wifi_regulatory_t regulatory_data[] = {
+	// ESP_WIFI_REGULATORY_TYPE_DEFAULT
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 11, 2, 20, 0, 0 },  /* chan:1~11, max_bw:40M, max_power:20(dBm), dfs:0, reserved.*/
+			{ 1, 11, 2, 20, 0, 0 },	// chan:1~11, max_bw:40M, max_power:20(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_CE */
+	// ESP_WIFI_REGULATORY_TYPE_CE
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 20, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:20(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 20, 0, 0 },	// chan:1~13, max_bw:40M, max_power:20(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_ACMA */
+	// ESP_WIFI_REGULATORY_TYPE_ACMA
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 36, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:36(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 36, 0, 0 },	// chan:1~13, max_bw:40M, max_power:36(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_ANATEL */
+	// ESP_WIFI_REGULATORY_TYPE_ANATEL
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 30, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:30(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 30, 0, 0 },	// chan:1~13, max_bw:40M, max_power:30(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_ISED */
+	// ESP_WIFI_REGULATORY_TYPE_ISED
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 11, 2, 30, 0, 0 },  /* chan:1~11, max_bw:40M, max_power:30(dBm), dfs:0, reserved.*/
+			{ 1, 11, 2, 30, 0, 0 },	// chan:1~11, max_bw:40M, max_power:30(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_CE */
+	// ESP_WIFI_REGULATORY_TYPE_CE
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 20, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:20(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 20, 0, 0 },	// chan:1~13, max_bw:40M, max_power:20(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_OFCA */
+	// ESP_WIFI_REGULATORY_TYPE_OFCA
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 36, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:36(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 36, 0, 0 },	// chan:1~13, max_bw:40M, max_power:36(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_ANATEL */
+	// ESP_WIFI_REGULATORY_TYPE_ANATEL
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 30, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:30(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 30, 0, 0 },	// chan:1~13, max_bw:40M, max_power:30(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_MIC */
+	// ESP_WIFI_REGULATORY_TYPE_MIC
 	{
-		2,  /* Number of rules */
+		2,	// Number of rules
 		{
-			{ 1, 13, 2, 20, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:20(dBm), dfs:0, reserved.*/
-			{ 14, 14, 1, 20, 0, 0 },  /* chan:14~14, max_bw:20M, max_power:20(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 20, 0, 0 },	// chan:1~13, max_bw:40M, max_power:20(dBm), dfs:0, reserved.
+			{ 14, 14, 1, 20, 0, 0 },	// chan:14~14, max_bw:20M, max_power:20(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_KCC */
+	// ESP_WIFI_REGULATORY_TYPE_KCC
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 23, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:23(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 23, 0, 0 },	// chan:1~13, max_bw:40M, max_power:23(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_CE */
+	// ESP_WIFI_REGULATORY_TYPE_CE
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 20, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:20(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 20, 0, 0 },	// chan:1~13, max_bw:40M, max_power:20(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_OFCA */
+	// ESP_WIFI_REGULATORY_TYPE_OFCA
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 36, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:36(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 36, 0, 0 },	// chan:1~13, max_bw:40M, max_power:36(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_ANATEL */
+	// ESP_WIFI_REGULATORY_TYPE_ANATEL
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 30, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:30(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 30, 0, 0 },	// chan:1~13, max_bw:40M, max_power:30(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_ISED */
+	// ESP_WIFI_REGULATORY_TYPE_ISED
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 11, 2, 30, 0, 0 },  /* chan:1~11, max_bw:40M, max_power:30(dBm), dfs:0, reserved.*/
+			{ 1, 11, 2, 30, 0, 0 },	// chan:1~11, max_bw:40M, max_power:30(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_CU */
+	// ESP_WIFI_REGULATORY_TYPE_CU
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 23, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:23(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 23, 0, 0 },	// chan:1~13, max_bw:40M, max_power:23(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_GT */
+	// ESP_WIFI_REGULATORY_TYPE_GT
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 26, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:26(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 26, 0, 0 },	// chan:1~13, max_bw:40M, max_power:26(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_ID */
+	// ESP_WIFI_REGULATORY_TYPE_ID
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 26, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:26(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 26, 0, 0 },	// chan:1~13, max_bw:40M, max_power:26(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_KE */
+	// ESP_WIFI_REGULATORY_TYPE_KE
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 33, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:33(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 33, 0, 0 },	// chan:1~13, max_bw:40M, max_power:33(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_KP */
+	// ESP_WIFI_REGULATORY_TYPE_KP
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 1, 20, 0, 0 },  /* chan:1~13, max_bw:20M, max_power:20(dBm), dfs:0, reserved.*/
+			{ 1, 13, 1, 20, 0, 0 },	// chan:1~13, max_bw:20M, max_power:20(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_OM */
+	// ESP_WIFI_REGULATORY_TYPE_OM
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 20, 0, 0 },  /* chan:1~13, max_bw:40M, max_power:20(dBm), dfs:0, reserved.*/
+			{ 1, 13, 2, 20, 0, 0 },	// chan:1~13, max_bw:40M, max_power:20(dBm), dfs:0, reserved.
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_PK */
+	// ESP_WIFI_REGULATORY_TYPE_PK
 	{
-		0,  /* Number of rules */
+		0,	// Number of rules
 		{
 		}
 	},
-	/* ESP_WIFI_REGULATORY_TYPE_TG */
+	// ESP_WIFI_REGULATORY_TYPE_TG
 	{
-		1,  /* Number of rules */
+		1,	// Number of rules
 		{
-			{ 1, 13, 2, 20, 1, 0 },  /* chan:1~13, max_bw:40M, max_power:20(dBm), dfs:1, reserved.*/
+			{ 1, 13, 2, 20, 1, 0 },	// chan:1~13, max_bw:40M, max_power:20(dBm), dfs:1, reserved.
 		}
 	},
 };

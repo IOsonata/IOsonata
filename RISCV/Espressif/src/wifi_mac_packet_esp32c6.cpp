@@ -44,10 +44,12 @@ SOFTWARE.
 #include "wifi_mac_packet_esp32c6.h"
 
 // Retained libphy ABI, checked against the pinned C6 PHY and its callers.
-extern "C" void phy_wifi_enable_set(uint8_t Enable);
-extern "C" void chip_v7_set_chan(uint16_t Channel, uint8_t Secondary);
-extern "C" void phy_get_max_pwr(uint8_t Rate, int8_t *pPower);
-extern "C" void phy_disable_low_rate(void);
+extern "C" {
+void phy_wifi_enable_set(uint8_t Enable);
+void chip_v7_set_chan(uint16_t Channel, uint8_t Secondary);
+void phy_get_max_pwr(uint8_t Rate, int8_t *pPower);
+void phy_disable_low_rate(void);
+}
 
 // Hardware observations and their pinned reference functions are recorded in
 // WifiMacPacketTest/register-notes.md. No libpp or net80211 code is linked.

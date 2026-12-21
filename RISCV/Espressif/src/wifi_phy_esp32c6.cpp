@@ -37,7 +37,9 @@ SOFTWARE.
 #include "phy_esp32.h"
 #include "wifi_osi_esp32c6.h"
 
-extern "C" void phy_wifi_enable_set(uint8_t Enable);
+extern "C" {
+void phy_wifi_enable_set(uint8_t Enable);
+}
 
 static_assert(offsetof(Esp32WifiOsi_t, _phy_disable) == 208, "C6 Wi-Fi PHY ABI");
 static_assert(offsetof(Esp32WifiOsi_t, _wifi_reset_mac) == 244, "C6 Wi-Fi clock ABI");
