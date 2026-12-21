@@ -152,6 +152,30 @@ def check(path):
             m.check_key(2, bytes(range(16, 32)))
             assert m.ready()
 
+    # QoS data: the CCMP header follows the QoS control field. A frame with
+    # the CCMP header at the place of a 24-byte header is refused.
+    for length in (1, 344, 1500):
+        header = struct.pack('<HH', 0x4188, 0) + AP + STA + AP + b'\0\0' + b'\0\0'
+        plain = header + b'\x01\0\0\x20' + bytes(4) + bytes(range(256)) * (length // 256) + bytes(length % 256)
+        m.cpu.mem_write(INPUT, plain)
+        m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7)
+        assert m.result()
+        txdesc = m.dma + COUNT * 12 + COUNT * (CAPACITY + 4)
+        txbuf = txdesc + 12
+        assert m.word(BASE + 0x1488) == (4 << 17) | (len(plain) + 12)
+        assert bytes(m.cpu.mem_read(txbuf + 8, len(plain) + 12)) == plain + bytes(12)
+        m.put(BASE + 0xcb8, 1)
+        m.put(BASE + 0x14e8, 0)
+        m.raw |= TX
+        m.interrupt()
+        m.dispatch()
+        m.call('WifiMacPacketCheckStatus')
+        shifted = header[:24] + b'\x01\0\0\x20' + bytes(4) + bytes(length)
+        shifted = struct.pack('<H', 0x4188) + shifted[2:]
+        m.cpu.mem_write(INPUT, shifted)
+        m.call('WifiMacPacketTx', INPUT, len(shifted), 1, 1, 0, 7)
+        assert not m.result()
+
     # The board delivered sig_len=98/282 as DMA lengths 180/364. Keep the
     # full plaintext, omit the hardware-consumed MIC, exclude word padding.
     for body_len, dma_len in ((54, 180), (238, 364)):

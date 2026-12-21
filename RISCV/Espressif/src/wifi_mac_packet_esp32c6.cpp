@@ -1438,6 +1438,7 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 {
 	size_t wireLen;
 	size_t dmaLen;
+	size_t header;
 	uint32_t power;
 	uint32_t duration;
 	uint32_t plcp;
@@ -1452,8 +1453,11 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	{
 		return false;
 	}
+	// QoS data has the two-byte QoS control field before the CCMP header
+	header = (pFrame[0] & 0x8CU) == 0x88U ? 26U : 24U;
 	if (bCcmp && (!WifiMacPacketKeysReady() || !bAckRequested ||
-		!(pFrame[1] & 0x40U) || Length < 32 || pFrame[26] || pFrame[27] != 0x20 ||
+		!(pFrame[1] & 0x40U) || Length < header + 8 || pFrame[header + 2] ||
+		pFrame[header + 3] != 0x20 ||
 		MacRead(MAC_CRYPTO_CONTROL) != MAC_CRYPTO_CCMP ||
 		!(MacRead(MAC_KEY_VALID) & (1U << MAC_KEY_PAIRWISE)) ||
 		MacWord(pFrame + 4) != MacRead(0x000) ||
