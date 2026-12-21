@@ -13,6 +13,12 @@
 	{0, 16, IOPINOP_FUNC6, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 }
 
+// External LED connected from GPIO6 through a series resistor to GND, as in
+// Blinky. The button of the page toggles it.
+#define LED_PINS_MAP { \
+	{0, 6, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
+}
+
 // The network is the Wi-Fi station, its access point is in wifi_config.h
 #define WIFI_DEVNO 0
 
