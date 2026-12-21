@@ -13,10 +13,14 @@
 	{0, 16, IOPINOP_FUNC6, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 }
 
-// External LED connected from GPIO6 through a series resistor to GND, as in
-// Blinky. The button of the page toggles it.
-#define LED_PINS_MAP { \
-	{0, 6, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
+// The onboard addressable RGB LED, data input on GPIO8, driven by SPI 0 MOSI
+// as in LedDemo. The button of the page turns it white or off.
+#define LED_SPI_DEVNO 0
+#define LED_SPI_RATE 3333333
+#define LED_SPI_PINS { \
+	{-1, -1, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
+	{-1, -1, IOPINOP_GPIO, IOPINDIR_INPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
+	{0, 8, (IOPINOP_FUNC0 + 65), IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 }
 
 // The network is the Wi-Fi station, its access point is in wifi_config.h

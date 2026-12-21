@@ -25,7 +25,7 @@ CORE = {'ResetEntry.c', 'iatomic.c', 'timer.cpp', 'timer_esp32.cpp',
         'system_esp32_pcr.c', 'system_power_esp32.c', 'system_sleep_esp32c6.c',
         'app_evt_handler.cpp', 'app_run.cpp', 'app_wait.cpp', 'syslog.cpp',
         'phy_esp32.cpp', 'isha1.c', 'uECC.c', 'ip_lwip.cpp', 'mqtt.cpp', 'coap.cpp',
-        'http_server.cpp'}
+        'http_server.cpp', 'spi.cpp', 'spi_esp32.cpp', 'led_ws2812.cpp'}
 
 
 def run(args):
@@ -160,8 +160,8 @@ def build_example(prefix, out, flags, archive, app, mode, count):
         assert re.search(r'^42000008 T ResetEntry$', symbols, re.M), 'Direct Boot entry'
         required = ['UARTInit', 'TimerInit']
         if app == 'WifiHttpServer':
-            # The server starts and listens without a network
-            required += ['HttpServerInit', 'SockIntrfListen']
+            # The server starts and listens without a network. The board LED is on SPI.
+            required += ['HttpServerInit', 'SockIntrfListen', 'SPIInit']
         if configured or app == 'WifiStationDemo':
             required += ['WifiInit', 'IpInit']
         if configured:

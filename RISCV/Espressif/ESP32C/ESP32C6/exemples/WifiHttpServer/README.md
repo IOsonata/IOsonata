@@ -33,10 +33,10 @@ curl -X POST http://<address>/led
 ```
 
 `/status` gives the uptime, the number of requests, the address and the Wi-Fi
-channel. The button of the page and `/led` toggle an external LED on GPIO6,
-connected through a series resistor to GND, as for `Blinky`. The RGB LED on
-GPIO8 of the C6 devkit is an addressable LED that a GPIO toggle does not drive
-(`LedDemo` drives it). Change `LED_PINS_MAP` in `src/board.h` for another pin.
+channel. The button of the page and `/led` turn the onboard addressable RGB
+LED (GPIO8) white or off. SPI 0 drives it on MOSI with `LedWs2812`, as in
+`LedDemo`, at brightness 32 of 255. For a plain LED on a GPIO, replace the
+`LED_SPI_*` lines in `src/board.h` with `LED_PINS_MAP`.
 
 It is plain HTTP without authentication. Anyone on the network can call the
 routes, so use a network that is trusted.
