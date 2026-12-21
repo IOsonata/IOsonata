@@ -27,7 +27,7 @@ def main():
             if args.configured or app == 'WifiStationDemo':
                 check.REQUIRED |= {'WifiInit', 'IpInit',
                     'Esp32WifiStaProcess()', 'Esp32WifiFrameRx(WifiMacRxView_t const*)',
-                    'WifiMacPacketInit(WifiMacPacketCfg_t const*)', 'wpa_sm_rx_eapol'}
+                    'WifiMacPacketInit(WifiMacPacketCfg_t const*)', 'WifiWpaRx'}
             else:
                 check.REQUIRED -= {name for name in check.REQUIRED if
                     name.startswith(('Esp32Phy', 'Esp32C6Wifi', 'register_chipv7_phy', 'phy_close_rf'))}
