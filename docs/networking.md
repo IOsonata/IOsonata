@@ -377,7 +377,10 @@ responses. On 2026-12-21 `WifiStationDemo` scanned, associated on channel 11,
 completed the WPA2-Personal handshake with the IOsonata key exchange and
 obtained an address through DHCP, with CCMP done by the MAC in both
 directions. The same day `WifiHttpServer` served its page and answered pings
-with small and 1400-byte payloads. Not yet run on the board: loss of the
+with small and 1400-byte payloads, and `WifiMacPacketTest` had ACKs at all
+DSSS, CCK, OFDM and HT MCS 0 to 7 rates. On 2026-12-22 `WifiHttpServer`
+associated with 802.11n and WMM, got its address over QoS data and answered
+100 of 100 1400-byte pings. Not yet run on the board: loss of the
 access point and reconnection, key renewal, PMF, PSK-SHA256 and a second
 access point.
 

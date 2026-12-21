@@ -63,7 +63,10 @@ Run on a C6 board on 2026-12-21, with an access point without PMF on channel 11:
 address by DHCP, the page and `/status` in a browser for several minutes, the
 LED button on the RGB LED, `ping -c 5` and `ping -c 20 -s 1400` without loss
 (1400-byte replies in 16 to 27 ms), and a reset, after which the board got the
-same address and served the page again. Still to run, with a Release build,
+same address and served the page again. On 2026-12-22, with 802.11n and WMM
+taken by the access point, the board got its address by DHCP and
+`ping -c 100 -s 1400` had no loss (5.1 to 16.2 ms, average 10.0 ms). Still to
+run, with a Release build,
 saving the complete console:
 
 1. Access point lost: switch it off, or take the board out of its range, for a

@@ -262,6 +262,13 @@ ESP32-C6-DevKitC-1-N8.
   OFDM response rates of MCS 0 to 7 work. Final words after MCS 7:
   `+1488` `02017000`, `+14AC` `14141212`, `+14BC` `00400244`, `+D6C`
   `016150DC`.
+- `WifiHttpServer`, 2026-12-22, access point on channel 11: associated with
+  HT and WMM (`Wi-Fi associated: AID=20 HT 20 MHz, WMM`), key exchange and
+  DHCP over QoS data, CCMP of QoS data by the MAC in both directions.
+  `ping -c 100 -s 1400`: 100 of 100 replies, 5.1 to 16.2 ms, average
+  10.0 ms (5.3 to 23.1 ms, average 10.8 ms, with 802.11b/g rates). The
+  console does not show the rate of received frames, so the ping does not
+  tell at which rate the access point sent.
 - `WifiHttpServer`, 2026-12-21: DHCP, page and status in a browser, ping with
   small and 1400-byte payloads. With the transmit rate following the ACKs and
   the backoff drawn from the contention window, `ping -c 100 -s 1400`: 100 of
