@@ -212,7 +212,7 @@ protocol application and `net_demo.cpp`. Their board header selects CUSTOM and
 a static target `Crypto` device for the existing RNG hook. All traffic uses the
 existing `SockIntrf` and IP service.
 
-The setup owns fixed radio pools, DHCP and application reconnect policy.
+The setup owns DHCP and application reconnect policy.
 Disconnects latch endpoint loss, even across a brief restoration; the protocol
 must reset and reopen. Ordinary AP loss retries association after 30 seconds.
 Connection/DHCP timeout or a stopped/faulted station closes socket, IP and Wi-Fi

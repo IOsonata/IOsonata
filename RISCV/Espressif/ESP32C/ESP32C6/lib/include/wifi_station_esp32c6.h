@@ -41,8 +41,6 @@ SOFTWARE.
 #include "wifi_osi_esp32c6.h"
 
 typedef struct {
-	const Esp32WifiMemPool_t *pPools;
-	uint32_t PoolCount;
 	char Country[3];
 	DevIntrfEvtHandler_t EvtCB;
 	Esp32WifiNotifyHandler_t Notify;

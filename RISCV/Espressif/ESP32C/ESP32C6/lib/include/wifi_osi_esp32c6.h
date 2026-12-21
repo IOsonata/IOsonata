@@ -293,29 +293,6 @@ void Esp32WifiNotifyCheckStatus(void);
 // it becomes harmless after shutdown and does not retain the old context.
 bool Esp32WifiNotifyShutdown(void);
 
-// Private station memory configuration. Blocks are eight-byte aligned and
-// supplied from exclusively owned HP SRAM. Sizes are in nondecreasing order;
-// allocation selects the first pool with a large enough free block. Several
-// pools may have the same block size. No general-purpose heap is used.
-#define ESP32_WIFI_MEM_POOL_MAX 16
-#define ESP32_WIFI_MEM_BLOCK_MAX 32
-
-typedef struct {
-	uint8_t *pMem;
-	uint32_t BlockSize;
-	uint32_t Count;
-} Esp32WifiMemPool_t;
-
-// Copy the pool descriptions and bind only the allocation, release and free
-// capacity callbacks. The supplied buffers must outlive the radio. The station
-// owner calls this before radio startup, or after shutdown with every block
-// released and all radio callbacks quiescent. Reconfiguration with outstanding
-// blocks or invalid descriptions fails without changing the existing pools or
-// OS table. Pool sizes/counts are chosen with the station configuration; this
-// function does not provide a default radio memory profile.
-bool Esp32WifiMemoryInit(Esp32WifiOsi_t *pOsi,
-						 const Esp32WifiMemPool_t *pPools, uint32_t Count);
-
 // Run bounded MAC and station work on the foreground owner.
 // Returns whether another dispatch is needed. Called by WifiCheckStatus and
 // by the frame interface during synchronous IP socket waits. It never drains

@@ -81,8 +81,6 @@ static uint8_t s_Channel;
 static uint8_t s_Attempts;
 static uint8_t s_ApCount;
 static bool s_Connecting;
-static bool s_Memory;
-static uint32_t s_MemorySize;
 static bool s_Notify;
 static bool s_Supplicant;
 static bool s_Attached;
@@ -797,7 +795,7 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	WifiWpaCfg_t wpa = {};
 
 	if (!pDev || !pCfg || s_Status.bOwned || WifiMacPacketOwned() || pDev->DevIntrf.pDevData ||
-		!pCfg->pPools || !pCfg->PoolCount || !Esp32WifiCountry(pCfg->Country))
+		!Esp32WifiCountry(pCfg->Country))
 	{
 		return false;
 	}
@@ -814,9 +812,7 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg
 	s_Failure = 0;
 	s_PublishLink = false;
 	s_QueryStart = 0;
-	s_Memory = Esp32WifiMemoryInit(&s_Osi, pCfg->pPools, pCfg->PoolCount);
-	s_MemorySize = s_Memory ? s_Osi._get_free_heap_size() : 0;
-	if (!s_Memory || !Esp32WifiSystemInit(&s_Osi) || !Esp32WifiLogInit(&s_Osi))
+	if (!Esp32WifiSystemInit(&s_Osi) || !Esp32WifiLogInit(&s_Osi))
 	{
 		s_Status.Error = -1;
 	}
@@ -923,12 +919,6 @@ bool Esp32WifiStationShutdown(NetIntrfDev_t *pDev)
 		s_Notify = false;
 	}
 	Wipe(&s_Network, sizeof(s_Network));
-	if (s_Memory && s_Osi._get_free_heap_size() != s_MemorySize)
-	{
-		s_Status.CleanupError = -7;
-		return false;
-	}
-	s_Memory = false;
 	s_Status.bOwned = false;
 	s_pDev = nullptr;
 	return s_Status.CleanupError == 0;

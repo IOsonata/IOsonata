@@ -26,29 +26,8 @@ enum WifiDemoState {
 };
 
 static void StationEvent(WifiDev_t *, WIFI_EVT, const WifiEvtData_t *, void *);
-// Initial C6 pool profile. Verify its high-water demand on the board before
-// reducing it. All radio and supplicant allocations use these fixed buffers.
-alignas(8) static uint8_t s_Pool64[64 * 32];
-alignas(8) static uint8_t s_Pool128[128 * 32];
-alignas(8) static uint8_t s_Pool256[256 * 32];
-alignas(8) static uint8_t s_Pool512[512 * 32];
-alignas(8) static uint8_t s_Pool2048[2048 * 32];
-alignas(8) static uint8_t s_Pool8192[8192 * 4];
-alignas(8) static uint8_t s_Pool16384[16384 * 2];
-static const WifiMemPoolCfg_t s_Pools[] = {
-	{s_Pool64, 64, 32},
-	{s_Pool128, 128, 32},
-	{s_Pool256, 256, 32},
-	{s_Pool512, 512, 32},
-	{s_Pool2048, 2048, 32},
-	{s_Pool8192, 8192, 4},
-	{s_Pool16384, 16384, 2},
-};
 static const WifiCfg_t s_WifiCfg = {
 	.DevNo = WIFI_DEVNO,
-	.pPools = s_Pools,
-	.PoolCount = sizeof(s_Pools) / sizeof(s_Pools[0]),
-	.pTimerCfg = nullptr,
 	.Country = WIFI_DEMO_COUNTRY,
 	.WifiEvtCB = StationEvent,
 };

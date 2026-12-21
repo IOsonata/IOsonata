@@ -2527,11 +2527,6 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_evt_esp32c6.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/net/wifi_mem_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_mem_esp32c6.cpp</locationURI>
-		</link>
-		<link>
 			<name>src/net/wifi_irq_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_irq_esp32c6.cpp</locationURI>

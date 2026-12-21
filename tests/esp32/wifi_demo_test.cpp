@@ -69,18 +69,9 @@ uint32_t NetDemoNow()
 
 bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg)
 {
-	unsigned i;
-	size_t bytes = 0;
-
 	assert(!s_InEvent && !s_Status.bOwned && !s_Ip);
-	assert(pCfg->DevNo == 0 && pCfg->pTimerCfg == nullptr);
-	assert(pCfg->WifiEvtCB && !pCfg->EvtCB && pCfg->PoolCount == 7);
-	for (i = 0; i < pCfg->PoolCount; i++)
-	{
-		assert((uintptr_t)pCfg->pPools[i].pMem % 8 == 0);
-		bytes += pCfg->pPools[i].BlockSize * pCfg->pPools[i].Count;
-	}
-	assert(bytes == 161792);
+	assert(pCfg->DevNo == 0);
+	assert(pCfg->WifiEvtCB && !pCfg->EvtCB);
 	s_Station = pDev;
 	s_Event = pCfg->WifiEvtCB;
 	s_Inits++;

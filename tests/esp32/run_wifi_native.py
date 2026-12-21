@@ -29,7 +29,7 @@ MAC = bytes.fromhex('020000000001')
 AP = bytes.fromhex('020000000002')
 PEER = bytes.fromhex('020000000003')
 HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'test_receive',
-         'test_link', 'test_send', 'test_read', 'test_stop', 'test_free', 'test_disconnect', 'test_scan',
+         'test_link', 'test_send', 'test_read', 'test_stop', 'test_disconnect', 'test_scan',
          'test_ip_start', 'test_ip_tick', 'test_ip_ready', 'test_ip_address', 'test_ip_udp_open',
          'test_ip_tcp_open', 'test_ip_udp_send', 'test_ip_tcp_send', 'test_ip_udp_read', 'test_ip_tcp_read', 'test_ip_close')
 
@@ -37,7 +37,7 @@ HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'tes
 def build(out, prefix, opt):
     native = ('wifi_station_esp32c6.cpp', 'wifi_sta_frame_esp32c6.cpp', 'wifi_request_esp32c6.cpp',
               'wifi_device_esp32c6.cpp', 'wifi_esp32c6.cpp', 'wifi_evt_esp32c6.cpp', 'wifi_notify_esp32c6.cpp',
-              'wifi_mem_esp32c6.cpp', 'wifi_log_esp32c6.cpp', 'wifi_reg_esp32c6.cpp',
+              'wifi_log_esp32c6.cpp', 'wifi_reg_esp32c6.cpp',
               'wifi_mac_packet_format.cpp')
     sources = [ROOT / 'RISCV/Espressif/src' / x for x in native] + [ROOT / p for p in (
         'tests/esp32/wifi_native_test.cpp', 'src/net/wifi_wpa.cpp', 'RISCV/src/iatomic.c', 'src/cfifo.c',
@@ -295,7 +295,6 @@ def check(elf):
     for pmf in (False, True):
         m = Machine(elf)
         associate(m, pmf)
-        capacity = m.call('test_free')
         ptk, gtk = handshake(m, pmf)
         assert m.get('test_connected') == 1
         payload = b'\xaa\xaa\x03\0\0\0\x08\x00' + bytes(range(100))
@@ -323,7 +322,6 @@ def check(elf):
         assert m.call('test_read') == 114
         assert m.call('test_stop') == 1
         m.call('test_pump')
-        assert m.call('test_free') >= capacity
         assert m.call('test_init') == 1 and m.call('test_stop') == 1
         cases += 12
     for badmic, failed in ((True, False), (False, True)):

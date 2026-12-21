@@ -21,17 +21,10 @@ alignas(4) static uint8_t s_Events[APPEVT_HANDLER_QUE_MEMSIZE(32)];
 static WifiDev_t s_Dev;
 static WifiMacPacketCfg_t s_Packet;
 static WifiMacPacketStats_t s_Stats;
-static Esp32WifiOsi_t *s_pOsi;
 static bool s_Busy;
 static bool s_Owned;
 static unsigned s_Random;
 static const uint8_t s_Mac[6] = {2, 0, 0, 0, 0, 1};
-alignas(8) static uint8_t s_Pool64[64 * 32];
-alignas(8) static uint8_t s_Pool256[256 * 32];
-alignas(8) static uint8_t s_Pool2048[2048 * 16];
-static const WifiMemPoolCfg_t s_Pools[] = {
-	{s_Pool64, 64, 32}, {s_Pool256, 256, 32}, {s_Pool2048, 2048, 16},
-};
 
 static TimerDev_t s_IpClock;
 static TimerTrigEvtHandler_t s_IpTick;
@@ -127,7 +120,6 @@ static int Random(uint8_t *pData, size_t Length)
 }
 bool Esp32WifiSystemInit(Esp32WifiOsi_t *pOsi)
 {
-	s_pOsi = pOsi;
 	pOsi->_esp_timer_get_time = Esp32WifiTime;
 	pOsi->_get_random = Random;
 	return true;
@@ -269,7 +261,7 @@ void test_prepare(void)
 }
 int test_init(void)
 {
-	WifiCfg_t cfg = {0, s_Pools, 3, nullptr, {'C', 'A', 0}, nullptr, Event, nullptr};
+	WifiCfg_t cfg = {0, {'C', 'A', 0}, nullptr, Event, nullptr};
 
 	return WifiInit(&s_Dev, &cfg);
 }
@@ -338,10 +330,6 @@ int test_disconnect(void)
 int test_stop(void)
 {
 	return WifiClose(&s_Dev);
-}
-unsigned test_free(void)
-{
-	return s_pOsi->_get_free_heap_size();
 }
 int test_scan(void)
 {

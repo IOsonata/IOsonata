@@ -119,23 +119,14 @@ static bool Complete(const char *pName, int Result)
 
 bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg)
 {
-	Esp32WifiMemPool_t pools[ESP32_WIFI_MEM_POOL_MAX];
 	Esp32WifiStationCfg_t cfg = {};
-	uint32_t i;
 	bool result;
 
-	if (!pDev || !pCfg || pCfg->DevNo != 0 || !pCfg->pPools || !pCfg->PoolCount ||
-		pCfg->PoolCount > ESP32_WIFI_MEM_POOL_MAX || s_InCall || s_InNotify ||
+	if (!pDev || !pCfg || pCfg->DevNo != 0 || s_InCall || s_InNotify ||
 		Esp32WifiStationStatus().bOwned)
 	{
 		return false;
 	}
-	for (i = 0; i < pCfg->PoolCount; i++)
-	{
-		pools[i] = {pCfg->pPools[i].pMem, pCfg->pPools[i].BlockSize, pCfg->pPools[i].Count};
-	}
-	cfg.pPools = pools;
-	cfg.PoolCount = pCfg->PoolCount;
 	memcpy(cfg.Country, pCfg->Country, sizeof(cfg.Country));
 	cfg.EvtCB = pCfg->EvtCB;
 	cfg.Notify = Notify;

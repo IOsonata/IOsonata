@@ -292,8 +292,7 @@ already supplies paced reconnect and session recovery.
 Wi-Fi reads the running C6 SYSTIMER count for elapsed deadlines. It allocates
 no Timer device or hardware alarm and adds no timer callback to a peripheral
 driver. The key exchange has no timer of its own; the station's handshake
-deadline covers it. `WifiCfg_t::pTimerCfg` remains for
-source compatibility and is `nullptr` in the C6 examples. IP and application
+deadline covers it. IP and application
 reporting retain their existing shared Timer device. The C6 exposes only
 trigger 0 on each Timer. Station, MQTT and CoAP examples use its device event
 callback alongside IP's trigger callback, and resume an application tick on
@@ -309,13 +308,11 @@ alternate task, context switch or change to `AppRun`/`AppWait` is introduced.
 
 Static MAC DMA storage is 18576 bytes: eight RX buffers of 2048 bytes, one TX
 buffer of 2048 bytes, descriptors and guards. Frame queues and key records are
-also static. WPA/Crypto temporary storage uses the existing caller-owned fixed
-pools; allocation never falls back to a heap. Examples retain their original
-161792-byte pool profile pending board memory measurements.
+also static, and so is the key exchange data (`WifiWpaDev_t`). Nothing is
+allocated: `WifiCfg_t` has no memory pools.
 
 Stop sockets and IP before `WifiClose`. The station resets DMA before releasing
-keys, buffers, PHY and clock ownership. Outstanding pool blocks retain ownership
-and report cleanup failure. Packet guard/clock verification errors are preserved
+keys, buffers, PHY and clock ownership. Packet guard/clock verification errors are preserved
 in `CloseError` even if hardware resources have already been released; inspect
 `bOwned` to determine whether the caller must retain storage. Already queued
 notifications must drain before reinitialization. No UART, timer, NVM, MPSL,
@@ -335,7 +332,7 @@ python3 tests/esp32/check_wifi_station.py --output /tmp/c6-wifi-check
 ```
 
 The local batch runs native association/WPA/encrypted-frame/lwIP integration,
-fixed pools, system services, logging, PHY/regulatory checks, C/C++ interface
+system services, logging, PHY/regulatory checks, C/C++ interface
 and application recovery checks, generic protocols, packet-format sanitizers
 and real GNU firmware links from managed source/options. It saves one log per
 check and `results.json`; no workflow is invoked. Dependencies are GCC/G++,

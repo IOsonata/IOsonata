@@ -15,7 +15,6 @@ void WifiDeviceCCheck(const WifiCfg_t *);
 
 static Esp32WifiStationStatus_t s_Status;
 static Esp32WifiStationCfg_t s_Config;
-static Esp32WifiMemPool_t s_Pool;
 static Esp32WifiNetworkCfg_t s_Network;
 static NetIntrfDev_t *s_Device;
 static int s_InitError;
@@ -29,9 +28,6 @@ static WifiEvtData_t s_EventData;
 static WIFI_EVT s_Event;
 static int s_Context;
 static Wifi s_Wifi;
-alignas(8) static uint8_t s_Memory[128];
-static const WifiMemPoolCfg_t s_Pools[] = {{s_Memory, 64, 2}};
-static const TimerCfg_t s_Timer = {};
 
 static bool Link(NetIntrfDev_t *pDev)
 {
@@ -42,12 +38,14 @@ static bool Link(NetIntrfDev_t *pDev)
 bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const Esp32WifiStationCfg_t *pCfg)
 {
 	assert(!s_Status.bOwned);
-	assert(pCfg && pCfg->pPools && pCfg->PoolCount == 1);
+	assert(pCfg);
+	if (memcmp(pCfg->Country, "CA", 3) != 0)
+	{
+		// The station refuses a country it does not know
+		return false;
+	}
 	s_Device = pDev;
 	s_Config = *pCfg;
-	s_Pool = pCfg->pPools[0];
-	assert(s_Pool.pMem == s_Memory && s_Pool.BlockSize == 64 && s_Pool.Count == 2);
-	assert(memcmp(pCfg->Country, "CA", 3) == 0);
 	pDev->LinkUp = Link;
 	pDev->DevIntrf.EvtCB = pCfg->EvtCB;
 	s_Status = {ESP32_WIFI_START_NONE, s_InitError, 0, s_InitError == 0,
@@ -136,7 +134,7 @@ static void Event(WifiDev_t *pDev, WIFI_EVT Event, const WifiEvtData_t *pData, v
 
 int main()
 {
-	WifiCfg_t cfg = {0, s_Pools, 1, &s_Timer, "CA", nullptr, Event, &s_Context};
+	WifiCfg_t cfg = {0, "CA", nullptr, Event, &s_Context};
 	WifiCfg_t invalid;
 	WifiDev_t other = {};
 	WifiNetworkCfg_t network = {};

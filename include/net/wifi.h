@@ -38,7 +38,6 @@ SOFTWARE.
 #include <stdint.h>
 #include <stdbool.h>
 #include "net/net_intrf.h"
-#include "coredev/timer.h"
 
 /// Deferred Wi-Fi work. The owner calls Handler with the queued values.
 typedef void (*WifiEvtQueHandler_t)(uint32_t EvtId, void *pCtx);
@@ -87,16 +86,7 @@ typedef void (*WifiEvtHandler_t)(WifiDev_t *pDev, WIFI_EVT Event,
 								const WifiEvtData_t *pData, void *pContext);
 
 typedef struct {
-	uint8_t *pMem;
-	uint32_t BlockSize;
-	uint32_t Count;
-} WifiMemPoolCfg_t;
-
-typedef struct {
 	int DevNo;
-	const WifiMemPoolCfg_t *pPools;
-	uint32_t PoolCount;
-	const TimerCfg_t *pTimerCfg;	//!< Optional target timer configuration; nullptr for the native C6 MAC.
 	char Country[3];				//!< Two-letter country code, terminated.
 	DevIntrfEvtHandler_t EvtCB;
 	WifiEvtHandler_t WifiEvtCB;
@@ -159,16 +149,16 @@ bool WifiEvtQue(uint32_t EvtId, void *pCtx, WifiEvtQueHandler_t Handler);
 /// and before waiting. Startup and shutdown are serialized with that owner.
 void WifiCheckStatus(void);
 
-/// Initialize station mode without starting a connection or IP. Device and
-/// pool buffers must remain alive while Status.bOwned is true, including after
-/// failed Init/Close. Configuration and pool descriptions are copied. Callback
+/// Initialize station mode without starting a connection or IP. The device
+/// must remain alive while Status.bOwned is true, including after a failed
+/// Init or Close. The configuration is copied. Callback
 /// context must outlive the station. Operations share one foreground owner.
-/// The target port defines the valid DevNo and the pool limits. No heap and
-/// no implicit task are created.
+/// The target port defines the valid DevNo. No heap and no implicit task are
+/// created.
 bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg);
 
 /// Stop IP and finish frame transfers before Close. False retains resources;
-/// retry before releasing the device or pool buffers. Drain queued events
+/// retry before releasing the device. Drain queued events
 /// before restarting. PowerOff uses the same operation; Close reports errors.
 bool WifiClose(WifiDev_t *pDev);
 WifiStatus_t WifiStatus(WifiDev_t *pDev);
