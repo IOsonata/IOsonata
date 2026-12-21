@@ -20,7 +20,11 @@ the delay counter, and installs the interrupt matrix/vector handler before
 applications run. The core frequency is decoded from hardware.
 
 This library contains startup, GPIO, UART, Timer Group, I2C, SPI, the shared
-power code, the LVGL display drivers and their generic dependencies. Timer
+power code and the generic IOsonata sources that the ESP32-C6 library has
+(Bluetooth host, crypto, storage, network, display, sensors). Core and low
+frequency clock selection, the crypto engine, the random number generator,
+NVM, Bluetooth and Wi-Fi are not ported to this chip yet, so an application
+that needs them does not link. Timer
 Group provides two hardware counters through the generic
 C and C++ timer interfaces. Low-frequency timers and PEI are not implemented.
 Build and host MMIO tests do not establish hardware validation; TX must be checked before RX.

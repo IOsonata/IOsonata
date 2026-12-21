@@ -27,7 +27,7 @@ class StartupProjects(unittest.TestCase):
                             continue
                         match = re.fullmatch(r'PARENT-(\d+)-PROJECT_LOC/(.+)', uri)
                         self.assertIsNotNone(match)
-                        path = project.parents[int(match[1]) - 1] / match[2]
+                        path = project.parents[int(match[1]) - 1] / unquote(match[2])
                         kind = link.findtext('type')
                         self.assertIn(kind, ('1', '2'))
                         if link.findtext('name') == 'lvgl':
@@ -35,6 +35,9 @@ class StartupProjects(unittest.TestCase):
                             self.assertEqual(path, LVGL / 'src')
                             if LVGL.exists():
                                 self.assertTrue(path.is_dir(), path)
+                        elif not path.resolve().is_relative_to(ROOT):
+                            # Source of an external package, present when installed
+                            pass
                         elif kind == '2':
                             self.assertTrue(path.is_dir(), path)
                         else:
@@ -63,7 +66,8 @@ class StartupProjects(unittest.TestCase):
                             self.assertIn(chip, defs)
                             for inc in options[lang + '.compiler.include.paths']:
                                 directory = (build / inc.get('value').strip('"')).resolve()
-                                if directory != LVGL.resolve() or LVGL.exists():
+                                # External packages are present when installed
+                                if directory.is_relative_to(ROOT):
                                     self.assertTrue(directory.is_dir(), directory)
                             if sub != 'lib':
                                 scripts = list(options[lang + '.linker.scriptfile'])
