@@ -269,6 +269,10 @@ ESP32-C6-DevKitC-1-N8.
   10.0 ms (5.3 to 23.1 ms, average 10.8 ms, with 802.11b/g rates). The
   console does not show the rate of received frames, so the ping does not
   tell at which rate the access point sent.
+- The same, 2026-12-22, after received frames that fit in one DMA buffer
+  were read in place and transmit stopped zeroing the whole DMA buffer:
+  page and LED button work, `ping -c 100 -s 1400` 100 of 100, 5.4 to
+  21.6 ms, average 10.7 ms.
 - `WifiHttpServer`, 2026-12-21: DHCP, page and status in a browser, ping with
   small and 1400-byte payloads. With the transmit rate following the ACKs and
   the backoff drawn from the contention window, `ping -c 100 -s 1400`: 100 of
