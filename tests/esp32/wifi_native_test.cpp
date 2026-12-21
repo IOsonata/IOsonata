@@ -163,9 +163,9 @@ void WifiMacPacketKeysClear(void)
 	test_key_mask = 0;
 	test_key_pending = 0;
 }
-bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp)
+bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp, WIFI_MAC_RATE Rate)
 {
-	if (s_Busy || Length > sizeof(test_tx))
+	if (s_Busy || Length > sizeof(test_tx) || Rate != WIFI_MAC_RATE_1M)
 	{
 		return false;
 	}

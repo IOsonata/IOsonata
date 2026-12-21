@@ -65,6 +65,26 @@ typedef enum {
 	WIFI_MAC_FRAME_BAD_IE,
 } WifiMacFrameResult_t;
 
+// Transmit rate codes of the PLCP rate field, as ESP-IDF wifi_phy_rate_t.
+// OFDM codes are the RATE bits of the OFDM SIGNAL field.
+typedef enum {
+	WIFI_MAC_RATE_1M = 0x00,		// DSSS, long preamble
+	WIFI_MAC_RATE_2M = 0x01,
+	WIFI_MAC_RATE_5M5 = 0x02,
+	WIFI_MAC_RATE_11M = 0x03,
+	WIFI_MAC_RATE_2M_SHORT = 0x05,	// DSSS/CCK, short preamble
+	WIFI_MAC_RATE_5M5_SHORT = 0x06,
+	WIFI_MAC_RATE_11M_SHORT = 0x07,
+	WIFI_MAC_RATE_48M = 0x08,		// OFDM
+	WIFI_MAC_RATE_24M = 0x09,
+	WIFI_MAC_RATE_12M = 0x0A,
+	WIFI_MAC_RATE_6M = 0x0B,
+	WIFI_MAC_RATE_54M = 0x0C,
+	WIFI_MAC_RATE_36M = 0x0D,
+	WIFI_MAC_RATE_18M = 0x0E,
+	WIFI_MAC_RATE_9M = 0x0F,
+} WIFI_MAC_RATE;
+
 // Enable the CCMP DMA layout only when the owning MAC has enabled that cipher.
 // Parsing never authenticates a frame; the MAC must check status and key state.
 bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
@@ -72,7 +92,17 @@ bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
 // Frame excludes FCS. The caller must reject nonzero hardware RX state first.
 WifiMacFrameResult_t WifiMacAdvertisement(const uint8_t *pFrame, size_t Length,
 	WifiMacAdvertisement_t *pInfo);
+// True for a DSSS, CCK or OFDM rate code
+bool WifiMacRateValid(WIFI_MAC_RATE Rate);
+// Rate of the control response (ACK) to a frame sent at Rate: the highest
+// mandatory rate of the same modulation not above Rate, as C6
+// mac_tx_get_rts_rate. Short preamble answers with short preamble.
+WIFI_MAC_RATE WifiMacResponseRate(WIFI_MAC_RATE Rate);
+// Duration field of a directed frame sent at Rate: SIFS and the ACK at the
+// response rate, in microseconds. ERP-OFDM includes the 6 us signal extension.
+uint16_t WifiMacAckDuration(WIFI_MAC_RATE Rate);
 // Output excludes FCS. The C6 TX path reserves four bytes for hardware FCS.
+// The duration field of a directed request is that of a 1 Mbps transfer.
 size_t WifiMacProbeRequest(uint8_t *pFrame, size_t Capacity,
 	const uint8_t *pMac, const uint8_t *pBssid, const uint8_t *pSsid,
 	size_t SsidLength, uint16_t Sequence, bool bDirected);

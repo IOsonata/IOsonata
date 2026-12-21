@@ -294,7 +294,7 @@ void Esp32WifiFrameProcess(void)
 				return;
 			}
 		}
-		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp))
+		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, WIFI_MAC_RATE_1M))
 		{
 			s_Busy = true;
 		}

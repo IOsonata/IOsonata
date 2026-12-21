@@ -1433,17 +1433,19 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	return true;
 }
 
-bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp)
+bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp,
+	WIFI_MAC_RATE Rate)
 {
 	size_t wireLen;
 	size_t dmaLen;
 	uint32_t power;
 	uint32_t duration;
 	uint32_t plcp;
+	WIFI_MAC_RATE response;
 
 	if (!s_bActive || s_bFault || s_bTx || pFrame == nullptr ||
 		Length < 24 || Length > MAC_TX_BYTES - (bCcmp ? 20U : 12U) ||
-		bAckRequested == ((pFrame[4] & 1U) != 0))
+		bAckRequested == ((pFrame[4] & 1U) != 0) || !WifiMacRateValid(Rate))
 	{
 		return false;
 	}
@@ -1458,7 +1460,10 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	}
 	wireLen = Length + (bCcmp ? 12U : 4U);
 	dmaLen = wireLen + 8;
-	plcp = (uint32_t)wireLen;
+	// C6 mac_tx_set_plcp1: legacy length in bits 11:0, rate code in 16:12,
+	// format bits 26:25 zero for a legacy frame.
+	plcp = (uint32_t)wireLen | ((uint32_t)Rate << 12);
+	response = WifiMacResponseRate(Rate);
 	if (bCcmp)
 	{
 		// C6 dbg_read_key_entry: PLCP bits24:23 select the interface and
@@ -1481,9 +1486,11 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 		((uint32_t)dmaLen << 14) | MAC_TX_BYTES;
 	s_Dma.TxDesc.Buffer = (uint32_t)(uintptr_t)s_Dma.TxMem;
 	s_Dma.TxDesc.Next = 0;
-	power = (uint32_t)(int32_t)s_Power[0][0] |
-		((uint32_t)(int32_t)s_Power[0][0] << 16) |
-		((uint32_t)(int32_t)s_Power[0][1] << 24);
+	// C6 hal_mac_tx_set_ppdu: power of the rate, then both bytes of the
+	// response rate.
+	power = (uint32_t)(int32_t)s_Power[Rate][0] |
+		((uint32_t)(int32_t)s_Power[response][0] << 16) |
+		((uint32_t)(int32_t)s_Power[response][1] << 24);
 	duration = (uint32_t)pFrame[2] | ((uint32_t)pFrame[3] << 8);
 	MacWrite(MAC_TX_ERROR_CLEAR, 0x00010001);
 	MacModify(MAC_TX_DONE_CLEAR, 0, 1);
@@ -1491,11 +1498,12 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	MacModify(0xD64, 0xC, 0);
 	// Queue0: PTI=1, AIFSN=2, initial backoff=7 slots, lifetime=100 TU.
 	MacWrite(0xD68, 0x12007064);
-	MacWrite(0x1488, plcp);          // Legacy rate code0: 1 Mbps long preamble.
+	MacWrite(0x1488, plcp);
 	MacWrite(0x1490, 0x00011110);    // Single-radio transmit priorities.
 	MacWrite(0x14AC, power);
 	MacWrite(0x14B8, 0);
-	MacWrite(0x14BC, 0x00400004);
+	// C6 mac_tx_set_len: legacy format in bits 23:22, response rate in 13:6
+	MacWrite(0x14BC, 0x00400004 | ((uint32_t)response << 6));
 	MacWrite(0x14C0, duration | (duration << 16));
 	MacWrite(MAC_TX_QUEUE, ((uint32_t)(uintptr_t)&s_Dma.TxDesc & 0xFFFFFU) |
 		0x00200000U | (bAckRequested ? 0x01000000U : 0U));

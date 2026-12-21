@@ -51,7 +51,7 @@ class StatusMachine(CryptoMachine):
 
     def submit(self):
         self.cpu.mem_write(INPUT, AUTH)
-        self.call('WifiMacPacketTx', INPUT, len(AUTH), 1, 0)
+        self.call('WifiMacPacketTx', INPUT, len(AUTH), 1, 0, 0)
         assert self.result() == 1
         assert self.word(BASE + 0x1488) == 34
         self.tx_writes.clear()

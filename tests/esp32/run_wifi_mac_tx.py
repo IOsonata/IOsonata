@@ -7,6 +7,10 @@ The pinned C6 ieee80211_ccmp_encrypt selects key byte 0xC0 after software
 encryption. mac_tx_set_plcp1 places that byte in +1488[24:17]. The two upper
 bits select interface 3, as decoded by dbg_read_key_entry. Check that complete
 software-protected frames use that selector without altering their bytes.
+For every legacy rate code, check the rate field +1488[16:12], the response
+rate in +14BC[13:6] and the power word +14AC, as written by the pinned C6
+mac_tx_set_plcp1, mac_tx_set_len, mac_tx_get_rts_rate and hal_mac_tx_set_ppdu,
+and that other codes are refused before any register is written.
 DMA/MMIO are observed, not a simulation of radio encryption or AP acceptance.
 Requires the dependencies of run_wifi_mac_packet and Python cryptography.
 """
@@ -15,11 +19,14 @@ from pathlib import Path
 import struct
 
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
-from unicorn.riscv_const import UC_RISCV_REG_A0, UC_RISCV_REG_A2, UC_RISCV_REG_A3
+from unicorn.riscv_const import UC_RISCV_REG_A0
 from run_wifi_mac_packet import Machine, BASE, COUNT, CAPACITY, GUARD, TX
 
 
 KEY = bytes(range(16))
+# Legacy rate code -> response rate code, from C6 mac_tx_get_rts_rate
+RESPONSE = {0: 0, 1: 1, 2: 1, 3: 1, 5: 5, 6: 5, 7: 5, 8: 9, 9: 9, 10: 10,
+            11: 11, 12: 9, 13: 9, 14: 10, 15: 11}
 STA = bytes.fromhex('020000000001')
 AP = bytes.fromhex('020000000002')
 INPUT = 0x4087c000
@@ -49,9 +56,7 @@ def check(path):
             for protected in (True, False):
                 data, body = frame(protected, management, length)
                 m.cpu.mem_write(INPUT, data)
-                m.cpu.reg_write(UC_RISCV_REG_A2, 1)
-                m.cpu.reg_write(UC_RISCV_REG_A3, 0)
-                m.call('WifiMacPacketTx', INPUT, len(data))
+                m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, 0)
                 assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
                 plcp = m.word(BASE + 0x1488)
                 selector = (plcp >> 17) & 255
@@ -83,7 +88,41 @@ def check(path):
                 m.call('WifiMacPacketCheckStatus')
                 assert len(m.transmitted) == cases + 1
                 cases += 1
-    print(f'{path.parent.name}: {cases} TX selector/DMA checks PASS; RF NOT MODELED')
+    rates = check_rates(m, txdesc, cases)
+    print(f'{path.parent.name}: {cases} TX selector/DMA checks, {rates} rate checks PASS; '
+          'RF NOT MODELED')
+
+
+def check_rates(m, txdesc, sent):
+    power = m.address('s_Power')
+    table = [struct.unpack('<bb', bytes(m.cpu.mem_read(power + 2 * i, 2))) for i in range(43)]
+    data, _ = frame(False, False, 23)
+    m.cpu.mem_write(INPUT, data)
+    for rate in range(32):
+        before = (m.word(BASE + 0x1488), m.word(BASE + 0x14bc), m.word(BASE + 0x14ac))
+        m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, rate)
+        if rate not in RESPONSE:
+            assert m.cpu.reg_read(UC_RISCV_REG_A0) == 0, f'rate code {rate:#04x} accepted'
+            assert (m.word(BASE + 0x1488), m.word(BASE + 0x14bc),
+                    m.word(BASE + 0x14ac)) == before
+            continue
+        assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1, f'rate code {rate:#04x} refused'
+        response = RESPONSE[rate]
+        assert m.word(BASE + 0x1488) == (len(data) + 4) | (rate << 12)
+        assert m.word(BASE + 0x14bc) == 0x00400004 | (response << 6)
+        expected = ((table[rate][0] & 0xffffffff) | ((table[response][0] << 16) & 0xffffffff) |
+                    ((table[response][1] << 24) & 0xffffffff))
+        assert m.word(BASE + 0x14ac) == expected, f'rate code {rate:#04x} power'
+        assert m.word(txdesc) == (0xc0000000 | ((len(data) + 12) << 14) | 2048)
+        m.put(BASE + 0xcb8, 1)
+        m.put(BASE + 0x14e8, 0)
+        m.raw |= TX
+        m.interrupt()
+        m.dispatch()
+        m.call('WifiMacPacketCheckStatus')
+        sent += 1
+        assert len(m.transmitted) == sent
+    return len(RESPONSE)
 
 
 if __name__ == '__main__':

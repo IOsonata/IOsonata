@@ -272,7 +272,7 @@ static bool BeginTx(void)
 	SysLogPrintf(SysLogGet(), "TX SUBMIT attempt=%u %s probe request len=%u channel=%u rate=1 Mbps\r\n",
 		s_Attempt, directed ? "directed" : "broadcast", (unsigned)length, s_Channel);
 	s_PhaseStart = WifiMacPacketCycles();
-	return WifiMacPacketTx(frame, length, directed);
+	return WifiMacPacketTx(frame, length, directed, false, WIFI_MAC_RATE_1M);
 }
 
 bool AppCheckStatus(void)

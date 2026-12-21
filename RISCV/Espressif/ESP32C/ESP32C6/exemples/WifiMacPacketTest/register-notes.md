@@ -111,13 +111,31 @@ reserved for the hardware FCS.
 | --- | --- | --- |
 | `+D68` | Lifetime, backoff, AIFSN, priority | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca` |
 | `+D6C` | Low 20 bits of the descriptor address; bit 21; ACK policy in bits 26:24; bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
-| `+1488` | On-air length, rate code 0 (1 Mbps, long preamble), key selector in bits 24:17 | `mac_tx_set_plcp1` |
-| `+14AC` | Calibrated power bytes | `hal_mac_tx_set_ppdu` |
-| `+14BC` | Length and rate control, no aggregate | `mac_tx_set_len` |
-| `+14C0` | Duration; a directed frame reserves 314 us for SIFS and ACK | `mac_tx_set_duration` |
+| `+1488` | Legacy on-air length in bits 11:0, rate code in bits 16:12, key selector in bits 24:17, format in bits 26:25 (0 legacy, 1 HT) | `mac_tx_set_plcp1` |
+| `+14AC` | Power byte of the rate in bits 7:0, both power bytes of the response rate in bits 23:16 and 31:24 | `hal_mac_tx_set_ppdu` |
+| `+14B8` | HT only: MCS in bits 31:28, length in bits 15:0; zero for legacy frames | `mac_tx_set_len` |
+| `+14BC` | Bit 2 set, legacy format 1 in bits 23:22, response rate in bits 13:6 | `mac_tx_set_len`, `mac_tx_get_rts_rate` |
+| `+14C0` | Duration, from the frame's duration field: SIFS and the ACK at the response rate | `mac_tx_set_duration` |
 | `+CB8/+CB4` | Completed queues / clear | `hal_mac_get_txq_state`, `hal_mac_clr_txq_state` |
 | `+CB0/+CAC` | Collision bits 10:0 and lifetime bits 23:16 / clear | Same |
 | `+14E8` | Completion reason in bits 15:12; zero is success | `hal_mac_get_txq_complete` |
+
+Rate codes are those of ESP-IDF `wifi_phy_rate_t`: 0 to 3 DSSS/CCK 1, 2,
+5.5, 11 Mbps with long preamble, 5 to 7 the last three with short preamble,
+8 to 15 OFDM (the RATE bits of the SIGNAL field: 48, 24, 12, 6, 54, 36, 18,
+9 Mbps), 16 to 31 HT MCS 0 to 7 with bit 3 for the short guard interval. The
+response rate (`mac_tx_get_rts_rate`) is the highest mandatory rate of the
+same modulation not above the frame rate: 1 Mbps for 1 Mbps, 2 Mbps for the
+other DSSS/CCK rates (short preamble kept), 6, 12 or 24 Mbps for OFDM.
+
+The MAC sends a frame once per submission. The vendor library sends a frame
+without ACK again in software: `lmacProcessAckTimeout`, then
+`lmacProcessShortRetryFail` or `lmacProcessLongRetryFail`, then
+`lmacRetryTxFrame`, which takes the rate of the next attempt from
+`rcGetRate` and submits the frame again (`lmacTxFrame`), up to the limit of
+`rcReachRetryLimit`. The packet engine reports a failed transfer as a nonzero
+completion reason or as the collision or lifetime outcome; which reason
+stands for a missing ACK has not been decoded.
 
 The final `+D6C` value uses `0x00200000`: `mac_tx_set_txop_q` clears bit 22
 again for ordinary frames. ACK policy is 0 for broadcast and 1 for unicast.
