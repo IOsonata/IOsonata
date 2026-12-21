@@ -236,5 +236,8 @@ ESP32-C6-DevKitC-1-N8.
   small and 1400-byte payloads. With the transmit rate following the ACKs, the
   1400-byte replies came in 5 to 12 ms after the first one, against 16 to
   32 ms when every frame went at 1 Mbps.
+- `WifiStationDemo`, 2026-12-21, scan list keeping the strongest: 24 access
+  points on channels 1 to 11, the access point on channel 11 among them;
+  connected to it from the list and got its address.
 - Not yet run: disconnect and reconnect, key renewal, management frame
   protection, PSK-SHA256, a second access point.
