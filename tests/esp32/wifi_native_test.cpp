@@ -70,6 +70,9 @@ unsigned test_channel;
 unsigned test_connected;
 unsigned test_disconnected;
 unsigned test_scan_done;
+int test_rx_rssi = -50;
+int8_t test_scan_rssi[32];
+uint8_t test_scan_bssid[32][6];
 unsigned test_reason;
 unsigned test_fail_tx;
 unsigned test_rx_len;
@@ -299,7 +302,7 @@ void test_tx_result(unsigned Result)
 }
 void test_receive(unsigned Length)
 {
-	WifiMacRxView_t view = {test_packet, Length, -50, (uint8_t)test_rx_state,
+	WifiMacRxView_t view = {test_packet, Length, (int8_t)test_rx_rssi, (uint8_t)test_rx_state,
 		(uint8_t)test_rx_match, 0, test_rx_ccmp != 0};
 
 	s_Packet.Rx(&view);
@@ -345,6 +348,24 @@ int test_stop(void)
 int test_scan(void)
 {
 	return WifiScan(&s_Dev);
+}
+// Number of scan results, their RSSI and BSSID in test_scan_rssi and test_scan_bssid
+int test_scan_results(void)
+{
+	WifiScanResult_t records[32];
+	uint16_t count = 32;
+	unsigned i;
+
+	if (!WifiScanResults(&s_Dev, records, &count))
+	{
+		return -1;
+	}
+	for (i = 0; i < count; i++)
+	{
+		test_scan_rssi[i] = records[i].Rssi;
+		memcpy(test_scan_bssid[i], records[i].Bssid, 6);
+	}
+	return count;
 }
 }
 

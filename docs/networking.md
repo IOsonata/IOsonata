@@ -281,8 +281,9 @@ This does not establish product RF certification or measured output power.
 `WifiInit` acquires resources but does not start a connection. `WifiScan` and
 `WifiConnect` are asynchronous. Notifications copy inline data before queueing;
 callbacks record state and queue further operations instead of changing the
-station lifecycle inline. Scan results are bounded to 24 APs; selection of the
-strongest compatible AP is independent of that public list capacity.
+station lifecycle inline. Scan results are bounded to 24 APs, the strongest
+heard; selection of the strongest compatible AP is independent of that public
+list capacity.
 
 Scanning uses 300 ms per channel. Authentication and association each allow
 three requests separated by one second. WPA has a 15-second deadline; ten

@@ -35,7 +35,7 @@ TX_LIFETIME = 0x8000f001
 TX_COLLISION = 0x8000f002
 TX_ATTEMPTS = 7
 HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'test_tx_result', 'test_receive',
-         'test_link', 'test_send', 'test_read', 'test_stop', 'test_disconnect', 'test_scan',
+         'test_link', 'test_send', 'test_read', 'test_stop', 'test_disconnect', 'test_scan', 'test_scan_results',
          'test_ip_start', 'test_ip_tick', 'test_ip_ready', 'test_ip_address', 'test_ip_udp_open',
          'test_ip_tcp_open', 'test_ip_udp_send', 'test_ip_tcp_send', 'test_ip_udp_read', 'test_ip_tcp_read', 'test_ip_close')
 
@@ -375,6 +375,7 @@ def check(elf):
     print('Authentication/association frames without ACK sent again with the Retry bit PASS')
     retry_check(elf)
     rate_check(elf)
+    scan_check(elf)
     m = Machine(elf)
     associate(m, True, True)
     handshake(m, True, sha256=True)
@@ -451,6 +452,35 @@ def retry_check(elf):
     assert m.call('test_stop') == 1
     print('Frames without ACK sent again: same PN and sequence, Retry bit, 7 transmissions, '
           'no resend after lifetime or key error, new PN after a PTK change PASS')
+
+
+def scan_check(elf):
+    # 30 access points on channel 1, the 24 weakest heard first: the list of
+    # 24 keeps the strongest. A beacon heard again updates its entry.
+    m = Machine(elf)
+    assert m.call('test_init') == 1 and m.call('test_scan') == 1
+    rssi = list(range(-90, -66)) + list(range(-66, -60))
+    for n, level in enumerate(rssi):
+        bssid = bytes([2, 0, 0, 0, 1, n])
+        frame = bytearray(beacon())
+        frame[10:16] = bssid
+        frame[16:22] = bssid
+        m.put('test_rx_rssi', struct.pack('<i', level))
+        m.receive(bytes(frame))
+        if n == 0:
+            m.put('test_rx_rssi', struct.pack('<i', -89))
+            m.receive(bytes(frame))
+    for _ in range(11):
+        m.advance(300001)
+    assert m.get('test_scan_done') == 1
+    count = m.call('test_scan_results')
+    assert count == 24, count
+    kept = sorted(struct.unpack('<24b', m.read('test_scan_rssi', 24)))
+    assert kept == sorted(rssi)[-24:], kept
+    names = {m.read('test_scan_bssid', 24 * 6)[i * 6 + 5] for i in range(24)}
+    assert names == set(range(6, 30)), sorted(names)
+    assert m.call('test_stop') == 1
+    print('Scan list of 24 keeps the strongest access points PASS')
 
 
 def rate_check(elf):

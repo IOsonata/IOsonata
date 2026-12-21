@@ -210,6 +210,7 @@ static void Advertisement(const WifiMacRxView_t *pView)
 	size_t length;
 	unsigned i;
 	unsigned slot;
+	unsigned weakest;
 	bool validRates = true;
 	uint8_t rate;
 	WIFI_MAC_RATE code;
@@ -304,6 +305,23 @@ static void Advertisement(const WifiMacRxView_t *pView)
 		{
 			slot = i;
 			break;
+		}
+	}
+	if (slot == STA_SCAN_COUNT)
+	{
+		// The list is full: keep the strongest. Channels are scanned in order,
+		// so the first ones heard would otherwise fill it.
+		weakest = 0;
+		for (i = 1; i < STA_SCAN_COUNT; i++)
+		{
+			if (s_Aps[i].Public.Rssi < s_Aps[weakest].Public.Rssi)
+			{
+				weakest = i;
+			}
+		}
+		if (ap.Public.Rssi > s_Aps[weakest].Public.Rssi)
+		{
+			slot = weakest;
 		}
 	}
 	if (slot < STA_SCAN_COUNT)
