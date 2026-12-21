@@ -52,8 +52,6 @@ def main():
                                 str(ROOT / 'tests/esp32/wifi_station_console_test.cpp'),
                                 str(ROOT / 'src/device.cpp'), str(ROOT / 'src/device_intrf.cpp'),
                                 str(ROOT / 'src/cfifo.c'),
-                                str(ROOT / 'src/crypto/crypto_aes_modes.cpp'),
-                                str(ROOT / 'src/crypto/crypto_aes_soft.cpp'),
                                 '-Wl,--gc-sections', '-o', str(binary)], check=True)
                 subprocess.run([str(binary)], env=env, check=True, timeout=30)
                 print('station console', ('configured' if configured else 'empty'), opt,
