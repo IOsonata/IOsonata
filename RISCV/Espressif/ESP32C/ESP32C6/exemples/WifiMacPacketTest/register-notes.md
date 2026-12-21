@@ -225,5 +225,14 @@ ESP32-C6-DevKitC-1-N8.
 - `WifiStationDemo`, 2026-12-21: scan, association, WPA2-Personal 4-way
   handshake with the IOsonata key exchange, CCMP in both directions with the
   MAC (62 of 62 protected frames delivered, no drop), DHCP.
-- Not yet run: ping, disconnect and reconnect, key renewal, management frame
+- `WifiMacPacketTest` rate sweep, 2026-12-21, access point on channel 5 at
+  -56 to -60 dBm: two directed probe requests per rate, both acknowledged at
+  1, 2, 5.5 and 11 Mbps with the long and the short preamble and at 6, 9, 12,
+  18 and 24 Mbps; one at 36 and 54 Mbps, none at 48 Mbps (14 of 15 rates).
+  The rate field of `+1488`, the response rate of `+14BC`, the power word
+  `+14AC` and the durations work at every rate. Two requests per rate do not
+  tell whether 36, 48 and 54 Mbps failed on the radio link or otherwise.
+- `WifiHttpServer`, 2026-12-21: DHCP, page and status in a browser, ping with
+  small and 1400-byte payloads.
+- Not yet run: disconnect and reconnect, key renewal, management frame
   protection, PSK-SHA256, a second access point.
