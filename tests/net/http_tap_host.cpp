@@ -6,8 +6,9 @@
 The example, the server, the IP service and lwIP are the real code. Only the Ethernet
 driver, the timer and the UART are replaced, so that real HTTP clients of the computer
 connect to it over the kernel TCP stack. A second server on port 8081 has routes for
-the test: a large page, a body echo and a short time limit. tests/net/run_http_tap.py
-drives it.
+the test: a large page, a body echo and a short time limit. SIGUSR1 closes the IP
+service for 300 ms and starts it again, as the Wi-Fi setup does after a failure.
+tests/net/run_http_tap.py drives it.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 4, 2026
@@ -63,6 +64,8 @@ int g_LedToggles;
 static int s_TapFd = -1;
 static EthernetDev_t *s_pEth;
 static volatile sig_atomic_t s_Stop;
+static volatile sig_atomic_t s_Restart;
+static uint64_t s_RestartAt;
 
 static struct {
 	uint64_t Period;
@@ -313,6 +316,20 @@ void AppWait(void)
 		s_pEth->DevIntrf.EvtCB(&s_pEth->DevIntrf, DEVINTRF_EVT_RX_DATA, nullptr, 0);
 	}
 	s_TestHttp.Process((uint32_t)now);
+	if (s_Restart != 0 && s_RestartAt == 0)
+	{
+		s_Restart = 0;
+		IpClose();
+		s_RestartAt = now + 300;
+	}
+	else if (s_RestartAt != 0 && now >= s_RestartAt)
+	{
+		s_RestartAt = 0;
+		if (!IpInit(&s_IpCfg, (EthernetDev_t *)s_Ethernet, &s_Timer, HTTP_DEMO_TRIG_NETWORK))
+		{
+			printf("ERROR: IP service not started again\n");
+		}
+	}
 }
 
 static void OnSignal(int)
@@ -320,10 +337,16 @@ static void OnSignal(int)
 	s_Stop = 1;
 }
 
+static void OnRestart(int)
+{
+	s_Restart = 1;
+}
+
 int main()
 {
 	signal(SIGTERM, OnSignal);
 	signal(SIGINT, OnSignal);
+	signal(SIGUSR1, OnRestart);
 	setvbuf(stdout, nullptr, _IOLBF, 0);
 	TestServerInit();
 

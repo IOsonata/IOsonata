@@ -53,8 +53,9 @@ SOFTWARE.
 #define IP_SERVICE_MS		10
 #define IP_LISTEN_COUNT		MEMP_NUM_TCP_PCB_LISTEN
 
-// A listening port. It stays open once used, until IpClose: lwIP refuses to bind
-// the port again while connections made on it are still in TIME_WAIT.
+// A listening port. It stays open once used, also through IpClose and IpInit, as
+// lwIP stays initialized: lwIP refuses to bind the port again while connections
+// made on it are still in TIME_WAIT. Another port can take an entry no socket uses.
 typedef struct {
 	struct tcp_pcb *pPcb;
 	uint16_t Port;
@@ -520,14 +521,8 @@ void IpClose(void)
 			SockIntrfClose(s_IpSockets[i].pDev);
 		}
 	}
-	for (i = 0; i < IP_LISTEN_COUNT; i++)
-	{
-		if (s_IpListen[i].pPcb != nullptr)
-		{
-			tcp_close(s_IpListen[i].pPcb);
-		}
-		memset(&s_IpListen[i], 0, sizeof(s_IpListen[i]));
-	}
+	// The listening ports stay open, so that a server listens again on its port
+	// after IpInit. Without a network interface they receive nothing.
 	if (s_IpDhcp)
 	{
 		dhcp_stop(&s_IpNetif);

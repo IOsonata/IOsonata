@@ -162,6 +162,10 @@ them again after the network recovers.
 interface and restores its callback. Close IP before closing its network
 interface or timer. To switch interfaces, call `IpClose()`, pass the next
 initialized interface to `IpInit()` and reopen sockets after `IpReady()`.
+Listening ports stay open in lwIP through `IpClose()`, as lwIP itself stays
+initialized, so a server listens again on its port after `IpInit()`. lwIP would
+refuse to bind the port while connections made on it are in TIME_WAIT, up to
+two minutes.
 Other applications do not link the IP stack or DMA storage unless they use it.
 
 ## Wi-Fi events
@@ -1233,8 +1237,10 @@ pieces, time limits across timer wrap and 200000 damaged or random requests.
 and lwIP under ASan and UBSan, on a TAP interface in place of the Ethernet driver.
 `http.client` and `curl` then connect over the kernel TCP stack: a 300000 byte page
 compared byte for byte, a POST refused while the client is still sending, eight
-clients at once, 400 connections in turn, slow and stalled clients and resets. It
-checks the server, not an MCU or its driver, and its timing says nothing of an MCU.
+clients at once, 400 connections in turn, slow and stalled clients and resets,
+then the IP service closed and started again with a request and a page in
+progress, after which both servers must answer. It checks the server, not an MCU
+or its driver, and its timing says nothing of an MCU.
 
 The separate H753 register model executes the production driver at O0/Os with
 cache maintenance enabled and disabled. It checks descriptors, ring exhaustion

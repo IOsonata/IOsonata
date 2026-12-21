@@ -297,6 +297,42 @@ def test_half_close():
     print(f'client closing its sending side: {len(rsp)} bytes back, server fine: PASS', flush=True)
 
 
+def test_restart(proc, log_path):
+    # The IP service closed and started again, as the Wi-Fi setup does after a
+    # failure, with a request and a page in progress. The servers must take new
+    # connections once the service is back. How the old connections end depends
+    # on what lwIP sent before the close, so it is reported, not checked.
+    held = socket.create_connection((HOST, 80), timeout=3)
+    held.sendall(b'GET / HTTP/1.1\r\n')
+    page = socket.create_connection((HOST, 8081), timeout=3)
+    page.sendall(b'GET /big HTTP/1.1\r\nHost: t\r\n\r\n')
+    page.recv(1000)
+    proc.send_signal(signal.SIGUSR1)
+    ends = []
+    for s in (held, page):
+        try:
+            while s.recv(65536):
+                pass
+            ends.append('closed')
+        except ConnectionResetError:
+            ends.append('reset')
+        except socket.timeout:
+            ends.append('no answer')
+        s.close()
+    deadline = time.monotonic() + 10
+    while log_path.read_text().count('Open http://10.99.0.2/') < 2:
+        assert time.monotonic() < deadline, 'IP service not back'
+        time.sleep(0.1)
+    assert 'Network down' in log_path.read_text()
+    status, _, body = request('/status')
+    assert status == 200 and b'"address":"10.99.0.2"' in body, body
+    status, _, body = request('/big', 8081)
+    assert status == 200 and body == BIG
+    assert request('/')[0] == 200
+    print(f'IP service closed and started again: connections in progress {", ".join(ends)}, '
+          'both servers answer after: PASS', flush=True)
+
+
 def main():
     if not (LWIP / 'src/include/lwip/init.h').is_file():
         raise SystemExit('Set LWIP_ROOT to the SDK lwIP checkout (tested with 2.2.0).')
@@ -305,7 +341,8 @@ def main():
         return
     with tempfile.TemporaryDirectory(prefix='iosonata-http-tap-') as td:
         exe = build(Path(td))
-        log = open(Path(td) / 'log', 'w+')
+        log_path = Path(td) / 'log'
+        log = open(log_path, 'w+')
         env = dict(os.environ, ASAN_OPTIONS='detect_leaks=0')
         proc = subprocess.Popen([str(exe)], stdout=log, stderr=subprocess.STDOUT, env=env)
         ok = False
@@ -328,6 +365,7 @@ def main():
             test_reset()
             test_junk()
             test_half_close()
+            test_restart(proc, log_path)
             assert proc.poll() is None, 'server stopped'
         finally:
             proc.send_signal(signal.SIGTERM)
