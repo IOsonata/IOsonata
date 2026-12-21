@@ -198,17 +198,21 @@ static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 }
 
 // Single foreground producer. The station owns and authenticates the frame.
-void Esp32WifiReceive(const uint8_t *pData, uint16_t Len)
+// The Ethernet frame is put together in the FIFO slot.
+void Esp32WifiReceive(const uint8_t *pDa, const uint8_t *pSa, const uint8_t *pData, uint16_t Len)
 {
 	WifiFrame_t *frame = nullptr;
 
-	if (WifiLinkUp(s_pSta) && pData && Len >= WIFI_HEADER_SIZE && Len <= NET_INTRF_FRAME_SIZE)
+	if (WifiLinkUp(s_pSta) && pDa && pSa && pData && Len >= WIFI_HEADER_SIZE - 12 &&
+		Len <= NET_INTRF_FRAME_SIZE - 12)
 	{
 		frame = (WifiFrame_t *)CFifoResv(s_Rx);
 		if (frame)
 		{
-			frame->Len = Len;
-			memcpy(frame->Data, pData, Len);
+			frame->Len = Len + 12;
+			memcpy(frame->Data, pDa, 6);
+			memcpy(frame->Data + 6, pSa, 6);
+			memcpy(frame->Data + 12, pData, Len);
 			CFifoPut(s_Rx);
 		}
 	}

@@ -32,6 +32,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include <stddef.h>
 #include <string.h>
 #include "crypto/icrypto.h"
 #include "wifi_sta_esp32c6.h"
@@ -68,6 +69,8 @@ typedef struct {
 	uint64_t TxPn;
 	bool bValid;
 } StaKey_t;
+// A free slot is all zero: Esp32WifiFrameClear and TxWipe leave it so, and a
+// frame writes no byte at or after its Length.
 typedef struct {
 	uint8_t Frame[STA_FRAME_MAX];
 	uint8_t Eapol[NET_INTRF_FRAME_SIZE];
@@ -494,6 +497,14 @@ static void Header(uint8_t *pFrame, uint8_t Type, uint8_t Flags, const uint8_t *
 	*sequence = (*sequence + 1) & 0xFFF;
 }
 
+// Wipes what a frame used, leaving the slot all zero
+static void TxWipe(StaTx_t *pTx)
+{
+	Wipe(pTx->Frame, pTx->Length);
+	Wipe(pTx->Eapol, pTx->EapolLength);
+	Wipe(&pTx->Length, sizeof(*pTx) - offsetof(StaTx_t, Length));
+}
+
 static bool Protect(StaTx_t *pTx)
 {
 	uint8_t *iv = pTx->Frame + HeaderLength(pTx->Frame);
@@ -536,7 +547,6 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 		return -1;
 	}
 	tx = &s_Tx[(s_Head + s_Count) % STA_TX_COUNT];
-	*tx = {};
 	Header(tx->Frame, s_Qos ? 0x88 : 0x08, 1, pData);
 	header = HeaderLength(tx->Frame);
 	body = tx->Frame + header + (protect ? 8 : 0);
@@ -565,7 +575,6 @@ bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Leng
 		return false;
 	}
 	tx = &s_Tx[(s_Head + s_Count) % STA_TX_COUNT];
-	*tx = {};
 	Header(tx->Frame, Subtype << 4, 0, s_Bssid);
 	memcpy(tx->Frame + 24 + (ProtectFrame ? 8 : 0), pBody, Length);
 	tx->Length = 24 + Length + (ProtectFrame ? 8 : 0);
@@ -667,7 +676,7 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 	{
 		Esp32WifiStaEapolDone(tx->Eapol, tx->EapolLength, failed);
 	}
-	Wipe(tx, sizeof(*tx));
+	TxWipe(tx);
 	s_Head = (s_Head + 1) % STA_TX_COUNT;
 	s_Count--;
 	s_Busy = false;
@@ -747,10 +756,7 @@ static void Msdu(const uint8_t *pDa, const uint8_t *pSa, const uint8_t *pBody, s
 	}
 	else if (!eapol && Protected && Esp32WifiStaAuthorized())
 	{
-		memcpy(s_Plain, pDa, 6);
-		memcpy(s_Plain + 6, pSa, 6);
-		memcpy(s_Plain + 12, pBody + 6, Length - 6);
-		Esp32WifiReceive(s_Plain, Length + 6);
+		Esp32WifiReceive(pDa, pSa, pBody + 6, Length - 6);
 	}
 }
 

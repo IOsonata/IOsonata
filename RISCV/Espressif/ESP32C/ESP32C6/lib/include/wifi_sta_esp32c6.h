@@ -43,6 +43,8 @@ int Esp32WifiFrameIgtk(unsigned Index, const uint8_t *pKey, const uint8_t *pSeq)
 int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol);
 bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Length,
 	bool Protect);
-void Esp32WifiReceive(const uint8_t *pData, uint16_t Length);
+// One frame for IP: destination and source addresses, then Length bytes of
+// EtherType and data
+void Esp32WifiReceive(const uint8_t *pDa, const uint8_t *pSa, const uint8_t *pData, uint16_t Length);
 
 #endif

@@ -802,7 +802,7 @@ static void MacPrintCapture(const char *pStage)
 	MacPrintRxCounters();
 }
 
-static void MacRxDiagnostic(size_t Length)
+static void MacRxDiagnostic(const uint8_t *pData, size_t Length)
 {
 	static const char hex[] = "0123456789ABCDEF";
 	char line[49];
@@ -824,8 +824,8 @@ static void MacRxDiagnostic(size_t Length)
 		}
 		for (i = 0; i < count; i++)
 		{
-			line[i * 3] = hex[s_Frame[offset + i] >> 4];
-			line[i * 3 + 1] = hex[s_Frame[offset + i] & 15U];
+			line[i * 3] = hex[pData[offset + i] >> 4];
+			line[i * 3 + 1] = hex[pData[offset + i] & 15U];
 			line[i * 3 + 2] = ' ';
 		}
 		line[count * 3] = 0;
@@ -983,6 +983,7 @@ static void MacRxProcess(void)
 	MacDescriptor_t *complete;
 	MacDescriptor_t *first;
 	WifiMacRxView_t view;
+	const uint8_t *data;
 	unsigned count;
 	unsigned index;
 	size_t length;
@@ -1032,14 +1033,25 @@ static void MacRxProcess(void)
 			MacFail("RX descriptor bounds or buffer changed");
 			return;
 		}
-		if (length > sizeof(s_Frame) - used)
+		data = s_Frame;
+		if (used == 0 && (p->Control & MAC_DMA_EOF))
 		{
-			oversize = true;
+			// The frame is in this one buffer: read it there. The buffer is
+			// not given back to the MAC before the receive handler returns.
+			data = s_Dma.RxMem[index];
+			used = length;
 		}
-		if (!oversize)
+		else
 		{
-			memcpy(s_Frame + used, s_Dma.RxMem[index], length);
-			used += length;
+			if (length > sizeof(s_Frame) - used)
+			{
+				oversize = true;
+			}
+			if (!oversize)
+			{
+				memcpy(s_Frame + used, s_Dma.RxMem[index], length);
+				used += length;
+			}
 		}
 		if (p->Control & MAC_DMA_EOF)
 		{
@@ -1049,14 +1061,14 @@ static void MacRxProcess(void)
 			{
 				s_Stats.RxOversize++;
 			}
-			else if (!WifiMacRxView(s_Frame, used, &view,
+			else if (!WifiMacRxView(data, used, &view,
 				MacRead(MAC_CRYPTO_CONTROL) == MAC_CRYPTO_CCMP))
 			{
 				s_Stats.RxBadHeader++;
 				if (s_Stats.RxBadHeader <= 3)
 				{
 					SysLogPrintf(SysLogGet(), "RX metadata rejected; DMA bytes=%u\r\n", (unsigned)used);
-					MacRxDiagnostic(used);
+					MacRxDiagnostic(data, used);
 				}
 			}
 			else if (view.State != 0 || view.EndState != 0)
@@ -1066,7 +1078,7 @@ static void MacRxProcess(void)
 				{
 					SysLogPrintf(SysLogGet(), "RX hardware state=%u end=%u len=%u RSSI=%d; discarded\r\n",
 						view.State, view.EndState, (unsigned)view.Length, view.Rssi);
-					MacRxDiagnostic(used);
+					MacRxDiagnostic(data, used);
 				}
 			}
 			else if (s_Cfg.Rx != nullptr)
@@ -1487,11 +1499,12 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 		// Interface 0 selects the MAC key path instead of this raw frame.
 		plcp |= 0xC0U << 17;
 	}
-	memset(s_Dma.TxMem, 0, dmaLen);
 	*(uint32_t *)s_Dma.TxMem = wireLen;
+	*(uint32_t *)(s_Dma.TxMem + 4) = 0;
 	memcpy(s_Dma.TxMem + 8, pFrame, Length);
 	// The hardware fills the final MIC (CCMP only) and FCS reservation, as
 	// in ppProcTxSecFrame. The eight-byte DMA header is not transmitted.
+	memset(s_Dma.TxMem + 8 + Length, 0, wireLen - Length);
 	s_Dma.TxDesc.Control = MAC_DMA_OWNER | MAC_DMA_EOF |
 		((uint32_t)dmaLen << 14) | MAC_TX_BYTES;
 	s_Dma.TxDesc.Buffer = (uint32_t)(uintptr_t)s_Dma.TxMem;
