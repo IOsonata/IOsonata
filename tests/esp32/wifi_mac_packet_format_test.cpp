@@ -241,6 +241,55 @@ int main(void)
 	assert(!WifiMacProbeRequest(frame, sizeof(frame), mac, bssid, frame, 33, 0, true));
 	assert(!WifiMacProbeRequest(frame, sizeof(frame), mac, nullptr, frame, 0, 0, true));
 	assert(WifiMacProbeRequest(frame, sizeof(frame), mac, nullptr, nullptr, 0, 0, false) == 42);
+
+	// Response rates as C6 mac_tx_get_rts_rate. Durations: SIFS 10 us, ACK of
+	// 112 bits; DSSS 192 or 96 us preamble; ERP-OFDM 20 us header, 6 us
+	// signal extension, 22 extra bits, 4 us symbols.
+	{
+		static const uint8_t response[16] = {0, 1, 1, 1, 0, 5, 5, 5, 9, 9, 10, 11, 9, 9, 10, 11};
+		static const uint16_t duration[16] = {314, 258, 258, 258, 0, 162, 162, 162,
+			44, 44, 48, 60, 44, 44, 48, 60};
+		unsigned code;
+
+		for (code = 0; code < 32; code++)
+		{
+			assert(WifiMacRateValid((WIFI_MAC_RATE)code) == (code < 16 && code != 4));
+			if (code < 16 && code != 4)
+			{
+				assert(WifiMacResponseRate((WIFI_MAC_RATE)code) == response[code]);
+				assert(WifiMacAckDuration((WIFI_MAC_RATE)code) == duration[code]);
+			}
+		}
+	}
+	// Rate element values, 500 kb/s units, to rate codes
+	{
+		// Units, rate code
+		static const uint8_t pairs[12][2] = {
+			{2, 0x00}, {4, 0x01}, {11, 0x02}, {22, 0x03}, {12, 0x0B}, {18, 0x0F},
+			{24, 0x0A}, {36, 0x0E}, {48, 0x09}, {72, 0x0D}, {96, 0x08}, {108, 0x0C},
+		};
+		WIFI_MAC_RATE rate;
+		unsigned units;
+		unsigned k;
+
+		for (units = 0; units < 256; units++)
+		{
+			// Never returned: rates are given with the long preamble
+			rate = WIFI_MAC_RATE_11M_SHORT;
+			for (k = 0; k < 12 && pairs[k][0] != units; k++)
+			{
+			}
+			if (k < 12)
+			{
+				assert(WifiMacRateFromUnits((uint8_t)units, &rate) && rate == pairs[k][1]);
+				assert(!WifiMacRateFromUnits((uint8_t)units, nullptr));
+			}
+			else
+			{
+				assert(!WifiMacRateFromUnits((uint8_t)units, &rate) && rate == WIFI_MAC_RATE_11M_SHORT);
+			}
+		}
+	}
 	assert(!WifiMacRxView(nullptr, 100, &view));
 	assert(!WifiMacRxView(data, sizeof(data), nullptr));
 

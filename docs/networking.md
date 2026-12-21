@@ -162,6 +162,10 @@ them again after the network recovers.
 interface and restores its callback. Close IP before closing its network
 interface or timer. To switch interfaces, call `IpClose()`, pass the next
 initialized interface to `IpInit()` and reopen sockets after `IpReady()`.
+Listening ports stay open in lwIP through `IpClose()`, as lwIP itself stays
+initialized, so a server listens again on its port after `IpInit()`. lwIP would
+refuse to bind the port while connections made on it are in TIME_WAIT, up to
+two minutes.
 Other applications do not link the IP stack or DMA storage unless they use it.
 
 ## Wi-Fi events
@@ -244,8 +248,19 @@ library project in IOcomposer before the example.
 ### Supported station profile
 
 The first native profile is a single always-awake 2.4 GHz station, channels
-1..11, 20 MHz, legacy unaggregated frames and 1 Mbps transmit. The selected AP
-must permit the 1 Mbps rate; an AP configured to exclude legacy rates is refused.
+1..11, 20 MHz, legacy unaggregated frames. The selected AP must permit the
+1 Mbps rate; an AP configured to exclude legacy rates is refused. Management and
+EAPOL frames go at the lowest basic rate of the AP. Data frames start at
+12 Mbps, or the highest rate of the AP below it, and the rate follows the ACKs
+(AARF): it rises one step after ten frames acknowledged at their first
+transmission, up to eighty after a raise that failed, and falls after two that
+were not. A frame that gets no ACK is sent up to seven times in all: twice at
+the rate, twice at the rate below, then at the lowest rate. Its backoff is
+drawn from a window of 15 slots for the first transmission, doubled for each
+one after it, up to 1023. While the AP asks for ERP protection, the station
+uses only DSSS and CCK rates, up to 11 Mbps. 2, 5.5 and 11 Mbps use the short
+preamble when the AP capability allows it and its ERP element does not ask for
+the long one.
 The association advertises the legacy rate set and no HT/HE/WMM, aggregation,
 power-save, roaming or coexistence capability. There is no SoftAP or simultaneous
 BLE/Wi-Fi support in this profile.
@@ -270,8 +285,9 @@ This does not establish product RF certification or measured output power.
 `WifiInit` acquires resources but does not start a connection. `WifiScan` and
 `WifiConnect` are asynchronous. Notifications copy inline data before queueing;
 callbacks record state and queue further operations instead of changing the
-station lifecycle inline. Scan results are bounded to 24 APs; selection of the
-strongest compatible AP is independent of that public list capacity.
+station lifecycle inline. Scan results are bounded to 24 APs, the strongest
+heard; selection of the strongest compatible AP is independent of that public
+list capacity.
 
 Scanning uses 300 ms per channel. Authentication and association each allow
 three requests separated by one second. WPA has a 15-second deadline; ten
@@ -313,8 +329,9 @@ shared interrupt, PHY or Crypto driver was modified for host tests.
 ### Examples and validation
 
 Use the existing managed [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md),
-[MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) and
-[CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md).
+[MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md),
+[CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) and
+[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiHttpServer/README.md).
 Build the complete MCU library first and the application second, using matching
 Debug or Release configurations. The generic applications and protocol layers
 are shared with other network interfaces.
@@ -351,8 +368,10 @@ exhaustion and recovery, broadcast TX, directed TX with ACK and probe
 responses. On 2026-12-21 `WifiStationDemo` scanned, associated on channel 11,
 completed the WPA2-Personal handshake with the IOsonata key exchange and
 obtained an address through DHCP, with CCMP done by the MAC in both
-directions. Not yet run on the board: ping, application traffic, disconnect
-and reconnect, key renewal, PMF, PSK-SHA256 and a second access point.
+directions. The same day `WifiHttpServer` served its page and answered pings
+with small and 1400-byte payloads. Not yet run on the board: loss of the
+access point and reconnection, key renewal, PMF, PSK-SHA256 and a second
+access point.
 
 ## nRF71 Wi-Fi
 
@@ -675,7 +694,11 @@ native certificate hardware result is claimed by these host checks.
 on `SockIntrf`. It knows nothing of Ethernet: a network needs only a `SockIntrf`
 port that implements `SockIntrfListen`. The application gives a table of routes
 and the memory; it uses no heap. `exemples/net/http_server.cpp` is the example,
-with the projects `EthernetHttpServer` for NUCLEO-H753ZI and LPCXpresso54628.
+with the projects `EthernetHttpServer` for NUCLEO-H753ZI and LPCXpresso54628, and
+[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiHttpServer/README.md)
+for the ESP32-C6 Wi-Fi station. `board.h` selects the network: `WIFI_DEVNO` for
+the Wi-Fi station, with the Wi-Fi setup of the other network examples, Ethernet
+otherwise.
 
 ```cpp
 static void StatusHandler(const HttpRequest_t *pReq, HttpResponse_t *pRsp, void *pCtx)
@@ -729,7 +752,8 @@ How it behaves:
 - A pass sends at most one TCP window, about 5.8 KB, so the time between
   `Process` calls sets the rate. At 10 ms that is about 580 KB/s.
 - When the network goes down, connections end and the server takes new ones when
-  it returns, with nothing for the application to do.
+  it returns, with nothing for the application to do. That includes the IP service
+  closed and started again, as the Wi-Fi setup does after a timeout or a fault.
 
 It is plain HTTP, with no TLS and no authentication. Anyone reaching the port can
 call the routes, so use it only on a network that is trusted. Not supported:
@@ -1233,8 +1257,10 @@ pieces, time limits across timer wrap and 200000 damaged or random requests.
 and lwIP under ASan and UBSan, on a TAP interface in place of the Ethernet driver.
 `http.client` and `curl` then connect over the kernel TCP stack: a 300000 byte page
 compared byte for byte, a POST refused while the client is still sending, eight
-clients at once, 400 connections in turn, slow and stalled clients and resets. It
-checks the server, not an MCU or its driver, and its timing says nothing of an MCU.
+clients at once, 400 connections in turn, slow and stalled clients and resets,
+then the IP service closed and started again with a request and a page in
+progress, after which both servers must answer. It checks the server, not an MCU
+or its driver, and its timing says nothing of an MCU.
 
 The separate H753 register model executes the production driver at O0/Os with
 cache maintenance enabled and disabled. It checks descriptors, ring exhaustion

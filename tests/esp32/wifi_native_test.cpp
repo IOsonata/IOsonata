@@ -65,10 +65,15 @@ unsigned test_log_len;
 char test_log_text[8192];
 unsigned test_tx_len;
 unsigned test_tx_count;
+unsigned test_tx_rate;
+unsigned test_tx_backoff;
 unsigned test_channel;
 unsigned test_connected;
 unsigned test_disconnected;
 unsigned test_scan_done;
+int test_rx_rssi = -50;
+int8_t test_scan_rssi[32];
+uint8_t test_scan_bssid[32][6];
 unsigned test_reason;
 unsigned test_fail_tx;
 unsigned test_rx_len;
@@ -163,15 +168,20 @@ void WifiMacPacketKeysClear(void)
 	test_key_mask = 0;
 	test_key_pending = 0;
 }
-bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp)
+bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp, WIFI_MAC_RATE Rate,
+	unsigned Backoff)
 {
-	if (s_Busy || Length > sizeof(test_tx))
+	// The duration field must match the rate, as for the C6 MAC
+	if (s_Busy || Length > sizeof(test_tx) || !WifiMacRateValid(Rate) || Backoff > 1023 ||
+		((uint16_t)pFrame[2] | ((uint16_t)pFrame[3] << 8)) != WifiMacAckDuration(Rate))
 	{
 		return false;
 	}
 	memcpy(test_tx, pFrame, Length);
 	test_tx_len = Length;
 	test_tx_count++;
+	test_tx_rate = Rate;
+	test_tx_backoff = Backoff;
 	test_tx_ccmp = Ccmp;
 	s_Busy = true;
 	test_radio_crypto_tx_hook();
@@ -286,9 +296,16 @@ void test_done(unsigned Failed)
 	s_Packet.Tx(Failed ? 0x1000 : 0, true);
 	test_pump();
 }
+// Completion with a given MAC result word
+void test_tx_result(unsigned Result)
+{
+	s_Busy = false;
+	s_Packet.Tx(Result, true);
+	test_pump();
+}
 void test_receive(unsigned Length)
 {
-	WifiMacRxView_t view = {test_packet, Length, -50, (uint8_t)test_rx_state,
+	WifiMacRxView_t view = {test_packet, Length, (int8_t)test_rx_rssi, (uint8_t)test_rx_state,
 		(uint8_t)test_rx_match, 0, test_rx_ccmp != 0};
 
 	s_Packet.Rx(&view);
@@ -334,6 +351,24 @@ int test_stop(void)
 int test_scan(void)
 {
 	return WifiScan(&s_Dev);
+}
+// Number of scan results, their RSSI and BSSID in test_scan_rssi and test_scan_bssid
+int test_scan_results(void)
+{
+	WifiScanResult_t records[32];
+	uint16_t count = 32;
+	unsigned i;
+
+	if (!WifiScanResults(&s_Dev, records, &count))
+	{
+		return -1;
+	}
+	for (i = 0; i < count; i++)
+	{
+		test_scan_rssi[i] = records[i].Rssi;
+		memcpy(test_scan_bssid[i], records[i].Bssid, 6);
+	}
+	return count;
 }
 }
 

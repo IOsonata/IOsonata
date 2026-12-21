@@ -109,15 +109,45 @@ reserved for the hardware FCS.
 
 | Offset | Use | Reference functions |
 | --- | --- | --- |
-| `+D68` | Lifetime, backoff, AIFSN, priority | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca` |
+| `+D68` | Lifetime in TU in bits 11:0, backoff slots in bits 21:12, AIFSN in bits 27:24, bits 31:28 set to 1 | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca` |
 | `+D6C` | Low 20 bits of the descriptor address; bit 21; ACK policy in bits 26:24; bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
-| `+1488` | On-air length, rate code 0 (1 Mbps, long preamble), key selector in bits 24:17 | `mac_tx_set_plcp1` |
-| `+14AC` | Calibrated power bytes | `hal_mac_tx_set_ppdu` |
-| `+14BC` | Length and rate control, no aggregate | `mac_tx_set_len` |
-| `+14C0` | Duration; a directed frame reserves 314 us for SIFS and ACK | `mac_tx_set_duration` |
+| `+1488` | Legacy on-air length in bits 11:0, rate code in bits 16:12, key selector in bits 24:17, format in bits 26:25 (0 legacy, 1 HT) | `mac_tx_set_plcp1` |
+| `+14AC` | Power byte of the rate in bits 7:0, both power bytes of the response rate in bits 23:16 and 31:24 | `hal_mac_tx_set_ppdu` |
+| `+14B8` | HT only: MCS in bits 31:28, length in bits 15:0; zero for legacy frames | `mac_tx_set_len` |
+| `+14BC` | Bit 2 set, legacy format 1 in bits 23:22, response rate in bits 13:6 | `mac_tx_set_len`, `mac_tx_get_rts_rate` |
+| `+14C0` | Duration, from the frame's duration field: SIFS and the ACK at the response rate | `mac_tx_set_duration` |
 | `+CB8/+CB4` | Completed queues / clear | `hal_mac_get_txq_state`, `hal_mac_clr_txq_state` |
 | `+CB0/+CAC` | Collision bits 10:0 and lifetime bits 23:16 / clear | Same |
 | `+14E8` | Completion reason in bits 15:12; zero is success | `hal_mac_get_txq_complete` |
+
+Rate codes are those of ESP-IDF `wifi_phy_rate_t`: 0 to 3 DSSS/CCK 1, 2,
+5.5, 11 Mbps with long preamble, 5 to 7 the last three with short preamble,
+8 to 15 OFDM (the RATE bits of the SIGNAL field: 48, 24, 12, 6, 54, 36, 18,
+9 Mbps), 16 to 31 HT MCS 0 to 7 with bit 3 for the short guard interval. The
+response rate (`mac_tx_get_rts_rate`) is the highest mandatory rate of the
+same modulation not above the frame rate: 1 Mbps for 1 Mbps, 2 Mbps for the
+other DSSS/CCK rates (short preamble kept), 6, 12 or 24 Mbps for OFDM.
+
+The MAC sends a frame once per submission. The vendor library sends a frame
+without ACK again in software: `lmacProcessAckTimeout`, then
+`lmacProcessShortRetryFail` or `lmacProcessLongRetryFail`, then
+`lmacRetryTxFrame`, which takes the rate of the next attempt from
+`rcGetRate` and submits the frame again (`lmacTxFrame`), up to the limit of
+`rcReachRetryLimit`. The retry sets the Retry bit in the frame control field
+and keeps the frame. The packet engine reports a failed transfer as a nonzero
+completion reason or as the collision or lifetime outcome.
+
+`lmacProcessTxComplete` reads the completion reason in bits 15:12 of `+14E8`:
+
+| Reason | Vendor handler | Vendor action |
+| --- | --- | --- |
+| 0 | `lmacProcessTxSuccess` | Done |
+| 1 | `lmacProcessTxRtsError` | RTS failed (RTS is not used here) |
+| 2 | `lmacProcessCtsTimeout` | Same |
+| 4 | `lmacProcessTxError`, code in bits 7:0 | 0: CTS timeout; 1, 3, 4, 5: collision, sent again; 192: key not found, not sent again; others: ACK timeout |
+| 5 | `lmacProcessAckTimeout` | No ACK, sent again |
+
+Other reasons stop the vendor library with an error message.
 
 The final `+D6C` value uses `0x00200000`: `mac_tx_set_txop_q` clears bit 22
 again for ordinary frames. ACK policy is 0 for broadcast and 1 for unicast.
@@ -128,8 +158,24 @@ for 16 us, sample and clear the queue-valid bit 30 of `+D6C`, restore CCA. A
 frame that already has medium access keeps its buffer until its normal
 completion. The engine reports `WIFI_MAC_TX_LIFETIME` (`8000F001`) or
 `WIFI_MAC_TX_COLLISION` (`8000F002`) and keeps RX and the keys. It does not
-reset the MAC and does not send the frame again; retries belong to the
-station, the key exchange and IP.
+reset the MAC and does not send the frame again.
+
+The station sends a failed frame again (`wifi_sta_frame_esp32c6.cpp`), as the
+vendor does: the same frame with the Retry bit, the same sequence number and
+the same CCMP packet number, up to seven transmissions in all, the 802.11 short
+retry limit. It does not send it again after a lifetime expiry or a key not
+found. If the pairwise key changes between two transmissions, the frame takes
+a packet number of the new key: a packet number of the old key is never used
+with the new key.
+
+The vendor library draws the backoff of each transmission in software
+(`lmacTxFrame`: `hal_random` masked by the contention window, `2^n - 1`) and
+writes it to `+D68`; each retry raises `n` up to its maximum. The station does
+the same: a window of 15 slots for the first transmission of a frame, doubled
+for each one after it, up to 1023. The packet test and scan probe requests use
+a fixed 7 slots.
+The rate and the duration field are set for each transmission
+(`docs/networking.md`, supported station profile).
 
 ## Hardware CCMP
 
@@ -186,5 +232,20 @@ ESP32-C6-DevKitC-1-N8.
 - `WifiStationDemo`, 2026-12-21: scan, association, WPA2-Personal 4-way
   handshake with the IOsonata key exchange, CCMP in both directions with the
   MAC (62 of 62 protected frames delivered, no drop), DHCP.
-- Not yet run: ping, disconnect and reconnect, key renewal, management frame
+- `WifiMacPacketTest` rate sweep, 2026-12-21, access point on channel 5 at
+  -56 to -60 dBm: two directed probe requests per rate, both acknowledged at
+  1, 2, 5.5 and 11 Mbps with the long and the short preamble and at 6, 9, 12,
+  18 and 24 Mbps; one at 36 and 54 Mbps, none at 48 Mbps (14 of 15 rates).
+  The rate field of `+1488`, the response rate of `+14BC`, the power word
+  `+14AC` and the durations work at every rate. Two requests per rate do not
+  tell whether 36, 48 and 54 Mbps failed on the radio link or otherwise.
+- `WifiHttpServer`, 2026-12-21: DHCP, page and status in a browser, ping with
+  small and 1400-byte payloads. With the transmit rate following the ACKs and
+  the backoff drawn from the contention window, `ping -c 100 -s 1400`: 100 of
+  100 replies, 5.3 to 23.1 ms, average 10.8 ms, against 16.0 to 31.8 ms,
+  average 21.8 ms, when every frame went at 1 Mbps.
+- `WifiStationDemo`, 2026-12-21, scan list keeping the strongest: 24 access
+  points on channels 1 to 11, the access point on channel 11 among them;
+  connected to it from the list and got its address.
+- Not yet run: disconnect and reconnect, key renewal, management frame
   protection, PSK-SHA256, a second access point.

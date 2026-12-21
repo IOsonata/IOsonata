@@ -28,8 +28,14 @@ STOP = 0x10f000
 MAC = bytes.fromhex('020000000001')
 AP = bytes.fromhex('020000000002')
 PEER = bytes.fromhex('020000000003')
-HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'test_receive',
-         'test_link', 'test_send', 'test_read', 'test_stop', 'test_disconnect', 'test_scan',
+# MAC transmit results: completion reason in bits 15:12
+TX_NO_ACK = 0x5000
+TX_KEY_ERROR = 0x40c0
+TX_LIFETIME = 0x8000f001
+TX_COLLISION = 0x8000f002
+TX_ATTEMPTS = 7
+HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'test_tx_result', 'test_receive',
+         'test_link', 'test_send', 'test_read', 'test_stop', 'test_disconnect', 'test_scan', 'test_scan_results',
          'test_ip_start', 'test_ip_tick', 'test_ip_ready', 'test_ip_address', 'test_ip_udp_open',
          'test_ip_tcp_open', 'test_ip_udp_send', 'test_ip_tcp_send', 'test_ip_udp_read', 'test_ip_tcp_read', 'test_ip_close')
 
@@ -184,8 +190,20 @@ def rsn(pmf=False, sha256=False):
     return bytes.fromhex('30140100000fac040100000fac040100000fac') + bytes([6 if sha256 else 2]) + struct.pack('<H', 0x80 if pmf else 0)
 
 
-def beacon(pmf=False, sha256=False):
-    return header(0x80, bytes([255]) * 6) + bytes(8) + struct.pack('<HH', 100, 0x431) + b'\x00\x04IEEE\x01\x04\x82\x84\x8b\x96\x03\x01\x01' + rsn(pmf, sha256)
+# Rate element values, 500 kb/s, bit 7 for a basic rate
+RATES_B = b'\x82\x84\x8b\x96'
+RATES_G = b'\x82\x84\x8b\x96\x0c\x12\x18\x24', b'\x30\x48\x60\x6c'
+# MAC rate codes
+R1, R2, R5, R11, R6, R9, R12, R18, R24 = 0x00, 0x01, 0x02, 0x03, 0x0b, 0x0f, 0x0a, 0x0e, 0x09
+R11S = 0x07  # 11 Mbps, short preamble
+CAP = 0x431  # ESS, privacy, short preamble, short slot
+
+
+def beacon(pmf=False, sha256=False, rates=(RATES_B, b''), erp=None, cap=CAP):
+    body = b'\x00\x04IEEE\x01' + bytes([len(rates[0])]) + rates[0] + b'\x03\x01\x01'
+    if erp is not None: body += bytes([42, 1, erp])
+    if rates[1]: body += bytes([50, len(rates[1])]) + rates[1]
+    return header(0x80, bytes([255]) * 6) + bytes(8) + struct.pack('<HH', 100, cap) + body + rsn(pmf, sha256)
 
 
 def ccmp(frame, body, key, pn, keyid=0):
@@ -205,33 +223,41 @@ def plaintext(frame, key):
     return pn, AESCCM(key, tag_length=8).decrypt(bytes([0x10 if frame[0] & 12 == 0 else 0]) + frame[10:16] + pn.to_bytes(6, 'big'), frame[32:], aad)
 
 
-def associate(m, pmf=False, sha256=False, ip_start=False, retry=False):
+def resent(m, result):
+    # A failed transmission is submitted again at once: the same frame with
+    # the Retry bit, the sequence number unchanged. The duration follows the
+    # rate of each transmission; the test MAC checks it.
+    first = m.tx()
+    before = m.get('test_tx_count')
+    m.call('test_tx_result', result)
+    again = m.tx()
+    assert m.get('test_tx_count') == before + 1, hex(result)
+    assert again[1] == first[1] | 8 and again[:1] + again[4:] == first[:1] + first[4:], hex(result)
+    return again
+
+
+def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RATES_B, b''), erp=None, cap=CAP):
     assert m.call('test_init') == 1
     if ip_start:
         assert m.call('test_ip_start') == 1
         m.put('test_radio_auto', struct.pack('<I', 0))
         m.call('test_ip_tick', 60000)  # Console credential entry before link-up.
     assert m.call('test_connect') == 1
-    m.receive(beacon(pmf, sha256))
+    m.receive(beacon(pmf, sha256, rates, erp, cap))
     # Finish any directed-SSID probe before switching to station receive policy.
     if m.get('test_tx_count'): m.call('test_done', 0)
     m.advance(300001)
     assert m.tx()[0] == 0xb0, m.tx().hex()
+    assert m.get('test_tx_rate') == R1  # Management: lowest basic rate.
     if retry:
-        before = m.get('test_tx_count')
-        m.call('test_done', 1)
-        m.advance(1000001)
-        assert m.tx()[0] == 0xb0 and m.get('test_tx_count') == before + 1
+        resent(m, TX_NO_ACK)
         assert not m.get('test_disconnected')
     m.call('test_done', 0)
     m.receive(header(0xb0) + struct.pack('<HHH', 0, 2, 0))
     assert m.tx()[0] == 0x00
     assert b'IEEE' in m.tx() and rsn(pmf)[2:18] in m.tx()
     if retry:
-        before = m.get('test_tx_count')
-        m.call('test_done', 1)
-        m.advance(1000001)
-        assert m.tx()[0] == 0x00 and m.get('test_tx_count') == before + 1
+        resent(m, 1 << 12)
         assert not m.get('test_disconnected')
     m.call('test_done', 0)
     m.receive(header(0x10) + struct.pack('<HHH', 0x431, 0, 0xc001))
@@ -285,7 +311,13 @@ def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False):
     assert mic == eapol_mic(reply)
     assert struct.unpack('>H', reply[5:7])[0] == (0x030b if sha256 else 0x030a)
     assert struct.unpack('>Q', reply[9:17])[0] == 2
+    if failed_tx:
+        for _ in range(TX_ATTEMPTS - 1):
+            resent(m, TX_NO_ACK)
+        before = m.get('test_tx_count')
     m.call('test_done', failed_tx)
+    if failed_tx:
+        assert m.get('test_tx_count') == before  # Not sent an eighth time.
     assert m.call('test_link') == (not failed_tx), m.read('test_log_text', m.get('test_log_len')).decode()
     return ptk, gtk
 
@@ -342,7 +374,10 @@ def check(elf):
     assert m.call('test_link') and m.get('test_connected') == 1
     assert m.call('test_stop') == 1
     cases += 1
-    print('Existing authentication/association retries after failed TX completion PASS')
+    print('Authentication/association frames without ACK sent again with the Retry bit PASS')
+    retry_check(elf)
+    rate_check(elf)
+    scan_check(elf)
     m = Machine(elf)
     associate(m, True, True)
     handshake(m, True, sha256=True)
@@ -356,6 +391,198 @@ def check(elf):
     dhcp_silence_check(elf)
     rx_diagnostics_check(elf)
     print(f'{cases} native association/WPA/CCMP/Ethernet/cleanup checks PASS; hardware NOT RUN')
+
+
+def retry_check(elf):
+    m = Machine(elf)
+    associate(m)
+    ptk, _ = handshake(m)
+    key = ptk[32:]
+    ethernet = PEER + MAC + b'\x08\0' + bytes(range(80))
+    payload = b'\xaa\xaa\x03\0\0\0\x08\0' + bytes(range(80))
+
+    def send(pn):
+        m.put('test_packet', ethernet)
+        assert m.call('test_send', len(ethernet)) == len(ethernet)
+        assert m.tx()[1] & 8 == 0
+        assert plaintext(m.tx(), key) == (pn, payload)
+
+    # Each failure that the vendor sends again: same packet number and sequence
+    # number, Retry bit set, until the frame is acknowledged.
+    send(1)
+    for result in (TX_NO_ACK, TX_COLLISION, 1 << 12, 2 << 12, 0x4001, 3 << 12):
+        assert plaintext(resent(m, result), key) == (1, payload)
+    m.call('test_done', 0)
+    send(2)
+    m.call('test_done', 0)
+    # Seven transmissions, then the frame is dropped and the next one starts.
+    send(3)
+    m.put('test_packet', ethernet)
+    assert m.call('test_send', len(ethernet)) == len(ethernet)
+    for _ in range(TX_ATTEMPTS - 1):
+        assert plaintext(resent(m, TX_NO_ACK), key) == (3, payload)
+    before = m.get('test_tx_count')
+    m.call('test_tx_result', TX_NO_ACK)
+    assert m.get('test_tx_count') == before + 1 and m.tx()[1] & 8 == 0
+    assert plaintext(m.tx(), key) == (4, payload)
+    m.call('test_done', 0)
+    # Not sent again: lifetime expiry and key not found.
+    for result, pn in ((TX_LIFETIME, 5), (TX_KEY_ERROR, 6)):
+        send(pn)
+        before = m.get('test_tx_count')
+        m.call('test_tx_result', result)
+        assert m.get('test_tx_count') == before
+    assert m.call('test_link') == 1
+    # A new pairwise key between two transmissions: the frame is sent again
+    # with the Retry bit under a packet number of the new key.
+    send(7)
+    replacement = bytes(range(0xc0, 0xd0))
+    m.put('test_packet', replacement)
+    assert m.call('test_key', 1, 0) == 0
+    first = m.tx()
+    before = m.get('test_tx_count')
+    m.call('test_tx_result', TX_NO_ACK)
+    assert m.get('test_tx_count') == before + 1 and not m.get('test_key_pending')
+    again = m.tx()
+    assert again[1] == first[1] | 8 and again[22:24] == first[22:24]
+    assert plaintext(again, replacement) == (1, payload)
+    m.call('test_done', 0)
+    m.put('test_packet', ethernet)
+    assert m.call('test_send', len(ethernet)) == len(ethernet)
+    assert plaintext(m.tx(), replacement) == (2, payload)
+    m.call('test_done', 0)
+    assert m.call('test_stop') == 1
+    print('Frames without ACK sent again: same PN and sequence, Retry bit, 7 transmissions, '
+          'no resend after lifetime or key error, new PN after a PTK change PASS')
+
+
+def scan_check(elf):
+    # 30 access points on channel 1, the 24 weakest heard first: the list of
+    # 24 keeps the strongest. A beacon heard again updates its entry.
+    m = Machine(elf)
+    assert m.call('test_init') == 1 and m.call('test_scan') == 1
+    rssi = list(range(-90, -66)) + list(range(-66, -60))
+    for n, level in enumerate(rssi):
+        bssid = bytes([2, 0, 0, 0, 1, n])
+        frame = bytearray(beacon())
+        frame[10:16] = bssid
+        frame[16:22] = bssid
+        m.put('test_rx_rssi', struct.pack('<i', level))
+        m.receive(bytes(frame))
+        if n == 0:
+            m.put('test_rx_rssi', struct.pack('<i', -89))
+            m.receive(bytes(frame))
+    for _ in range(11):
+        m.advance(300001)
+    assert m.get('test_scan_done') == 1
+    count = m.call('test_scan_results')
+    assert count == 24, count
+    kept = sorted(struct.unpack('<24b', m.read('test_scan_rssi', 24)))
+    assert kept == sorted(rssi)[-24:], kept
+    names = {m.read('test_scan_bssid', 24 * 6)[i * 6 + 5] for i in range(24)}
+    assert names == set(range(6, 30)), sorted(names)
+    assert m.call('test_stop') == 1
+    print('Scan list of 24 keeps the strongest access points PASS')
+
+
+def rate_check(elf):
+    ethernet = PEER + MAC + b'\x08\0' + bytes(range(80))
+
+    def send(m, rate):
+        m.put('test_packet', ethernet)
+        assert m.call('test_send', len(ethernet)) == len(ethernet)
+        assert m.tx()[0] == 8 and m.get('test_tx_rate') == rate, (hex(m.get('test_tx_rate')), hex(rate))
+
+    def run(m, rate, count):
+        for _ in range(count):
+            send(m, rate)
+            m.call('test_done', 0)
+
+    # 802.11b AP: data at 11 Mbps with the short preamble, EAPOL and
+    # management at 1 Mbps. Without the short preamble capability, or with
+    # ERP Barker_Preamble_Mode, the long preamble.
+    m = Machine(elf)
+    associate(m)
+    handshake(m)
+    send(m, R11S)
+    m.call('test_done', 0)
+    assert m.call('test_stop') == 1
+    for cap, erp in ((CAP & ~0x20, None), (CAP, 4)):
+        m = Machine(elf)
+        associate(m, erp=erp, cap=cap)
+        handshake(m)
+        send(m, R11)
+        m.call('test_done', 0)
+        assert m.call('test_stop') == 1
+    # 802.11g AP: start at 12 Mbps. Ten frames acknowledged at once raise the
+    # rate; a raised rate not acknowledged at once goes back and the next raise
+    # needs twenty frames. Two frames in a row without ACK lower the rate.
+    m = Machine(elf)
+    associate(m, rates=RATES_G)
+    handshake(m)
+    assert m.get('test_tx_rate') == R1  # Message 4.
+    run(m, R12, 10)
+    send(m, R18)
+    m.call('test_tx_result', TX_NO_ACK)
+    assert m.get('test_tx_rate') == R12  # Second transmission at the old rate.
+    m.call('test_done', 0)
+    run(m, R12, 19)
+    send(m, R12)
+    m.call('test_done', 0)
+    # The raised rate held: the next raise still needs twenty frames.
+    run(m, R18, 20)
+    run(m, R24, 1)
+    for _ in range(2):
+        send(m, R24)
+        m.call('test_tx_result', TX_NO_ACK)
+        m.call('test_done', 0)
+    send(m, R18)
+    m.call('test_done', 0)
+    # A collision tells nothing about the rate.
+    for _ in range(3):
+        send(m, R18)
+        m.call('test_tx_result', TX_COLLISION)
+        m.call('test_done', 0)
+    send(m, R18)
+    # Transmissions of one frame: two at the rate, two below, then 1 Mbps.
+    # The contention window is 15 slots, doubled for each transmission after
+    # the first, up to 1023.
+    seen = [m.get('test_tx_rate')]
+    backoff = [m.get('test_tx_backoff')]
+    for _ in range(TX_ATTEMPTS - 1):
+        m.call('test_tx_result', TX_NO_ACK)
+        seen.append(m.get('test_tx_rate'))
+        backoff.append(m.get('test_tx_backoff'))
+    assert seen == [R18, R18, R12, R12, R1, R1, R1], [hex(x) for x in seen]
+    assert all(b < min(16 << n, 1024) for n, b in enumerate(backoff)), backoff
+    assert max(backoff[4:]) >= 16, backoff  # The window grew.
+    m.call('test_tx_result', TX_NO_ACK)
+    # First transmissions: drawn from 0 to 15 slots.
+    first = []
+    for _ in range(32):
+        m.put('test_packet', ethernet)
+        assert m.call('test_send', len(ethernet)) == len(ethernet)
+        first.append(m.get('test_tx_backoff'))
+        m.call('test_done', 0)
+    assert max(first) < 16 and len(set(first)) >= 6, first
+    assert m.call('test_stop') == 1
+    # ERP protection: OFDM stops at once and starts again when it ends.
+    # Barker_Preamble_Mode follows the beacons too.
+    m = Machine(elf)
+    associate(m, rates=RATES_G, erp=2)
+    handshake(m)
+    run(m, R11S, 10)
+    m.receive(beacon(rates=RATES_G, erp=0))
+    run(m, R11S, 10)
+    run(m, R12, 1)
+    m.receive(beacon(rates=RATES_G, erp=6))
+    run(m, R11, 1)
+    m.receive(beacon(rates=RATES_G, erp=2))
+    run(m, R11S, 1)
+    assert m.call('test_stop') == 1
+    print('Rates: management and EAPOL at the lowest basic rate, data from 12 Mbps or the best below, '
+          'AARF up/down, fallback per transmission, duration per rate, ERP protection, short preamble, '
+          'backoff from a doubling window PASS')
 
 
 def rx_diagnostics_check(elf):
@@ -598,7 +825,7 @@ def rekey_check(elf):
     assert m.tx()[0] == 0xc0
     m.call('test_done', 0)
     m.call('test_pump')
-    # Reconnect without releasing the radio or recreating the station pools.
+    # Reconnect without releasing the radio or initializing the station again.
     assert m.call('test_connect') == 1
     m.receive(beacon())
     m.call('test_done', 0)

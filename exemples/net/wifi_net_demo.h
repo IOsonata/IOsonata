@@ -9,5 +9,7 @@
 
 // Static Crypto device selected by the target library; NetDemoInit enables it.
 RngEngine *WifiNetDemoRng();
+// Channel of the access point while the network is ready, 0 otherwise.
+uint8_t WifiNetDemoChannel();
 
 #endif

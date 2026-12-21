@@ -19,7 +19,14 @@ void Esp32WifiStaUnprotected(void);
 void Esp32WifiStaEapol(const uint8_t *pData, size_t Length);
 void Esp32WifiStaEapolDone(const uint8_t *pData, size_t Length, bool Failed);
 
-void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf);
+// Rates and BasicRates: rates of the AP, bit (1 << WIFI_MAC_RATE). ShortPreamble:
+// short preamble bit of the AP capability. Erp: ERP element of the AP, zero if
+// none. With Use_Protection (bit 1) no OFDM frame is sent; with
+// Barker_Preamble_Mode (bit 2) DSSS and CCK use the long preamble.
+void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf,
+	uint16_t Rates, uint16_t BasicRates, bool ShortPreamble, uint8_t Erp);
+// ERP element of a beacon of the AP
+void Esp32WifiFrameErp(uint8_t Erp);
 void Esp32WifiFrameClear(void);
 void Esp32WifiFrameRx(const WifiMacRxView_t *pView);
 void Esp32WifiFrameTxDone(uint32_t Result, bool Ack);

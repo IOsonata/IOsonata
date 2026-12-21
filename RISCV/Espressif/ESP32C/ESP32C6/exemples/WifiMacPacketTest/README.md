@@ -19,7 +19,7 @@ Register findings are in [register-notes.md](register-notes.md).
 4. Open UART0 at 1000000 baud, 8N1, TX GPIO16 and RX GPIO17, and power the
    board off and on near an access point on 2.4 GHz, channel 1 to 11, that
    allows the 1 Mbps rate. No credentials and no console command are needed.
-5. Capture the log through `PACKET BLOCK ...`. Allow about 20 seconds.
+5. Capture the log through `PACKET BLOCK ...`. Allow about 40 seconds.
 
 The test scans channels 1 to 11. Set `WIFI_MAC_TEST_CHANNEL` in
 [src/board.h](src/board.h) to the channel of a known access point to shorten
@@ -36,10 +36,14 @@ it. It does not transmit on channels 12 to 14.
 | Broadcast TX | One probe request; queue 0 completion observed |
 | Directed TX | Two probe requests to the selected access point; completion state zero with ACK policy means the ACK was received |
 | Round trip | A probe response from the selected BSSID addressed to this board |
+| Rate sweep | Two directed probe requests at each of the 15 DSSS, CCK and OFDM rates, each with the ACK duration of its response rate. One `RATE` line per rate: ACKs and probe responses, then `RATE SWEEP ACK at n of 15 rates` |
 | Release | MAC events off, MAC reset, DMA guards intact and no DMA write for 10 ms, modem SRAM, PHY and clocks released as they were |
 
-`PACKET BLOCK PASS` needs all of these, with at least one of the two directed
-requests acknowledged. `INCOMPLETE` means a radio condition
+`PACKET BLOCK PASS` needs all of these except the rate sweep, with at least
+one of the two directed requests acknowledged. The rate sweep reports and does
+not change the result: an access point without short preamble does not
+acknowledge the three short preamble rates. Every other rate should be
+acknowledged at short range. `INCOMPLETE` means a radio condition
 was not observed, for example no access point in range or one that refuses the
 1 Mbps rate. `FAIL` means a packet engine error or a failed release; the log
 then holds the reason, registers, descriptors, guards and counters.

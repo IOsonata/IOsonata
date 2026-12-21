@@ -35,9 +35,112 @@ SOFTWARE.
 #include <string.h>
 #include "wifi_mac_packet_format.h"
 
+// ACK: 14 bytes with FCS
+#define ACK_BITS					112U
+// SIFS of the 2.4 GHz band
+#define SIFS_US						10U
+// DSSS preamble and header, long and short
+#define DSSS_LONG_US				192U
+#define DSSS_SHORT_US				96U
+// OFDM preamble and SIGNAL, and the ERP signal extension
+#define OFDM_HEADER_US				20U
+#define ERP_EXTENSION_US			6U
+// OFDM SERVICE and tail bits
+#define OFDM_EXTRA_BITS				22U
+
 static uint16_t Read16(const uint8_t *pData)
 {
 	return (uint16_t)pData[0] | ((uint16_t)pData[1] << 8);
+}
+
+bool WifiMacRateValid(WIFI_MAC_RATE Rate)
+{
+	return (unsigned)Rate <= WIFI_MAC_RATE_9M && Rate != 4;
+}
+
+bool WifiMacRateFromUnits(uint8_t Units, WIFI_MAC_RATE *pRate)
+{
+	WIFI_MAC_RATE rate;
+
+	switch (Units)
+	{
+		case 2:		rate = WIFI_MAC_RATE_1M; break;
+		case 4:		rate = WIFI_MAC_RATE_2M; break;
+		case 11:	rate = WIFI_MAC_RATE_5M5; break;
+		case 22:	rate = WIFI_MAC_RATE_11M; break;
+		case 12:	rate = WIFI_MAC_RATE_6M; break;
+		case 18:	rate = WIFI_MAC_RATE_9M; break;
+		case 24:	rate = WIFI_MAC_RATE_12M; break;
+		case 36:	rate = WIFI_MAC_RATE_18M; break;
+		case 48:	rate = WIFI_MAC_RATE_24M; break;
+		case 72:	rate = WIFI_MAC_RATE_36M; break;
+		case 96:	rate = WIFI_MAC_RATE_48M; break;
+		case 108:	rate = WIFI_MAC_RATE_54M; break;
+		default:	return false;
+	}
+	if (pRate == nullptr)
+	{
+		return false;
+	}
+	*pRate = rate;
+
+	return true;
+}
+
+WIFI_MAC_RATE WifiMacResponseRate(WIFI_MAC_RATE Rate)
+{
+	switch (Rate)
+	{
+		case WIFI_MAC_RATE_2M:
+		case WIFI_MAC_RATE_5M5:
+		case WIFI_MAC_RATE_11M:
+			return WIFI_MAC_RATE_2M;
+		case WIFI_MAC_RATE_2M_SHORT:
+		case WIFI_MAC_RATE_5M5_SHORT:
+		case WIFI_MAC_RATE_11M_SHORT:
+			return WIFI_MAC_RATE_2M_SHORT;
+		case WIFI_MAC_RATE_6M:
+		case WIFI_MAC_RATE_9M:
+			return WIFI_MAC_RATE_6M;
+		case WIFI_MAC_RATE_12M:
+		case WIFI_MAC_RATE_18M:
+			return WIFI_MAC_RATE_12M;
+		case WIFI_MAC_RATE_24M:
+		case WIFI_MAC_RATE_36M:
+		case WIFI_MAC_RATE_48M:
+		case WIFI_MAC_RATE_54M:
+			return WIFI_MAC_RATE_24M;
+		default:
+			return WIFI_MAC_RATE_1M;
+	}
+}
+
+uint16_t WifiMacAckDuration(WIFI_MAC_RATE Rate)
+{
+	unsigned kbits;
+
+	switch (WifiMacResponseRate(Rate))
+	{
+		case WIFI_MAC_RATE_2M:
+			return SIFS_US + DSSS_LONG_US + ACK_BITS / 2;
+		case WIFI_MAC_RATE_2M_SHORT:
+			return SIFS_US + DSSS_SHORT_US + ACK_BITS / 2;
+		case WIFI_MAC_RATE_6M:
+			kbits = 24;
+			break;
+		case WIFI_MAC_RATE_12M:
+			kbits = 48;
+			break;
+		case WIFI_MAC_RATE_24M:
+			kbits = 96;
+			break;
+		default:
+			return SIFS_US + DSSS_LONG_US + ACK_BITS;
+	}
+
+	// Data bits per 4 us OFDM symbol
+	return SIFS_US + OFDM_HEADER_US + ERP_EXTENSION_US +
+		4U * ((ACK_BITS + OFDM_EXTRA_BITS + kbits - 1) / kbits);
 }
 
 bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
@@ -174,6 +277,7 @@ size_t WifiMacProbeRequest(uint8_t *pFrame, size_t Capacity,
 	static const uint8_t rates[] = {1, 8, 0x82, 0x84, 0x8B, 0x96, 12, 18, 24, 36,
 		50, 4, 48, 72, 96, 108};
 	size_t length;
+	uint16_t duration;
 
 	length = 26 + SsidLength + sizeof(rates);
 	if (pFrame == nullptr || pMac == nullptr || (bDirected && pBssid == nullptr) ||
@@ -185,9 +289,9 @@ size_t WifiMacProbeRequest(uint8_t *pFrame, size_t Capacity,
 	pFrame[0] = 0x40;
 	if (bDirected)
 	{
-		// SIFS (10 us) plus a 1 Mbps ACK with long preamble (304 us).
-		pFrame[2] = 314 & 255;
-		pFrame[3] = 314 >> 8;
+		duration = WifiMacAckDuration(WIFI_MAC_RATE_1M);
+		pFrame[2] = (uint8_t)duration;
+		pFrame[3] = (uint8_t)(duration >> 8);
 		memcpy(pFrame + 4, pBssid, 6);
 		memcpy(pFrame + 16, pBssid, 6);
 	}
