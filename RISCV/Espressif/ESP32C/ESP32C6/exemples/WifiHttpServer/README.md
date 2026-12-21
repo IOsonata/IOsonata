@@ -58,16 +58,23 @@ routes, so use a network that is trusted.
 
 ## Board checks
 
-Use Release and save the complete console with the revision:
+Run on a C6 board on 2026-12-21, with an access point without PMF on channel 11:
+address by DHCP, the page and `/status` in a browser for several minutes, the
+LED button on the RGB LED, `ping -c 5` without loss, and a reset, after which
+the board got the same address and served the page again. Still to run, with a
+Release build, saving the complete console:
 
-1. Open the page and leave it open for a minute; the status keeps updating.
-   Run the three `curl` commands.
-2. `ping -c 20 <address>`.
-3. Turn the AP off until the console shows `Network down`, then on again. The
-   console shows `Open http://<address>/` and the page works without a reset.
-4. After the page has been served, make the station start again: disable DHCP on
-   the AP until the 30 second DHCP timeout, then enable it. Once the console shows
-   `Open http://<address>/` again, the page must answer within a few seconds.
+1. `ping -c 20 -s 1400 <address>`.
+2. Access point lost: switch it off, or take the board out of its range, for a
+   minute. The console shows `Wi-Fi disconnected: reason=200` after 10 seconds
+   and `Network down`. Once the access point is back, it shows
+   `Open http://<address>/` and the page works without a reset. A phone hotspot
+   on 2.4 GHz, WPA2-Personal, channel 1 to 11, can serve as an access point to
+   switch off.
+3. Station restart: after the page has been served, disable DHCP on the access
+   point until the 30 second DHCP timeout, then enable it. Once the console
+   shows `Open http://<address>/` again, the page must answer within a few
+   seconds.
 
 ## Software checks
 
@@ -79,4 +86,4 @@ builds this example in Debug and Release with empty and dummy credentials, with
 the other C6 Wi-Fi examples. `tests/net/run_http_tap.py` (Linux, root,
 `/dev/net/tun`) runs the same example source on Ethernet with the real server,
 IP service and lwIP against `curl`, including the IP service closed and started
-again with connections in progress. This example has not been run on hardware.
+again with connections in progress.

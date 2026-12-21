@@ -356,8 +356,10 @@ exhaustion and recovery, broadcast TX, directed TX with ACK and probe
 responses. On 2026-12-21 `WifiStationDemo` scanned, associated on channel 11,
 completed the WPA2-Personal handshake with the IOsonata key exchange and
 obtained an address through DHCP, with CCMP done by the MAC in both
-directions. Not yet run on the board: ping, application traffic, disconnect
-and reconnect, key renewal, PMF, PSK-SHA256 and a second access point.
+directions. The same day `WifiHttpServer` served its page and answered a ping
+with a small payload. Not yet run on the board: full-size frames, loss of the
+access point and reconnection, key renewal, PMF, PSK-SHA256 and a second
+access point.
 
 ## nRF71 Wi-Fi
 
