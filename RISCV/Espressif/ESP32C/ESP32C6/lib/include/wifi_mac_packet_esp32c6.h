@@ -72,8 +72,9 @@ bool WifiMacPacketChannel(uint8_t Channel);
 // CCMP input includes the IV and plaintext, but excludes the hardware MIC/FCS.
 // Raw packet-test frames retain the existing complete-MPDU form. Rate is a
 // DSSS, CCK or OFDM code; the frame's duration field must match it
-// (WifiMacAckDuration). The MAC sends the frame once; a frame without ACK
-// is reported as failed and is not sent again.
+// (WifiMacAckDuration). The MAC sends the frame once. A frame without ACK
+// is reported as failed, completion reason 5 in bits 15:12 of the result,
+// and the caller sends it again.
 bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp,
 	WIFI_MAC_RATE Rate);
 // Stage keys on interface 0. The foreground MAC owner installs them between

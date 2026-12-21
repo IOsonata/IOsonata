@@ -28,7 +28,13 @@ STOP = 0x10f000
 MAC = bytes.fromhex('020000000001')
 AP = bytes.fromhex('020000000002')
 PEER = bytes.fromhex('020000000003')
-HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'test_receive',
+# MAC transmit results: completion reason in bits 15:12
+TX_NO_ACK = 0x5000
+TX_KEY_ERROR = 0x40c0
+TX_LIFETIME = 0x8000f001
+TX_COLLISION = 0x8000f002
+TX_ATTEMPTS = 7
+HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'test_tx_result', 'test_receive',
          'test_link', 'test_send', 'test_read', 'test_stop', 'test_disconnect', 'test_scan',
          'test_ip_start', 'test_ip_tick', 'test_ip_ready', 'test_ip_address', 'test_ip_udp_open',
          'test_ip_tcp_open', 'test_ip_udp_send', 'test_ip_tcp_send', 'test_ip_udp_read', 'test_ip_tcp_read', 'test_ip_close')
@@ -205,6 +211,18 @@ def plaintext(frame, key):
     return pn, AESCCM(key, tag_length=8).decrypt(bytes([0x10 if frame[0] & 12 == 0 else 0]) + frame[10:16] + pn.to_bytes(6, 'big'), frame[32:], aad)
 
 
+def resent(m, result):
+    # A failed transmission is submitted again at once: the same frame with
+    # the Retry bit, the sequence number unchanged.
+    first = m.tx()
+    before = m.get('test_tx_count')
+    m.call('test_tx_result', result)
+    again = m.tx()
+    assert m.get('test_tx_count') == before + 1, hex(result)
+    assert again[1] == first[1] | 8 and again[:1] + again[2:] == first[:1] + first[2:], hex(result)
+    return again
+
+
 def associate(m, pmf=False, sha256=False, ip_start=False, retry=False):
     assert m.call('test_init') == 1
     if ip_start:
@@ -218,20 +236,14 @@ def associate(m, pmf=False, sha256=False, ip_start=False, retry=False):
     m.advance(300001)
     assert m.tx()[0] == 0xb0, m.tx().hex()
     if retry:
-        before = m.get('test_tx_count')
-        m.call('test_done', 1)
-        m.advance(1000001)
-        assert m.tx()[0] == 0xb0 and m.get('test_tx_count') == before + 1
+        resent(m, TX_NO_ACK)
         assert not m.get('test_disconnected')
     m.call('test_done', 0)
     m.receive(header(0xb0) + struct.pack('<HHH', 0, 2, 0))
     assert m.tx()[0] == 0x00
     assert b'IEEE' in m.tx() and rsn(pmf)[2:18] in m.tx()
     if retry:
-        before = m.get('test_tx_count')
-        m.call('test_done', 1)
-        m.advance(1000001)
-        assert m.tx()[0] == 0x00 and m.get('test_tx_count') == before + 1
+        resent(m, 1 << 12)
         assert not m.get('test_disconnected')
     m.call('test_done', 0)
     m.receive(header(0x10) + struct.pack('<HHH', 0x431, 0, 0xc001))
@@ -285,7 +297,13 @@ def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False):
     assert mic == eapol_mic(reply)
     assert struct.unpack('>H', reply[5:7])[0] == (0x030b if sha256 else 0x030a)
     assert struct.unpack('>Q', reply[9:17])[0] == 2
+    if failed_tx:
+        for _ in range(TX_ATTEMPTS - 1):
+            resent(m, TX_NO_ACK)
+        before = m.get('test_tx_count')
     m.call('test_done', failed_tx)
+    if failed_tx:
+        assert m.get('test_tx_count') == before  # Not sent an eighth time.
     assert m.call('test_link') == (not failed_tx), m.read('test_log_text', m.get('test_log_len')).decode()
     return ptk, gtk
 
@@ -342,7 +360,8 @@ def check(elf):
     assert m.call('test_link') and m.get('test_connected') == 1
     assert m.call('test_stop') == 1
     cases += 1
-    print('Existing authentication/association retries after failed TX completion PASS')
+    print('Authentication/association frames without ACK sent again with the Retry bit PASS')
+    retry_check(elf)
     m = Machine(elf)
     associate(m, True, True)
     handshake(m, True, sha256=True)
@@ -356,6 +375,69 @@ def check(elf):
     dhcp_silence_check(elf)
     rx_diagnostics_check(elf)
     print(f'{cases} native association/WPA/CCMP/Ethernet/cleanup checks PASS; hardware NOT RUN')
+
+
+def retry_check(elf):
+    m = Machine(elf)
+    associate(m)
+    ptk, _ = handshake(m)
+    key = ptk[32:]
+    ethernet = PEER + MAC + b'\x08\0' + bytes(range(80))
+    payload = b'\xaa\xaa\x03\0\0\0\x08\0' + bytes(range(80))
+
+    def send(pn):
+        m.put('test_packet', ethernet)
+        assert m.call('test_send', len(ethernet)) == len(ethernet)
+        assert m.tx()[1] & 8 == 0
+        assert plaintext(m.tx(), key) == (pn, payload)
+
+    # Each failure that the vendor sends again: same packet number and sequence
+    # number, Retry bit set, until the frame is acknowledged.
+    send(1)
+    for result in (TX_NO_ACK, TX_COLLISION, 1 << 12, 2 << 12, 0x4001, 3 << 12):
+        assert plaintext(resent(m, result), key) == (1, payload)
+    m.call('test_done', 0)
+    send(2)
+    m.call('test_done', 0)
+    # Seven transmissions, then the frame is dropped and the next one starts.
+    send(3)
+    m.put('test_packet', ethernet)
+    assert m.call('test_send', len(ethernet)) == len(ethernet)
+    for _ in range(TX_ATTEMPTS - 1):
+        assert plaintext(resent(m, TX_NO_ACK), key) == (3, payload)
+    before = m.get('test_tx_count')
+    m.call('test_tx_result', TX_NO_ACK)
+    assert m.get('test_tx_count') == before + 1 and m.tx()[1] & 8 == 0
+    assert plaintext(m.tx(), key) == (4, payload)
+    m.call('test_done', 0)
+    # Not sent again: lifetime expiry and key not found.
+    for result, pn in ((TX_LIFETIME, 5), (TX_KEY_ERROR, 6)):
+        send(pn)
+        before = m.get('test_tx_count')
+        m.call('test_tx_result', result)
+        assert m.get('test_tx_count') == before
+    assert m.call('test_link') == 1
+    # A new pairwise key between two transmissions: the frame is sent again
+    # with the Retry bit under a packet number of the new key.
+    send(7)
+    replacement = bytes(range(0xc0, 0xd0))
+    m.put('test_packet', replacement)
+    assert m.call('test_key', 1, 0) == 0
+    first = m.tx()
+    before = m.get('test_tx_count')
+    m.call('test_tx_result', TX_NO_ACK)
+    assert m.get('test_tx_count') == before + 1 and not m.get('test_key_pending')
+    again = m.tx()
+    assert again[1] == first[1] | 8 and again[22:24] == first[22:24]
+    assert plaintext(again, replacement) == (1, payload)
+    m.call('test_done', 0)
+    m.put('test_packet', ethernet)
+    assert m.call('test_send', len(ethernet)) == len(ethernet)
+    assert plaintext(m.tx(), replacement) == (2, payload)
+    m.call('test_done', 0)
+    assert m.call('test_stop') == 1
+    print('Frames without ACK sent again: same PN and sequence, Retry bit, 7 transmissions, '
+          'no resend after lifetime or key error, new PN after a PTK change PASS')
 
 
 def rx_diagnostics_check(elf):

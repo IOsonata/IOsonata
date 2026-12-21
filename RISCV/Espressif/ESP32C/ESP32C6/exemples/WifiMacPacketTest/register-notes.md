@@ -133,9 +133,21 @@ without ACK again in software: `lmacProcessAckTimeout`, then
 `lmacProcessShortRetryFail` or `lmacProcessLongRetryFail`, then
 `lmacRetryTxFrame`, which takes the rate of the next attempt from
 `rcGetRate` and submits the frame again (`lmacTxFrame`), up to the limit of
-`rcReachRetryLimit`. The packet engine reports a failed transfer as a nonzero
-completion reason or as the collision or lifetime outcome; which reason
-stands for a missing ACK has not been decoded.
+`rcReachRetryLimit`. The retry sets the Retry bit in the frame control field
+and keeps the frame. The packet engine reports a failed transfer as a nonzero
+completion reason or as the collision or lifetime outcome.
+
+`lmacProcessTxComplete` reads the completion reason in bits 15:12 of `+14E8`:
+
+| Reason | Vendor handler | Vendor action |
+| --- | --- | --- |
+| 0 | `lmacProcessTxSuccess` | Done |
+| 1 | `lmacProcessTxRtsError` | RTS failed (RTS is not used here) |
+| 2 | `lmacProcessCtsTimeout` | Same |
+| 4 | `lmacProcessTxError`, code in bits 7:0 | 0: CTS timeout; 1, 3, 4, 5: collision, sent again; 192: key not found, not sent again; others: ACK timeout |
+| 5 | `lmacProcessAckTimeout` | No ACK, sent again |
+
+Other reasons stop the vendor library with an error message.
 
 The final `+D6C` value uses `0x00200000`: `mac_tx_set_txop_q` clears bit 22
 again for ordinary frames. ACK policy is 0 for broadcast and 1 for unicast.
@@ -146,8 +158,15 @@ for 16 us, sample and clear the queue-valid bit 30 of `+D6C`, restore CCA. A
 frame that already has medium access keeps its buffer until its normal
 completion. The engine reports `WIFI_MAC_TX_LIFETIME` (`8000F001`) or
 `WIFI_MAC_TX_COLLISION` (`8000F002`) and keeps RX and the keys. It does not
-reset the MAC and does not send the frame again; retries belong to the
-station, the key exchange and IP.
+reset the MAC and does not send the frame again.
+
+The station sends a failed frame again (`wifi_sta_frame_esp32c6.cpp`), as the
+vendor does: the same frame with the Retry bit, the same sequence number and
+the same CCMP packet number, up to seven transmissions in all, the 802.11 short
+retry limit. It does not send it again after a lifetime expiry or a key not
+found. If the pairwise key changes between two transmissions, the frame takes
+a packet number of the new key: a packet number of the old key is never used
+with the new key. The backoff of each transmission is the fixed one of `+D68`.
 
 ## Hardware CCMP
 

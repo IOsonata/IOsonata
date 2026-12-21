@@ -38,6 +38,9 @@ SOFTWARE.
 
 #define STA_TX_COUNT 4
 #define STA_FRAME_MAX 1600
+// Transmissions of a frame, the first one included, as the 802.11 short
+// retry limit. The MAC sends a frame once per submission.
+#define STA_TX_ATTEMPTS 7
 
 typedef struct {
 	uint8_t Key[16];
@@ -50,7 +53,10 @@ typedef struct {
 	uint8_t Eapol[NET_INTRF_FRAME_SIZE];
 	size_t Length;
 	size_t EapolLength;
+	unsigned Attempts;
+	unsigned PtkGeneration;		// Pairwise key of the packet number in Frame
 	bool bCcmp;
+	bool bProtected;			// Frame holds its packet number
 } StaTx_t;
 static StaKey_t s_Ptk;
 static StaKey_t s_Gtk[4];
@@ -62,6 +68,7 @@ static uint8_t s_Bssid[6];
 static unsigned s_Head;
 static unsigned s_Count;
 static uint16_t s_Sequence;
+static unsigned s_PtkGeneration;
 static bool s_Busy;
 static bool s_Pmf;
 static MacEngine *s_pMac;
@@ -163,6 +170,11 @@ int Esp32WifiFrameKey(bool Pairwise, unsigned Index, const uint8_t *pKey,
 	if (result || same)
 	{
 		return result;
+	}
+	if (Pairwise)
+	{
+		// A frame sent again after this keeps no packet number of the old key
+		s_PtkGeneration++;
 	}
 	if (!WifiMacPacketKey(Pairwise, Index, pKey, s_Bssid))
 	{
@@ -288,10 +300,18 @@ void Esp32WifiFrameProcess(void)
 			{
 				return;
 			}
-			if (!Protect(tx))
+			// A frame sent again keeps its packet number. After a change of the
+			// pairwise key it takes a new one: a packet number of the old key
+			// is never used with the new key.
+			if (!tx->bProtected || tx->PtkGeneration != s_PtkGeneration)
 			{
-				Esp32WifiStaFail(1);
-				return;
+				if (!Protect(tx))
+				{
+					Esp32WifiStaFail(1);
+					return;
+				}
+				tx->bProtected = true;
+				tx->PtkGeneration = s_PtkGeneration;
 			}
 		}
 		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, WIFI_MAC_RATE_1M))
@@ -310,18 +330,41 @@ bool Esp32WifiFramePending(void)
 	return s_Count != 0;
 }
 
+// Completion reason in bits 15:12 of the MAC result, as the pinned
+// lmacProcessTxComplete decodes it: 0 success, 1 RTS error, 2 CTS timeout,
+// 4 transfer error with its code in bits 7:0, 5 ACK timeout. The vendor sends
+// the frame again after each of them, except the transfer error 192, key not
+// found. After a lifetime expiry the frame has waited 100 TU for the medium
+// and is not sent again.
+static bool Resend(uint32_t Result)
+{
+	return Result != WIFI_MAC_TX_LIFETIME &&
+		!(((Result >> 12) & 15U) == 4 && (Result & 255U) == 192);
+}
+
 void Esp32WifiFrameTxDone(uint32_t Result, bool)
 {
 	StaTx_t *tx;
+	bool failed;
 
 	if (!s_Busy || !s_Count)
 	{
 		return;
 	}
 	tx = &s_Tx[s_Head];
+	failed = ((Result >> 12) & 15U) != 0;
+	tx->Attempts++;
+	if (failed && tx->Attempts < STA_TX_ATTEMPTS && Resend(Result))
+	{
+		// The same frame, sequence number included, with the Retry bit.
+		// Esp32WifiFrameProcess submits it again.
+		tx->Frame[1] |= 0x08;
+		s_Busy = false;
+		return;
+	}
 	if (tx->EapolLength)
 	{
-		Esp32WifiStaEapolDone(tx->Eapol, tx->EapolLength, ((Result >> 12) & 15U) != 0);
+		Esp32WifiStaEapolDone(tx->Eapol, tx->EapolLength, failed);
 	}
 	Wipe(tx, sizeof(*tx));
 	s_Head = (s_Head + 1) % STA_TX_COUNT;

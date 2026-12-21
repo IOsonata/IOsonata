@@ -286,6 +286,13 @@ void test_done(unsigned Failed)
 	s_Packet.Tx(Failed ? 0x1000 : 0, true);
 	test_pump();
 }
+// Completion with a given MAC result word
+void test_tx_result(unsigned Result)
+{
+	s_Busy = false;
+	s_Packet.Tx(Result, true);
+	test_pump();
+}
 void test_receive(unsigned Length)
 {
 	WifiMacRxView_t view = {test_packet, Length, -50, (uint8_t)test_rx_state,
