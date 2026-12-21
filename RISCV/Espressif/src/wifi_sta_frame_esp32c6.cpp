@@ -48,12 +48,14 @@ SOFTWARE.
 // doubles, up to 80. Two frames in a row not acknowledged at their first
 // transmission lower the rate. A data frame is sent twice at the current rate,
 // twice at the rate below, then at the lowest rate. Management and EAPOL frames
-// use the lowest basic rate of the AP.
+// use the lowest basic rate of the AP. On an HT association data frames use
+// HT MCS 0 to 7 in place of the OFDM rates.
 #define STA_RATE_UP 10
 #define STA_RATE_UP_MAX 80
 #define STA_RATE_DOWN 2
-// Rate at association: 12 Mbps or the highest rate of the AP below it
-#define STA_RATE_START 6
+// Rate at association: MCS 1 (13 Mbps) on an HT association, 12 Mbps
+// otherwise, or the highest usable rate below it
+#define STA_RATE_START 8
 
 // Contention window 2^n - 1 slots: 15 for the first transmission of a frame,
 // doubled for each one after it, up to 1023. The backoff is drawn from it.
@@ -79,13 +81,18 @@ typedef struct {
 	bool bBase;					// Management or EAPOL frame: lowest basic rate
 } StaTx_t;
 
-// Data rates from the slowest
+// Data rates from the slowest. MCS 0 to 7 are 6.5, 13, 19.5, 26, 39, 52,
+// 58.5 and 65 Mbps.
 static const WIFI_MAC_RATE s_RateLadder[] = {
 	WIFI_MAC_RATE_1M, WIFI_MAC_RATE_2M, WIFI_MAC_RATE_5M5, WIFI_MAC_RATE_6M,
-	WIFI_MAC_RATE_9M, WIFI_MAC_RATE_11M, WIFI_MAC_RATE_12M, WIFI_MAC_RATE_18M,
-	WIFI_MAC_RATE_24M, WIFI_MAC_RATE_36M, WIFI_MAC_RATE_48M, WIFI_MAC_RATE_54M,
+	WIFI_MAC_RATE_MCS0, WIFI_MAC_RATE_9M, WIFI_MAC_RATE_11M, WIFI_MAC_RATE_12M,
+	WIFI_MAC_RATE_MCS1, WIFI_MAC_RATE_18M, WIFI_MAC_RATE_MCS2, WIFI_MAC_RATE_24M,
+	WIFI_MAC_RATE_MCS3, WIFI_MAC_RATE_36M, WIFI_MAC_RATE_MCS4, WIFI_MAC_RATE_48M,
+	WIFI_MAC_RATE_MCS5, WIFI_MAC_RATE_54M, WIFI_MAC_RATE_MCS6, WIFI_MAC_RATE_MCS7,
 };
 #define STA_RATE_COUNT (sizeof(s_RateLadder) / sizeof(s_RateLadder[0]))
+// LLC/SNAP header of an MSDU
+static const uint8_t s_Llc[] = {0xAA, 0xAA, 3, 0, 0, 0};
 static StaKey_t s_Ptk;
 static StaKey_t s_Gtk[4];
 static StaKey_t s_Igtk[2];
@@ -95,10 +102,13 @@ static uint8_t s_Mac[6];
 static uint8_t s_Bssid[6];
 static unsigned s_Head;
 static unsigned s_Count;
-static uint16_t s_Sequence;
+static uint16_t s_Sequence;		// Management and non-QoS data
+static uint16_t s_QosSequence;	// QoS data, TID 0
 static unsigned s_PtkGeneration;
-static uint16_t s_Rates;		// AP rates, bit (1 << WIFI_MAC_RATE)
-static uint16_t s_BasicRates;
+static uint32_t s_Rates;		// AP rates, bit (1 << WIFI_MAC_RATE)
+static uint32_t s_BasicRates;
+static bool s_Qos;				// WMM association: data frames are QoS data, TID 0
+static bool s_Ht;				// HT association
 static unsigned s_Rate;			// s_RateLadder index of data frames
 static unsigned s_RateSuccesses;
 static unsigned s_RateFailures;
@@ -147,12 +157,22 @@ void Esp32WifiFrameClear(void)
 	s_Busy = false;
 }
 
+// Rate of the AP that can be sent now
+static bool RateSupported(unsigned Index)
+{
+	WIFI_MAC_RATE rate = s_RateLadder[Index];
+
+	// OFDM codes are 8 to 15, HT codes 16 to 23. ERP protection would need
+	// RTS or CTS first.
+	return (s_Rates & (1UL << rate)) && !(s_Protection && (unsigned)rate >= 8);
+}
+
+// Rate for data frames: on an HT association, MCS in place of OFDM
 static bool RateUsable(unsigned Index)
 {
 	WIFI_MAC_RATE rate = s_RateLadder[Index];
 
-	// OFDM codes are 8 to 15. ERP protection would need RTS or CTS first.
-	return (s_Rates & (1U << rate)) && !(s_Protection && (unsigned)rate >= 8);
+	return RateSupported(Index) && !(s_Ht && (unsigned)rate >= 8 && !WifiMacRateHt(rate));
 }
 
 // Highest usable rate at or below Index, the lowest usable rate if none
@@ -201,7 +221,7 @@ static unsigned RateBase(void)
 
 	for (i = 0; i < STA_RATE_COUNT; i++)
 	{
-		if (RateUsable(i) && (s_BasicRates & (1U << s_RateLadder[i])))
+		if (RateSupported(i) && (s_BasicRates & (1UL << s_RateLadder[i])))
 		{
 			return i;
 		}
@@ -319,6 +339,9 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	s_pMac = pMacEngine;
 	s_Pmf = Pmf;
 	s_Sequence = 0;
+	s_QosSequence = 0;
+	s_Qos = false;
+	s_Ht = false;
 	memcpy(s_Mac, pMac, 6);
 	memcpy(s_Bssid, pBssid, 6);
 	s_Rates = Rates;
@@ -338,6 +361,21 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	{
 		s_Random = 1;
 	}
+}
+
+void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs)
+{
+	s_Qos = Qos;
+	s_Ht = Qos && HtMcs != 0;
+	if (s_Ht)
+	{
+		s_Rates |= (uint32_t)HtMcs << WIFI_MAC_RATE_MCS0;
+	}
+	s_Rate = RateDown(STA_RATE_START);
+	s_RateSuccesses = 0;
+	s_RateFailures = 0;
+	s_RateUp = STA_RATE_UP;
+	s_RateProbe = false;
 }
 
 void Esp32WifiFrameErp(uint8_t Erp)
@@ -431,23 +469,34 @@ bool Esp32WifiFrameKeysReady(void)
 	return s_Ptk.bValid && (!s_Pmf || s_Igtk[0].bValid || s_Igtk[1].bValid);
 }
 
+// 26 bytes for QoS data, with the QoS control field, 24 otherwise
+static size_t HeaderLength(const uint8_t *pFrame)
+{
+	return (pFrame[0] & 0x8CU) == 0x88U ? 26 : 24;
+}
+
+// QoS data takes TID 0, normal ACK, no A-MSDU, and the sequence number of
+// that TID. Other frames share one sequence number.
 static void Header(uint8_t *pFrame, uint8_t Type, uint8_t Flags, const uint8_t *pThird)
 {
-	memset(pFrame, 0, 24);
+	bool qos = (Type & 0x8CU) == 0x88U;
+	uint16_t *sequence = qos ? &s_QosSequence : &s_Sequence;
+
+	memset(pFrame, 0, qos ? 26 : 24);
 	pFrame[0] = Type;
 	pFrame[1] = Flags;
 	// The duration is set for each transmission, from its rate
 	memcpy(pFrame + 4, s_Bssid, 6);
 	memcpy(pFrame + 10, s_Mac, 6);
 	memcpy(pFrame + 16, pThird, 6);
-	pFrame[22] = (uint8_t)(s_Sequence << 4);
-	pFrame[23] = (uint8_t)(s_Sequence >> 4);
-	s_Sequence = (s_Sequence + 1) & 0xFFF;
+	pFrame[22] = (uint8_t)(*sequence << 4);
+	pFrame[23] = (uint8_t)(*sequence >> 4);
+	*sequence = (*sequence + 1) & 0xFFF;
 }
 
 static bool Protect(StaTx_t *pTx)
 {
-	uint8_t *iv = pTx->Frame + 24;
+	uint8_t *iv = pTx->Frame + HeaderLength(pTx->Frame);
 	unsigned i;
 
 	if (!s_Ptk.bValid || s_Ptk.TxPn == 0xFFFFFFFFFFFFULL)
@@ -474,9 +523,9 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 {
 	StaTx_t *tx;
 	uint8_t *body;
+	size_t header;
 	size_t plainLength;
 	bool protect = s_Ptk.bValid;
-	static const uint8_t llc[] = {0xAA, 0xAA, 3, 0, 0, 0};
 
 	if (!s_pMac || !pData || Length < 14 || Length > NET_INTRF_FRAME_SIZE ||
 		!Esp32WifiStaAssociated() || (!Eapol && !Esp32WifiStaAuthorized()) ||
@@ -488,11 +537,12 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 	}
 	tx = &s_Tx[(s_Head + s_Count) % STA_TX_COUNT];
 	*tx = {};
-	Header(tx->Frame, 0x08, 1, pData);
-	body = tx->Frame + 24 + (protect ? 8 : 0);
-	memcpy(body, llc, sizeof(llc));
+	Header(tx->Frame, s_Qos ? 0x88 : 0x08, 1, pData);
+	header = HeaderLength(tx->Frame);
+	body = tx->Frame + header + (protect ? 8 : 0);
+	memcpy(body, s_Llc, sizeof(s_Llc));
 	memcpy(body + 6, pData + 12, Length - 12);
-	plainLength = 24 + 8 + Length - 14;
+	plainLength = header + 8 + Length - 14;
 	tx->Length = plainLength + (protect ? 8 : 0);
 	tx->bCcmp = protect;
 	tx->bBase = Eapol;
@@ -679,6 +729,60 @@ static bool Bip(const uint8_t *pFrame, size_t Length)
 	return true;
 }
 
+// One MSDU from the AP, LLC/SNAP header first: EAPOL to the key exchange,
+// anything else to IP when protected and authorized
+static void Msdu(const uint8_t *pDa, const uint8_t *pSa, const uint8_t *pBody, size_t Length,
+	bool Group, bool Protected)
+{
+	bool eapol;
+
+	if (Length < 8 || Length > NET_INTRF_FRAME_SIZE - 6 || memcmp(pBody, s_Llc, 6))
+	{
+		return;
+	}
+	eapol = pBody[6] == 0x88 && pBody[7] == 0x8E;
+	if (eapol && !Group && Esp32WifiStaAssociated())
+	{
+		Esp32WifiStaEapol(pBody + 8, Length - 8);
+	}
+	else if (!eapol && Protected && Esp32WifiStaAuthorized())
+	{
+		memcpy(s_Plain, pDa, 6);
+		memcpy(s_Plain + 6, pSa, 6);
+		memcpy(s_Plain + 12, pBody + 6, Length - 6);
+		Esp32WifiReceive(s_Plain, Length + 6);
+	}
+}
+
+// Protected A-MSDU: subframes of destination, source, MSDU length (big
+// endian) and MSDU, each but the last padded to four bytes
+static void Amsdu(const uint8_t *pBody, size_t Length, bool Group)
+{
+	size_t pos = 0;
+	size_t msdu;
+
+	// The A-MSDU flag is not authenticated. An MSDU taken for an A-MSDU would
+	// start with its LLC header as the first destination: drop such a frame.
+	if (Length >= 6 && !memcmp(pBody, s_Llc, 6))
+	{
+		return;
+	}
+	while (pos + 14 <= Length)
+	{
+		msdu = ((size_t)pBody[pos + 12] << 8) | pBody[pos + 13];
+		if (msdu > Length - pos - 14)
+		{
+			return;
+		}
+		// Destination: a group address in a group frame, else this station
+		if (Group ? (pBody[pos] & 1) != 0 : !memcmp(pBody + pos, s_Mac, 6))
+		{
+			Msdu(pBody + pos, pBody + pos + 6, pBody + pos + 14, msdu, Group, true);
+		}
+		pos = (pos + 14 + msdu + 3) & ~(size_t)3;
+	}
+}
+
 void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 {
 	const uint8_t *frame = pView->pFrame;
@@ -693,8 +797,7 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 	bool data;
 	bool group;
 	bool protectedFrame;
-	bool eapol;
-	static const uint8_t llc[] = {0xAA, 0xAA, 3, 0, 0, 0};
+	bool amsdu = false;
 
 	if (pView->Length < 24 || (frame[0] & 3) || (frame[1] & 0x84) || (frame[22] & 15))
 	{
@@ -725,9 +828,11 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 	if (data && subtype == 8)
 	{
 		header = 26;
-		if (pView->Length < header || (frame[24] & 0x80))
+		// An HT station accepts A-MSDU; a legacy association has none
+		amsdu = pView->Length >= header && (frame[24] & 0x80) != 0;
+		if (pView->Length < header || (amsdu && !s_Ht))
 		{
-			return; // A-MSDU was not negotiated by this legacy station.
+			return;
 		}
 		tid = frame[24] & 15;
 	}
@@ -767,23 +872,16 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 		body += 8;
 		length -= 8;
 	}
-	if (data)
+	if (data && amsdu)
 	{
-		eapol = length >= 8 && body[6] == 0x88 && body[7] == 0x8E;
-		if (length >= 8 && length <= NET_INTRF_FRAME_SIZE - 6 && !memcmp(body, llc, 6))
+		if (protectedFrame && Esp32WifiStaAuthorized())
 		{
-			if (eapol && !group && Esp32WifiStaAssociated())
-			{
-				Esp32WifiStaEapol(body + 8, length - 8);
-			}
-			else if (!eapol && protectedFrame && Esp32WifiStaAuthorized())
-			{
-				memcpy(s_Plain, frame + 4, 6);
-				memcpy(s_Plain + 6, frame + 16, 6);
-				memcpy(s_Plain + 12, body + 6, length - 6);
-				Esp32WifiReceive(s_Plain, length + 6);
-			}
+			Amsdu(body, length, group);
 		}
+	}
+	else if (data)
+	{
+		Msdu(frame + 4, frame + 16, body, length, group, protectedFrame);
 	}
 	else if (subtype == 10 || subtype == 12 || subtype == 13)
 	{

@@ -248,21 +248,29 @@ library project in IOcomposer before the example.
 ### Supported station profile
 
 The first native profile is a single always-awake 2.4 GHz station, channels
-1..11, 20 MHz, legacy unaggregated frames. The selected AP must permit the
-1 Mbps rate; an AP configured to exclude legacy rates is refused. Management and
-EAPOL frames go at the lowest basic rate of the AP. Data frames start at
-12 Mbps, or the highest rate of the AP below it, and the rate follows the ACKs
-(AARF): it rises one step after ten frames acknowledged at their first
-transmission, up to eighty after a raise that failed, and falls after two that
-were not. A frame that gets no ACK is sent up to seven times in all: twice at
+1..11, 20 MHz, one frame at a time (no A-MPDU). The selected AP must permit the
+1 Mbps rate; an AP configured to exclude legacy rates is refused. When the AP
+has HT Capabilities and the WMM Parameter element, the station asks for 802.11n
+(HT) and WMM. If the AP takes them, data frames are QoS data, TID 0, and use HT
+MCS 0 to 7 (one spatial stream, long guard interval, 6.5 to 65 Mbps) in place
+of the OFDM rates. ADDBA requests are refused, so the AP sends single frames
+too; A-MSDU frames from the AP are received. Otherwise the station uses the
+802.11b/g rates and non-QoS data. Management and EAPOL frames go at the lowest
+basic rate of the AP. Data frames start at MCS 1 (13 Mbps) on an HT association
+and at 12 Mbps otherwise, or the highest rate of the AP below it, and the rate
+follows the ACKs (AARF): it rises one step after ten frames acknowledged at
+their first transmission, up to eighty after a raise that failed, and falls
+after two that were not. A frame that gets no ACK is sent up to seven times in all: twice at
 the rate, twice at the rate below, then at the lowest rate. Its backoff is
 drawn from a window of 15 slots for the first transmission, doubled for each
-one after it, up to 1023. While the AP asks for ERP protection, the station
+one after it, up to 1023, after AIFSN 2, for every frame: the WMM parameters of
+the AP are not applied. While the AP asks for ERP protection, the station
 uses only DSSS and CCK rates, up to 11 Mbps. 2, 5.5 and 11 Mbps use the short
 preamble when the AP capability allows it and its ERP element does not ask for
 the long one.
-The association advertises the legacy rate set and no HT/HE/WMM, aggregation,
-power-save, roaming or coexistence capability. There is no SoftAP or simultaneous
+The association advertises the 802.11b/g rate set, HT and WMM as above, and no
+HE, block ack, short guard interval, 40 MHz, power-save (U-APSD), roaming or
+coexistence capability. There is no SoftAP or simultaneous
 BLE/Wi-Fi support in this profile.
 
 Connections require WPA2-Personal with CCMP for both pairwise and group data.

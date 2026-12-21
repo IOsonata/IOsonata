@@ -51,7 +51,8 @@ the running SYSTIMER. The station keeps the foreground queue active while
 connected and does not implement CPU sleep or Wi-Fi power saving.
 
 Use a 2.4 GHz WPA2-CCMP AP on channel 1..11 with the legacy 1 Mbps rate enabled.
-The initial native MAC uses 20 MHz and unaggregated legacy frames. PMF is
+The native station uses 20 MHz and one frame at a time, with 802.11n and WMM
+when the AP has both. PMF is
 supported. See the [native profile](../../../../../../docs/networking.md#esp32-c6-wi-fi).
 
 An ordinary AP disconnect prints its reason and retries association after 30

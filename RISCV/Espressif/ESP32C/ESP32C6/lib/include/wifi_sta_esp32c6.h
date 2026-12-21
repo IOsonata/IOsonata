@@ -25,6 +25,10 @@ void Esp32WifiStaEapolDone(const uint8_t *pData, size_t Length, bool Failed);
 // Barker_Preamble_Mode (bit 2) DSSS and CCK use the long preamble.
 void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf,
 	uint16_t Rates, uint16_t BasicRates, bool ShortPreamble, uint8_t Erp);
+// Association accepted. Qos: WMM, data frames are QoS data. HtMcs: MCS 0 to
+// 7 of the AP (bit n for MCS n) for an HT association, zero otherwise; HT
+// needs Qos. Data frames then use these MCS in place of the OFDM rates.
+void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs);
 // ERP element of a beacon of the AP
 void Esp32WifiFrameErp(uint8_t Erp);
 void Esp32WifiFrameClear(void);

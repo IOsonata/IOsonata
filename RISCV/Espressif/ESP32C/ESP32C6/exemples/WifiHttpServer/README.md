@@ -54,8 +54,8 @@ routes, so use a network that is trusted.
   and the server takes new ones once the IP service is back.
 - The address comes from DHCP. `HTTP_DEMO_DHCP` and the static address apply to
   Ethernet only.
-- The station sends data frames at a rate that follows the ACKs, from 12 Mbps,
-  up to 54 Mbps; see the [station profile](../../../../../../docs/networking.md#supported-station-profile).
+- The station sends data frames at a rate that follows the ACKs, from 12 Mbps
+  up to 54 Mbps, or with 802.11n from 13 up to 65 Mbps; see the [station profile](../../../../../../docs/networking.md#supported-station-profile).
 
 ## Board checks
 

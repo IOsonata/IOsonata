@@ -137,10 +137,11 @@ class Machine:
         assert self.get('test_key_mask') & 16 and not self.get('test_key_pending')
         frame = self.tx()
         key = self.read('test_keys', 80)[64:80]
-        iv = frame[24:32]
+        h = hlen(frame)
+        iv = frame[h:h + 8]
         pn = int.from_bytes(iv[:2] + iv[4:], 'little')
         assert pn and iv[2:4] == b'\0\x20'
-        encrypted = ccmp(frame[:24], frame[32:], key, pn)
+        encrypted = ccmp(frame[:h], frame[h + 8:], key, pn)
         self.put('test_tx', encrypted)
         self.put('test_tx_len', struct.pack('<I', len(encrypted)))
 
@@ -186,6 +187,11 @@ def header(fc, dst=MAC, third=AP, seq=0):
     return struct.pack('<HH', fc, 314) + dst + AP + third + struct.pack('<H', seq << 4)
 
 
+def hlen(frame):
+    # QoS data has the two-byte QoS control field
+    return 26 if frame[0] & 0x8c == 0x88 else 24
+
+
 def rsn(pmf=False, sha256=False):
     return bytes.fromhex('30140100000fac040100000fac040100000fac') + bytes([6 if sha256 else 2]) + struct.pack('<H', 0x80 if pmf else 0)
 
@@ -196,14 +202,25 @@ RATES_G = b'\x82\x84\x8b\x96\x0c\x12\x18\x24', b'\x30\x48\x60\x6c'
 # MAC rate codes
 R1, R2, R5, R11, R6, R9, R12, R18, R24 = 0x00, 0x01, 0x02, 0x03, 0x0b, 0x0f, 0x0a, 0x0e, 0x09
 R11S = 0x07  # 11 Mbps, short preamble
+M0, M1, M2, M3 = 0x10, 0x11, 0x12, 0x13  # HT MCS 0 to 3
 CAP = 0x431  # ESS, privacy, short preamble, short slot
+# AP elements: HT Capabilities (MCS 0 to 7) and WMM Parameter (AC_BE AIFSN 3)
+AP_HT = bytes([45, 26]) + struct.pack('<H', 0x016c) + b'\x17\xff' + bytes(22)
+AP_WMM = bytes([221, 24, 0, 0x50, 0xf2, 2, 1, 1, 0x80, 0, 3, 0xa4, 0, 0, 0x27, 0xa4, 0, 0,
+                0x42, 0x43, 0x5e, 0, 0x62, 0x32, 0x2f, 0])
+# Station elements of an HT association request
+STA_HT = bytes([45, 26, 0x0c, 0, 0, 0xff]) + bytes(22)
+STA_WMM = bytes([221, 7, 0, 0x50, 0xf2, 2, 0, 1, 0])
 
 
-def beacon(pmf=False, sha256=False, rates=(RATES_B, b''), erp=None, cap=CAP):
+def beacon(pmf=False, sha256=False, rates=(RATES_B, b''), erp=None, cap=CAP, ht=False, wmm=None):
     body = b'\x00\x04IEEE\x01' + bytes([len(rates[0])]) + rates[0] + b'\x03\x01\x01'
     if erp is not None: body += bytes([42, 1, erp])
     if rates[1]: body += bytes([50, len(rates[1])]) + rates[1]
-    return header(0x80, bytes([255]) * 6) + bytes(8) + struct.pack('<HH', 100, cap) + body + rsn(pmf, sha256)
+    body += rsn(pmf, sha256)
+    if ht: body += AP_HT
+    if ht if wmm is None else wmm: body += AP_WMM
+    return header(0x80, bytes([255]) * 6) + bytes(8) + struct.pack('<HH', 100, cap) + body
 
 
 def ccmp(frame, body, key, pn, keyid=0):
@@ -217,10 +234,15 @@ def ccmp(frame, body, key, pn, keyid=0):
 
 
 def plaintext(frame, key):
-    c = frame[24:32]
+    h = hlen(frame)
+    c = frame[h:h + 8]
     pn = int.from_bytes(c[:2] + c[4:], 'little')
     aad = bytes([frame[0] & 0x8f if frame[0] & 12 == 8 else frame[0], (frame[1] & 0xc7) | 0x40]) + frame[4:22] + bytes([frame[22] & 15, 0])
-    return pn, AESCCM(key, tag_length=8).decrypt(bytes([0x10 if frame[0] & 12 == 0 else 0]) + frame[10:16] + pn.to_bytes(6, 'big'), frame[32:], aad)
+    priority = 0x10 if frame[0] & 12 == 0 else 0
+    if h == 26:
+        priority = frame[24] & 15
+        aad += bytes([priority, 0])
+    return pn, AESCCM(key, tag_length=8).decrypt(bytes([priority]) + frame[10:16] + pn.to_bytes(6, 'big'), frame[h + 8:], aad)
 
 
 def resent(m, result):
@@ -236,14 +258,16 @@ def resent(m, result):
     return again
 
 
-def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RATES_B, b''), erp=None, cap=CAP):
+def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RATES_B, b''), erp=None, cap=CAP,
+              ht=False, wmm=None, ht_response=True):
     assert m.call('test_init') == 1
     if ip_start:
         assert m.call('test_ip_start') == 1
         m.put('test_radio_auto', struct.pack('<I', 0))
         m.call('test_ip_tick', 60000)  # Console credential entry before link-up.
     assert m.call('test_connect') == 1
-    m.receive(beacon(pmf, sha256, rates, erp, cap))
+    m.receive(beacon(pmf, sha256, rates, erp, cap, ht, wmm))
+    asked = ht and (ht if wmm is None else wmm)
     # Finish any directed-SSID probe before switching to station receive policy.
     if m.get('test_tx_count'): m.call('test_done', 0)
     m.advance(300001)
@@ -256,22 +280,35 @@ def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RA
     m.receive(header(0xb0) + struct.pack('<HHH', 0, 2, 0))
     assert m.tx()[0] == 0x00
     assert b'IEEE' in m.tx() and rsn(pmf)[2:18] in m.tx()
+    # HT Capabilities and WMM Information only when the AP has both
+    assert m.tx().endswith(STA_HT + STA_WMM) == asked and (bytes([45, 26]) in m.tx()) == asked
     if retry:
         resent(m, 1 << 12)
         assert not m.get('test_disconnected')
     m.call('test_done', 0)
-    m.receive(header(0x10) + struct.pack('<HHH', 0x431, 0, 0xc001))
+    log = m.get('test_log_len')
+    response = header(0x10) + struct.pack('<HHH', 0x431, 0, 0xc001)
+    if asked and ht_response: response += AP_WMM + AP_HT
+    m.receive(response)
+    text = m.read('test_log_text', m.get('test_log_len'))[log:]
+    expected = b'HT 20 MHz, WMM' if asked and ht_response else b'legacy'
+    assert b'Wi-Fi associated: AID=1 ' + expected in text, text
     assert m.call('test_link') == 0
 
 
-def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False):
+def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False, qos=False):
     pmk = hashlib.pbkdf2_hmac('sha1', b'password', b'IEEE', 4096, 32)
     anonce = bytes(range(32, 64))
     gtk = bytes(range(0xa0, 0xb0))
     llc = b'\xaa\xaa\x03\0\0\0\x88\x8e'
-    m.receive(header(0x208, third=AP) + llc + packet(0x008b if sha256 else 0x008a, 1, anonce))
-    reply = m.tx()[32:]
-    assert m.tx()[24:32] == llc, m.tx().hex()
+    # On a WMM association the AP sends EAPOL as QoS data, TID 7, and the
+    # station answers with QoS data, TID 0.
+    ap = header(0x288, third=AP) + b'\x07\0' if qos else header(0x208, third=AP)
+    m.receive(ap + llc + packet(0x008b if sha256 else 0x008a, 1, anonce))
+    h = 26 if qos else 24
+    assert hlen(m.tx()) == h and (not qos or m.tx()[24:26] == b'\0\0')
+    reply = m.tx()[h + 8:]
+    assert m.tx()[h:h + 8] == llc, m.tx().hex()
     snonce = reply[17:49]
     seed = min(MAC, AP) + max(MAC, AP) + min(anonce, snonce) + max(anonce, snonce)
     ptk = b''.join(hmac.digest(pmk, b'Pairwise key expansion\0' + seed + bytes([n]), 'sha1') for n in range(4))[:48]
@@ -295,7 +332,7 @@ def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False):
     msg[81:97] = eapol_mic(msg)
     if badmic: msg[81] ^= 1
     before = m.get('test_tx_count')
-    m.receive(header(0x208) + llc + msg)
+    m.receive((header(0x288) + b'\x07\0' if qos else header(0x208)) + llc + msg)
     assert m.call('test_link') == 0
     if badmic:
         assert m.get('test_tx_count') == before
@@ -304,8 +341,8 @@ def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False):
     # Validate the actual fourth message before giving its radio completion.
     # A local authorized state alone does not establish an AP accepted M4.
     final = m.tx()
-    assert final[:2] == b'\x08\x01' and final[24:32] == llc
-    reply = bytearray(final[32:])
+    assert final[:2] == (b'\x88\x01' if qos else b'\x08\x01') and final[h:h + 8] == llc
+    reply = bytearray(final[h + 8:])
     mic = bytes(reply[81:97])
     reply[81:97] = bytes(16)
     assert mic == eapol_mic(reply)
@@ -377,6 +414,7 @@ def check(elf):
     print('Authentication/association frames without ACK sent again with the Retry bit PASS')
     retry_check(elf)
     rate_check(elf)
+    ht_check(elf)
     scan_check(elf)
     m = Machine(elf)
     associate(m, True, True)
@@ -388,6 +426,7 @@ def check(elf):
     hardware_key_check(elf)
     ip_check(elf)
     ip_check(elf, ip_start=True)
+    ip_check(elf, ht=True)
     dhcp_silence_check(elf)
     rx_diagnostics_check(elf)
     print(f'{cases} native association/WPA/CCMP/Ethernet/cleanup checks PASS; hardware NOT RUN')
@@ -585,6 +624,116 @@ def rate_check(elf):
           'backoff from a doubling window PASS')
 
 
+def ht_check(elf):
+    ethernet = PEER + MAC + b'\x08\0' + bytes(range(80))
+    payload = b'\xaa\xaa\x03\0\0\0\x08\0' + bytes(range(80))
+    msdu = b'\xaa\xaa\x03\0\0\0\x08\0' + bytes(range(100))
+
+    def send(m, rate, fc=0x88):
+        m.put('test_packet', ethernet)
+        assert m.call('test_send', len(ethernet)) == len(ethernet)
+        assert m.tx()[0] == fc and m.get('test_tx_rate') == rate, (m.tx()[:2].hex(), hex(m.get('test_tx_rate')))
+
+    def run(m, rate, count):
+        for _ in range(count):
+            send(m, rate)
+            m.call('test_done', 0)
+
+    def subframe(da, sa, data, last=False):
+        sub = da + sa + struct.pack('>H', len(data)) + data
+        return sub if last else sub + bytes((-len(sub)) & 3)
+
+    # HT and WMM: data as QoS data, TID 0, from MCS 1, up one step after ten
+    # frames; two transmissions at the rate, two below, then 1 Mbps. EAPOL and
+    # management stay at the lowest basic rate.
+    m = Machine(elf)
+    associate(m, rates=RATES_G, ht=True)
+    ptk, gtk = handshake(m, qos=True)
+    key = ptk[32:]
+    assert m.get('test_tx_rate') == R1  # Message 4.
+    assert struct.unpack('<H', m.tx()[22:24])[0] >> 4 == 1  # QoS sequence: M2 0, M4 1.
+    send(m, M1)
+    assert m.tx()[1] == 0x41 and m.tx()[24:26] == b'\0\0'
+    assert struct.unpack('<H', m.tx()[22:24])[0] >> 4 == 2
+    assert plaintext(m.tx(), key) == (1, payload)
+    m.call('test_done', 0)
+    run(m, M1, 9)
+    run(m, M2, 1)  # The raised rate held.
+    send(m, M2)
+    seen = [m.get('test_tx_rate')]
+    for _ in range(TX_ATTEMPTS - 1):
+        m.call('test_tx_result', TX_NO_ACK)
+        seen.append(m.get('test_tx_rate'))
+    assert seen == [M2, M2, M1, M1, R1, R1, R1], [hex(x) for x in seen]
+    m.call('test_tx_result', TX_NO_ACK)
+    # QoS data from the AP, single and A-MSDU. An A-MSDU subframe for another
+    # station is dropped; a frame whose first destination is an LLC header is
+    # an MSDU taken for an A-MSDU and is dropped whole.
+    pn = 1
+    m.receive(ccmp(header(0x4288, third=PEER) + b'\x05\0', payload, key, pn))
+    assert m.call('test_read') == len(ethernet)
+    peer2 = bytes.fromhex('020000000004')
+    other = bytes.fromhex('020000000099')
+    body = subframe(MAC, PEER, msdu) + subframe(other, PEER, msdu) + subframe(MAC, peer2, msdu[:50], True)
+    pn += 1
+    m.receive(ccmp(header(0x4288, third=AP) + b'\x80\0', body, key, pn))
+    assert m.call('test_read') == 114 and m.read('test_rx_frame', 114) == MAC + PEER + b'\x08\0' + bytes(range(100))
+    assert m.call('test_read') == 56 and m.read('test_rx_frame', 56) == MAC + peer2 + b'\x08\0' + bytes(range(42))
+    assert m.call('test_read') == 0
+    # An MSDU built so that, read as an A-MSDU, a later subframe is for this
+    # station: its first destination is the LLC header.
+    first = b'\xaa\xaa\x03\0\0\0\x08\0\x45\0\0\0' + struct.pack('>H', 10) + bytes(10)
+    pn += 1
+    m.receive(ccmp(header(0x4288, third=AP) + b'\x80\0', first + subframe(MAC, PEER, msdu, True), key, pn))
+    assert m.call('test_read') == 0
+    # Group A-MSDU, GTK
+    m.receive(ccmp(header(0x4288, dst=bytes([255]) * 6, third=AP) + b'\x80\0',
+                   subframe(bytes([255]) * 6, PEER, msdu, True), gtk, 1, 1))
+    assert m.call('test_read') == 114
+    # ADDBA request: refused with status 37, dialog token, parameters and
+    # timeout of the request. Management keeps its own sequence numbers.
+    m.receive(header(0xd0) + bytes([3, 0, 9, 0x02, 0x10, 0x88, 0x13, 0x10, 0]))
+    assert m.tx()[0] == 0xd0 and m.tx()[24:] == bytes([3, 1, 9, 37, 0, 0x02, 0x10, 0x88, 0x13])
+    assert struct.unpack('<H', m.tx()[22:24])[0] >> 4 == 2  # Authentication 0, association 1.
+    assert m.get('test_tx_rate') == R1
+    m.call('test_done', 0)
+    # ERP protection: CCK only
+    m.receive(beacon(rates=RATES_G, erp=2, ht=True))
+    run(m, R11S, 1)
+    m.receive(beacon(rates=RATES_G, erp=0, ht=True))
+    run(m, R11S, 10)
+    run(m, M1, 1)
+    assert m.call('test_stop') == 1
+    # PMF: the ADDBA request must be protected, and so is the response.
+    m = Machine(elf)
+    associate(m, True, rates=RATES_G, ht=True)
+    before = m.get('test_tx_count')
+    m.receive(header(0xd0) + bytes([3, 0, 9, 0x02, 0x10, 0, 0, 0x10, 0]))  # Before the keys
+    assert m.get('test_tx_count') == before
+    ptk, _ = handshake(m, True, qos=True)
+    before = m.get('test_tx_count')
+    m.receive(header(0xd0) + bytes([3, 0, 9, 0x02, 0x10, 0, 0, 0x10, 0]))
+    assert m.get('test_tx_count') == before
+    m.receive(ccmp(header(0x40d0), bytes([3, 0, 9, 0x02, 0x10, 0, 0, 0x10, 0]), ptk[32:], 1))
+    assert m.tx()[:2] == b'\xd0\x40' and plaintext(m.tx(), ptk[32:])[1] == bytes([3, 1, 9, 37, 0, 2, 0x10, 0, 0])
+    m.call('test_done', 0)
+    assert m.call('test_stop') == 1
+    # No HT: AP without WMM, or AP that does not take HT. A-MSDU is dropped.
+    for wmm, response in ((False, True), (True, False)):
+        m = Machine(elf)
+        associate(m, rates=RATES_G, ht=True, wmm=wmm, ht_response=response)
+        ptk, _ = handshake(m)
+        send(m, R12, 0x08)
+        m.call('test_done', 0)
+        m.receive(ccmp(header(0x4288, third=AP) + b'\x80\0', subframe(MAC, PEER, msdu, True), ptk[32:], 1))
+        assert m.call('test_read') == 0
+        m.receive(ccmp(header(0x4288, third=PEER) + b'\0\0', payload, ptk[32:], 2))
+        assert m.call('test_read') == len(ethernet)
+        assert m.call('test_stop') == 1
+    print('HT and WMM: association elements, QoS data TID 0, MCS rates, A-MSDU receive, '
+          'ADDBA refused, ERP protection, legacy when the AP has no WMM or does not take HT PASS')
+
+
 def rx_diagnostics_check(elf):
     m = Machine(elf)
     associate(m)
@@ -684,7 +833,7 @@ class IpPeer:
 
     def tx(self, cpu, address, size, data):
         frame = self.m.tx()
-        if frame[0] != 8: return
+        if frame[0] not in (0x08, 0x88): return
         pn, body = plaintext(frame, self.key)
         assert body[:6] == bytes.fromhex('aaaa03000000')
         reply = self.peer.reply(frame[16:22] + MAC + body[6:])
@@ -702,10 +851,10 @@ class IpPeer:
         for _ in range((ms + 9) // 10): self.m.call('test_ip_tick', 10)
 
 
-def ip_check(elf, ip_start=False):
+def ip_check(elf, ip_start=False, ht=False):
     m = Machine(elf)
-    associate(m, ip_start=ip_start)
-    ptk, gtk = handshake(m)
+    associate(m, ip_start=ip_start, rates=RATES_G if ht else (RATES_B, b''), ht=ht)
+    ptk, gtk = handshake(m, qos=ht)
     peer = IpPeer(m, ptk, gtk)
     peer.peer.dhcp_broadcast = not ip_start
     if ip_start:
@@ -717,7 +866,7 @@ def ip_check(elf, ip_start=False):
     for i in range(1500):
         peer.pump(10)
         if i % 100 == 0:
-            m.receive(beacon())
+            m.receive(beacon(rates=RATES_G if ht else (RATES_B, b''), ht=ht))
         if m.call('test_ip_ready'): break
     assert m.call('test_ip_ready') == 1, m.read('test_log_text', m.get('test_log_len')).decode()
     assert m.call('test_ip_address') == 1 and m.read('test_ip_data', 4) == bytes((192, 168, 1, 50))
@@ -739,7 +888,8 @@ def ip_check(elf, ip_start=False):
         assert m.call('test_ip_tcp_read') == len(data)
         assert m.read('test_ip_data', len(data)) == data
     assert m.call('test_ip_close') == 1
-    print(f'Native encrypted path -> lwIP: DHCP, ARP, DNS, 5 UDP and 2 TCP echoes PASS; IP before association={ip_start}, broadcast DHCP={peer.peer.dhcp_broadcast}')
+    print(f'Native encrypted path -> lwIP: DHCP, ARP, DNS, 5 UDP and 2 TCP echoes PASS; IP before association={ip_start}, '
+          f'broadcast DHCP={peer.peer.dhcp_broadcast}, HT={ht}')
 
 
 def dhcp_silence_check(elf):
