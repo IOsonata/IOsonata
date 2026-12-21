@@ -67,11 +67,15 @@ MEMORY
      *   DRAM write alias : 0x3FC80000
      *   IRAM exec alias  : 0x40380000
      * ResetEntry copies .iram.text through __iram_data_start__ and mtvec
-     * points at the executable alias. */
-    IRAM   (RWX) : ORIGIN = 0x40380000, LENGTH = 0x4000
+     * points at the executable alias.
+     *
+     * 32 KiB: the Bluetooth controller and PHY archives place up to
+     * 29.5 KB of code here (.iram1 of libbtdm_app.a and libphy.a). */
+    IRAM   (RWX) : ORIGIN = 0x40380000, LENGTH = 0x8000
 
-    /* Main SRAM - leave the first 16 KiB for .iram.text above. */
-    RAM    (RW)  : ORIGIN = 0x3FC84000, LENGTH = 0x4C000
+    /* Main SRAM - leave the first 32 KiB for .iram.text above. The end
+     * stays at 0x3FCD0000, below the ROM data. */
+    RAM    (RW)  : ORIGIN = 0x3FC88000, LENGTH = 0x48000
 }
 
 /* RESET_VECTOR: where ResetEntry must live.  Direct Boot magic occupies
