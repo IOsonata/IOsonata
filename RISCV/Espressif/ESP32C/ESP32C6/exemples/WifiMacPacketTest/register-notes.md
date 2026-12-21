@@ -233,6 +233,8 @@ ESP32-C6-DevKitC-1-N8.
   `+14AC` and the durations work at every rate. Two requests per rate do not
   tell whether 36, 48 and 54 Mbps failed on the radio link or otherwise.
 - `WifiHttpServer`, 2026-12-21: DHCP, page and status in a browser, ping with
-  small and 1400-byte payloads.
+  small and 1400-byte payloads. With the transmit rate following the ACKs, the
+  1400-byte replies came in 5 to 12 ms after the first one, against 16 to
+  32 ms when every frame went at 1 Mbps.
 - Not yet run: disconnect and reconnect, key renewal, management frame
   protection, PSK-SHA256, a second access point.
