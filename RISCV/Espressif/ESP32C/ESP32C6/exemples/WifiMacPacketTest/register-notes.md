@@ -277,6 +277,13 @@ ESP32-C6-DevKitC-1-N8.
   were read in place and transmit stopped zeroing the whole DMA buffer:
   page and LED button work, `ping -c 100 -s 1400` 100 of 100, 5.4 to
   21.6 ms, average 10.7 ms.
+- The same, 2026-12-22, with the access point's WMM channel access: HT and
+  WMM association, DHCP; `ping -c 100 -s 1400` 100 of 100, 5.1 to 101 ms
+  (one reply at 101 ms, the others at most 25 ms), average 11.1 ms;
+  `ping -i 0.01 -c 1000 -s 1400` (100 per second) 1000 of 1000, 4.4 to
+  22.5 ms, average 6.3 ms, median 5.7 ms. At this rate a frame arrives every
+  10 ms and the board answers within about 1 ms, so the receive buffers
+  hold one or two frames, not eight.
 - `WifiHttpServer`, 2026-12-21: DHCP, page and status in a browser, ping with
   small and 1400-byte payloads. With the transmit rate following the ACKs and
   the backoff drawn from the contention window, `ping -c 100 -s 1400`: 100 of
