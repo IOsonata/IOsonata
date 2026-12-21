@@ -167,6 +167,8 @@ retry limit. It does not send it again after a lifetime expiry or a key not
 found. If the pairwise key changes between two transmissions, the frame takes
 a packet number of the new key: a packet number of the old key is never used
 with the new key. The backoff of each transmission is the fixed one of `+D68`.
+The rate and the duration field are set for each transmission
+(`docs/networking.md`, supported station profile).
 
 ## Hardware CCMP
 

@@ -94,6 +94,10 @@ WifiMacFrameResult_t WifiMacAdvertisement(const uint8_t *pFrame, size_t Length,
 	WifiMacAdvertisement_t *pInfo);
 // True for a DSSS, CCK or OFDM rate code
 bool WifiMacRateValid(WIFI_MAC_RATE Rate);
+// Rate code of a value of the Supported Rates or Extended Supported Rates
+// element, in units of 500 kb/s without the basic bit 7. DSSS and CCK rates
+// are given with the long preamble. False for any other value.
+bool WifiMacRateFromUnits(uint8_t Units, WIFI_MAC_RATE *pRate);
 // Rate of the control response (ACK) to a frame sent at Rate: the highest
 // mandatory rate of the same modulation not above Rate, as C6
 // mac_tx_get_rts_rate. Short preamble answers with short preamble.

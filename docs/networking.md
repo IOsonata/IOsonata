@@ -248,8 +248,15 @@ library project in IOcomposer before the example.
 ### Supported station profile
 
 The first native profile is a single always-awake 2.4 GHz station, channels
-1..11, 20 MHz, legacy unaggregated frames and 1 Mbps transmit. The selected AP
-must permit the 1 Mbps rate; an AP configured to exclude legacy rates is refused.
+1..11, 20 MHz, legacy unaggregated frames. The selected AP must permit the
+1 Mbps rate; an AP configured to exclude legacy rates is refused. Management and
+EAPOL frames go at the lowest basic rate of the AP. Data frames start at
+12 Mbps, or the highest rate of the AP below it, and the rate follows the ACKs
+(AARF): it rises one step after ten frames acknowledged at their first
+transmission, up to eighty after a raise that failed, and falls after two that
+were not. A frame that gets no ACK is sent up to seven times in all: twice at
+the rate, twice at the rate below, then at the lowest rate. While the AP asks
+for ERP protection, the station uses only DSSS and CCK rates, up to 11 Mbps.
 The association advertises the legacy rate set and no HT/HE/WMM, aggregation,
 power-save, roaming or coexistence capability. There is no SoftAP or simultaneous
 BLE/Wi-Fi support in this profile.

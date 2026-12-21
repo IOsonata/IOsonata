@@ -55,8 +55,11 @@ typedef struct {
 	uint8_t Rsn[258];
 	uint16_t RsnLength;
 	uint16_t Capability;
+	uint16_t Rates;			// Bit (1 << WIFI_MAC_RATE)
+	uint16_t BasicRates;
 	bool bPmf;
 	bool bSha256;
+	bool bProtection;		// ERP Use_Protection
 	bool bUsable;
 } StaAp_t;
 
@@ -180,6 +183,23 @@ static bool Matches(const StaAp_t *pAp)
 		(!s_Network.bPmfRequired || pAp->bPmf);
 }
 
+// Use_Protection bit of the ERP element of a beacon or probe response
+static bool ErpProtection(const uint8_t *pFrame, size_t Length)
+{
+	size_t pos = 36;
+
+	while (pos + 2 <= Length && pFrame[pos + 1] <= Length - pos - 2)
+	{
+		if (pFrame[pos] == 42 && pFrame[pos + 1] >= 1)
+		{
+			return (pFrame[pos + 2] & 2) != 0;
+		}
+		pos += pFrame[pos + 1] + 2;
+	}
+
+	return false;
+}
+
 static void Advertisement(const WifiMacRxView_t *pView)
 {
 	WifiMacAdvertisement_t advertisement;
@@ -190,10 +210,9 @@ static void Advertisement(const WifiMacRxView_t *pView)
 	size_t length;
 	unsigned i;
 	unsigned slot;
-	bool rate1 = false;
 	bool validRates = true;
 	uint8_t rate;
-	static const uint8_t rates[] = {2, 4, 11, 22, 12, 18, 24, 36, 48, 72, 96, 108};
+	WIFI_MAC_RATE code;
 
 	if (WifiMacAdvertisement(p, pView->Length, &advertisement) != WIFI_MAC_FRAME_VALID ||
 		(advertisement.Channel && advertisement.Channel != s_Channel) ||
@@ -205,6 +224,7 @@ static void Advertisement(const WifiMacRxView_t *pView)
 		!memcmp(advertisement.Bssid, s_Peer.Public.Bssid, 6))
 	{
 		s_LastBeacon = Esp32WifiTime();
+		Esp32WifiFrameProtection(ErpProtection(p, pView->Length));
 	}
 	if (s_State != STA_SCAN)
 	{
@@ -255,8 +275,15 @@ static void Advertisement(const WifiMacRxView_t *pView)
 			for (i = 0; i < length; i++)
 			{
 				rate = p[pos + 2 + i];
-				rate1 |= (rate & 0x7F) == 2;
-				if ((rate & 0x80) && !memchr(rates, rate & 0x7F, sizeof(rates)))
+				if (WifiMacRateFromUnits(rate & 0x7F, &code))
+				{
+					ap.Rates |= 1U << code;
+					if (rate & 0x80)
+					{
+						ap.BasicRates |= 1U << code;
+					}
+				}
+				else if (rate & 0x80)
 				{
 					validRates = false;
 				}
@@ -264,8 +291,9 @@ static void Advertisement(const WifiMacRxView_t *pView)
 		}
 		pos += length + 2;
 	}
-	ap.bUsable &= rate1 && validRates && (ap.Capability & 0x11) == 0x11 &&
-		!(ap.Capability & 2);
+	ap.bProtection = ErpProtection(p, pView->Length);
+	ap.bUsable &= (ap.Rates & (1U << WIFI_MAC_RATE_1M)) && validRates &&
+		(ap.Capability & 0x11) == 0x11 && !(ap.Capability & 2);
 	// Once a real AP is observed, a directed-SSID probe can reveal a hidden
 	// network on this channel. Scanning remains passive without credentials.
 	s_Probe = s_Connecting && !s_Probed;
@@ -613,7 +641,8 @@ void Esp32WifiStaProcess(void)
 			return;
 		}
 		Esp32PhyMac(mac);
-		Esp32WifiFrameInit(&s_Crypto, mac, s_Peer.Public.Bssid, s_Peer.bPmf);
+		Esp32WifiFrameInit(&s_Crypto, mac, s_Peer.Public.Bssid, s_Peer.bPmf,
+			s_Peer.Rates, s_Peer.BasicRates, s_Peer.bProtection);
 		memcpy(link.StaAddr, mac, 6);
 		memcpy(link.ApAddr, s_Peer.Public.Bssid, 6);
 		link.pSsid = (const uint8_t *)s_Network.Ssid;

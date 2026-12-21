@@ -58,6 +58,35 @@ bool WifiMacRateValid(WIFI_MAC_RATE Rate)
 	return (unsigned)Rate <= WIFI_MAC_RATE_9M && Rate != 4;
 }
 
+bool WifiMacRateFromUnits(uint8_t Units, WIFI_MAC_RATE *pRate)
+{
+	WIFI_MAC_RATE rate;
+
+	switch (Units)
+	{
+		case 2:		rate = WIFI_MAC_RATE_1M; break;
+		case 4:		rate = WIFI_MAC_RATE_2M; break;
+		case 11:	rate = WIFI_MAC_RATE_5M5; break;
+		case 22:	rate = WIFI_MAC_RATE_11M; break;
+		case 12:	rate = WIFI_MAC_RATE_6M; break;
+		case 18:	rate = WIFI_MAC_RATE_9M; break;
+		case 24:	rate = WIFI_MAC_RATE_12M; break;
+		case 36:	rate = WIFI_MAC_RATE_18M; break;
+		case 48:	rate = WIFI_MAC_RATE_24M; break;
+		case 72:	rate = WIFI_MAC_RATE_36M; break;
+		case 96:	rate = WIFI_MAC_RATE_48M; break;
+		case 108:	rate = WIFI_MAC_RATE_54M; break;
+		default:	return false;
+	}
+	if (pRate == nullptr)
+	{
+		return false;
+	}
+	*pRate = rate;
+
+	return true;
+}
+
 WIFI_MAC_RATE WifiMacResponseRate(WIFI_MAC_RATE Rate)
 {
 	switch (Rate)

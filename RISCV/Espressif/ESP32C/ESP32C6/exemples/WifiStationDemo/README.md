@@ -9,7 +9,8 @@ MAC archive, WPA supplicant source or ESP-IDF SDK is used.
 ## What it supports
 
 - 2.4 GHz, channels 1 to 11, 20 MHz, legacy rates. The access point must allow
-  the 1 Mbps rate.
+  the 1 Mbps rate. Data frames are sent at a rate that follows the ACKs, up to
+  54 Mbps; management and EAPOL frames at the lowest basic rate.
 - WPA2-Personal with CCMP: PSK or PSK-SHA256 key management, with or without
   management frame protection. Password of 8 to 63 characters, or the PMK as
   64 hex digits.

@@ -19,7 +19,11 @@ void Esp32WifiStaUnprotected(void);
 void Esp32WifiStaEapol(const uint8_t *pData, size_t Length);
 void Esp32WifiStaEapolDone(const uint8_t *pData, size_t Length, bool Failed);
 
-void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf);
+// Rates and BasicRates: rates of the AP, bit (1 << WIFI_MAC_RATE). Protection:
+// the AP asks for ERP protection, so no OFDM frame is sent.
+void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf,
+	uint16_t Rates, uint16_t BasicRates, bool Protection);
+void Esp32WifiFrameProtection(bool Protection);
 void Esp32WifiFrameClear(void);
 void Esp32WifiFrameRx(const WifiMacRxView_t *pView);
 void Esp32WifiFrameTxDone(uint32_t Result, bool Ack);

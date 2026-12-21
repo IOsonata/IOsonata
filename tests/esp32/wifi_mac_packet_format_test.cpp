@@ -261,6 +261,35 @@ int main(void)
 			}
 		}
 	}
+	// Rate element values, 500 kb/s units, to rate codes
+	{
+		// Units, rate code
+		static const uint8_t pairs[12][2] = {
+			{2, 0x00}, {4, 0x01}, {11, 0x02}, {22, 0x03}, {12, 0x0B}, {18, 0x0F},
+			{24, 0x0A}, {36, 0x0E}, {48, 0x09}, {72, 0x0D}, {96, 0x08}, {108, 0x0C},
+		};
+		WIFI_MAC_RATE rate;
+		unsigned units;
+		unsigned k;
+
+		for (units = 0; units < 256; units++)
+		{
+			// Never returned: rates are given with the long preamble
+			rate = WIFI_MAC_RATE_11M_SHORT;
+			for (k = 0; k < 12 && pairs[k][0] != units; k++)
+			{
+			}
+			if (k < 12)
+			{
+				assert(WifiMacRateFromUnits((uint8_t)units, &rate) && rate == pairs[k][1]);
+				assert(!WifiMacRateFromUnits((uint8_t)units, nullptr));
+			}
+			else
+			{
+				assert(!WifiMacRateFromUnits((uint8_t)units, &rate) && rate == WIFI_MAC_RATE_11M_SHORT);
+			}
+		}
+	}
 	assert(!WifiMacRxView(nullptr, 100, &view));
 	assert(!WifiMacRxView(data, sizeof(data), nullptr));
 

@@ -42,6 +42,19 @@ SOFTWARE.
 // retry limit. The MAC sends a frame once per submission.
 #define STA_TX_ATTEMPTS 7
 
+// Rate of data frames (AARF). Ten frames in a row acknowledged at their first
+// transmission raise the rate by one step. If the first frame at the raised
+// rate is not acknowledged, the rate goes back and the number of frames needed
+// doubles, up to 80. Two frames in a row not acknowledged at their first
+// transmission lower the rate. A data frame is sent twice at the current rate,
+// twice at the rate below, then at the lowest rate. Management and EAPOL frames
+// use the lowest basic rate of the AP.
+#define STA_RATE_UP 10
+#define STA_RATE_UP_MAX 80
+#define STA_RATE_DOWN 2
+// Rate at association: 12 Mbps or the highest rate of the AP below it
+#define STA_RATE_START 6
+
 typedef struct {
 	uint8_t Key[16];
 	uint64_t RxPn[17];
@@ -55,9 +68,19 @@ typedef struct {
 	size_t EapolLength;
 	unsigned Attempts;
 	unsigned PtkGeneration;		// Pairwise key of the packet number in Frame
+	unsigned Rate;				// s_RateLadder index of the last transmission
 	bool bCcmp;
 	bool bProtected;			// Frame holds its packet number
+	bool bBase;					// Management or EAPOL frame: lowest basic rate
 } StaTx_t;
+
+// Data rates from the slowest
+static const WIFI_MAC_RATE s_RateLadder[] = {
+	WIFI_MAC_RATE_1M, WIFI_MAC_RATE_2M, WIFI_MAC_RATE_5M5, WIFI_MAC_RATE_6M,
+	WIFI_MAC_RATE_9M, WIFI_MAC_RATE_11M, WIFI_MAC_RATE_12M, WIFI_MAC_RATE_18M,
+	WIFI_MAC_RATE_24M, WIFI_MAC_RATE_36M, WIFI_MAC_RATE_48M, WIFI_MAC_RATE_54M,
+};
+#define STA_RATE_COUNT (sizeof(s_RateLadder) / sizeof(s_RateLadder[0]))
 static StaKey_t s_Ptk;
 static StaKey_t s_Gtk[4];
 static StaKey_t s_Igtk[2];
@@ -69,6 +92,14 @@ static unsigned s_Head;
 static unsigned s_Count;
 static uint16_t s_Sequence;
 static unsigned s_PtkGeneration;
+static uint16_t s_Rates;		// AP rates, bit (1 << WIFI_MAC_RATE)
+static uint16_t s_BasicRates;
+static unsigned s_Rate;			// s_RateLadder index of data frames
+static unsigned s_RateSuccesses;
+static unsigned s_RateFailures;
+static unsigned s_RateUp;
+static bool s_RateProbe;		// s_Rate was raised, no frame sent at it yet
+static bool s_Protection;
 static bool s_Busy;
 static bool s_Pmf;
 static MacEngine *s_pMac;
@@ -108,7 +139,132 @@ void Esp32WifiFrameClear(void)
 	s_Busy = false;
 }
 
-void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf)
+static bool RateUsable(unsigned Index)
+{
+	WIFI_MAC_RATE rate = s_RateLadder[Index];
+
+	// OFDM codes are 8 to 15. ERP protection would need RTS or CTS first.
+	return (s_Rates & (1U << rate)) && !(s_Protection && (unsigned)rate >= 8);
+}
+
+// Highest usable rate at or below Index, the lowest usable rate if none
+static unsigned RateDown(unsigned Index)
+{
+	unsigned i;
+
+	for (i = Index + 1; i > 0; i--)
+	{
+		if (RateUsable(i - 1))
+		{
+			return i - 1;
+		}
+	}
+	for (i = 0; i < STA_RATE_COUNT; i++)
+	{
+		if (RateUsable(i))
+		{
+			return i;
+		}
+	}
+
+	return 0;
+}
+
+// Next usable rate above Index, Index if none
+static unsigned RateUp(unsigned Index)
+{
+	unsigned i;
+
+	for (i = Index + 1; i < STA_RATE_COUNT; i++)
+	{
+		if (RateUsable(i))
+		{
+			return i;
+		}
+	}
+
+	return Index;
+}
+
+// Lowest usable basic rate, the lowest usable rate if none
+static unsigned RateBase(void)
+{
+	unsigned i;
+
+	for (i = 0; i < STA_RATE_COUNT; i++)
+	{
+		if (RateUsable(i) && (s_BasicRates & (1U << s_RateLadder[i])))
+		{
+			return i;
+		}
+	}
+
+	return RateDown(0);
+}
+
+// Rate of the next transmission of a frame
+static unsigned RateOf(const StaTx_t *pTx)
+{
+	if (pTx->bBase)
+	{
+		return RateBase();
+	}
+	if (pTx->Attempts < 2)
+	{
+		return s_Rate;
+	}
+	if (pTx->Attempts < 4 && s_Rate > 0)
+	{
+		return RateDown(s_Rate - 1);
+	}
+
+	return RateDown(0);
+}
+
+// First transmission of a data frame at s_Rate: acknowledged or not
+static void RateResult(bool Acked)
+{
+	unsigned up;
+
+	if (Acked)
+	{
+		s_RateFailures = 0;
+		s_RateProbe = false;
+		s_RateSuccesses++;
+		if (s_RateSuccesses >= s_RateUp)
+		{
+			s_RateSuccesses = 0;
+			up = RateUp(s_Rate);
+			if (up != s_Rate)
+			{
+				s_Rate = up;
+				s_RateProbe = true;
+			}
+		}
+		return;
+	}
+	s_RateSuccesses = 0;
+	if (s_RateProbe)
+	{
+		s_RateProbe = false;
+		s_RateUp = s_RateUp * 2 > STA_RATE_UP_MAX ? STA_RATE_UP_MAX : s_RateUp * 2;
+		s_Rate = RateDown(s_Rate - 1);
+		return;
+	}
+	s_RateFailures++;
+	if (s_RateFailures >= STA_RATE_DOWN)
+	{
+		s_RateFailures = 0;
+		s_RateUp = STA_RATE_UP;
+		if (s_Rate > 0)
+		{
+			s_Rate = RateDown(s_Rate - 1);
+		}
+	}
+}
+
+void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf,
+	uint16_t Rates, uint16_t BasicRates, bool Protection)
 {
 	Esp32WifiFrameClear();
 	s_pMac = pMacEngine;
@@ -116,6 +272,26 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	s_Sequence = 0;
 	memcpy(s_Mac, pMac, 6);
 	memcpy(s_Bssid, pBssid, 6);
+	s_Rates = Rates;
+	s_BasicRates = BasicRates;
+	s_Protection = Protection;
+	s_Rate = RateDown(STA_RATE_START);
+	s_RateSuccesses = 0;
+	s_RateFailures = 0;
+	s_RateUp = STA_RATE_UP;
+	s_RateProbe = false;
+}
+
+void Esp32WifiFrameProtection(bool Protection)
+{
+	if (Protection != s_Protection)
+	{
+		s_Protection = Protection;
+		s_Rate = RateDown(s_Rate);
+		s_RateSuccesses = 0;
+		s_RateFailures = 0;
+		s_RateProbe = false;
+	}
 }
 
 static int Install(StaKey_t *pKey, const uint8_t *pData, const uint8_t *pSeq, size_t SeqLen)
@@ -199,8 +375,7 @@ static void Header(uint8_t *pFrame, uint8_t Type, uint8_t Flags, const uint8_t *
 	memset(pFrame, 0, 24);
 	pFrame[0] = Type;
 	pFrame[1] = Flags;
-	pFrame[2] = 314 & 255;
-	pFrame[3] = 314 >> 8;
+	// The duration is set for each transmission, from its rate
 	memcpy(pFrame + 4, s_Bssid, 6);
 	memcpy(pFrame + 10, s_Mac, 6);
 	memcpy(pFrame + 16, pThird, 6);
@@ -259,6 +434,7 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 	plainLength = 24 + 8 + Length - 14;
 	tx->Length = plainLength + (protect ? 8 : 0);
 	tx->bCcmp = protect;
+	tx->bBase = Eapol;
 	if (Eapol)
 	{
 		tx->EapolLength = Length - 14;
@@ -283,6 +459,7 @@ bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Leng
 	memcpy(tx->Frame + 24 + (ProtectFrame ? 8 : 0), pBody, Length);
 	tx->Length = 24 + Length + (ProtectFrame ? 8 : 0);
 	tx->bCcmp = ProtectFrame;
+	tx->bBase = true;
 	s_Count++;
 	return true;
 }
@@ -290,6 +467,8 @@ bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Leng
 void Esp32WifiFrameProcess(void)
 {
 	StaTx_t *tx;
+	WIFI_MAC_RATE rate;
+	uint16_t duration;
 
 	if (!s_Busy && s_Count && !WifiMacPacketBusy())
 	{
@@ -314,7 +493,12 @@ void Esp32WifiFrameProcess(void)
 				tx->PtkGeneration = s_PtkGeneration;
 			}
 		}
-		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, WIFI_MAC_RATE_1M))
+		tx->Rate = RateOf(tx);
+		rate = s_RateLadder[tx->Rate];
+		duration = WifiMacAckDuration(rate);
+		tx->Frame[2] = (uint8_t)duration;
+		tx->Frame[3] = (uint8_t)(duration >> 8);
+		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, rate))
 		{
 			s_Busy = true;
 		}
@@ -354,6 +538,12 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 	tx = &s_Tx[s_Head];
 	failed = ((Result >> 12) & 15U) != 0;
 	tx->Attempts++;
+	// Only an ACK or its absence tells about the rate, not a collision
+	if (!tx->bBase && tx->Attempts == 1 && tx->Rate == s_Rate &&
+		(!failed || ((Result >> 12) & 15U) == 5))
+	{
+		RateResult(!failed);
+	}
 	if (failed && tx->Attempts < STA_TX_ATTEMPTS && Resend(Result))
 	{
 		// The same frame, sequence number included, with the Retry bit.

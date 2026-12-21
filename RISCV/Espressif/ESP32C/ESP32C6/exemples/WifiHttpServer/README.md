@@ -54,7 +54,8 @@ routes, so use a network that is trusted.
   and the server takes new ones once the IP service is back.
 - The address comes from DHCP. `HTTP_DEMO_DHCP` and the static address apply to
   Ethernet only.
-- The station sends at 1 Mbps for now, so a page takes longer than on Ethernet.
+- The station sends data frames at a rate that follows the ACKs, from 12 Mbps,
+  up to 54 Mbps; see the [station profile](../../../../../../docs/networking.md#supported-station-profile).
 
 ## Board checks
 
