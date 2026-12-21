@@ -309,7 +309,7 @@ static bool BeginTx(void)
 	SysLogPrintf(SysLogGet(), "TX SUBMIT attempt=%u %s probe request len=%u channel=%u rate=1 Mbps\r\n",
 		s_Attempt, directed ? "directed" : "broadcast", (unsigned)length, s_Channel);
 	s_PhaseStart = WifiMacPacketCycles();
-	return WifiMacPacketTx(frame, length, directed, false, WIFI_MAC_RATE_1M);
+	return WifiMacPacketTx(frame, length, directed, false, WIFI_MAC_RATE_1M, 7);
 }
 
 // One directed probe request at the current sweep rate
@@ -331,7 +331,7 @@ static bool BeginRate(void)
 	frame[2] = (uint8_t)duration;
 	frame[3] = (uint8_t)(duration >> 8);
 	s_PhaseStart = WifiMacPacketCycles();
-	return WifiMacPacketTx(frame, length, true, false, rate);
+	return WifiMacPacketTx(frame, length, true, false, rate, 7);
 }
 
 // One line per rate, printed when its requests are done

@@ -110,7 +110,7 @@ def check(path):
     m = CryptoMachine(path)
     data, body = frame(True, False, 100)
     m.cpu.mem_write(INPUT, data[:-8])
-    m.call('WifiMacPacketTx', INPUT, len(data) - 8, 1, 1, 0)
+    m.call('WifiMacPacketTx', INPUT, len(data) - 8, 1, 1, 0, 7)
     assert not m.result() and not m.ready()
     for slot in range(5):
         m.stage(slot)
@@ -130,7 +130,7 @@ def check(path):
             encrypted, body = frame(True, management, length)
             plain = encrypted[:32] + body
             m.cpu.mem_write(INPUT, plain)
-            m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0)
+            m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7)
             assert m.result()
             txdesc = m.dma + COUNT * 12 + COUNT * (CAPACITY + 4)
             txbuf = txdesc + 12

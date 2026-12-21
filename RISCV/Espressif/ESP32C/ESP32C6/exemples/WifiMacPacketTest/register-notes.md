@@ -109,7 +109,7 @@ reserved for the hardware FCS.
 
 | Offset | Use | Reference functions |
 | --- | --- | --- |
-| `+D68` | Lifetime, backoff, AIFSN, priority | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca` |
+| `+D68` | Lifetime in TU in bits 11:0, backoff slots in bits 21:12, AIFSN in bits 27:24, bits 31:28 set to 1 | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca` |
 | `+D6C` | Low 20 bits of the descriptor address; bit 21; ACK policy in bits 26:24; bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
 | `+1488` | Legacy on-air length in bits 11:0, rate code in bits 16:12, key selector in bits 24:17, format in bits 26:25 (0 legacy, 1 HT) | `mac_tx_set_plcp1` |
 | `+14AC` | Power byte of the rate in bits 7:0, both power bytes of the response rate in bits 23:16 and 31:24 | `hal_mac_tx_set_ppdu` |
@@ -166,7 +166,14 @@ the same CCMP packet number, up to seven transmissions in all, the 802.11 short
 retry limit. It does not send it again after a lifetime expiry or a key not
 found. If the pairwise key changes between two transmissions, the frame takes
 a packet number of the new key: a packet number of the old key is never used
-with the new key. The backoff of each transmission is the fixed one of `+D68`.
+with the new key.
+
+The vendor library draws the backoff of each transmission in software
+(`lmacTxFrame`: `hal_random` masked by the contention window, `2^n - 1`) and
+writes it to `+D68`; each retry raises `n` up to its maximum. The station does
+the same: a window of 15 slots for the first transmission of a frame, doubled
+for each one after it, up to 1023. The packet test and scan probe requests use
+a fixed 7 slots.
 The rate and the duration field are set for each transmission
 (`docs/networking.md`, supported station profile).
 

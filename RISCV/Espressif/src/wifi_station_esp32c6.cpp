@@ -637,7 +637,8 @@ void Esp32WifiStaProcess(void)
 			Esp32PhyMac(mac);
 			length = WifiMacProbeRequest(probe, sizeof(probe), mac, nullptr,
 				(const uint8_t *)s_Network.Ssid, strnlen(s_Network.Ssid, 32), 0, false);
-			if (length && WifiMacPacketTx(probe, length, false, false, WIFI_MAC_RATE_1M))
+			// A scan probe request waits a fixed 7 slots
+			if (length && WifiMacPacketTx(probe, length, false, false, WIFI_MAC_RATE_1M, 7))
 			{
 				s_Probe = false;
 				s_Probed = true;

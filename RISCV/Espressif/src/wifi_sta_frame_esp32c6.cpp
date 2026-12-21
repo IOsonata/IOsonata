@@ -55,6 +55,11 @@ SOFTWARE.
 // Rate at association: 12 Mbps or the highest rate of the AP below it
 #define STA_RATE_START 6
 
+// Contention window 2^n - 1 slots: 15 for the first transmission of a frame,
+// doubled for each one after it, up to 1023. The backoff is drawn from it.
+#define STA_CW_MIN_EXP 4
+#define STA_CW_MAX_EXP 10
+
 typedef struct {
 	uint8_t Key[16];
 	uint64_t RxPn[17];
@@ -100,6 +105,7 @@ static unsigned s_RateFailures;
 static unsigned s_RateUp;
 static bool s_RateProbe;		// s_Rate was raised, no frame sent at it yet
 static bool s_Protection;
+static uint32_t s_Random;		// Backoff draws, xorshift32
 static bool s_Busy;
 static bool s_Pmf;
 static MacEngine *s_pMac;
@@ -263,6 +269,23 @@ static void RateResult(bool Acked)
 	}
 }
 
+// Backoff of the next transmission of a frame, in slots
+static unsigned Backoff(const StaTx_t *pTx)
+{
+	unsigned exp;
+
+	exp = STA_CW_MIN_EXP + pTx->Attempts;
+	if (exp > STA_CW_MAX_EXP)
+	{
+		exp = STA_CW_MAX_EXP;
+	}
+	s_Random ^= s_Random << 13;
+	s_Random ^= s_Random >> 17;
+	s_Random ^= s_Random << 5;
+
+	return s_Random & ((1U << exp) - 1U);
+}
+
 void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf,
 	uint16_t Rates, uint16_t BasicRates, bool Protection)
 {
@@ -280,6 +303,13 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	s_RateFailures = 0;
 	s_RateUp = STA_RATE_UP;
 	s_RateProbe = false;
+	// Stations differ by their address and the time they associate
+	s_Random ^= (uint32_t)Esp32WifiTime() ^ ((uint32_t)pMac[2] << 24) ^
+		((uint32_t)pMac[3] << 16) ^ ((uint32_t)pMac[4] << 8) ^ pMac[5];
+	if (s_Random == 0)
+	{
+		s_Random = 1;
+	}
 }
 
 void Esp32WifiFrameProtection(bool Protection)
@@ -498,7 +528,7 @@ void Esp32WifiFrameProcess(void)
 		duration = WifiMacAckDuration(rate);
 		tx->Frame[2] = (uint8_t)duration;
 		tx->Frame[3] = (uint8_t)(duration >> 8);
-		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, rate))
+		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, rate, Backoff(tx)))
 		{
 			s_Busy = true;
 		}

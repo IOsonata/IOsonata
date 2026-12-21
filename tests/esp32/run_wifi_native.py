@@ -534,12 +534,26 @@ def rate_check(elf):
         m.call('test_done', 0)
     send(m, R18)
     # Transmissions of one frame: two at the rate, two below, then 1 Mbps.
+    # The contention window is 15 slots, doubled for each transmission after
+    # the first, up to 1023.
     seen = [m.get('test_tx_rate')]
+    backoff = [m.get('test_tx_backoff')]
     for _ in range(TX_ATTEMPTS - 1):
         m.call('test_tx_result', TX_NO_ACK)
         seen.append(m.get('test_tx_rate'))
+        backoff.append(m.get('test_tx_backoff'))
     assert seen == [R18, R18, R12, R12, R1, R1, R1], [hex(x) for x in seen]
+    assert all(b < min(16 << n, 1024) for n, b in enumerate(backoff)), backoff
+    assert max(backoff[4:]) >= 16, backoff  # The window grew.
     m.call('test_tx_result', TX_NO_ACK)
+    # First transmissions: drawn from 0 to 15 slots.
+    first = []
+    for _ in range(32):
+        m.put('test_packet', ethernet)
+        assert m.call('test_send', len(ethernet)) == len(ethernet)
+        first.append(m.get('test_tx_backoff'))
+        m.call('test_done', 0)
+    assert max(first) < 16 and len(set(first)) >= 6, first
     assert m.call('test_stop') == 1
     # ERP protection: OFDM stops at once and starts again when it ends.
     m = Machine(elf)
@@ -553,7 +567,8 @@ def rate_check(elf):
     run(m, R11, 1)
     assert m.call('test_stop') == 1
     print('Rates: management and EAPOL at the lowest basic rate, data from 12 Mbps or the best below, '
-          'AARF up/down, fallback per transmission, duration per rate, ERP protection PASS')
+          'AARF up/down, fallback per transmission, duration per rate, ERP protection, '
+          'backoff from a doubling window PASS')
 
 
 def rx_diagnostics_check(elf):

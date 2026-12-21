@@ -66,6 +66,7 @@ char test_log_text[8192];
 unsigned test_tx_len;
 unsigned test_tx_count;
 unsigned test_tx_rate;
+unsigned test_tx_backoff;
 unsigned test_channel;
 unsigned test_connected;
 unsigned test_disconnected;
@@ -167,10 +168,11 @@ void WifiMacPacketKeysClear(void)
 	test_key_mask = 0;
 	test_key_pending = 0;
 }
-bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp, WIFI_MAC_RATE Rate)
+bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp, WIFI_MAC_RATE Rate,
+	unsigned Backoff)
 {
 	// The duration field must match the rate, as for the C6 MAC
-	if (s_Busy || Length > sizeof(test_tx) || !WifiMacRateValid(Rate) ||
+	if (s_Busy || Length > sizeof(test_tx) || !WifiMacRateValid(Rate) || Backoff > 1023 ||
 		((uint16_t)pFrame[2] | ((uint16_t)pFrame[3] << 8)) != WifiMacAckDuration(Rate))
 	{
 		return false;
@@ -179,6 +181,7 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp, WIFI
 	test_tx_len = Length;
 	test_tx_count++;
 	test_tx_rate = Rate;
+	test_tx_backoff = Backoff;
 	test_tx_ccmp = Ccmp;
 	s_Busy = true;
 	test_radio_crypto_tx_hook();
