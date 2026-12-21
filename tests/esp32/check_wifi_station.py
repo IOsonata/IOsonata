@@ -48,7 +48,8 @@ def main():
                                            '--target', 'esp32c6']))
     commands.append(('firmware', [sys.executable, str(ROOT / 'tests/esp32/build_wifi_station.py'),
                                   '--prefix', args.prefix, '--output', str(out / 'firmware'),
-                                  '--examples', 'WifiStationDemo', 'MqttDemo', 'CoapDemo']))
+                                  '--examples', 'WifiStationDemo', 'MqttDemo', 'CoapDemo',
+                                  'WifiHttpServer']))
 
     def run(item):
         name, command = item

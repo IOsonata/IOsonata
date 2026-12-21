@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 I-SYST inc.
-"""Inspect complete managed C6 station/MQTT/CoAP builds, without rebuilding."""
+"""Inspect complete managed C6 station/MQTT/CoAP/web server builds, without rebuilding."""
 import argparse
 import json
 from pathlib import Path
@@ -17,13 +17,13 @@ def main():
     check.FORBIDDEN_SYMBOLS = {'esp_wifi_init_internal', 'esp_wifi_start', 'hal_init', 'ppRxPkt', 'ppTxPkt'}
     base_required = set(check.REQUIRED)
     images = []
-    for app in ('WifiStationDemo', 'MqttDemo', 'CoapDemo'):
+    for app in ('WifiStationDemo', 'MqttDemo', 'CoapDemo', 'WifiHttpServer'):
         check.PROJECT = check.BASE / 'exemples' / app / 'ioc'
         check.check_project()
         for mode in ('Debug', 'Release'):
             check.REQUIRED = set(base_required)
-            # Empty MQTT/CoAP configuration deliberately leaves the station
-            # stopped; its unreferenced functions may be garbage-collected.
+            # Empty MQTT/CoAP/web server configuration deliberately leaves the
+            # station stopped; its unreferenced functions may be garbage-collected.
             if args.configured or app == 'WifiStationDemo':
                 check.REQUIRED |= {'WifiInit', 'IpInit',
                     'Esp32WifiStaProcess()', 'Esp32WifiFrameRx(WifiMacRxView_t const*)',
@@ -33,8 +33,10 @@ def main():
                     name.startswith(('Esp32Phy', 'Esp32C6Wifi', 'register_chipv7_phy', 'phy_close_rf'))}
             if args.configured:
                 check.REQUIRED.add('WifiConnect')
-            if args.configured and app != 'WifiStationDemo':
+            if args.configured and app in ('MqttDemo', 'CoapDemo'):
                 check.REQUIRED |= {'SockIntrfInit', 'MqttInit' if app == 'MqttDemo' else 'CoapInit'}
+            if app == 'WifiHttpServer':
+                check.REQUIRED |= {'HttpServerInit', 'SockIntrfListen'}
             elf = check.PROJECT / mode / (app + '.elf')
             result = check.check_image(args.prefix, elf)
             result['example'] = app

@@ -317,8 +317,9 @@ shared interrupt, PHY or Crypto driver was modified for host tests.
 ### Examples and validation
 
 Use the existing managed [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md),
-[MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) and
-[CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md).
+[MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md),
+[CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) and
+[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiHttpServer/README.md).
 Build the complete MCU library first and the application second, using matching
 Debug or Release configurations. The generic applications and protocol layers
 are shared with other network interfaces.
@@ -679,9 +680,11 @@ native certificate hardware result is claimed by these host checks.
 on `SockIntrf`. It knows nothing of Ethernet: a network needs only a `SockIntrf`
 port that implements `SockIntrfListen`. The application gives a table of routes
 and the memory; it uses no heap. `exemples/net/http_server.cpp` is the example,
-with the projects `EthernetHttpServer` for NUCLEO-H753ZI and LPCXpresso54628.
-`board.h` selects the network: `WIFI_DEVNO` for the Wi-Fi station, with the Wi-Fi
-setup of the other network examples, Ethernet otherwise.
+with the projects `EthernetHttpServer` for NUCLEO-H753ZI and LPCXpresso54628, and
+[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiHttpServer/README.md)
+for the ESP32-C6 Wi-Fi station. `board.h` selects the network: `WIFI_DEVNO` for
+the Wi-Fi station, with the Wi-Fi setup of the other network examples, Ethernet
+otherwise.
 
 ```cpp
 static void StatusHandler(const HttpRequest_t *pReq, HttpResponse_t *pRsp, void *pCtx)
