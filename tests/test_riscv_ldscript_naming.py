@@ -96,15 +96,26 @@ class RiscvLinkerNamingTests(unittest.TestCase):
                         # Deliberately incomplete skeleton; not a linkable example.
                         self.assertEqual(selected, [])
                         continue
-                    self.assertEqual(len(selected), 2)
+                    # Debug and Release, and variants of them such as Debug_Secure.
+                    names = [config for config, _ in selected]
+                    self.assertIn("Debug", names)
+                    self.assertIn("Release", names)
                     for config, references in selected:
-                        self.assertEqual(len(references), 2)
-                        for reference in references:
-                            self.assertEqual(Path(reference).name, expected)
+                        self.assertTrue(config.startswith(("Debug", "Release")), config)
+                        chip = [r for r in references if Path(r).name == expected]
+                        self.assertEqual(len(chip), 2)
+                        for reference in chip:
                             self.assertEqual(
                                 (project.parent / config / reference).resolve(),
                                 (ESP / "ldscript" / expected).resolve(),
                             )
+                        # Radio examples also list the ROM maps of the same chip.
+                        for reference in references:
+                            if Path(reference).name != expected:
+                                self.assertRegex(
+                                    Path(reference).name,
+                                    r"^" + part.lower() + r"\.rom(\.[a-z0-9_]+)?\.ld$",
+                                )
 
     def test_all_renesas_internal_includes_resolve(self):
         for script in SCRIPTS.glob("*.ld"):
