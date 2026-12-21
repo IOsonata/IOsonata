@@ -71,8 +71,9 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg);
 bool WifiMacPacketChannel(uint8_t Channel);
 // CCMP input includes the IV and plaintext, but excludes the hardware MIC/FCS.
 // Raw packet-test frames retain the existing complete-MPDU form. Rate is a
-// DSSS, CCK, OFDM or HT MCS 0 to 7 code (HT: one frame without A-MPDU,
-// 20 MHz); the frame's duration field must match it (WifiMacAckDuration).
+// DSSS, CCK, OFDM or HT MCS 0 to 7 code, either guard interval (HT: one frame
+// without A-MPDU, 20 MHz); the frame's duration field must match it
+// (WifiMacAckDuration).
 // Aifsn: slots waited after SIFS once the medium is free, 1 to 15 (2 for
 // DCF, the WMM value of the access category otherwise). Backoff: slots waited
 // after that, 0 to 1023; the caller draws it from its contention window. The
@@ -91,6 +92,12 @@ void WifiMacPacketProcess(void);
 bool WifiMacPacketBusy(void);
 bool WifiMacPacketOwned(void);
 bool WifiMacPacketStation(const uint8_t *pBssid);
+// Block ack agreement Index, 0 to 3, for received QoS data of TID from pPeer,
+// window from sequence number Ssn. The MAC then answers the A-MPDUs and block
+// ack requests of the agreement with a block ack; the frames still arrive one
+// by one, in the order received. Starting a started agreement replaces it.
+bool WifiMacPacketBlockAckStart(unsigned Index, const uint8_t *pPeer, unsigned Tid, uint16_t Ssn);
+void WifiMacPacketBlockAckEnd(unsigned Index);
 void WifiMacPacketHoldRx(bool bHold);
 bool WifiMacPacketPowerOff(void);
 void WifiMacPacketDump(const char *pStage);

@@ -127,6 +127,10 @@ static const PacketTestRate_t s_Rates[] = {
 	{WIFI_MAC_RATE_MCS2, "MCS2 19.5"}, {WIFI_MAC_RATE_MCS3, "MCS3 26"},
 	{WIFI_MAC_RATE_MCS4, "MCS4 39"}, {WIFI_MAC_RATE_MCS5, "MCS5 52"},
 	{WIFI_MAC_RATE_MCS6, "MCS6 58.5"}, {WIFI_MAC_RATE_MCS7, "MCS7 65"},
+	{WIFI_MAC_RATE_MCS0_SGI, "MCS0 SGI 7.2"}, {WIFI_MAC_RATE_MCS1_SGI, "MCS1 SGI 14.4"},
+	{WIFI_MAC_RATE_MCS2_SGI, "MCS2 SGI 21.7"}, {WIFI_MAC_RATE_MCS3_SGI, "MCS3 SGI 28.9"},
+	{WIFI_MAC_RATE_MCS4_SGI, "MCS4 SGI 43.3"}, {WIFI_MAC_RATE_MCS5_SGI, "MCS5 SGI 57.8"},
+	{WIFI_MAC_RATE_MCS6_SGI, "MCS6 SGI 65"}, {WIFI_MAC_RATE_MCS7_SGI, "MCS7 SGI 72.2"},
 };
 static uint8_t s_RateAcks[sizeof(s_Rates) / sizeof(s_Rates[0])];
 static uint8_t s_RateResponses[sizeof(s_Rates) / sizeof(s_Rates[0])];

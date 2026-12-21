@@ -38,7 +38,10 @@ SOFTWARE.
 #include "wifi_sta_esp32c6.h"
 #include "phy_esp32.h"
 
-#define WIFI_RX_COUNT 4
+// Frames waiting for IP. One receive batch of the MAC can bring 8 frames, one
+// per receive buffer, as an A-MPDU does; a block ack window can add the
+// frames it kept.
+#define WIFI_RX_COUNT 8
 #define WIFI_HEADER_SIZE 14
 
 typedef struct {

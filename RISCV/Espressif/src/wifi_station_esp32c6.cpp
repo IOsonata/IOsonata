@@ -48,6 +48,8 @@ SOFTWARE.
 #define STA_AKM_SAE (1UL << WIFI_RSN_AKM_SAE)
 // Status code of a refused request (ADDBA)
 #define STA_STATUS_DECLINED 37
+// HT Capabilities Info: Short GI for 20 MHz
+#define STA_HT_SHORT_GI 0x20
 
 enum StaState {
 	STA_IDLE, STA_SCAN, STA_SELECT, STA_AUTH, STA_ASSOC, STA_WPA, STA_ONLINE,
@@ -97,11 +99,11 @@ static bool s_Leaving;
 static bool s_LeaveSent;
 static uint64_t s_LeaveDeadline;
 // HT Capabilities element of the association request: 20 MHz, SM power save
-// disabled, no short guard interval, STBC, LDPC or greenfield, maximum A-MSDU
-// 3839 bytes; receive MCS 0 to 7. Block ack sessions are refused, so the
-// A-MPDU parameters are not used.
-static const uint8_t s_HtCapabilities[] = {45, 26, 0x0C, 0, 0, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+// disabled, short guard interval, no STBC, LDPC or greenfield, maximum
+// A-MSDU 3839 bytes; A-MPDU up to 16383 bytes, no MPDU spacing (the block ack
+// window of the station holds less); receive MCS 0 to 7.
+static const uint8_t s_HtCapabilities[] = {45, 26, 0x0C | STA_HT_SHORT_GI, 0, 1, 0xFF, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static_assert(sizeof(s_HtCapabilities) == 28, "HT Capabilities element");
 // WMM Information element, no U-APSD
 static const uint8_t s_WmmInformation[] = {221, 7, 0, 0x50, 0xF2, 2, 0, 1, 0};
@@ -407,7 +409,8 @@ static void Advertisement(const WifiMacRxView_t *pView)
 
 static void Receive(const WifiMacRxView_t *pView)
 {
-	if (!pView || pView->State || pView->Length < 24)
+	// 20 bytes: block ack request
+	if (!pView || pView->State || pView->Length < 20)
 	{
 		return;
 	}
@@ -428,7 +431,11 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 	uint8_t subtype = pFrame[0] >> 4;
 	uint8_t mcs = 0;
 	uint16_t status;
+	uint16_t params;
 	size_t pos;
+	unsigned tid;
+	unsigned size;
+	bool shortGi = false;
 	const uint8_t *wmm = nullptr;
 
 	if (Length < 26)
@@ -478,19 +485,20 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 			if (HtMcs(pFrame + pos))
 			{
 				mcs = HtMcs(pFrame + pos);
+				shortGi = (pFrame[pos + 2] & STA_HT_SHORT_GI) != 0;
 			}
 		}
 		if (!PeerHt())
 		{
 			wmm = nullptr;
 		}
-		Esp32WifiFrameAssociated(wmm != nullptr, wmm ? mcs : 0);
+		Esp32WifiFrameAssociated(wmm != nullptr, wmm ? mcs : 0, shortGi);
 		if (wmm)
 		{
 			Esp32WifiFrameWmm(wmm);
 		}
 		SysLogPrintf(SysLogGet(), "Wi-Fi associated: AID=%u %s\r\n", s_Aid,
-			wmm && mcs ? "HT 20 MHz, WMM" : "legacy");
+			!wmm || !mcs ? "legacy" : shortGi ? "HT 20 MHz, WMM, short GI" : "HT 20 MHz, WMM");
 		s_State = STA_WPA;
 		s_Deadline = (uint64_t)Esp32WifiTime() + STA_HANDSHAKE_US;
 		s_LastBeacon = Esp32WifiTime();
@@ -502,16 +510,48 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 	else if (subtype == 13 && Length >= 33 && body[0] == 3 && body[1] == 0 &&
 		Esp32WifiStaAssociated() && (!s_Peer.bPmf || Protected))
 	{
-		// ADDBA request: refused. Without a block ack session the AP sends
-		// one frame at a time. The response has the dialog token, the
-		// status, then the block ack parameters and timeout of the request.
+		// ADDBA request: block ack parameters (bit 1 immediate, TID in bits
+		// 5:2, buffer size in bits 15:6), timeout, starting sequence number
+		// in bits 15:4. An immediate block ack is accepted on an HT
+		// association, without A-MSDU and timeout. The response has the
+		// dialog token, the status, then the parameters and timeout taken,
+		// those of the request when refused.
+		params = Le16(body + 3);
+		tid = (params >> 2) & 15;
+		size = (params & 2) ? Esp32WifiFrameBlockAck(tid, Le16(body + 7) >> 4, params >> 6) : 0;
 		action[0] = 3;
 		action[1] = 1;
 		action[2] = body[2];
-		action[3] = STA_STATUS_DECLINED;
+		action[3] = size ? 0 : STA_STATUS_DECLINED;
 		action[4] = 0;
 		memcpy(action + 5, body + 3, 4);
-		Esp32WifiFrameManagement(13, action, sizeof(action), s_Peer.bPmf);
+		if (size)
+		{
+			params = (uint16_t)(2 | (tid << 2) | (size << 6));
+			action[5] = (uint8_t)params;
+			action[6] = (uint8_t)(params >> 8);
+			action[7] = 0;
+			action[8] = 0;
+		}
+		if (!Esp32WifiFrameManagement(13, action, sizeof(action), s_Peer.bPmf) && size)
+		{
+			Esp32WifiFrameBlockAckEnd(tid);
+			size = 0;
+		}
+		if (size)
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi block ack: TID %u, buffer size %u\r\n", tid, size);
+		}
+	}
+	else if (subtype == 13 && Length >= 30 && body[0] == 3 && body[1] == 2 &&
+		Esp32WifiStaAssociated() && (!s_Peer.bPmf || Protected))
+	{
+		// DELBA: parameters with the initiator in bit 11 and the TID in bits
+		// 15:12. The AP ends the agreement in which it sends.
+		if ((body[3] & 8) && Esp32WifiFrameBlockAckEnd(body[3] >> 4))
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi block ack ended: TID %u\r\n", body[3] >> 4);
+		}
 	}
 	else if (subtype == 13 && s_Peer.bPmf && Protected && Length >= 28 && body[0] == 8)
 	{

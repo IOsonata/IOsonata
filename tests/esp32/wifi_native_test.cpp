@@ -68,6 +68,13 @@ unsigned test_tx_count;
 unsigned test_tx_rate;
 unsigned test_tx_backoff;
 unsigned test_tx_aifsn;
+// Block ack agreements of the MAC: bit n for entry n, and what entry n holds
+unsigned test_ba_mask;
+unsigned test_ba_starts;
+unsigned test_ba_fail;
+unsigned test_ba_tid[4];
+unsigned test_ba_ssn[4];
+uint8_t test_ba_peer[4][6];
 unsigned test_channel;
 unsigned test_connected;
 unsigned test_disconnected;
@@ -190,6 +197,26 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp, WIFI
 	test_radio_crypto_tx_hook();
 	test_radio_tx_hook();
 	return true;
+}
+bool WifiMacPacketBlockAckStart(unsigned Index, const uint8_t *pPeer, unsigned Tid, uint16_t Ssn)
+{
+	if (test_ba_fail || Index >= 4 || Tid > 15)
+	{
+		return false;
+	}
+	test_ba_mask |= 1U << Index;
+	test_ba_starts++;
+	test_ba_tid[Index] = Tid;
+	test_ba_ssn[Index] = Ssn;
+	memcpy(test_ba_peer[Index], pPeer, 6);
+	return true;
+}
+void WifiMacPacketBlockAckEnd(unsigned Index)
+{
+	if (Index < 4)
+	{
+		test_ba_mask &= ~(1U << Index);
+	}
 }
 bool WifiMacPacketOwned(void)
 {

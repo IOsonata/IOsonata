@@ -203,13 +203,17 @@ RATES_G = b'\x82\x84\x8b\x96\x0c\x12\x18\x24', b'\x30\x48\x60\x6c'
 R1, R2, R5, R11, R6, R9, R12, R18, R24 = 0x00, 0x01, 0x02, 0x03, 0x0b, 0x0f, 0x0a, 0x0e, 0x09
 R11S = 0x07  # 11 Mbps, short preamble
 M0, M1, M2, M3 = 0x10, 0x11, 0x12, 0x13  # HT MCS 0 to 3
+S0, S1, S2, S3 = 0x1a, 0x1b, 0x1c, 0x1d  # HT MCS 0 to 3, short guard interval
 CAP = 0x431  # ESS, privacy, short preamble, short slot
-# AP elements: HT Capabilities (MCS 0 to 7) and WMM Parameter (AC_BE AIFSN 3)
+# AP elements: HT Capabilities (MCS 0 to 7, short guard interval at 20 MHz)
+# and WMM Parameter (AC_BE AIFSN 3)
 AP_HT = bytes([45, 26]) + struct.pack('<H', 0x016c) + b'\x17\xff' + bytes(22)
+AP_HT_LONG = bytes([45, 26]) + struct.pack('<H', 0x014c) + b'\x17\xff' + bytes(22)
 AP_WMM = bytes([221, 24, 0, 0x50, 0xf2, 2, 1, 1, 0x80, 0, 3, 0xa4, 0, 0, 0x27, 0xa4, 0, 0,
                 0x42, 0x43, 0x5e, 0, 0x62, 0x32, 0x2f, 0])
-# Station elements of an HT association request
-STA_HT = bytes([45, 26, 0x0c, 0, 0, 0xff]) + bytes(22)
+# Station elements of an HT association request: SM power save disabled,
+# short guard interval; A-MPDU up to 16383 bytes
+STA_HT = bytes([45, 26, 0x2c, 0, 1, 0xff]) + bytes(22)
 STA_WMM = bytes([221, 7, 0, 0x50, 0xf2, 2, 0, 1, 0])
 
 
@@ -259,7 +263,7 @@ def resent(m, result):
 
 
 def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RATES_B, b''), erp=None, cap=CAP,
-              ht=False, wmm=None, ht_response=True):
+              ht=False, wmm=None, ht_response=True, ap_ht=AP_HT):
     assert m.call('test_init') == 1
     if ip_start:
         assert m.call('test_ip_start') == 1
@@ -288,10 +292,12 @@ def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RA
     m.call('test_done', 0)
     log = m.get('test_log_len')
     response = header(0x10) + struct.pack('<HHH', 0x431, 0, 0xc001)
-    if asked and ht_response: response += AP_WMM + AP_HT
+    if asked and ht_response: response += AP_WMM + ap_ht
     m.receive(response)
     text = m.read('test_log_text', m.get('test_log_len'))[log:]
-    expected = b'HT 20 MHz, WMM' if asked and ht_response else b'legacy'
+    expected = b'legacy\r\n'
+    if asked and ht_response:
+        expected = b'HT 20 MHz, WMM, short GI\r\n' if ap_ht[2] & 0x20 else b'HT 20 MHz, WMM\r\n'
     assert b'Wi-Fi associated: AID=1 ' + expected in text, text
     assert m.call('test_link') == 0
 
@@ -415,6 +421,7 @@ def check(elf):
     retry_check(elf)
     rate_check(elf)
     ht_check(elf)
+    ba_check(elf)
     scan_check(elf)
     m = Machine(elf)
     associate(m, True, True)
@@ -644,8 +651,9 @@ def ht_check(elf):
         return sub if last else sub + bytes((-len(sub)) & 3)
 
     # HT and WMM: data as QoS data, TID 0, from MCS 1, up one step after ten
-    # frames; two transmissions at the rate, two below, then 1 Mbps. EAPOL and
-    # management stay at the lowest basic rate.
+    # frames; two transmissions at the rate, two below, then 1 Mbps. The AP
+    # receives the short guard interval: the MCS use it. EAPOL and management
+    # stay at the lowest basic rate.
     m = Machine(elf)
     associate(m, rates=RATES_G, ht=True)
     ptk, gtk = handshake(m, qos=True)
@@ -655,19 +663,19 @@ def ht_check(elf):
     # WMM channel access of the AP: data frames (EAPOL too) AC_BE, AIFSN 3,
     # CW 15 to 1023
     assert m.get('test_tx_aifsn') == 3 and m.get('test_tx_backoff') < 16
-    send(m, M1)
+    send(m, S1)
     assert m.tx()[1] == 0x41 and m.tx()[24:26] == b'\0\0'
     assert struct.unpack('<H', m.tx()[22:24])[0] >> 4 == 2
     assert plaintext(m.tx(), key) == (1, payload)
     m.call('test_done', 0)
-    run(m, M1, 9)
-    run(m, M2, 1)  # The raised rate held.
-    send(m, M2)
+    run(m, S1, 9)
+    run(m, S2, 1)  # The raised rate held.
+    send(m, S2)
     seen = [m.get('test_tx_rate')]
     for _ in range(TX_ATTEMPTS - 1):
         m.call('test_tx_result', TX_NO_ACK)
         seen.append(m.get('test_tx_rate'))
-    assert seen == [M2, M2, M1, M1, R1, R1, R1], [hex(x) for x in seen]
+    assert seen == [S2, S2, S1, S1, R1, R1, R1], [hex(x) for x in seen]
     m.call('test_tx_result', TX_NO_ACK)
     # QoS data from the AP, single and A-MSDU. An A-MSDU subframe for another
     # station is dropped; a frame whose first destination is an LLC header is
@@ -693,12 +701,16 @@ def ht_check(elf):
     m.receive(ccmp(header(0x4288, dst=bytes([255]) * 6, third=AP) + b'\x80\0',
                    subframe(bytes([255]) * 6, PEER, msdu, True), gtk, 1, 1))
     assert m.call('test_read') == 114
-    # ADDBA request: refused with status 37, dialog token, parameters and
-    # timeout of the request. Management keeps its own sequence numbers.
+    # ADDBA request, immediate block ack, TID 0, buffer size 64, timeout
+    # 5000 TU, starting sequence number 1: accepted with buffer size 6, no
+    # A-MSDU and no timeout. The MAC takes the agreement for the AP.
+    # Management keeps its own sequence numbers.
     m.receive(header(0xd0) + bytes([3, 0, 9, 0x02, 0x10, 0x88, 0x13, 0x10, 0]))
-    assert m.tx()[0] == 0xd0 and m.tx()[24:] == bytes([3, 1, 9, 37, 0, 0x02, 0x10, 0x88, 0x13])
+    assert m.tx()[0] == 0xd0 and m.tx()[24:] == bytes([3, 1, 9, 0, 0, 0x82, 0x01, 0, 0]), m.tx()[24:].hex()
     assert struct.unpack('<H', m.tx()[22:24])[0] >> 4 == 2  # Authentication 0, association 1.
     assert m.get('test_tx_rate') == R1
+    assert m.get('test_ba_mask') == 1 and m.get('test_ba_tid') == 0 and m.get('test_ba_ssn') == 1
+    assert m.read('test_ba_peer', 6) == AP
     # Management frames take AC_VO: AIFSN 2, CW 3 to 7
     backoff = [m.get('test_tx_backoff')]
     for _ in range(TX_ATTEMPTS - 1):
@@ -719,7 +731,7 @@ def ht_check(elf):
     run(m, R11S, 1)
     m.receive(beacon(rates=RATES_G, erp=0, ht=True))
     run(m, R11S, 10)
-    run(m, M1, 1)
+    run(m, S1, 1)
     # New WMM parameters in a beacon: AC_BE AIFSN 7, CW 31; AC_VO AIFSN 1,
     # which a station may not use: 2.
     wmm = bytearray(AP_WMM)
@@ -749,7 +761,19 @@ def ht_check(elf):
     m.receive(header(0xd0) + bytes([3, 0, 9, 0x02, 0x10, 0, 0, 0x10, 0]))
     assert m.get('test_tx_count') == before
     m.receive(ccmp(header(0x40d0), bytes([3, 0, 9, 0x02, 0x10, 0, 0, 0x10, 0]), ptk[32:], 1))
-    assert m.tx()[:2] == b'\xd0\x40' and plaintext(m.tx(), ptk[32:])[1] == bytes([3, 1, 9, 37, 0, 2, 0x10, 0, 0])
+    assert m.tx()[:2] == b'\xd0\x40' and plaintext(m.tx(), ptk[32:])[1] == bytes([3, 1, 9, 0, 0, 0x82, 1, 0, 0])
+    m.call('test_done', 0)
+    # DELBA must be protected too
+    m.receive(header(0xd0) + bytes([3, 2]) + struct.pack('<HH', 0x0800, 37))
+    assert m.get('test_ba_mask') == 1
+    m.receive(ccmp(header(0x40d0), bytes([3, 2]) + struct.pack('<HH', 0x0800, 37), ptk[32:], 2))
+    assert m.get('test_ba_mask') == 0
+    assert m.call('test_stop') == 1
+    # AP without the short guard interval: MCS with the long one
+    m = Machine(elf)
+    associate(m, rates=RATES_G, ht=True, ap_ht=AP_HT_LONG)
+    handshake(m, qos=True)
+    send(m, M1)
     m.call('test_done', 0)
     assert m.call('test_stop') == 1
     # No HT: AP without WMM, or AP that does not take HT. A-MSDU is dropped.
@@ -765,9 +789,149 @@ def ht_check(elf):
         assert m.call('test_read') == 0
         m.receive(ccmp(header(0x4288, third=PEER) + b'\0\0', payload, ptk[32:], 2))
         assert m.call('test_read') == len(ethernet)
+        # No block ack without HT
+        m.receive(header(0xd0) + bytes([3, 0, 9, 0x02, 0x10, 0, 0, 0x10, 0]))
+        assert m.tx()[24:] == bytes([3, 1, 9, 37, 0, 0x02, 0x10, 0, 0]) and m.get('test_ba_mask') == 0
+        m.call('test_done', 0)
         assert m.call('test_stop') == 1
-    print('HT and WMM: association elements, QoS data TID 0, MCS rates, WMM channel access, '
-          'A-MSDU receive, ADDBA refused, ERP protection, legacy when the AP has no WMM or does not take HT PASS')
+    print('HT and WMM: association elements, QoS data TID 0, MCS rates and short guard interval, '
+          'WMM channel access, A-MSDU receive, ADDBA and DELBA, ERP protection, legacy when the AP '
+          'has no WMM or does not take HT PASS')
+
+
+def ba_check(elf):
+    llc = b'\xaa\xaa\x03\0\0\0\x08\0'
+    key = None
+
+    def qos(seq, pn, tid=0, k=None, amsdu=False):
+        # QoS data from PEER through the AP, payload byte = sequence number
+        if amsdu:
+            sub = MAC + PEER + struct.pack('>H', 28) + llc + bytes([seq & 255]) * 20
+            return ccmp(header(0x4288, third=AP, seq=seq) + bytes([tid | 0x80, 0]), sub, k or key, pn)
+        return ccmp(header(0x4288, third=PEER, seq=seq) + bytes([tid, 0]), llc + bytes([seq & 255]) * 20, k or key, pn)
+
+    def got():
+        frames = []
+        while True:
+            n = m.call('test_read')
+            if not n: return frames
+            data = m.read('test_rx_frame', n)
+            assert n == 34 and data[:14] == MAC + PEER + b'\x08\0', data.hex()
+            frames.append(data[14])
+
+    def addba(tid, ssn, token=1, size=64, policy=2):
+        m.receive(header(0xd0) + bytes([3, 0, token]) + struct.pack('<HHH', policy | tid << 2 | size << 6, 0, ssn << 4))
+        response = m.tx()[24:]
+        m.call('test_done', 0)
+        return response
+
+    def bar(tid, ssn, control=4):
+        m.receive(struct.pack('<HH', 0x0084, 0) + MAC + AP + struct.pack('<HH', control | tid << 12, ssn << 4))
+
+    m = Machine(elf)
+    associate(m, rates=RATES_G, ht=True)
+    ptk, _ = handshake(m, qos=True)
+    key = ptk[32:]
+    log = m.get('test_log_len')
+    assert addba(0, 100) == bytes([3, 1, 1, 0, 0, 0x82, 0x01, 0, 0])
+    assert m.get('test_ba_mask') == 1 and m.get('test_ba_ssn') == 100
+    assert b'Wi-Fi block ack: TID 0, buffer size 6\r\n' in m.read('test_log_text', m.get('test_log_len'))[log:]
+    # Immediate block ack only
+    assert addba(7, 0, token=9, policy=0)[3] == 37 and m.get('test_ba_mask') == 1
+    # In order, out of order, sent again
+    m.receive(qos(100, 1)); assert got() == [100]
+    m.receive(qos(102, 3)); assert got() == []
+    m.receive(qos(101, 2)); assert got() == [101, 102]
+    m.receive(qos(102, 3)); assert got() == []
+    m.receive(qos(104, 5)); m.receive(qos(104, 5)); assert got() == []
+    m.receive(qos(103, 4)); assert got() == [103, 104]
+    # Nothing kept: nothing to wait for
+    m.advance(150000)
+    m.receive(qos(105, 6)); assert got() == [105]
+    # Past the window (6): it moves to end with 113; 106 and 107 are given up
+    m.receive(qos(113, 14)); assert got() == []
+    for seq in range(108, 113):
+        m.receive(qos(seq, seq - 99))
+    assert got() == [108, 109, 110, 111, 112, 113]
+    m.receive(qos(106, 7)); assert got() == []
+    # Five frames kept, then the missing one: six frames for IP at once
+    for seq in range(115, 120):
+        m.receive(qos(seq, seq - 99))
+    assert got() == []
+    m.receive(qos(114, 15)); assert got() == list(range(114, 120))
+    # A missing frame is waited for 100 ms
+    m.receive(qos(121, 22))
+    m.advance(99000); assert got() == []
+    m.advance(2000); assert got() == [121]
+    # An old frame is dropped and leaves the window as it is
+    m.receive(qos(120, 21)); assert got() == []
+    m.receive(qos(122, 23)); assert got() == [122]
+    # The wait starts again when the window moves with frames still kept
+    m.receive(qos(124, 25)); m.receive(qos(126, 27))
+    m.advance(60000)
+    m.receive(qos(123, 24)); assert got() == [123, 124]
+    m.advance(50000); assert got() == []
+    m.advance(51000); assert got() == [126]
+    # Block ack request: the frames before its starting sequence number are
+    # not sent again. Multi-TID and other TIDs are not taken.
+    m.receive(qos(128, 29)); assert got() == []
+    bar(0, 128, control=6); bar(5, 128); assert got() == []
+    bar(0, 128); assert got() == [128]
+    bar(0, 100); assert got() == []  # Behind the window
+    # Replay check in sequence order: a later frame with an earlier packet
+    # number is dropped. A frame whose packet number is already used is
+    # dropped before the window, which it does not move.
+    m.receive(qos(130, 40)); m.receive(qos(129, 41)); assert got() == [129]
+    m.receive(qos(131, 30)); assert got() == []
+    m.receive(qos(131, 42)); assert got() == [131]
+    # A-MSDU in the window
+    m.receive(qos(133, 44, amsdu=True)); m.receive(qos(132, 43)); assert got() == [132, 133]
+    # TIDs without an agreement and group frames are not ordered
+    m.receive(qos(10, 44, tid=5)); m.receive(qos(9, 45, tid=5)); assert got() == [10, 9]
+    # Second agreement (TID 5); a third TID is refused; a new request for TID
+    # 0 gives IP its kept frames, then starts again from its sequence number.
+    assert addba(5, 20, token=2, size=4) == bytes([3, 1, 2, 0, 0, 0x16, 0x01, 0, 0])
+    assert m.get('test_ba_mask') == 3
+    assert addba(6, 0, token=3) == bytes([3, 1, 3, 37, 0]) + struct.pack('<HHH', 2 | 6 << 2 | 64 << 6, 0, 0)[:4]
+    m.receive(qos(135, 46)); assert got() == []
+    starts = m.get('test_ba_starts')
+    assert addba(0, 300, token=5) == bytes([3, 1, 5, 0, 0, 0x82, 0x01, 0, 0])
+    assert got() == [135] and m.get('test_ba_starts') == starts + 1 and m.get('test_ba_ssn') == 300
+    m.receive(qos(301, 48)); assert got() == []
+    # DELBA of the AP as initiator: kept frames go to IP, the agreement ends.
+    # One for an agreement of the station (initiator 0) is not for this one.
+    m.receive(header(0xd0) + bytes([3, 2]) + struct.pack('<HH', 0x0000, 37))
+    assert m.get('test_ba_mask') == 3
+    log = m.get('test_log_len')
+    m.receive(header(0xd0) + bytes([3, 2]) + struct.pack('<HH', 0x0800, 37))
+    assert got() == [45] and m.get('test_ba_mask') == 2
+    assert b'Wi-Fi block ack ended: TID 0\r\n' in m.read('test_log_text', m.get('test_log_len'))[log:]
+    # A new pairwise key: frames kept with the old one give nothing
+    m.receive(qos(22, 50, tid=5)); assert got() == []
+    newkey = bytes(range(0x40, 0x50))
+    m.put('test_packet', newkey)
+    assert m.call('test_key', 1, 0) == 0
+    m.call('test_pump')
+    m.receive(qos(20, 1, tid=5, k=newkey)); assert got() == [20]
+    m.receive(qos(21, 2, tid=5, k=newkey)); assert got() == [21]
+    m.receive(qos(23, 3, tid=5, k=newkey)); assert got() == [23]
+    # An old sequence number with an unused packet number: dropped by the
+    # window, which stays
+    m.receive(qos(10, 4, tid=5, k=newkey)); assert got() == []
+    m.receive(qos(24, 5, tid=5, k=newkey)); assert got() == [24]
+    # Leaving the AP ends the agreements
+    assert m.call('test_stop') == 1
+    assert m.get('test_ba_mask') == 0
+    # The MAC refuses the agreement: the request is refused
+    m = Machine(elf)
+    associate(m, rates=RATES_G, ht=True)
+    ptk, _ = handshake(m, qos=True)
+    m.put('test_ba_fail', struct.pack('<I', 1))
+    assert addba(0, 0)[3] == 37 and m.get('test_ba_mask') == 0
+    assert m.call('test_stop') == 1
+    print('Block ack: ADDBA, receive window order, duplicates, window move, 100 ms wait, block ack request, '
+          'replay check in order, A-MSDU, two agreements, new request, DELBA, new pairwise key, '
+          'agreements ended on leaving PASS')
 
 
 def rx_diagnostics_check(elf):

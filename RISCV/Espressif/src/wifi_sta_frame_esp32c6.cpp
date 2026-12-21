@@ -50,7 +50,8 @@ SOFTWARE.
 // transmission lower the rate. A data frame is sent twice at the current rate,
 // twice at the rate below, then at the lowest rate. Management and EAPOL frames
 // use the lowest basic rate of the AP. On an HT association data frames use
-// HT MCS 0 to 7 in place of the OFDM rates.
+// HT MCS 0 to 7 in place of the OFDM rates, with the short guard interval
+// when the AP receives it.
 #define STA_RATE_UP 10
 #define STA_RATE_UP_MAX 80
 #define STA_RATE_DOWN 2
@@ -65,12 +66,44 @@ SOFTWARE.
 // AIFSN of DCF, and the smallest a station may use
 #define STA_AIFSN 2
 
+// Block ack of received QoS data: on an agreement the AP sends the frames of
+// a TID in A-MPDUs and the MAC answers them. A frame that arrives before an
+// earlier one of its TID is kept until that one arrives, until the AP gives
+// it up with a block ack request, or for STA_BA_TIMEOUT_US. The station gets
+// the frames of the TID in sequence order, and checks their packet numbers
+// in that order.
+#define STA_BA_COUNT 2					// Agreements, MAC entries 0 and 1
+#define STA_BA_WINDOW 6					// Largest buffer size given to the AP
+#define STA_BA_TIMEOUT_US 100000ULL
+
 typedef struct {
 	uint8_t Key[16];
 	uint64_t RxPn[17];
 	uint64_t TxPn;
 	bool bValid;
 } StaKey_t;
+// A frame of a block ack agreement kept for its turn
+typedef struct {
+	uint8_t Body[NET_INTRF_FRAME_SIZE - 6];	// After the CCMP header
+	uint8_t Source[6];
+	uint64_t Pn;
+	uint16_t Length;			// Zero: nothing for the station
+	bool bHeld;
+	bool bProtected;
+	bool bAmsdu;
+} StaBaFrame_t;
+// Receive window of a block ack agreement: Frame[(Head + n) % Size] has
+// sequence number Start + n
+typedef struct {
+	StaBaFrame_t Frame[STA_BA_WINDOW];
+	uint64_t Deadline;			// Kept frames wait until then, zero if none
+	uint16_t Start;				// Next sequence number for the station
+	uint8_t Head;
+	uint8_t Size;				// Buffer size of the agreement
+	uint8_t Tid;
+	uint8_t Held;				// Frames kept
+	bool bActive;
+} StaBa_t;
 // Channel access of one access category: AIFSN and the exponents of the
 // contention window, CW = 2^n - 1
 typedef struct {
@@ -95,7 +128,7 @@ typedef struct {
 } StaTx_t;
 
 // Data rates from the slowest. MCS 0 to 7 are 6.5, 13, 19.5, 26, 39, 52,
-// 58.5 and 65 Mbps.
+// 58.5 and 65 Mbps, 7.2 to 72.2 Mbps with the short guard interval.
 static const WIFI_MAC_RATE s_RateLadder[] = {
 	WIFI_MAC_RATE_1M, WIFI_MAC_RATE_2M, WIFI_MAC_RATE_5M5, WIFI_MAC_RATE_6M,
 	WIFI_MAC_RATE_MCS0, WIFI_MAC_RATE_9M, WIFI_MAC_RATE_11M, WIFI_MAC_RATE_12M,
@@ -110,6 +143,7 @@ static StaKey_t s_Ptk;
 static StaKey_t s_Gtk[4];
 static StaKey_t s_Igtk[2];
 static StaTx_t s_Tx[STA_TX_COUNT];
+static StaBa_t s_Ba[STA_BA_COUNT];
 static uint8_t s_Plain[STA_FRAME_MAX];
 static uint8_t s_Mac[6];
 static uint8_t s_Bssid[6];
@@ -122,6 +156,7 @@ static uint32_t s_Rates;		// AP rates, bit (1 << WIFI_MAC_RATE)
 static uint32_t s_BasicRates;
 static bool s_Qos;				// WMM association: data frames are QoS data, TID 0
 static bool s_Ht;				// HT association
+static bool s_ShortGi;			// HT association, the AP receives the short guard interval
 // Data frames take AC_BE of the AP, management frames AC_VO. DCF before a
 // WMM association.
 static StaEdca_t s_DataEdca;
@@ -138,6 +173,10 @@ static uint32_t s_Random;		// Backoff draws, xorshift32
 static bool s_Busy;
 static bool s_Pmf;
 static MacEngine *s_pMac;
+
+static void BaEnd(StaBa_t *pBa);
+static void BaDiscard(void);
+static void BaExpire(StaBa_t *pBa);
 
 static void Wipe(void *pData, size_t Length)
 {
@@ -163,6 +202,15 @@ static uint64_t Pn(const uint8_t *pData)
 
 void Esp32WifiFrameClear(void)
 {
+	unsigned i;
+
+	for (i = 0; i < STA_BA_COUNT; i++)
+	{
+		if (s_Ba[i].bActive)
+		{
+			BaEnd(&s_Ba[i]);
+		}
+	}
 	WifiMacPacketKeysClear();
 	Wipe(&s_Ptk, sizeof(s_Ptk));
 	Wipe(s_Gtk, sizeof(s_Gtk));
@@ -248,11 +296,16 @@ static unsigned RateBase(void)
 }
 
 // Rate code of a ladder index. 2, 5.5 and 11 Mbps use the short preamble
-// when the AP allows it; 1 Mbps always uses the long one.
+// when the AP allows it; 1 Mbps always uses the long one. MCS take the short
+// guard interval when the AP receives it.
 static WIFI_MAC_RATE RateCode(unsigned Index)
 {
 	WIFI_MAC_RATE rate = s_RateLadder[Index];
 
+	if (s_ShortGi && WifiMacRateHt(rate))
+	{
+		return (WIFI_MAC_RATE)(rate - WIFI_MAC_RATE_MCS0 + WIFI_MAC_RATE_MCS0_SGI);
+	}
 	if (s_ShortPreamble && !s_LongPreamble)
 	{
 		switch (rate)
@@ -365,6 +418,7 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	s_QosSequence = 0;
 	s_Qos = false;
 	s_Ht = false;
+	s_ShortGi = false;
 	s_DataEdca = {STA_AIFSN, STA_CW_MIN_EXP, STA_CW_MAX_EXP};
 	s_MgmtEdca = s_DataEdca;
 	memcpy(s_Mac, pMac, 6);
@@ -388,10 +442,11 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	}
 }
 
-void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs)
+void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs, bool ShortGi)
 {
 	s_Qos = Qos;
 	s_Ht = Qos && HtMcs != 0;
+	s_ShortGi = s_Ht && ShortGi;
 	if (s_Ht)
 	{
 		s_Rates |= (uint32_t)HtMcs << WIFI_MAC_RATE_MCS0;
@@ -511,6 +566,7 @@ int Esp32WifiFrameKey(bool Pairwise, unsigned Index, const uint8_t *pKey,
 	{
 		// A frame sent again after this keeps no packet number of the old key
 		s_PtkGeneration++;
+		BaDiscard();
 	}
 	if (!WifiMacPacketKey(Pairwise, Index, pKey, s_Bssid))
 	{
@@ -647,7 +703,15 @@ void Esp32WifiFrameProcess(void)
 	StaTx_t *tx;
 	WIFI_MAC_RATE rate;
 	uint16_t duration;
+	unsigned i;
 
+	for (i = 0; i < STA_BA_COUNT; i++)
+	{
+		if (s_Ba[i].bActive && s_Ba[i].Held && (uint64_t)Esp32WifiTime() >= s_Ba[i].Deadline)
+		{
+			BaExpire(&s_Ba[i]);
+		}
+	}
 	if (!s_Busy && s_Count && !WifiMacPacketBusy())
 	{
 		tx = &s_Tx[s_Head];
@@ -847,22 +911,281 @@ static void Amsdu(const uint8_t *pBody, size_t Length, bool Group)
 	}
 }
 
+static StaBa_t *BaSession(unsigned Tid)
+{
+	unsigned i;
+
+	for (i = 0; i < STA_BA_COUNT; i++)
+	{
+		if (s_Ba[i].bActive && s_Ba[i].Tid == Tid)
+		{
+			return &s_Ba[i];
+		}
+	}
+
+	return nullptr;
+}
+
+// QoS data of an agreement, in sequence order: replay check, then IP or the
+// key exchange
+static void BaDeliver(unsigned Tid, const uint8_t *pSource, const uint8_t *pBody, size_t Length,
+	uint64_t Pn, bool Protected, bool AmsduFrame)
+{
+	if (Protected)
+	{
+		if (Pn <= s_Ptk.RxPn[Tid])
+		{
+			return;
+		}
+		s_Ptk.RxPn[Tid] = Pn;
+	}
+	if (AmsduFrame)
+	{
+		if (Protected && Esp32WifiStaAuthorized())
+		{
+			Amsdu(pBody, Length, false);
+		}
+	}
+	else
+	{
+		Msdu(s_Mac, pSource, pBody, Length, false, Protected);
+	}
+}
+
+// Moves the window one sequence number, giving the station the frame at its
+// start if kept. The window is updated first: the frame can carry a key
+// exchange message that installs a pairwise key, which drops the kept frames.
+static void BaStep(StaBa_t *pBa)
+{
+	StaBaFrame_t *frame = &pBa->Frame[pBa->Head];
+
+	pBa->Head = (pBa->Head + 1) % pBa->Size;
+	pBa->Start = (pBa->Start + 1) & 0xFFFU;
+	if (frame->bHeld)
+	{
+		frame->bHeld = false;
+		pBa->Held--;
+		BaDeliver(pBa->Tid, frame->Source, frame->Body, frame->Length, frame->Pn,
+			frame->bProtected, frame->bAmsdu);
+	}
+}
+
+// Gives the station the kept frames that follow the window start. With
+// frames still kept after a gap, the missing frame is waited for from now if
+// the window has moved since Start, or had no frame kept.
+static void BaRelease(StaBa_t *pBa, uint16_t Start)
+{
+	while (pBa->Held && pBa->Frame[pBa->Head].bHeld)
+	{
+		BaStep(pBa);
+	}
+	if (!pBa->Held)
+	{
+		pBa->Deadline = 0;
+	}
+	else if (!pBa->Deadline || pBa->Start != Start)
+	{
+		pBa->Deadline = (uint64_t)Esp32WifiTime() + STA_BA_TIMEOUT_US;
+	}
+}
+
+// Moves the window start to Sequence, giving the station the kept frames
+// before it. Once no frame is kept, the window takes the rest of the move at
+// once: the place of its start in Frame no longer matters.
+static void BaMove(StaBa_t *pBa, uint16_t Sequence)
+{
+	unsigned count = (Sequence - pBa->Start) & 0xFFFU;
+
+	for (; count && pBa->Held; count--)
+	{
+		BaStep(pBa);
+	}
+	pBa->Start = Sequence & 0xFFFU;
+}
+
+// QoS data of an agreement after the CCMP checks. 802.11 receive reordering:
+// a frame from the half of the sequence space before the window is old, a
+// frame past the window moves the window to end with it.
+static void BaRx(StaBa_t *pBa, uint16_t Sequence, const uint8_t *pSource, const uint8_t *pBody,
+	size_t Length, uint64_t Pn, bool Protected, bool AmsduFrame)
+{
+	StaBaFrame_t *frame;
+	uint16_t start = pBa->Start;
+	unsigned offset = (Sequence - pBa->Start) & 0xFFFU;
+
+	if (offset >= 2048)
+	{
+		return;
+	}
+	if (offset >= pBa->Size)
+	{
+		BaMove(pBa, Sequence - pBa->Size + 1);
+		offset = pBa->Size - 1;
+	}
+	frame = &pBa->Frame[(pBa->Head + offset) % pBa->Size];
+	if (frame->bHeld)
+	{
+		// Sent again: the frame is already kept
+		return;
+	}
+	if (offset == 0)
+	{
+		// In order: to the station from the receive buffer
+		pBa->Head = (pBa->Head + 1) % pBa->Size;
+		pBa->Start = (pBa->Start + 1) & 0xFFFU;
+		BaDeliver(pBa->Tid, pSource, pBody, Length, Pn, Protected, AmsduFrame);
+	}
+	else
+	{
+		// An MSDU longer than the buffer is not given to the station
+		frame->Length = Length <= sizeof(frame->Body) ? (uint16_t)Length : 0;
+		memcpy(frame->Body, pBody, frame->Length);
+		memcpy(frame->Source, pSource, 6);
+		frame->Pn = Pn;
+		frame->bProtected = Protected;
+		frame->bAmsdu = AmsduFrame;
+		frame->bHeld = true;
+		pBa->Held++;
+	}
+	BaRelease(pBa, start);
+}
+
+// The missing frame at the window start is given up: the window moves to the
+// next kept frame
+static void BaExpire(StaBa_t *pBa)
+{
+	uint16_t start = pBa->Start;
+
+	while (pBa->Held && !pBa->Frame[pBa->Head].bHeld)
+	{
+		pBa->Head = (pBa->Head + 1) % pBa->Size;
+		pBa->Start = (pBa->Start + 1) & 0xFFFU;
+	}
+	BaRelease(pBa, start);
+}
+
+static void BaEnd(StaBa_t *pBa)
+{
+	WifiMacPacketBlockAckEnd(pBa - s_Ba);
+	Wipe(pBa, sizeof(*pBa));
+}
+
+// A new pairwise key: the kept frames were decrypted with the old one and
+// their packet numbers are not those of the new key. They keep their place in
+// the window but give the station nothing.
+static void BaDiscard(void)
+{
+	StaBaFrame_t *frame;
+	unsigned i;
+	unsigned j;
+
+	for (i = 0; i < STA_BA_COUNT; i++)
+	{
+		for (j = 0; j < STA_BA_WINDOW; j++)
+		{
+			frame = &s_Ba[i].Frame[j];
+			if (frame->bHeld)
+			{
+				Wipe(frame->Body, frame->Length);
+				frame->Length = 0;
+				frame->bProtected = false;
+			}
+		}
+	}
+}
+
+unsigned Esp32WifiFrameBlockAck(unsigned Tid, uint16_t Ssn, unsigned Size)
+{
+	StaBa_t *ba = BaSession(Tid);
+	unsigned i;
+
+	if (!s_Ht || Tid > 7)
+	{
+		return 0;
+	}
+	if (ba)
+	{
+		// A new agreement for the TID: the kept frames go first, in order
+		BaMove(ba, ba->Start + ba->Size);
+	}
+	for (i = 0; !ba && i < STA_BA_COUNT; i++)
+	{
+		if (!s_Ba[i].bActive)
+		{
+			ba = &s_Ba[i];
+		}
+	}
+	if (!ba)
+	{
+		return 0;
+	}
+	if (!WifiMacPacketBlockAckStart(ba - s_Ba, s_Bssid, Tid, Ssn))
+	{
+		if (ba->bActive)
+		{
+			BaEnd(ba);
+		}
+		return 0;
+	}
+	ba->Tid = Tid;
+	ba->Start = Ssn & 0xFFFU;
+	ba->Head = 0;
+	ba->Held = 0;
+	ba->Deadline = 0;
+	ba->Size = Size && Size < STA_BA_WINDOW ? Size : STA_BA_WINDOW;
+	ba->bActive = true;
+
+	return ba->Size;
+}
+
+bool Esp32WifiFrameBlockAckEnd(unsigned Tid)
+{
+	StaBa_t *ba = BaSession(Tid);
+
+	if (!ba)
+	{
+		return false;
+	}
+	BaMove(ba, ba->Start + ba->Size);
+	BaEnd(ba);
+
+	return true;
+}
+
 void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 {
 	const uint8_t *frame = pView->pFrame;
 	const uint8_t *body;
 	StaKey_t *key;
+	StaBa_t *ba = nullptr;
 	size_t header = 24;
 	size_t length;
-	uint64_t pn;
+	uint64_t pn = 0;
 	unsigned tid = 0;
 	unsigned keyid;
+	uint16_t sequence;
+	uint16_t start;
 	uint8_t subtype;
 	bool data;
 	bool group;
 	bool protectedFrame;
 	bool amsdu = false;
 
+	// Block ack request of the AP, one TID (bit 1 of the control clear): the
+	// frames before its starting sequence number are not sent again
+	if (pView->Length >= 20 && frame[0] == 0x84 && !(frame[16] & 2) &&
+		!memcmp(frame + 4, s_Mac, 6) && !memcmp(frame + 10, s_Bssid, 6))
+	{
+		ba = BaSession(frame[17] >> 4);
+		sequence = (uint16_t)(frame[18] | (frame[19] << 8)) >> 4;
+		if (ba && ((sequence - ba->Start) & 0xFFFU) < 2048)
+		{
+			start = ba->Start;
+			BaMove(ba, sequence);
+			BaRelease(ba, start);
+		}
+		return;
+	}
 	if (pView->Length < 24 || (frame[0] & 3) || (frame[1] & 0x84) || (frame[22] & 15))
 	{
 		return;
@@ -899,6 +1222,8 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 			return;
 		}
 		tid = frame[24] & 15;
+		// Individually addressed QoS data of an agreement goes through its window
+		ba = group ? nullptr : BaSession(tid);
 	}
 	if (!data)
 	{
@@ -932,11 +1257,20 @@ void Esp32WifiFrameRx(const WifiMacRxView_t *pView)
 		{
 			return;
 		}
-		key->RxPn[tid] = pn;
+		// The window of an agreement takes the packet number in sequence order
+		if (!ba)
+		{
+			key->RxPn[tid] = pn;
+		}
 		body += 8;
 		length -= 8;
 	}
-	if (data && amsdu)
+	if (ba)
+	{
+		BaRx(ba, (uint16_t)(frame[22] | (frame[23] << 8)) >> 4, frame + 16, body, length, pn,
+			protectedFrame, amsdu);
+	}
+	else if (data && amsdu)
 	{
 		if (protectedFrame && Esp32WifiStaAuthorized())
 		{

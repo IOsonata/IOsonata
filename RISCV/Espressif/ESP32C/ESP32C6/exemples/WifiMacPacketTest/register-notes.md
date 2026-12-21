@@ -131,7 +131,7 @@ Rate codes are those of ESP-IDF `wifi_phy_rate_t`: 0 to 3 DSSS/CCK 1, 2,
 802.11ax. The response rate (`mac_tx_get_rts_rate`) is the highest mandatory
 rate of the same modulation not above the frame rate: 1 Mbps for 1 Mbps,
 2 Mbps for the other DSSS/CCK rates (short preamble kept), 6, 12 or 24 Mbps
-for OFDM, and for MCS 0, MCS 1 and 2, MCS 3 to 9.
+for OFDM, and for MCS 0, MCS 1 and 2, MCS 3 to 9, either guard interval.
 
 For one HT frame, 20 MHz, without A-MPDU, the packet engine writes the
 `+1488`, `+1494`, `+14AC`, `+14B0`, `+14B8`, `+14BC`, `+D60` and `+D6C`
@@ -141,6 +141,42 @@ state of the queue: 0 until it has set up an A-MPDU there, 1 after. The engine
 writes 1, the value of every legacy frame; with it the access point
 acknowledged every MCS on the board (below). `mac_tx_set_txop_q` is not called
 for HT, so bit 22 of `+D6C` stays set.
+
+With the short guard interval (codes 0x1A to 0x21) the vendor writes the same
+words with three differences, as its emulation shows: bit 31 of `+1494` is
+set; the rate field of `+1488` holds the code AND 31, so MCS 6 and 7 (0x20,
+0x21) read 0 and 1 there; and `+14AC` takes the power entry of the long guard
+interval code (code - 10). The packet engine does the same.
+
+## Block ack agreements, received frames
+
+The MAC answers the A-MPDUs and block ack requests of an agreement with a
+block ack. Entry n of 8 (0 to 3 for the station interface,
+`ampdu_alloc_rx_ba_index`) is at the offsets below minus 40 * n.
+`hal_agreement_add_rx_ba` writes, in this order:
+
+| Offset | Value |
+| --- | --- |
+| `+298` | Transmitter address, bytes 0 to 3 |
+| `+294` | Transmitter address bytes 4 and 5 in bits 15:0, interface in bits 17:16, window in bits 24:18 |
+| `+2A0` | Starting sequence number in bits 11:0 (other bits kept) |
+| `+290` | Bit 31 cleared |
+| `+2A8`, `+2B0` | Zero |
+| `+2B4` | Bit n set (one register for all entries) |
+| `+290` | TID in bits 15:12, `0xC0000005` |
+
+`ht_recv_action_ba_addba_request` gives every agreement the window 64,
+whatever buffer size it answered, and the starting sequence number of the
+request. `hal_agreement_del_rx_ba` clears bit 31 of `+290`, writes zero to
+`+2A8` and `+2B0`, sets bit 31 again, then writes zero to `+290`.
+
+`wDev_IndicateAmpdu` reads several MPDUs, each after an 8-byte length word,
+from one receive buffer, but no object of the C6 library calls it: its
+receive path (`wDev_ProcessRxSucData`, `wDev_IndicateFrame`) takes one MPDU
+per buffer chain, as for other frames. The station receives the MPDUs of an
+A-MPDU the same way; this has not been seen on the board yet. Putting them
+back in order is done in software (`ieee80211_ampdu_reorder` in the vendor
+library, the station frame layer here).
 
 The MAC sends a frame once per submission. The vendor library sends a frame
 without ACK again in software: `lmacProcessAckTimeout`, then

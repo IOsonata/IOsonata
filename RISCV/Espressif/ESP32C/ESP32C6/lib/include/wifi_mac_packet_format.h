@@ -67,8 +67,9 @@ typedef enum {
 
 // Transmit rate codes of the PLCP rate field, as ESP-IDF wifi_phy_rate_t.
 // OFDM codes are the RATE bits of the OFDM SIGNAL field. HT codes are one
-// spatial stream, 20 MHz, long guard interval (C6 also has 0x1A to 0x23 for
-// the short guard interval, not used here).
+// spatial stream, 20 MHz: 0x10 to 0x17 with the long guard interval, 0x1A to
+// 0x21 with the short one (C6 also has 0x18, 0x19, 0x22 and 0x23 for MCS 8
+// and 9, not used here).
 typedef enum {
 	WIFI_MAC_RATE_1M = 0x00,		// DSSS, long preamble
 	WIFI_MAC_RATE_2M = 0x01,
@@ -93,6 +94,14 @@ typedef enum {
 	WIFI_MAC_RATE_MCS5 = 0x15,		// 52
 	WIFI_MAC_RATE_MCS6 = 0x16,		// 58.5
 	WIFI_MAC_RATE_MCS7 = 0x17,		// 65
+	WIFI_MAC_RATE_MCS0_SGI = 0x1A,	// HT, short guard interval, 7.2 Mbps
+	WIFI_MAC_RATE_MCS1_SGI = 0x1B,	// 14.4
+	WIFI_MAC_RATE_MCS2_SGI = 0x1C,	// 21.7
+	WIFI_MAC_RATE_MCS3_SGI = 0x1D,	// 28.9
+	WIFI_MAC_RATE_MCS4_SGI = 0x1E,	// 43.3
+	WIFI_MAC_RATE_MCS5_SGI = 0x1F,	// 57.8
+	WIFI_MAC_RATE_MCS6_SGI = 0x20,	// 65
+	WIFI_MAC_RATE_MCS7_SGI = 0x21,	// 72.2
 } WIFI_MAC_RATE;
 
 // Enable the CCMP DMA layout only when the owning MAC has enabled that cipher.
@@ -102,10 +111,12 @@ bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
 // Frame excludes FCS. The caller must reject nonzero hardware RX state first.
 WifiMacFrameResult_t WifiMacAdvertisement(const uint8_t *pFrame, size_t Length,
 	WifiMacAdvertisement_t *pInfo);
-// True for a DSSS, CCK, OFDM or HT MCS 0 to 7 rate code
+// True for a DSSS, CCK, OFDM or HT MCS 0 to 7 rate code, either guard interval
 bool WifiMacRateValid(WIFI_MAC_RATE Rate);
 // True for an HT rate code
 bool WifiMacRateHt(WIFI_MAC_RATE Rate);
+// True for an HT rate code with the short guard interval
+bool WifiMacRateShortGi(WIFI_MAC_RATE Rate);
 // Rate code of a value of the Supported Rates or Extended Supported Rates
 // element, in units of 500 kb/s without the basic bit 7. DSSS and CCK rates
 // are given with the long preamble. False for any other value.
@@ -113,7 +124,8 @@ bool WifiMacRateFromUnits(uint8_t Units, WIFI_MAC_RATE *pRate);
 // Rate of the control response (ACK) to a frame sent at Rate: the highest
 // mandatory rate of the same modulation not above Rate, as C6
 // mac_tx_get_rts_rate. Short preamble answers with short preamble. An HT
-// frame is answered in OFDM: 6 Mbps for MCS 0, 12 for MCS 1 and 2, 24 above.
+// frame is answered in OFDM: 6 Mbps for MCS 0, 12 for MCS 1 and 2, 24 above,
+// whatever its guard interval.
 WIFI_MAC_RATE WifiMacResponseRate(WIFI_MAC_RATE Rate);
 // Duration field of a directed frame sent at Rate: SIFS and the ACK at the
 // response rate, in microseconds. ERP-OFDM includes the 6 us signal extension.

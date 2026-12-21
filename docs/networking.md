@@ -248,14 +248,24 @@ library project in IOcomposer before the example.
 ### Supported station profile
 
 The first native profile is a single always-awake 2.4 GHz station, channels
-1..11, 20 MHz, one frame at a time (no A-MPDU). The selected AP must permit the
-1 Mbps rate; an AP configured to exclude legacy rates is refused. When the AP
-has HT Capabilities and the WMM Parameter element, the station asks for 802.11n
-(HT) and WMM. If the AP takes them, data frames are QoS data, TID 0, and use HT
-MCS 0 to 7 (one spatial stream, long guard interval, 6.5 to 65 Mbps) in place
-of the OFDM rates. ADDBA requests are refused, so the AP sends single frames
-too; A-MSDU frames from the AP are received. Otherwise the station uses the
-802.11b/g rates and non-QoS data. Management and EAPOL frames go at the lowest
+1..11, 20 MHz. The station sends one frame at a time (no A-MPDU). The selected
+AP must permit the 1 Mbps rate; an AP configured to exclude legacy rates is
+refused. When the AP has HT Capabilities and the WMM Parameter element, the
+station asks for 802.11n (HT) and WMM. If the AP takes them, data frames are
+QoS data, TID 0, and use HT MCS 0 to 7 (one spatial stream, 6.5 to 65 Mbps,
+or 7.2 to 72.2 Mbps with the short guard interval when the AP receives it) in
+place of the OFDM rates. On such an association the station accepts the block
+ack agreements the AP asks for (ADDBA, immediate block ack, up to two TIDs,
+buffer size up to 6, no A-MSDU in them), so the AP can send its QoS data of
+those TIDs in A-MPDUs; the MAC answers them with a block ack. A frame that
+arrives before an earlier one of its TID is kept until that one arrives, until
+a block ack request of the AP gives it up, or for 100 ms; IP gets the frames
+of a TID in sequence order and the CCMP replay check follows that order. A
+DELBA from the AP ends its agreement after IP has the kept frames; a new
+pairwise key drops the kept frames, which were decrypted with the old one.
+A-MSDU frames from the AP are received.
+Otherwise the station uses the 802.11b/g rates and non-QoS data, and refuses
+ADDBA requests. Management and EAPOL frames go at the lowest
 basic rate of the AP. Data frames start at MCS 1 (13 Mbps) on an HT association
 and at 12 Mbps otherwise, or the highest rate of the AP below it, and the rate
 follows the ACKs (AARF): it rises one step after ten frames acknowledged at
@@ -272,9 +282,10 @@ window 15 to 1023 slots. While the AP asks for ERP protection, the station
 uses only DSSS and CCK rates, up to 11 Mbps. 2, 5.5 and 11 Mbps use the short
 preamble when the AP capability allows it and its ERP element does not ask for
 the long one.
-The association advertises the 802.11b/g rate set, HT and WMM as above, and no
-HE, block ack, short guard interval, 40 MHz, power-save (U-APSD), roaming or
-coexistence capability. There is no SoftAP or simultaneous
+The association advertises the 802.11b/g rate set, HT (short guard interval
+at 20 MHz, A-MPDU up to 16383 bytes) and WMM as above, and no HE, 40 MHz,
+power-save (U-APSD), roaming or coexistence capability. The station does not
+ask for block ack agreements of its own. There is no SoftAP or simultaneous
 BLE/Wi-Fi support in this profile.
 
 Connections require WPA2-Personal with CCMP for both pairwise and group data.

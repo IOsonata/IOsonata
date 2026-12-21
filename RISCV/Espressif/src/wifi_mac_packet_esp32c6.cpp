@@ -100,6 +100,20 @@ void phy_disable_low_rate(void);
 #define MAC_KEY_COUNT        5U
 #define MAC_KEY_PAIRWISE     4U
 #define MAC_CRYPTO_CCMP      0x00030103U
+// Block ack agreements for received frames, C6 hal_agreement_add_rx_ba:
+// entry n at the offsets below minus 40 * n. The station interface takes
+// entries 0 to 3. The MAC answers the A-MPDU and block ack requests of an
+// agreement with a block ack.
+#define MAC_BA_CONFIG        0x290U
+#define MAC_BA_PEER_HIGH     0x294U
+#define MAC_BA_PEER_LOW      0x298U
+#define MAC_BA_SSN           0x2A0U
+#define MAC_BA_CLEAR0        0x2A8U
+#define MAC_BA_CLEAR1        0x2B0U
+#define MAC_BA_USED          0x2B4U
+#define MAC_BA_STRIDE        40U
+#define MAC_BA_COUNT         4U
+#define MAC_BA_WINDOW        64U
 
 // C6 uses fourteen-bit size/length, not the older ESP32 twelve-bit layout.
 typedef struct {
@@ -1451,12 +1465,14 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	size_t wireLen;
 	size_t dmaLen;
 	size_t header;
-	uint32_t power;
+	uint32_t ppdu;
 	uint32_t duration;
 	uint32_t plcp;
 	uint32_t mcs;
 	WIFI_MAC_RATE response;
+	unsigned power;
 	bool bHt;
+	bool bSgi;
 
 	if (!s_bActive || s_bFault || s_bTx || pFrame == nullptr ||
 		Length < 24 || Length > MAC_TX_BYTES - (bCcmp ? 20U : 12U) ||
@@ -1480,10 +1496,13 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	wireLen = Length + (bCcmp ? 12U : 4U);
 	dmaLen = wireLen + 8;
 	bHt = WifiMacRateHt(Rate);
-	mcs = bHt ? (uint32_t)Rate - WIFI_MAC_RATE_MCS0 : 0;
+	bSgi = WifiMacRateShortGi(Rate);
+	mcs = bHt ? (uint32_t)Rate - (bSgi ? WIFI_MAC_RATE_MCS0_SGI : WIFI_MAC_RATE_MCS0) : 0;
 	// C6 mac_tx_set_plcp1: rate code in bits 16:12, format in bits 26:25,
 	// 0 legacy with the length in bits 11:0, 1 HT with the length in HT-SIG.
-	plcp = bHt ? (1U << 25) | ((uint32_t)Rate << 12) :
+	// The vendor writes the code AND 31 there: MCS 6 and 7 with the short
+	// guard interval (0x20, 0x21) read 0 and 1.
+	plcp = bHt ? (1U << 25) | (((uint32_t)Rate & 31U) << 12) :
 		(uint32_t)wireLen | ((uint32_t)Rate << 12);
 	response = WifiMacResponseRate(Rate);
 	if (bCcmp)
@@ -1510,13 +1529,15 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	s_Dma.TxDesc.Buffer = (uint32_t)(uintptr_t)s_Dma.TxMem;
 	s_Dma.TxDesc.Next = 0;
 	// C6 hal_mac_tx_set_ppdu: power of the rate (both bytes for HT), then
-	// both bytes of the response rate.
-	power = (uint32_t)(int32_t)s_Power[Rate][0] |
+	// both bytes of the response rate. A short guard interval code takes the
+	// entry of its long guard interval code, 10 below.
+	power = bSgi ? (unsigned)Rate - (WIFI_MAC_RATE_MCS0_SGI - WIFI_MAC_RATE_MCS0) : (unsigned)Rate;
+	ppdu = (uint32_t)(int32_t)s_Power[power][0] |
 		((uint32_t)(int32_t)s_Power[response][0] << 16) |
 		((uint32_t)(int32_t)s_Power[response][1] << 24);
 	if (bHt)
 	{
-		power |= (uint32_t)(int32_t)s_Power[Rate][1] << 8;
+		ppdu |= (uint32_t)(int32_t)s_Power[power][1] << 8;
 	}
 	duration = (uint32_t)pFrame[2] | ((uint32_t)pFrame[3] << 8);
 	MacWrite(MAC_TX_ERROR_CLEAR, 0x00010001);
@@ -1531,13 +1552,14 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	MacWrite(0xD68, 0x10000064 | ((uint32_t)Aifsn << 24) | ((uint32_t)Backoff << 12));
 	MacWrite(0x1488, plcp);
 	MacWrite(0x1490, 0x00011110);    // Single-radio transmit priorities.
-	MacWrite(0x14AC, power);
+	MacWrite(0x14AC, ppdu);
 	if (bHt)
 	{
 		// C6 mac_tx_set_htsig: HT-SIG MCS in bits 6:0, 20 MHz (bit 7
 		// clear), length in bits 23:8, smoothing, not sounding and reserved
-		// bits 26:24 set, no aggregation, STBC, LDPC or short guard interval.
-		MacWrite(0x1494, mcs | ((uint32_t)wireLen << 8) | 0x07000000U);
+		// bits 26:24 set, no aggregation, STBC or LDPC, short guard interval
+		// in bit 31.
+		MacWrite(0x1494, mcs | ((uint32_t)wireLen << 8) | 0x07000000U | (bSgi ? 1U << 31 : 0U));
 		// Bits 20:0 come from the vendor A-MPDU setup, zero for one frame
 		MacModify(0x14B0, 0x1FFFFF, 0);
 	}
@@ -1736,6 +1758,48 @@ bool WifiMacPacketStation(const uint8_t *pBssid)
 bool WifiMacPacketBusy(void)
 {
 	return s_bTx;
+}
+
+// C6 hal_agreement_add_rx_ba on interface 0 with the 64 frame window the
+// vendor gives every agreement
+bool WifiMacPacketBlockAckStart(unsigned Index, const uint8_t *pPeer, unsigned Tid, uint16_t Ssn)
+{
+	unsigned entry;
+
+	if (!s_bActive || s_bFault || Index >= MAC_BA_COUNT || pPeer == nullptr || Tid > 15)
+	{
+		return false;
+	}
+	entry = Index * MAC_BA_STRIDE;
+	MacWrite(MAC_BA_PEER_LOW - entry, MacWord(pPeer));
+	MacWrite(MAC_BA_PEER_HIGH - entry, (uint32_t)pPeer[4] | ((uint32_t)pPeer[5] << 8) |
+		(MAC_BA_WINDOW << 18));
+	MacModify(MAC_BA_SSN - entry, 0xFFF, Ssn & 0xFFFU);
+	MacModify(MAC_BA_CONFIG - entry, 0x80000000U, 0);
+	MacWrite(MAC_BA_CLEAR0 - entry, 0);
+	MacWrite(MAC_BA_CLEAR1 - entry, 0);
+	MacModify(MAC_BA_USED, 0, 1U << Index);
+	MacWrite(MAC_BA_CONFIG - entry, ((uint32_t)Tid << 12) | 0xC0000005U);
+	MacFence();
+	return true;
+}
+
+// C6 hal_agreement_del_rx_ba
+void WifiMacPacketBlockAckEnd(unsigned Index)
+{
+	unsigned entry;
+
+	if (!s_bActive || s_bFault || Index >= MAC_BA_COUNT)
+	{
+		return;
+	}
+	entry = Index * MAC_BA_STRIDE;
+	MacModify(MAC_BA_CONFIG - entry, 0x80000000U, 0);
+	MacWrite(MAC_BA_CLEAR0 - entry, 0);
+	MacWrite(MAC_BA_CLEAR1 - entry, 0);
+	MacModify(MAC_BA_CONFIG - entry, 0, 0x80000000U);
+	MacWrite(MAC_BA_CONFIG - entry, 0);
+	MacFence();
 }
 
 bool WifiMacPacketOwned(void)

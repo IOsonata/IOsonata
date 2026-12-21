@@ -138,13 +138,14 @@ int main(void)
 	assert(!memcmp(s_Tx, frame, sizeof(frame)));
 	Receive(frame, 13);
 	Receive(frame, sizeof(frame) + 1);
-	for (i = 0; i < 5; i++)
+	// Eight frames wait for IP; the ninth is dropped
+	for (i = 0; i < 9; i++)
 	{
 		frame[0] = i;
 		Receive(frame, sizeof(frame));
 	}
-	assert(s_Received == 4);
-	for (i = 0; i < 4; i++)
+	assert(s_Received == 8);
+	for (i = 0; i < 8; i++)
 	{
 		assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == sizeof(rx));
 		assert(rx[0] == i && rx[1513] == 42);

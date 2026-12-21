@@ -55,12 +55,17 @@ static uint16_t Read16(const uint8_t *pData)
 
 bool WifiMacRateValid(WIFI_MAC_RATE Rate)
 {
-	return (unsigned)Rate <= WIFI_MAC_RATE_MCS7 && Rate != 4;
+	return ((unsigned)Rate <= WIFI_MAC_RATE_MCS7 && Rate != 4) || WifiMacRateShortGi(Rate);
 }
 
 bool WifiMacRateHt(WIFI_MAC_RATE Rate)
 {
-	return Rate >= WIFI_MAC_RATE_MCS0 && Rate <= WIFI_MAC_RATE_MCS7;
+	return (Rate >= WIFI_MAC_RATE_MCS0 && Rate <= WIFI_MAC_RATE_MCS7) || WifiMacRateShortGi(Rate);
+}
+
+bool WifiMacRateShortGi(WIFI_MAC_RATE Rate)
+{
+	return Rate >= WIFI_MAC_RATE_MCS0_SGI && Rate <= WIFI_MAC_RATE_MCS7_SGI;
 }
 
 bool WifiMacRateFromUnits(uint8_t Units, WIFI_MAC_RATE *pRate)
@@ -107,11 +112,14 @@ WIFI_MAC_RATE WifiMacResponseRate(WIFI_MAC_RATE Rate)
 		case WIFI_MAC_RATE_6M:
 		case WIFI_MAC_RATE_9M:
 		case WIFI_MAC_RATE_MCS0:
+		case WIFI_MAC_RATE_MCS0_SGI:
 			return WIFI_MAC_RATE_6M;
 		case WIFI_MAC_RATE_12M:
 		case WIFI_MAC_RATE_18M:
 		case WIFI_MAC_RATE_MCS1:
 		case WIFI_MAC_RATE_MCS2:
+		case WIFI_MAC_RATE_MCS1_SGI:
+		case WIFI_MAC_RATE_MCS2_SGI:
 			return WIFI_MAC_RATE_12M;
 		case WIFI_MAC_RATE_24M:
 		case WIFI_MAC_RATE_36M:
@@ -122,6 +130,11 @@ WIFI_MAC_RATE WifiMacResponseRate(WIFI_MAC_RATE Rate)
 		case WIFI_MAC_RATE_MCS5:
 		case WIFI_MAC_RATE_MCS6:
 		case WIFI_MAC_RATE_MCS7:
+		case WIFI_MAC_RATE_MCS3_SGI:
+		case WIFI_MAC_RATE_MCS4_SGI:
+		case WIFI_MAC_RATE_MCS5_SGI:
+		case WIFI_MAC_RATE_MCS6_SGI:
+		case WIFI_MAC_RATE_MCS7_SGI:
 			return WIFI_MAC_RATE_24M;
 		default:
 			return WIFI_MAC_RATE_1M;

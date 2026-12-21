@@ -28,7 +28,9 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 // Association accepted. Qos: WMM, data frames are QoS data. HtMcs: MCS 0 to
 // 7 of the AP (bit n for MCS n) for an HT association, zero otherwise; HT
 // needs Qos. Data frames then use these MCS in place of the OFDM rates.
-void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs);
+// ShortGi: the AP receives the short guard interval at 20 MHz; the MCS then
+// use it.
+void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs, bool ShortGi);
 // WMM Parameter element of the AP, at least 24 bytes after the element ID
 // and length, from the association response or a beacon. On a WMM
 // association, data frames take its AC_BE AIFSN and contention window and
@@ -36,6 +38,14 @@ void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs);
 void Esp32WifiFrameWmm(const uint8_t *pElement);
 // ERP element of a beacon of the AP
 void Esp32WifiFrameErp(uint8_t Erp);
+// Block ack agreement asked by the AP for its QoS data of TID 0 to 7, from
+// sequence number Ssn, buffer size Size (zero: any). Returns the buffer size
+// of the agreement, zero when refused: no HT association, or no agreement
+// free. An agreement already made for the TID is replaced.
+unsigned Esp32WifiFrameBlockAck(unsigned Tid, uint16_t Ssn, unsigned Size);
+// End of the agreement of TID: its kept frames go to the station first.
+// False if there is none.
+bool Esp32WifiFrameBlockAckEnd(unsigned Tid);
 void Esp32WifiFrameClear(void);
 void Esp32WifiFrameRx(const WifiMacRxView_t *pView);
 void Esp32WifiFrameTxDone(uint32_t Result, bool Ack);
