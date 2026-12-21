@@ -65,80 +65,6 @@ int SysLogPrintf(SysLog_t *, const char *pFormat, ...)
 	return count;
 }
 
-static void CheckDhcpTrace(DevIntrf_t *pDev)
-{
-	uint8_t frame[286] = {};
-	uint8_t rx[sizeof(frame)];
-	unsigned before;
-	unsigned i;
-
-	frame[12] = 8;
-	frame[14] = 0x45;
-	frame[16] = 1;
-	frame[17] = 16; // IPv4 total: 20 + 8 + 244.
-	frame[23] = 17;
-	frame[42] = 1;
-	frame[43] = 1;
-	frame[44] = 6;
-	memcpy(frame + 46, "\x12\x34\x56\x78", 4);
-	memcpy(frame + 70, s_Mac, sizeof(s_Mac));
-	frame[35] = 68;
-	frame[37] = 67;
-	frame[39] = 252;
-	memcpy(frame + 278, "\x63\x82\x53\x63\x35\x01\x01\xff", 8);
-	before = s_LogSize;
-	for (i = 14; i < sizeof(frame); i++)
-	{
-		assert(DeviceIntrfTx(pDev, 0, frame, i) == (int)i);
-	}
-	assert(!strstr(s_Log + before, "DHCP TX type="));
-	assert(strstr(s_Log + before, "reason=IP-length"));
-	// A new link starts a fresh, bounded capture after the malformed inputs.
-	Esp32WifiLink((NetIntrfDev_t *)pDev->pDevData, false);
-	Esp32WifiLink((NetIntrfDev_t *)pDev->pDevData, true);
-	before = s_LogSize;
-	assert(DeviceIntrfTx(pDev, 0, frame, sizeof(frame)) == sizeof(frame));
-	assert(strstr(s_Log + before, "DHCP TX type=1 bytes=286 accepted=1"));
-	assert(strstr(s_Log + before, "xid=12345678 op=1 flags=0000 client=1 transaction=1 IP-sum=bad UDP-sum=none"));
-	s_Status = -1;
-	assert(!DeviceIntrfTx(pDev, 0, frame, sizeof(frame)));
-	assert(strstr(s_Log + before, "DHCP TX type=1 bytes=286 accepted=0"));
-	s_Status = 0;
-	frame[35] = 67;
-	frame[37] = 68;
-	frame[284] = 2;
-	frame[42] = 2;
-	Esp32WifiReceive(frame, sizeof(frame));
-	assert(DeviceIntrfRx(pDev, 0, rx, sizeof(rx)) == sizeof(frame));
-	assert(!memcmp(frame, rx, sizeof(frame)));
-	assert(strstr(s_Log + before, "DHCP RX type=2 bytes=286 delivered to IP"));
-	assert(strstr(s_Log + before, "DHCP RX xid=12345678 op=2"));
-	before = s_LogSize;
-	frame[283] = 255; // Option length exceeds the bounded UDP payload.
-	assert(DeviceIntrfTx(pDev, 0, frame, sizeof(frame)) == sizeof(frame));
-	assert(strstr(s_Log + before, "message type unavailable"));
-	frame[283] = 1;
-	for (i = 0; i < 20; i++)
-	{
-		assert(DeviceIntrfTx(pDev, 0, frame, sizeof(frame)) == sizeof(frame));
-	}
-	before = s_LogSize;
-	assert(DeviceIntrfTx(pDev, 0, frame, sizeof(frame)) == sizeof(frame));
-	assert(before == s_LogSize); // Per-packet logging stops after eight messages.
-	// Observations do not reject bad checksums, other-client replies or
-	// truncated DHCP. IP remains responsible for its normal input checks.
-	frame[46] ^= 1;
-	frame[70] ^= 1;
-	frame[40] = 1;
-	before = s_LogSize;
-	Esp32WifiReceive(frame, sizeof(frame));
-	assert(DeviceIntrfRx(pDev, 0, rx, sizeof(rx)) == sizeof(frame));
-	assert(strstr(s_Log + before, "client=0 transaction=0 IP-sum=bad UDP-sum=bad"));
-	assert(!memcmp(frame, rx, sizeof(frame)));
-	Esp32WifiReceiveReport();
-	assert(strstr(s_Log + before, "Ethernet types IPv4=2 ARP=0 IPv6=0 other=0"));
-}
-
 bool Esp32WifiProcess(void)
 {
 	if (s_PendingFrame)
@@ -237,7 +163,6 @@ int main(void)
 	assert(Esp32WifiAttach(&other, Event));
 	Esp32WifiLink(&other, true);
 	assert(!DeviceIntrfTx(dev, 0, frame, 64));
-	CheckDhcpTrace(&other.DevIntrf);
 	DeviceIntrfPowerOff(&other.DevIntrf);
 	assert(!NetIntrfLinkUp(&other));
 

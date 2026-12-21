@@ -92,8 +92,6 @@ static bool s_Probed;
 static bool s_Leaving;
 static bool s_LeaveSent;
 static uint64_t s_LeaveDeadline;
-static uint64_t s_DataReportNext;
-static unsigned s_DataReports;
 
 // Nonce source of the key exchange: the radio random number sampler that
 // Esp32WifiSystemInit binds. It needs the PHY running, as it is here.
@@ -171,15 +169,6 @@ static void Disconnect(void)
 	memcpy(event.Ssid, s_Network.Ssid, strnlen(s_Network.Ssid, 32));
 	memcpy(event.Bssid, s_Peer.Public.Bssid, 6);
 	event.Reason = s_Failure;
-	SysLogPrintf(SysLogGet(), "Wi-Fi station disconnect: state=%u reason=%u RX=%lu TX=%lu failed=%lu\r\n",
-		(unsigned)s_State, s_Failure, (unsigned long)WifiMacPacketStats()->RxFrames,
-		(unsigned long)WifiMacPacketStats()->TxCompleted, (unsigned long)WifiMacPacketStats()->TxFailed);
-	if (s_State == STA_ONLINE)
-	{
-		WifiMacPacketReceiveReport();
-		Esp32WifiFrameReport();
-		Esp32WifiReceiveReport();
-	}
 	s_State = STA_IDLE;
 	s_Leaving = false;
 	s_LeaveSent = false;
@@ -376,7 +365,6 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 		s_State = STA_WPA;
 		s_Deadline = (uint64_t)Esp32WifiTime() + STA_HANDSHAKE_US;
 		s_LastBeacon = Esp32WifiTime();
-		SysLogPrintf(SysLogGet(), "Wi-Fi associated: AID=%u channel=%u; starting WPA2\r\n", s_Aid, s_Channel);
 	}
 	else if (subtype == 10 || subtype == 12)
 	{
@@ -534,7 +522,6 @@ void Esp32WifiStaProcess(void)
 	uint8_t mac[6];
 	size_t length;
 	bool sent;
-	const WifiMacPacketStats_t *stats;
 	static const uint8_t auth[] = {0, 0, 1, 0, 0, 0};
 
 	if (!s_Status.bReady)
@@ -656,8 +643,6 @@ void Esp32WifiStaProcess(void)
 		s_State = STA_AUTH;
 		s_Attempts = 0;
 		s_Deadline = 0;
-		SysLogPrintf(SysLogGet(), "Wi-Fi selected %s channel=%u RSSI=%d PMF=%u\r\n",
-			s_Peer.Public.Ssid, s_Channel, s_Peer.Public.Rssi, s_Peer.bPmf);
 	}
 	if ((s_State == STA_AUTH || s_State == STA_ASSOC) && now >= s_Deadline)
 	{
@@ -706,26 +691,8 @@ void Esp32WifiStaProcess(void)
 		connected.Channel = s_Channel;
 		connected.Security = WIFI_SECURITY_WPA2_PSK;
 		Esp32WifiLink(s_pDev, true);
-		s_DataReports = 0;
-		s_DataReportNext = now + 5000000ULL;
-		SysLogPrintf(SysLogGet(), "Wi-Fi WPA2 authorized; Ethernet link up\r\n");
 		Post(ESP32_WIFI_EVT_CONNECTED, &connected);
 		Wipe(s_Network.Password, sizeof(s_Network.Password));
-	}
-	// Bounded bring-up reports use the station's existing foreground deadline
-	// checks. They neither allocate a timer nor change radio or IP processing.
-	if (s_State == STA_ONLINE && s_DataReports < 6 && now >= s_DataReportNext)
-	{
-		s_DataReports++;
-		s_DataReportNext = now + 5000000ULL;
-		stats = WifiMacPacketStats();
-		SysLogPrintf(SysLogGet(), "Wi-Fi data report=%u MAC RX=%lu bad-state=%lu bad-header=%lu RX IRQ=%lu TX IRQ=%lu\r\n",
-			s_DataReports, (unsigned long)stats->RxFrames, (unsigned long)stats->RxBadState,
-			(unsigned long)stats->RxBadHeader, (unsigned long)stats->RxIrqs,
-			(unsigned long)stats->TxIrqs);
-		WifiMacPacketReceiveReport();
-		Esp32WifiFrameReport();
-		Esp32WifiReceiveReport();
 	}
 	Esp32WifiFrameProcess();
 }

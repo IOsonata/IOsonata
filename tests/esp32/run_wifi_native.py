@@ -366,8 +366,8 @@ def rx_diagnostics_check(elf):
     ptk, _ = handshake(m)
     payload = b'\xaa\xaa\x03\0\0\0\x08\x00' + bytes(range(100))
     valid = ccmp(header(0x4208, third=PEER), payload, ptk[32:], 1)
-    # Supported receive checks stay in force. The new counters must expose
-    # discards before CCMP without consuming the valid packet's sequence.
+    # A frame discarded before CCMP must not consume the valid packet's
+    # sequence number.
     for position, mask in ((1, 0x80), (4, 2), (10, 2), (0, 0x40)):
         frame = bytearray(valid[:24])
         frame[position] ^= mask
@@ -376,16 +376,8 @@ def rx_diagnostics_check(elf):
     m.receive(valid)
     assert m.call('test_read') == 114
     assert m.read('test_rx_frame', 114) == MAC + PEER + b'\x08\x00' + bytes(range(100))
-    m.advance(5000001)
-    log = m.read('test_log_text', m.get('test_log_len')).decode()
-    assert 'protected-seen=5 header-drop=1 address-drop=2 type-drop=1' in log, log
-    assert 'protected RX=1 key-drop=0 replay-drop=0 decrypt-failed=0 Ethernet=1' in log
-    for _ in range(12):
-        m.receive(valid)
-    log = m.read('test_log_text', m.get('test_log_len')).decode()
-    assert log.count('Wi-Fi data RX FC=') == 8
     assert m.call('test_stop') == 1
-    print('Early RX discard counters, unchanged packet validation and bounded header logs PASS')
+    print('Early RX discards leave the valid packet accepted PASS')
 
 
 def hardware_key_check(elf):
@@ -505,14 +497,6 @@ def ip_check(elf, ip_start=False):
     assert m.call('test_ip_ready') == 1, m.read('test_log_text', m.get('test_log_len')).decode()
     assert m.call('test_ip_address') == 1 and m.read('test_ip_data', 4) == bytes((192, 168, 1, 50))
     assert peer.peer.offers and peer.peer.acks
-    log = m.read('test_log_text', m.get('test_log_len')).decode()
-    for direction, kind in (('TX', 1), ('RX', 2), ('TX', 3), ('RX', 5)):
-        assert f'DHCP {direction} type={kind} ' in log, log
-    traces = [line for line in log.splitlines() if 'Wi-Fi DHCP ' in line and 'xid=' in line]
-    assert len(traces) >= 4, log
-    assert all('client=1 transaction=1 IP-sum=ok' in line for line in traces), log
-    assert all('UDP-sum=ok' in line for line in traces if 'DHCP TX ' in line), log
-    assert all('UDP-sum=none' in line for line in traces if 'DHCP RX ' in line), log
     assert m.call('test_ip_udp_open') == 1
     for size in (1, 63, 128, 511, 1472):
         data = bytes(i % 256 for i in range(size))
@@ -544,14 +528,8 @@ def dhcp_silence_check(elf):
         m.receive(beacon())
         peer.pump(1000)
     assert not m.call('test_ip_ready') and m.call('test_link')
-    log = m.read('test_log_text', m.get('test_log_len')).decode()
-    assert log.count('Wi-Fi data report=') == 6, log
-    assert log.count('Wi-Fi DHCP TX type=1 ') >= 3, log
-    assert 'ACK received' in log and 'Wi-Fi DHCP RX' not in log, log
-    assert 'DHCP TX=' in log and 'RX=0' in log, log
-    assert 'client=1 transaction=1 IP-sum=ok UDP-sum=ok' in log, log
     assert m.call('test_ip_close') == 1
-    print('Silent DHCP server: retries and radio ACKs remain visible; six bounded foreground reports PASS')
+    print('Silent DHCP server: no address, link stays up PASS')
 
 
 def management_check(elf):

@@ -123,41 +123,11 @@ typedef struct {
 	uint32_t Set;
 } MacSetting_t;
 
-typedef enum {
-	MAC_START_PHY,
-	MAC_START_READY,
-	MAC_START_RX_OFF,
-	MAC_START_COMMON,
-	MAC_START_HE,
-	MAC_START_POLICY,
-	MAC_START_BUFFERS,
-	MAC_START_RX_ON,
-	MAC_START_COUNT,
-} MacStartStage_t;
-
-typedef struct {
-	uint32_t Ready;
-	uint32_t Control;
-	uint32_t Rx;
-	uint32_t Agc;
-} MacStartState_t;
-
 typedef struct {
 	uint8_t Key[16];
 	uint8_t Bssid[6];
 	uint8_t Index;
 } MacKey_t;
-
-typedef struct {
-	uint32_t Data;
-	uint32_t Unicast;
-	uint32_t Group;
-	uint32_t OtherReceiver;
-	uint32_t HardwareDropped;
-	uint32_t AuthDropped;
-	uint32_t PairwiseOk;
-	uint32_t GroupOk;
-} MacRxTrace_t;
 
 static_assert(sizeof(MacDescriptor_t) == 12, "C6 DMA descriptor size");
 static_assert(sizeof(MacDmaMemory_t) == 18576, "C6 bounded DMA allocation");
@@ -194,14 +164,6 @@ static MacKey_t s_KeyChange[MAC_KEY_COUNT];
 static uint32_t s_KeyPending;
 static uint32_t s_KeyValid;
 static bool s_bKeyClear;
-static uint32_t s_KeyInstalls;
-static uint32_t s_CcmpRx;
-static uint32_t s_CcmpDropped;
-static uint32_t s_CcmpTx;
-static MacRxTrace_t s_RxTrace;
-static uint8_t s_TraceBssid[6];
-static uint8_t s_TraceMac[6];
-static bool s_bStationTrace;
 static const uintptr_t s_ClockAddress[] = {
 	0x600A9804U, 0x600A9814U, 0x600A980CU, 0x600AF018U, 0x600AF020U,
 };
@@ -235,10 +197,6 @@ static const unsigned s_RxCounterRegisters[] = {
 	0x384, 0x388, 0x310, 0x318, 0x320, 0x324,
 };
 static uint32_t s_DumpRxCounters[sizeof(s_RxCounterRegisters) / sizeof(s_RxCounterRegisters[0])];
-static MacStartState_t s_StartState[MAC_START_COUNT];
-static const char * const s_StartNames[MAC_START_COUNT] = {
-	"PHY", "ready", "RX-off", "common", "HE", "policy", "buffers", "RX-on",
-};
 
 static void MacDispatch(uint32_t Evt, void *pCtx);
 static void MacFail(const char *pReason);
@@ -336,30 +294,6 @@ void WifiMacPacketKeysClear(void)
 	if (!s_bProcessing && s_bActive)
 	{
 		MacCryptoApply();
-	}
-}
-
-static void MacStartCapture(MacStartStage_t Stage)
-{
-	// Capture without UART delays between initialization operations. The
-	// ROM enable_agc clears bit29 here; these reads never change PHY state.
-	s_StartState[Stage].Ready = MacRead(MAC_READY);
-	s_StartState[Stage].Control = MacRead(MAC_CONTROL);
-	s_StartState[Stage].Rx = MacRead(MAC_RX_CONTROL);
-	s_StartState[Stage].Agc = *(volatile uint32_t *)0x600A7030U;
-}
-
-static void MacStartPrint(void)
-{
-	unsigned i;
-
-	for (i = 0; i < MAC_START_COUNT; i++)
-	{
-		SysLogPrintf(SysLogGet(), "START %s ready=%08lx control=%08lx RX=%08lx AGC=%08lx\r\n",
-			s_StartNames[i], (unsigned long)s_StartState[i].Ready,
-			(unsigned long)s_StartState[i].Control, (unsigned long)s_StartState[i].Rx,
-			(unsigned long)s_StartState[i].Agc);
-		msDelay(1);
 	}
 }
 
@@ -547,9 +481,7 @@ static void MacPacketInit(void)
 	uint8_t mac[6];
 
 	MacCommonInit();
-	MacStartCapture(MAC_START_COMMON);
 	MacHeInit();
-	MacStartCapture(MAC_START_HE);
 	for (i = 0; i < 6; i++)
 	{
 		MacWrite(0x120 + i * 4, filters[i][0]);
@@ -594,7 +526,6 @@ static void MacPacketInit(void)
 	MacWrite(0x05C, (uint32_t)mac[0] | ((uint32_t)mac[1] << 8) |
 		((uint32_t)mac[2] << 16) | ((uint32_t)mac[3] << 24));
 	MacWrite(0x060, (uint32_t)mac[4] | ((uint32_t)mac[5] << 8) | 0x10000);
-	MacStartCapture(MAC_START_POLICY);
 }
 
 static bool MacDescriptorValid(const MacDescriptor_t *pDesc)
@@ -725,7 +656,6 @@ static void MacCryptoApply(void)
 		verified &= MacRead(offset + 4) == metadata;
 		MacFence();
 		valid |= 1U << slot;
-		s_KeyInstalls++;
 	}
 	if (verified)
 	{
@@ -754,11 +684,6 @@ static void MacCryptoApply(void)
 	MacModify(MAC_BLOCK_CONTROL, MAC_BLOCK_STOP_MASK, blockStops);
 	MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, rxEnable);
 	MacWrite(MAC_IRQ_ENABLE, irqEnable);
-	// The entry word's upper half holds type, cipher and key ID only.
-	SysLogPrintf(SysLogGet(), "Wi-Fi MAC CCMP interface=0 keys=%02lx installs=%lu control=%08lx pairwise-entry=%04lx\r\n",
-		(unsigned long)s_KeyValid, (unsigned long)s_KeyInstalls,
-		(unsigned long)MacRead(MAC_CRYPTO_CONTROL),
-		(unsigned long)(MacRead(MAC_KEY_TABLE + MAC_KEY_PAIRWISE * MAC_KEY_STRIDE + 4) >> 16));
 }
 
 static bool MacRxCcmp(const WifiMacRxView_t *pView)
@@ -787,60 +712,6 @@ static bool MacRxCcmp(const WifiMacRxView_t *pView)
 	slot = (frame[4] & 1U) ? keyid : MAC_KEY_PAIRWISE;
 	return ((frame[4] & 1U) || keyid == 0) &&
 		(s_KeyValid & MacRead(MAC_KEY_VALID) & (1U << slot));
-}
-
-static void MacRxTrace(const WifiMacRxView_t *pView)
-{
-	const uint8_t *frame = pView->pFrame;
-	bool group;
-	bool log = false;
-	unsigned header;
-	unsigned keyid = 4;
-
-	if (!s_bStationTrace || pView->Length < 24 || (frame[0] & 12) != 8 ||
-		memcmp(frame + 10, s_TraceBssid, 6))
-	{
-		return;
-	}
-	s_RxTrace.Data++;
-	group = (frame[4] & 1U) != 0;
-	if (!group && memcmp(frame + 4, s_TraceMac, 6))
-	{
-		s_RxTrace.OtherReceiver++;
-		return;
-	}
-	s_RxTrace.Group += group;
-	s_RxTrace.Unicast += !group;
-	if (pView->State || pView->EndState)
-	{
-		log = ++s_RxTrace.HardwareDropped <= 2;
-	}
-	else if (frame[1] & 0x40U)
-	{
-		if (!pView->bCcmp)
-		{
-			log = ++s_RxTrace.AuthDropped <= 2;
-		}
-		else if (group)
-		{
-			log = ++s_RxTrace.GroupOk <= 2;
-		}
-		else
-		{
-			log = ++s_RxTrace.PairwiseOk <= 2;
-		}
-	}
-	if (log)
-	{
-		header = (frame[0] & 0x8CU) == 0x88U ? 26 : 24;
-		if ((frame[1] & 0x40U) && pView->Length >= header + 8)
-		{
-			keyid = frame[header + 3] >> 6;
-		}
-		SysLogPrintf(SysLogGet(), "Wi-Fi AP RX FC=%02x%02x bytes=%u group=%u match=%x state=%u end=%u CCMP=%u key-id=%u\r\n",
-			frame[1], frame[0], (unsigned)pView->Length, group, pView->Match,
-			pView->State, pView->EndState, pView->bCcmp, keyid);
-	}
 }
 
 static void MacCapture(void)
@@ -1044,12 +915,6 @@ static bool MacRxRestart(MacDescriptor_t *pFirst, MacDescriptor_t *pLast)
 		if (next != 0 || (pLast->Control & MAC_DMA_EOF))
 		{
 			s_Stats.RxRestarts++;
-			if (s_Stats.RxRestarts <= 3)
-			{
-				SysLogPrintf(SysLogGet(), "RX RESTART count=%lu next=%08lx last=%08lx\r\n",
-					(unsigned long)s_Stats.RxRestarts, (unsigned long)next,
-					(unsigned long)MacRead(MAC_RX_LAST));
-			}
 			return true;
 		}
 		usDelay(1);
@@ -1196,7 +1061,6 @@ static void MacRxProcess(void)
 			}
 			else if (view.State != 0 || view.EndState != 0)
 			{
-				MacRxTrace(&view);
 				s_Stats.RxBadState++;
 				if (s_Stats.RxBadState <= 3)
 				{
@@ -1210,10 +1074,7 @@ static void MacRxProcess(void)
 				if (view.Length >= 2 && (view.pFrame[1] & 0x40U))
 				{
 					view.bCcmp = MacRxCcmp(&view);
-					s_CcmpRx += view.bCcmp;
-					s_CcmpDropped += !view.bCcmp;
 				}
-				MacRxTrace(&view);
 				s_Cfg.Rx(&view);
 				if (s_KeyPending || s_bKeyClear)
 				{
@@ -1418,12 +1279,6 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	s_bBuffers = false;
 	s_bRearm = false;
 	s_Stats = {};
-	s_KeyInstalls = 0;
-	s_CcmpRx = 0;
-	s_CcmpDropped = 0;
-	s_CcmpTx = 0;
-	s_bStationTrace = false;
-	s_RxTrace = {};
 	s_Cfg = *pCfg;
 	s_Cpu = SystemCoreClockGet();
 	s_Mie = MacMie();
@@ -1466,9 +1321,6 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	Esp32C6WifiReset();
 	lpClock = *(volatile uint32_t *)0x600AF018U;
 	lpMap = *(volatile uint32_t *)0x600AF020U;
-	SysLogPrintf(SysLogGet(), "WiFi clocks; LP=%08lx map=%08lx WIFIPWR=%s\r\n",
-		(unsigned long)lpClock, (unsigned long)lpMap,
-		(lpClock & 1U) && (lpMap & (1U << 18)) ? "enabled" : "disabled");
 	if (!(lpClock & 1U) || !(lpMap & (1U << 18)))
 	{
 		MacFail("Wi-Fi power clock disabled");
@@ -1477,30 +1329,21 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	// Leave the MAC/RX stop controls at their reset values for calibration.
 	// The ready request also requires them clear. No DMA list is bound yet.
 	MacWrite(MAC_IRQ_ENABLE, 0);
-	SysLogPrintf(SysLogGet(), "BEGIN modem SRAM; master=%08lx filter=%08lx paths=%08lx\r\n",
-		(unsigned long)s_RamBefore[0], (unsigned long)s_RamBefore[1],
-		(unsigned long)s_RamBefore[5]);
 	if (!Esp32C6ModemRamEnable((uintptr_t)&s_Dma, sizeof(s_Dma)))
 	{
 		MacFail("modem SRAM access request failed");
 		return false;
 	}
 	s_bRam = true;
-	SysLogPrintf(SysLogGet(), "PASS modem SRAM; start=%08lx bytes=%u master=%08lx filter=%08lx\r\n",
-		(unsigned long)(uintptr_t)&s_Dma, (unsigned)sizeof(s_Dma),
-		(unsigned long)*(volatile uint32_t *)s_RamAddress[0],
-		(unsigned long)*(volatile uint32_t *)s_RamAddress[1]);
 	Esp32C6WifiPhyClockEnable();
 	Esp32PhyEnable();
 	s_bPhy = true;
-	SysLogPrintf(SysLogGet(), "BEGIN PHY calibration; independent packet engine\r\n");
 	msDelay(5);
 	status = Esp32PhyCalibrate();
 	Esp32C6WifiPhyCalibrationEnd();
-	SysLogPrintf(SysLogGet(), "%s PHY calibration status=%d\r\n",
-		status == 0 ? "PASS" : "FAIL", status);
 	if (status != 0)
 	{
+		SysLogPrintf(SysLogGet(), "FAIL PHY calibration status=%d\r\n", status);
 		return false;
 	}
 	// The C6 MAC owns CPU1; UART0 uses CPU2. The router checks ownership.
@@ -1515,27 +1358,13 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 
 bool WifiMacPacketChannel(uint8_t Channel)
 {
-	uint32_t blocksBefore;
 	uint32_t blocksAfter;
 
 	if (!s_bClocks || !s_bPhy || s_bFault || s_bTx || Channel < 1 || Channel > 11)
 	{
 		return false;
 	}
-	s_bStationTrace = false;
-	if (s_bBuffers)
-	{
-		MacCapture();
-		SysLogPrintf(SysLogGet(), "RX STATE ch=%u event=%08lx raw=%08lx pending=%08lx next=%08lx last=%08lx first=%08lx blocks=%08lx\r\n",
-			s_Channel, (unsigned long)MacRead(MAC_IRQ_EVENT),
-			(unsigned long)MacRead(MAC_IRQ_RAW), (unsigned long)s_PendingEvents,
-			(unsigned long)MacRead(MAC_RX_NEXT), (unsigned long)MacRead(MAC_RX_LAST),
-			(unsigned long)s_Dma.RxDesc[0].Control, (unsigned long)MacRead(MAC_BLOCK_CONTROL));
-		MacPrintRxCounters();
-	}
-	SysLogPrintf(SysLogGet(), "BEGIN channel=%u packet initialization\r\n", Channel);
 	s_Channel = Channel;
-	msDelay(2); // Drain the checkpoint before entering synchronous vendor PHY code.
 	s_bActive = false;
 	MacWrite(MAC_IRQ_ENABLE, 0);
 	if (s_bBuffers)
@@ -1559,26 +1388,14 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	// finish that PHY operation before establishing MAC-ready for this run.
 	phy_wifi_enable_set(1);
 	chip_v7_set_chan(Channel, 0);
-	MacStartCapture(MAC_START_PHY);
-	SysLogPrintf(SysLogGet(), "PHY channel=%u WiFi=%08lx TXRX=%08lx clocks=%08lx map=%08lx\r\n",
-		Channel, (unsigned long)*(volatile uint32_t *)0x600A981CU,
-		(unsigned long)*(volatile uint32_t *)0x600A0910U,
-		(unsigned long)*(volatile uint32_t *)0x600A9814U,
-		(unsigned long)*(volatile uint32_t *)0x600A980CU);
 	// hal_init requests ready with the reset MAC/RX controls. Applying the
 	// MAC stop bits here, before the handshake, failed on the C6 board.
-	SysLogPrintf(SysLogGet(), "BEGIN MAC ready; control=%08lx RX=%08lx ready=%08lx\r\n",
-		(unsigned long)MacRead(MAC_CONTROL), (unsigned long)MacRead(MAC_RX_CONTROL),
-		(unsigned long)MacRead(MAC_READY));
 	MacModify(MAC_READY, 0, 2);
 	if (!MacWait(MAC_READY, 1, 1))
 	{
 		MacFail("MAC ready timeout");
 		return false;
 	}
-	SysLogPrintf(SysLogGet(), "PASS MAC ready; value=%08lx\r\n",
-		(unsigned long)MacRead(MAC_READY));
-	MacStartCapture(MAC_START_READY);
 	// A ready MAC can already be receiving when RX is disabled. Disabling
 	// RX alone does not wait for that frame to finish. The failed channels
 	// reported +CA8 bit14 active and no attached RX list. Use the pinned
@@ -1590,18 +1407,13 @@ bool WifiMacPacketChannel(uint8_t Channel)
 		MacFail("MAC blocks did not become idle before RX setup");
 		return false;
 	}
-	MacStartCapture(MAC_START_RX_OFF);
 	MacPacketInit();
 	MacBuffersInit();
-	MacStartCapture(MAC_START_BUFFERS);
 	// hal_mac_init clears the RX stop bit and all non-retained TX block
 	// stop bits. This awake test retains no sleeping TX blocks.
-	blocksBefore = MacRead(MAC_BLOCK_CONTROL);
 	MacModify(MAC_BLOCK_CONTROL, MAC_BLOCK_STOP_MASK, 0);
 	MacFence();
 	blocksAfter = MacRead(MAC_BLOCK_CONTROL);
-	SysLogPrintf(SysLogGet(), "MAC blocks; before=%08lx after=%08lx\r\n",
-		(unsigned long)blocksBefore, (unsigned long)blocksAfter);
 	if (blocksAfter & MAC_BLOCK_STOP_MASK)
 	{
 		MacFail("MAC RX/TX blocks remain stopped");
@@ -1618,14 +1430,6 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	MacFence();
 	MacModify(MAC_RX_CONTROL, 0, MAC_RX_ENABLE);
 	MacWrite(MAC_IRQ_ENABLE, MAC_IRQ_MASK);
-	MacStartCapture(MAC_START_RX_ON);
-	MacStartPrint();
-	SysLogPrintf(SysLogGet(), "MAC active; control=%08lx RX=%08lx ready=%08lx policy=%08lx\r\n",
-		(unsigned long)MacRead(MAC_CONTROL), (unsigned long)MacRead(MAC_RX_CONTROL),
-		(unsigned long)MacRead(MAC_READY), (unsigned long)MacRead(0x0E4));
-	SysLogPrintf(SysLogGet(), "READY channel=%u RX=%u x %u bytes base=%08lx high=%08lx\r\n",
-		Channel, MAC_RX_COUNT, MAC_RX_BYTES, (unsigned long)MacRead(MAC_RX_BASE),
-		(unsigned long)MacRead(MAC_ADDRESS_HIGH));
 	return true;
 }
 
@@ -1660,7 +1464,6 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 		// C6 dbg_read_key_entry: PLCP bits24:23 select the interface and
 		// bits22:17 the key-table slot. Use interface0 / pairwise slot4.
 		plcp |= MAC_KEY_PAIRWISE << 17;
-		s_CcmpTx++;
 	}
 	else if (pFrame[1] & 0x40U)
 	{
@@ -1702,13 +1505,6 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	s_Stats.TxSubmitted++;
 	MacFence();
 	MacModify(MAC_TX_QUEUE, 0, 0xC0000000);
-	if (bCcmp && s_CcmpTx <= 5)
-	{
-		SysLogPrintf(SysLogGet(), "Wi-Fi MAC TX CCMP #%lu frame=%u wire=%u DMA=%u PLCP=%08lx key-valid=%02lx desc=%08lx\r\n",
-			(unsigned long)s_CcmpTx, (unsigned)Length, (unsigned)wireLen, (unsigned)dmaLen,
-			(unsigned long)MacRead(0x1488), (unsigned long)MacRead(MAC_KEY_VALID),
-			(unsigned long)s_Dma.TxDesc.Control);
-	}
 	return true;
 }
 
@@ -1821,9 +1617,6 @@ bool WifiMacPacketPowerOff(void)
 		{
 			ram = false;
 		}
-		SysLogPrintf(SysLogGet(), "SRAM RELEASE [%08lx] before=%08lx after=%08lx\r\n",
-			(unsigned long)s_RamAddress[i], (unsigned long)s_RamBefore[i],
-			(unsigned long)value);
 	}
 	if (s_bPhy)
 	{
@@ -1846,50 +1639,15 @@ bool WifiMacPacketPowerOff(void)
 		{
 			clocks = false;
 		}
-		SysLogPrintf(SysLogGet(), "RELEASE [%08lx] before=%08lx after=%08lx\r\n",
-			(unsigned long)s_ClockAddress[i], (unsigned long)s_ClockBefore[i],
-			(unsigned long)value);
 	}
 	cpu = s_Cpu == SystemCoreClockGet();
 	mie = s_Mie == MacMie();
-	SysLogPrintf(SysLogGet(), "%s DMA guards; %s no DMA writes in 10 ms after reset\r\n",
-		guards ? "PASS" : "FAIL", quiet ? "PASS" : "FAIL");
-	SysLogPrintf(SysLogGet(), "%s clocks; %s CPU frequency; %s CPU interrupt state\r\n",
-		clocks ? "PASS" : "FAIL", cpu ? "PASS" : "FAIL", mie ? "PASS" : "FAIL");
-	SysLogPrintf(SysLogGet(), "%s modem SRAM policy restored\r\n", ram ? "PASS" : "FAIL");
-	return guards && quiet && clocks && cpu && mie && ram;
-}
-
-void WifiMacPacketReceiveReport(void)
-{
-	if (!s_bActive)
+	if (!(guards && quiet && clocks && cpu && mie && ram))
 	{
-		return;
+		SysLogPrintf(SysLogGet(), "FAIL packet engine release: guards=%u quiet=%u clocks=%u CPU=%u interrupts=%u SRAM=%u\r\n",
+			guards, quiet, clocks, cpu, mie, ram);
 	}
-	// Read-only counters and policy, as decoded by the pinned C6
-	// dbg_read_rx_count / dbg_read_rx_misc. No counter reset or filter change.
-	SysLogPrintf(SysLogGet(), "Wi-Fi MAC RX hw MPDU=%lu FCS=%lu abort=%lu abort-FCS-pass=%lu other-unicast=%lu\r\n",
-		(unsigned long)(MacRead(0x30C) & 0xFFFF),
-		(unsigned long)(MacRead(0x358) & 0xFFFF),
-		(unsigned long)(MacRead(0x354) & 0xFFFF),
-		(unsigned long)(MacRead(0x354) >> 16),
-		(unsigned long)(MacRead(0x364) & 0xFFFF));
-	SysLogPrintf(SysLogGet(), "Wi-Fi MAC RX hw end=%lu success=%lu buffer-full=%lu FIFO-full=%lu policy=%08lx unmatched=%08lx security=%08lx\r\n",
-		(unsigned long)(MacRead(0x380) & 0xFFFF),
-		(unsigned long)(MacRead(0x37C) & 0xFFFF),
-		(unsigned long)(MacRead(0x360) & 0xFFFF),
-		(unsigned long)(MacRead(0x35C) & 0xFFFF),
-		(unsigned long)MacRead(0x0D8), (unsigned long)MacRead(0x0E4),
-		(unsigned long)MacRead(0x800));
-	SysLogPrintf(SysLogGet(), "Wi-Fi MAC CCMP keys=%02lx pending=%02lx TX=%lu RX=%lu rejected=%lu\r\n",
-		(unsigned long)s_KeyValid, (unsigned long)s_KeyPending,
-		(unsigned long)s_CcmpTx, (unsigned long)s_CcmpRx, (unsigned long)s_CcmpDropped);
-	SysLogPrintf(SysLogGet(), "Wi-Fi AP data=%lu unicast-to-us=%lu group=%lu other-RA=%lu\r\n",
-		(unsigned long)s_RxTrace.Data, (unsigned long)s_RxTrace.Unicast,
-		(unsigned long)s_RxTrace.Group, (unsigned long)s_RxTrace.OtherReceiver);
-	SysLogPrintf(SysLogGet(), "Wi-Fi AP CCMP pairwise-ok=%lu group-ok=%lu hw-drop=%lu auth-drop=%lu\r\n",
-		(unsigned long)s_RxTrace.PairwiseOk, (unsigned long)s_RxTrace.GroupOk,
-		(unsigned long)s_RxTrace.HardwareDropped, (unsigned long)s_RxTrace.AuthDropped);
+	return guards && quiet && clocks && cpu && mie && ram;
 }
 
 // Station policy follows the pinned hal_mac_set_bssid / hal_mac_rx_set_policy
@@ -1906,19 +1664,10 @@ bool WifiMacPacketStation(const uint8_t *pBssid)
 	}
 	if (!pBssid)
 	{
-		s_bStationTrace = false;
 		MacModify(0x004, 0x80000000U, 0);
 		MacModify(0x0E4, 0x38F, 0x20000);
 		return true;
 	}
-	memcpy(s_TraceBssid, pBssid, sizeof(s_TraceBssid));
-	Esp32PhyMac(s_TraceMac);
-	s_RxTrace = {};
-	s_CcmpRx = 0;
-	s_CcmpDropped = 0;
-	s_CcmpTx = 0;
-	s_bStationTrace = true;
-	SysLogPrintf(SysLogGet(), "Wi-Fi C6 diagnostics 20261221; AP counters reset; no credentials or keys logged\r\n");
 	low = (uint32_t)pBssid[0] | ((uint32_t)pBssid[1] << 8) |
 		((uint32_t)pBssid[2] << 16) | ((uint32_t)pBssid[3] << 24);
 	high = (uint32_t)pBssid[4] | ((uint32_t)pBssid[5] << 8);
