@@ -10,7 +10,10 @@ software-protected frames use that selector without altering their bytes.
 For every legacy rate code, check the rate field +1488[16:12], the response
 rate in +14BC[13:6] and the power word +14AC, as written by the pinned C6
 mac_tx_set_plcp1, mac_tx_set_len, mac_tx_get_rts_rate and hal_mac_tx_set_ppdu,
-and that other codes are refused before any register is written.
+and that other codes are refused before any register is written. For HT MCS 0
+to 7, also check HT-SIG in +1494, +14B0, +14B8, +D60 and +D6C. The expected
+words are those the pinned C6 hal_mac_tx_set_ppdu wrote when run under
+emulation for one 20 MHz frame on a queue that has set up an A-MPDU before.
 DMA/MMIO are observed, not a simulation of radio encryption or AP acceptance.
 Requires the dependencies of run_wifi_mac_packet and Python cryptography.
 """
@@ -24,9 +27,10 @@ from run_wifi_mac_packet import Machine, BASE, COUNT, CAPACITY, GUARD, TX
 
 
 KEY = bytes(range(16))
-# Legacy rate code -> response rate code, from C6 mac_tx_get_rts_rate
+# Rate code -> response rate code, from C6 mac_tx_get_rts_rate
 RESPONSE = {0: 0, 1: 1, 2: 1, 3: 1, 5: 5, 6: 5, 7: 5, 8: 9, 9: 9, 10: 10,
-            11: 11, 12: 9, 13: 9, 14: 10, 15: 11}
+            11: 11, 12: 9, 13: 9, 14: 10, 15: 11,
+            16: 11, 17: 10, 18: 10, 19: 9, 20: 9, 21: 9, 22: 9, 23: 9}
 STA = bytes.fromhex('020000000001')
 AP = bytes.fromhex('020000000002')
 INPUT = 0x4087c000
@@ -125,7 +129,11 @@ def check_rates(m, txdesc, sent):
     table = [struct.unpack('<bb', bytes(m.cpu.mem_read(power + 2 * i, 2))) for i in range(43)]
     data, _ = frame(False, False, 23)
     m.cpu.mem_write(INPUT, data)
-    for rate in range(32):
+    wire = len(data) + 4
+    for rate in range(43):
+        # Bits outside those of the HT setup must be kept.
+        m.put(BASE + 0x14b0, 0xffffffff)
+        m.put(BASE + 0xd60, 0xffffffff)
         before = (m.word(BASE + 0x1488), m.word(BASE + 0x14bc), m.word(BASE + 0x14ac))
         m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, rate, 7)
         if rate not in RESPONSE:
@@ -135,11 +143,27 @@ def check_rates(m, txdesc, sent):
             continue
         assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1, f'rate code {rate:#04x} refused'
         response = RESPONSE[rate]
-        assert m.word(BASE + 0x1488) == (len(data) + 4) | (rate << 12)
+        ht = rate >= 16
+        mcs = rate - 16
         assert m.word(BASE + 0x14bc) == 0x00400004 | (response << 6)
         expected = ((table[rate][0] & 0xffffffff) | ((table[response][0] << 16) & 0xffffffff) |
                     ((table[response][1] << 24) & 0xffffffff))
+        if ht:
+            expected |= (table[rate][1] << 8) & 0xffffffff
+            assert m.word(BASE + 0x1488) == (1 << 25) | (rate << 12), hex(m.word(BASE + 0x1488))
+            assert m.word(BASE + 0x1494) == mcs | (wire << 8) | 0x07000000, hex(m.word(BASE + 0x1494))
+            assert m.word(BASE + 0x14b0) == 0xffe00000
+            assert m.word(BASE + 0x14b8) == (mcs << 28) | 0x00400000 | wire
+            assert m.word(BASE + 0xd60) == 0x40000000
+            queue = 0xc1600000
+        else:
+            assert m.word(BASE + 0x1488) == wire | (rate << 12)
+            assert m.word(BASE + 0x14b0) == 0xffffffff
+            assert m.word(BASE + 0x14b8) == 0
+            assert m.word(BASE + 0xd60) == 0x7fffffff
+            queue = 0xc1200000
         assert m.word(BASE + 0x14ac) == expected, f'rate code {rate:#04x} power'
+        assert m.word(BASE + 0xd6c) == ((txdesc & 0xfffff) | queue), hex(m.word(BASE + 0xd6c))
         assert m.word(txdesc) == (0xc0000000 | ((len(data) + 12) << 14) | 2048)
         m.put(BASE + 0xcb8, 1)
         m.put(BASE + 0x14e8, 0)

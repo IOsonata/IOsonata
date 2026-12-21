@@ -36,14 +36,15 @@ it. It does not transmit on channels 12 to 14.
 | Broadcast TX | One probe request; queue 0 completion observed |
 | Directed TX | Two probe requests to the selected access point; completion state zero with ACK policy means the ACK was received |
 | Round trip | A probe response from the selected BSSID addressed to this board |
-| Rate sweep | Two directed probe requests at each of the 15 DSSS, CCK and OFDM rates, each with the ACK duration of its response rate. One `RATE` line per rate: ACKs and probe responses, then `RATE SWEEP ACK at n of 15 rates` |
+| Rate sweep | Two directed probe requests at each of the 15 DSSS, CCK and OFDM rates and at HT MCS 0 to 7 (20 MHz, long guard interval, no A-MPDU), each with the ACK duration of its response rate. One `RATE` line per rate: ACKs and probe responses, then `RATE SWEEP ACK at n of 23 rates` |
 | Release | MAC events off, MAC reset, DMA guards intact and no DMA write for 10 ms, modem SRAM, PHY and clocks released as they were |
 
 `PACKET BLOCK PASS` needs all of these except the rate sweep, with at least
 one of the two directed requests acknowledged. The rate sweep reports and does
 not change the result: an access point without short preamble does not
-acknowledge the three short preamble rates. Every other rate should be
-acknowledged at short range. `INCOMPLETE` means a radio condition
+acknowledge the three short preamble rates, and one without 802.11n does not
+acknowledge the MCS rates. Every other rate should be acknowledged at short
+range. `INCOMPLETE` means a radio condition
 was not observed, for example no access point in range or one that refuses the
 1 Mbps rate. `FAIL` means a packet engine error or a failed release; the log
 then holds the reason, registers, descriptors, guards and counters.

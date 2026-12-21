@@ -244,17 +244,20 @@ int main(void)
 
 	// Response rates as C6 mac_tx_get_rts_rate. Durations: SIFS 10 us, ACK of
 	// 112 bits; DSSS 192 or 96 us preamble; ERP-OFDM 20 us header, 6 us
-	// signal extension, 22 extra bits, 4 us symbols.
+	// signal extension, 22 extra bits, 4 us symbols. HT MCS 0 to 7 are
+	// answered at 6, 12, 12, then 24 Mbps.
 	{
-		static const uint8_t response[16] = {0, 1, 1, 1, 0, 5, 5, 5, 9, 9, 10, 11, 9, 9, 10, 11};
-		static const uint16_t duration[16] = {314, 258, 258, 258, 0, 162, 162, 162,
-			44, 44, 48, 60, 44, 44, 48, 60};
+		static const uint8_t response[24] = {0, 1, 1, 1, 0, 5, 5, 5, 9, 9, 10, 11, 9, 9, 10, 11,
+			11, 10, 10, 9, 9, 9, 9, 9};
+		static const uint16_t duration[24] = {314, 258, 258, 258, 0, 162, 162, 162,
+			44, 44, 48, 60, 44, 44, 48, 60, 60, 48, 48, 44, 44, 44, 44, 44};
 		unsigned code;
 
-		for (code = 0; code < 32; code++)
+		for (code = 0; code < 64; code++)
 		{
-			assert(WifiMacRateValid((WIFI_MAC_RATE)code) == (code < 16 && code != 4));
-			if (code < 16 && code != 4)
+			assert(WifiMacRateValid((WIFI_MAC_RATE)code) == (code < 24 && code != 4));
+			assert(WifiMacRateHt((WIFI_MAC_RATE)code) == (code >= 16 && code < 24));
+			if (code < 24 && code != 4)
 			{
 				assert(WifiMacResponseRate((WIFI_MAC_RATE)code) == response[code]);
 				assert(WifiMacAckDuration((WIFI_MAC_RATE)code) == duration[code]);

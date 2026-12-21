@@ -1441,7 +1441,9 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	uint32_t power;
 	uint32_t duration;
 	uint32_t plcp;
+	uint32_t mcs;
 	WIFI_MAC_RATE response;
+	bool bHt;
 
 	if (!s_bActive || s_bFault || s_bTx || pFrame == nullptr ||
 		Length < 24 || Length > MAC_TX_BYTES - (bCcmp ? 20U : 12U) ||
@@ -1461,9 +1463,12 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	}
 	wireLen = Length + (bCcmp ? 12U : 4U);
 	dmaLen = wireLen + 8;
-	// C6 mac_tx_set_plcp1: legacy length in bits 11:0, rate code in 16:12,
-	// format bits 26:25 zero for a legacy frame.
-	plcp = (uint32_t)wireLen | ((uint32_t)Rate << 12);
+	bHt = WifiMacRateHt(Rate);
+	mcs = bHt ? (uint32_t)Rate - WIFI_MAC_RATE_MCS0 : 0;
+	// C6 mac_tx_set_plcp1: rate code in bits 16:12, format in bits 26:25,
+	// 0 legacy with the length in bits 11:0, 1 HT with the length in HT-SIG.
+	plcp = bHt ? (1U << 25) | ((uint32_t)Rate << 12) :
+		(uint32_t)wireLen | ((uint32_t)Rate << 12);
 	response = WifiMacResponseRate(Rate);
 	if (bCcmp)
 	{
@@ -1487,15 +1492,21 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 		((uint32_t)dmaLen << 14) | MAC_TX_BYTES;
 	s_Dma.TxDesc.Buffer = (uint32_t)(uintptr_t)s_Dma.TxMem;
 	s_Dma.TxDesc.Next = 0;
-	// C6 hal_mac_tx_set_ppdu: power of the rate, then both bytes of the
-	// response rate.
+	// C6 hal_mac_tx_set_ppdu: power of the rate (both bytes for HT), then
+	// both bytes of the response rate.
 	power = (uint32_t)(int32_t)s_Power[Rate][0] |
 		((uint32_t)(int32_t)s_Power[response][0] << 16) |
 		((uint32_t)(int32_t)s_Power[response][1] << 24);
+	if (bHt)
+	{
+		power |= (uint32_t)(int32_t)s_Power[Rate][1] << 8;
+	}
 	duration = (uint32_t)pFrame[2] | ((uint32_t)pFrame[3] << 8);
 	MacWrite(MAC_TX_ERROR_CLEAR, 0x00010001);
 	MacModify(MAC_TX_DONE_CLEAR, 0, 1);
-	MacModify(0xD60, 0x80000000, 0); // No RTS/CTS for these short frames.
+	// No RTS/CTS for these short frames. For HT, C6 mac_tx_set_htsig also
+	// writes bits 29:0 from the peer's A-MPDU density; zero for one frame.
+	MacModify(0xD60, bHt ? 0xBFFFFFFFU : 0x80000000U, 0);
 	MacModify(0xD64, 0xC, 0);
 	// Queue0, as C6 hal_mac_tx_config_edca and hal_mac_tx_config_timeout:
 	// PTI 1 in bits 31:28, AIFSN 2 in bits 27:24, backoff slots in bits 21:12,
@@ -1504,12 +1515,26 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 	MacWrite(0x1488, plcp);
 	MacWrite(0x1490, 0x00011110);    // Single-radio transmit priorities.
 	MacWrite(0x14AC, power);
-	MacWrite(0x14B8, 0);
-	// C6 mac_tx_set_len: legacy format in bits 23:22, response rate in 13:6
+	if (bHt)
+	{
+		// C6 mac_tx_set_htsig: HT-SIG MCS in bits 6:0, 20 MHz (bit 7
+		// clear), length in bits 23:8, smoothing, not sounding and reserved
+		// bits 26:24 set, no aggregation, STBC, LDPC or short guard interval.
+		MacWrite(0x1494, mcs | ((uint32_t)wireLen << 8) | 0x07000000U);
+		// Bits 20:0 come from the vendor A-MPDU setup, zero for one frame
+		MacModify(0x14B0, 0x1FFFFF, 0);
+	}
+	// C6 mac_tx_set_len. +14B8, HT only (0 for legacy): MCS in bits 31:28,
+	// 1 in bits 23:22, length in bits 15:0. +14BC: 1 in bits 23:22, response
+	// rate in bits 13:6. For HT the vendor takes bits 23:22 from its A-MPDU
+	// state: 1 once it has set up an A-MPDU on the queue, 0 before.
+	MacWrite(0x14B8, bHt ? (mcs << 28) | 0x00400000U | (uint32_t)wireLen : 0);
 	MacWrite(0x14BC, 0x00400004 | ((uint32_t)response << 6));
 	MacWrite(0x14C0, duration | (duration << 16));
+	// C6 mac_tx_set_plcp0 sets bits 22:21; for a legacy frame,
+	// mac_tx_set_txop_q clears bit 22 again.
 	MacWrite(MAC_TX_QUEUE, ((uint32_t)(uintptr_t)&s_Dma.TxDesc & 0xFFFFFU) |
-		0x00200000U | (bAckRequested ? 0x01000000U : 0U));
+		(bHt ? 0x00600000U : 0x00200000U) | (bAckRequested ? 0x01000000U : 0U));
 	s_bAck = bAckRequested;
 	s_bTx = true;
 	s_TxStart = WifiMacPacketCycles();

@@ -110,11 +110,14 @@ reserved for the hardware FCS.
 | Offset | Use | Reference functions |
 | --- | --- | --- |
 | `+D68` | Lifetime in TU in bits 11:0, backoff slots in bits 21:12, AIFSN in bits 27:24, bits 31:28 set to 1 | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca` |
-| `+D6C` | Low 20 bits of the descriptor address; bit 21; ACK policy in bits 26:24; bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
-| `+1488` | Legacy on-air length in bits 11:0, rate code in bits 16:12, key selector in bits 24:17, format in bits 26:25 (0 legacy, 1 HT) | `mac_tx_set_plcp1` |
-| `+14AC` | Power byte of the rate in bits 7:0, both power bytes of the response rate in bits 23:16 and 31:24 | `hal_mac_tx_set_ppdu` |
-| `+14B8` | HT only: MCS in bits 31:28, length in bits 15:0; zero for legacy frames | `mac_tx_set_len` |
-| `+14BC` | Bit 2 set, legacy format 1 in bits 23:22, response rate in bits 13:6 | `mac_tx_set_len`, `mac_tx_get_rts_rate` |
+| `+D60` | Bit 31 RTS/CTS; HT: one value of the peer, set from its A-MPDU density (`rcUpdateAMPDUParam`), in bits 9:0, 19:10 and 29:20; zero here | `mac_tx_set_txop_q`, `mac_tx_set_htsig` |
+| `+D6C` | Low 20 bits of the descriptor address; bits 22:21 (bit 22 for HT only, below); ACK policy in bits 26:24; bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
+| `+1488` | Legacy on-air length in bits 11:0 (legacy only), rate code in bits 16:12, key selector in bits 24:17, format in bits 26:25 (0 legacy, 1 HT) | `mac_tx_set_plcp1` |
+| `+1494` | HT-SIG: MCS in bits 6:0, 40 MHz in bit 7, length in bits 23:8, then from bit 24 smoothing, not sounding, reserved (all three 1), aggregation, STBC (2 bits), LDPC, short guard interval | `mac_tx_set_htsig` |
+| `+14AC` | Power byte of the rate in bits 7:0 (HT: both bytes, bits 15:0), both power bytes of the response rate in bits 23:16 and 31:24 | `hal_mac_tx_set_ppdu` |
+| `+14B0` | HT: bits 6:0, 13:7 and 20:14 from two bytes that the vendor A-MPDU setup computes (`ppCalTxAMPDULength`, empty delimiters) and clears first; zero for one frame | `mac_tx_set_htsig` |
+| `+14B8` | HT only: MCS in bits 31:28, bits 23:22 as `+14BC`, length in bits 15:0; zero for legacy frames | `mac_tx_set_len` |
+| `+14BC` | Bit 2 set, 1 in bits 23:22, response rate in bits 13:6 | `mac_tx_set_len`, `mac_tx_get_rts_rate` |
 | `+14C0` | Duration, from the frame's duration field: SIFS and the ACK at the response rate | `mac_tx_set_duration` |
 | `+CB8/+CB4` | Completed queues / clear | `hal_mac_get_txq_state`, `hal_mac_clr_txq_state` |
 | `+CB0/+CAC` | Collision bits 10:0 and lifetime bits 23:16 / clear | Same |
@@ -123,10 +126,20 @@ reserved for the hardware FCS.
 Rate codes are those of ESP-IDF `wifi_phy_rate_t`: 0 to 3 DSSS/CCK 1, 2,
 5.5, 11 Mbps with long preamble, 5 to 7 the last three with short preamble,
 8 to 15 OFDM (the RATE bits of the SIGNAL field: 48, 24, 12, 6, 54, 36, 18,
-9 Mbps), 16 to 31 HT MCS 0 to 7 with bit 3 for the short guard interval. The
-response rate (`mac_tx_get_rts_rate`) is the highest mandatory rate of the
-same modulation not above the frame rate: 1 Mbps for 1 Mbps, 2 Mbps for the
-other DSSS/CCK rates (short preamble kept), 6, 12 or 24 Mbps for OFDM.
+9 Mbps), 0x10 to 0x19 MCS 0 to 9 with the long guard interval and 0x1A to
+0x23 MCS 0 to 9 with the short one. HT uses MCS 0 to 7; MCS 8 and 9 are for
+802.11ax. The response rate (`mac_tx_get_rts_rate`) is the highest mandatory
+rate of the same modulation not above the frame rate: 1 Mbps for 1 Mbps,
+2 Mbps for the other DSSS/CCK rates (short preamble kept), 6, 12 or 24 Mbps
+for OFDM, and for MCS 0, MCS 1 and 2, MCS 3 to 9.
+
+For one HT frame, 20 MHz, without A-MPDU, the packet engine writes the
+`+1488`, `+1494`, `+14AC`, `+14B0`, `+14B8`, `+14BC`, `+D60` and `+D6C`
+words that `hal_mac_tx_set_ppdu` writes when it is run under emulation for
+the same frame. Bits 23:22 of `+14B8` and `+14BC` come from the vendor A-MPDU
+state of the queue: 0 until it has set up an A-MPDU there, 1 after. The engine
+writes 1, the value of every legacy frame. `mac_tx_set_txop_q` is not called
+for HT, so bit 22 of `+D6C` stays set.
 
 The MAC sends a frame once per submission. The vendor library sends a frame
 without ACK again in software: `lmacProcessAckTimeout`, then
@@ -149,8 +162,9 @@ completion reason or as the collision or lifetime outcome.
 
 Other reasons stop the vendor library with an error message.
 
-The final `+D6C` value uses `0x00200000`: `mac_tx_set_txop_q` clears bit 22
-again for ordinary frames. ACK policy is 0 for broadcast and 1 for unicast.
+The final `+D6C` value uses `0x00200000` for a legacy frame:
+`mac_tx_set_txop_q` clears bit 22 again for ordinary frames. An HT frame uses
+`0x00600000`. ACK policy is 0 for broadcast and 1 for unicast.
 
 A lifetime expiry or a collision ends only that frame. An expired frame is
 withdrawn the way `lmacDisableTransmit` does it: force CCA at `+C5C[31:30]`
