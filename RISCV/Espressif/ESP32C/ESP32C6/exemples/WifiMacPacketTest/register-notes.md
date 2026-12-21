@@ -138,7 +138,8 @@ For one HT frame, 20 MHz, without A-MPDU, the packet engine writes the
 words that `hal_mac_tx_set_ppdu` writes when it is run under emulation for
 the same frame. Bits 23:22 of `+14B8` and `+14BC` come from the vendor A-MPDU
 state of the queue: 0 until it has set up an A-MPDU there, 1 after. The engine
-writes 1, the value of every legacy frame. `mac_tx_set_txop_q` is not called
+writes 1, the value of every legacy frame; with it the access point
+acknowledged every MCS on the board (below). `mac_tx_set_txop_q` is not called
 for HT, so bit 22 of `+D6C` stays set.
 
 The MAC sends a frame once per submission. The vendor library sends a frame
@@ -253,6 +254,14 @@ ESP32-C6-DevKitC-1-N8.
   The rate field of `+1488`, the response rate of `+14BC`, the power word
   `+14AC` and the durations work at every rate. Two requests per rate do not
   tell whether 36, 48 and 54 Mbps failed on the radio link or otherwise.
+- `WifiMacPacketTest` rate sweep with HT, 2026-12-21, the same access point on
+  channel 5 at -53 dBm: ACK at all 23 rates. Two of two at MCS 0 to 6, one at
+  MCS 7; one of two also at 11 Mbps short preamble, 48 and 54 Mbps. HT
+  format and rate in `+1488`, HT-SIG in `+1494`, `+14B0`, `+14B8` and `+14BC`
+  with 1 in bits 23:22, both power bytes in `+14AC`, bit 22 of `+D6C` and the
+  OFDM response rates of MCS 0 to 7 work. Final words after MCS 7:
+  `+1488` `02017000`, `+14AC` `14141212`, `+14BC` `00400244`, `+D6C`
+  `016150DC`.
 - `WifiHttpServer`, 2026-12-21: DHCP, page and status in a browser, ping with
   small and 1400-byte payloads. With the transmit rate following the ACKs and
   the backoff drawn from the contention window, `ping -c 100 -s 1400`: 100 of
