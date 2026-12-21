@@ -47,14 +47,24 @@ SOFTWARE.
 #define RX_RECOVERY_MS      1000U
 #define TX_RESPONSE_MS      1500U
 #define TX_ATTEMPTS         3U
+// Rate sweep: directed requests per rate, and the time given to each. It
+// exceeds the 100 TU queue lifetime and the engine's 500 ms TX deadline.
+#define RATE_PROBES         2U
+#define RATE_WAIT_MS        600U
 
 typedef enum {
 	TEST_SCAN,
 	TEST_HOLD,
 	TEST_RECOVERY,
 	TEST_TX,
+	TEST_RATES,
 	TEST_DONE,
 } PacketTestPhase_t;
+
+typedef struct {
+	WIFI_MAC_RATE Rate;
+	const char *pName;
+} PacketTestRate_t;
 
 static UARTDev_t s_Uart;
 static const IOPinCfg_t s_UartPins[] = UART_PINS;
@@ -102,6 +112,20 @@ static bool s_bFault;
 static bool s_bResumed;
 static bool s_bRecoveryBaseline;
 static bool s_bRadio;
+static uint32_t s_TxSubmitted;
+static uint32_t s_TxCompleted;
+static unsigned s_RateIndex;
+static unsigned s_RateProbe;
+static const PacketTestRate_t s_Rates[] = {
+	{WIFI_MAC_RATE_1M, "1"}, {WIFI_MAC_RATE_2M, "2"}, {WIFI_MAC_RATE_5M5, "5.5"},
+	{WIFI_MAC_RATE_11M, "11"}, {WIFI_MAC_RATE_2M_SHORT, "2 short"},
+	{WIFI_MAC_RATE_5M5_SHORT, "5.5 short"}, {WIFI_MAC_RATE_11M_SHORT, "11 short"},
+	{WIFI_MAC_RATE_6M, "6"}, {WIFI_MAC_RATE_9M, "9"}, {WIFI_MAC_RATE_12M, "12"},
+	{WIFI_MAC_RATE_18M, "18"}, {WIFI_MAC_RATE_24M, "24"}, {WIFI_MAC_RATE_36M, "36"},
+	{WIFI_MAC_RATE_48M, "48"}, {WIFI_MAC_RATE_54M, "54"},
+};
+static uint8_t s_RateAcks[sizeof(s_Rates) / sizeof(s_Rates[0])];
+static uint8_t s_RateResponses[sizeof(s_Rates) / sizeof(s_Rates[0])];
 
 static bool Elapsed(unsigned Milliseconds)
 {
@@ -157,6 +181,11 @@ static void PacketRx(const WifiMacRxView_t *pView)
 				info.Bssid[3], info.Bssid[4], info.Bssid[5], ssid);
 		}
 	}
+	else if (s_Phase == TEST_RATES && memcmp(info.Receiver, s_Mac, 6) == 0 &&
+		memcmp(info.Bssid, s_Ap.Bssid, 6) == 0)
+	{
+		s_RateResponses[s_RateIndex]++;
+	}
 	else if (s_Phase == TEST_TX && s_Attempt > 0 &&
 		memcmp(info.Receiver, s_Mac, 6) == 0 && memcmp(info.Bssid, s_Ap.Bssid, 6) == 0)
 	{
@@ -174,6 +203,11 @@ static void PacketTx(uint32_t Result, bool bAckRequested)
 	unsigned reason;
 
 	reason = (Result >> 12) & 15U;
+	if (s_Phase == TEST_RATES)
+	{
+		s_RateAcks[s_RateIndex] += reason == 0 && bAckRequested;
+		return;
+	}
 	if (reason == 0)
 	{
 		if (bAckRequested)
@@ -233,10 +267,12 @@ static void Finish(void)
 		(unsigned long)stats->RxRecycled, (unsigned long)stats->RxReloads,
 		(unsigned long)stats->RxExhaustions, (unsigned long)stats->RxRestarts,
 		(unsigned)s_bResumed);
-	SysLogPrintf(SysLogGet(), "TX submitted=%lu completed=%lu failed=%lu broadcast=%lu ACK=%lu responses=%lu\r\n",
+	SysLogPrintf(SysLogGet(), "TX 1 Mbps submitted=%lu completed=%lu broadcast=%lu ACK=%lu responses=%lu\r\n",
+		(unsigned long)s_TxSubmitted, (unsigned long)s_TxCompleted,
+		(unsigned long)s_BroadcastDone, (unsigned long)s_Acks, (unsigned long)s_Responses);
+	SysLogPrintf(SysLogGet(), "TX all submitted=%lu completed=%lu failed=%lu\r\n",
 		(unsigned long)stats->TxSubmitted, (unsigned long)stats->TxCompleted,
-		(unsigned long)stats->TxFailed, (unsigned long)s_BroadcastDone,
-		(unsigned long)s_Acks, (unsigned long)s_Responses);
+		(unsigned long)stats->TxFailed);
 	SysLogPrintf(SysLogGet(), "IRQ RX=%lu TX=%lu queue-retries=%lu\r\n",
 		(unsigned long)stats->RxIrqs, (unsigned long)stats->TxIrqs,
 		(unsigned long)stats->QueueRetries);
@@ -247,9 +283,10 @@ static void Finish(void)
 	SysLogPrintf(SysLogGet(), "%s broadcast completion; %s directed ACK; %s probe-response round trip\r\n",
 		s_BroadcastDone ? "PASS" : "NOT OBSERVED", s_Acks ? "PASS" : "NOT OBSERVED",
 		s_Responses ? "PASS" : "NOT OBSERVED");
+	// The 1 Mbps transfers decide the result; the rate sweep only reports
 	complete = s_Beacons && stats->RxExhaustions && s_bResumed && s_BroadcastDone &&
 		s_Acks && s_Responses && stats->RxIrqs && stats->TxIrqs &&
-		stats->TxSubmitted == TX_ATTEMPTS && stats->TxCompleted == TX_ATTEMPTS;
+		s_TxSubmitted == TX_ATTEMPTS && s_TxCompleted == TX_ATTEMPTS;
 	SysLogPrintf(SysLogGet(), "PACKET BLOCK %s\r\n", s_bFault || !release ? "FAIL" :
 		(complete ? "PASS" : "INCOMPLETE - required radio evidence not observed"));
 	SysLogPrintf(SysLogGet(), "Capture the complete log. Power-cycle to repeat; UART requires no commands.\r\n");
@@ -275,9 +312,42 @@ static bool BeginTx(void)
 	return WifiMacPacketTx(frame, length, directed, false, WIFI_MAC_RATE_1M);
 }
 
+// One directed probe request at the current sweep rate
+static bool BeginRate(void)
+{
+	uint8_t frame[96];
+	size_t length;
+	uint16_t duration;
+	WIFI_MAC_RATE rate;
+
+	rate = s_Rates[s_RateIndex].Rate;
+	length = WifiMacProbeRequest(frame, sizeof(frame), s_Mac, s_Ap.Bssid,
+		s_Ap.Ssid, s_Ap.SsidLength, 16 + s_RateIndex * RATE_PROBES + s_RateProbe, true);
+	if (!length)
+	{
+		return false;
+	}
+	duration = WifiMacAckDuration(rate);
+	frame[2] = (uint8_t)duration;
+	frame[3] = (uint8_t)(duration >> 8);
+	s_PhaseStart = WifiMacPacketCycles();
+	return WifiMacPacketTx(frame, length, true, false, rate);
+}
+
+// One line per rate, printed when its requests are done
+static void PrintRate(unsigned Index)
+{
+	SysLogPrintf(SysLogGet(), "RATE %s Mbps code=%02x duration=%u ACK %u/%u responses=%u\r\n",
+		s_Rates[Index].pName, (unsigned)s_Rates[Index].Rate,
+		(unsigned)WifiMacAckDuration(s_Rates[Index].Rate), s_RateAcks[Index], RATE_PROBES,
+		s_RateResponses[Index]);
+}
+
 bool AppCheckStatus(void)
 {
 	const WifiMacPacketStats_t *stats;
+	unsigned i;
+	unsigned acked = 0;
 
 	if (s_Phase == TEST_DONE)
 	{
@@ -356,9 +426,43 @@ bool AppCheckStatus(void)
 	{
 		if (s_Attempt == TX_ATTEMPTS)
 		{
-			Finish();
+			s_TxSubmitted = stats->TxSubmitted;
+			s_TxCompleted = stats->TxCompleted;
+			SysLogPrintf(SysLogGet(), "BEGIN rate sweep: %u directed requests at each rate\r\n",
+				RATE_PROBES);
+			s_Phase = TEST_RATES;
+			s_RateIndex = 0;
+			s_RateProbe = 0;
+			if (!BeginRate())
+			{
+				s_bFault = true;
+				Finish();
+			}
 		}
 		else if (!BeginTx())
+		{
+			s_bFault = true;
+			Finish();
+		}
+	}
+	else if (s_Phase == TEST_RATES && Elapsed(RATE_WAIT_MS))
+	{
+		if (++s_RateProbe == RATE_PROBES)
+		{
+			PrintRate(s_RateIndex);
+			s_RateProbe = 0;
+			s_RateIndex++;
+		}
+		if (s_RateIndex == sizeof(s_Rates) / sizeof(s_Rates[0]))
+		{
+			for (i = 0; i < s_RateIndex; i++)
+			{
+				acked += s_RateAcks[i] != 0;
+			}
+			SysLogPrintf(SysLogGet(), "RATE SWEEP ACK at %u of %u rates\r\n", acked, s_RateIndex);
+			Finish();
+		}
+		else if (!BeginRate())
 		{
 			s_bFault = true;
 			Finish();
