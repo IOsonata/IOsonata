@@ -363,8 +363,10 @@ proves beacon RX, exhaustion/recovery, broadcast TX, directed ACK and probe
 responses on the earlier packet implementation. The subsequent C6-N8 station
 run after `7693248` scanned 24 APs, associated on channel 11 and completed WPA2
 authorization, then reported a 30-second DHCP timeout. Its log did not identify
-where DHCP traffic stopped. Protected IP traffic, DHCP and application traffic
-remain unvalidated on hardware.
+where DHCP traffic stopped. The cause was the type of the pairwise key entry
+in the MAC key table. With it corrected, the 2026-12-21 run of `0f98c1b`
+completed DHCP with protected unicast frames in both directions. Ping and
+application traffic remain unvalidated on hardware.
 
 The station now logs the first eight DHCP messages in each direction and the
 first eight data TX completions. Six foreground reports, five seconds apart
@@ -401,15 +403,17 @@ interface 0, submits plaintext plus a CCMP IV for hardware TX, and accepts
 hardware-authenticated RX before software replay checks. Repeated installs
 retain packet numbers. Disconnect, reset, fault and close clear the owned
 hardware slots and staged key copies. Generic Crypto, IP and public Wi-Fi
-interfaces are unchanged. The register/DMA and protocol tests pass; physical
-CCMP, DHCP and ping acceptance remain pending on the C6-N8.
+interfaces are unchanged. The register/DMA and protocol tests pass. On the
+C6-N8, hardware CCMP in both directions and DHCP are confirmed by the
+2026-12-21 run of `0f98c1b`; ping acceptance remains pending.
 
 The first hardware-CCMP board run completed WPA2 and key readback but exposed
 an RX length mismatch. The C6 strips the MIC from DMA while retaining its size
 in the on-air metadata length. The parser now removes that length before its
 bounds check; station delivery removes only the retained IV. Captured metadata
 regressions and the corrected DMA model cover this boundary. Authentication,
-key selection and replay checks are retained; board DHCP confirmation is pending.
+key selection and replay checks are retained. DHCP was confirmed on the board
+after the pairwise entry type correction.
 
 ## nRF71 Wi-Fi
 

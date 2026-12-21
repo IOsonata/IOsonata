@@ -5,14 +5,15 @@ This managed IOcomposer project uses the shared
 application, `Wifi : NetIntrf` and the existing bare-metal IP service.
 The native IOsonata MAC scans and connects to a WPA2-Personal/CCMP access point;
 the existing IP service requests an IPv4 address through DHCP. The latest
-maintainer C6-N8 run found 24 APs, associated on channel 11 and completed WPA2
-authorization, then timed out waiting for DHCP. IPv4 and application traffic
-are not yet validated on this board.
+maintainer C6-N8 run (2026-12-21, `network/esp32c6-native-wpa` at `0f98c1b`)
+found 22 APs, associated on channel 11, completed WPA2 with the IOsonata key
+exchange and obtained an IPv4 address through DHCP. Ping and application
+traffic are not yet validated on this board.
 
 The current image uses [MAC hardware CCMP](hardware-crypto.md) for protected
 data and unicast management frames. Keys are installed on the station's MAC
 interface before the Ethernet link is published. This supersedes the earlier
-software-CCMP transmit correction below; board DHCP acceptance is still pending.
+software-CCMP transmit correction below. DHCP completes on the board with it.
 
 The first hardware-CCMP board log completed WPA2 and key installation on E2-04,
 then exposed an RX length error: C6 DMA strips the eight-byte MIC while metadata
@@ -27,7 +28,8 @@ frame protected by the pairwise key in either direction. The PTK key entry
 was written with the entry type the reference uses only for WEP keys; it now
 has the pairwise type. See [Pairwise entry type](hardware-crypto.md#pairwise-entry-type)
 and the [current record](results/station-pairwise-entry-2026-12-21.json).
-The corrected image has not run on the board.
+The board run with the corrected entry completed DHCP: see
+[Board result with the corrected entry](hardware-crypto.md#board-result-with-the-corrected-entry).
 
 The separate [MqttDemo](../MqttDemo/README.md) and [CoapDemo](../CoapDemo/README.md)
 projects add application traffic and automatic recovery through the existing

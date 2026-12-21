@@ -56,11 +56,16 @@
     "mac_tx_status": "tests/esp32/run_wifi_mac_tx_status.py PASS, 12 cases per image.",
     "regulatory": "tests/esp32/run_wifi_regulatory.py PASS with --reference given; it is no longer in the default list because its reference file was installed by the removed installer.",
     "removed": "tests/esp32/run_wifi_crypto.py and wifi_crypto_test.cpp, with the vendor crypto function table they tested.",
-    "not_run": "Eclipse managed build; tests/esp32/run_wifi_rx_report.py (already failing at 89a3eedc); the board."
+    "not_run": "Eclipse managed build by this record's author; tests/esp32/run_wifi_rx_report.py (already failing at 89a3eedc)."
   },
   "hardware": {
-    "status": "NOT RUN",
-    "expect": "Same console sequence as before up to \"Wi-Fi WPA2 authorized; Ethernet link up\".",
-    "note": "The DHCP result of 7e0f8655 is still open and is independent of this change."
+    "status": "PASS: WPA2 with the IOsonata key exchange and DHCP on the board",
+    "reported_revision": "branch network/esp32c6-native-wpa, tip 0f98c1b5bf0582c96250a436035b306f434999bf (library sources unchanged since cab4b2a8)",
+    "firmware_marker": "Wi-Fi C6 diagnostics 20261221",
+    "firmware_hash_in_log": false,
+    "image": "Built by the maintainer from that branch; revision as stated by the maintainer.",
+    "result": "Channel 11, RSSI -70, AID 129, no PMF. 4-way handshake completed, key mask 14 (PTK slot 4, GTK key ID 2 in slot 2), control 00030103, pairwise-entry 086c. DHCP: DISCOVER, DISCOVER, OFFER, REQUEST, ACK, IPv4 address assigned. Through the sixth report: pairwise-ok 16, group-ok 46, key/replay/decrypt/format/hardware/authentication drops 0, 62 of 62 protected frames delivered to IP, 8 of 8 data frames transmitted with radio ACK, buffer-full constant at 186.",
+    "limit": "One connection on one AP. Ping, disconnect and reconnect, group and pairwise key renewal, PMF and a second AP are not in this log. The first DISCOVER received no answer.",
+    "remaining": "Ping acceptance sequence of the README, d/r reconnect, a PMF and a PSK-SHA256 network."
   }
 }

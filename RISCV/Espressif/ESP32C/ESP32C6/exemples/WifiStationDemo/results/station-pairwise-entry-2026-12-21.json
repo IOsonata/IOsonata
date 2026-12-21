@@ -63,8 +63,9 @@
   },
   "unrelated_validated_drivers_changed": [],
   "hardware": {
-    "status": "NOT RUN FOR THE CORRECTED IMAGE",
-    "expect": "Key report ends with pairwise-entry=086c. With working pairwise traffic: unicast-to-us above 2, pairwise-ok above 0, DHCP RX type=2 then type=5, IPv4 a.b.c.d.",
-    "remaining": "Startup through the DHCP lease or sixth report on E2-04; then ping and d/r reconnect as in the README."
+    "status": "PASS in the image of network/esp32c6-native-wpa 0f98c1b, which contains this change",
+    "result": "Channel 11, RSSI -70, AID 129, no PMF. 4-way handshake completed, key mask 14 (PTK slot 4, GTK key ID 2 in slot 2), control 00030103, pairwise-entry 086c. DHCP: DISCOVER, DISCOVER, OFFER, REQUEST, ACK, IPv4 address assigned. Through the sixth report: pairwise-ok 16, group-ok 46, key/replay/decrypt/format/hardware/authentication drops 0, 62 of 62 protected frames delivered to IP, 8 of 8 data frames transmitted with radio ACK, buffer-full constant at 186.",
+    "record": "station-native-wpa-2026-12-21.json",
+    "remaining": "Ping and d/r reconnect as in the README."
   }
 }

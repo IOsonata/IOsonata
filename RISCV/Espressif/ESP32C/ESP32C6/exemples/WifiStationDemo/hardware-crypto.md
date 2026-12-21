@@ -18,6 +18,11 @@ out. A radio ACK alone does not establish that the AP authenticated or forwarded
 DHCP. A later reconnect exposed a separate queue-lifetime handling defect,
 described in the [packet-engine notes](../WifiMacPacketTest/register-notes.md#transmit-lifetime-and-collision-completion).
 
+The DHCP timeout came from the PTK key entry type. With the entry corrected,
+the maintainer's run of `0f98c1b` completed DHCP with protected unicast frames
+in both directions: see
+[Board result with the corrected entry](#board-result-with-the-corrected-entry).
+
 ## C6 implementation evidence
 
 Register behavior was checked against the C6 objects in Espressif's
@@ -197,9 +202,38 @@ once the PTK is installed). That half has no key or address bytes.
 How the MAC treats type 7 on a CCMP entry is not documented. The board's TX
 completion words have no state, match or error bits set (fields as decoded by
 the pinned `hal_mac_get_txq_complete`), so the MAC raised no key error with
-it. This is a correction to the reference value; it is not a demonstrated
-DHCP fix until the board run.
+it. This is a correction to the reference value; the board run below shows
+its effect.
 See the [build/test record](results/station-pairwise-entry-2026-12-21.json).
+
+### Board result with the corrected entry
+
+The maintainer's run of branch `network/esp32c6-native-wpa` at `0f98c1b`
+(marker `Wi-Fi C6 diagnostics 20261221`) selected the same AP on channel 11 at
+-70 dBm, associated with AID 129, completed the 4-way handshake and installed
+key mask `14` (PTK slot 4, GTK key ID 2 in slot 2). The key report reads
+`control=00030103 pairwise-entry=086c`. That image also runs the IOsonata
+WPA2 key exchange (`src/net/wifi_wpa.cpp`) in place of the hostap supplicant,
+so the handshake against the AP is the first board result of that code.
+From link-up through the sixth report:
+
+| Observation | Count |
+| --- | --- |
+| DHCP: DISCOVER, DISCOVER, OFFER, REQUEST, ACK, then an IPv4 address | complete |
+| Unicast protected frames from the AP, hardware authenticated | 16 |
+| Group protected frames, hardware authenticated | 46 |
+| Key, replay, decrypt, format, hardware and authentication drops | 0 |
+| Protected frames delivered to IP | 62 of 62 |
+| Data frames sent with PTK slot 4, each with a radio ACK | 8 of 8 |
+
+The first unicast protected frame after key installation is the 616-byte DHCP
+OFFER (`group=0 match=1 state=0 end=0 CCMP=1 key-id=0`). The first DISCOVER
+received no answer and the second did. `buffer-full` stays at 186 in all six
+reports, so it was counted before the link came up. With entry type 3 the MAC
+decrypts frames addressed to the station and the DHCP server answers the
+station's protected frames; with type 7 neither happened. Ping, disconnect and
+reconnect, and a second AP were not part of this log.
+See the [record](results/station-native-wpa-2026-12-21.json).
 
 ## Key and packet lifetime
 
@@ -256,7 +290,7 @@ retain the previous images and test results:
 | Pinned `hal_crypto_set_key_entry` under Unicorn | CCMP entry 4 is `086C` (type 3); entries 0..3 match the station; type 7 only for WEP. |
 | MAC crypto checks after the entry type correction | PASS Debug/Release with `086C`; the `89a3eed` image fails the corrected expectation. GNU build of the managed sources and options, not the Eclipse build. |
 | Station software checks after the correction | PASS 14/14 (`check_wifi_station.py`); raw TX 16 and queue outcome 12 cases per configuration PASS. |
-| Physical C6 run with the corrected entry | NOT RUN. |
+| Physical C6 run with the corrected entry (`0f98c1b`) | WPA2 with the IOsonata key exchange, key readback `086c`; DHCP completed, IPv4 address assigned; 16 unicast and 46 group protected frames delivered with zero drops; 8 of 8 data frames ACKed. Ping and reconnect not run. |
 
 The native tests use an independent known-key AES-CCM peer at the radio boundary.
 They test the production station and IP code. The managed-ELF tests execute the
