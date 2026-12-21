@@ -42,6 +42,12 @@ void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE)
 	assert(false);
 }
 
+static int IntrfEvent(DevIntrf_t *, DEVINTRF_EVT, uint8_t *, int)
+{
+	assert(false);
+	return -1;
+}
+
 static int Arbiter(void *)
 {
 	assert(false);
@@ -57,6 +63,8 @@ static void Complete(Nvm *, NVM_EVT Evt, uint64_t Off, uint32_t Len, int Res)
 int main()
 {
 	NvmMcuIntrf intrf;
+	NvmMcuIntrf other;
+	DevIntrf_t *dev = intrf;
 	NvmCfg_t cfg = {};
 	NvmMcuIntrfStat_t stat = {};
 	Nvm mem;
@@ -77,7 +85,23 @@ int main()
 	s_Info.ChipSize = 0x100000;
 	assert(!NvmMcuCfgInit(cfg, 1));
 	s_Info.ChipSize = 0x200000;
+	assert(intrf.Init(IntrfEvent));
+	assert(intrf.StartTx(0));
+	assert(!other.Init());
+	assert(!other.StartTx(0));
+	intrf.StopTx();
+	assert(other.Init());
+	assert(dev->EvtCB == IntrfEvent);
+	assert(other.Init(IntrfEvent));
+	assert(dev->EvtCB == IntrfEvent);
+	assert(atomic_load(&dev->EnCnt) == 1);
+	DeviceIntrfDisable(dev);
+	assert(atomic_load(&dev->EnCnt) == 0);
 	assert(intrf.Init());
+	assert(dev->EvtCB == nullptr);
+	assert(atomic_load(&dev->EnCnt) == 1);
+	assert(!other.Init(IntrfEvent));
+	assert(dev->EvtCB == nullptr);
 	assert(!NvmMcuCfgInit(cfg, base, 12288));
 	assert(!NvmMcuCfgInit(cfg, base + 1, 4096));
 	assert(!NvmMcuCfgInit(cfg, base, 4095));

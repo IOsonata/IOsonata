@@ -422,7 +422,7 @@ static void TestOneShot()
 	assert(memcmp(out, e, 32) == 0);
 	assert(c.Hash(CRYPTO_HASH_SHA256, nullptr, 1, out) == CRYPTO_STATUS_UNSUPPORTED);
 	assert(c.Hash(CRYPTO_HASH_SHA256, msg, 1, nullptr) == CRYPTO_STATUS_UNSUPPORTED);
-	assert(c.Hash((CRYPTO_HASH_ALG)(CRYPTO_HASH_SHA256 + 1), msg, 1, out) == CRYPTO_STATUS_UNSUPPORTED);
+	assert(c.Hash((CRYPTO_HASH_ALG)(CRYPTO_HASH_SHA1 + 1), msg, 1, out) == CRYPTO_STATUS_UNSUPPORTED);
 	assert(c.SelfTest() == 0);
 	assert(Idle());
 }
@@ -511,6 +511,44 @@ static void TestStreams()
 	assert(Idle());
 }
 
+static void TestSha1Selection()
+{
+	Crypto c;
+	Ctx a, b;
+	uint8_t digest[32];
+	uint8_t expected[32];
+	int blocks;
+	static const uint8_t abcSha1[20] = {
+		0xa9,0x99,0x3e,0x36,0x47,0x06,0x81,0x6a,0xba,0x3e,
+		0x25,0x71,0x78,0x50,0xc2,0x6c,0x9c,0xd0,0xd8,0x9d
+	};
+
+	Fresh(c);
+	assert(c.HashInit(CRYPTO_HASH_SHA256, a.B) == CRYPTO_STATUS_OK);
+	assert(c.HashUpdate(a.B, (const uint8_t *)"abc", 3) == CRYPTO_STATUS_OK);
+	blocks = s_S.Blocks;
+	assert(c.HashInit(CRYPTO_HASH_SHA1, b.B) == CRYPTO_STATUS_OK);
+	assert(c.HashUpdate(b.B, (const uint8_t *)"abc", 3) == CRYPTO_STATUS_OK);
+	assert(c.HashFinal(b.B, digest) == CRYPTO_STATUS_OK);
+	assert(memcmp(digest, abcSha1, 20) == 0);
+	assert(s_ShaOwner == a.B && s_S.Blocks == blocks);
+	assert(c.HashFinal(a.B, digest) == CRYPTO_STATUS_OK);
+	RefHash((const uint8_t *)"abc", 3, expected);
+	assert(memcmp(digest, expected, 32) == 0 && Idle());
+
+	// Restarting the owner with SHA-1 must release the previous SHA-256 stream.
+	assert(c.HashInit(CRYPTO_HASH_SHA256, a.B) == CRYPTO_STATUS_OK);
+	assert(c.HashInit(CRYPTO_HASH_SHA1, a.B) == CRYPTO_STATUS_OK);
+	assert(Idle());
+	assert(c.HashUpdate(a.B, (const uint8_t *)"abc", 3) == CRYPTO_STATUS_OK);
+	assert(c.HashInit(CRYPTO_HASH_SHA256, b.B) == CRYPTO_STATUS_OK);
+	assert(s_ShaOwner == b.B && ShaHwCtx(b.B));
+	assert(c.HashFinal(a.B, digest) == CRYPTO_STATUS_OK);
+	assert(memcmp(digest, abcSha1, 20) == 0 && s_ShaOwner == b.B);
+	assert(c.HashFinal(b.B, digest) == CRYPTO_STATUS_OK);
+	assert(Idle());
+}
+
 static void TestOwner()
 {
 	Crypto c;
@@ -579,7 +617,7 @@ static void TestOwner()
 	assert(((Lpc546xxShaCtx *)a.B)->Magic == 0 && Idle());
 
 	// Arguments of HashInit
-	assert(c.HashInit((CRYPTO_HASH_ALG)(CRYPTO_HASH_SHA256 + 1), a.B) == CRYPTO_STATUS_UNSUPPORTED);
+	assert(c.HashInit((CRYPTO_HASH_ALG)(CRYPTO_HASH_SHA1 + 1), a.B) == CRYPTO_STATUS_UNSUPPORTED);
 	assert(c.HashInit(CRYPTO_HASH_SHA256, nullptr) == CRYPTO_STATUS_UNSUPPORTED);
 	assert(c.HashInit(CRYPTO_HASH_SHA256, a.B + 4) == CRYPTO_STATUS_UNSUPPORTED);
 	assert(Idle());
@@ -606,7 +644,8 @@ static void TestOwner()
 	assert(n.HashUpdate(a.B, m, 1) == CRYPTO_STATUS_FAIL);
 	memset(d, 0xA5, sizeof(d));
 	assert(n.HashFinal(a.B, d) == CRYPTO_STATUS_FAIL);
-	for (int i = 0; i < 32; i++) assert(d[i] == 0);
+	// This context was finalized: its algorithm is no longer known.
+	for (int i = 0; i < 32; i++) assert(d[i] == 0xA5);
 	assert(n.HashFinal(a.B, nullptr) == CRYPTO_STATUS_FAIL);
 	assert(n.Hash(CRYPTO_HASH_SHA256, m, 3, nullptr) == CRYPTO_STATUS_FAIL);
 	assert(Idle());
@@ -767,6 +806,7 @@ int main()
 	TestOneShot();
 	TestStreams();
 	TestOwner();
+	TestSha1Selection();
 	TestFail();
 	TestMac();
 	TestRng();

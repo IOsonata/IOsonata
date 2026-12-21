@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026, I-SYST inc.
+ * Private cooperating parts of the C6 station. One foreground owner.
+ */
+#ifndef __WIFI_STA_ESP32C6_H__
+#define __WIFI_STA_ESP32C6_H__
+#include "crypto/icrypto.h"
+#include "wifi_station_esp32c6.h"
+#include "wifi_mac_packet_esp32c6.h"
+
+bool Esp32WifiCountry(const char *pCountry);
+void Esp32WifiStaProcess(void);
+bool Esp32WifiStaPending(void);
+void Esp32WifiStaFail(uint16_t Reason);
+bool Esp32WifiStaAuthorized(void);
+bool Esp32WifiStaAssociated(void);
+void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected);
+void Esp32WifiStaUnprotected(void);
+void Esp32WifiStaEapol(const uint8_t *pData, size_t Length);
+void Esp32WifiStaEapolDone(const uint8_t *pData, size_t Length, bool Failed);
+
+void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf);
+void Esp32WifiFrameClear(void);
+void Esp32WifiFrameRx(const WifiMacRxView_t *pView);
+void Esp32WifiFrameTxDone(uint32_t Result, bool Ack);
+void Esp32WifiFrameProcess(void);
+bool Esp32WifiFramePending(void);
+bool Esp32WifiFrameKeysReady(void);
+int Esp32WifiFrameKey(bool Pairwise, unsigned Index, const uint8_t *pKey,
+	const uint8_t *pSeq, size_t SeqLen);
+int Esp32WifiFrameIgtk(unsigned Index, const uint8_t *pKey, const uint8_t *pSeq);
+int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol);
+bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Length,
+	bool Protect);
+void Esp32WifiReceive(const uint8_t *pData, uint16_t Length);
+
+#endif

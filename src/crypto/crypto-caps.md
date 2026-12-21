@@ -16,9 +16,9 @@ coverage and recorded hardware measurements.
 | Interface | Operation | Algorithm argument | Values today |
 |---|---|---|---|
 | `CipherEngine` | `Cipher` | `CRYPTO_CIPHER_ALG` | `CRYPTO_CIPHER_ECB`, `CRYPTO_CIPHER_CTR`, `CRYPTO_CIPHER_CBC` (AES-128/256); XTS reserved |
-| `MacEngine` | `Mac` | `CRYPTO_MAC_ALG` | `CRYPTO_MAC_CMAC` (AES engines), `CRYPTO_MAC_HMAC` (SHA-256 engine); GMAC reserved |
+| `MacEngine` | `Mac` | `CRYPTO_MAC_ALG` | `CRYPTO_MAC_CMAC` (AES engines), `CRYPTO_MAC_HMAC` (HMAC-SHA-256 on `Crypto`), `CRYPTO_MAC_HMAC_SHA1`; GMAC reserved |
 | `AeadEngine` | `Seal`, `Open` | `CRYPTO_AEAD_ALG` | `CRYPTO_AEAD_AES_CCM` (RFC 3610), `CRYPTO_AEAD_AES_GCM` (SP 800-38D, 96 bit IV) |
-| `HashEngine` | `Hash`; `HashInit` / `HashUpdate` / `HashFinal` | `CRYPTO_HASH_ALG` | `CRYPTO_HASH_SHA256`, one-shot and streaming |
+| `HashEngine` | `Hash`; `HashInit` / `HashUpdate` / `HashFinal` | `CRYPTO_HASH_ALG` | `CRYPTO_HASH_SHA256`, `CRYPTO_HASH_SHA1`, one-shot and streaming on `Crypto` |
 | `KeyAgreeEngine` | `KeyGen`, `KeyImport`, `Agree` | `CRYPTO_CURVE` | `CRYPTO_CURVE_P256` |
 | `SignEngine` | `Sign`, `Verify` | `CRYPTO_CURVE` | `CRYPTO_CURVE_P256` (ECDSA) |
 | `RngEngine` | `Random` | none | hardware or software source |
@@ -60,6 +60,7 @@ bit.
 | `CryptoSoftAes` | `CipherEngine`, `MacEngine`, `AeadEngine` |
 | `CryptoMaster` | `CipherEngine`, `MacEngine`, `AeadEngine` |
 | `CryptoSoftSha256` | `HashEngine`, `MacEngine` (HMAC-SHA-256) |
+| `CryptoSoftSha1` | `HashEngine`, `MacEngine` (HMAC-SHA-1) |
 | `CryptoSoftRng`, `CryptoRngNrf`, `CryptoRngStm32` | `RngEngine` |
 | `CryptoCtlrAes`, `CryptoCtlrRng` | `CipherEngine`, `RngEngine`, respectively (Bluetooth-owned HCI adapters) |
 | `CryptoCtlrMac`, `CryptoCtlrAead`, `CryptoCtlrHash`, `CryptoCtlrSign` | Controller extensions for MAC, AEAD, hash/HMAC and signatures; available only when the selected controller supplies the required commands |
@@ -78,14 +79,48 @@ Software SHA and complete hardware hash implementations share this composition.
 STM32H753/L4S9 retain their hardware one-shot HMAC implementation and software
 streaming SHA until a streaming hardware implementation is provided.
 
-## Note on the DFU SHA-256 utility
+## SHA-1 software engine
 
-`Sha256()` in `src/isha256.c` / `include/isha256.h` is a separate, purpose-built
-utility for download / DFU key checking: it returns a hex string and keeps global
-state (one hash at a time). It is not part of the crypto engine tree and is not
-shared with it. The crypto-layer digest is `CryptoSoftSha256` (the `HashEngine`
-interface), which returns a raw 32-byte digest and is per-instance. The two do not
-collide and serve different purposes.
+`CryptoSoftSha1Hash` implements raw 20-byte SHA-1 digests and streaming over
+caller-owned contexts. `CryptoSoftSha1` adds HMAC-SHA-1 with 1..20 output bytes.
+`CryptoHmacSha1` composes the virtual synchronous streaming methods, following
+the SHA-256 engine pattern. Temporary key material and hash contexts are wiped when an
+operation completes. The engine reuses `Sha1Init` / `Sha1Update` / `Sha1Final`
+from `isha1.c`; it never calls the shared-state hexadecimal `Sha1()` function.
+
+The generic `Crypto` object selects this software implementation for
+`CRYPTO_HASH_SHA1` on every integrated MCU. Its existing SHA-256 route remains
+software or hardware according to the linked target library. An accelerator
+error is still returned to the caller; it never causes a software retry.
+`CRYPTO_MAC_HMAC_SHA1` explicitly selects HMAC-SHA-1 on `Crypto`.
+`CRYPTO_MAC_HMAC` retains HMAC-SHA-256 on `Crypto` / `CryptoSoftSha256`, even
+when the caller requests a truncated 20-byte result. The concrete
+`CryptoSoftSha1` accepts both HMAC selectors for its SHA-1 implementation.
+
+`HashInit()` records SHA-1's identity inside its opaque caller-owned context.
+`HashUpdate()` and `HashFinal()` use that identity; the object stores no current
+algorithm, so SHA-1 and SHA-256 streams can be interleaved. Query context size
+and alignment after `Init()`; the result accommodates either algorithm.
+The standalone `Sha1Context_t` layout and optimized compression are unchanged.
+Finalization wipes the context, including its identity. If an invalid object
+receives an unrecognized or already-finalized context, `HashFinal()` reports
+failure without guessing an output size or writing beyond a SHA-1 buffer.
+
+## Download validation utilities
+
+`Sha256()` in `src/isha256.c` / `include/isha256.h` and `Sha1()` in
+`src/isha1.c` / `include/isha1.h` are standalone C utilities for download / DFU
+digest checking. Each keeps one independent stream, accepts arbitrary chunk
+sizes, and returns an uppercase hexadecimal string on the final call. Callers
+provide 65 bytes for SHA-256 or 41 bytes for SHA-1, including the terminating
+NUL, or request the internal result buffer with NULL. A zero-length final call
+is allowed. Finalization or invalid input resets that utility's stream for the
+next download. These legacy APIs are not reentrant.
+
+The engine interfaces return raw digest bytes and use caller-owned contexts.
+`CryptoSoftSha256` has its own implementation; `CryptoSoftSha1` shares the
+caller-context SHA-1 routines without sharing the legacy download stream.
+See [hash validation tests](../../tests/crypto/hash-validation.md).
 
 ## Generic object initialization
 

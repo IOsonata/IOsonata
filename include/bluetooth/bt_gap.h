@@ -277,6 +277,11 @@ typedef enum __Bt_Scan_Type {
 	BTSCAN_TYPE_ACTIVE			//!< with scan/response data
 } BTSCAN_TYPE;
 
+/// Scan options, BtGapScanCfg_t.Options
+#define BTSCAN_OPT_DUPLICATE_FILTER			(1<<0)	//!< Controller drops repeated reports from the same advertiser.
+													//!< Not set, every received packet is reported.
+													//!< SoftDevice ports have no duplicate filter and ignore it
+
 typedef struct __Bt_Gap_Scan_Param {
 	uint8_t Phy;				//!< PHY to scan
 	BTADDR_TYPE OwnAddrType;
@@ -290,6 +295,7 @@ typedef struct __Bt_Gap_Scan_Cfg {
 	BtGapScanParam_t Param;		//!< Scan parameters
 	uint8_t BaseUid[16];		//!< Base UUID to look for
 	uint16_t ServUid;			//!< Service Uid to look for
+	uint32_t Options;			//!< Orable BTSCAN_OPT_...
 } BtGapScanCfg_t;
 
 typedef struct __Bt_Gap_Config {

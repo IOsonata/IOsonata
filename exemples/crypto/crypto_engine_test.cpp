@@ -61,6 +61,7 @@ SOFTWARE.
 #include "crypto/crypto_softaes.h"
 #include "crypto/crypto_softrng.h"
 #include "crypto/crypto_softsha256.h"
+#include "crypto/crypto_softsha1.h"
 #include "crypto/crypto_uecc.h"
 
 // Board data supplies console configuration only.
@@ -981,6 +982,86 @@ static void RngChecks(RngEngine *pRng)
 		(pRng->IsSecure() ? "secure random generator" : "not for security use"));
 }
 
+static void Sha1Checks(HashEngine *pHash, MacEngine *pMac)
+{
+	CryptoSoftSha1 reference;
+	CryptoSoftSha256 reference256;
+	alignas(CRYPTO_HASHCTX_ALIGN_MAX) uint8_t first[CRYPTO_HASHCTX_MAX];
+	alignas(CRYPTO_HASHCTX_ALIGN_MAX) uint8_t second[CRYPTO_HASHCTX_MAX];
+	uint8_t msg[258];
+	uint8_t expected[32];
+	uint8_t actual[34];
+	uint8_t key[80];
+	CryptoKey mk{CRYPTO_KEY_HMAC, CRYPTO_KEY_LOC_PLAIN, CRYPTO_KEY_USE_SIGN, {}};
+	const char *longMsg = "Test Using Larger Than Block-Size Key - Hash Key First";
+	size_t len;
+	size_t split;
+	bool match = true;
+
+	reference.Enable();
+	reference256.Enable();
+	check("SHA-1 context fits common storage",
+		pHash->HashCtxSize() <= sizeof(first) && pHash->HashCtxAlign() != 0U &&
+		pHash->HashCtxAlign() <= CRYPTO_HASHCTX_ALIGN_MAX);
+	if (pHash->HashCtxSize() > sizeof(first) || pHash->HashCtxAlign() == 0U ||
+		pHash->HashCtxAlign() > CRYPTO_HASHCTX_ALIGN_MAX)
+	{
+		return;
+	}
+	memset(actual, 0xa5, sizeof(actual));
+	check("SHA-1 abc, raw 20-byte digest",
+		pHash->Hash(CRYPTO_HASH_SHA1, (const uint8_t *)"abc", 3U, actual + 1) == CRYPTO_STATUS_OK &&
+		HexEq(actual + 1, "a9993e364706816aba3e25717850c26c9cd0d89d", 20) &&
+		actual[0] == 0xa5 && actual[21] == 0xa5);
+	XsFill(msg, sizeof(msg));
+	for (len = 0U; len <= 257U; len++)
+	{
+		split = len / 2U;
+		match &= reference.Hash(CRYPTO_HASH_SHA1, msg + 1, len, expected) == CRYPTO_STATUS_OK;
+		memset(actual, 0xa5, sizeof(actual));
+		match &= pHash->Hash(CRYPTO_HASH_SHA1, msg + 1, len, actual + 1) == CRYPTO_STATUS_OK &&
+			memcmp(actual + 1, expected, 20U) == 0 && actual[0] == 0xa5 && actual[21] == 0xa5;
+		match &= pHash->HashInit(CRYPTO_HASH_SHA1, first) == CRYPTO_STATUS_OK;
+		match &= pHash->HashUpdate(first, msg + 1, split) == CRYPTO_STATUS_OK;
+		match &= pHash->HashInit(CRYPTO_HASH_SHA256, second) == CRYPTO_STATUS_OK;
+		match &= pHash->HashUpdate(second, msg + 1, len) == CRYPTO_STATUS_OK;
+		match &= pHash->HashUpdate(first, msg + 1 + split, len - split) == CRYPTO_STATUS_OK;
+		match &= pHash->HashFinal(first, actual + 1) == CRYPTO_STATUS_OK &&
+			memcmp(actual + 1, expected, 20U) == 0 && actual[0] == 0xa5 && actual[21] == 0xa5;
+		match &= reference256.Hash(CRYPTO_HASH_SHA256, msg + 1, len, expected) == CRYPTO_STATUS_OK;
+		match &= pHash->HashFinal(second, actual + 1) == CRYPTO_STATUS_OK &&
+			memcmp(actual + 1, expected, 32U) == 0 && actual[0] == 0xa5 && actual[33] == 0xa5;
+		// Reuse finalized storage for the other algorithm.
+		match &= pHash->HashInit(CRYPTO_HASH_SHA1, second) == CRYPTO_STATUS_OK;
+		match &= pHash->HashFinal(second, actual + 1) == CRYPTO_STATUS_OK &&
+			HexEq(actual + 1, "da39a3ee5e6b4b0d3255bfef95601890afd80709", 20);
+	}
+	check("SHA-1/SHA-256 interleaved streams, lengths 0..257 and context reuse", match);
+	memset(key, 0xaa, sizeof(key));
+	mk.Plain.pData = key;
+	mk.Plain.Len = sizeof(key);
+	memset(actual, 0xa5, sizeof(actual));
+	check("explicit HMAC-SHA-1, RFC 2202 long key",
+		pMac->Mac(CRYPTO_MAC_HMAC_SHA1, mk, (const uint8_t *)longMsg,
+			strlen(longMsg), actual + 1, 20U) == CRYPTO_STATUS_OK &&
+		HexEq(actual + 1, "aa4ae5e15272d00e95705637ce8a3b55ed402112", 20) &&
+		actual[0] == 0xa5 && actual[21] == 0xa5);
+	match = true;
+	for (len = 1U; len <= 20U; len++)
+	{
+		memset(actual, 0xa5, sizeof(actual));
+		match &= reference.Mac(CRYPTO_MAC_HMAC_SHA1, mk, msg, sizeof(msg), expected, len) == CRYPTO_STATUS_OK;
+		match &= pMac->Mac(CRYPTO_MAC_HMAC_SHA1, mk, msg, sizeof(msg), actual + 1, len) == CRYPTO_STATUS_OK &&
+			memcmp(actual + 1, expected, len) == 0 && actual[0] == 0xa5 && actual[len + 1U] == 0xa5;
+	}
+	check("HMAC-SHA-1 truncation writes only the requested bytes", match);
+	check("HMAC selector retains SHA-256 with a 20-byte output",
+		reference256.Mac(CRYPTO_MAC_HMAC, mk, msg, sizeof(msg), expected, 20U) == CRYPTO_STATUS_OK &&
+		pMac->Mac(CRYPTO_MAC_HMAC, mk, msg, sizeof(msg), actual, 20U) == CRYPTO_STATUS_OK &&
+		memcmp(actual, expected, 20U) == 0);
+	CryptoSecureWipe(key, sizeof(key));
+}
+
 static void HashChecks(HashEngine *hash, MacEngine *mac)
 {
 	check("SHA-256/HMAC self-test", hash->SelfTest() == 0);
@@ -1345,6 +1426,7 @@ int CryptoEngineTest(void)
 
 	check("crypto object self-test", crypto->SelfTest() == 0);
 	HashChecks(crypto, crypto);
+	Sha1Checks(crypto, crypto);
 	RngChecks(crypto);
 	AesVectors(crypto, crypto, crypto);
 	Aes256Vectors(crypto);

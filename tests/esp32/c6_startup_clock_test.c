@@ -17,6 +17,33 @@ unsigned long __data_start__;
 static uint32_t s_RomMHz;
 static unsigned s_RomUpdates;
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
+
+static const struct {
+	uint32_t Revision;
+	uint32_t Request;
+	uint32_t Rate;
+	uint32_t Divider;
+} s_ModemTimerCases[] = {
+	{0, 1U, 9765U, 4096U},
+	{0, 100000U, 100000U, 400U},
+	{0, 28000000U, 20000000U, 2U},
+	{0, 29999999U, 20000000U, 2U},
+	{0, 30000000U, 40000000U, 1U},
+	{0, 30000001U, 40000000U, 1U},
+	{0, 40000000U, 40000000U, 1U},
+	{0, 40000001U, 40000000U, 1U},
+	{0, UINT32_MAX, 40000000U, 1U},
+	{1, 1U, 122U, 4096U},
+	{1, 100000U, 100000U, 5U},
+	{1, 350000U, 250000U, 2U},
+	{1, 374999U, 250000U, 2U},
+	{1, 375000U, 500000U, 1U},
+	{1, 375001U, 500000U, 1U},
+	{1, 500000U, 500000U, 1U},
+	{1, 500001U, 500000U, 1U},
+	{1, UINT32_MAX, 500000U, 1U},
+};
+
 void Esp32RomClockUpdate(uint32_t CpuMHz)
 {
 	s_RomMHz = CpuMHz;
@@ -50,6 +77,38 @@ static void TestModemRam(void)
 	assert(REG(0x60098010U) == 3U && REG(0x60099000U) == 1U);
 	assert(REG(0x60099010U) == 0U && REG(0x60099014U) == UINT32_MAX);
 	assert(REG(0x60099018U) == 0U && REG(0x600990C4U) == 15U);
+}
+
+static void TestModemTimerClock(void)
+{
+	uint32_t timer;
+	unsigned i;
+
+	for (i = 0; i < sizeof(s_ModemTimerCases) / sizeof(s_ModemTimerCases[0]); i++)
+	{
+		REG(0x600B0850) = s_ModemTimerCases[i].Revision << 18;
+		REG(0x600AF004) = 0xA5000000U;
+		REG(0x600AF018) = 0x40U;
+		REG(0x600AF020) = 0x80U;
+		Esp32ModemClockEnable();
+		Esp32C6ModemCalibrationEnd();
+		assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, s_ModemTimerCases[i].Request) ==
+			s_ModemTimerCases[i].Rate);
+		assert(SystemPeriphClockGet(ESP32_PCLK_MODEM_TIMER) == s_ModemTimerCases[i].Rate);
+		timer = 0xA5000004U | ((s_ModemTimerCases[i].Divider - 1U) << 4);
+		assert(REG(0x600AF004) == timer);
+		assert(REG(0x600AF018) == (s_ModemTimerCases[i].Revision ? 0x4FU : 0x4EU));
+		assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 0) == 0);
+		assert(REG(0x600AF004) == timer);
+		assert(SystemPeriphClockGet(ESP32_PCLK_MODEM_TIMER) == s_ModemTimerCases[i].Rate);
+		Esp32ModemClockDisable();
+		assert(REG(0x600AF004) == 0xA5000000U);
+		assert(REG(0x600AF018) == 0x40U && REG(0x600AF020) == 0x80U);
+		assert(SystemPeriphClockGet(0) == 20000000U);
+		assert(REG(0x60096118) == (1U << 16));
+		assert(REG(0x6009611C) == (3U << 8));
+		assert(REG(0x60096120) == (1U << 8));
+	}
 }
 
 int main(void)
@@ -92,16 +151,16 @@ int main(void)
 	REG(0x600AF004) = 0xA5000000U;
 	REG(0x600AF018) = 0x40U;
 	REG(0x600A9814) = 0x55U;
-	Esp32C6ModemClockEnable();
+	Esp32ModemClockEnable();
 	Esp32C6ModemCalibrationEnd();
 	assert((REG(0x600A9814) & 0x1FFU) == 0x55U);
 	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U) == 100000U);
 	assert(REG(0x600AF004) == (0xA5000004U | (399U << 4)));
 	assert(REG(0x600AF018) == 0x4EU);
-	Esp32C6ModemClockDisable();
+	Esp32ModemClockDisable();
 	assert(REG(0x600AF018) == 0x40U && REG(0x600AF004) == 0xA5000000U);
 	REG(0x600B0850) = 1U << 18;
-	Esp32C6ModemClockEnable();
+	Esp32ModemClockEnable();
 	Esp32C6ModemCalibrationEnd();
 	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U) == 100000U);
 	assert(REG(0x600AF004) == 0xA5000044U && REG(0x600AF018) == 0x4FU);
@@ -109,10 +168,11 @@ int main(void)
 	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 0) == 0);
 	assert(SystemPeriphClockGet(ESP32_PCLK_MODEM_TIMER) == 100000U);
 	REG(0x600AF018) |= 0x80U;
-	Esp32C6ModemClockDisable();
+	Esp32ModemClockDisable();
 	assert(REG(0x600AF018) == 0xC0U && REG(0x600AF020) == 0);
 	assert(REG(0x600A9814) == 0x55U && REG(0x600B000C) == 0);
 	assert(SystemPeriphClockGet(0) == 20000000U);
+	TestModemTimerClock();
 	Esp32PcrSystemInit(160000000U);
 	assert(SystemCoreClock == 160000000U && s_RomMHz == 160U);
 	assert(REG(0x60096118) == 0);

@@ -169,6 +169,11 @@ static void *EthHandle(DevIntrf_t *pDev)
 	return pDev->pDevData;
 }
 
+static bool TapLinkUp(NetIntrfDev_t *pDev)
+{
+	return pDev == s_pEth && s_TapFd >= 0;
+}
+
 static uint32_t EthRate(DevIntrf_t *)
 {
 	return 100000000;
@@ -213,6 +218,8 @@ bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
 	close(sock);
 
 	memcpy(pDev->MacAddr, pCfg->MacAddr, ETHERNET_ADDR_SIZE);
+	pDev->LinkUp = TapLinkUp;
+	pDev->PollLink = nullptr;
 	pDev->DevIntrf.pDevData = pDev;
 	pDev->DevIntrf.Type = DEVINTRF_TYPE_ETH;
 	pDev->DevIntrf.GetHandle = EthHandle;

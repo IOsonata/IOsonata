@@ -61,6 +61,7 @@ public:
 	CRYPTO_STATUS Open(CRYPTO_AEAD_ALG Alg, const CryptoKey &Key,
 			const uint8_t *pNonce, size_t NonceLen, const uint8_t *pAad, size_t AadLen,
 			const uint8_t *pMsg, size_t Len, uint8_t *pOut, const uint8_t *pTag, size_t TagLen) override;
+	/// SHA-1 writes 20 raw bytes; SHA-256 writes 32.
 	CRYPTO_STATUS Hash(CRYPTO_HASH_ALG Alg, const uint8_t *pMsg, size_t Len, uint8_t *pDigest) override;
 	size_t KeyCtxSize() const override;
 	size_t KeyCtxAlign() const override;
@@ -74,6 +75,7 @@ public:
 			const uint8_t *pHash, size_t HashLen, uint8_t *pSig) override;
 	CRYPTO_STATUS Verify(CRYPTO_CURVE Curve, const uint8_t *pPubKey,
 			const uint8_t *pHash, size_t HashLen, const uint8_t *pSig) override;
+	/// CRYPTO_MAC_HMAC retains HMAC-SHA-256; use CRYPTO_MAC_HMAC_SHA1 for SHA-1.
 	CRYPTO_STATUS Mac(CRYPTO_MAC_ALG Alg, const CryptoKey &Key,
 			const uint8_t *pMsg, size_t Len, uint8_t *pMac, size_t MacLen) override;
 	CRYPTO_STATUS Random(uint8_t *pOut, size_t Len) override;
@@ -85,6 +87,20 @@ public:
 	CRYPTO_STATUS HashFinal(void *pHashCtx, uint8_t *pDigest) override;
 
 private:
+	// Software SHA-1 selection shared by generic and MCU method definitions.
+	// These helpers add no object state or runtime provider pointer.
+	static CRYPTO_STATUS Sha1Hash(const uint8_t *pMsg, size_t Len, uint8_t *pDigest);
+	static size_t Sha1HashCtxSize(size_t OtherSize);
+	static size_t Sha1HashCtxAlign(size_t OtherAlign);
+	static bool Sha1HashContext(const void *pHashCtx);
+	static CRYPTO_STATUS Sha1HashInit(void *pHashCtx);
+	static CRYPTO_STATUS Sha1HashUpdate(void *pHashCtx, const uint8_t *pMsg, size_t Len);
+	static CRYPTO_STATUS Sha1HashFinal(void *pHashCtx, uint8_t *pDigest);
+	static size_t HashDigestSize(CRYPTO_HASH_ALG Alg)
+	{
+		return Alg == CRYPTO_HASH_SHA1 ? 20U : Alg == CRYPTO_HASH_SHA256 ? 32U : 0U;
+	}
+
 	uint64_t vSoftState[2];
 };
 

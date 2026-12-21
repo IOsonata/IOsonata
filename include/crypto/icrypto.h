@@ -98,11 +98,13 @@ typedef enum __Crypto_Cipher_Alg {
 typedef enum __Crypto_Mac_Alg {
 	CRYPTO_MAC_CMAC,
 	CRYPTO_MAC_HMAC,
-	CRYPTO_MAC_GMAC
+	CRYPTO_MAC_GMAC,
+	CRYPTO_MAC_HMAC_SHA1
 } CRYPTO_MAC_ALG;
 
 typedef enum __Crypto_Hash_Alg {
-	CRYPTO_HASH_SHA256
+	CRYPTO_HASH_SHA256,
+	CRYPTO_HASH_SHA1
 } CRYPTO_HASH_ALG;
 
 typedef enum __Crypto_Aead_Alg {

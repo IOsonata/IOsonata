@@ -75,6 +75,9 @@ static_assert(NET_DEMO_TLS_SEC_TAG >= 0 && NET_DEMO_TLS_SEC_TAG <= 2147483647,
 #define NET_DEMO_TRIG_PUMP	1
 #define NET_DEMO_RESTART_MS	30000U
 
+static void PumpEvent(TimerDev_t *, uint32_t);
+static bool ResumePumpTimer(void);
+
 alignas(4) uint8_t g_AppEvtHandlerQueMem[APPEVT_HANDLER_QUE_MEMSIZE(16)];
 static const IOPinCfg_t s_UartPins[] = NET_DEMO_UART_PINS;
 alignas(4) static uint8_t s_UartTxMem[CFIFO_MEMSIZE(1024)];
@@ -107,6 +110,7 @@ static const TimerCfg_t s_TimerCfg = {
 	.ClkSrc = TIMER_CLKSRC_DEFAULT,
 	.Freq = NET_DEMO_TIMER_FREQ,
 	.IntPrio = NET_DEMO_INT_PRIO,
+	.EvtHandler = PumpEvent,
 };
 alignas(4) static uint8_t s_LogMem[SYSLOG_MEMSIZE(16, 192)];
 static const SysLogCfg_t s_LogCfg = {
@@ -126,6 +130,8 @@ static bool s_PumpStarted;
 static bool s_MediumStarted;
 static bool s_WasReady;
 static volatile bool s_PumpQueued;
+static int s_PumpTrigger;
+static uint32_t s_LastPump;
 
 #if NET_DEMO_NATIVE_TLS
 static CryptoSoftSha256 s_TlsHash;
@@ -858,6 +864,12 @@ static void Pump(uint32_t Evt, void *pCtx)
 	// Always notify the application, including a lost network or failed init.
 	// It owns protocol state, request deadlines and reconnection pacing.
 	s_pHandler(NetDemoNow());
+	// A custom medium can close IP during recovery. On a one-alarm timer,
+	// restore the application tick once that service releases trigger 0.
+	if (!ResumePumpTimer())
+	{
+		SysLogPrintf(SysLogGet(), "Application timer restart failed\r\n");
+	}
 }
 
 static void PumpTimer(TimerDev_t *pTimer, int TrigNo, void *pCtx)
@@ -869,6 +881,36 @@ static void PumpTimer(TimerDev_t *pTimer, int TrigNo, void *pCtx)
 	{
 		// Coalesce timer ticks. A full queue is retried on the next tick.
 		s_PumpQueued = AppEvtHandlerQue(0, nullptr, Pump);
+	}
+}
+
+static bool ResumePumpTimer(void)
+{
+	if (s_PumpTrigger != 0 || s_Timer.FindAvailTrigger(&s_Timer) != 0)
+	{
+		return true;
+	}
+	return msTimerEnableTrigger(&s_Timer, 0, 20,
+		TIMER_TRIG_TYPE_CONTINUOUS, nullptr, nullptr) != 0;
+}
+
+static void PumpEvent(TimerDev_t *pTimer, uint32_t Event)
+{
+	uint32_t now;
+
+	if (!s_PumpStarted || s_PumpTrigger != 0 ||
+		!(Event & TIMER_EVT_TRIGGER(0)) || s_PumpQueued)
+	{
+		return;
+	}
+	now = TimerGetMilisecond(pTimer);
+	if ((uint32_t)(now - s_LastPump) >= 20U)
+	{
+		PumpTimer(pTimer, 0, nullptr);
+		if (s_PumpQueued)
+		{
+			s_LastPump = now;
+		}
 	}
 }
 
@@ -919,8 +961,13 @@ bool NetDemoStart(void (*pHandler)(uint32_t Now))
 	}
 #endif
 	s_pHandler = pHandler;
-	if (!msTimerEnableTrigger(&s_Timer, NET_DEMO_TRIG_PUMP, 20,
-		TIMER_TRIG_TYPE_CONTINUOUS, PumpTimer, nullptr))
+	s_PumpTrigger = TimerGetMaxTrigger(&s_Timer) > 1 ? NET_DEMO_TRIG_PUMP : 0;
+	s_LastPump = NetDemoNow();
+	// Timers with one alarm use its device event callback alongside IP's
+	// trigger callback. Preserve the separate pump on multi-alarm timers.
+	if (TimerGetMaxTrigger(&s_Timer) < 1 ||
+		!msTimerEnableTrigger(&s_Timer, s_PumpTrigger, 20,
+			TIMER_TRIG_TYPE_CONTINUOUS, s_PumpTrigger ? PumpTimer : nullptr, nullptr))
 	{
 		s_pHandler = nullptr;
 		SysLogPrintf(SysLogGet(), "Application timer initialization failed\r\n");
@@ -928,5 +975,5 @@ bool NetDemoStart(void (*pHandler)(uint32_t Now))
 	}
 	s_PumpStarted = true;
 	StartMedium();
-	return true;
+	return ResumePumpTimer();
 }

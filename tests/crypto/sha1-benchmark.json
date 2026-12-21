@@ -1,0 +1,378 @@
+{
+  "host": "AMD EPYC 9V74 80-Core Processor",
+  "affinity_cpu": 0,
+  "rounds": 21,
+  "time_measure": "median process CPU time",
+  "reference_commit": "fcae32885b0296b32044cb99ecbdc50d98dddb83",
+  "source_sha256": "28f96098a1bee85f7dd4e44253e3edd04c750caa98ceedccaab06146468cdb94",
+  "builds": {
+    "-Os": {
+      "native": {
+        "compiler": "gcc (Debian 14.2.0-19) 14.2.0",
+        "sha1": [
+          {
+            "bytes": 0,
+            "ios_ns": 496.811088,
+            "reference_ns": 715.336224,
+            "iterations_per_trial": 62500,
+            "ios_range_ns": [
+              410.303392,
+              1147.447696
+            ],
+            "reference_range_ns": [
+              541.586144,
+              1034.838976
+            ]
+          },
+          {
+            "bytes": 20,
+            "ios_ns": 459.6686616686617,
+            "reference_ns": 507.1473571473571,
+            "iterations_per_trial": 47619,
+            "ios_range_ns": [
+              365.2157542157542,
+              664.2138852138852
+            ],
+            "reference_range_ns": [
+              374.1157521157521,
+              738.9367479367479
+            ]
+          },
+          {
+            "bytes": 64,
+            "ios_ns": 805.118848,
+            "reference_ns": 810.144224,
+            "iterations_per_trial": 31250,
+            "ios_range_ns": [
+              687.214336,
+              2010.857792
+            ],
+            "reference_range_ns": [
+              707.32,
+              1829.081376
+            ]
+          },
+          {
+            "bytes": 84,
+            "ios_ns": 718.3187183187183,
+            "reference_ns": 639.2511192511192,
+            "iterations_per_trial": 27027,
+            "ios_range_ns": [
+              624.7388907388907,
+              1077.1827431827433
+            ],
+            "reference_range_ns": [
+              556.031857031857,
+              812.1784881784881
+            ]
+          },
+          {
+            "bytes": 100,
+            "ios_ns": 771.3377613776138,
+            "reference_ns": 508.51451414514145,
+            "iterations_per_trial": 24390,
+            "ios_range_ns": [
+              592.30012300123,
+              1055.4860188601886
+            ],
+            "reference_range_ns": [
+              433.1349733497335,
+              705.4357933579336
+            ]
+          },
+          {
+            "bytes": 1024,
+            "ios_ns": 7367.77421109902,
+            "reference_ns": 4021.427910772579,
+            "iterations_per_trial": 3676,
+            "ios_range_ns": [
+              4756.770946681175,
+              11458.366430903156
+            ],
+            "reference_range_ns": [
+              2916.717899891186,
+              7061.397170837868
+            ]
+          },
+          {
+            "bytes": 4096,
+            "ios_ns": 20082.652,
+            "reference_ns": 10295.523,
+            "iterations_per_trial": 1000,
+            "ios_range_ns": [
+              18138.157,
+              46481.854
+            ],
+            "reference_range_ns": [
+              8366.501,
+              18551.8
+            ]
+          }
+        ],
+        "pbkdf2_4096_32": {
+          "ios_ms": 11.708499,
+          "reference_ms": 10.41445,
+          "ios_range_ms": [
+            10.591192,
+            24.187761
+          ],
+          "reference_range_ms": [
+            9.63275,
+            14.771974
+          ]
+        }
+      },
+      "rv32": {
+        "compiler": "riscv-none-elf-gcc (xPack GNU RISC-V Embedded GCC x86_64) 15.2.0",
+        "sha1": [
+          {
+            "bytes": 0,
+            "ios_instructions": 6024,
+            "reference_instructions": 6331
+          },
+          {
+            "bytes": 20,
+            "ios_instructions": 6086,
+            "reference_instructions": 5371
+          },
+          {
+            "bytes": 64,
+            "ios_instructions": 10517,
+            "reference_instructions": 9038
+          },
+          {
+            "bytes": 84,
+            "ios_instructions": 10579,
+            "reference_instructions": 8078
+          },
+          {
+            "bytes": 100,
+            "ios_instructions": 10611,
+            "reference_instructions": 7310
+          },
+          {
+            "bytes": 1024,
+            "ios_instructions": 77912,
+            "reference_instructions": 43733
+          },
+          {
+            "bytes": 4096,
+            "ios_instructions": 293576,
+            "reference_instructions": 154757
+          }
+        ],
+        "function_text_bytes": {
+          "ios": 1170,
+          "reference": 5646
+        },
+        "function_sizes": {
+          "ios": {
+            "Sha1Wipe": 16,
+            "Sha1Block": 418,
+            "Sha1Init": 96,
+            "Sha1Final": 286,
+            "Sha1Update": 222,
+            "BenchWipe": 16,
+            "Ios_sha1_vector": 116
+          },
+          "reference": {
+            "Ref_SHA1Update": 168,
+            "Ref_sha1_vector": 138,
+            "Ref_SHA1Transform": 5074,
+            "BenchWipe": 16,
+            "Ref_SHA1Final": 250
+          }
+        }
+      }
+    },
+    "-O2": {
+      "native": {
+        "compiler": "gcc (Debian 14.2.0-19) 14.2.0",
+        "sha1": [
+          {
+            "bytes": 0,
+            "ios_ns": 372.439712,
+            "reference_ns": 466.488016,
+            "iterations_per_trial": 62500,
+            "ios_range_ns": [
+              302.31872,
+              684.355392
+            ],
+            "reference_range_ns": [
+              368.681648,
+              795.938192
+            ]
+          },
+          {
+            "bytes": 20,
+            "ios_ns": 359.37560637560637,
+            "reference_ns": 341.73838173838175,
+            "iterations_per_trial": 47619,
+            "ios_range_ns": [
+              292.27276927276927,
+              898.1235221235221
+            ],
+            "reference_range_ns": [
+              278.964005964006,
+              829.2917112917113
+            ]
+          },
+          {
+            "bytes": 64,
+            "ios_ns": 591.931872,
+            "reference_ns": 531.341504,
+            "iterations_per_trial": 31250,
+            "ios_range_ns": [
+              536.646336,
+              678.939648
+            ],
+            "reference_range_ns": [
+              471.374144,
+              593.263456
+            ]
+          },
+          {
+            "bytes": 84,
+            "ios_ns": 643.8759388759389,
+            "reference_ns": 474.27705627705626,
+            "iterations_per_trial": 27027,
+            "ios_range_ns": [
+              543.2994042994043,
+              943.9563029563029
+            ],
+            "reference_range_ns": [
+              411.77859177859176,
+              686.6663336663337
+            ]
+          },
+          {
+            "bytes": 100,
+            "ios_ns": 626.1810578105781,
+            "reference_ns": 379.08880688806886,
+            "iterations_per_trial": 24390,
+            "ios_range_ns": [
+              537.889749897499,
+              854.3871668716687
+            ],
+            "reference_range_ns": [
+              327.7420254202542,
+              441.9364493644936
+            ]
+          },
+          {
+            "bytes": 1024,
+            "ios_ns": 4559.642274211099,
+            "reference_ns": 2304.1145266594126,
+            "iterations_per_trial": 3676,
+            "ios_range_ns": [
+              4147.578346028292,
+              6497.573993471165
+            ],
+            "reference_range_ns": [
+              2117.466539717084,
+              2700.681991294886
+            ]
+          },
+          {
+            "bytes": 4096,
+            "ios_ns": 17530.235,
+            "reference_ns": 8287.654,
+            "iterations_per_trial": 1000,
+            "ios_range_ns": [
+              15045.98,
+              25031.273
+            ],
+            "reference_range_ns": [
+              6951.883,
+              14807.967
+            ]
+          }
+        ],
+        "pbkdf2_4096_32": {
+          "ios_ms": 12.204645,
+          "reference_ms": 9.202501,
+          "ios_range_ms": [
+            9.537309,
+            17.510536
+          ],
+          "reference_range_ms": [
+            7.775044,
+            11.592216
+          ]
+        }
+      },
+      "rv32": {
+        "compiler": "riscv-none-elf-gcc (xPack GNU RISC-V Embedded GCC x86_64) 15.2.0",
+        "sha1": [
+          {
+            "bytes": 0,
+            "ios_instructions": 5579,
+            "reference_instructions": 6057
+          },
+          {
+            "bytes": 20,
+            "ios_instructions": 5640,
+            "reference_instructions": 5157
+          },
+          {
+            "bytes": 64,
+            "ios_instructions": 9796,
+            "reference_instructions": 8709
+          },
+          {
+            "bytes": 84,
+            "ios_instructions": 9860,
+            "reference_instructions": 7809
+          },
+          {
+            "bytes": 100,
+            "ios_instructions": 9892,
+            "reference_instructions": 7089
+          },
+          {
+            "bytes": 1024,
+            "ios_instructions": 73096,
+            "reference_instructions": 42413
+          },
+          {
+            "bytes": 4096,
+            "ios_instructions": 275656,
+            "reference_instructions": 150269
+          }
+        ],
+        "function_text_bytes": {
+          "ios": 1318,
+          "reference": 5686
+        },
+        "function_sizes": {
+          "ios": {
+            "Sha1Block": 464,
+            "Sha1Init": 98,
+            "Sha1Final": 370,
+            "Sha1Update": 242,
+            "BenchWipe": 16,
+            "Ios_sha1_vector": 128
+          },
+          "reference": {
+            "Ref_SHA1Update": 192,
+            "Ref_sha1_vector": 146,
+            "Ref_SHA1Transform": 5066,
+            "BenchWipe": 16,
+            "Ref_SHA1Final": 266
+          }
+        }
+      }
+    }
+  },
+  "measurement_date": "2026-12-19",
+  "baseline_commit": "865e3879ccf3bc9b792141a54fb025cc35379c10",
+  "benchmark_sha256": "66a85daceb27820ef3639607fde520d4cbc0ff4b3ff756b83e7b294fba55be54",
+  "header_sha256": "1fa4b0d77847f073368008768deebf579ac2a05d955322fe78907d7ad043d27b",
+  "scope": "Corrected IOsonata streaming SHA-1 versus pinned unmodified Espressif/wpa_supplicant software SHA-1. Raw 20-byte digests, no hex conversion, no hardware acceleration. Host timings are not C6 timings. RV32 counts are instructions, not cycles.",
+  "function_text_scope": "SHA-1 functions, vector adapters, and wipe helpers, including shared BenchWipe on both sides. Excludes common benchmark caller, C library functions, data, alignment and PBKDF2/HMAC.",
+  "correctness": {
+    "native_all_lengths_0_to_4096": "PASS for both implementations at Os and O2",
+    "native_pbkdf2_4096_iterations_32_bytes": "PASS for both implementations at Os and O2",
+    "rv32_selected_lengths": "PASS for both implementations at Os and O2"
+  }
+}

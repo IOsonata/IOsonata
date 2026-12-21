@@ -23,7 +23,7 @@ Working baseline: `prerelease_0.13_4`. This is a hardware inventory and implemen
 | --- | --- | --- |
 | nRF9151 LTE/GNSS | Modem | nRF91x1 library uses MCU target nRF9120 (`NRF9120_XXAA`, `gcc_nrf9120_xxaa.ld`) |
 | nRF5340 application/network cores | IPC/radio | BleSecurity has run on the application core (maintainer-confirmed); Thingy:91 X board integration remains separate |
-| nRF7002 Wi-Fi | SPI/coexistence | Development paused; existing experimental code retained; do not continue until explicitly resumed |
+| nRF7002 Wi-Fi | SPI/coexistence | Unsupported. Keep chip select inactive when using SPI3 |
 | ADXL367 low-power accelerometer | I2C | `accel_adxl367` integrated in the nRF91x1 library; Thingy:91 X sensor-rail-aware test project added; hardware validation pending |
 | BMI270 six-axis IMU | SPI | `ag_bmi270` hardware-tested on the experimental BlueIO board (maintainer-confirmed); production-driver host regression and Thingy:91 X SPI3 project present; Thingy:91 X wiring validation pending |
 | BMM350 magnetometer | I2C | `mag_bmm350` corrected to Bosch ODR/OTP compensation and 24-bit decoding; host regression and Thingy:91 X test project added; hardware validation pending |

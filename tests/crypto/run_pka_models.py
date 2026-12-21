@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ["src/coredev/timer.cpp", "tests/crypto/timer_fixture.cpp", "src/device.cpp", "src/device_intrf.cpp", "src/crypto/crypto.cpp",
            "ARM/Nordic/src/crypto_default_nrfx.cpp", "ARM/Nordic/src/rng_nrfx.cpp", "src/crypto/crypto_aes_modes.cpp",
-           "src/crypto/crypto_aes_soft.cpp", "src/crypto/crypto_softsha256.cpp",
+           "src/crypto/crypto_aes_soft.cpp", "src/crypto/crypto_softsha256.cpp", "src/crypto/crypto_softsha1.cpp",
            "src/crypto/crypto_softrng.cpp", "src/crypto/crypto_uecc.cpp",
            "src/crypto/crypto_p256.cpp", "src/crypto/ba414ep.cpp", "ARM/src/crypto_cc3xx.cpp", "ARM/src/crypto_cc3xx_sym.cpp"]
 
@@ -34,7 +34,8 @@ with tempfile.TemporaryDirectory(prefix="pka-models-") as temp:
             flags.remove("-fsanitize=address,undefined")
             flags.append("-DCRYPTO_LINK_TEST")
         run(["gcc", *flags, *inc, "-c", ROOT / "micro-ecc/uECC.c", "-o", out / "uecc.o"])
-        objects = [out / "uecc.o"]
+        run(["gcc", *flags, *inc, "-c", ROOT / "src/isha1.c", "-o", out / "isha1.o"])
+        objects = [out / "uecc.o", out / "isha1.o"]
         cxx = ["g++", "-std=gnu++23", "-Wall", "-Wextra", "-Werror", "-fno-rtti",
                "-fno-exceptions", *flags, *inc]
         for source in SOURCES:

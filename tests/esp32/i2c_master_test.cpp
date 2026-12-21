@@ -9,7 +9,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #include <map>
 #include <deque>
 #include <vector>
-#include "esp32xx_i2c.h"
+#include "i2c_esp32.h"
 
 #define __INTERRUPT_H__
 static uintptr_t s_Masked;
@@ -200,7 +200,7 @@ struct Register {
 };
 #undef ESP32_REG32
 #define ESP32_REG32(addr) Register{uintptr_t(addr)}
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 static Esp32IrqHandler s_Irq;
 static bool s_IrqFail;
 bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t Priority, Esp32IrqHandler Handler)
@@ -304,7 +304,6 @@ static void CheckRates(DevIntrf_t *pIntrf)
 		assert((rate > wanted ? rate - wanted : wanted - rate) == best);
 	}
 }
-#if !defined(ESP32C2)
 static uint8_t s_SlaveRx[64];
 static uint8_t s_SlaveTx[64];
 static int s_SlaveCount;
@@ -348,7 +347,6 @@ static void SlaveIrq(uint32_t Status, uint32_t State)
 		s_SlaveShiftValid = false;
 	}
 }
-#endif
 
 int main()
 {
@@ -481,9 +479,6 @@ int main()
 	cfg.IntPrio = 4;
 	cfg.NbSlaveAddr = 1;
 	cfg.SlaveAddr[0] = 0x22;
-#if defined(ESP32C2)
-	assert(!I2CInit(&dev, &cfg));
-#else
 	cfg.EvtCB = SlaveEvent;
 	assert(I2CInit(&dev, &cfg));
 	assert(s_Irq && dev.DevIntrf.bIntEn);
@@ -610,7 +605,6 @@ int main()
 	s_IrqFail = false;
 	assert(I2CInit(&dev, &cfg));
 	dev.DevIntrf.PowerOff(&dev.DevIntrf);
-#endif
 #if defined(ESP32C6)
 	// Keep the HP slave active while LP master transactions and recovery run.
 	assert(I2CInit(&dev, &cfg));

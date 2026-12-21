@@ -10,8 +10,6 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #define __BOARD_H__
 
 #include "coredev/iopincfg.h"
-#include "esp32xx_spi.h"
-#include "esp32xx_uart.h"
 
 // The onboard addressable RGB LED data input is GPIO8.
 #define LED_DEMO_SPI_ENABLE 1
@@ -20,7 +18,7 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 #define LED_SPI_PINS { \
 	{-1, -1, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 	{-1, -1, IOPINOP_GPIO, IOPINDIR_INPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
-	{0, 8, ESP32_PINOP_SPI2_MOSI, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
+	{0, 8, (IOPINOP_FUNC0 + 65), IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 }
 
 // UART progress output can be disabled after hardware validation.
@@ -31,11 +29,11 @@ Copyright (c) 2026 I-SYST inc. All rights reserved.
 
 #define UART_RX_PORT        0
 #define UART_RX_PIN         17
-#define UART_RX_PINOP       ESP32_PINOP_U0RXD
+#define UART_RX_PINOP       IOPINOP_FUNC6
 
 #define UART_TX_PORT        0
 #define UART_TX_PIN         16
-#define UART_TX_PINOP       ESP32_PINOP_U0TXD
+#define UART_TX_PINOP       IOPINOP_FUNC6
 
 #define UART_CTS_PORT       -1
 #define UART_CTS_PIN        -1

@@ -29,7 +29,6 @@ Connect the breakout's CLK to SCK, SDI/DIN to MOSI, TFT CS to CS and D/C to DC. 
 | STM32L496 SPI1 pin map | [STM32L496](../ARM/ST/STM32L4xx/STM32L496/exemples/LvglDisplay/ioc) | SPI1 | PA5 | PA6 | PA7 | PA4 | PB0 | — |
 | STM32L4S9 SPI3 pin map | [STM32L4S9](../ARM/ST/STM32L4xx/STM32L4S9/exemples/LvglDisplay/ioc) | SPI3 | PB3 | PB4 | PC12 | PA15 | PD3 | — |
 | STM32WBA65I-DK1 | [STM32WBA65](../ARM/ST/STM32WBAxx/STM32WBA65/exemples/LvglDisplay/ioc) | SPI2 | PB10 | PA9 | PC3 | PB9 | PB1 | — |
-| ESP32-C2 SPI2 | [ESP32C2](../RISCV/Espressif/ESP32C/ESP32C2/exemples/LvglDisplay/ioc) | SPI2 | GPIO6 | GPIO7 | GPIO2 | GPIO3 | GPIO4 | — |
 | ESP32-C3 SPI2 | [ESP32C3](../RISCV/Espressif/ESP32C/ESP32C3/exemples/LvglDisplay/ioc) | SPI2 | GPIO6 | GPIO7 | GPIO2 | GPIO3 | GPIO4 | — |
 | ESP32-C5 SPI2 | [ESP32C5](../RISCV/Espressif/ESP32C/ESP32C5/exemples/LvglDisplay/ioc) | SPI2 | GPIO6 | GPIO7 | GPIO2 | GPIO3 | GPIO4 | — |
 | ESP32-C6 SPI2 | [ESP32C6](../RISCV/Espressif/ESP32C/ESP32C6/exemples/LvglDisplay/ioc) | SPI2 | GPIO6 | GPIO7 | GPIO2 | GPIO3 | GPIO4 | — |

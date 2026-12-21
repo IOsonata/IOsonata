@@ -18,9 +18,9 @@ It discovers the available high-frequency timers through the generic API:
 - Each timer is restarted through the C API for a 120 ms single-shot alarm.
   Each must fire exactly once and remain quiet afterward.
 
-C2 runs the single-timer path; C3/C5/C6/C61 run both timers. The single-timer
-path also exercises the C API through the existing Timer object's conversion
-to `TimerDev_t *`. No second initializer or extra hardware timer is needed.
+C3/C5/C6/C61 run both timers. With a single timer, the test also exercises
+the C API through the existing Timer object's conversion to `TimerDev_t *`.
+No second initializer or extra hardware timer is needed.
 
 Expected final output: `PASS: 0 failed`. The test takes about four seconds.
 Debug and Release both report through UART; no LED or semihosting is used.

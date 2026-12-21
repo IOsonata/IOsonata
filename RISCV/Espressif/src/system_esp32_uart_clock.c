@@ -3,7 +3,7 @@
 
 @brief	Per-chip UART peripheral clock-gating helpers.
 
-C2/C3 use SYSTEM for the peripheral gate and UART CLK_CONF for the
+C3 uses SYSTEM for the peripheral clock enable and UART CLK_CONF for the
 serial clock. C5/C6/C61 use PCR for both; UART CLK_CONF only enables TX/RX.
 The XTAL selector differs between C6 and C5/C61. Preserve UART0's ROM
 console state and reset the other instances before initialization.
@@ -40,29 +40,33 @@ SOFTWARE.
 #include <stdbool.h>
 
 #include "esp32xx.h"
-#include "esp32xx_uart.h"
+#include "uart_esp32.h"
 
 
-// C2/C3 use SYSTEM; C5/C6/C61 use PCR. Preserve the ROM console.
-#if defined(ESP32C2) || defined(ESP32C3)
+// C3 uses SYSTEM; C5/C6/C61 use PCR. Preserve the ROM console.
+#if defined(ESP32C3)
 #define SYSTEM_PERIP_CLK_EN0_REG ESP32_REG32(ESP32_SYSTEM_BASE + 0x10U)
 #define SYSTEM_PERIP_RST_EN0_REG ESP32_REG32(ESP32_SYSTEM_BASE + 0x18U)
 
 void Esp32UartClockEnable(int devno)
 {
+	uint32_t base;
+
 	if (devno >= 0 && devno < 2)
 	{
 		SYSTEM_PERIP_CLK_EN0_REG |= 1UL << (devno == 0 ? 2U : 5U);
-		uint32_t base = devno == 0 ? ESP32_UART0_BASE : ESP32_UART1_BASE;
+		base = devno == 0 ? ESP32_UART0_BASE : ESP32_UART1_BASE;
 		ESP32_UART_CLK_CONF_REG(base) |= ESP32_UART_CLK_CONF_SCLK_EN_Msk;
 	}
 }
 
 void Esp32UartClockDisable(int devno)
 {
+	uint32_t base;
+
 	if (devno >= 0 && devno < 2)
 	{
-		uint32_t base = devno == 0 ? ESP32_UART0_BASE : ESP32_UART1_BASE;
+		base = devno == 0 ? ESP32_UART0_BASE : ESP32_UART1_BASE;
 		ESP32_UART_CLK_CONF_REG(base) &= ~ESP32_UART_CLK_CONF_SCLK_EN_Msk;
 		SYSTEM_PERIP_CLK_EN0_REG &= ~(1UL << (devno == 0 ? 2U : 5U));
 	}
@@ -99,7 +103,7 @@ void Esp32UartClockConfig(int devno, uint32_t Divider)
 	ESP32_UART_CLK_CONF_REG(base) = clock;
 }
 #else
-#include "esp32xx_pcr.h"
+#include "pcr_esp32.h"
 
 void Esp32UartClockEnable(int devno)
 {

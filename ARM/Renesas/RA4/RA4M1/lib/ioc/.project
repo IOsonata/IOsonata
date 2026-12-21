@@ -951,6 +951,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto_softrng.h</locationURI>
 		</link>
 		<link>
+			<name>include/crypto/crypto_softsha1.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto_softsha1.h</locationURI>
+		</link>
+		<link>
 			<name>include/crypto/crypto_softsha256.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto_softsha256.h</locationURI>
@@ -1266,6 +1271,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/ethernet.h</locationURI>
 		</link>
 		<link>
+			<name>include/net/net_intrf.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/net_intrf.h</locationURI>
+		</link>
+		<link>
 			<name>include/net/ip.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/ip.h</locationURI>
@@ -1281,36 +1291,6 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/mqtt.h</locationURI>
 		</link>
 		<link>
-			<name>include/net/nrf70_osal_memory.h</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/net/nrf70_osal_memory.h</locationURI>
-		</link>
-		<link>
-			<name>include/net/nrf70_osal_sync.h</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/net/nrf70_osal_sync.h</locationURI>
-		</link>
-		<link>
-			<name>include/net/nrf70_osal_time.h</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/net/nrf70_osal_time.h</locationURI>
-		</link>
-		<link>
-			<name>include/net/nrf70_spi.h</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/net/nrf70_spi.h</locationURI>
-		</link>
-		<link>
-			<name>include/net/nrf70_tasklet.h</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/net/nrf70_tasklet.h</locationURI>
-		</link>
-		<link>
-			<name>include/net/nrf70_work.h</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/net/nrf70_work.h</locationURI>
-		</link>
-		<link>
 			<name>include/net/sock_intrf.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/sock_intrf.h</locationURI>
@@ -1319,11 +1299,6 @@
 			<name>include/net/tls.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/tls.h</locationURI>
-		</link>
-		<link>
-			<name>include/net/wifi_nrf70_scan.h</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/include/net/wifi_nrf70_scan.h</locationURI>
 		</link>
 		<link>
 			<name>include/pwrmgnt/fg_lc709203f.h</name>
@@ -2181,6 +2156,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_softrng.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/crypto/crypto_softsha1.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_softsha1.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/crypto/crypto_softsha256.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_softsha256.cpp</locationURI>
@@ -2486,44 +2466,9 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/net/mqtt.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/net/nrf70_osal_memory.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/net/nrf70_osal_memory.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/nrf70_osal_sync.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/net/nrf70_osal_sync.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/nrf70_osal_time.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/net/nrf70_osal_time.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/nrf70_spi.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/net/nrf70_spi.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/nrf70_tasklet.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/net/nrf70_tasklet.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/nrf70_work.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/net/nrf70_work.cpp</locationURI>
-		</link>
-		<link>
 			<name>src/net/tls.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/net/tls.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/wifi_nrf70_scan.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-6-PROJECT_LOC/src/net/wifi_nrf70_scan.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/pwrmgnt/fg_lc709203f.cpp</name>

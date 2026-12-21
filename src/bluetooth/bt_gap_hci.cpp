@@ -117,6 +117,7 @@ typedef struct {
 #define BT_GAP_ALL_PHYS_RX_ANY		(1<<1)
 
 BtGapScanParam_t s_ScanParams;
+static bool s_bScanFilterDup = false;
 
 static inline void BtGapWr16(uint8_t *p, uint16_t v)
 {
@@ -245,6 +246,7 @@ bool BtGapScanInit(BtGapScanCfg_t * const pCfg)
 	}
 
 	memcpy(&s_ScanParams, &pCfg->Param, sizeof(BtGapScanParam_t));
+	s_bScanFilterDup = (pCfg->Options & BTSCAN_OPT_DUPLICATE_FILTER) != 0;
 
 	BtHciLeExtScanParams1_t p;
 	uint8_t ownAddrType = BtGapResolveOwnAddr(pDev);
@@ -286,10 +288,10 @@ bool BtGapScanStart(uint8_t * const pBuff, uint16_t Len)
 
 	BtHciLeExtScanEnable_t e;
 	e.Enable = 1;
-	// The duplicate filter keeps one report per advertiser address. Mesh
-	// packets from one device differ only by their data and would be
-	// dropped, so the filter is off when the mesh report handler is set.
-	e.FilterDup = (pDev->MeshReport != nullptr) ? 0 : 1;
+	// The duplicate filter keeps one report per advertiser. Packets from one
+	// device that differ only by their data, such as Bluetooth Mesh, would be
+	// dropped, so it is used only when the configuration asks for it.
+	e.FilterDup = s_bScanFilterDup ? 1 : 0;
 	BtGapWr16(e.Duration, 0);
 	BtGapWr16(e.Period, 0);
 

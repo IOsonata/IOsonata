@@ -14,9 +14,9 @@ states what operation is wanted, never how or where it runs:
 - `CryptoEngine` : the common base, `virtual public Device`. Holds the async
   completion handler (see below).
 - `CipherEngine` : symmetric cipher (`Cipher`, AES-128/256 ECB/CTR/CBC).
-- `MacEngine` : keyed message authentication (`Mac`, AES-CMAC or HMAC-SHA-256).
+- `MacEngine` : keyed message authentication (`Mac`, AES-CMAC, HMAC-SHA-256 or HMAC-SHA-1).
 - `AeadEngine` : authenticated encryption (`Seal` / `Open`, AES-CCM/GCM).
-- `HashEngine` : unkeyed message digest (`Hash`, SHA-256).
+- `HashEngine` : unkeyed message digest (`Hash`, SHA-256 or SHA-1).
 - `KeyAgreeEngine` : key generation and key agreement (`KeyGen`, `Agree`, P-256
   ECDH).
 - `SignEngine` : signature (`Sign`, `Verify`, ECDSA P-256).
@@ -76,6 +76,14 @@ that need them. `CryptoHmacSha256` similarly composes streaming hash operations
 without retaining software SHA compression when hardware supplies every hash
 method. Drivers for partial accelerators select software for the specific key
 sizes or operations that hardware cannot execute.
+
+SHA-1 follows the same method selection pattern. All target `Crypto` hash
+methods select the software SHA-1 functions for `CRYPTO_HASH_SHA1`, while
+SHA-256 keeps its existing implementation. Private static helpers share that
+selection without adding fields or provider pointers to `Crypto`. A private
+context tag distinguishes interleaved SHA-1 streams from SHA-256 streams.
+`CRYPTO_MAC_HMAC_SHA1` selects HMAC-SHA-1; the existing `CRYPTO_MAC_HMAC`
+selector remains HMAC-SHA-256 on the application object.
 
 Hardware engines are shared for the lifetime of the MCU library. Repeated
 initialization does not reset an engine already in use. `Disable()` marks only
@@ -194,6 +202,7 @@ consumer is curve-blind and key-blind:
 | `CryptoSoftAes` | `CipherEngine`, `MacEngine`, `AeadEngine` | `src/crypto/crypto_aes_modes.cpp` | Software AES-128/256 cipher (FIPS-197) and AES-128 CMAC. CMAC/CCM/GCM use protected virtual block hooks, which hardware subclasses override. |
 | `CryptoMaster` | `CipherEngine`, `MacEngine`, `AeadEngine` | `src/crypto/cryptomaster.cpp` | Hardware AES-128/256 encryption and decryption on Silex BA411e. Inherits CMAC/CCM/GCM composition from `CryptoAesModes`, without software AES. |
 | `CryptoSoftSha256` | `HashEngine`, `MacEngine` | `src/crypto/crypto_softsha256.cpp` | Software SHA-256 (FIPS 180-4) and HMAC-SHA-256. Serves DFU image verification and other hashing or MAC consumers. |
+| `CryptoSoftSha1` | `HashEngine`, `MacEngine` | `src/crypto/crypto_softsha1.cpp` | Raw SHA-1 and HMAC-SHA-1 using caller-owned contexts; shares the raw SHA-1 routines, independent of the hexadecimal download stream. See [algorithm selection](crypto-caps.md#sha-1-software-engine). |
 | `CryptoSoftRng` | `RngEngine` | `src/crypto/crypto_softrng.cpp` | Software PRNG base. Statistical use only; not a security random source. |
 | `CryptoRngNrf` | `RngEngine` | `ARM/Nordic/src/rng_nrfx.cpp` | Nordic hardware RNG (conditioned CRACEN TRNG on nRF54L/H, NRF_RNG on nRF52/network core, CC3xx on nRF5340 application/nRF91). Platform singleton `CryptoRngNrfInstance`. |
 | `CryptoRngStm32` | `RngEngine` | `ARM/ST/src/rng_stm32.cpp` | STM32 hardware RNG peripheral. Platform singleton `CryptoRngStm32Instance`. |
@@ -251,6 +260,7 @@ appending an interface or an algorithm value, never by renumbering existing ones
 | `src/crypto/crypto_aes_modes.cpp` | Common AES-128 CMAC/CCM/GCM composition and the separate software cipher adapter. |
 | `src/crypto/cryptomaster.cpp` | Hardware AES engine on the Silex CryptoMaster (BA411e). |
 | `src/crypto/crypto_softsha256.cpp` | Software SHA-256 engine. |
+| `src/crypto/crypto_softsha1.cpp` | Software SHA-1 engine and HMAC composition over the raw routines in `src/isha1.c`. |
 | `src/crypto/crypto_softrng.cpp` | Software PRNG base (statistical). |
 | `src/crypto/ba414ep.cpp` | Hardware P-256 engine on the Silex BA414EP; `CracenIntrf` provides Nordic CRACEN register access. |
 | `ARM/src/crypto_cc3xx.cpp` | Hardware P-256 engine on the CC3xx PKA; `Cc3xxIntrf` provides target register access and power control. |

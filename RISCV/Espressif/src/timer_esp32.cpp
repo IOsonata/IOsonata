@@ -35,17 +35,11 @@ SOFTWARE.
 #include <stddef.h>
 
 #include "esp32xx.h"
-#include "esp32xx_irq.h"
+#include "interrupt_esp32.h"
 #include "coredev/interrupt.h"
 #include "coredev/timer.h"
 
 // Timer Group source IDs and clock selectors: ESP-IDF v5.5.1 soc/hal headers.
-#if defined(ESP32C2)
-#define ESP32_TIMG_COUNT		1
-#define ESP32_TIMER_APB_HZ		40000000UL
-static const uint32_t s_TimerBases[] = { ESP32_TIMG0_BASE };
-static const uint32_t s_TimerSources[] = { 23 };
-#else
 #define ESP32_TIMG_COUNT		2
 #define ESP32_TIMER_APB_HZ		80000000UL
 static const uint32_t s_TimerBases[] = { ESP32_TIMG0_BASE, ESP32_TIMG1_BASE };
@@ -68,8 +62,7 @@ static const uint32_t s_TimerSources[] = { 46, 49 };
 #define ESP32_TIMER_PCR_OFFSET	0x40UL
 #define ESP32_TIMER_PCR_SEL		2UL
 #else
-#error "Timer Group implementation requires ESP32C2/C3/C5/C6/C61"
-#endif
+#error "Timer Group implementation requires ESP32C3/C5/C6/C61"
 #endif
 #define ESP32_TIMER_MIN_DIV		2UL
 #define ESP32_TIMER_MAX_DIV		65536UL
@@ -134,7 +127,7 @@ static const Esp32IrqHandler s_TimerHandlers[] = {
 
 static void Esp32EnableTimerClock(int DevNo)
 {
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 	uint32_t mask;
 
 	mask = 1UL << (DevNo == 0 ? 13 : 15);

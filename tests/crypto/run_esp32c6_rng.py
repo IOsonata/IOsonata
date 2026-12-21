@@ -48,6 +48,7 @@ with tempfile.TemporaryDirectory(prefix="esp32c6-rng-") as name:
             "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
             "-DESP32C6", "-DESP32_RNG_TEST", "-DESP32_RNG_WAIT_MAX_POLLS=1024",
             "-I", str(ROOT / "include"), "-I", str(ROOT / "RISCV/Espressif/include"),
+            "-I", str(ROOT / "RISCV/Espressif/ESP32C/ESP32C6/lib/include"),
             str(TEST / "esp32c6_rng_model.cpp"), "-o", str(exe)
         ], check=True)
         for scenario in ("good", "source_selected", "pmu1", "pmu2", "pmu3", "powered", "master0", "owner", "foreign", "clock", "bus", "bus_after", "analog", "stuck", "nested", "restore"):

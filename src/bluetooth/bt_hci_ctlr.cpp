@@ -49,6 +49,12 @@ SOFTWARE.
 #define BTHCICTLR_FIFO_MEM_SIZE			BTHCICTLR_PKT_CFIFO_TOTAL_MEMSIZE(4, BT_HCI_CTLR_MTU_MAX)
 alignas(4) static uint8_t s_BtHciCtlrRxFifoMem[BTHCICTLR_FIFO_MEM_SIZE];
 
+// Why the last bring-up failed. Kept here rather than in a port so every port
+// records it the same way and an application reads it the same way, and so the
+// storage exists even for a port that records nothing.
+static BtHciCtlrError_t s_BtHciCtlrError = BT_HCI_CTLR_ERROR_NONE;
+static int32_t s_BtHciCtlrErrorValue = 0;
+
 // Queue one controller->host packet. Hdl identifies the value, data copied up
 // to PacketSize. Returns bytes queued, 0 if the fifo is full.
 static size_t BtHciCtlrReceive(BtHciCtlrDev_t * const pDev, uint16_t Hdl, void * const pData, size_t Len)
@@ -266,13 +272,6 @@ __attribute__((weak)) bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev,
 __attribute__((weak)) void BtHciCtlrCheckStatus(void)
 {
 }
-
-// One bring-up sequence for every port. The ordering is the point: generic
-// Why the last bring-up failed. Kept here rather than in a port so every port
-// records it the same way and an application reads it the same way, and so the
-// storage exists even for a port that records nothing.
-static BtHciCtlrError_t s_BtHciCtlrError = BT_HCI_CTLR_ERROR_NONE;
-static int32_t s_BtHciCtlrErrorValue = 0;
 
 void BtHciCtlrErrorSet(BtHciCtlrError_t Error, int32_t Value)
 {

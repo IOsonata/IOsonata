@@ -40,7 +40,6 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 #include "coredev/iopincfg.h"
-#include "esp32xx_uart.h"
 
 // The generic central defines the method constants after including board.h.
 #define TARGET_BRIDGE_DEV_NAME	(BLE_SC_METHOD == BLE_SC_NONE ? "UARTDemo" : "BLESec")
@@ -51,11 +50,11 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #define UART_RX_PORT        0
 #define UART_RX_PIN         17
-#define UART_RX_PINOP       ESP32_PINOP_U0RXD
+#define UART_RX_PINOP       IOPINOP_FUNC6
 
 #define UART_TX_PORT        0
 #define UART_TX_PIN         16
-#define UART_TX_PINOP       ESP32_PINOP_U0TXD
+#define UART_TX_PINOP       IOPINOP_FUNC6
 
 #define UART_CTS_PORT       -1
 #define UART_CTS_PIN        -1

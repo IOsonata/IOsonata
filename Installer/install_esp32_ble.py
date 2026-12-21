@@ -1,33 +1,11 @@
 #!/usr/bin/env python3
 """Install the Espressif controller archives and ROM maps used by IOsonata."""
 import argparse
-import hashlib
 import json
-import os
 from pathlib import Path
-import shutil
 import sys
-from tempfile import NamedTemporaryFile
-from urllib.request import urlopen
 
-
-def install_file(url, target, digest):
-    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
-        return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temp = None
-    try:
-        with NamedTemporaryFile(dir=target.parent, delete=False) as out:
-            temp = Path(out.name)
-            with urlopen(url, timeout=60) as src:
-                shutil.copyfileobj(src, out)
-        if hashlib.sha256(temp.read_bytes()).hexdigest() != digest:
-            raise ValueError('SHA-256 mismatch for ' + url)
-        os.replace(temp, target)
-        print('Installed', target)
-    finally:
-        if temp is not None:
-            temp.unlink(missing_ok=True)
+from esp32_archive import install_file
 
 
 def main():

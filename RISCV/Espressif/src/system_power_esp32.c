@@ -34,9 +34,6 @@ Copyright (c) 2026, I-SYST inc., all rights reserved.
 #define ESP32_WAKE_CAUSE_REG (*(volatile uint32_t *)0x600B0140UL)
 #define ESP32_WAKE_PIN_MASK ((1UL << 0) | (1UL << 1) | (1UL << 2))
 #define ESP32_WAKE_TIMER_MASK (1UL << 4)
-#elif defined(ESP32C2)
-#define ESP32_RESET_CAUSE_REG (*(volatile uint32_t *)0x60008030UL)
-#define ESP32_RESET_CAUSE_MASK 0x3FU
 #elif defined(ESP32C5) || defined(ESP32C61)
 #define ESP32_RESET_CAUSE_REG (*(volatile uint32_t *)(ESP32_LP_CLKRST_BASE + 0x10U))
 #define ESP32_RESET_CAUSE_MASK 0x1FU

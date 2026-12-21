@@ -71,7 +71,7 @@ int main()
 '''
 sources = ['src/device.cpp', 'src/device_intrf.cpp', 'src/crypto/crypto.cpp',
     'src/crypto/crypto_aes_modes.cpp', 'src/crypto/crypto_aes_soft.cpp',
-    'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_p256.cpp',
+    'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_softsha1.cpp', 'src/isha1.c', 'src/crypto/crypto_p256.cpp',
     'ARM/ST/src/crypto_default_stm32.cpp', 'ARM/ST/STM32WBAxx/src/crypto_stm32wba.cpp']
 # Deliberately omit crypto_uecc.cpp, uECC.c and crypto_softrng.cpp. A dependency
 # on any of their operations must fail the link, even if size checks change.
@@ -88,7 +88,10 @@ with tempfile.TemporaryDirectory(prefix='wba-crypto-link-') as temp:
         objects = []
         for i, path in enumerate(sources):
             obj = out / f'{i}.o'
-            subprocess.run([*flags, '-c', str(ROOT / path), '-o', str(obj)], check=True)
+            compile_flags = (['gcc', '-std=gnu17'] +
+                             [flag for flag in flags[2:] if flag not in ('-fno-rtti', '-fno-exceptions')]
+                             if path.endswith('.c') else flags)
+            subprocess.run([*compile_flags, '-c', str(ROOT / path), '-o', str(obj)], check=True)
             objects.append(str(obj))
         archive = out / 'libcrypto.a'
         subprocess.run(['ar', 'rcs', str(archive), *objects], check=True)

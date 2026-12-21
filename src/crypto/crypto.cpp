@@ -27,6 +27,7 @@ SOFTWARE.
 #include "crypto/crypto.h"
 #include "crypto/crypto_softaes.h"
 #include "crypto/crypto_softsha256.h"
+#include "crypto/crypto_softsha1.h"
 #include "crypto/crypto_softrng.h"
 #include <string.h>
 
@@ -146,6 +147,10 @@ __attribute__((weak)) CRYPTO_STATUS Crypto::Mac(CRYPTO_MAC_ALG Alg, const Crypto
 			CryptoSecureWipe(pMac, MacLen);
 		}
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Alg == CRYPTO_MAC_HMAC_SHA1)
+	{
+		return CryptoHmacSha1(this, Alg, Key, pMsg, Len, pMac, MacLen);
 	}
 	if (Alg == CRYPTO_MAC_HMAC)
 	{

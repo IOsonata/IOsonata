@@ -73,6 +73,8 @@ public:
 					   size_t Len, uint8_t *pDigest) override;
 
 	// HashEngine: streaming SHA-256 over caller context storage.
+	/// True for a live context belonging to this hash implementation.
+	static bool HashContextValid(const void *pHashCtx);
 	size_t HashCtxSize() const override;
 	size_t HashCtxAlign() const override;
 	CRYPTO_STATUS HashInit(CRYPTO_HASH_ALG Alg, void *pHashCtx) override;

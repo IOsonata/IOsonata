@@ -30,6 +30,7 @@ SOFTWARE.
 
 #include "crypto/cryptomaster.h"
 #include "crypto/crypto.h"
+#include "crypto/crypto_softsha1.h"
 #include "crypto/crypto_softsha256.h"
 #ifdef CRACEN_RNG_MODEL
 #include "crypto_rng_nrf.h"
@@ -195,6 +196,10 @@ CRYPTO_STATUS Crypto::Mac(CRYPTO_MAC_ALG Alg, const CryptoKey &Key,
 			CryptoSecureWipe(pMac, MacLen);
 		}
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Alg == CRYPTO_MAC_HMAC_SHA1)
+	{
+		return CryptoHmacSha1(this, Alg, Key, pMsg, Len, pMac, MacLen);
 	}
 	if (Alg == CRYPTO_MAC_HMAC)
 	{

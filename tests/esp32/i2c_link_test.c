@@ -5,7 +5,7 @@
 Copyright (c) 2026 I-SYST inc. All rights reserved.
 ----------------------------------------------------------------------------*/
 #include "coredev/i2c.h"
-#include "esp32xx_i2c.h"
+#include "i2c_esp32.h"
 static const IOPinCfg_t s_Pins[] = {
 	{0, 4, ESP32_PINOP_I2C0_SDA, IOPINDIR_BI, IOPINRES_NONE, IOPINTYPE_OPENDRAIN},
 	{0, 5, ESP32_PINOP_I2C0_SCL, IOPINDIR_BI, IOPINRES_NONE, IOPINTYPE_OPENDRAIN},

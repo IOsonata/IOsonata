@@ -2,13 +2,14 @@
 """Run the LPC546xx host register regressions with the repository's NXP headers."""
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 root = Path(__file__).resolve().parents[3]
 includes = ['tests/lpc/lpc546xx/shim', 'include', 'ARM/include', 'ARM/NXP/include', 'ARM/NXP/LPC546xx/include',
             'ARM/NXP/LPC546xx/LPC54628/lib/include', 'micro-ecc', 'tests/crypto']
 crypto = ['src/device.cpp', 'src/device_intrf.cpp', 'src/coredev/timer.cpp', 'tests/crypto/timer_fixture.cpp',
           'src/crypto/crypto.cpp', 'src/crypto/crypto_aes_modes.cpp', 'src/crypto/crypto_aes_soft.cpp',
-          'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_softrng.cpp', 'src/crypto/crypto_uecc.cpp',
+          'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_softsha1.cpp', 'src/isha1.c', 'src/crypto/crypto_softrng.cpp', 'src/crypto/crypto_uecc.cpp',
           'src/crypto/crypto_p256.cpp', 'micro-ecc/uECC.c', 'exemples/crypto/crypto_engine_test.cpp']
 # Each test, with the sources it links as their own objects and its defines
 tests = [('timer_test.cpp', [], []), ('iopin_test.cpp', [], []), ('i2c_spi_test.cpp', [], []),
@@ -30,6 +31,8 @@ tests = [('timer_test.cpp', [], []), ('iopin_test.cpp', [], []), ('i2c_spi_test.
                                       '-DCRYPTO_TEST_SOAK_PKA=2'])]
 san = ['-fsanitize=undefined', '-fno-sanitize-recover=all']
 for test, extra, defines in tests:
+    if "--crypto" in sys.argv and test != "crypto_test.cpp":
+        continue
     with tempfile.TemporaryDirectory() as tmp:
         objects = []
         for n, source in enumerate([str(root / 'tests/lpc/lpc546xx' / test), *[str(root / e) for e in extra]]):

@@ -79,10 +79,11 @@ class Esp32c3DualTimerExample(unittest.TestCase):
             "#define UART_DEVNO",
             "#define UART_TX_PIN         21",
             "#define UART_RX_PIN         20",
-            "ESP32_PINOP_U0TXD",
-            "ESP32_PINOP_U0RXD",
+            "#define UART_TX_PINOP       IOPINOP_FUNC6",
+            "#define UART_RX_PINOP       IOPINOP_FUNC6",
         ):
             self.assertIn(word, board)
+        self.assertNotIn("uart_esp32.h", board)
 
 
 if __name__ == "__main__":

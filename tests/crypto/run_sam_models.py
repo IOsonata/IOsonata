@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ['src/device.cpp', 'src/device_intrf.cpp', 'src/coredev/timer.cpp',
     'tests/crypto/timer_fixture.cpp', 'src/crypto/crypto.cpp',
     'src/crypto/crypto_aes_modes.cpp', 'src/crypto/crypto_aes_soft.cpp',
-    'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_softrng.cpp',
+    'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_softsha1.cpp', 'src/isha1.c', 'src/crypto/crypto_softrng.cpp',
     'src/crypto/crypto_uecc.cpp', 'src/crypto/crypto_p256.cpp', 'micro-ecc/uECC.c',
     'exemples/crypto/crypto_engine_test.cpp', 'tests/crypto/sam_model.cpp']
 # Provider sources of each library: SAM4E AES, SAM4LC AESA with the shared

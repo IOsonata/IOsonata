@@ -9,6 +9,10 @@
 #include <string>
 #include "../../exemples/net/net_demo.cpp"
 
+#ifndef NET_DEMO_TEST_TRIGGERS
+#define NET_DEMO_TEST_TRIGGERS 2
+#endif
+
 class TestRng : public RngEngine
 {
 public:
@@ -60,6 +64,9 @@ static uint32_t s_TestNow = 0xfffff000U;
 static uint32_t s_TestInitDuration = 700U;
 static uint32_t s_TestOpenDuration = 900U;
 static uint32_t s_TestCloseDuration = 500U;
+#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
+static uint32_t s_TestProcessDuration = 17U;
+#endif
 static uint32_t s_TestHandlerTime;
 static unsigned s_TestInits;
 static unsigned s_TestOpens;
@@ -83,6 +90,11 @@ static bool s_TestHandlerReady;
 static bool s_TestHandlerConnected;
 static AppEvtHandler_t s_TestQueued;
 static TimerTrigEvtHandler_t s_TestTick;
+static bool s_TestTimerActive[2];
+static uint64_t s_TestPeriod;
+#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
+static bool s_TestReleaseTimer;
+#endif
 static std::string s_TestLog;
 #if NET_DEMO_NATIVE_TLS
 static std::string s_TestConsoleInput;
@@ -127,14 +139,41 @@ static uint64_t Ticks(TimerDev_t *)
 static uint64_t Trigger(TimerDev_t *, int TrigNo, uint64_t Period,
 	TIMER_TRIG_TYPE Type, TimerTrigEvtHandler_t Handler, void *)
 {
-	assert(!s_TestInterrupt && TrigNo == 1 && Period == 20000000U);
+	assert(!s_TestInterrupt);
+	if (TrigNo < 0 || TrigNo >= NET_DEMO_TEST_TRIGGERS)
+	{
+		return 0;
+	}
+	assert(Period == 20000000U || (TrigNo == 0 && Period == 10000000U));
 	assert(Type == TIMER_TRIG_TYPE_CONTINUOUS);
 	if (!s_TestTriggerWorks)
 	{
 		return 0;
 	}
 	s_TestTick = Handler;
+	s_TestTimerActive[TrigNo] = true;
+	s_TestPeriod = Period;
 	return Period;
+}
+
+static int MaxTrigger(TimerDev_t *) { return NET_DEMO_TEST_TRIGGERS; }
+static int FindTrigger(TimerDev_t *)
+{
+	int i;
+
+	for (i = 0; i < NET_DEMO_TEST_TRIGGERS; i++)
+	{
+		if (!s_TestTimerActive[i])
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+static void DisableTrigger(TimerDev_t *, int TrigNo)
+{
+	assert(TrigNo >= 0 && TrigNo < NET_DEMO_TEST_TRIGGERS);
+	s_TestTimerActive[TrigNo] = false;
 }
 
 static bool TransferStart(DevIntrf_t *, uint32_t)
@@ -208,11 +247,15 @@ bool AppEvtHandlerQue(uint32_t, void *, AppEvtHandler_t Handler)
 	return true;
 }
 
-bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *)
+bool TimerInit(TimerDev_t *pTimer, const TimerCfg_t *pCfg)
 {
 	pTimer->Freq = 1000;
 	pTimer->GetTickCount = Ticks;
 	pTimer->EnableTrigger = Trigger;
+	pTimer->GetMaxTrigger = MaxTrigger;
+	pTimer->FindAvailTrigger = FindTrigger;
+	pTimer->DisableTrigger = DisableTrigger;
+	pTimer->EvtHandler = pCfg->EvtHandler;
 	return true;
 }
 
@@ -484,7 +527,12 @@ void NetDemoCustomProcess(uint32_t Now)
 	assert(!s_TestInterrupt && Now == s_TestNow);
 	s_TestProcesses++;
 	// The application's time must also be refreshed after medium service.
-	s_TestNow += 17U;
+	s_TestNow += s_TestProcessDuration;
+	if (s_TestReleaseTimer)
+	{
+		TimerDisableTrigger(&s_Timer, 0);
+		s_TestReleaseTimer = false;
+	}
 }
 
 bool NetDemoCustomReady()
@@ -520,9 +568,18 @@ static void Application(uint32_t Now)
 
 static void Tick()
 {
-	assert(s_TestTick);
+	int trigger = NET_DEMO_TEST_TRIGGERS == 1 ? 0 : 1;
+
+	assert(s_TestTimerActive[trigger]);
 	s_TestInterrupt = true;
-	s_TestTick(nullptr, 1, nullptr);
+	if (s_TestTick)
+	{
+		s_TestTick(&s_Timer, trigger, nullptr);
+	}
+	if (s_Timer.EvtHandler)
+	{
+		s_Timer.EvtHandler(&s_Timer, TIMER_EVT_TRIGGER(trigger));
+	}
 	s_TestInterrupt = false;
 }
 

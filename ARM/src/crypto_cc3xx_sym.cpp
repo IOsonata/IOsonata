@@ -490,6 +490,11 @@ static bool ShaLive(const void *pCtx)
 		((const CcShaCtx *)pCtx)->Used < 64U;
 }
 
+bool CryptoCc3xxSym::HashContextValid(const void *pHashCtx)
+{
+	return ShaLive(pHashCtx);
+}
+
 size_t CryptoCc3xxSym::HashCtxSize() const
 {
 	return sizeof(CcShaCtx);

@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(prefix="esp32-uart-") as directory:
-    for chip in ("ESP32C2", "ESP32C3", "ESP32C5", "ESP32C6", "ESP32C61"):
+    for chip in ("ESP32C3", "ESP32C5", "ESP32C6", "ESP32C61"):
         for optimization in ("-O0", "-O2"):
             for test in ("esp32_uart_transfer_test.cpp", "esp32_uart_init_test.cpp"):
                 binary = Path(directory) / (chip + optimization)

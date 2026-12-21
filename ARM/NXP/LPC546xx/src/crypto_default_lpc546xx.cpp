@@ -606,11 +606,15 @@ CRYPTO_STATUS Crypto::Hash(CRYPTO_HASH_ALG Alg, const uint8_t *pMsg, size_t Len,
 {
 	if (!vbValid)
 	{
-		if (pDigest != nullptr && Alg == CRYPTO_HASH_SHA256)
+		if (pDigest != nullptr)
 		{
-			CryptoSecureWipe(pDigest, 32U);
+			CryptoSecureWipe(pDigest, HashDigestSize(Alg));
 		}
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Alg == CRYPTO_HASH_SHA1)
+	{
+		return Sha1Hash(pMsg, Len, pDigest);
 	}
 	return ShaHash(Alg, pMsg, Len, pDigest);
 }
@@ -621,7 +625,7 @@ size_t Crypto::HashCtxSize() const
 	{
 		return 0U;
 	}
-	return ShaCtxSize();
+	return Sha1HashCtxSize(ShaCtxSize());
 }
 
 size_t Crypto::HashCtxAlign() const
@@ -630,7 +634,7 @@ size_t Crypto::HashCtxAlign() const
 	{
 		return 1U;
 	}
-	return ShaCtxAlign();
+	return Sha1HashCtxAlign(ShaCtxAlign());
 }
 
 CRYPTO_STATUS Crypto::HashInit(CRYPTO_HASH_ALG Alg, void *pHashCtx)
@@ -638,6 +642,14 @@ CRYPTO_STATUS Crypto::HashInit(CRYPTO_HASH_ALG Alg, void *pHashCtx)
 	if (!vbValid)
 	{
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Alg == CRYPTO_HASH_SHA1)
+	{
+		if (pHashCtx != nullptr && (uintptr_t)pHashCtx % HashCtxAlign() == 0U && ShaOwned(pHashCtx))
+		{
+			ShaEnd((Lpc546xxShaCtx *)pHashCtx);
+		}
+		return Sha1HashInit(pHashCtx);
 	}
 	return ShaInit(Alg, pHashCtx);
 }
@@ -648,6 +660,10 @@ CRYPTO_STATUS Crypto::HashUpdate(void *pHashCtx, const uint8_t *pMsg, size_t Len
 	{
 		return CRYPTO_STATUS_FAIL;
 	}
+	if (Sha1HashContext(pHashCtx))
+	{
+		return Sha1HashUpdate(pHashCtx, pMsg, Len);
+	}
 	return ShaUpdate(pHashCtx, pMsg, Len);
 }
 
@@ -657,9 +673,14 @@ CRYPTO_STATUS Crypto::HashFinal(void *pHashCtx, uint8_t *pDigest)
 	{
 		if (pDigest != nullptr)
 		{
-			CryptoSecureWipe(pDigest, 32U);
+			CryptoSecureWipe(pDigest, Sha1HashContext(pHashCtx) ? 20U :
+				(ShaHwCtx(pHashCtx) || CryptoSoftSha256Hash::HashContextValid(pHashCtx)) ? 32U : 0U);
 		}
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Sha1HashContext(pHashCtx))
+	{
+		return Sha1HashFinal(pHashCtx, pDigest);
 	}
 	return ShaFinal(pHashCtx, pDigest);
 }

@@ -84,8 +84,8 @@ bool Esp32EnableSourceIrq(uint32_t Source, uint32_t Cpu, uint32_t Priority,
 	return true;
 }
 #else
-#include "../../RISCV/Espressif/src/esp32xx_irq.c"
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#include "../../RISCV/Espressif/src/interrupt_esp32.c"
+#if defined(ESP32C5) || defined(ESP32C61)
 #include "../../RISCV/Espressif/src/Vectors_esp32.c"
 #else
 static Esp32IrqHandler s_HostHandlers[32];
@@ -157,7 +157,7 @@ static void CheckPower(UARTDev_t *pDev, const UARTCfg_t *pCfg)
 		UARTDisable(pDev);
 		assert(!dev->bEnabled);
 		assert(ESP32_UART_INT_ENA_REG(base) == 0U);
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 		assert((SYSTEM_PERIP_CLK_EN0_REG & (1UL << (dev->DevNo == 0 ? 2U : 5U))) == 0U);
 		assert((ESP32_UART_CLK_CONF_REG(base) & ESP32_UART_CLK_CONF_SCLK_EN_Msk) == 0U);
 #else
@@ -176,7 +176,7 @@ static void CheckPower(UARTDev_t *pDev, const UARTCfg_t *pCfg)
 		assert(dev->bEnabled);
 		assert(ESP32_UART_INT_ENA_REG(base) == interrupts);
 		assert(ESP32_UART_CLKDIV_REG(base) == divider);
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 		assert(SYSTEM_PERIP_CLK_EN0_REG & (1UL << (dev->DevNo == 0 ? 2U : 5U)));
 		assert(ESP32_UART_CLK_CONF_REG(base) & ESP32_UART_CLK_CONF_SCLK_EN_Msk);
 #else
@@ -242,7 +242,7 @@ int main()
 		assert(dev.Rate == 1000000);
 		assert(s_Regs[base + 0x20] == 0x1C); // 8N1, no inversion/flow.
 		assert(s_Regs[base + 0x48] == 0);
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 		assert(s_Regs[base + 0x24] == (3U | (16U << 9) | (1U << 21)));
 		assert((s_Regs[base + 0x60] >> 16 & 1023U) == 10U);
 		assert((s_Regs[base + 0x78] >> 20 & 3U) == 3U);
@@ -260,9 +260,7 @@ int main()
 		assert(clock == (1U << 22));
 #endif
 #endif
-#if defined(ESP32C2)
-		CheckSource(17U + instance, instance);
-#elif defined(ESP32C3)
+#if defined(ESP32C3)
 		CheckSource(21U + instance, instance);
 #elif defined(ESP32C5)
 		CheckSource(47U + instance, instance);
@@ -273,7 +271,7 @@ int main()
 #endif
 #ifdef ESP32_UART_REAL_IRQ
 		s_Regs[base + 0x08] = 2; // TX FIFO empty interrupt.
-#if defined(ESP32C2) || defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C61)
 		assert(Esp32DispatchCpuIrq(0x80000000U | ESP32_INTMTX_SOURCE_MAP_REG(
 			instance == 0 ? ESP32_UART_INTR_SOURCE_UART0 :
 			(instance == 1 ? ESP32_UART_INTR_SOURCE_UART1 : ESP32_UART_INTR_SOURCE_UART1 + 1))));
@@ -291,7 +289,7 @@ int main()
 		assert(Esp32UartSetRate(&dev.DevIntrf, 1) >= 2);
 		CheckPower(&dev, &cfg);
 	}
-	// C2 boards may use a 26 MHz crystal. Use the configured oscillator.
+	// Boards may use a 26 MHz crystal. Use the configured oscillator.
 	g_McuOsc.CoreOsc.Freq = 26000000;
 	cfg.DevNo = 0;
 	assert(UARTInit(&dev, &cfg));
@@ -299,7 +297,7 @@ int main()
 	cfg.NbIOPins = 4;
 	cfg.FlowControl = UART_FLWCTRL_HW;
 	assert(UARTInit(&dev, &cfg));
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 	assert(s_Regs[ESP32_UART0_BASE + 0x20] == (0x1CU | (1U << 15)));
 	assert(s_Regs[ESP32_UART0_BASE + 0x24] & (1U << 20));
 #else

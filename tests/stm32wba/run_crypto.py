@@ -98,6 +98,7 @@ def build(tmp):
         (ROOT / 'src/crypto/crypto.cpp', []),
         (ROOT / 'ARM/ST/src/crypto_default_stm32.cpp', []),
         (ROOT / 'src/crypto/crypto_softsha256.cpp', []),
+        (ROOT / 'src/crypto/crypto_softsha1.cpp', []),
         (ROOT / 'src/crypto/crypto_aes_modes.cpp', []),
         (ROOT / 'src/crypto/crypto_aes_soft.cpp', []),
         (ROOT / 'src/crypto/crypto_softrng.cpp', []),
@@ -110,6 +111,9 @@ def build(tmp):
         obj = tmp / (src.stem + '.o')
         rc.run([*cxx, *extra, '-c', src, '-o', obj])
         objs.append(obj)
+    obj = tmp / 'isha1.o'
+    rc.run(['arm-none-eabi-gcc', *cpu, '-std=gnu17', *inc, '-c', ROOT / 'src/isha1.c', '-o', obj])
+    objs.append(obj)
     obj = tmp / 'uECC.o'
     rc.run(['arm-none-eabi-gcc', *cpu, '-std=gnu17', *inc, '-c', ROOT / 'micro-ecc/uECC.c', '-o', obj])
     objs.append(obj)

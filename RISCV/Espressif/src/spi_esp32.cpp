@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	spi_esp32.cpp
 
-@brief	GP-SPI2 polling master and interrupt slave for ESP32-C2/C3/C5/C6/C61, SPI device 0.
+@brief	GP-SPI2 polling master and interrupt slave for ESP32-C3/C5/C6/C61, SPI device 0.
 
 Normal 8-bit SPI supports all four clock modes and both bit orders.
 Transfers use the 64-byte hardware buffer. GPIO chip select remains asserted
@@ -46,8 +46,8 @@ SOFTWARE.
 #include "coredev/interrupt.h"
 #include "coredev/system_core_clock.h"
 #include "iopinctrl.h"
-#include "esp32xx_spi.h"
-#include "esp32xx_irq.h"
+#include "spi_esp32.h"
+#include "interrupt_esp32.h"
 
 #define SPI_BASE ESP32_SPI2_BASE
 #define SPI_CPUINT 12U
@@ -85,7 +85,7 @@ static void Esp32SpiClock(bool Enable)
 	uintptr_t state;
 
 	state = DisableInterrupt();
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 	if (Enable)
 	{
 		ESP32_REG32(ESP32_SYSTEM_BASE + 0x10U) |= 1UL << 6;
@@ -125,7 +125,7 @@ static void Esp32SpiConfigure(Esp32SpiDev_t *pDev)
 
 	cfg = &pDev->pOwner->Cfg;
 	Esp32SpiClock(true);
-#if defined(ESP32C2) || defined(ESP32C3)
+#if defined(ESP32C3)
 	// MST_CLK_SEL = 0 selects XTAL, matching the divider source.
 	ESP32_SPI_CLK_GATE_REG(SPI_BASE) = ESP32_SPI_CLK_GATE_CLK_EN_Msk |
 		ESP32_SPI_CLK_GATE_MST_CLK_ACTIVE_Msk;

@@ -926,6 +926,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto_softrng.h</locationURI>
 		</link>
 		<link>
+			<name>include/crypto/crypto_softsha1.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto_softsha1.h</locationURI>
+		</link>
+		<link>
 			<name>include/crypto/crypto_softsha256.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto_softsha256.h</locationURI>
@@ -1234,6 +1239,11 @@
 			<name>include/net/ethernet.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/ethernet.h</locationURI>
+		</link>
+		<link>
+			<name>include/net/net_intrf.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/net_intrf.h</locationURI>
 		</link>
 		<link>
 			<name>include/net/http_server.h</name>
@@ -2019,6 +2029,11 @@
 			<name>src/crypto/crypto_softrng.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_softrng.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto_softsha1.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_softsha1.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/crypto/crypto_softsha256.cpp</name>

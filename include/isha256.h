@@ -66,22 +66,24 @@ extern "C" {
 #include <stdbool.h>
 
 /**
- * @brief	Generate SHA-256 digest code.
+ * @brief	Generate a SHA-256 hexadecimal digest for download validation.
  *
- * Call this function until all data are processed.
- * set bLast parameter to true for last data packet to process.
+ * Append any number of chunks; set bLast for the final chunk. A zero-length
+ * final call is allowed. One shared stream is kept; this API is not reentrant.
+ * A completed or rejected stream is reset for the next download.
  *
  * Make sure to have enough memory for returning results.  pRes must have at
  * least 65 bytes.
  *
- * @param 	pSrc 	: Pointer to source data
- * @param	SrcLen	: Source data length in bytes
+ * @param	pData	: Source data; NULL is allowed only for zero length
+ * @param	DataLen	: Nonnegative source data length in bytes
  * @param	bLast	: set true to indicate last data packet
- * @param	pRes	: Pointer to buffer to store resoults of 64 characters
+ * @param	pRes	: Buffer for 64 uppercase hex characters and a terminating NUL
  * 					  if NULL is passed, internal buffer will be used
  *
  * 	@return	Pointer to digest string. If pRes is NULL, internal buffer is returned
- * 			NULL if incomplete
+ * 			NULL if incomplete, input is invalid, or the message exceeds the
+ * 			64-bit SHA-256 bit-length field. Invalid input resets the stream.
  */
 char *Sha256(uint8_t *pData, int DataLen, bool bLast, char *pRes);
 

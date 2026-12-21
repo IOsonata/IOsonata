@@ -13,9 +13,9 @@ parser.add_argument('--tool-prefix', default='riscv-none-elf-')
 parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
 tool = args.tool_prefix
-for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
+for chip in ('ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
     names = {'system_power_esp32.c', 'sdelay.cpp', 'ResetEntry.c', 'iatomic.c', 'timer.cpp', 'timer_esp32.cpp',
-             'esp32xx_irq.c', 'CppRuntimeOverload.cpp', 'uart.cpp',
+             'interrupt_esp32.c', 'CppRuntimeOverload.cpp', 'uart.cpp',
              'uart_esp32.cpp', 'system_esp32_uart_clock.c', 'iopincfg_esp32.c',
              'device.cpp', 'device_intrf.cpp', 'syslog.cpp', 'cfifo.c', 'uart_retarget.c', 'stddev.c'}
     if chip in ('ESP32C3', 'ESP32C6'):
@@ -24,7 +24,7 @@ for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
                       'Vectors_' + chip.lower() + '.c'})
     else:
         names.update({'system_esp32.c', 'Vectors_esp32.c'})
-    names.add('system_esp32_system.c' if chip in ('ESP32C2', 'ESP32C3')
+    names.add('system_esp32_system.c' if chip == 'ESP32C3'
               else 'system_esp32_pcr.c')
     project = BASE / chip / 'lib/ioc'
     selected = []
@@ -42,7 +42,8 @@ for chip in ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
         flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', opt,
                  '-ffunction-sections', '-fdata-sections', '-D' + chip]
         flags += ['-I' + str(ROOT / p) for p in
-                  ('include', 'RISCV/include', 'RISCV/Espressif/include')]
+                  ('include', 'RISCV/include', 'RISCV/Espressif/include',
+                   'RISCV/Espressif/ESP32C/' + chip + '/lib/include')]
         objects = []
         for source in selected:
             cpp = source.suffix == '.cpp'

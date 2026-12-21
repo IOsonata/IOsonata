@@ -3,8 +3,8 @@
 
 @brief	ESP32-C6 controller archive test with simulated registers and radio hardware.
 
-@author	IOsonata contributors
-@date	Dec. 2026
+@author	Hoang Nguyen Hoan
+@date	Dec. 14, 2026
 
 @license
 
@@ -49,13 +49,14 @@ static uint32_t s_Id;
 static void *s_Ctx;
 static void (*s_Handler)(uint32_t, void *);
 
-/* Model the C6 byte source, leaving the production random callback in
- * place. A raw word read would never vary the upper access address bits. */
+// Model the C6 byte source, leaving the production random callback in
+// place. A raw word read would never vary the upper access address bits.
 static bool s_Frozen = true;
 
 static bool s_HfAvailable;
 static unsigned s_HfUsers;
 static int s_CalStatus;
+static bool s_RfOpen;
 
 static unsigned s_Received;
 static unsigned s_Runs;
@@ -92,7 +93,10 @@ static void usDelay(uint32_t Us);
 #define RISCV_CYCLE_CSR "0x7E2"
 #define IOsonataRiscvDelaySet(Hz) ((void)(Hz))
 #include "../../RISCV/Espressif/src/system_esp32_pcr.c"
+#include "../../RISCV/Espressif/src/phy_esp32.cpp"
 #include "../../RISCV/Espressif/src/bt_phy_esp32.cpp"
+
+#define REG32(Addr)		(*(volatile uint32_t *)(Addr))
 
 bool SystemHighFreqClockEnable(void)
 {
@@ -117,16 +121,44 @@ void phy_bbpll_en_usb(bool Enable)
 {
 }
 
-void bt_bb_v2_init_cmplx(int Print)
+extern "C" void bt_bb_v2_init_cmplx(int Print)
 {
 }
 
 int register_chipv7_phy(const uint8_t *pInit, Esp32PhyCalibration_t *pCal, int Mode)
 {
-	return (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS) == MODEM_CAL_CLOCKS ? s_CalStatus : -1;
+	if ((MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS) != MODEM_CAL_CLOCKS)
+	{
+		return -1;
+	}
+	s_RfOpen = s_CalStatus == 0 || s_CalStatus == 1;
+	return s_CalStatus;
+}
+
+void phy_close_rf(void)
+{
+	s_RfOpen = false;
 }
 
 #include "../../RISCV/Espressif/src/bt_osi_esp32c6.cpp"
+
+// libble_app.a host side transport, used here in place of the controller port
+extern "C" {
+void r_ble_hci_trans_cfg_hs(int (*evt)(uint8_t *, void *), void *evt_arg,
+							int (*acl)(struct os_mbuf *, void *), void *acl_arg);
+uint8_t *r_ble_hci_trans_buf_alloc(int type);
+void r_ble_hci_trans_buf_free(uint8_t *buf);
+int r_ble_hci_trans_hs_cmd_tx(uint8_t *cmd);
+}
+
+static BtHciCtlrError_t s_CtlrError;
+static int32_t s_CtlrErrorValue;
+
+void BtHciCtlrErrorSet(BtHciCtlrError_t Error, int32_t Value)
+{
+	s_CtlrError = Error;
+	s_CtlrErrorValue = Value;
+}
 
 static void usDelay(uint32_t Us)
 {
@@ -250,9 +282,9 @@ static void Count(Event_t *pEvt)
 	s_Runs++;
 }
 
-/* Simulate the MAC consuming the three primary advertising descriptors
- * before the schedule-end IRQ. Controller 898f73c asserts at line 1683
- * if a descriptor still belongs to hardware when that IRQ arrives. */
+// Simulate the MAC consuming the three primary advertising descriptors
+// before the schedule-end IRQ. Controller 898f73c asserts at line 1683
+// if a descriptor still belongs to hardware when that IRQ arrives.
 static bool CompleteSchedule(void)
 {
 	uint32_t offset = REG32(0x600A18FCU) & 0xFFFFFU;
@@ -266,7 +298,7 @@ static bool CompleteSchedule(void)
 			return false;
 		}
 		entry = (uint32_t *)(0x40800000U | offset);
-		/* Check the entire descriptor before touching simulated DMA data. */
+		// Check the entire descriptor before touching simulated DMA data.
 		if ((uintptr_t)entry < REG32(0x60099010U) ||
 			(uintptr_t)entry + 55U > REG32(0x60099014U) ||
 			!(entry[10] & 0x2000U))
@@ -283,8 +315,8 @@ static bool CompleteSchedule(void)
 	return true;
 }
 
-/* Deliver the timer interrupt through the archive. Only foreground
- * dispatch may run the callback. A stopped or rearmed event must be stale. */
+// Deliver the timer interrupt through the archive. Only foreground
+// dispatch may run the callback. A stopped or rearmed event must be stale.
 static bool TestCallout(void)
 {
 	Callout_t call = { 0 };
@@ -345,6 +377,7 @@ static int Test(void)
 	static uint8_t enable[] = { 0x39, 0x20, 6, 1, 1, 0, 100, 0, 0 };
 	static const uint8_t disable[] = { 0x39, 0x20, 6, 0, 1, 0, 0, 0, 0 };
 	Event_t evt = { 0 };
+	Callout_t active = { 0 };
 	void *retained = NULL;
 	void *closing;
 	uint32_t old;
@@ -352,7 +385,7 @@ static int Test(void)
 	unsigned j;
 	int i;
 
-	/* C6 direct boot. M1 filters non-CPU accesses to HP SRAM. */
+	// C6 direct boot. M1 filters non-CPU accesses to HP SRAM.
 	REG32(0x60098010U) = 3;
 	REG32(0x60099000U) = 1;
 	REG32(0x60099008U) = UINT32_MAX;
@@ -367,32 +400,52 @@ static int Test(void)
 	}
 	if (g_BtHciCtlrMemPool.Size < sizeof(BtRadioMem_t) || ((uintptr_t)g_BtHciCtlrMemPool.pMem & 7U))
 	{
-		if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != ESP32_BT_POOL_ERROR ||
+		if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -18 ||
+			s_CtlrError != BT_HCI_CTLR_ERROR_MEM_POOL || s_CtlrErrorValue != (int32_t)sizeof(BtRadioMem_t) ||
 			BtHciCtlrMemPoolSizeNeeded() != sizeof(BtRadioMem_t) || s_IrqMask || s_HfUsers)
 		{
 			return 23;
 		}
 		return 0;
 	}
-	if (Esp32BtPhyInit() != -8 || s_HfUsers || MODEM_LP_CLOCK)
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -8 || s_HfUsers || MODEM_LP_CLOCK)
 	{
 		return 14;
 	}
+	s_Status = 0;
 	s_HfAvailable = true;
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_RC;
+	g_McuOsc.CoreOsc.Freq = 20000000U;
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -8 || s_HfUsers || MODEM_LP_CLOCK)
+	{
+		return 60;
+	}
+	s_Status = 0;
+	g_McuOsc.CoreOsc.Type = OSC_TYPE_XTAL;
+	// Synthetic reference to check descriptor conversion without running RF.
+	g_McuOsc.CoreOsc.Freq = 32000000U;
+	if (rtc_clk_xtal_freq_get() != 32)
+	{
+		return 61;
+	}
+	g_McuOsc.CoreOsc.Freq = 40000000U;
 	s_CalStatus = 3;
-	if (Esp32BtPhyInit() != 3 || s_HfUsers || MODEM_CLK_CONF1 || MODEM_LP_CLOCK)
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != 3 || s_HfUsers || MODEM_CLK_CONF1 ||
+		MODEM_LP_CLOCK || s_RfOpen)
 	{
 		return 12;
 	}
+	s_Status = 0;
 	s_CalStatus = 1;
 	// A failed controller start must preserve a pre-existing PHY request.
-	if (Esp32BtPhyInit() || Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -7 ||
-		s_IrqMask || s_HfUsers != 1 || !MODEM_LP_CLOCK)
+	if (!Esp32BtPhyEnable() || Esp32BtPhyCalibrate() ||
+		Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -7 || s_IrqMask || s_HfUsers != 1 ||
+		!MODEM_LP_CLOCK || !s_RfOpen || (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS))
 	{
 		return 24;
 	}
 	Esp32BtPhyDisable();
-	if (s_HfUsers || MODEM_LP_CLOCK)
+	if (s_HfUsers || MODEM_LP_CLOCK || s_RfOpen)
 	{
 		return 10;
 	}
@@ -405,7 +458,7 @@ static int Test(void)
 	}
 	s_Status = 0;
 	PCR_SYSCLK_CONF_REG = (1U << 16) | (2U << 8);
-	/* An existing region must survive a rejected cold start. */
+	// An existing region must survive a rejected cold start.
 	REG32(0x60099000U) = 3;
 	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -16 || s_HfUsers || s_IrqMask ||
 		REG32(0x60099000U) != 3 || REG32(0x60098010U) != 3)
@@ -452,7 +505,7 @@ static int Test(void)
 	{
 		if (i == 5)
 		{
-			/* Switch from broadcaster to connectable legacy advertising. */
+			// Switch from broadcaster to connectable legacy advertising.
 			params[4] = 0x13;
 			enable[6] = 0;
 			if (!Command(params, 0) || !Command(data, 0))
@@ -496,9 +549,9 @@ static int Test(void)
 		{
 			return 13;
 		}
-		/* Drive one MAC interrupt through the installed source handler.
-		 * RAM has no write-one-to-clear behavior. Check the acknowledge
-		 * write, then clear the simulated status ourselves. */
+		// Drive one MAC interrupt through the installed source handler.
+		// RAM has no write-one-to-clear behavior. Check the acknowledge
+		// write, then clear the simulated status ourselves.
 		REG32(0x600A1308U) = 0;
 		REG32(0x600A130CU) = 1U << 21;
 		s_MacHandler();
@@ -563,12 +616,24 @@ static int Test(void)
 		return 7;
 	}
 	EventPut(NULL, &evt);
+	if (CalloutInit(&active, NULL, Count, NULL) || CalloutStart(&active, 20) ||
+		!CalloutActive(&active))
+	{
+		return 63;
+	}
 	Esp32C6OsiAbort();
 	s_Handler(s_Id, s_Ctx);
 	if (s_Runs != 1 || s_HfUsers || s_IrqMask || s_RamEnabled || s_Started ||
-		REG32(0x60099000U) != 1 || REG32(0x60098010U) != 3)
+		REG32(0x60099000U) != 1 || REG32(0x60098010U) != 3 ||
+		r_ble_ll_ctrl_is_inited_check() || s_ControllerInitialized || s_ControllerEnabled ||
+		s_BaseEnabled || s_MsysInitialized || s_StackCount || CalloutActive(&active))
 	{
 		return 25;
+	}
+	Esp32C6OsiAbort();
+	if (s_HfUsers || s_IrqMask || s_RamEnabled)
+	{
+		return 64;
 	}
 	return 0;
 }

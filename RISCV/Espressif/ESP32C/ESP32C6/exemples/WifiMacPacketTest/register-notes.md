@@ -1,0 +1,190 @@
+# ESP32-C6 Wi-Fi MAC register notes
+
+Register, descriptor and key-table facts that
+`RISCV/Espressif/src/wifi_mac_packet_esp32c6.cpp` and the C6 station rely on.
+The public C6 TRM and ROM symbol maps do not describe the Wi-Fi packet engine.
+What is written here was read from the reference files listed below and
+confirmed on the board where stated. No Espressif MAC archive is linked.
+
+## References
+
+| File | Revision | Use |
+| --- | --- | --- |
+| `esp32c6/libpp.a`, SHA-256 `bab079bb63fa65e3b54e95ad4dce608daca0d55cc198fc7ef95716847687ab02` | [esp32-wifi-lib `c1f74dcf`](https://github.com/espressif/esp32-wifi-lib/tree/c1f74dcf9151ae21b7a3850b90952796a2806358/esp32c6) | Read as a reference for register use. Not linked. |
+| `esp32c6/libnet80211.a`, SHA-256 `8e3458bd0d3f3f2c3cf950eb3aedcf22f8939b0103e8a12defd96a845df4e8f7` | Same revision | Read as a reference for key handling. Not linked. |
+| `esp32c6/libphy.a`, SHA-256 `69d43dbc33da2b72abd7c251c0b61e7f1ace000884a448e0b8790704cad368b7` | [esp-phy-lib `45ce2703`](https://github.com/espressif/esp-phy-lib/tree/45ce2703403784b4c3983a52e453988d61eb0e9d) | Linked. Installed by `Installer/install_esp32_ble.py`. |
+| ESP-IDF v5.5.1 | [`fcae3288`](https://github.com/espressif/esp-idf/tree/fcae32885b0296b32044cb99ecbdc50d98dddb83) | Modem clock setup, RX metadata definition, regulatory table. |
+
+PHY calls used besides calibration and release: `phy_wifi_enable_set(uint8_t)`,
+`chip_v7_set_chan(uint16_t, uint8_t)` (second argument zero for 20 MHz),
+`phy_get_max_pwr(uint8_t, int8_t[2])` and `phy_disable_low_rate()`.
+
+All offsets below are relative to `0x600A4000` unless an absolute address is
+given.
+
+## Clocks and memory
+
+- The MAC needs the WIFIPWR clock besides the MAC, baseband and front-end
+  clocks: bit 0 of `0x600AF018` and bit 18 of `0x600AF020`.
+  `Esp32C6WifiClockEnable()` sets both and the release restores them. The
+  packet engine checks both bits before PHY calibration and stops if either
+  is clear.
+- Bit 27 of `0x600AD030` is cleared: the station stays awake and does not use
+  the RTC timer conversion.
+- DMA descriptors and buffers must be in modem-accessible SRAM,
+  `[0x40810000, 0x40880000)`, requested with `Esp32C6ModemRamEnable(Start, Size)`.
+  The packet engine uses one static block of 18576 bytes: eight RX buffers of
+  2048 bytes, one TX buffer, descriptors and guards.
+
+## Initialization
+
+| Operation | Reference functions | State |
+| --- | --- | --- |
+| Ready, stop, restart | `hal_init`, MAC enable/disable helpers | `+DDC` bit 1 requests ready, bit 0 reports it; `+C00` bits 7:4 stop the MAC; `+080` bit 31 enables RX |
+| Active MAC blocks | `hal_mac_init`, `hal_mac_deinit` | Clear mask `0x00FF1000` at `+CA8` and check the readback before RX starts |
+| Timing and rates | `mac_txrx_init`, `hal_he_set_mac_delay`, `hal_he_set_bbrxhung_time` | `+C54/+C58` timing; `+C1C/+C20/+C24` RX watchdog; `+440/+444/+44C/+450` response rate map |
+| HE defaults | `hal_he_init`, `hal_init_bf`, `hal_init_tb_tx` | Common HE state, inactive secondary interfaces, queue memory `+15F0..+17CC` cleared |
+| TX power | `hal_init_tx_pwr`, `hal_init_tb_power`, `hal_init_imrsp_power` | Two calibrated bytes per rate from the PHY; queue 0 power at `+14AC` |
+| RX policy | `hal_mac_rx_set_policy`, `mac_last_rxbuf_init` | Management and data capture; interface 0 MAC address at `+05C/+060` |
+| Keys | `hal_crypto_init` | No key selected until the station installs one |
+| Radio priorities | `hal_coex_pti_init`, `hal_set_default_wifi_pti` | Wi-Fi only; no Bluetooth schedule |
+
+Order for each channel, as `WifiMacPacketChannel` does it:
+
+1. Select the channel in the PHY: `phy_wifi_enable_set(1)`, `chip_v7_set_chan`.
+2. Request MAC ready and wait for it. Setting the MAC stop bits before this
+   handshake failed on the board.
+3. Disable RX and wait for the MAC blocks to go idle. Clearing RX enable alone
+   does not end a reception in progress.
+4. Program the common settings and bind the RX descriptor list.
+5. Clear the block-stop mask at `+CA8` and check that it cleared.
+6. Clear pending events, enable RX, enable the event mask.
+
+A channel change resets the MAC before the descriptors are replaced.
+
+## Events
+
+| Offset | Reference name | Use |
+| --- | --- | --- |
+| `+C40` | `INT_ENA_WDEV` | Event enable mask |
+| `+C44` | `INT_RAW_WDEV` | Latched events before masking |
+| `+C48` | `INT_ST_WDEV` | Enabled events |
+| `+C4C` | Clear | Write the captured bits to acknowledge them |
+
+Bit 14 is RX completion, bit 7 TX completion, bit 19 TX lifetime expiry and
+bit 8 collision. The interrupt handler reads `+C48`, keeps that value and
+masks the source at `+C40`. The foreground acknowledges the kept value at
+`+C4C` before it reads descriptors, then enables the mask again. Reading
+`+C48` again in the foreground returns zero while the source is masked.
+
+## Receive
+
+| Item | Format |
+| --- | --- |
+| Descriptor | 12 bytes: control, buffer address, next address |
+| Capacity | Control bits 13:0 |
+| DMA length | Control bits 27:14 |
+| Given to hardware | Bit 31 set, bits 30:29 clear, length equal to capacity |
+| End of frame | Bit 30 |
+| RX base | `+084` |
+| RX next | `+088`; zero means the hardware has no next descriptor |
+| RX last | `(+08C & 0xFFFFF) \| (+C70 & 0xFFF00000)` |
+| Reload | Set bit 0 of `+080` after linking the new tail and wait for it |
+| Frame metadata | 84 bytes, then the CSI bytes (count in byte 33 and byte 34 bits 1:0) |
+| Trailer | Eight bytes after the CSI; the low 14 bits of its first word are the frame length, byte 4 the RX state |
+| Frame bytes | Start at `92 + CSI`. Length is the trailer length minus the 4-byte FCS, which is not in DMA |
+
+The foreground is the only owner of the descriptor list. It takes complete
+frames, returns their descriptors, links them at the tail and requests a
+reload. When the hardware has used the whole list (`RX next` reads zero),
+appending is not enough and the list has to be restarted: see `MacRxRestart`.
+Frames with a nonzero RX state are counted and dropped.
+
+## Transmit, queue 0
+
+One descriptor per frame, with owner bit 31 and end-of-frame bit 30 set, bit
+29 clear and the DMA length in bits 27:14. The buffer starts with an 8-byte
+prefix whose low 14 bits hold the on-air length including FCS; four bytes are
+reserved for the hardware FCS.
+
+| Offset | Use | Reference functions |
+| --- | --- | --- |
+| `+D68` | Lifetime, backoff, AIFSN, priority | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca` |
+| `+D6C` | Low 20 bits of the descriptor address; bit 21; ACK policy in bits 26:24; bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
+| `+1488` | On-air length, rate code 0 (1 Mbps, long preamble), key selector in bits 24:17 | `mac_tx_set_plcp1` |
+| `+14AC` | Calibrated power bytes | `hal_mac_tx_set_ppdu` |
+| `+14BC` | Length and rate control, no aggregate | `mac_tx_set_len` |
+| `+14C0` | Duration; a directed frame reserves 314 us for SIFS and ACK | `mac_tx_set_duration` |
+| `+CB8/+CB4` | Completed queues / clear | `hal_mac_get_txq_state`, `hal_mac_clr_txq_state` |
+| `+CB0/+CAC` | Collision bits 10:0 and lifetime bits 23:16 / clear | Same |
+| `+14E8` | Completion reason in bits 15:12; zero is success | `hal_mac_get_txq_complete` |
+
+The final `+D6C` value uses `0x00200000`: `mac_tx_set_txop_q` clears bit 22
+again for ordinary frames. ACK policy is 0 for broadcast and 1 for unicast.
+
+A lifetime expiry or a collision ends only that frame. An expired frame is
+withdrawn the way `lmacDisableTransmit` does it: force CCA at `+C5C[31:30]`
+for 16 us, sample and clear the queue-valid bit 30 of `+D6C`, restore CCA. A
+frame that already has medium access keeps its buffer until its normal
+completion. The engine reports `WIFI_MAC_TX_LIFETIME` (`8000F001`) or
+`WIFI_MAC_TX_COLLISION` (`8000F002`) and keeps RX and the keys. It does not
+reset the MAC and does not send the frame again; retries belong to the
+station, the key exchange and IP.
+
+## Hardware CCMP
+
+| Register | Use |
+| --- | --- |
+| `0x600A4800` | Interface 0 cipher control: `0x00030103` for CCMP (`hal_crypto_enable`); bit 17 enables protected management RX |
+| `0x600A4810` | Clear mask `0x003FFFC0` when enabling CCMP (`hal_crypto_enable`) |
+| `0x600A4814` | Key-valid bitmap, written after the entry has been read back |
+| `0x600A5800 + 40 * slot` | Key entry (`hal_crypto_set_key_entry`): BSSID, second word below, 16-byte key, rest zero |
+| `0x600A5488` (`+1488`) | TX key selector in bits 24:17: slot, and interface in the two upper bits. PTK slot 4 on interface 0 is `4 << 17` |
+
+Second word of a key entry: low half the last two BSSID bytes, upper half:
+
+| Bits | Field |
+| --- | --- |
+| 31:30 | Key ID |
+| 27 | Set when the key ID is not 3 |
+| 25:24 | Interface |
+| 23:21 | Entry type: 3 pairwise, 6 group, 7 only for WEP keys |
+| 20:18 | Cipher, 3 for CCMP |
+
+The station uses slots 0..3 for the group keys, by key ID, and slot 4 for the
+pairwise key. For interface 0 and CCMP the upper halves are `08CC`, `48CC`,
+`88CC`, `C0CC` and `086C`. These are the values the reference
+`hal_crypto_set_key_entry` produces when it is executed. With entry type 7 on
+the pairwise entry the board associated and received group frames, but no
+frame protected by the pairwise key passed in either direction.
+
+Receive: the MAC decrypts the frame, leaves the 8-byte CCMP header in DMA and
+removes the 8-byte MIC, while the metadata length still counts the MIC. The
+parser subtracts it. A protected frame is used only when the interface match
+bit is set, the RX state and end state are zero, CCMP is enabled and the key
+slot is valid. The station checks the packet number from the retained header,
+per TID.
+
+Transmit: the station writes the CCMP header with the next packet number when
+the frame is given to the MAC, not when it is queued, so a key change never
+reuses a number. The buffer reserves 8 bytes for the MIC and 4 for the FCS.
+
+Key changes: the MAC owner waits for the current transmission, stops RX,
+writes the entry, reads it back and then sets its valid bit. Completed RX
+descriptors are dropped at that point so that frames of the old key cannot
+advance the new key's replay state. Installing the same key again keeps its
+packet numbers and does not touch the entry. Disconnect, close, channel
+initialization and a MAC failure clear the entries. BIP for group management
+frames is computed in software.
+
+## Confirmed on the board
+
+ESP32-C6-DevKitC-1-N8.
+
+- `WifiMacPacketTest`: beacon reception, RX list exhaustion and recovery,
+  broadcast transmission, directed transmission with ACK, probe response.
+- `WifiStationDemo`, 2026-12-21: scan, association, WPA2-Personal 4-way
+  handshake with the IOsonata key exchange, CCMP in both directions with the
+  MAC (62 of 62 protected frames delivered, no drop), DHCP.
+- Not yet run: ping, disconnect and reconnect, key renewal, management frame
+  protection, PSK-SHA256, a second access point.

@@ -4,7 +4,7 @@
 @brief  I/O pin configuration for Espressif ESP32 RISC-V targets.
 
 This implementation uses the target-aware GPIO/IO_MUX register helpers from
-esp32xx_gpio.h.  The ESP32-C3/C5/C6 GPIO blocks are not offset-identical, so
+gpio_esp32.h.  The ESP32-C3/C5/C6 GPIO blocks are not offset-identical, so
 active register access must go through the raw offset macros instead of the
 common ESP32_GPIO_Type structure.
 
@@ -52,12 +52,12 @@ SOFTWARE.
 #include "coredev/iopincfg.h"
 #include "coredev/system_core_clock.h"
 
-#include "esp32xx_gpio.h"
-#include "esp32xx_irq.h"
+#include "gpio_esp32.h"
+#include "interrupt_esp32.h"
 
 
 /* Register offsets, field masks, GPIO matrix constants, and interrupt-matrix
- * selection macros are defined in esp32xx_gpio.h.  Keep this source file as
+ * selection macros are defined in gpio_esp32.h.  Keep this source file as
  * implementation only. */
 
 typedef struct __ESP32_GPIO_ISR_SLOT {
@@ -636,6 +636,12 @@ bool Esp32LightWakePrepare(void)
 {
 	uintptr_t state;
 	uint32_t mask;
+	uint32_t pin;
+	uint32_t config;
+	uint32_t pad;
+	uint32_t level;
+	uint32_t polarity;
+	uint32_t type;
 
 	state = DisableInterrupt();
 	if (s_LightWakeMask != 0U)
@@ -644,13 +650,8 @@ bool Esp32LightWakePrepare(void)
 		return false;
 	}
 	mask = 0U;
-	for (uint32_t pin = 0U; pin < ESP32_GPIO_PIN_COUNT; pin++)
+	for (pin = 0U; pin < ESP32_GPIO_PIN_COUNT; pin++)
 	{
-		uint32_t config;
-		uint32_t pad;
-		uint32_t level;
-		uint32_t polarity;
-
 		if (s_WakeSense[pin] == IOPINSENSE_DISABLE)
 		{
 			continue;
@@ -685,12 +686,12 @@ bool Esp32LightWakePrepare(void)
 		EnableInterrupt(state);
 		return false;
 	}
-	for (uint32_t pin = 0U; pin < ESP32_GPIO_PIN_COUNT; pin++)
+	for (pin = 0U; pin < ESP32_GPIO_PIN_COUNT; pin++)
 	{
 		if ((mask & ESP32PinMask(pin)) != 0U)
 		{
-			uint32_t type = s_WakeSense[pin] == IOPINSENSE_LOW_TRANSITION ? 4U : 5U;
-			uint32_t config = s_LightWakePin[pin];
+			type = s_WakeSense[pin] == IOPINSENSE_LOW_TRANSITION ? 4U : 5U;
+			config = s_LightWakePin[pin];
 
 			config &= ~ESP32_GPIO_PIN_INT_TYPE_Msk;
 			config |= type << ESP32_GPIO_PIN_INT_TYPE_Pos;
@@ -711,10 +712,11 @@ void Esp32LightWakeRestore(void)
 {
 	uintptr_t state;
 	uint32_t mask;
+	uint32_t pin;
 
 	state = DisableInterrupt();
 	mask = s_LightWakeMask;
-	for (uint32_t pin = 0U; pin < ESP32_GPIO_PIN_COUNT; pin++)
+	for (pin = 0U; pin < ESP32_GPIO_PIN_COUNT; pin++)
 	{
 		if ((mask & ESP32PinMask(pin)) != 0U)
 		{
@@ -730,6 +732,8 @@ static bool Esp32DeepWakePinReady(uint32_t Pin)
 {
 	uint32_t mask = ESP32PinMask(Pin);
 	uint32_t pad;
+	uint32_t sig;
+	uint32_t cfg;
 
 	if ((s_WakeSense[Pin] != IOPINSENSE_LOW_TRANSITION &&
 		 s_WakeSense[Pin] != IOPINSENSE_HIGH_TRANSITION) ||
@@ -748,9 +752,9 @@ static bool Esp32DeepWakePinReady(uint32_t Pin)
 	{
 		return false;
 	}
-	for (uint32_t sig = 0U; sig < ESP32_GPIO_FUNC_IN_COUNT; sig++)
+	for (sig = 0U; sig < ESP32_GPIO_FUNC_IN_COUNT; sig++)
 	{
-		uint32_t cfg = ESP32_GPIO_FUNC_IN_REG32(sig);
+		cfg = ESP32_GPIO_FUNC_IN_REG32(sig);
 
 		if ((cfg & ESP32_GPIO_SIG_IN_SEL_Msk) != 0U &&
 			((cfg & ESP32_GPIO_FUNC_IN_SEL_Msk) >> ESP32_GPIO_FUNC_IN_SEL_Pos) == Pin)
@@ -766,7 +770,14 @@ bool Esp32DeepWakePrepare(void)
 {
 #if defined(ESP32C6)
 	uint32_t levels = 0U;
+	uint32_t pad;
+	uint32_t lp;
+#else
+	uint32_t rtc;
+	uint32_t shift;
+	uint32_t type;
 #endif
+	uint32_t pin;
 	uint32_t mask = 0U;
 	uintptr_t state = DisableInterrupt();
 
@@ -775,7 +786,7 @@ bool Esp32DeepWakePrepare(void)
 		EnableInterrupt(state);
 		return false;
 	}
-	for (uint32_t pin = 0U; pin < ESP32_DEEP_WAKE_PINS; pin++)
+	for (pin = 0U; pin < ESP32_DEEP_WAKE_PINS; pin++)
 	{
 		if (s_WakeSense[pin] != IOPINSENSE_DISABLE)
 		{
@@ -796,15 +807,15 @@ bool Esp32DeepWakePrepare(void)
 	s_DeepWakeRtc = ESP32_REG32(0x60008110UL);
 	s_DeepWakeExt = ESP32_REG32(0x60008064UL);
 	s_DeepWakeHold = ESP32_REG32(0x600080D0UL);
-	uint32_t rtc = (s_DeepWakeRtc & ~((0x3FUL << 26) | (1UL << 6))) |
+	rtc = (s_DeepWakeRtc & ~((0x3FUL << 26) | (1UL << 6))) |
 		(1UL << 7);
 
-	for (uint32_t pin = 0U; pin < ESP32_DEEP_WAKE_PINS; pin++)
+	for (pin = 0U; pin < ESP32_DEEP_WAKE_PINS; pin++)
 	{
 		if ((mask & ESP32PinMask(pin)) != 0U)
 		{
-			uint32_t shift = 23U - pin * 3U;
-			uint32_t type = s_WakeSense[pin] == IOPINSENSE_LOW_TRANSITION ? 4U : 5U;
+			shift = 23U - pin * 3U;
+			type = s_WakeSense[pin] == IOPINSENSE_LOW_TRANSITION ? 4U : 5U;
 
 			rtc = (rtc & ~(7UL << shift)) | (type << shift) |
 				(1UL << (31U - pin));
@@ -832,11 +843,11 @@ bool Esp32DeepWakePrepare(void)
 	s_DeepWakeDate = ESP32_REG32(ESP32_LP_IOMUX_BASE + 0x3FCU);
 	s_DeepWakeOutput = ESP32_REG32(ESP32_LP_IOMUX_BASE + 0x0CU);
 	ESP32_REG32(ESP32_LP_IOMUX_BASE + 0x3FCU) = s_DeepWakeDate | (1UL << 31);
-	for (uint32_t pin = 0U; pin < ESP32_DEEP_WAKE_PINS; pin++)
+	for (pin = 0U; pin < ESP32_DEEP_WAKE_PINS; pin++)
 	{
 		if ((mask & ESP32PinMask(pin)) != 0U)
 		{
-			uint32_t pad = ESP32_IOMUX_PAD_REG(pin);
+			pad = ESP32_IOMUX_PAD_REG(pin);
 			if (s_WakeSense[pin] == IOPINSENSE_HIGH_TRANSITION)
 			{
 				levels |= ESP32PinMask(pin);
@@ -846,7 +857,7 @@ bool Esp32DeepWakePrepare(void)
 			s_DeepWakeMux[pin] = ESP32_LP_IO_MUX_REG(pin);
 			// RTC GPIO uses LP function 0. Clear SLP_SEL so the active
 			// input and pull settings remain selected during sleep.
-			uint32_t lp = (s_DeepWakeMux[pin] &
+			lp = (s_DeepWakeMux[pin] &
 				~((7UL << ESP32_LP_IO_MCU_SEL_Pos) | (1UL << 1) |
 				ESP32_LP_IO_FUN_WPU_Msk | ESP32_LP_IO_FUN_WPD_Msk |
 				ESP32_LP_IO_FUN_IE_Msk | ESP32_LP_IO_FUN_DRV_Msk)) |
@@ -885,13 +896,14 @@ void Esp32DeepWakeRestore(void)
 {
 	uintptr_t state = DisableInterrupt();
 	uint32_t mask = s_DeepWakeMask;
+	uint32_t pin;
 
 	if (mask != 0U)
 	{
 #if defined(ESP32C3)
 		ESP32_REG32(0x60008110UL) = s_DeepWakeRtc;
 		ESP32_REG32(0x60008064UL) = s_DeepWakeExt;
-		for (uint32_t pin = 0U; pin < ESP32_DEEP_WAKE_PINS; pin++)
+		for (pin = 0U; pin < ESP32_DEEP_WAKE_PINS; pin++)
 		{
 			if ((mask & ESP32PinMask(pin)) != 0U)
 			{
@@ -902,7 +914,7 @@ void Esp32DeepWakeRestore(void)
 #else
 		ESP32_LP_EXT_WAKE_REG = s_DeepWakeExt & ~ESP32_LP_EXT_WAKE_CLEAR_Msk;
 		ESP32_LP_AON_GPIO_MUX_REG = s_DeepWakeAon;
-		for (uint32_t pin = 0U; pin < ESP32_DEEP_WAKE_PINS; pin++)
+		for (pin = 0U; pin < ESP32_DEEP_WAKE_PINS; pin++)
 		{
 			if ((mask & ESP32PinMask(pin)) != 0U)
 			{

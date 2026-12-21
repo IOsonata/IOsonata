@@ -12,7 +12,7 @@ C3 measures RC_FAST through its divide-by-256 calibration input. SystemInit sele
 @license MIT
 Copyright (c) 2026, I-SYST inc., all rights reserved.
 ----------------------------------------------------------------------------*/
-#include "esp32xx_gpio.h"
+#include "gpio_esp32.h"
 #include "coredev/interrupt.h"
 #include "idelay.h"
 

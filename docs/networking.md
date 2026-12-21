@@ -2,7 +2,7 @@
 
 `SockIntrf` presents connected UDP and TCP through `DeviceIntrf`, with C helpers
 and a C++ wrapper. nRF91 uses its modem's IP stack. STM32H753 and LPC54628 use the
-shared `src/net/ip_lwip.cpp` service over an injected `EthernetDev_t`. Protocol clients
+shared `src/net/ip_lwip.cpp` service over an injected `NetIntrfDev_t`. Protocol clients
 can use the same socket interface on either target. On the lwIP service a TCP
 socket can also wait for a peer (`SockIntrfListen`), which is what the
 [small web server](#small-web-server) uses.
@@ -27,7 +27,7 @@ controller or LTE modem, and neither contains board or MCU register access.
 | CoAP | Shared `src/net/coap.cpp` over an already-connected UDP interface |
 | HTTP server | Shared `src/net/http_server.cpp` over TCP sockets that wait for a peer |
 | Native TLS 1.3 | Shared `Tls : DeviceIntrf` over TCP; external PSK or the P-256 server-certificate profile, authenticated before MQTT starts |
-| Ethernet socket | `SockIntrf` implemented by shared `src/net/ip_lwip.cpp` over the MCU Ethernet driver |
+| LAN socket | `SockIntrf` implemented by shared `src/net/ip_lwip.cpp` over `NetIntrf` |
 | nRF91 socket | `SockIntrf` implemented by `ARM/Nordic/nRF91/src/sock_intrf_nrf91.cpp` through the modem |
 
 An application waits for DHCP/IP readiness or LTE registration, opens the
@@ -108,7 +108,8 @@ No fresh automated ARM compile/link result is claimed.
 |---|---|
 | `include/net/sock_intrf.h` | Connected socket configuration and transfers |
 | `src/net/ip_lwip.cpp` | Shared IPv4, ARP, ICMP echo, DHCP, DNS, UDP and TCP using lwIP raw callbacks |
-| `include/net/ethernet.h` | Portable Ethernet frame interface, C structure/functions and C++ wrapper |
+| `include/net/net_intrf.h` | LAN frame transfers through DeviceIntrf, MAC address and link state |
+| `include/net/ethernet.h` | Wired Ethernet configuration and PHY management |
 | `ARM/ST/STM32H7xx/src/ethernet_stm32h7.cpp` | H753 MAC, DMA, cache maintenance, MDIO and LAN8742A RMII negotiation |
 | `ARM/NXP/LPC546xx/src/ethernet_lpc546xx.cpp` | LPC54628 ENET MAC, DMA, MDIO and LAN8720A or LAN8742A RMII negotiation |
 | Example `board.h` | Pins, PHY address, MAC address and console configuration |
@@ -119,10 +120,22 @@ bare-metal `AppRun()` is suitable. An RTOS application must use one worker to
 own this service and its sockets; concurrent calls from different tasks are
 not supported. This does not require an RTOS or a BSD socket layer.
 
-Initialize the application event queue, timer and Ethernet interface before
+Each driver transfers one complete Ethernet-format frame per call, up to 1514
+bytes without the FCS. The driver must copy accepted transmit data before
+returning. IP reads the cached `LinkUp()` state on each service call, even
+when the data rate is unknown. Wired drivers refresh PHY state through
+`PollLink()` every 250 ms. An event-driven driver can leave this hook null
+and signal `DEVINTRF_EVT_STATECHG` when its cached state changes.
+
+`Ethernet` derives from `NetIntrf`, which derives from `DeviceIntrf`. Existing
+wired applications can pass the same Ethernet object to `IpInit()`. Include
+`net/ethernet.h` for wired declarations. Rebuild libraries and applications
+together because `EthernetDev_t` now includes the two link callbacks.
+
+Initialize the application event queue, timer and network interface before
 `IpInit()`. Supply an already-running timer and reserve one trigger for the
-10 ms IP service. The service temporarily owns the Ethernet event callback.
-Timer and Ethernet interrupts only request foreground work through the event
+10 ms IP service. The service temporarily owns the interface event callback.
+Timer and network interrupts only request foreground work through the event
 queue. `IpCheckStatus()` retries a refused event; the default `AppCheckStatus()`
 calls it weakly. Applications overriding that function must include the check.
 No lwIP processing runs in an interrupt handler.
@@ -146,13 +159,217 @@ local address changes disconnect sockets; applications close and initialize
 them again after the network recovers.
 
 `IpClose()` releases the timer trigger, closes sockets, removes the network
-interface and restores its callback. Close IP before closing its Ethernet
-interface or timer. `IpInit()` can subsequently start the service again.
+interface and restores its callback. Close IP before closing its network
+interface or timer. To switch interfaces, call `IpClose()`, pass the next
+initialized interface to `IpInit()` and reopen sockets after `IpReady()`.
 Other applications do not link the IP stack or DMA storage unless they use it.
+
+## Wi-Fi events
+
+Include [net/wifi.h](../include/net/wifi.h) for the portable C and C++ event
+declarations. Radio ports request foreground work through `WifiEvtQue()`.
+Its [weak default](../src/net/wifi_evt.cpp) forwards to `AppEvtHandlerQue`,
+following the Bluetooth `BtEvtQue()` pattern. The application runs those
+callbacks through `AppRun()` or its own event loop.
+
+An application may override `WifiEvtQue()` to queue the event ID, context
+pointer and handler on its Wi-Fi worker. The override must accept calls from
+interrupt and foreground contexts, preserve order, and defer the handler.
+After draining that queue, the worker calls `WifiCheckStatus()` before waiting
+so refused work can be queued again. All station operations and handlers use
+that same owner. When Wi-Fi supplies the shared IP service, its IP and socket
+calls must also be serialized on that owner.
+
+The default `AppCheckStatus()` calls `WifiCheckStatus()` when it is linked.
+Applications overriding the status check include `net/wifi.h` and call the
+public check from their Wi-Fi owner. They do not include a vendor callback
+table or call a chip's private processor.
+
+The C6 and nRF7120x managed libraries include the public header and default
+queue implementation. nRF71 still needs its station driver and status-check
+implementation. These event hooks do not provide station configuration,
+startup, scanning or association.
+
+## ESP32-C6 Wi-Fi
+
+The C6 station uses the IOsonata packet engine. The public `Wifi : NetIntrf :
+DeviceIntrf` interface, C handles, `WifiEvtQue`/`AppEvtHandlerQue`, existing
+Crypto implementation and shared lwIP implementation remain in use. There is
+one foreground owner for association, WPA, frame delivery, IP and sockets.
+The MAC ISR records events and queues bounded foreground work.
+
+### Implementation and dependencies
+
+- `wifi_mac_packet_esp32c6.cpp` owns PHY/clock acquisition, modem SRAM access,
+  RX descriptors, frame TX, MAC interrupts, inline CCMP key slots and reset/release. It is in the
+  MCU library; `WifiMacPacketTest` links this same implementation. Registers,
+  descriptors and key entries are described in the
+  [MAC register notes](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/register-notes.md).
+- `wifi_station_esp32c6.cpp` scans channels 1..11, selects a compatible AP,
+  performs Open System authentication and association, checks deadlines and
+  beacon loss, and reports connection/disconnection through the existing API.
+- `src/net/wifi_wpa.cpp` is the WPA2-Personal key exchange: the PMK from the
+  passphrase, the 4-way handshake and the group key handshake, with PSK or
+  PSK-SHA256 key management. It is generic code on the Crypto engines with
+  no allocation and no timer. The station gives it the received EAPOL frames
+  and the transmission results, sends the frames it builds and installs the
+  keys it delivers. Link-up follows the acknowledgement of message 4 and key
+  installation.
+- `wifi_sta_frame_esp32c6.cpp` owns bounded TX queues, Ethernet/802.11 framing,
+  PTK/GTK/IGTK storage, CCMP packet numbers and protected management frames.
+  Packet encryption and authentication use the MAC on interface 0;
+  group-management BIP-CMAC uses the station's Crypto object.
+  Key changes wait for TX completion and discard queued old-key RX data.
+  Link-up waits for hardware key-table readback. Authentication failure,
+  replay, cleartext data and unsupported frame formats are discarded.
+- `wifi_esp32c6.cpp` keeps the existing frame-oriented `DeviceIntrf` operations
+  and four-frame receive CFIFO. Accepted TX is copied before return. A full
+  queue returns zero to IP; link loss flushes received frames. Synchronous
+  DNS/TCP waits advance bounded native radio work through this receive path.
+
+Run `python3 Installer/install_esp32_ble.py` for the pinned files in
+`external/esp32-ble` beside IOsonata. The Wi-Fi projects use the C6 PHY archive
+and ROM maps in `external/esp32-ble/esp32c6`, the same files the BLE examples
+link; they do not link the Bluetooth controller archives installed with them.
+The station, MQTT, CoAP and packet-test projects link only
+`libIOsonata_ESP32C6.a` and `libphy.a`. They use the normal C6 Direct Boot,
+ROM/API and PHY linker scripts. No `libcore`, `libnet80211`, `libpp`, `libespnow`,
+`libmesh`, ROM pp or ROM net80211 code is linked, and no WPA supplicant source
+is installed: the key exchange is built from `src/net/wifi_wpa.cpp`. A full
+ESP-IDF installation is unnecessary. Shared IP requires `external/lwip` 2.2.0.
+
+The installer verifies pinned hashes and repairs missing files. Build the C6
+library project in IOcomposer before the example.
+
+### Supported station profile
+
+The first native profile is a single always-awake 2.4 GHz station, channels
+1..11, 20 MHz, legacy unaggregated frames and 1 Mbps transmit. The selected AP
+must permit the 1 Mbps rate; an AP configured to exclude legacy rates is refused.
+The association advertises the legacy rate set and no HT/HE/WMM, aggregation,
+power-save, roaming or coexistence capability. There is no SoftAP or simultaneous
+BLE/Wi-Fi support in this profile.
+
+Connections require WPA2-Personal with CCMP for both pairwise and group data.
+PSK and PSK-SHA256 are supported. An 8..63 printable-character passphrase or
+64 hexadecimal PMK digits is accepted. PMF is negotiated when available;
+`bPmfRequired` refuses APs without it. PMF uses pairwise CCMP, group BIP-CMAC
+and SA Query. GTK renewal retains per-key packet numbers on repeated installs.
+WPA3-only, SAE, Enterprise, OWE, WEP/TKIP and open-network association are
+unsupported. A WPA2/WPA3 transition AP can be used through its WPA2 profile.
+Scan results can report unsupported networks without allowing association.
+
+Country codes are checked against the existing pinned table. This initial
+channel profile requires non-DFS permission for channels 1..11 and at least the
+retained PHY calibration table's 20 dBm ceiling. TX/ACK powers come from that
+PHY table; there is no new power-control driver or country/802.11d adaptation.
+This does not establish product RF certification or measured output power.
+
+### Events, deadlines and lifetime
+
+`WifiInit` acquires resources but does not start a connection. `WifiScan` and
+`WifiConnect` are asynchronous. Notifications copy inline data before queueing;
+callbacks record state and queue further operations instead of changing the
+station lifecycle inline. Scan results are bounded to 24 APs; selection of the
+strongest compatible AP is independent of that public list capacity.
+
+Scanning uses 300 ms per channel. Authentication and association each allow
+three requests separated by one second. WPA has a 15-second deadline; ten
+seconds without a matching AP beacon reports link loss. Explicit disconnect
+sends a deauthentication frame, protected when PMF was negotiated, before local
+cleanup. Errors and refusal status/reasons print through the existing SysLog.
+There is no hidden reconnect loop in the driver. The generic MQTT/CoAP setup
+already supplies paced reconnect and session recovery.
+
+Wi-Fi reads the running C6 SYSTIMER count for elapsed deadlines. It allocates
+no Timer device or hardware alarm and adds no timer callback to a peripheral
+driver. The key exchange has no timer of its own; the station's handshake
+deadline covers it. IP and application
+reporting retain their existing shared Timer device. The C6 exposes only
+trigger 0 on each Timer. Station, MQTT and CoAP examples use its device event
+callback alongside IP's trigger callback, and resume an application tick on
+the same trigger when IP closes. They do not request trigger 1 or allocate an
+additional Timer device. The generic MQTT/CoAP setup keeps its separate
+application trigger on timers that provide more than one.
+
+While scanning, connecting or connected, `WifiCheckStatus` keeps the existing
+foreground queue active. This detects an absent AP even when radio interrupts
+stop. Consequently, this version does not sleep the CPU while associated.
+Every dispatch is bounded and other application events continue to run. No
+alternate task, context switch or change to `AppRun`/`AppWait` is introduced.
+
+Static MAC DMA storage is 18576 bytes: eight RX buffers of 2048 bytes, one TX
+buffer of 2048 bytes, descriptors and guards. Frame queues and key records are
+also static, and so is the key exchange data (`WifiWpaDev_t`). Nothing is
+allocated: `WifiCfg_t` has no memory pools.
+
+Stop sockets and IP before `WifiClose`. The station resets DMA before releasing
+keys, buffers, PHY and clock ownership. Packet guard/clock verification errors are preserved
+in `CloseError` even if hardware resources have already been released; inspect
+`bOwned` to determine whether the caller must retain storage. Already queued
+notifications must drain before reinitialization. No UART, timer, NVM, MPSL,
+shared interrupt, PHY or Crypto driver was modified for host tests.
+
+### Examples and validation
+
+Use the existing managed [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md),
+[MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) and
+[CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md).
+Build the complete MCU library first and the application second, using matching
+Debug or Release configurations. The generic applications and protocol layers
+are shared with other network interfaces.
+
+```sh
+python3 tests/esp32/check_wifi_station.py --output /tmp/c6-wifi-check
+```
+
+The local batch runs native association/WPA/encrypted-frame/lwIP integration,
+system services, logging, PHY/regulatory checks, C/C++ interface
+and application recovery checks, generic protocols, packet-format sanitizers
+and real GNU firmware links from managed source/options. It saves one log per
+check and `results.json`; no workflow is invoked. Dependencies are GCC/G++,
+a RISC-V GCC, Unicorn, pyelftools and cryptography. Pass
+`--prefix /path/to/riscv-none-elf-` when needed.
+
+`run_wifi_native.py` executes production station/WPA/Crypto/frame/IP code at
+O0 and Os. Only packet-engine hardware operations, entropy and elapsed time
+are fixtures. A known-credential independent peer exercises association,
+EAPOL TX completion, both PSK variants, PMF, GTK renewal, rejected malformed
+or unauthenticated traffic, reconnect, DHCP, ARP, DNS and UDP/TCP echoes through
+software-encrypted 802.11 frames. The full-MTU UDP case sends 1472 payload bytes.
+`tests/net/run_wifi_wpa.py` runs the key exchange alone on the host, at O0 and
+O2 with sanitizers. The logging and country checks execute the adapters
+without any MAC archive object. `run_wifi_regulatory.py --reference <file>`
+compares the country table with the ESP-IDF source it was taken from.
+
+`run_wifi_mac_packet.py` separately runs descriptor/interrupt/recycling cases
+against the actual managed packet-test Debug/Release ELFs. The model remains a
+model; neither suite establishes RF timing or physical station interoperability.
+
+On an ESP32-C6-DevKitC-1-N8, `WifiMacPacketTest` passed beacon RX, RX list
+exhaustion and recovery, broadcast TX, directed TX with ACK and probe
+responses. On 2026-12-21 `WifiStationDemo` scanned, associated on channel 11,
+completed the WPA2-Personal handshake with the IOsonata key exchange and
+obtained an address through DHCP, with CCMP done by the MAC in both
+directions. Not yet run on the board: ping, application traffic, disconnect
+and reconnect, key renewal, PMF, PSK-SHA256 and a second access point.
+
+## nRF71 Wi-Fi
+
+The first Nordic Wi-Fi target is the nRF7120x project (`NRF7120E_XXAA`).
+Its managed Debug and Release library builds include the shared IPv4 and
+socket implementation. Both require lwIP 2.2.0 in `external/lwip` beside
+the IOsonata checkout.
+
+The station driver still needs to initialize radio firmware, scan, associate
+and transfer frames. It will report link readiness through `NetIntrf` once
+the station can exchange data. DHCP and sockets stay in the shared IP layer.
+Proceed with nRF71 driver implementation, cross-compilation and host tests
+without a board. Only on-board testing waits for nRF71 hardware.
 
 ## Current limits
 
-- One Ethernet interface and four TCP/UDP socket objects, connected or waiting
+- One active LAN interface and four TCP/UDP socket objects, connected or waiting
   for a peer, on at most two listening ports at a time.
 - IPv4 only; Ethernet MTU 1500, maximum UDP payload 1472 bytes. No IP
   fragmentation/reassembly, IPv6 or multicast membership.
@@ -988,6 +1205,11 @@ checks the Python server using local UDP and TCP sockets in normal/quiet mode.
 The HTTP checks cover partial writes, fragmented status lines, final buffered
 data after TCP close, malformed/oversized replies, connect failure and timeout.
 These checks validate the test code; they do not establish board results.
+
+The host suite runs 484 checks per configuration with simulated Ethernet and
+Wi-Fi interfaces at O0 and O2. It switches interfaces, verifies UDP exchange
+with the new MAC address and checks callback restoration. The Wi-Fi model
+reports zero rate while connected and a stale rate after disconnect.
 
 The packet tests execute the real lwIP sources with an independent Ethernet
 packet peer under AddressSanitizer and UndefinedBehaviorSanitizer at O0/O2.

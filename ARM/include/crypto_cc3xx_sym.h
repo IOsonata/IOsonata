@@ -49,6 +49,8 @@ public:
 		const uint8_t *pMsg, size_t Len, uint8_t *pOut, const uint8_t *pTag, size_t TagLen) override;
 
 	CRYPTO_STATUS Hash(CRYPTO_HASH_ALG Alg, const uint8_t *pMsg, size_t Len, uint8_t *pDigest) override;
+	/// True for a live context belonging to this hash implementation.
+	static bool HashContextValid(const void *pHashCtx);
 	size_t HashCtxSize() const override;
 	size_t HashCtxAlign() const override;
 	CRYPTO_STATUS HashInit(CRYPTO_HASH_ALG Alg, void *pCtx) override;

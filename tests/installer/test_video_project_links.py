@@ -25,7 +25,7 @@ class VideoLibraryProjects(unittest.TestCase):
                          for link in tree.findall(".//linkedResources/link")]
                 if not any(name.startswith("include/") for name in names):
                     # Port library with only its startup and bus drivers,
-                    # no device categories (ESP32-C2, C5, C61)
+                    # no device categories (ESP32-C5, C61)
                     continue
                 links = {}
                 for link in tree.findall(".//linkedResources/link"):

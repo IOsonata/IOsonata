@@ -54,6 +54,7 @@ SOFTWARE.
 #endif
 
 #include "crypto/crypto_softsha256.h"
+#include "crypto/crypto_softsha1.h"
 
 static RngEngine *s_Rng;
 #ifdef CRYPTO_TARGET_AES
@@ -160,6 +161,10 @@ CRYPTO_STATUS Crypto::Mac(CRYPTO_MAC_ALG Alg, const CryptoKey &Key,
 		}
 		return CRYPTO_STATUS_FAIL;
 	}
+	if (Alg == CRYPTO_MAC_HMAC_SHA1)
+	{
+		return CryptoHmacSha1(this, Alg, Key, pMsg, Len, pMac, MacLen);
+	}
 	if (Alg == CRYPTO_MAC_HMAC)
 	{
 		return CryptoHmacSha256(this, Alg, Key, pMsg, Len, pMac, MacLen);
@@ -174,11 +179,15 @@ CRYPTO_STATUS Crypto::Hash(CRYPTO_HASH_ALG Alg, const uint8_t *pMsg, size_t Len,
 {
 	if (!vbValid)
 	{
-		if (pDigest != nullptr && Alg == CRYPTO_HASH_SHA256)
+		if (pDigest != nullptr)
 		{
-			CryptoSecureWipe(pDigest, 32U);
+			CryptoSecureWipe(pDigest, HashDigestSize(Alg));
 		}
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Alg == CRYPTO_HASH_SHA1)
+	{
+		return Sha1Hash(pMsg, Len, pDigest);
 	}
 	return s_Aes.Hash(Alg, pMsg, Len, pDigest);
 }
@@ -189,7 +198,7 @@ size_t Crypto::HashCtxSize() const
 	{
 		return 0U;
 	}
-	return s_Aes.HashCtxSize();
+	return Sha1HashCtxSize(s_Aes.HashCtxSize());
 }
 
 size_t Crypto::HashCtxAlign() const
@@ -198,7 +207,7 @@ size_t Crypto::HashCtxAlign() const
 	{
 		return 1U;
 	}
-	return s_Aes.HashCtxAlign();
+	return Sha1HashCtxAlign(s_Aes.HashCtxAlign());
 }
 
 CRYPTO_STATUS Crypto::HashInit(CRYPTO_HASH_ALG Alg, void *pHashCtx)
@@ -206,6 +215,10 @@ CRYPTO_STATUS Crypto::HashInit(CRYPTO_HASH_ALG Alg, void *pHashCtx)
 	if (!vbValid)
 	{
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Alg == CRYPTO_HASH_SHA1)
+	{
+		return Sha1HashInit(pHashCtx);
 	}
 	return s_Aes.HashInit(Alg, pHashCtx);
 }
@@ -216,6 +229,10 @@ CRYPTO_STATUS Crypto::HashUpdate(void *pHashCtx, const uint8_t *pMsg, size_t Len
 	{
 		return CRYPTO_STATUS_FAIL;
 	}
+	if (Sha1HashContext(pHashCtx))
+	{
+		return Sha1HashUpdate(pHashCtx, pMsg, Len);
+	}
 	return s_Aes.HashUpdate(pHashCtx, pMsg, Len);
 }
 
@@ -225,9 +242,14 @@ CRYPTO_STATUS Crypto::HashFinal(void *pHashCtx, uint8_t *pDigest)
 	{
 		if (pDigest != nullptr)
 		{
-			CryptoSecureWipe(pDigest, 32U);
+			CryptoSecureWipe(pDigest, Sha1HashContext(pHashCtx) ? 20U :
+				CryptoCc3xxSym::HashContextValid(pHashCtx) ? 32U : 0U);
 		}
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Sha1HashContext(pHashCtx))
+	{
+		return Sha1HashFinal(pHashCtx, pDigest);
 	}
 	return s_Aes.HashFinal(pHashCtx, pDigest);
 }

@@ -419,6 +419,11 @@ CRYPTO_STATUS CryptoSoftSha256Hash::Hash(CRYPTO_HASH_ALG Alg,
 }
 
 
+bool CryptoSoftSha256Hash::HashContextValid(const void *pHashCtx)
+{
+	return Sha256CtxLive(pHashCtx);
+}
+
 size_t CryptoSoftSha256Hash::HashCtxSize() const
 {
 	return SoftHashCtxSize();
@@ -454,11 +459,15 @@ __attribute__((weak)) CRYPTO_STATUS Crypto::Hash(CRYPTO_HASH_ALG Alg, const uint
 {
 	if (!vbValid)
 	{
-		if (pDigest != nullptr && Alg == CRYPTO_HASH_SHA256)
+		if (pDigest != nullptr)
 		{
-			Sha256Wipe(pDigest, 32U);
+			Sha256Wipe(pDigest, HashDigestSize(Alg));
 		}
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Alg == CRYPTO_HASH_SHA1)
+	{
+		return Sha1Hash(pMsg, Len, pDigest);
 	}
 	return SoftHash(Alg, pMsg, Len, pDigest);
 }
@@ -469,7 +478,7 @@ __attribute__((weak)) size_t Crypto::HashCtxSize() const
 	{
 		return 0U;
 	}
-	return SoftHashCtxSize();
+	return Sha1HashCtxSize(SoftHashCtxSize());
 }
 
 __attribute__((weak)) size_t Crypto::HashCtxAlign() const
@@ -478,7 +487,7 @@ __attribute__((weak)) size_t Crypto::HashCtxAlign() const
 	{
 		return 1U;
 	}
-	return SoftHashCtxAlign();
+	return Sha1HashCtxAlign(SoftHashCtxAlign());
 }
 
 __attribute__((weak)) CRYPTO_STATUS Crypto::HashInit(CRYPTO_HASH_ALG Alg, void *pHashCtx)
@@ -486,6 +495,10 @@ __attribute__((weak)) CRYPTO_STATUS Crypto::HashInit(CRYPTO_HASH_ALG Alg, void *
 	if (!vbValid)
 	{
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Alg == CRYPTO_HASH_SHA1)
+	{
+		return Sha1HashInit(pHashCtx);
 	}
 	return SoftHashInit(Alg, pHashCtx);
 }
@@ -496,6 +509,10 @@ __attribute__((weak)) CRYPTO_STATUS Crypto::HashUpdate(void *pHashCtx, const uin
 	{
 		return CRYPTO_STATUS_FAIL;
 	}
+	if (Sha1HashContext(pHashCtx))
+	{
+		return Sha1HashUpdate(pHashCtx, pMsg, Len);
+	}
 	return SoftHashUpdate(pHashCtx, pMsg, Len);
 }
 
@@ -505,9 +522,14 @@ __attribute__((weak)) CRYPTO_STATUS Crypto::HashFinal(void *pHashCtx, uint8_t *p
 	{
 		if (pDigest != nullptr)
 		{
-			Sha256Wipe(pDigest, 32U);
+			Sha256Wipe(pDigest, Sha1HashContext(pHashCtx) ? 20U :
+				Sha256CtxLive(pHashCtx) ? 32U : 0U);
 		}
 		return CRYPTO_STATUS_FAIL;
+	}
+	if (Sha1HashContext(pHashCtx))
+	{
+		return Sha1HashFinal(pHashCtx, pDigest);
 	}
 	return SoftHashFinal(pHashCtx, pDigest);
 }

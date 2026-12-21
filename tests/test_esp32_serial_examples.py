@@ -8,7 +8,7 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / 'RISCV/Espressif/ESP32C'
-CHIPS = ('ESP32C2', 'ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61')
+CHIPS = ('ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61')
 
 
 EXAMPLES = {'UartPrbsRxTest': 'uart/uart_prbs_rx.cpp', 'UartRetarget': 'uart/uart_retarget_demo.cpp', 'UartSlipPrbsTx': 'uart/uart_slip_prbs_tx.cpp', 'UartSlipPrbsRx': 'uart/uart_slip_prbs_rx.cpp', 'I2cMaster': 'i2c/i2c_master_demo.cpp', 'SpiMaster': 'spi/spi_master_demo.cpp'}
@@ -19,8 +19,7 @@ class SerialExamples(unittest.TestCase):
         for chip in CHIPS:
             examples = dict(EXAMPLES)
             examples['SpiMasterSlave'] = 'spi/spi_master_slave.cpp'
-            if chip != 'ESP32C2':
-                examples['I2cSlave'] = 'i2c/i2c_slave_demo.cpp'
+            examples['I2cSlave'] = 'i2c/i2c_slave_demo.cpp'
             if chip == 'ESP32C6':
                 examples['I2cMasterSlave'] = 'i2c/i2c_master_slave.cpp'
             for app, source in examples.items():
