@@ -369,8 +369,8 @@ portable `Wifi : NetIntrf` API and a managed
 On an ESP32-C6-DevKitC-1-N8 it has scanned, associated and obtained an address
 through DHCP (2026-12-21). The same day the
 [WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiHttpServer/README.md)
-example served its page and answered a ping; full-size frames and reconnection
-have not been run. ESP32-C3 Wi-Fi and ESP32-C5/C61 radios are not supported.
+example served its page and answered pings, 1400-byte payloads included;
+reconnection has not been run. ESP32-C3 Wi-Fi and ESP32-C5/C61 radios are not supported.
 
 ## RV32 TaktOS integration
 

@@ -356,8 +356,8 @@ exhaustion and recovery, broadcast TX, directed TX with ACK and probe
 responses. On 2026-12-21 `WifiStationDemo` scanned, associated on channel 11,
 completed the WPA2-Personal handshake with the IOsonata key exchange and
 obtained an address through DHCP, with CCMP done by the MAC in both
-directions. The same day `WifiHttpServer` served its page and answered a ping
-with a small payload. Not yet run on the board: full-size frames, loss of the
+directions. The same day `WifiHttpServer` served its page and answered pings
+with small and 1400-byte payloads. Not yet run on the board: loss of the
 access point and reconnection, key renewal, PMF, PSK-SHA256 and a second
 access point.
 

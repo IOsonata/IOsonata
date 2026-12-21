@@ -60,18 +60,18 @@ routes, so use a network that is trusted.
 
 Run on a C6 board on 2026-12-21, with an access point without PMF on channel 11:
 address by DHCP, the page and `/status` in a browser for several minutes, the
-LED button on the RGB LED, `ping -c 5` without loss, and a reset, after which
-the board got the same address and served the page again. Still to run, with a
-Release build, saving the complete console:
+LED button on the RGB LED, `ping -c 5` and `ping -c 20 -s 1400` without loss
+(1400-byte replies in 16 to 27 ms), and a reset, after which the board got the
+same address and served the page again. Still to run, with a Release build,
+saving the complete console:
 
-1. `ping -c 20 -s 1400 <address>`.
-2. Access point lost: switch it off, or take the board out of its range, for a
+1. Access point lost: switch it off, or take the board out of its range, for a
    minute. The console shows `Wi-Fi disconnected: reason=200` after 10 seconds
    and `Network down`. Once the access point is back, it shows
    `Open http://<address>/` and the page works without a reset. A phone hotspot
    on 2.4 GHz, WPA2-Personal, channel 1 to 11, can serve as an access point to
    switch off.
-3. Station restart: after the page has been served, disable DHCP on the access
+2. Station restart: after the page has been served, disable DHCP on the access
    point until the 30 second DHCP timeout, then enable it. Once the console
    shows `Open http://<address>/` again, the page must answer within a few
    seconds.
