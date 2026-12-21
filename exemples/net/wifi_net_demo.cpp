@@ -38,6 +38,7 @@ static SockIntrf s_Socket;
 static TimerDev_t *s_pTimer;
 static WifiDemoState s_State;
 static uint32_t s_Since;
+static uint8_t s_Channel;
 static bool s_IpStarted;
 static bool s_LinkLost;
 static bool s_StationStopped;
@@ -159,6 +160,7 @@ static void StationEvent(WifiDev_t *, WIFI_EVT Event, const WifiEvtData_t *pData
 			{
 				s_State = WIFI_DEMO_DHCP;
 				s_Since = NetDemoNow();
+				s_Channel = pData->Channel;
 				SysLogPrintf(SysLogGet(), "Wi-Fi connected: channel=%u; waiting for DHCP\r\n",
 					pData->Channel);
 			}
@@ -182,6 +184,11 @@ static void StationEvent(WifiDev_t *, WIFI_EVT Event, const WifiEvtData_t *pData
 bool NetDemoCustomReady()
 {
 	return s_State == WIFI_DEMO_ONLINE && !s_LinkLost && s_IpStarted && IpReady();
+}
+
+uint8_t WifiNetDemoChannel()
+{
+	return NetDemoCustomReady() ? s_Channel : 0;
 }
 
 bool NetDemoCustomConnected()

@@ -213,10 +213,10 @@ static void Process(unsigned Elapsed = 0)
 static void Address()
 {
 	Event(WIFI_EVT_CONNECTED);
-	assert(!NetDemoCustomReady());
+	assert(!NetDemoCustomReady() && WifiNetDemoChannel() == 0);
 	s_Address = true;
 	Process();
-	assert(NetDemoCustomReady());
+	assert(NetDemoCustomReady() && WifiNetDemoChannel() == 6);
 }
 
 static void Open(bool Datagram)
@@ -255,7 +255,7 @@ int main()
 	inits = s_Inits;
 	connects = s_Connects;
 	Event(WIFI_EVT_DISCONNECTED);
-	assert(!NetDemoCustomReady() && !NetDemoCustomConnected());
+	assert(!NetDemoCustomReady() && !NetDemoCustomConnected() && WifiNetDemoChannel() == 0);
 	assert(s_Inits == inits && s_Connects == connects); // Callback issued no commands.
 	NetDemoCustomClose();
 	Process();

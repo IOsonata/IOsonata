@@ -680,6 +680,8 @@ on `SockIntrf`. It knows nothing of Ethernet: a network needs only a `SockIntrf`
 port that implements `SockIntrfListen`. The application gives a table of routes
 and the memory; it uses no heap. `exemples/net/http_server.cpp` is the example,
 with the projects `EthernetHttpServer` for NUCLEO-H753ZI and LPCXpresso54628.
+`board.h` selects the network: `WIFI_DEVNO` for the Wi-Fi station, with the Wi-Fi
+setup of the other network examples, Ethernet otherwise.
 
 ```cpp
 static void StatusHandler(const HttpRequest_t *pReq, HttpResponse_t *pRsp, void *pCtx)
@@ -733,7 +735,8 @@ How it behaves:
 - A pass sends at most one TCP window, about 5.8 KB, so the time between
   `Process` calls sets the rate. At 10 ms that is about 580 KB/s.
 - When the network goes down, connections end and the server takes new ones when
-  it returns, with nothing for the application to do.
+  it returns, with nothing for the application to do. That includes the IP service
+  closed and started again, as the Wi-Fi setup does after a timeout or a fault.
 
 It is plain HTTP, with no TLS and no authentication. Anyone reaching the port can
 call the routes, so use it only on a network that is trusted. Not supported:

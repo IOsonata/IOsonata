@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @example	http_server.cpp
 
-@brief	Small web server on Ethernet.
+@brief	Small web server on Ethernet or Wi-Fi.
 
 Gets an address by DHCP and shows it on the console. Open that address in a
 browser. The page comes from flash, its script reads /status once a second and
@@ -11,8 +11,10 @@ its button toggles the first LED of the board. From a computer:
 	curl "http://<address>/hello?name=Hoan"
 	curl -X POST http://<address>/led
 
-The server knows nothing of Ethernet: it works on SockIntrf. Another network
-needs only its own start up in NetworkStart and a SockIntrf that can listen.
+The server knows nothing of Ethernet: it works on SockIntrf. board.h selects the
+network: the Wi-Fi station when it defines WIFI_DEVNO, with the access point in
+wifi_config.h, Ethernet otherwise. Another network needs only its own start up
+in NetworkStart and a SockIntrf that can listen.
 Anyone reaching the port can use these routes. It is plain HTTP, for a network
 that is trusted.
 
@@ -56,7 +58,12 @@ SOFTWARE.
 #include "net/ip.h"
 #include "syslog.h"
 #include "board.h"
+#ifdef WIFI_DEVNO
+#include "net_demo.h"
+#include "wifi_net_demo.h"
+#endif
 
+// Ethernet only. The Wi-Fi setup of the network examples always uses DHCP.
 #ifndef HTTP_DEMO_DHCP
 #define HTTP_DEMO_DHCP			true
 #endif
@@ -67,11 +74,26 @@ SOFTWARE.
 #define HTTP_DEMO_GATEWAY		{192, 168, 1, 1}
 #endif
 
+// Timer of the IP service and of the pump
+#ifndef IP_TIMER_DEVNO
+#define IP_TIMER_DEVNO			ETHERNET_TIMER_DEVNO
+#endif
+
 // Timer triggers
 #define HTTP_DEMO_TRIG_NETWORK	0
+#ifdef HTTP_DEMO_PUMP_TIMER_DEVNO
+// A board whose timers have one trigger gives the pump a timer of its own
+#define HTTP_DEMO_TRIG_PUMP		0
+#else
 #define HTTP_DEMO_TRIG_PUMP		1
+#endif
 // The server sends at most one TCP window per pass, about 5.8 KB
 #define HTTP_DEMO_PUMP_MS		10
+
+#ifdef WIFI_DEVNO
+// Wait before the Wi-Fi station is started again after a failed start
+#define HTTP_DEMO_RETRY_MS		30000U
+#endif
 
 #define HTTP_DEMO_NBCONN		2
 // The longest request. What it leaves free is for a handler to build its response.
@@ -106,11 +128,20 @@ static const SysLogCfg_t s_LogCfg = {
 	.bBlocking = false,
 };
 static const TimerCfg_t s_TimerCfg = {
-	.DevNo = ETHERNET_TIMER_DEVNO,
+	.DevNo = IP_TIMER_DEVNO,
 	.ClkSrc = TIMER_CLKSRC_DEFAULT,
 	.Freq = 100000,
 	.IntPrio = 6,
 };
+#ifdef HTTP_DEMO_PUMP_TIMER_DEVNO
+static const TimerCfg_t s_PumpTimerCfg = {
+	.DevNo = HTTP_DEMO_PUMP_TIMER_DEVNO,
+	.ClkSrc = TIMER_CLKSRC_DEFAULT,
+	.Freq = 100000,
+	.IntPrio = 6,
+};
+#endif
+#ifndef WIFI_DEVNO
 static const IOPinCfg_t s_EthernetPins[] = ETHERNET_PINS;
 static const EthernetCfg_t s_EthernetCfg = {
 	.DevNo = 0,
@@ -129,13 +160,22 @@ static const IpCfg_t s_IpCfg = {
 	.Dns = HTTP_DEMO_GATEWAY,
 	.bDhcp = HTTP_DEMO_DHCP,
 };
+#endif
 #ifdef LED_PINS_MAP
 static const IOPinCfg_t s_Leds[] = LED_PINS_MAP;
 #endif
 
 static UART s_Uart;
 static TimerDev_t s_Timer;
+#ifdef HTTP_DEMO_PUMP_TIMER_DEVNO
+static TimerDev_t s_PumpTimer;
+#endif
+#ifdef WIFI_DEVNO
+static uint32_t s_WifiRetry;
+static bool s_WifiStarted;
+#else
 static Ethernet s_Ethernet;
+#endif
 static HttpServer s_Http;
 static uint32_t s_Requests;
 static bool s_WasReady;
@@ -173,9 +213,15 @@ static void StatusHandler(const HttpRequest_t *pReq, HttpResponse_t *pRsp, void 
 	IpAddress(addr);
 	pRsp->pType = "application/json";
 	pRsp->pHeaders = "Cache-Control: no-store\r\n";
+#ifdef WIFI_DEVNO
+	HttpPrintf(pRsp, "{\"uptime_ms\":%lu,\"requests\":%lu,\"address\":\"%u.%u.%u.%u\",\"wifi_channel\":%u}\n",
+			   (unsigned long)TimerGetMilisecond(&s_Timer), (unsigned long)s_Requests,
+			   addr[0], addr[1], addr[2], addr[3], (unsigned)WifiNetDemoChannel());
+#else
 	HttpPrintf(pRsp, "{\"uptime_ms\":%lu,\"requests\":%lu,\"address\":\"%u.%u.%u.%u\",\"link_mbps\":%lu}\n",
 			   (unsigned long)TimerGetMilisecond(&s_Timer), (unsigned long)s_Requests,
 			   addr[0], addr[1], addr[2], addr[3], (unsigned long)(s_Ethernet.Rate() / 1000000UL));
+#endif
 }
 
 static void HelloHandler(const HttpRequest_t *pReq, HttpResponse_t *pRsp, void *pCtx)
@@ -221,14 +267,56 @@ static const HttpServerCfg_t s_HttpCfg = {
 	.Timeout = 0,
 };
 
+#ifdef WIFI_DEVNO
+// The clock of the Wi-Fi setup shared with the other network examples
+uint32_t NetDemoNow()
+{
+	return (uint32_t)TimerGetMilisecond(&s_Timer);
+}
+
+// Starts the Wi-Fi station and the IP service on it
+static void WifiStart(void)
+{
+	s_WifiStarted = NetDemoCustomInit(&s_Timer);
+	// The start can take a while. The wait before a retry counts from its end.
+	s_WifiRetry = NetDemoNow();
+	if (s_WifiStarted == false)
+	{
+		SysLogPrintf(SysLogGet(), "Wi-Fi start failed, retry in 30 s\r\n");
+	}
+}
+
+// Connects, gets the address by DHCP and connects again after a loss. A loss
+// can close the IP service and start it again: the server then takes new
+// connections once the service is back.
+static void NetworkProcess(void)
+{
+	if (s_WifiStarted)
+	{
+		NetDemoCustomProcess(NetDemoNow());
+	}
+	else if ((uint32_t)(NetDemoNow() - s_WifiRetry) >= HTTP_DEMO_RETRY_MS)
+	{
+		WifiStart();
+	}
+}
+#endif
+
 static void Pump(uint32_t Evt, void *pCtx)
 {
 	(void)Evt;
 	(void)pCtx;
 	s_PumpQueued = false;
+#ifdef WIFI_DEVNO
+	NetworkProcess();
+#endif
 	s_Http.Process(TimerGetMilisecond(&s_Timer));
 
+#ifdef WIFI_DEVNO
+	const bool ready = NetDemoCustomReady();
+#else
 	const bool ready = IpReady();
+#endif
 
 	if (ready != s_WasReady)
 	{
@@ -260,6 +348,12 @@ static void PumpTimer(TimerDev_t *pTimer, int TrigNo, void *pCtx)
 
 static bool NetworkStart(void)
 {
+#ifdef WIFI_DEVNO
+	// The pump starts the station again after a failure, so the server starts anyway
+	WifiStart();
+
+	return true;
+#else
 	if (s_Ethernet.Init(s_EthernetCfg) == false)
 	{
 		SysLogPrintf(SysLogGet(), "Ethernet initialization failed\r\n");
@@ -274,6 +368,7 @@ static bool NetworkStart(void)
 	}
 
 	return true;
+#endif
 }
 
 int main()
@@ -292,8 +387,14 @@ int main()
 	{
 		SysLogPrintf(SysLogGet(), "Web server not started\r\n");
 	}
+#ifdef HTTP_DEMO_PUMP_TIMER_DEVNO
+	else if (TimerInit(&s_PumpTimer, &s_PumpTimerCfg) == false ||
+			 msTimerEnableTrigger(&s_PumpTimer, HTTP_DEMO_TRIG_PUMP, HTTP_DEMO_PUMP_MS,
+								  TIMER_TRIG_TYPE_CONTINUOUS, PumpTimer, nullptr) == 0)
+#else
 	else if (msTimerEnableTrigger(&s_Timer, HTTP_DEMO_TRIG_PUMP, HTTP_DEMO_PUMP_MS,
 								  TIMER_TRIG_TYPE_CONTINUOUS, PumpTimer, nullptr) == 0)
+#endif
 	{
 		SysLogPrintf(SysLogGet(), "Timer trigger failed\r\n");
 	}
