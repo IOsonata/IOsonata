@@ -35,6 +35,7 @@ TX_LIFETIME = 0x8000f001
 TX_COLLISION = 0x8000f002
 TX_ATTEMPTS = 7
 HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'test_tx_result', 'test_receive',
+         'test_send_now', 'test_complete',
          'test_link', 'test_send', 'test_read', 'test_stop', 'test_disconnect', 'test_scan', 'test_scan_results',
          'test_ip_start', 'test_ip_tick', 'test_ip_ready', 'test_ip_address', 'test_ip_udp_open',
          'test_ip_tcp_open', 'test_ip_udp_send', 'test_ip_tcp_send', 'test_ip_udp_read', 'test_ip_tcp_read', 'test_ip_close')
@@ -1314,6 +1315,30 @@ def ampdu_check(elf):
     m.call('test_done', 0)
     assert [g[2] for g in mpdus()] == [91, 92]
     assert m.call('test_stop') == 1
+    # The queue drains while it fills, with no foreground pass in between: a
+    # frame entering an empty queue goes to the MAC at once, a failed one goes
+    # again from its completion, and the frames queued while one is in flight
+    # go as one A-MPDU from its completion
+    start()
+    align()
+
+    def send_now(n):
+        m.put('test_packet', ethernet(n))
+        assert m.call('test_send_now', 74) == 74, n
+
+    count = m.get('test_tx_count')
+    send_now(0x60)
+    assert m.get('test_tx_count') == count + 1 and payload() == 0x60 and m.tx()[1] & 8 == 0
+    m.call('test_complete', TX_NO_ACK)
+    assert m.get('test_tx_count') == count + 2 and payload() == 0x60 and m.tx()[1] & 8
+    for n in range(0x61, 0x67):
+        send_now(n)
+    assert m.get('test_tx_count') == count + 2
+    m.call('test_complete', 0)
+    assert m.get('test_tx_count') == count + 3 and sends() == 1
+    assert [g[2] for g in mpdus()] == list(range(0x61, 0x67))
+    all_acked()
+    assert empty() and m.call('test_stop') == 1
     # No HT: no request
     connect(ht=False)
     for n in range(3):
@@ -1324,7 +1349,8 @@ def ampdu_check(elf):
     assert m.call('test_stop') == 1
     print('A-MPDU send: ADDBA request on a burst, A-MPDU of the frames waiting, block ack, part '
           'acknowledged, not answered, block ack request after a frame given up, longest A-MPDU, '
-          'queue wrap, DELBA, buffer size, refused, no response, PMF, no HT PASS')
+          'queue wrap, DELBA, buffer size, refused, no response, PMF, queue draining while it '
+          'fills, no HT PASS')
 
 
 def rx_diagnostics_check(elf):

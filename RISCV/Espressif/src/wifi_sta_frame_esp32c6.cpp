@@ -220,6 +220,7 @@ static MacEngine *s_pMac;
 static void BaEnd(StaBa_t *pBa);
 static void BaDiscard(void);
 static void BaExpire(StaBa_t *pBa);
+static void TxStart(void);
 
 static void Wipe(void *pData, size_t Length)
 {
@@ -788,6 +789,7 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 	tx->bBase = Eapol;
 	tx->EapolLength = Eapol ? Length - 14 : 0;
 	CFifoPut(s_TxFifo);
+	TxStart();
 	return 0;
 }
 
@@ -811,6 +813,7 @@ bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Leng
 	tx->bCcmp = ProtectFrame;
 	tx->bBase = true;
 	CFifoPut(s_TxFifo);
+	TxStart();
 	return true;
 }
 
@@ -982,24 +985,15 @@ static void TxBar(void)
 	}
 }
 
-void Esp32WifiFrameProcess(void)
+// Sends what is at the head of the queue when the MAC is free. Called when a
+// frame enters the queue and when a transmission completes, so the queue
+// drains while it fills.
+static void TxStart(void)
 {
 	StaTx_t *tx;
 	WIFI_MAC_RATE rate;
 	uint16_t duration;
-	unsigned i;
 
-	for (i = 0; i < STA_BA_COUNT; i++)
-	{
-		if (s_Ba[i].bActive && s_Ba[i].Held && (uint64_t)Esp32WifiTime() >= s_Ba[i].Deadline)
-		{
-			BaExpire(&s_Ba[i]);
-		}
-	}
-	if (s_TxBa.State == STA_TXBA_ASKED && (uint64_t)Esp32WifiTime() >= s_TxBa.Deadline)
-	{
-		s_TxBa.State = STA_TXBA_OFF;
-	}
 	if (s_Busy || WifiMacPacketBusy())
 	{
 		return;
@@ -1040,6 +1034,24 @@ void Esp32WifiFrameProcess(void)
 	{
 		Esp32WifiStaFail(1);
 	}
+}
+
+void Esp32WifiFrameProcess(void)
+{
+	unsigned i;
+
+	for (i = 0; i < STA_BA_COUNT; i++)
+	{
+		if (s_Ba[i].bActive && s_Ba[i].Held && (uint64_t)Esp32WifiTime() >= s_Ba[i].Deadline)
+		{
+			BaExpire(&s_Ba[i]);
+		}
+	}
+	if (s_TxBa.State == STA_TXBA_ASKED && (uint64_t)Esp32WifiTime() >= s_TxBa.Deadline)
+	{
+		s_TxBa.State = STA_TXBA_OFF;
+	}
+	TxStart();
 }
 
 const Esp32WifiFrameStats_t *Esp32WifiFrameStats(void)
@@ -1152,7 +1164,7 @@ static void BarDone(uint32_t Result)
 	}
 }
 
-void Esp32WifiFrameTxDone(uint32_t Result, bool)
+static void TxComplete(uint32_t Result)
 {
 	StaTx_t *tx;
 	bool failed;
@@ -1183,7 +1195,7 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 	if (failed && tx->Attempts < STA_TX_ATTEMPTS && Resend(Result))
 	{
 		// The same frame, sequence number included, with the Retry bit.
-		// Esp32WifiFrameProcess submits it again.
+		// TxStart submits it again.
 		tx->Frame[1] |= 0x08;
 		s_Busy = false;
 		return;
@@ -1204,6 +1216,13 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 	CFifoRelease(s_TxFifo, 1);
 	s_Busy = false;
 	TxRelease();
+}
+
+void Esp32WifiFrameTxDone(uint32_t Result, bool)
+{
+	TxComplete(Result);
+	// The next frame, or this one again, goes as soon as the MAC is free
+	TxStart();
 }
 
 static bool Bip(const uint8_t *pFrame, size_t Length)

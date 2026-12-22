@@ -434,6 +434,26 @@ void test_pump(void)
 	Esp32WifiProcess();
 	AppEvtHandlerExec();
 }
+// The frame handed to the station with no foreground pass after it: it goes to
+// the MAC at once when the MAC is free
+int test_send_now(unsigned Length)
+{
+	int result;
+
+	if (!DeviceIntrfStartTx(&s_Dev.DevIntrf, 0))
+	{
+		return 0;
+	}
+	result = s_Dev.DevIntrf.TxData(&s_Dev.DevIntrf, test_packet, Length);
+	DeviceIntrfStopTx(&s_Dev.DevIntrf);
+	return result;
+}
+// Completion with no foreground pass after it: the station sends the next
+// frame from the completion
+void test_complete(unsigned Result)
+{
+	Complete(Result);
+}
 void test_done(unsigned Failed)
 {
 	Complete(Failed ? 0x1000 : 0);
