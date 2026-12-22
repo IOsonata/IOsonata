@@ -56,6 +56,29 @@ int Esp32WifiFrameBlockAckReply(uint8_t Token, uint16_t Status, uint16_t Params)
 // The AP ends the agreement for the QoS data of TID that the station sends.
 // False if there is none.
 bool Esp32WifiFrameBlockAckSentEnd(unsigned Tid);
+// Transmit counters of the station from the association, for the console.
+// Detail: the first ESP32_WIFI_AMPDU_DETAIL A-MPDUs, filled at completion.
+#define ESP32_WIFI_AMPDU_DETAIL 6
+typedef struct {
+	uint16_t Start;			// Sequence number of the first MPDU
+	uint16_t Count;			// MPDUs, zero until the A-MPDU completed
+	uint32_t Result;		// Completion result of the MAC
+	uint16_t Ssn;			// Block ack: starting sequence number
+	bool bAnswered;			// A block ack came
+	uint64_t Bitmap;		// Block ack: bit n for Ssn + n
+} Esp32WifiAmpduDetail_t;
+typedef struct {
+	uint32_t Sent;			// Transmissions of one frame, block ack requests excluded
+	uint32_t Refused;		// Frames refused, transmit queue full
+	uint32_t Ampdu;			// A-MPDUs sent
+	uint32_t AmpduMpdu;		// MPDUs in them
+	uint32_t AmpduAcked;	// MPDUs in a block ack
+	uint32_t AmpduMissed;	// A-MPDUs without a block ack
+	uint32_t Bar;			// Block ack requests sent
+	uint32_t GivenUp;		// Frames given up after their last transmission
+	Esp32WifiAmpduDetail_t Detail[ESP32_WIFI_AMPDU_DETAIL];
+} Esp32WifiFrameStats_t;
+const Esp32WifiFrameStats_t *Esp32WifiFrameStats(void);
 void Esp32WifiFrameClear(void);
 void Esp32WifiFrameRx(const WifiMacRxView_t *pView);
 void Esp32WifiFrameTxDone(uint32_t Result, bool Ack);

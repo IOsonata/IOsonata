@@ -32,6 +32,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include <stddef.h>
 #include <string.h>
 #include "syslog.h"
 #include "phy_esp32.h"
@@ -50,6 +51,8 @@ SOFTWARE.
 #define STA_STATUS_DECLINED 37
 // HT Capabilities Info: Short GI for 20 MHz
 #define STA_HT_SHORT_GI 0x20
+// Transmit counters on the console at most this often, when they changed
+#define STA_TX_LOG_US 2000000ULL
 
 enum StaState {
 	STA_IDLE, STA_SCAN, STA_SELECT, STA_AUTH, STA_ASSOC, STA_WPA, STA_ONLINE,
@@ -98,6 +101,9 @@ static bool s_Probed;
 static bool s_Leaving;
 static bool s_LeaveSent;
 static uint64_t s_LeaveDeadline;
+static uint64_t s_TxLogTime;
+static Esp32WifiFrameStats_t s_TxLogged;	// Counters last printed
+static unsigned s_AmpduLogged;			// A-MPDU detail lines printed
 // HT Capabilities element of the association request: 20 MHz, SM power save
 // disabled, short guard interval, no STBC, LDPC or greenfield, maximum
 // A-MSDU 3839 bytes; A-MPDU up to 16383 bytes, no MPDU spacing (the block ack
@@ -496,6 +502,8 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 			wmm = nullptr;
 		}
 		Esp32WifiFrameAssociated(wmm != nullptr, wmm ? mcs : 0, shortGi, ampdu);
+		s_TxLogged = {};
+		s_AmpduLogged = 0;
 		if (wmm)
 		{
 			Esp32WifiFrameWmm(wmm);
@@ -719,6 +727,42 @@ static bool SendAssociation(void)
 	return Esp32WifiFrameManagement(0, body, length, false);
 }
 
+// The first A-MPDUs one by one with their block ack, then the transmit
+// counters when they changed
+static void TxLog(uint64_t Now)
+{
+	const Esp32WifiFrameStats_t *stats = Esp32WifiFrameStats();
+	const Esp32WifiAmpduDetail_t *detail;
+
+	while (s_AmpduLogged < ESP32_WIFI_AMPDU_DETAIL && stats->Detail[s_AmpduLogged].Count)
+	{
+		detail = &stats->Detail[s_AmpduLogged];
+		s_AmpduLogged++;
+		if (detail->bAnswered)
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU %u: %u MPDUs from %u, block ack %u %08x%08x\r\n",
+				s_AmpduLogged, detail->Count, detail->Start, detail->Ssn,
+				(unsigned)(detail->Bitmap >> 32), (unsigned)detail->Bitmap);
+		}
+		else
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU %u: %u MPDUs from %u, no block ack, result %08x\r\n",
+				s_AmpduLogged, detail->Count, detail->Start, (unsigned)detail->Result);
+		}
+	}
+	if (Now < s_TxLogTime || !memcmp(&s_TxLogged, stats, offsetof(Esp32WifiFrameStats_t, Detail)))
+	{
+		return;
+	}
+	s_TxLogTime = Now + STA_TX_LOG_US;
+	memcpy(&s_TxLogged, stats, offsetof(Esp32WifiFrameStats_t, Detail));
+	SysLogPrintf(SysLogGet(), "Wi-Fi TX: %u frames, %u A-MPDU with %u MPDUs, %u in block ack, "
+		"%u without block ack, %u block ack requests, %u given up, %u refused\r\n",
+		(unsigned)stats->Sent, (unsigned)stats->Ampdu, (unsigned)stats->AmpduMpdu,
+		(unsigned)stats->AmpduAcked, (unsigned)stats->AmpduMissed, (unsigned)stats->Bar,
+		(unsigned)stats->GivenUp, (unsigned)stats->Refused);
+}
+
 bool Esp32WifiStaPending(void)
 {
 	return s_Status.bOwned && (s_Failure || s_PublishLink || s_QueryStart ||
@@ -760,6 +804,10 @@ void Esp32WifiStaProcess(void)
 		return;
 	}
 	Esp32WifiFrameProcess();
+	if (s_State == STA_ONLINE)
+	{
+		TxLog(now);
+	}
 	if (s_Leaving)
 	{
 		Esp32WifiLink(s_pDev, false);

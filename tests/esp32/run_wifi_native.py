@@ -1081,6 +1081,7 @@ def ampdu_check(elf):
     # packet numbers in that order, the duration of a block ack at the rate,
     # the spacing of the AP (4 us, code 5) at the rate, AC_BE.
     start()
+    log = m.get('test_log_len')
     align()
     send(10)
     for n in range(11, 16):
@@ -1096,6 +1097,9 @@ def ampdu_check(elf):
     assert m.get('test_tx_aifsn') == 3 and m.get('test_tx_backoff') < 16
     block_ack(first, *range(first, first + 5))
     assert empty() and sends() == 1
+    # Console: each of the first A-MPDUs with its block ack, then the counters
+    assert (b'Wi-Fi A-MPDU 1: 5 MPDUs from %d, block ack %d 000000000000001f\r\n' % (first, first)) in logged(log), logged(log)
+    assert b'Wi-Fi TX: ' in logged(0), logged(0)
     # Part acknowledged: the others again, with the Retry bit, their sequence
     # and packet numbers; the acknowledged ones not again
     align()
@@ -1112,6 +1116,8 @@ def ampdu_check(elf):
     assert [g[:3] for g in again] == [g[:3] for g in got[1::2]] and all(g[3] for g in again)
     block_ack(s + 1, s + 1, s + 3)
     assert empty()
+    assert (b'Wi-Fi A-MPDU 2: 4 MPDUs from %d, block ack %d 0000000000000005\r\n' % (s, s)) in logged(log)
+    assert (b'Wi-Fi A-MPDU 3: 2 MPDUs from %d, block ack %d 0000000000000005\r\n' % (s + 1, s + 1)) in logged(log)
     # Not answered: all again with the Retry bit. A block ack for other
     # sequence numbers acknowledges none of them: after two transmissions at
     # the rate, the frames go at the rate below (AARF ladder): in an A-MPDU at
@@ -1125,6 +1131,7 @@ def ampdu_check(elf):
     got = mpdus()
     rate = m.get('test_tx_rate')
     m.call('test_tx_result', TX_NO_ACK)
+    assert (b'Wi-Fi A-MPDU 4: 3 MPDUs from %d, no block ack, result %08x\r\n' % (s, TX_NO_ACK)) in logged(log), logged(log)
     again = mpdus()
     assert sends() == 5 and [g[:2] for g in again] == [g[:2] for g in got] and all(g[3] for g in again)
     block_ack(s + 100, s + 100)

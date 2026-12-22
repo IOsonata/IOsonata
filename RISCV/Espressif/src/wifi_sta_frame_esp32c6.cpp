@@ -188,6 +188,7 @@ static StaTx_t *s_Ampdu[WIFI_MAC_AMPDU_COUNT];	// A-MPDU being sent
 static unsigned s_AmpduCount;
 static uint8_t s_Bar[20];		// Block ack request being sent
 static bool s_BarBusy;
+static Esp32WifiFrameStats_t s_TxStats;
 static uint8_t s_Plain[STA_FRAME_MAX];
 static uint8_t s_Mac[6];
 static uint8_t s_Bssid[6];
@@ -494,6 +495,7 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 
 void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs, bool ShortGi, uint8_t AmpduParams)
 {
+	s_TxStats = {};
 	s_TxBa.State = STA_TXBA_NONE;
 	s_TxBa.Spacing = (AmpduParams >> 2) & 7;
 	s_TxBa.LengthExp = AmpduParams & 3;
@@ -759,10 +761,14 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 
 	if (!s_pMac || !pData || Length < 14 || Length > NET_INTRF_FRAME_SIZE ||
 		!Esp32WifiStaAssociated() || (!Eapol && !Esp32WifiStaAuthorized()) ||
-		CFifoAvail(s_TxFifo) < (Eapol ? 1 : 2) ||
 		memcmp(pData + 6, s_Mac, 6) ||
 		(Eapol && (pData[12] != 0x88 || pData[13] != 0x8E)))
 	{
+		return -1;
+	}
+	if (CFifoAvail(s_TxFifo) < (Eapol ? 1 : 2))
+	{
+		s_TxStats.Refused++;
 		return -1;
 	}
 	if (s_Ht && !Eapol && s_TxBa.State == STA_TXBA_NONE && CFifoUsed(s_TxFifo) >= 1 &&
@@ -911,6 +917,8 @@ static bool TxAmpdu(void)
 	{
 		s_AmpduCount = count;
 		s_Busy = true;
+		s_TxStats.Ampdu++;
+		s_TxStats.AmpduMpdu += count;
 	}
 	else
 	{
@@ -945,6 +953,7 @@ static void TxBar(void)
 	{
 		s_BarBusy = true;
 		s_Busy = true;
+		s_TxStats.Bar++;
 	}
 	else
 	{
@@ -1000,11 +1009,17 @@ void Esp32WifiFrameProcess(void)
 	if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, rate, Backoff(tx), Edca(tx)->Aifsn))
 	{
 		s_Busy = true;
+		s_TxStats.Sent++;
 	}
 	else
 	{
 		Esp32WifiStaFail(1);
 	}
+}
+
+const Esp32WifiFrameStats_t *Esp32WifiFrameStats(void)
+{
+	return &s_TxStats;
 }
 
 bool Esp32WifiFramePending(void)
@@ -1043,6 +1058,7 @@ static void TxRelease(void)
 static void AmpduDone(uint32_t Result)
 {
 	StaTx_t *tx;
+	Esp32WifiAmpduDetail_t *detail;
 	uint64_t bitmap = 0;
 	uint16_t ssn = 0;
 	unsigned reason = (Result >> 12) & 15U;
@@ -1053,6 +1069,17 @@ static void AmpduDone(uint32_t Result)
 	bool first = s_Ampdu[0]->Attempts == 0 && s_Ampdu[0]->Rate == s_Rate;
 
 	answered = reason == 0 && WifiMacPacketBlockAck(&ssn, &bitmap);
+	if (s_TxStats.Ampdu && s_TxStats.Ampdu <= ESP32_WIFI_AMPDU_DETAIL)
+	{
+		detail = &s_TxStats.Detail[s_TxStats.Ampdu - 1];
+		detail->Start = TxSequence(s_Ampdu[0]->Frame);
+		detail->Count = (uint16_t)s_AmpduCount;
+		detail->Result = Result;
+		detail->Ssn = ssn;
+		detail->bAnswered = answered;
+		detail->Bitmap = bitmap;
+	}
+	s_TxStats.AmpduMissed += answered ? 0 : 1;
 	for (i = 0; i < s_AmpduCount; i++)
 	{
 		tx = s_Ampdu[i];
@@ -1060,6 +1087,7 @@ static void AmpduDone(uint32_t Result)
 		if (answered && offset < 64 && ((bitmap >> offset) & 1U))
 		{
 			acked++;
+			s_TxStats.AmpduAcked++;
 		}
 		else
 		{
@@ -1070,6 +1098,7 @@ static void AmpduDone(uint32_t Result)
 				continue;
 			}
 			s_TxBa.bBar = true;
+			s_TxStats.GivenUp++;
 		}
 		tx->bAcked = true;
 		TxBaDone(TxSequence(tx->Frame));
@@ -1134,6 +1163,7 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 		s_Busy = false;
 		return;
 	}
+	s_TxStats.GivenUp += failed ? 1 : 0;
 	if (tx->EapolLength)
 	{
 		Esp32WifiStaEapolDone(tx->Frame + HeaderLength(tx->Frame) + (tx->bCcmp ? 8 : 0) + 8,
