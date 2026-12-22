@@ -132,8 +132,8 @@ def check(path):
             m.cpu.mem_write(INPUT, plain)
             m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7, 2)
             assert m.result()
-            txdesc = m.dma + COUNT * 12 + COUNT * (CAPACITY + 4)
-            txbuf = txdesc + 12
+            txdesc = m.txdesc
+            txbuf = m.txbuf
             assert m.word(BASE + 0x1488) == (4 << 17) | (len(plain) + 12)
             assert m.word(txdesc) == 0xc0000000 | ((len(plain) + 20) << 14) | CAPACITY
             assert bytes(m.cpu.mem_read(txbuf + 8, len(plain) + 12)) == plain + bytes(12)
@@ -160,8 +160,8 @@ def check(path):
         m.cpu.mem_write(INPUT, plain)
         m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7, 2)
         assert m.result()
-        txdesc = m.dma + COUNT * 12 + COUNT * (CAPACITY + 4)
-        txbuf = txdesc + 12
+        txdesc = m.txdesc
+        txbuf = m.txbuf
         assert m.word(BASE + 0x1488) == (4 << 17) | (len(plain) + 12)
         assert bytes(m.cpu.mem_read(txbuf + 8, len(plain) + 12)) == plain + bytes(12)
         m.put(BASE + 0xcb8, 1)
@@ -174,6 +174,42 @@ def check(path):
         shifted = struct.pack('<H', 0x4188) + shifted[2:]
         m.cpu.mem_write(INPUT, shifted)
         m.call('WifiMacPacketTx', INPUT, len(shifted), 1, 1, 0, 7, 2)
+        assert not m.result()
+
+    # A-MPDU of QoS data with CCMP by the MAC: pairwise key selector in the
+    # PLCP word, the MIC and FCS reserved after each MPDU. One without the
+    # CCMP header in place is refused.
+    if any(name.startswith('_Z20WifiMacPacketTxAmpdu') for name in m.symbols):
+        frames, table, offset = [], b'', 0
+        for n, length in enumerate((40, 1000, 7)):
+            header = struct.pack('<HH', 0x4188, 48) + AP + STA + AP + struct.pack('<H', (20 + n) << 4) + b'\0\0'
+            frames.append(header + bytes((1 + n, 0, 0, 0x20)) + bytes(4) + bytes((i * 7 + n) & 255 for i in range(length)))
+        for f in frames:
+            m.cpu.mem_write(INPUT + 0x800 + offset, f)
+            table += struct.pack('<II', INPUT + 0x800 + offset, len(f))
+            offset += (len(f) + 3) & ~3
+        m.cpu.mem_write(INPUT, table)
+        m.call('WifiMacPacketTxAmpdu', INPUT, 3, 1, 0x17, 7, 2, 0)
+        assert m.result()
+        assert m.word(BASE + 0x1488) == (1 << 25) | (0x17 << 12) | (4 << 17)
+        offset = 0
+        for i, f in enumerate(frames):
+            wire = len(f) + 12
+            size = (wire + 8 + 3) & ~3
+            assert m.word(m.txdesc + 12 * i) == 0x80000000 | ((i == 2) << 30) | ((wire + 8) << 14) | size
+            dma = bytes(m.cpu.mem_read(m.txbuf + offset, size))
+            assert dma[:8] == struct.pack('<II', wire | (20 + i) << 16, 0) and dma[8:8 + len(f)] == f
+            assert dma[8 + len(f):] == bytes(size - 8 - len(f))
+            offset += size
+        m.put(BASE + 0xcb8, 1)
+        m.put(BASE + 0x14e8, 0)
+        m.raw |= TX
+        m.interrupt()
+        m.dispatch()
+        m.call('WifiMacPacketCheckStatus')
+        shifted = frames[1][:26] + bytes(4) + frames[1][30:]
+        m.cpu.mem_write(INPUT + 0x800 + ((len(frames[0]) + 3) & ~3), shifted)
+        m.call('WifiMacPacketTxAmpdu', INPUT, 3, 1, 0x17, 7, 2, 0)
         assert not m.result()
 
     # The board delivered sig_len=98/282 as DMA lengths 180/364. Keep the

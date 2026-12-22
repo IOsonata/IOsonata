@@ -104,6 +104,13 @@ typedef enum {
 	WIFI_MAC_RATE_MCS7_SGI = 0x21,	// 72.2
 } WIFI_MAC_RATE;
 
+// One MPDU of an A-MPDU: a frame as the C6 packet engine takes it to send,
+// CCMP input with the IV and without the MIC
+typedef struct {
+	const uint8_t *pFrame;
+	size_t Length;				// Without the FCS
+} WifiMacMpdu_t;
+
 // Enable the CCMP DMA layout only when the owning MAC has enabled that cipher.
 // Parsing never authenticates a frame; the MAC must check status and key state.
 bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
@@ -130,6 +137,28 @@ WIFI_MAC_RATE WifiMacResponseRate(WIFI_MAC_RATE Rate);
 // Duration field of a directed frame sent at Rate: SIFS and the ACK at the
 // response rate, in microseconds. ERP-OFDM includes the 6 us signal extension.
 uint16_t WifiMacAckDuration(WIFI_MAC_RATE Rate);
+// Duration field of a frame answered with a block ack (an A-MPDU or a block
+// ack request) sent at Rate: SIFS and the compressed block ack, 32 bytes, at
+// the response rate, in microseconds.
+uint16_t WifiMacBlockAckDuration(WIFI_MAC_RATE Rate);
+// Smallest A-MPDU subframe, in bytes and a multiple of four, that keeps the
+// minimum MPDU start spacing of the receiver at an HT Rate. Spacing is the
+// code of its A-MPDU parameters, bits 4:2: 0 none, then 1/4, 1/2, 1, 2, 4, 8
+// and 16 us. Zero for no spacing or a rate other than HT.
+unsigned WifiMacAmpduSpacing(WIFI_MAC_RATE Rate, unsigned Spacing);
+// Longest A-MPDU sent at an HT Rate, in bytes, about 4 ms on the air: half
+// the C6 rx11NRate2AMPDULimit value, as the vendor does for an HT receiver.
+// Zero for a rate other than HT.
+size_t WifiMacAmpduLimit(WIFI_MAC_RATE Rate);
+// Empty delimiters, four bytes each, after an MPDU of WireLength bytes on the
+// air (MIC and FCS included) that make its subframe at least Spacing bytes, as
+// C6 ppProcTxSecFrame
+unsigned WifiMacAmpduEmpty(size_t WireLength, unsigned Spacing);
+// Length of an A-MPDU of Count MPDUs: for each, the MPDU delimiter and the
+// MPDU with its MIC (bCcmp) and FCS, padded to four bytes and followed by its
+// empty delimiters (WifiMacAmpduEmpty), except the last one. As C6
+// ppCalTxAMPDULength; the HT-SIG length of the A-MPDU.
+size_t WifiMacAmpduLength(const WifiMacMpdu_t *pMpdu, unsigned Count, bool bCcmp, unsigned Spacing);
 // Output excludes FCS. The C6 TX path reserves four bytes for hardware FCS.
 // The duration field of a directed request is that of a 1 Mbps transfer.
 size_t WifiMacProbeRequest(uint8_t *pFrame, size_t Capacity,

@@ -248,8 +248,8 @@ library project in IOcomposer before the example.
 ### Supported station profile
 
 The first native profile is a single always-awake 2.4 GHz station, channels
-1..11, 20 MHz. The station sends one frame at a time (no A-MPDU); up to seven
-data frames wait to be sent, and one more place is kept for EAPOL. The selected
+1..11, 20 MHz. Up to seven data frames wait to be sent, and one more place
+is kept for EAPOL. The selected
 AP must permit the 1 Mbps rate; an AP configured to exclude legacy rates is
 refused. When the AP has HT Capabilities and the WMM Parameter element, the
 station asks for 802.11n (HT) and WMM. If the AP takes them, data frames are
@@ -265,6 +265,16 @@ of a TID in sequence order and the CCMP replay check follows that order. A
 DELBA from the AP ends its agreement after IP has the kept frames; a new
 pairwise key drops the kept frames, which were decrypted with the old one.
 A-MSDU frames from the AP are received.
+The station also asks the AP for an agreement for the QoS data it sends
+(TID 0, immediate block ack, buffer size 8) once a data frame is queued
+behind another one. On it, the data frames that wait go in one A-MPDU at an
+HT rate: up to eight MPDUs within the buffer size of the agreement, the
+AP's A-MPDU length, 8000 bytes and about 4 ms at the rate (half the vendor
+limit: 4800 bytes at MCS 1, 9600 at MCS 2), with empty delimiters for the
+AP's MPDU start spacing. The AP answers with a block ack; the MPDUs missing
+from it are sent again, and one given up is followed by a block ack request.
+A refused request, no response within one second or a DELBA from the AP
+leaves the frames one by one until the next association.
 Otherwise the station uses the 802.11b/g rates and non-QoS data, and refuses
 ADDBA requests. Management and EAPOL frames go at the lowest
 basic rate of the AP. Data frames start at MCS 1 (13 Mbps) on an HT association
@@ -285,9 +295,8 @@ preamble when the AP capability allows it and its ERP element does not ask for
 the long one.
 The association advertises the 802.11b/g rate set, HT (short guard interval
 at 20 MHz, A-MPDU up to 16383 bytes) and WMM as above, and no HE, 40 MHz,
-power-save (U-APSD), roaming or coexistence capability. The station does not
-ask for block ack agreements of its own. There is no SoftAP or simultaneous
-BLE/Wi-Fi support in this profile.
+power-save (U-APSD), roaming or coexistence capability. There is no SoftAP
+or simultaneous BLE/Wi-Fi support in this profile.
 
 Connections require WPA2-Personal with CCMP for both pairwise and group data.
 PSK and PSK-SHA256 are supported. An 8..63 printable-character passphrase or

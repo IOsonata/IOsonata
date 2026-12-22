@@ -42,6 +42,11 @@ SOFTWARE.
 #define WIFI_MAC_TX_LIFETIME  0x8000F001U
 #define WIFI_MAC_TX_COLLISION 0x8000F002U
 
+// A-MPDU: up to WIFI_MAC_AMPDU_COUNT MPDUs and WIFI_MAC_AMPDU_LENGTH bytes
+// (WifiMacAmpduLength)
+#define WIFI_MAC_AMPDU_COUNT  8
+#define WIFI_MAC_AMPDU_LENGTH 8000U
+
 // One foreground owner; callbacks run on the existing application queue.
 // RX views expire on callback return. TX copies the caller's frame.
 typedef struct {
@@ -79,9 +84,26 @@ bool WifiMacPacketChannel(uint8_t Channel);
 // after that, 0 to 1023; the caller draws it from its contention window. The
 // MAC sends the frame once. A frame without ACK is reported as failed,
 // completion reason 5 in bits 15:12 of the result, and the caller sends it
-// again.
+// again. A block ack request (20 bytes, frame control 0x84) is answered with
+// a block ack (WifiMacPacketBlockAck).
 bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp,
 	WIFI_MAC_RATE Rate, unsigned Backoff, unsigned Aifsn);
+// Sends Count MPDUs, 2 to WIFI_MAC_AMPDU_COUNT, as one A-MPDU at an HT Rate:
+// QoS data of one TID with normal ack policy, to one receiver that has a
+// block ack agreement for them, in sequence number order, all with CCMP by
+// the MAC or all without it. Each duration field holds
+// WifiMacBlockAckDuration(Rate). Spacing: smallest subframe of the receiver
+// at Rate (WifiMacAmpduSpacing). Backoff and Aifsn as WifiMacPacketTx. The
+// receiver answers with a block ack: result 0 when it came, then
+// WifiMacPacketBlockAck. A missing block ack is reported as a missing ACK,
+// completion reason 5.
+bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool bCcmp, WIFI_MAC_RATE Rate,
+	unsigned Backoff, unsigned Aifsn, unsigned Spacing);
+// Block ack that answered the last A-MPDU or block ack request, read when its
+// completion reported result 0: starting sequence number, and bit n set when
+// the MPDU of sequence number Ssn + n was received. False if the last
+// transmission was not answered with a block ack.
+bool WifiMacPacketBlockAck(uint16_t *pSsn, uint64_t *pBitmap);
 // Stage keys on interface 0. The foreground MAC owner installs them between
 // transfers, discards old RX DMA data and reports readiness after readback.
 bool WifiMacPacketKey(bool bPairwise, unsigned Index, const uint8_t *pKey, const uint8_t *pBssid);

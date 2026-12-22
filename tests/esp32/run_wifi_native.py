@@ -423,6 +423,7 @@ def check(elf):
     rate_check(elf)
     ht_check(elf)
     ba_check(elf)
+    ampdu_check(elf)
     scan_check(elf)
     m = Machine(elf)
     associate(m, True, True)
@@ -953,6 +954,370 @@ def ba_check(elf):
     print('Block ack: ADDBA, receive window order, duplicates, window move, 100 ms wait, block ack request, '
           'replay check in order, A-MSDU, two agreements, new request, DELBA, new pairwise key, '
           'agreements ended on leaving PASS')
+
+
+def spacing_bytes(rate, code):
+    # Smallest subframe for the minimum MPDU start spacing code at an HT rate
+    if not code:
+        return 0
+    sgi = rate >= 0x1a
+    kbps = (6500, 13000, 19500, 26000, 39000, 52000, 58500, 65000)[rate - (0x1a if sgi else 0x10)]
+    if sgi:
+        kbps = (kbps * 10 + 8) // 9
+    return (((125 << code) * kbps + 7999999) // 8000000 + 3) & ~3
+
+
+def block_ack_duration(rate):
+    # SIFS, then the 32-byte block ack at the response rate: OFDM 6, 12 or
+    # 24 Mbps (preamble, signal extension) for an HT rate, 1 Mbps for 1 Mbps
+    if rate == R1:
+        return 10 + 192 + 256
+    mcs = rate - (0x1a if rate >= 0x1a else 0x10)
+    bits = 24 if mcs == 0 else 48 if mcs < 3 else 96
+    return 10 + 20 + 6 + 4 * -(-(256 + 22) // bits)
+
+
+def ampdu_check(elf):
+    m = key = None
+
+    def ethernet(n, size=60):
+        return PEER + MAC + b'\x08\0' + bytes([n & 255]) * size
+
+    def send(n, size=60):
+        m.put('test_packet', ethernet(n, size))
+        assert m.call('test_send', 14 + size) == 14 + size, n
+
+    def seq(frame):
+        return struct.unpack('<H', frame[22:24])[0] >> 4
+
+    def payload():
+        return plaintext(m.tx(), key)[1][8]
+
+    def fifo():
+        return struct.unpack('<II', m.read('_ZL7s_TxMem', 8))
+
+    def empty():
+        return fifo()[0] == fifo()[1]
+
+    def align(slot=0):
+        # Single frames until the head of the queue is at that place of its
+        # memory: at 0 an A-MPDU can take the whole queue
+        while fifo()[1] % 8 != slot:
+            send(0x55)
+            m.call('test_done', 0)
+
+    def sends():
+        return m.get('test_ampdu_sends')
+
+    def mpdus():
+        count = m.get('test_ampdu_count')
+        lengths = struct.unpack('<8I', m.read('test_ampdu_len', 32))[:count]
+        data = m.read('test_ampdu', sum(lengths))
+        out, pos = [], 0
+        for n in lengths:
+            f = data[pos:pos + n]
+            pos += n
+            pn, body = plaintext(f, key)
+            assert f[0] == 0x88 and f[24:26] == b'\0\0' and body[:8] == b'\xaa\xaa\x03\0\0\0\x08\0'
+            assert struct.unpack('<H', f[2:4])[0] == block_ack_duration(m.get('test_tx_rate'))
+            out.append((seq(f), pn, body[8], f[1] & 8, len(body)))
+        return out
+
+    def block_ack(ssn, *acked):
+        bitmap = sum(1 << ((s - ssn) & 0xfff) for s in acked)
+        m.put('test_tx_ba_valid', struct.pack('<I', 1))
+        m.put('test_tx_ba_ssn', struct.pack('<I', ssn))
+        m.put('test_tx_ba_low', struct.pack('<I', bitmap & 0xffffffff))
+        m.put('test_tx_ba_high', struct.pack('<I', bitmap >> 32))
+        m.call('test_tx_result', 0)
+
+    def all_acked():
+        got = mpdus()
+        block_ack(got[0][0], *[g[0] for g in got])
+
+    def logged(start):
+        return m.read('test_log_text', m.get('test_log_len'))[start:]
+
+    def addba_response(token=1, status=0, size=64, protect=None):
+        body = bytes([3, 1, token]) + struct.pack('<HHH', status, 2 | size << 6, 0)
+        m.receive(ccmp(header(0x40d0), body, key, protect) if protect else header(0xd0) + body)
+
+    def connect(ht=True, pmf=False):
+        nonlocal m, key
+        m = Machine(elf)
+        associate(m, pmf, rates=RATES_G, ht=ht)
+        ptk, _ = handshake(m, pmf, qos=ht)
+        key = ptk[32:]
+
+    def start(size=64, pmf=False):
+        connect(pmf=pmf)
+        # One frame alone: no request. A frame queued behind it: the ADDBA
+        # request goes before that frame, from its sequence number.
+        send(0)
+        assert m.tx()[0] == 0x88 and seq(m.tx()) == 2 and m.get('test_tx_rate') == S1
+        send(1)
+        send(2)
+        m.call('test_done', 0)
+        request = plaintext(m.tx(), key)[1] if pmf else m.tx()[24:]
+        assert m.tx()[0] == 0xd0 and request == bytes([3, 0, 1, 0x02, 0x02, 0, 0, 0x30, 0]), request.hex()
+        assert m.get('test_tx_rate') == R1 and m.get('test_tx_aifsn') == 2
+        m.call('test_done', 0)
+        assert m.tx()[0] == 0x88 and seq(m.tx()) == 3  # Alone until the response
+        log = m.get('test_log_len')
+        if pmf:
+            addba_response(size=size)  # Unprotected under PMF: not taken
+            assert b'A-MPDU' not in logged(log)
+            addba_response(size=size, protect=1)
+        else:
+            addba_response(size=size)
+        assert (b'Wi-Fi A-MPDU send: TID 0, buffer size %d\r\n' % min(size, 8)) in logged(log), logged(log)
+        m.call('test_done', 0)
+        assert seq(m.tx()) == 4  # The only one waiting: alone
+        m.call('test_done', 0)
+        assert sends() == 0 and empty()
+
+    # Agreement of buffer size 64, 8 taken. Behind a frame being sent, the
+    # five frames that wait go in one A-MPDU: QoS data in sequence order,
+    # packet numbers in that order, the duration of a block ack at the rate,
+    # the spacing of the AP (4 us, code 5) at the rate, AC_BE.
+    start()
+    align()
+    send(10)
+    for n in range(11, 16):
+        send(n)
+    first = seq(m.tx()) + 1
+    m.call('test_done', 0)
+    assert sends() == 1 and m.get('test_ampdu_count') == 5
+    got = mpdus()
+    assert [g[0] for g in got] == list(range(first, first + 5))
+    assert [g[2] for g in got] == list(range(11, 16)) and not any(g[3] for g in got)
+    assert all(got[i + 1][1] == got[i][1] + 1 for i in range(4))
+    assert m.get('test_ampdu_spacing') == spacing_bytes(m.get('test_tx_rate'), 5)
+    assert m.get('test_tx_aifsn') == 3 and m.get('test_tx_backoff') < 16
+    block_ack(first, *range(first, first + 5))
+    assert empty() and sends() == 1
+    # Part acknowledged: the others again, with the Retry bit, their sequence
+    # and packet numbers; the acknowledged ones not again
+    align()
+    send(20)
+    for n in range(21, 25):
+        send(n)
+    s = seq(m.tx()) + 1
+    m.call('test_done', 0)
+    got = mpdus()
+    assert [g[0] for g in got] == [s, s + 1, s + 2, s + 3]
+    block_ack(s, s, s + 2)
+    again = mpdus()
+    assert sends() == 3
+    assert [g[:3] for g in again] == [g[:3] for g in got[1::2]] and all(g[3] for g in again)
+    block_ack(s + 1, s + 1, s + 3)
+    assert empty()
+    # Not answered: all again with the Retry bit. A block ack for other
+    # sequence numbers acknowledges none of them: after two transmissions at
+    # the rate, the frames go at the rate below (AARF ladder): in an A-MPDU at
+    # MCS 1 below MCS 2, alone at 11 Mbps below MCS 1.
+    align()
+    send(30)
+    for n in range(31, 34):
+        send(n)
+    s = seq(m.tx()) + 1
+    m.call('test_done', 0)
+    got = mpdus()
+    rate = m.get('test_tx_rate')
+    m.call('test_tx_result', TX_NO_ACK)
+    again = mpdus()
+    assert sends() == 5 and [g[:2] for g in again] == [g[:2] for g in got] and all(g[3] for g in again)
+    block_ack(s + 100, s + 100)
+    if rate == S2:
+        assert sends() == 6 and m.get('test_tx_rate') == S1 and [g[:2] for g in mpdus()] == [g[:2] for g in got]
+        all_acked()
+    else:
+        for n in range(3):
+            assert sends() == 5 and seq(m.tx()) == s + n and m.tx()[1] & 8 and m.get('test_tx_rate') == R11S
+            m.call('test_done', 0)
+    assert empty()
+    # Given up after seven transmissions: the AP gets a block ack request
+    # from the next sequence number, at the lowest basic rate on AC_BE. It is
+    # sent again when not answered.
+    align()
+    send(40)
+    send(41)
+    send(42)
+    s = seq(m.tx()) + 1
+    m.call('test_done', 0)
+    block_ack(s, s + 1)  # Only the second one
+    for n in range(TX_ATTEMPTS - 1):
+        assert m.tx()[0] == 0x88 and seq(m.tx()) == s and payload() == 41
+        if n == TX_ATTEMPTS - 2:
+            send(43)  # Waits behind: the request starts from it
+        m.call('test_tx_result', TX_NO_ACK)
+    bar = m.tx()
+    assert len(bar) == 20 and bar[:4] == struct.pack('<HH', 0x0084, block_ack_duration(R1)), bar.hex()
+    assert bar[4:16] == AP + MAC and bar[16:20] == struct.pack('<HH', 4, (s + 2) << 4), bar.hex()
+    assert m.get('test_tx_rate') == R1 and m.get('test_tx_aifsn') == 3 and not m.get('test_tx_ccmp')
+    m.call('test_tx_result', TX_NO_ACK)
+    assert m.tx() == bar
+    m.call('test_done', 0)
+    assert seq(m.tx()) == s + 2 and payload() == 43
+    m.call('test_done', 0)
+    assert empty()
+    # Lifetime expired before the A-MPDU went: its MPDUs are given up, and
+    # the block ack request starts after them
+    align()
+    send(45)
+    send(46)
+    send(47)
+    s = seq(m.tx()) + 1
+    m.call('test_done', 0)
+    assert [g[2] for g in mpdus()] == [46, 47]
+    m.call('test_tx_result', TX_LIFETIME)
+    assert m.tx()[0] == 0x84 and m.tx()[16:20] == struct.pack('<HH', 4, (s + 2) << 4), m.tx().hex()
+    m.call('test_done', 0)
+    assert empty()
+    # Longest A-MPDU: never above 8000 bytes, whatever the rate (here above
+    # MCS 1 after the frames acknowledged). With 1500 bytes of IP each MPDU
+    # takes a subframe of 1560 bytes: five of the six that wait.
+    align()
+    send(50)
+    for n in range(51, 57):
+        send(n, 1500)
+    m.call('test_done', 0)
+    assert m.get('test_tx_rate') in (S2, S3, 0x1e, 0x1f, 0x20, 0x21)
+    got = mpdus()
+    assert [g[2] for g in got] == list(range(51, 56)) and got[0][4] == 1508
+    while not empty():
+        all_acked()
+    # The A-MPDU ends where the queue memory wraps
+    align(5)
+    send(60)
+    for n in range(61, 66):
+        send(n)
+    m.call('test_done', 0)
+    assert [g[2] for g in mpdus()] == [61, 62]
+    all_acked()
+    assert [g[2] for g in mpdus()] == [63, 64, 65]
+    all_acked()
+    assert empty()
+    # A DELBA of the AP as initiator is for the agreement in which the AP
+    # sends: this one stays
+    m.receive(header(0xd0) + bytes([3, 2]) + struct.pack('<HH', 0x0800, 37))
+    before = sends()
+    send(66)
+    send(67)
+    send(68)
+    m.call('test_done', 0)
+    assert sends() == before + 1
+    all_acked()
+    # The AP ends the agreement (DELBA as recipient, initiator bit clear):
+    # frames go one by one, and the station does not ask again
+    log = m.get('test_log_len')
+    m.receive(header(0xd0) + bytes([3, 2]) + struct.pack('<HH', 0x0000, 37))
+    assert b'Wi-Fi A-MPDU send ended: TID 0\r\n' in logged(log)
+    before = sends()
+    for n in range(70, 74):
+        send(n)
+    for n in range(70, 74):
+        assert m.tx()[0] == 0x88 and payload() == n
+        m.call('test_done', 0)
+    assert sends() == before
+    assert m.call('test_stop') == 1
+    # Buffer size 2: at most two MPDUs, and none past the window from the
+    # oldest one not acknowledged
+    start(size=2)
+    align()
+    send(80)
+    for n in range(81, 86):
+        send(n)
+    m.call('test_done', 0)
+    got = mpdus()
+    assert [g[2] for g in got] == [81, 82]
+    block_ack(got[0][0], got[1][0])
+    assert sends() == 1 and payload() == 81 and m.tx()[1] & 8
+    m.call('test_done', 0)
+    assert [g[2] for g in mpdus()] == [83, 84]
+    all_acked()
+    assert payload() == 85
+    m.call('test_done', 0)
+    assert empty() and m.call('test_stop') == 1
+    # Longest A-MPDU at MCS 1: 4800 bytes, half the vendor limit at that rate:
+    # three subframes of 1560 bytes
+    start()
+    send(50)
+    for n in range(51, 57):
+        send(n, 1500)
+    head = fifo()[1] + 1
+    m.call('test_done', 0)
+    assert m.get('test_tx_rate') == S1 and head % 8 <= 5
+    assert [g[2] for g in mpdus()] == [51, 52, 53]
+    all_acked()
+    assert [g[2] for g in mpdus()] == [54, 55, 56]
+    all_acked()
+    assert empty()
+    # Rate: an A-MPDU at the rate counts as acknowledged when the block ack
+    # has half of it or more, as not when no block ack came. Two not
+    # answered in a row lower the rate: MCS 1 to 11 Mbps, and frames then go
+    # alone.
+    send(100)
+    send(101)
+    send(102)
+    m.call('test_done', 0)
+    assert [g[2] for g in mpdus()] == [101, 102]
+    m.call('test_tx_result', TX_NO_ACK)
+    assert [g[2] for g in mpdus()] == [101, 102] and sends() == 4
+    send(103)
+    send(104)
+    all_acked()
+    assert [g[2] for g in mpdus()] == [103, 104] and sends() == 5 and m.get('test_tx_rate') == S1
+    m.call('test_tx_result', TX_NO_ACK)
+    assert sends() == 5 and payload() == 103 and m.tx()[1] & 8 and m.get('test_tx_rate') == R11S
+    m.call('test_done', 0)
+    assert payload() == 104 and m.get('test_tx_rate') == R11S
+    m.call('test_done', 0)
+    assert empty() and m.call('test_stop') == 1
+    # Refused, or not answered in a second: frames one by one, no new request
+    for status in (37, None):
+        connect()
+        send(0)
+        send(1)
+        m.call('test_done', 0)
+        assert m.tx()[0] == 0xd0
+        m.call('test_done', 0)
+        log = m.get('test_log_len')
+        if status:
+            addba_response(token=2)  # Another dialog token: not the answer
+            assert b'A-MPDU' not in logged(log)
+            addba_response(status=status)
+            assert b'Wi-Fi A-MPDU send refused: status 37\r\n' in logged(log)
+        else:
+            m.advance(1000001)
+            addba_response()  # Too late
+            assert b'A-MPDU' not in logged(log)
+        m.call('test_done', 0)
+        for n in range(10, 14):
+            send(n)
+        for n in range(10, 14):
+            assert m.tx()[0] == 0x88 and payload() == n
+            m.call('test_done', 0)
+        assert sends() == 0 and m.call('test_stop') == 1
+    # PMF: the request is protected, and so must be the response
+    start(pmf=True)
+    align()
+    for n in range(90, 93):
+        send(n)
+    m.call('test_done', 0)
+    assert [g[2] for g in mpdus()] == [91, 92]
+    assert m.call('test_stop') == 1
+    # No HT: no request
+    connect(ht=False)
+    for n in range(3):
+        send(n)
+    for n in range(3):
+        assert m.tx()[0] == 0x08 and plaintext(m.tx(), key)[1][8] == n
+        m.call('test_done', 0)
+    assert m.call('test_stop') == 1
+    print('A-MPDU send: ADDBA request on a burst, A-MPDU of the frames waiting, block ack, part '
+          'acknowledged, not answered, block ack request after a frame given up, longest A-MPDU, '
+          'queue wrap, DELBA, buffer size, refused, no response, PMF, no HT PASS')
 
 
 def rx_diagnostics_check(elf):

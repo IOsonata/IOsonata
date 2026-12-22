@@ -110,18 +110,20 @@ reserved for the hardware FCS.
 | Offset | Use | Reference functions |
 | --- | --- | --- |
 | `+D68` | Lifetime in TU in bits 11:0, backoff slots in bits 21:12, AIFSN in bits 27:24, bits 31:28 set to 1 | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca` |
-| `+D60` | Bit 31 RTS/CTS; HT: one value of the peer, set from its A-MPDU density (`rcUpdateAMPDUParam`), in bits 9:0, 19:10 and 29:20; zero here | `mac_tx_set_txop_q`, `mac_tx_set_htsig` |
-| `+D6C` | Low 20 bits of the descriptor address; bits 22:21 (bit 22 for HT only, below); ACK policy in bits 26:24; bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
+| `+D60` | Bit 31 RTS/CTS; HT: smallest A-MPDU subframe of the peer in bytes (`rcUpdateAMPDUParam`: 20, 40, 76, 148 for 2 us or less, 4, 8, 16 us) in bits 9:0, 19:10 and 29:20; zero for one frame here | `mac_tx_set_txop_q`, `mac_tx_set_htsig` |
+| `+D6C` | Low 20 bits of the descriptor address; bits 22:21 (bit 22 for HT only, below); response in bits 26:24: 0 none, 1 ACK, 2 block ack (flag bit 19 of the vendor frame: A-MPDU or block ack request); bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
 | `+1488` | Legacy on-air length in bits 11:0 (legacy only), rate code in bits 16:12, key selector in bits 24:17, format in bits 26:25 (0 legacy, 1 HT) | `mac_tx_set_plcp1` |
 | `+1494` | HT-SIG: MCS in bits 6:0, 40 MHz in bit 7, length in bits 23:8, then from bit 24 smoothing, not sounding, reserved (all three 1), aggregation, STBC (2 bits), LDPC, short guard interval | `mac_tx_set_htsig` |
 | `+14AC` | Power byte of the rate in bits 7:0 (HT: both bytes, bits 15:0), both power bytes of the response rate in bits 23:16 and 31:24 | `hal_mac_tx_set_ppdu` |
-| `+14B0` | HT: bits 6:0, 13:7 and 20:14 from two bytes that the vendor A-MPDU setup computes (`ppCalTxAMPDULength`, empty delimiters) and clears first; zero for one frame | `mac_tx_set_htsig` |
-| `+14B8` | HT only: MCS in bits 31:28, bits 23:22 as `+14BC`, length in bits 15:0; zero for legacy frames | `mac_tx_set_len` |
+| `+14B0` | HT: the MPDUs of an A-MPDU in bits 6:0, 13:7 and 20:14 (bytes 42, 46, 42 that `ppCalTxAMPDULength` counts); zero for one frame | `mac_tx_set_htsig` |
+| `+14B8` | HT only: MCS in bits 31:28, bits 23:22 as `+14BC`, length (of the whole A-MPDU for an A-MPDU) in bits 15:0; zero for legacy frames | `mac_tx_set_len` |
 | `+14BC` | Bit 2 set, 1 in bits 23:22, response rate in bits 13:6 | `mac_tx_set_len`, `mac_tx_get_rts_rate` |
 | `+14C0` | Duration, from the frame's duration field: SIFS and the ACK at the response rate | `mac_tx_set_duration` |
 | `+CB8/+CB4` | Completed queues / clear | `hal_mac_get_txq_state`, `hal_mac_clr_txq_state` |
 | `+CB0/+CAC` | Collision bits 10:0 and lifetime bits 23:16 / clear | Same |
 | `+14E8` | Completion reason in bits 15:12; zero is success | `hal_mac_get_txq_complete` |
+| `+14DC` | Block ack that answered the queue: starting sequence number in bits 15:4, TID in bits 19:16 | `hal_mac_tx_get_blockack` |
+| `+14D8/+14D4` | Its bitmap, bits 0 to 31 and 32 to 63 | Same |
 
 Rate codes are those of ESP-IDF `wifi_phy_rate_t`: 0 to 3 DSSS/CCK 1, 2,
 5.5, 11 Mbps with long preamble, 5 to 7 the last three with short preamble,
@@ -147,6 +149,50 @@ words with three differences, as its emulation shows: bit 31 of `+1494` is
 set; the rate field of `+1488` holds the code AND 31, so MCS 6 and 7 (0x20,
 0x21) read 0 and 1 there; and `+14AC` takes the power entry of the long guard
 interval code (code - 10). The packet engine does the same.
+
+## A-MPDU transmission and block ack
+
+The vendor builds an A-MPDU in `ppCalTxAMPDULength` and `ppAssembleAMPDU`
+and sends it with `hal_mac_tx_set_ppdu`; `lmacEndFrameExchangeSequence`
+reads the block ack with `hal_mac_tx_get_blockack` when the exchange ends
+with reason 0. The MPDUs are one DMA list: the last descriptor of each MPDU
+leads to the first of the next one, and only the last of all has EOF. Each
+MPDU buffer starts with its own 8-byte prefix, set by `ppProcTxSecFrame`:
+on-air length in bits 13:0, the low byte of the sequence number in bits
+23:16, bits 31:29 clear; in the second word, the number of empty delimiters
+after the MPDU in bytes 0 and 1 (`(min_subframe - roundup4(length + 4)) / 4`
+when positive). The hardware adds the MPDU delimiters: the memory holds no
+delimiter and no padding between MPDUs.
+
+The subframe length (`ppCalSubFrameLength`) is the MPDU and FCS rounded up
+to four bytes, plus four for the delimiter and four per empty delimiter. The
+A-MPDU length is the sum, less the padding and empty delimiters of the last
+MPDU; it goes to HT-SIG bits 23:8 and `+14B8` bits 15:0 in place of the MPDU
+length. `ppCheckTxAMPDUlength` stops adding MPDUs at the sequence number
+window of the agreement, at the peer's A-MPDU length (`rcUpdateAMPDUParam`:
+8191 to 65535 bytes) and at a rate limit (`rx11NRate2AMPDULimit`: 6490, 9600,
+19200, 25600, 43200, 50000, 57600, 65535 bytes for MCS 0 to 7, either guard
+interval), of which an HT peer gets half (`rcSetTxAmpduLimit`).
+
+Run under emulation for an A-MPDU (flags bits 19 and 22 set as
+`ppAssembleAMPDU` leaves them), `hal_mac_tx_set_ppdu` writes the words of one
+HT frame with these differences: `+D6C` bits 26:24 = 2 (block ack); HT-SIG
+bit 27 (aggregation) set and the A-MPDU length; `+14B0` = n | n << 7 |
+n << 14 for n MPDUs; `+14B8` with the A-MPDU length; `+D60` with the smallest
+subframe three times. A block ack request (20 bytes, `ppPrepareBarFrame`,
+flag bit 19 only) is one frame with `+D6C` bits 26:24 = 2.
+
+The originator side has no agreement registers: `ht_recv_action_ba_addba_response`
+only enables the TID in software. The MAC answers no frame of it; it waits
+for the block ack, then reports the starting sequence number and bitmap in
+`+14DC`, `+14D8` and `+14D4`. MPDUs missing from the bitmap are sent again
+(`ppResortTxAMPDU`); after the retry limit the vendor sends a block ack
+request (`lmacEndRetryAMPDUFail`, `ppFillAMPDUBar`): control 4 (compressed
+bitmap) with the TID in bits 15:12, starting sequence number in bits 15:4.
+
+The packet engine follows this with up to eight MPDUs and 8000 bytes, the
+station frame layer with the agreement it asks the AP for (TID 0). None of it
+has run on the board yet.
 
 ## Block ack agreements, received frames
 

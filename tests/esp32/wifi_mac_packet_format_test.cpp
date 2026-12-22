@@ -271,6 +271,64 @@ int main(void)
 			}
 		}
 	}
+	// Block ack (256 bits) answering an A-MPDU or block ack request, at the
+	// response rate: SIFS, then 192 + 256 us at 1 Mbps, 192 or 96 + 128 us
+	// at 2 Mbps, 20 + 6 us and 12, 6 or 3 symbols at 6, 12 or 24 Mbps
+	{
+		static const uint16_t duration[34] = {458, 330, 330, 330, 0, 234, 234, 234,
+			48, 48, 60, 84, 48, 48, 60, 84, 84, 60, 60, 48, 48, 48, 48, 48, 0, 0,
+			84, 60, 60, 48, 48, 48, 48, 48};
+		unsigned code;
+
+		for (code = 0; code < 34; code++)
+		{
+			if (WifiMacRateValid((WIFI_MAC_RATE)code))
+			{
+				assert(WifiMacBlockAckDuration((WIFI_MAC_RATE)code) == duration[code]);
+			}
+		}
+	}
+	// A-MPDU. Smallest subframe for the MPDU start spacing: at MCS 7 with the
+	// short guard interval, the 20, 40, 76 and 148 bytes the vendor uses for
+	// 2, 4, 8 and 16 us (rcUpdateAMPDUParam); exact below 2 us and at the
+	// lower rates. Longest A-MPDU per MCS: half of rx11NRate2AMPDULimit.
+	{
+		static const uint16_t limit[8] = {3245, 4800, 9600, 12800, 21600, 25000, 28800, 32767};
+		static const uint8_t mcs7Sgi[8] = {0, 4, 8, 12, 20, 40, 76, 148};
+		static const uint8_t mcs0[8] = {0, 4, 4, 4, 4, 4, 8, 16};
+		static const uint8_t mcs7[8] = {0, 4, 8, 12, 20, 36, 68, 132};
+		WifiMacMpdu_t mpdu[3];
+		uint8_t frames[3][1400];
+		unsigned code;
+
+		for (code = 0; code < 8; code++)
+		{
+			assert(WifiMacAmpduSpacing(WIFI_MAC_RATE_MCS7_SGI, code) == mcs7Sgi[code]);
+			assert(WifiMacAmpduSpacing(WIFI_MAC_RATE_MCS0, code) == mcs0[code]);
+			assert(WifiMacAmpduSpacing(WIFI_MAC_RATE_MCS7, code) == mcs7[code]);
+			assert(WifiMacAmpduSpacing(WIFI_MAC_RATE_54M, code) == 0);
+			assert(WifiMacAmpduLimit((WIFI_MAC_RATE)(WIFI_MAC_RATE_MCS0 + code)) == limit[code]);
+			assert(WifiMacAmpduLimit((WIFI_MAC_RATE)(WIFI_MAC_RATE_MCS0_SGI + code)) == limit[code]);
+		}
+		assert(WifiMacAmpduSpacing(WIFI_MAC_RATE_MCS7, 8) == 0);
+		assert(WifiMacAmpduLimit(WIFI_MAC_RATE_54M) == 0 && WifiMacAmpduLimit(WIFI_MAC_RATE_1M) == 0);
+		// Empty delimiters after an MPDU of its length on the air
+		assert(WifiMacAmpduEmpty(64, 148) == 20 && WifiMacAmpduEmpty(1404, 148) == 0);
+		assert(WifiMacAmpduEmpty(5, 16) == 1 && WifiMacAmpduEmpty(5, 12) == 0 && WifiMacAmpduEmpty(5, 0) == 0);
+		// Subframes of 4 + 64, 4 + 1404 and 4 + 37 bytes (MPDU and FCS), the
+		// last one not padded; with CCMP, 8 bytes of MIC more each; with a
+		// spacing of 148 bytes, 20 empty delimiters after the first one
+		mpdu[0] = {frames[0], 60};
+		mpdu[1] = {frames[1], 1400};
+		mpdu[2] = {frames[2], 33};
+		assert(WifiMacAmpduLength(mpdu, 3, false, 20) == 68 + 1408 + 41);
+		assert(WifiMacAmpduLength(mpdu, 3, true, 20) == 76 + 1416 + 49);
+		assert(WifiMacAmpduLength(mpdu, 3, false, 148) == 148 + 1408 + 41);
+		assert(WifiMacAmpduLength(mpdu, 2, false, 0) == 68 + 1408);
+		assert(WifiMacAmpduLength(mpdu, 0, false, 0) == 0 && WifiMacAmpduLength(nullptr, 3, false, 0) == 0);
+		mpdu[0].Length = 1;
+		assert(WifiMacAmpduLength(mpdu, 2, false, 16) == 16 + 1408);
+	}
 	// Rate element values, 500 kb/s units, to rate codes
 	{
 		// Units, rate code

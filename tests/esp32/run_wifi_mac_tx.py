@@ -19,7 +19,15 @@ bit 31, their rate field holds the code AND 31, and their power is that of
 the long guard interval code.
 In images with the station, also check the writes of the block ack
 agreements for received frames against the pinned C6 hal_agreement_add_rx_ba
-and hal_agreement_del_rx_ba.
+and hal_agreement_del_rx_ba, and A-MPDU transmission and block ack requests:
+one DMA list of the MPDUs, each with its DMA header (length, low byte of the
+sequence number, empty delimiters as C6 ppProcTxSecFrame), EOF on the last
+descriptor only, and the words that the pinned hal_mac_tx_set_ppdu wrote under
+emulation with the A-MPDU state of ppCalTxAMPDULength and ppAssembleAMPDU:
+block ack response in +D6C bits 26:24, aggregation bit 27 and the A-MPDU
+length in HT-SIG and +14B8, the MPDU count in +14B0, the smallest subframe in
++D60; then the block ack read back from +14DC, +14D8 and +14D4 as
+hal_mac_tx_get_blockack does.
 DMA/MMIO are observed, not a simulation of radio encryption or AP acceptance.
 Requires the dependencies of run_wifi_mac_packet and Python cryptography.
 """
@@ -30,7 +38,7 @@ import struct
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
 from unicorn import UC_HOOK_MEM_WRITE
 from unicorn.riscv_const import UC_RISCV_REG_A0
-from run_wifi_mac_packet import Machine, BASE, COUNT, CAPACITY, GUARD, TX
+from run_wifi_mac_packet import Machine, BASE, GUARD, TX, TX_MEMORY
 
 
 KEY = bytes(range(16))
@@ -59,8 +67,8 @@ def frame(protected, management, length):
 
 def check(path):
     m = Machine(path)
-    txdesc = m.dma + COUNT * 12 + COUNT * (CAPACITY + 4)
-    txbuf = txdesc + 12
+    txdesc = m.txdesc
+    txbuf = m.txbuf
     cases = 0
     # Alternate protected and cleartext traffic to detect a stale selector.
     for management in (False, True):
@@ -84,7 +92,7 @@ def check(path):
                 assert dma[:8] == struct.pack('<II', len(data) + 4, 0)
                 assert dma[8:-4] == data and dma[-4:] == bytes(4)
                 assert bytes(m.cpu.mem_read(INPUT, len(data))) == data
-                assert m.word(txbuf + 2048) == GUARD
+                assert m.word(txbuf + TX_MEMORY) == GUARD
                 assert m.word(BASE + 0xd6c) == ((txdesc & 0xfffff) | 0xc1200000)
                 if protected:
                     header = dma[8:32]
@@ -103,8 +111,159 @@ def check(path):
     rates = check_rates(m, txdesc, cases)
     backoffs = check_backoff(m, cases + rates)
     agreements = check_block_ack(m)
+    ampdus = check_ampdu(m)
     print(f'{path.parent.name}: {cases} TX selector/DMA checks, {rates} rate checks, '
-          f'{backoffs} backoff checks, {agreements} block ack agreement checks PASS; RF NOT MODELED')
+          f'{backoffs} backoff checks, {agreements} block ack agreement checks, '
+          f'{ampdus} A-MPDU and block ack request checks PASS; RF NOT MODELED')
+
+
+FRAMES = 0x40870000
+TABLE = 0x40874000
+BLOCK_ACK = 0x40875000
+
+
+def qos(seq, length, tid=0, ra=AP, fc=0x0188, policy=0, duration=48):
+    header = struct.pack('<HH', fc, duration) + ra + STA + ra + struct.pack('<H', seq << 4)
+    return header + bytes([tid | policy << 5, 0]) + bytes((i * 13 + seq) & 255 for i in range(length))
+
+
+def submit(m, frames, rate, spacing, ccmp=0):
+    offset = 0
+    table = b''
+    for f in frames:
+        m.cpu.mem_write(FRAMES + offset, f)
+        table += struct.pack('<II', FRAMES + offset, len(f))
+        offset += (len(f) + 3) & ~3
+    m.cpu.mem_write(TABLE, table)
+    m.call('WifiMacPacketTxAmpdu', TABLE, len(frames), ccmp, rate, 9, 3, spacing)
+    return m.cpu.reg_read(UC_RISCV_REG_A0)
+
+
+def complete(m, result, ssn=0, low=0, high=0):
+    m.put(BASE + 0x14dc, 0xabc00000 | ssn << 4 | 0x5)
+    m.put(BASE + 0x14d8, low)
+    m.put(BASE + 0x14d4, high)
+    m.put(BASE + 0xcb8, 1)
+    m.put(BASE + 0x14e8, result)
+    m.raw |= TX
+    m.interrupt()
+    m.dispatch()
+    m.call('WifiMacPacketCheckStatus')
+
+
+def block_ack(m):
+    m.call('WifiMacPacketBlockAck', BLOCK_ACK, BLOCK_ACK + 8)
+    if not m.cpu.reg_read(UC_RISCV_REG_A0):
+        return None
+    return (struct.unpack('<H', bytes(m.cpu.mem_read(BLOCK_ACK, 2)))[0],
+            struct.unpack('<Q', bytes(m.cpu.mem_read(BLOCK_ACK + 8, 8)))[0])
+
+
+def check_ampdu(m):
+    if not any(name.startswith('_Z20WifiMacPacketTxAmpdu') for name in m.symbols):
+        return 0
+    cases = 0
+    sent = len(m.transmitted)
+    for lengths, rate, spacing in (((60, 1400, 33), 0x17, 20), ((1, 2, 3, 4, 5, 6, 7, 8), 0x21, 148),
+                                   ((1500, 1500, 1500, 1500, 1500), 0x10, 0), ((100, 200), 0x1a, 16)):
+        frames = [qos(100 + i, n) for i, n in enumerate(lengths)]
+        frames[1] = frames[1][:22] + struct.pack('<H', (4095 << 4) | 0) + frames[1][24:]  # Wraps
+        m.put(BASE + 0x14b0, 0xffffffff)
+        m.put(BASE + 0xd60, 0xffffffff)
+        assert submit(m, frames, rate, spacing) == 1, (lengths, hex(rate))
+        # Vendor arithmetic: subframe = delimiter, MPDU padded to four bytes,
+        # empty delimiters up to the spacing; the last one has neither.
+        wires = [len(f) + 4 for f in frames]
+        empties = [max(0, (spacing - (4 + ((w + 3) & ~3)) + 3) // 4) for w in wires]
+        total = sum(4 + ((w + 3) & ~3) + 4 * e for w, e in zip(wires, empties))
+        total -= 4 * empties[-1] + ((wires[-1] + 3) & ~3) - wires[-1]
+        count = len(frames)
+        sgi = rate >= 0x1a
+        mcs = rate - (0x1a if sgi else 0x10)
+        assert m.word(BASE + 0x1488) == (1 << 25) | ((rate & 31) << 12)
+        assert m.word(BASE + 0x1494) == mcs | (total << 8) | 0x0f000000 | (sgi << 31), hex(m.word(BASE + 0x1494))
+        assert m.word(BASE + 0x14b0) == 0xffe00000 | count | count << 7 | count << 14
+        assert m.word(BASE + 0x14b8) == (mcs << 28) | 0x00400000 | total
+        assert m.word(BASE + 0xd60) == 0x40000000 | spacing | spacing << 10 | spacing << 20
+        assert m.word(BASE + 0xd68) == 0x13009064
+        assert m.word(BASE + 0x14c0) == 48 | 48 << 16
+        assert m.word(BASE + 0xd6c) == (m.txdesc & 0xfffff) | 0xc2600000, hex(m.word(BASE + 0xd6c))
+        offset = 0
+        for i, (f, w) in enumerate(zip(frames, wires)):
+            desc = m.txdesc + 12 * i
+            size = (w + 8 + 3) & ~3
+            last = i == count - 1
+            assert m.word(desc) == 0x80000000 | (last << 30) | ((w + 8) << 14) | size, (i, hex(m.word(desc)))
+            assert m.word(desc + 4) == m.txbuf + offset
+            assert m.word(desc + 8) == (0 if last else desc + 12)
+            seq = struct.unpack('<H', f[22:24])[0] >> 4
+            empty = 0 if last else empties[i]
+            dma = bytes(m.cpu.mem_read(m.txbuf + offset, size))
+            assert dma[:8] == struct.pack('<II', w | (seq & 255) << 16, empty | empty << 8), (i, dma[:8].hex())
+            assert dma[8:8 + len(f)] == f and dma[8 + len(f):] == bytes(size - 8 - len(f))
+            offset += size
+        assert m.word(m.txbuf + 8192) == GUARD
+        # Nothing to read while it is sent
+        assert block_ack(m) is None
+        complete(m, 0, ssn=100, low=0x80000005, high=0x12345678)
+        assert block_ack(m) == (100, 0x1234567880000005)
+        cases += 1
+    assert len(m.transmitted) == sent + cases
+    # Not answered: no block ack to read, even with values in the registers
+    frames = [qos(7, 50), qos(8, 50)]
+    assert submit(m, frames, 0x17, 0) == 1
+    complete(m, 0x5000, ssn=7, low=3)
+    assert block_ack(m) is None
+    # A frame sent with ACK after it leaves nothing to read either
+    data, _ = frame(False, False, 23)
+    m.cpu.mem_write(INPUT, data)
+    m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, 0x17, 7, 2)
+    assert m.word(BASE + 0xd6c) & 0x07000000 == 0x01000000
+    complete(m, 0, ssn=9, low=1)
+    assert block_ack(m) is None
+    cases += 2
+    # Block ack request: 20 bytes, answered with a block ack, at a legacy or
+    # an HT rate. Without ACK, with CCMP or with another length: refused.
+    bar = struct.pack('<HH', 0x0084, 60) + AP + STA + struct.pack('<HH', 0x0004, 123 << 4)
+    for rate, queue in ((0x0b, 0xc2200000), (0x17, 0xc2600000)):
+        m.cpu.mem_write(INPUT, bar)
+        m.call('WifiMacPacketTx', INPUT, 20, 1, 0, rate, 7, 2)
+        assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
+        assert m.word(BASE + 0xd6c) == (m.txdesc & 0xfffff) | queue, hex(m.word(BASE + 0xd6c))
+        assert m.word(m.txdesc) == 0xc0000000 | (32 << 14) | 2048
+        assert bytes(m.cpu.mem_read(m.txbuf, 32)) == struct.pack('<II', 24, 0) + bar + bytes(4)
+        complete(m, 0, ssn=123, low=0)
+        assert block_ack(m) == (123, 0)
+        cases += 1
+    for args in ((20, 0, 0), (20, 1, 1), (24, 1, 0)):
+        m.cpu.mem_write(INPUT, bar + bytes(4))
+        m.call('WifiMacPacketTx', INPUT, args[0], args[1], args[2], 0x0b, 7, 2)
+        assert m.cpu.reg_read(UC_RISCV_REG_A0) == 0, args
+        cases += 1
+    # Refused before any register is written: one MPDU, nine, a legacy rate,
+    # another receiver, a group receiver, another TID, no-ACK policy, not QoS
+    # data, protected without CCMP by the MAC, CCMP without keys, too long,
+    # a spacing that is not a multiple of four or above 1023
+    good = [qos(1, 40), qos(2, 40)]
+    refused = (([qos(1, 40)], 0x17, 0, 0), ([qos(n, 10) for n in range(9)], 0x17, 0, 0),
+               (good, 0x0b, 0, 0), ([qos(1, 40), qos(2, 40, ra=STA)], 0x17, 0, 0),
+               ([qos(1, 40, ra=b'\x01' + AP[1:]), qos(2, 40, ra=b'\x01' + AP[1:])], 0x17, 0, 0),
+               ([qos(1, 40), qos(2, 40, tid=5)], 0x17, 0, 0), ([qos(1, 40), qos(2, 40, policy=1)], 0x17, 0, 0),
+               ([qos(1, 40, fc=0x0108), qos(2, 40, fc=0x0108)], 0x17, 0, 0),
+               ([qos(1, 40, fc=0x4188), qos(2, 40, fc=0x4188)], 0x17, 0, 0),
+               ([qos(1, 40, fc=0x4188), qos(2, 40, fc=0x4188)], 0x17, 0, 1),
+               ([qos(n, 1500) for n in range(6)], 0x17, 0, 0), (good, 0x17, 18, 0), (good, 0x17, 1024, 0))
+    for frames, rate, spacing, ccmp in refused:
+        before = [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)]
+        assert submit(m, frames, rate, spacing, ccmp) == 0, (len(frames), hex(rate), spacing, ccmp)
+        assert [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)] == before
+        cases += 1
+    # While a transmission is owned, nothing else is accepted
+    assert submit(m, good, 0x17, 0) == 1
+    assert submit(m, good, 0x17, 0) == 0
+    complete(m, 0x5000)
+    cases += 1
+    return cases
 
 
 def check_block_ack(m):

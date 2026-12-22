@@ -80,6 +80,25 @@ SOFTWARE.
 #define STA_BA_WINDOW 6					// Largest buffer size given to the AP
 #define STA_BA_TIMEOUT_US 100000ULL
 
+// Block ack of the QoS data the station sends, TID 0. On an HT association,
+// when a data frame is queued behind another one, the station asks the AP for
+// an agreement (ADDBA request). On it, the data frames that wait at the head
+// of the queue go in one A-MPDU at an HT rate, up to the buffer size of the
+// agreement, and the AP answers with one block ack. An MPDU it does not
+// acknowledge is sent again, up to STA_TX_ATTEMPTS transmissions; after one
+// is given up, a block ack request tells the AP not to wait for it. Refused,
+// not answered within STA_TXBA_REPLY_US or ended by the AP: frames go one by
+// one until the next association.
+#define STA_TXBA_SIZE 8					// Buffer size asked
+#define STA_TXBA_REPLY_US 1000000ULL
+
+enum {
+	STA_TXBA_NONE,						// Not asked
+	STA_TXBA_ASKED,
+	STA_TXBA_ACTIVE,
+	STA_TXBA_OFF,						// Refused, not answered or ended
+};
+
 typedef struct {
 	uint8_t Key[16];
 	uint64_t RxPn[17];
@@ -108,6 +127,20 @@ typedef struct {
 	uint8_t Held;				// Frames kept
 	bool bActive;
 } StaBa_t;
+// Agreement for the QoS data the station sends, and the sequence numbers of
+// that data still to be acknowledged
+typedef struct {
+	uint64_t Deadline;			// ADDBA response awaited until then
+	uint64_t Pending;			// Bit n: sequence number Start + n waits for its acknowledgement
+	uint16_t Start;				// Oldest sequence number that waits, s_QosSequence if none
+	uint8_t State;
+	uint8_t Size;				// Buffer size of the agreement
+	uint8_t Token;				// Dialog token of the last request
+	uint8_t Spacing;			// Minimum MPDU start spacing code of the AP
+	uint8_t LengthExp;			// Longest A-MPDU of the AP: 2^(13 + n) - 1 bytes
+	uint8_t BarAttempts;
+	bool bBar;					// A block ack request is due
+} StaTxBa_t;
 // Channel access of one access category: AIFSN and the exponents of the
 // contention window, CW = 2^n - 1
 typedef struct {
@@ -129,6 +162,7 @@ typedef struct {
 	bool bCcmp;
 	bool bProtected;			// Frame holds its packet number
 	bool bBase;					// Management or EAPOL frame: lowest basic rate
+	bool bAcked;				// In a block ack, or given up: leaves after the frames before it
 } StaTx_t;
 
 // Data rates from the slowest. MCS 0 to 7 are 6.5, 13, 19.5, 26, 39, 52,
@@ -149,6 +183,11 @@ static StaKey_t s_Igtk[2];
 alignas(CFifo_t) static uint8_t s_TxMem[CFIFO_TOTAL_MEMSIZE(STA_TX_COUNT, sizeof(StaTx_t))];
 static hCFifo_t s_TxFifo;
 static StaBa_t s_Ba[STA_BA_COUNT];
+static StaTxBa_t s_TxBa;
+static StaTx_t *s_Ampdu[WIFI_MAC_AMPDU_COUNT];	// A-MPDU being sent
+static unsigned s_AmpduCount;
+static uint8_t s_Bar[20];		// Block ack request being sent
+static bool s_BarBusy;
 static uint8_t s_Plain[STA_FRAME_MAX];
 static uint8_t s_Mac[6];
 static uint8_t s_Bssid[6];
@@ -221,6 +260,10 @@ void Esp32WifiFrameClear(void)
 	Wipe(s_TxMem, sizeof(s_TxMem));
 	s_TxFifo = CFifoInit(s_TxMem, sizeof(s_TxMem), sizeof(StaTx_t), true);
 	Wipe(s_Plain, sizeof(s_Plain));
+	Wipe(&s_TxBa, sizeof(s_TxBa));
+	s_TxBa.Start = s_QosSequence;
+	s_AmpduCount = 0;
+	s_BarBusy = false;
 	s_Busy = false;
 }
 
@@ -393,21 +436,25 @@ static const StaEdca_t *Edca(const StaTx_t *pTx)
 	return (pTx->Frame[0] & 0x0CU) == 0x08U ? &s_DataEdca : &s_MgmtEdca;
 }
 
-static unsigned Backoff(const StaTx_t *pTx)
+static unsigned Draw(const StaEdca_t *pEdca, unsigned Attempts)
 {
-	const StaEdca_t *edca = Edca(pTx);
 	unsigned exp;
 
-	exp = edca->CwMin + pTx->Attempts;
-	if (exp > edca->CwMax)
+	exp = pEdca->CwMin + Attempts;
+	if (exp > pEdca->CwMax)
 	{
-		exp = edca->CwMax;
+		exp = pEdca->CwMax;
 	}
 	s_Random ^= s_Random << 13;
 	s_Random ^= s_Random >> 17;
 	s_Random ^= s_Random << 5;
 
 	return s_Random & ((1U << exp) - 1U);
+}
+
+static unsigned Backoff(const StaTx_t *pTx)
+{
+	return Draw(Edca(pTx), pTx->Attempts);
 }
 
 void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf,
@@ -418,6 +465,7 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	s_Pmf = Pmf;
 	s_Sequence = 0;
 	s_QosSequence = 0;
+	s_TxBa.Start = 0;
 	s_Qos = false;
 	s_Ht = false;
 	s_ShortGi = false;
@@ -444,8 +492,11 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	}
 }
 
-void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs, bool ShortGi)
+void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs, bool ShortGi, uint8_t AmpduParams)
 {
+	s_TxBa.State = STA_TXBA_NONE;
+	s_TxBa.Spacing = (AmpduParams >> 2) & 7;
+	s_TxBa.LengthExp = AmpduParams & 3;
 	s_Qos = Qos;
 	s_Ht = Qos && HtMcs != 0;
 	s_ShortGi = s_Ht && ShortGi;
@@ -595,7 +646,8 @@ static size_t HeaderLength(const uint8_t *pFrame)
 }
 
 // QoS data takes TID 0, normal ACK, no A-MSDU, and the sequence number of
-// that TID. Other frames share one sequence number.
+// that TID, which then waits for its acknowledgement (s_TxBa). Other frames
+// share one sequence number.
 static void Header(uint8_t *pFrame, uint8_t Type, uint8_t Flags, const uint8_t *pThird)
 {
 	bool qos = (Type & 0x8CU) == 0x88U;
@@ -610,7 +662,34 @@ static void Header(uint8_t *pFrame, uint8_t Type, uint8_t Flags, const uint8_t *
 	memcpy(pFrame + 16, pThird, 6);
 	pFrame[22] = (uint8_t)(*sequence << 4);
 	pFrame[23] = (uint8_t)(*sequence >> 4);
+	if (qos && ((*sequence - s_TxBa.Start) & 0xFFFU) < 64)
+	{
+		s_TxBa.Pending |= 1ULL << ((*sequence - s_TxBa.Start) & 0xFFFU);
+	}
 	*sequence = (*sequence + 1) & 0xFFF;
+}
+
+static uint16_t TxSequence(const uint8_t *pFrame)
+{
+	return (uint16_t)((pFrame[22] >> 4) | (pFrame[23] << 4));
+}
+
+// QoS data of sequence number Number acknowledged or given up: the oldest
+// sequence number that waits moves past it, and past the following ones done
+// before it
+static void TxBaDone(uint16_t Number)
+{
+	unsigned offset = (Number - s_TxBa.Start) & 0xFFFU;
+
+	if (offset < 64)
+	{
+		s_TxBa.Pending &= ~(1ULL << offset);
+	}
+	while (s_TxBa.Start != s_QosSequence && !(s_TxBa.Pending & 1))
+	{
+		s_TxBa.Start = (s_TxBa.Start + 1) & 0xFFFU;
+		s_TxBa.Pending >>= 1;
+	}
 }
 
 // Wipes what a frame used, leaving the block all zero
@@ -645,6 +724,31 @@ static bool Protect(StaTx_t *pTx)
 	return true;
 }
 
+// ADDBA request for the QoS data of TID 0: immediate block ack, buffer size
+// STA_TXBA_SIZE, no timeout, from the next sequence number. Protected under
+// PMF.
+static void TxBaRequest(void)
+{
+	uint8_t body[9];
+	uint16_t params = 2 | (STA_TXBA_SIZE << 6);
+
+	s_TxBa.Token++;
+	body[0] = 3;			// Block ack
+	body[1] = 0;			// ADDBA request
+	body[2] = s_TxBa.Token;
+	body[3] = (uint8_t)params;
+	body[4] = (uint8_t)(params >> 8);
+	body[5] = 0;
+	body[6] = 0;
+	body[7] = (uint8_t)(s_QosSequence << 4);
+	body[8] = (uint8_t)(s_QosSequence >> 4);
+	if (Esp32WifiFrameManagement(13, body, sizeof(body), s_Pmf))
+	{
+		s_TxBa.State = STA_TXBA_ASKED;
+		s_TxBa.Deadline = (uint64_t)Esp32WifiTime() + STA_TXBA_REPLY_US;
+	}
+}
+
 int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 {
 	StaTx_t *tx;
@@ -660,6 +764,11 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 		(Eapol && (pData[12] != 0x88 || pData[13] != 0x8E)))
 	{
 		return -1;
+	}
+	if (s_Ht && !Eapol && s_TxBa.State == STA_TXBA_NONE && CFifoUsed(s_TxFifo) >= 1 &&
+		CFifoAvail(s_TxFifo) >= 3)
+	{
+		TxBaRequest();
 	}
 	tx = (StaTx_t *)CFifoResv(s_TxFifo);
 	Header(tx->Frame, s_Qos ? 0x88 : 0x08, 1, pData);
@@ -699,6 +808,150 @@ bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Leng
 	return true;
 }
 
+// Packet number of a frame for its transmission. A frame sent again keeps its
+// packet number. After a change of the pairwise key it takes a new one: a
+// packet number of the old key is never used with the new key. False when no
+// packet number is left: the station leaves.
+static bool TxProtect(StaTx_t *pTx)
+{
+	if (!pTx->bProtected || pTx->PtkGeneration != s_PtkGeneration)
+	{
+		if (!Protect(pTx))
+		{
+			Esp32WifiStaFail(1);
+			return false;
+		}
+		pTx->bProtected = true;
+		pTx->PtkGeneration = s_PtkGeneration;
+	}
+
+	return true;
+}
+
+// Data frame that can go in an A-MPDU: QoS data with CCMP, not EAPOL
+static bool Aggregable(const StaTx_t *pTx)
+{
+	return pTx->Frame[0] == 0x88 && pTx->bCcmp && !pTx->bBase;
+}
+
+// The data frames at the head of the queue in one A-MPDU on the agreement,
+// when two or more of them can go: those not yet acknowledged, in the window
+// of the agreement and in the longest A-MPDU at the rate of the first one.
+// They are next to each other in the queue memory, which ends the A-MPDU where
+// the queue wraps. False if none was sent.
+static bool TxAmpdu(void)
+{
+	WifiMacMpdu_t mpdu[WIFI_MAC_AMPDU_COUNT];
+	StaTx_t *tx;
+	WIFI_MAC_RATE rate;
+	size_t limit;
+	unsigned spacing;
+	unsigned ladder;
+	unsigned count = 0;
+	unsigned i;
+	uint16_t duration;
+	int n = STA_TX_COUNT;
+
+	if (s_TxBa.State != STA_TXBA_ACTIVE)
+	{
+		return false;
+	}
+	tx = (StaTx_t *)CFifoPeekMultiple(s_TxFifo, &n);
+	if (!tx || !Aggregable(tx))
+	{
+		return false;
+	}
+	ladder = RateOf(tx);
+	rate = RateCode(ladder);
+	// Zero for a rate other than HT: the frame goes alone
+	limit = WifiMacAmpduLimit(rate);
+	if (limit > (8192U << s_TxBa.LengthExp) - 1)
+	{
+		limit = (8192U << s_TxBa.LengthExp) - 1;
+	}
+	if (limit > WIFI_MAC_AMPDU_LENGTH)
+	{
+		limit = WIFI_MAC_AMPDU_LENGTH;
+	}
+	spacing = WifiMacAmpduSpacing(rate, s_TxBa.Spacing);
+	for (i = 0; i < (unsigned)n && count < WIFI_MAC_AMPDU_COUNT; i++)
+	{
+		if (tx[i].bAcked)
+		{
+			continue;
+		}
+		if (!Aggregable(&tx[i]) || ((TxSequence(tx[i].Frame) - s_TxBa.Start) & 0xFFFU) >= s_TxBa.Size)
+		{
+			break;
+		}
+		mpdu[count].pFrame = tx[i].Frame;
+		mpdu[count].Length = tx[i].Length;
+		if (WifiMacAmpduLength(mpdu, count + 1, true, spacing) > limit)
+		{
+			break;
+		}
+		s_Ampdu[count++] = &tx[i];
+	}
+	if (count < 2)
+	{
+		return false;
+	}
+	duration = WifiMacBlockAckDuration(rate);
+	for (i = 0; i < count; i++)
+	{
+		if (!TxProtect(s_Ampdu[i]))
+		{
+			return true;
+		}
+		s_Ampdu[i]->Rate = ladder;
+		s_Ampdu[i]->Frame[2] = (uint8_t)duration;
+		s_Ampdu[i]->Frame[3] = (uint8_t)(duration >> 8);
+	}
+	if (WifiMacPacketTxAmpdu(mpdu, count, true, rate, Backoff(s_Ampdu[0]), Edca(s_Ampdu[0])->Aifsn, spacing))
+	{
+		s_AmpduCount = count;
+		s_Busy = true;
+	}
+	else
+	{
+		Esp32WifiStaFail(1);
+	}
+
+	return true;
+}
+
+// Block ack request for TID 0, compressed bitmap, at the lowest basic rate:
+// the AP does not wait for the sequence numbers before the oldest one that
+// waits
+static void TxBar(void)
+{
+	WIFI_MAC_RATE rate = RateCode(RateBase());
+	uint16_t duration = WifiMacBlockAckDuration(rate);
+
+	s_Bar[0] = 0x84;
+	s_Bar[1] = 0;
+	s_Bar[2] = (uint8_t)duration;
+	s_Bar[3] = (uint8_t)(duration >> 8);
+	memcpy(s_Bar + 4, s_Bssid, 6);
+	memcpy(s_Bar + 10, s_Mac, 6);
+	// Control: normal ack policy, compressed bitmap (bit 2), TID 0 in bits
+	// 15:12; then the starting sequence number in bits 15:4
+	s_Bar[16] = 4;
+	s_Bar[17] = 0;
+	s_Bar[18] = (uint8_t)(s_TxBa.Start << 4);
+	s_Bar[19] = (uint8_t)(s_TxBa.Start >> 4);
+	if (WifiMacPacketTx(s_Bar, sizeof(s_Bar), true, false, rate,
+		Draw(&s_DataEdca, s_TxBa.BarAttempts), s_DataEdca.Aifsn))
+	{
+		s_BarBusy = true;
+		s_Busy = true;
+	}
+	else
+	{
+		Esp32WifiStaFail(1);
+	}
+}
+
 void Esp32WifiFrameProcess(void)
 {
 	StaTx_t *tx;
@@ -713,42 +966,44 @@ void Esp32WifiFrameProcess(void)
 			BaExpire(&s_Ba[i]);
 		}
 	}
-	tx = (StaTx_t *)CFifoPeek(s_TxFifo);
-	if (!s_Busy && tx && !WifiMacPacketBusy())
+	if (s_TxBa.State == STA_TXBA_ASKED && (uint64_t)Esp32WifiTime() >= s_TxBa.Deadline)
 	{
-		if (tx->bCcmp)
+		s_TxBa.State = STA_TXBA_OFF;
+	}
+	if (s_Busy || WifiMacPacketBusy())
+	{
+		return;
+	}
+	if (s_TxBa.bBar)
+	{
+		if (s_TxBa.State == STA_TXBA_ACTIVE)
 		{
-			if (!WifiMacPacketKeysReady())
-			{
-				return;
-			}
-			// A frame sent again keeps its packet number. After a change of the
-			// pairwise key it takes a new one: a packet number of the old key
-			// is never used with the new key.
-			if (!tx->bProtected || tx->PtkGeneration != s_PtkGeneration)
-			{
-				if (!Protect(tx))
-				{
-					Esp32WifiStaFail(1);
-					return;
-				}
-				tx->bProtected = true;
-				tx->PtkGeneration = s_PtkGeneration;
-			}
+			TxBar();
+			return;
 		}
-		tx->Rate = RateOf(tx);
-		rate = RateCode(tx->Rate);
-		duration = WifiMacAckDuration(rate);
-		tx->Frame[2] = (uint8_t)duration;
-		tx->Frame[3] = (uint8_t)(duration >> 8);
-		if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, rate, Backoff(tx), Edca(tx)->Aifsn))
-		{
-			s_Busy = true;
-		}
-		else
-		{
-			Esp32WifiStaFail(1);
-		}
+		s_TxBa.bBar = false;
+	}
+	tx = (StaTx_t *)CFifoPeek(s_TxFifo);
+	if (!tx || (tx->bCcmp && !WifiMacPacketKeysReady()) || TxAmpdu())
+	{
+		return;
+	}
+	if (tx->bCcmp && !TxProtect(tx))
+	{
+		return;
+	}
+	tx->Rate = RateOf(tx);
+	rate = RateCode(tx->Rate);
+	duration = WifiMacAckDuration(rate);
+	tx->Frame[2] = (uint8_t)duration;
+	tx->Frame[3] = (uint8_t)(duration >> 8);
+	if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, rate, Backoff(tx), Edca(tx)->Aifsn))
+	{
+		s_Busy = true;
+	}
+	else
+	{
+		Esp32WifiStaFail(1);
 	}
 }
 
@@ -769,11 +1024,95 @@ static bool Resend(uint32_t Result)
 		!(((Result >> 12) & 15U) == 4 && (Result & 255U) == 192);
 }
 
+// Frames at the head of the queue that are done leave it
+static void TxRelease(void)
+{
+	StaTx_t *tx = (StaTx_t *)CFifoPeek(s_TxFifo);
+
+	while (tx && tx->bAcked)
+	{
+		TxWipe(tx);
+		CFifoRelease(s_TxFifo, 1);
+		tx = (StaTx_t *)CFifoPeek(s_TxFifo);
+	}
+}
+
+// Completion of an A-MPDU: the MPDUs in the block ack are done. The others
+// are sent again with the Retry bit, or given up after STA_TX_ATTEMPTS
+// transmissions; the AP is then sent a block ack request.
+static void AmpduDone(uint32_t Result)
+{
+	StaTx_t *tx;
+	uint64_t bitmap = 0;
+	uint16_t ssn = 0;
+	unsigned reason = (Result >> 12) & 15U;
+	unsigned acked = 0;
+	unsigned offset;
+	unsigned i;
+	bool answered;
+	bool first = s_Ampdu[0]->Attempts == 0 && s_Ampdu[0]->Rate == s_Rate;
+
+	answered = reason == 0 && WifiMacPacketBlockAck(&ssn, &bitmap);
+	for (i = 0; i < s_AmpduCount; i++)
+	{
+		tx = s_Ampdu[i];
+		offset = (TxSequence(tx->Frame) - ssn) & 0xFFFU;
+		if (answered && offset < 64 && ((bitmap >> offset) & 1U))
+		{
+			acked++;
+		}
+		else
+		{
+			tx->Attempts++;
+			if (tx->Attempts < STA_TX_ATTEMPTS && Resend(Result))
+			{
+				tx->Frame[1] |= 0x08;
+				continue;
+			}
+			s_TxBa.bBar = true;
+		}
+		tx->bAcked = true;
+		TxBaDone(TxSequence(tx->Frame));
+	}
+	// A first transmission at the rate counts as acknowledged when the block
+	// ack has half of the MPDUs or more. Only a block ack or its absence tells
+	// about the rate, not a collision.
+	if (first && (answered || reason == 5))
+	{
+		RateResult(answered && acked * 2 >= s_AmpduCount);
+	}
+	s_AmpduCount = 0;
+	s_Busy = false;
+	TxRelease();
+}
+
+static void BarDone(uint32_t Result)
+{
+	s_BarBusy = false;
+	s_Busy = false;
+	s_TxBa.BarAttempts++;
+	if (((Result >> 12) & 15U) == 0 || s_TxBa.BarAttempts >= STA_TX_ATTEMPTS || !Resend(Result))
+	{
+		s_TxBa.bBar = false;
+		s_TxBa.BarAttempts = 0;
+	}
+}
+
 void Esp32WifiFrameTxDone(uint32_t Result, bool)
 {
 	StaTx_t *tx;
 	bool failed;
 
+	if (s_Busy && s_BarBusy)
+	{
+		BarDone(Result);
+		return;
+	}
+	if (s_Busy && s_AmpduCount)
+	{
+		AmpduDone(Result);
+		return;
+	}
 	tx = (StaTx_t *)CFifoPeek(s_TxFifo);
 	if (!s_Busy || !tx)
 	{
@@ -800,9 +1139,16 @@ void Esp32WifiFrameTxDone(uint32_t Result, bool)
 		Esp32WifiStaEapolDone(tx->Frame + HeaderLength(tx->Frame) + (tx->bCcmp ? 8 : 0) + 8,
 			tx->EapolLength, failed);
 	}
+	if (tx->Frame[0] == 0x88)
+	{
+		// The AP is told not to wait for QoS data given up on the agreement
+		s_TxBa.bBar |= failed && s_TxBa.State == STA_TXBA_ACTIVE;
+		TxBaDone(TxSequence(tx->Frame));
+	}
 	TxWipe(tx);
 	CFifoRelease(s_TxFifo, 1);
 	s_Busy = false;
+	TxRelease();
 }
 
 static bool Bip(const uint8_t *pFrame, size_t Length)
@@ -1149,6 +1495,38 @@ bool Esp32WifiFrameBlockAckEnd(unsigned Tid)
 	}
 	BaMove(ba, ba->Start + ba->Size);
 	BaEnd(ba);
+
+	return true;
+}
+
+int Esp32WifiFrameBlockAckReply(uint8_t Token, uint16_t Status, uint16_t Params)
+{
+	unsigned size = Params >> 6;
+
+	if (s_TxBa.State != STA_TXBA_ASKED || Token != s_TxBa.Token)
+	{
+		return -1;
+	}
+	// Immediate block ack (bit 1) for TID 0 (bits 5:2), with a buffer
+	if (Status || (Params & 0x3EU) != 2 || size == 0)
+	{
+		s_TxBa.State = STA_TXBA_OFF;
+		return 0;
+	}
+	s_TxBa.Size = size < STA_TXBA_SIZE ? size : STA_TXBA_SIZE;
+	s_TxBa.State = STA_TXBA_ACTIVE;
+
+	return s_TxBa.Size;
+}
+
+bool Esp32WifiFrameBlockAckSentEnd(unsigned Tid)
+{
+	if (Tid || (s_TxBa.State != STA_TXBA_ACTIVE && s_TxBa.State != STA_TXBA_ASKED))
+	{
+		return false;
+	}
+	s_TxBa.State = STA_TXBA_OFF;
+	s_TxBa.bBar = false;
 
 	return true;
 }

@@ -38,6 +38,8 @@ COLLISION, LIFETIME = 1 << 8, 1 << 19
 EVENTS = RX | TX | COLLISION | LIFETIME
 STOP, RX_CB, TX_CB = 0x4007f000, 0x4007f004, 0x4007f008
 GUARD, CAPACITY, COUNT = 0xdeadbeef, 2048, 8
+# Transmit descriptors (one per MPDU of an A-MPDU) and transmit memory
+TX_DESC_COUNT, TX_MEMORY = 8, 8192
 BOARD_CONTROLS = (0xc0650800, 0xc0650800, 0xc04c0800, 0xc0650800,
                   0xc0580800, 0xc06d0800, 0xc04c0800, 0xc0650800)
 
@@ -133,7 +135,9 @@ class Machine:
         for i, desc in enumerate(self.desc):
             self.put(desc, 0x82000800, self.buffers[i], self.desc[i + 1] if i < 7 else 0)
             self.put(self.buffers[i] + CAPACITY, GUARD)
-        self.put(self.dma + 96 + COUNT * (CAPACITY + 4) + 12 + 2048, GUARD)
+        self.txdesc = self.dma + 96 + COUNT * (CAPACITY + 4)
+        self.txbuf = self.txdesc + 12 * TX_DESC_COUNT
+        self.put(self.txbuf + TX_MEMORY, GUARD)
         self.put(self.address('s_pRxHead'), self.desc[0])
         self.put(self.address('s_pRxTail'), self.desc[-1])
         self.put(self.address('s_Cpu'), 160000000)

@@ -430,11 +430,13 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 	uint8_t action[9];
 	uint8_t subtype = pFrame[0] >> 4;
 	uint8_t mcs = 0;
+	uint8_t ampdu = 0;
 	uint16_t status;
 	uint16_t params;
 	size_t pos;
 	unsigned tid;
 	unsigned size;
+	int reply;
 	bool shortGi = false;
 	const uint8_t *wmm = nullptr;
 
@@ -486,13 +488,14 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 			{
 				mcs = HtMcs(pFrame + pos);
 				shortGi = (pFrame[pos + 2] & STA_HT_SHORT_GI) != 0;
+				ampdu = pFrame[pos + 4];
 			}
 		}
 		if (!PeerHt())
 		{
 			wmm = nullptr;
 		}
-		Esp32WifiFrameAssociated(wmm != nullptr, wmm ? mcs : 0, shortGi);
+		Esp32WifiFrameAssociated(wmm != nullptr, wmm ? mcs : 0, shortGi, ampdu);
 		if (wmm)
 		{
 			Esp32WifiFrameWmm(wmm);
@@ -543,14 +546,34 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 			SysLogPrintf(SysLogGet(), "Wi-Fi block ack: TID %u, buffer size %u\r\n", tid, size);
 		}
 	}
+	else if (subtype == 13 && Length >= 33 && body[0] == 3 && body[1] == 1 &&
+		Esp32WifiStaAssociated() && (!s_Peer.bPmf || Protected))
+	{
+		// ADDBA response to the request of the station for the QoS data it
+		// sends: dialog token, status, block ack parameters, timeout
+		reply = Esp32WifiFrameBlockAckReply(body[2], Le16(body + 3), Le16(body + 5));
+		if (reply > 0)
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU send: TID 0, buffer size %d\r\n", reply);
+		}
+		else if (reply == 0)
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU send refused: status %u\r\n", Le16(body + 3));
+		}
+	}
 	else if (subtype == 13 && Length >= 30 && body[0] == 3 && body[1] == 2 &&
 		Esp32WifiStaAssociated() && (!s_Peer.bPmf || Protected))
 	{
 		// DELBA: parameters with the initiator in bit 11 and the TID in bits
-		// 15:12. The AP ends the agreement in which it sends.
+		// 15:12. As initiator the AP ends the agreement in which it sends,
+		// as recipient the one in which the station sends.
 		if ((body[3] & 8) && Esp32WifiFrameBlockAckEnd(body[3] >> 4))
 		{
 			SysLogPrintf(SysLogGet(), "Wi-Fi block ack ended: TID %u\r\n", body[3] >> 4);
+		}
+		else if (!(body[3] & 8) && Esp32WifiFrameBlockAckSentEnd(body[3] >> 4))
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU send ended: TID %u\r\n", body[3] >> 4);
 		}
 	}
 	else if (subtype == 13 && s_Peer.bPmf && Protected && Length >= 28 && body[0] == 8)

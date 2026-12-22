@@ -56,7 +56,7 @@ routes, so use a network that is trusted.
   Ethernet only.
 - The station sends data frames at a rate that follows the ACKs, from 12 Mbps
   up to 54 Mbps, or with 802.11n from 13 up to 65 Mbps (72.2 Mbps with the
-  short guard interval); the access point can send A-MPDUs. See the
+  short guard interval); both ends can send A-MPDUs. See the
   [station profile](../../../../../../docs/networking.md#supported-station-profile).
 
 ## Board checks
@@ -81,6 +81,11 @@ saving the complete console:
    point until the 30 second DHCP timeout, then enable it. Once the console
    shows `Open http://<address>/` again, the page must answer within a few
    seconds.
+3. A-MPDU: on an 802.11n association, `sudo ping -l 8 -i 0.01 -c 1000 -s 1400
+   <address>` from another computer. The station asks the access point for a
+   block ack agreement once replies wait to be sent: the console shows
+   `Wi-Fi A-MPDU send: TID 0, buffer size <n>` (or `refused: status <s>`). The
+   ping must have no loss.
 
 ## Software checks
 

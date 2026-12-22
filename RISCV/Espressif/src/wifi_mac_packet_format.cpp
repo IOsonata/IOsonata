@@ -37,6 +37,8 @@ SOFTWARE.
 
 // ACK: 14 bytes with FCS
 #define ACK_BITS					112U
+// Compressed block ack: 32 bytes with FCS
+#define BLOCK_ACK_BITS				256U
 // SIFS of the 2.4 GHz band
 #define SIFS_US						10U
 // DSSS preamble and header, long and short
@@ -48,9 +50,56 @@ SOFTWARE.
 // OFDM SERVICE and tail bits
 #define OFDM_EXTRA_BITS				22U
 
+// HT MCS 0 to 7 in kb/s, long guard interval
+static const uint32_t s_HtRate[] = {6500, 13000, 19500, 26000, 39000, 52000, 58500, 65000};
+// Longest A-MPDU at MCS 0 to 7, either guard interval: C6 rx11NRate2AMPDULimit
+// gives 6490, 9600, 19200, 25600, 43200, 50000, 57600 and 65535 bytes, and the
+// vendor stops an A-MPDU for an HT receiver at half of it.
+static const uint16_t s_AmpduLimit[] = {3245, 4800, 9600, 12800, 21600, 25000, 28800, 32767};
+
 static uint16_t Read16(const uint8_t *pData)
 {
 	return (uint16_t)pData[0] | ((uint16_t)pData[1] << 8);
+}
+
+// MCS of an HT rate code, 8 for other codes
+static unsigned Mcs(WIFI_MAC_RATE Rate)
+{
+	if (WifiMacRateShortGi(Rate))
+	{
+		return Rate - WIFI_MAC_RATE_MCS0_SGI;
+	}
+
+	return WifiMacRateHt(Rate) ? Rate - WIFI_MAC_RATE_MCS0 : 8;
+}
+
+// SIFS and a control response of Bits at the response rate of Rate
+static uint16_t ResponseDuration(WIFI_MAC_RATE Rate, unsigned Bits)
+{
+	unsigned kbits;
+
+	switch (WifiMacResponseRate(Rate))
+	{
+		case WIFI_MAC_RATE_2M:
+			return SIFS_US + DSSS_LONG_US + Bits / 2;
+		case WIFI_MAC_RATE_2M_SHORT:
+			return SIFS_US + DSSS_SHORT_US + Bits / 2;
+		case WIFI_MAC_RATE_6M:
+			kbits = 24;
+			break;
+		case WIFI_MAC_RATE_12M:
+			kbits = 48;
+			break;
+		case WIFI_MAC_RATE_24M:
+			kbits = 96;
+			break;
+		default:
+			return SIFS_US + DSSS_LONG_US + Bits;
+	}
+
+	// Data bits per 4 us OFDM symbol
+	return SIFS_US + OFDM_HEADER_US + ERP_EXTENSION_US +
+		4U * ((Bits + OFDM_EXTRA_BITS + kbits - 1) / kbits);
 }
 
 bool WifiMacRateValid(WIFI_MAC_RATE Rate)
@@ -143,30 +192,76 @@ WIFI_MAC_RATE WifiMacResponseRate(WIFI_MAC_RATE Rate)
 
 uint16_t WifiMacAckDuration(WIFI_MAC_RATE Rate)
 {
-	unsigned kbits;
+	return ResponseDuration(Rate, ACK_BITS);
+}
 
-	switch (WifiMacResponseRate(Rate))
+uint16_t WifiMacBlockAckDuration(WIFI_MAC_RATE Rate)
+{
+	return ResponseDuration(Rate, BLOCK_ACK_BITS);
+}
+
+unsigned WifiMacAmpduSpacing(WIFI_MAC_RATE Rate, unsigned Spacing)
+{
+	uint32_t kbps;
+	uint32_t ns;
+	uint32_t bytes;
+	unsigned mcs = Mcs(Rate);
+
+	if (mcs > 7 || Spacing == 0 || Spacing > 7)
 	{
-		case WIFI_MAC_RATE_2M:
-			return SIFS_US + DSSS_LONG_US + ACK_BITS / 2;
-		case WIFI_MAC_RATE_2M_SHORT:
-			return SIFS_US + DSSS_SHORT_US + ACK_BITS / 2;
-		case WIFI_MAC_RATE_6M:
-			kbits = 24;
-			break;
-		case WIFI_MAC_RATE_12M:
-			kbits = 48;
-			break;
-		case WIFI_MAC_RATE_24M:
-			kbits = 96;
-			break;
-		default:
-			return SIFS_US + DSSS_LONG_US + ACK_BITS;
+		return 0;
+	}
+	// 250 ns for code 1, doubled at each code after it
+	ns = 125U << Spacing;
+	kbps = s_HtRate[mcs];
+	if (WifiMacRateShortGi(Rate))
+	{
+		// The short guard interval sends the same symbols in 3.6 us, not 4
+		kbps = (kbps * 10 + 8) / 9;
+	}
+	// Bytes sent in the spacing, rounded up, then to a multiple of four
+	bytes = (ns * kbps + 7999999U) / 8000000U;
+
+	return (bytes + 3) & ~3U;
+}
+
+size_t WifiMacAmpduLimit(WIFI_MAC_RATE Rate)
+{
+	unsigned mcs = Mcs(Rate);
+
+	return mcs > 7 ? 0 : s_AmpduLimit[mcs];
+}
+
+unsigned WifiMacAmpduEmpty(size_t WireLength, unsigned Spacing)
+{
+	size_t subframe = 4 + ((WireLength + 3) & ~(size_t)3);
+
+	return subframe < Spacing ? (unsigned)((Spacing - subframe + 3) / 4) : 0;
+}
+
+size_t WifiMacAmpduLength(const WifiMacMpdu_t *pMpdu, unsigned Count, bool bCcmp, unsigned Spacing)
+{
+	size_t length = 0;
+	size_t wire;
+	unsigned i;
+
+	if (pMpdu == nullptr)
+	{
+		return 0;
+	}
+	// C6 ppCalTxAMPDULength adds ppCalSubFrameLength of each MPDU, then
+	// takes away the padding and empty delimiters of the last one
+	for (i = 0; i < Count; i++)
+	{
+		wire = pMpdu[i].Length + (bCcmp ? 12U : 4U);
+		length += 4 + wire;
+		if (i + 1 < Count)
+		{
+			length += ((4 - (wire & 3)) & 3) + 4 * WifiMacAmpduEmpty(wire, Spacing);
+		}
 	}
 
-	// Data bits per 4 us OFDM symbol
-	return SIFS_US + OFDM_HEADER_US + ERP_EXTENSION_US +
-		4U * ((ACK_BITS + OFDM_EXTRA_BITS + kbits - 1) / kbits);
+	return length;
 }
 
 bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,

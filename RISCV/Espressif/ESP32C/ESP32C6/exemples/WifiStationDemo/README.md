@@ -12,9 +12,10 @@ MAC archive, WPA supplicant source or ESP-IDF SDK is used.
   with WMM when the access point has both. The access point must allow the
   1 Mbps rate. Data frames are sent at a rate that follows the ACKs, up to
   54 Mbps, or 65 Mbps with HT (72.2 Mbps with the short guard interval);
-  management and EAPOL frames at the lowest basic rate. The station sends one
-  frame at a time. With HT it accepts block ack agreements, so the access
-  point can send A-MPDUs; the station gives IP their frames in order.
+  management and EAPOL frames at the lowest basic rate. With HT it accepts
+  block ack agreements, so the access point can send A-MPDUs; the station
+  gives IP their frames in order. It also asks for one for the data it sends
+  and then sends the frames that wait together in an A-MPDU.
 - WPA2-Personal with CCMP: PSK or PSK-SHA256 key management, with or without
   management frame protection. Password of 8 to 63 characters, or the PMK as
   64 hex digits.
