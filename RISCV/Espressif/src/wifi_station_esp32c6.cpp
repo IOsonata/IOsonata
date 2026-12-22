@@ -53,6 +53,8 @@ SOFTWARE.
 #define STA_HT_SHORT_GI 0x20
 // Transmit counters on the console at most this often, when they changed
 #define STA_TX_LOG_US 2000000ULL
+// Counters of Esp32WifiFrameStats_t compared and printed
+#define STA_TX_LOG_SIZE (offsetof(Esp32WifiFrameStats_t, Rate) + 1)
 
 enum StaState {
 	STA_IDLE, STA_SCAN, STA_SELECT, STA_AUTH, STA_ASSOC, STA_WPA, STA_ONLINE,
@@ -750,17 +752,21 @@ static void TxLog(uint64_t Now)
 				s_AmpduLogged, detail->Count, detail->Start, (unsigned)detail->Result);
 		}
 	}
-	if (Now < s_TxLogTime || !memcmp(&s_TxLogged, stats, offsetof(Esp32WifiFrameStats_t, Detail)))
+	if (Now < s_TxLogTime || !memcmp(&s_TxLogged, stats, STA_TX_LOG_SIZE))
 	{
 		return;
 	}
 	s_TxLogTime = Now + STA_TX_LOG_US;
-	memcpy(&s_TxLogged, stats, offsetof(Esp32WifiFrameStats_t, Detail));
+	memcpy(&s_TxLogged, stats, STA_TX_LOG_SIZE);
 	SysLogPrintf(SysLogGet(), "Wi-Fi TX: %u frames, %u A-MPDU with %u MPDUs, %u in block ack, "
 		"%u without block ack, %u block ack requests, %u given up, %u refused\r\n",
 		(unsigned)stats->Sent, (unsigned)stats->Ampdu, (unsigned)stats->AmpduMpdu,
 		(unsigned)stats->AmpduAcked, (unsigned)stats->AmpduMissed, (unsigned)stats->Bar,
 		(unsigned)stats->GivenUp, (unsigned)stats->Refused);
+	SysLogPrintf(SysLogGet(), "Wi-Fi TX rate %02x; alone with others waiting: %u rate, "
+		"%u window (start %u, first %u), %u queue end, %u other\r\n",
+		stats->Rate, (unsigned)stats->AloneRate, (unsigned)stats->AloneWindow,
+		stats->Window, stats->First, (unsigned)stats->AloneEnd, (unsigned)stats->AloneOther);
 }
 
 bool Esp32WifiStaPending(void)

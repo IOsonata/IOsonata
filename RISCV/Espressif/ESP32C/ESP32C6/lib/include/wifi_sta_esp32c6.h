@@ -76,6 +76,14 @@ typedef struct {
 	uint32_t AmpduMissed;	// A-MPDUs without a block ack
 	uint32_t Bar;			// Block ack requests sent
 	uint32_t GivenUp;		// Frames given up after their last transmission
+	// Two or more data frames waiting on the agreement, sent alone because:
+	uint32_t AloneRate;		// the rate of the first one is not HT
+	uint32_t AloneWindow;	// the first one is outside the agreement window
+	uint32_t AloneEnd;		// the first one is the last block of the queue memory
+	uint32_t AloneOther;	// the second one cannot join (kind, window or length)
+	uint16_t Window;		// Window start and sequence number of the first frame,
+	uint16_t First;			// at the last AloneWindow
+	uint8_t Rate;			// WIFI_MAC_RATE of the last data frame sent
 	Esp32WifiAmpduDetail_t Detail[ESP32_WIFI_AMPDU_DETAIL];
 } Esp32WifiFrameStats_t;
 const Esp32WifiFrameStats_t *Esp32WifiFrameStats(void);

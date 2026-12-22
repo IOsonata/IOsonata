@@ -871,6 +871,23 @@ static bool TxAmpdu(void)
 	rate = RateCode(ladder);
 	// Zero for a rate other than HT: the frame goes alone
 	limit = WifiMacAmpduLimit(rate);
+	if (CFifoUsed(s_TxFifo) >= 2)
+	{
+		if (limit == 0)
+		{
+			s_TxStats.AloneRate++;
+		}
+		else if (((TxSequence(tx->Frame) - s_TxBa.Start) & 0xFFFU) >= s_TxBa.Size)
+		{
+			s_TxStats.AloneWindow++;
+			s_TxStats.Window = s_TxBa.Start;
+			s_TxStats.First = TxSequence(tx->Frame);
+		}
+		else if (n < 2)
+		{
+			s_TxStats.AloneEnd++;
+		}
+	}
 	if (limit > (8192U << s_TxBa.LengthExp) - 1)
 	{
 		limit = (8192U << s_TxBa.LengthExp) - 1;
@@ -900,6 +917,10 @@ static bool TxAmpdu(void)
 	}
 	if (count < 2)
 	{
+		if (count == 1 && n >= 2 && CFifoUsed(s_TxFifo) >= 2)
+		{
+			s_TxStats.AloneOther++;
+		}
 		return false;
 	}
 	duration = WifiMacBlockAckDuration(rate);
@@ -1010,6 +1031,10 @@ void Esp32WifiFrameProcess(void)
 	{
 		s_Busy = true;
 		s_TxStats.Sent++;
+		if (tx->Frame[0] == 0x88)
+		{
+			s_TxStats.Rate = (uint8_t)rate;
+		}
 	}
 	else
 	{

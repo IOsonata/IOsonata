@@ -1099,7 +1099,7 @@ def ampdu_check(elf):
     assert empty() and sends() == 1
     # Console: each of the first A-MPDUs with its block ack, then the counters
     assert (b'Wi-Fi A-MPDU 1: 5 MPDUs from %d, block ack %d 000000000000001f\r\n' % (first, first)) in logged(log), logged(log)
-    assert b'Wi-Fi TX: ' in logged(0), logged(0)
+    assert b'Wi-Fi TX: ' in logged(0) and b'Wi-Fi TX rate ' in logged(0), logged(0)
     # Part acknowledged: the others again, with the Retry bit, their sequence
     # and packet numbers; the acknowledged ones not again
     align()
