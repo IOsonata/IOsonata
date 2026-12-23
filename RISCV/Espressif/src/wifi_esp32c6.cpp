@@ -38,8 +38,15 @@ SOFTWARE.
 #include "wifi_sta_esp32c6.h"
 #include "phy_esp32.h"
 
-#define WIFI_RX_COUNT 4
+// Frames waiting for IP. One receive batch of the MAC can bring 8 frames, one
+// per receive buffer, as an A-MPDU does; a block ack window can add the
+// frames it kept.
+#define WIFI_RX_COUNT 8
 #define WIFI_HEADER_SIZE 14
+// Longest wait of a frame from IP for room in the transmit queue: about the
+// longest exchange that frees a block, an A-MPDU of up to about 4 ms
+// (WifiMacAmpduLimit) after RTS/CTS at a DSSS rate, then its block ack
+#define WIFI_TX_WAIT_US 5000U
 
 typedef struct {
 	uint16_t Len;
@@ -49,6 +56,10 @@ typedef struct {
 alignas(CFifo_t) static uint8_t s_RxMem[CFIFO_TOTAL_MEMSIZE(WIFI_RX_COUNT, sizeof(WifiFrame_t))];
 static hCFifo_t s_Rx;
 static NetIntrfDev_t *s_pSta;
+static atomic_bool s_TxReady{true};		// Transmitter when no device is attached
+// The frame at the head of s_Rx waits for room for its reply in the transmit
+// queue. Read in the MAC interrupt (Esp32WifiTxFreed).
+static atomic_bool s_RxHeld{false};
 static bool s_Associated;
 static bool s_Enabled;
 
@@ -78,6 +89,7 @@ static void WifiState(bool bEnabled, bool bAssociated)
 		if (up)
 		{
 			CFifoFlush(s_Rx);
+			atomic_store_explicit(&s_RxHeld, false, memory_order_relaxed);
 		}
 		WifiNotify(DEVINTRF_EVT_STATECHG);
 	}
@@ -117,6 +129,7 @@ static void WifiReset(DevIntrf_t *pDev)
 	if (WifiHandle(pDev))
 	{
 		CFifoFlush(s_Rx);
+		atomic_store_explicit(&s_RxHeld, false, memory_order_relaxed);
 	}
 }
 
@@ -156,6 +169,11 @@ static int WifiTx(DevIntrf_t *pDev, const uint8_t *pData, int Len)
 		return 0;
 	}
 
+	// The transmit queue drains from the completion in the MAC interrupt, as
+	// the UART and USB transmit FIFOs do. A full queue gets a block back at
+	// the end of the exchange in the MAC: the frame waits for it, up to
+	// WIFI_TX_WAIT_US, and is refused after that.
+	(void)Esp32WifiFrameTxWait(WIFI_TX_WAIT_US);
 	// The copying transmit entry point releases the caller's data on return.
 	accepted = Esp32WifiFrameSend(pData, Len, false) == 0;
 	return accepted ? Len : 0;
@@ -171,10 +189,12 @@ static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 		return 0;
 	}
 	frame = (WifiFrame_t *)CFifoPeek(s_Rx);
-	if (!frame)
+	if (!frame || !Esp32WifiFrameTxRoom())
 	{
 		// DNS/TCP waits service IP on this same foreground owner. Advance
-		// pending radio work when the FIFO is empty so RX replies can arrive.
+		// pending radio work when the FIFO is empty so RX replies can arrive,
+		// or when the transmit queue is full so frames that wait for the
+		// foreground (EAPOL result, keys) can leave it.
 		// This existing processor is bounded and guards nested dispatch;
 		// it never drains the shared application event queue.
 		Esp32WifiProcess();
@@ -184,31 +204,47 @@ static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 		}
 		frame = (WifiFrame_t *)CFifoPeek(s_Rx);
 	}
-	if (frame)
+	if (!frame)
 	{
-		if (pData && Len >= frame->Len)
-		{
-			count = frame->Len;
-			memcpy(pData, frame->Data, count);
-		}
-		CFifoRelease(s_Rx, 1);
+		return 0;
 	}
+	// The reply IP may send for the frame needs room in the transmit queue:
+	// without it the frame stays here until the MAC interrupt frees a block
+	// and reports it again (Esp32WifiTxFreed). Set before the room is read,
+	// with an exchange that the reading cannot move ahead of: a block freed
+	// after that reading finds it set.
+	(void)atomic_exchange_explicit(&s_RxHeld, true, memory_order_seq_cst);
+	if (!Esp32WifiFrameTxRoom())
+	{
+		return 0;
+	}
+	atomic_store_explicit(&s_RxHeld, false, memory_order_relaxed);
+	if (pData && Len >= frame->Len)
+	{
+		count = frame->Len;
+		memcpy(pData, frame->Data, count);
+	}
+	CFifoRelease(s_Rx, 1);
 
 	return count;
 }
 
 // Single foreground producer. The station owns and authenticates the frame.
-void Esp32WifiReceive(const uint8_t *pData, uint16_t Len)
+// The Ethernet frame is put together in the FIFO slot.
+void Esp32WifiReceive(const uint8_t *pDa, const uint8_t *pSa, const uint8_t *pData, uint16_t Len)
 {
 	WifiFrame_t *frame = nullptr;
 
-	if (WifiLinkUp(s_pSta) && pData && Len >= WIFI_HEADER_SIZE && Len <= NET_INTRF_FRAME_SIZE)
+	if (WifiLinkUp(s_pSta) && pDa && pSa && pData && Len >= WIFI_HEADER_SIZE - 12 &&
+		Len <= NET_INTRF_FRAME_SIZE - 12)
 	{
 		frame = (WifiFrame_t *)CFifoResv(s_Rx);
 		if (frame)
 		{
-			frame->Len = Len;
-			memcpy(frame->Data, pData, Len);
+			frame->Len = Len + 12;
+			memcpy(frame->Data, pDa, 6);
+			memcpy(frame->Data + 6, pSa, 6);
+			memcpy(frame->Data + 12, pData, Len);
 			CFifoPut(s_Rx);
 		}
 	}
@@ -217,6 +253,34 @@ void Esp32WifiReceive(const uint8_t *pData, uint16_t Len)
 		WifiNotify(DEVINTRF_EVT_RX_DATA);
 	}
 
+}
+
+static atomic_bool *WifiTxReady(void)
+{
+	return s_pSta ? &s_pSta->DevIntrf.bTxReady : &s_TxReady;
+}
+
+bool Esp32WifiTxTake(void)
+{
+	return atomic_exchange_explicit(WifiTxReady(), false, memory_order_acquire);
+}
+
+void Esp32WifiTxIdle(bool bEmpty)
+{
+	atomic_store_explicit(WifiTxReady(), true, memory_order_release);
+	if (bEmpty && s_pSta)
+	{
+		WifiNotify(DEVINTRF_EVT_TX_FIFO_EMPTY);
+	}
+}
+
+void Esp32WifiTxFreed(void)
+{
+	// IP takes the kept frame at its next pass (WifiRx)
+	if (s_pSta && atomic_load_explicit(&s_RxHeld, memory_order_relaxed) && Esp32WifiFrameTxRoom())
+	{
+		WifiNotify(DEVINTRF_EVT_RX_DATA);
+	}
 }
 
 bool Esp32WifiAttach(NetIntrfDev_t *pDev, DevIntrfEvtHandler_t EvtCB)

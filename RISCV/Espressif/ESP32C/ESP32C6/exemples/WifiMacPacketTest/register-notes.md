@@ -72,10 +72,19 @@ A channel change resets the MAC before the descriptors are replaced.
 | `+C4C` | Clear | Write the captured bits to acknowledge them |
 
 Bit 14 is RX completion, bit 7 TX completion, bit 19 TX lifetime expiry and
-bit 8 collision. The interrupt handler reads `+C48`, keeps that value and
-masks the source at `+C40`. The foreground acknowledges the kept value at
-`+C4C` before it reads descriptors, then enables the mask again. Reading
-`+C48` again in the foreground returns zero while the source is masked.
+bit 8 collision. The interrupt handler reads `+C48`. It acknowledges the TX
+bits at `+C4C` and completes the transmission there: the TX callback may
+submit the next frame, so the transmit queue drains from the interrupt. For
+bit 14 it keeps the value and masks only that source at `+C40`; the
+foreground acknowledges it at `+C4C` before it reads descriptors, then
+enables it again. Reading `+C48` returns zero for a masked source.
+
+Transmit DMA reads a frame of the caller's queue in place. The queue is in
+the engine's DMA block (`WifiMacPacketTxMemory`), the one SRAM region that
+`Esp32C6ModemRamEnable` opens to the modem: each frame starts on a 4-byte
+boundary with room for the 8-byte DMA prefix before it and for the FCS or
+MIC and padding after it. A frame from elsewhere (scan probe, block ack
+request, packet test) is copied to a 2 KB buffer.
 
 ## Receive
 
@@ -110,23 +119,139 @@ reserved for the hardware FCS.
 | Offset | Use | Reference functions |
 | --- | --- | --- |
 | `+D68` | Lifetime in TU in bits 11:0, backoff slots in bits 21:12, AIFSN in bits 27:24, bits 31:28 set to 1 | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca` |
-| `+D6C` | Low 20 bits of the descriptor address; bit 21; ACK policy in bits 26:24; bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
-| `+1488` | Legacy on-air length in bits 11:0, rate code in bits 16:12, key selector in bits 24:17, format in bits 26:25 (0 legacy, 1 HT) | `mac_tx_set_plcp1` |
-| `+14AC` | Power byte of the rate in bits 7:0, both power bytes of the response rate in bits 23:16 and 31:24 | `hal_mac_tx_set_ppdu` |
-| `+14B8` | HT only: MCS in bits 31:28, length in bits 15:0; zero for legacy frames | `mac_tx_set_len` |
-| `+14BC` | Bit 2 set, legacy format 1 in bits 23:22, response rate in bits 13:6 | `mac_tx_set_len`, `mac_tx_get_rts_rate` |
+| `+D60` | Bit 31 SW_RTS: an RTS before the PPDU, set by the vendor for txinfo bit 8 (frames over the RTS threshold); bit 30 SW_CTS (CTS to self), never set by the pinned vendor code (names from the `dbg_read_txq_conf2` text); HT: smallest A-MPDU subframe of the peer in bytes (`rcUpdateAMPDUParam`: 20, 40, 76, 148 for 2 us or less, 4, 8, 16 us) in bits 9:0, 19:10 and 29:20; zero for one frame here | `mac_tx_set_txop_q`, `mac_tx_set_htsig` |
+| `+D6C` | Low 20 bits of the descriptor address; bits 22:21 (bit 22 for HT only, below); response in bits 26:24: 0 none, 1 ACK, 2 block ack (flag bit 19 of the vendor frame: A-MPDU or block ack request); bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
+| `+1488` | Legacy on-air length in bits 11:0 (legacy only), rate code in bits 16:12, key selector in bits 24:17, format in bits 26:25 (0 legacy, 1 HT) | `mac_tx_set_plcp1` |
+| `+1494` | HT-SIG: MCS in bits 6:0, 40 MHz in bit 7, length in bits 23:8, then from bit 24 smoothing, not sounding, reserved (all three 1), aggregation, STBC (2 bits), LDPC, short guard interval | `mac_tx_set_htsig` |
+| `+14AC` | Power byte of the rate in bits 7:0 (HT: both bytes, bits 15:0), both power bytes of the response (RTS) rate in bits 23:16 and 31:24 | `hal_mac_tx_set_ppdu` |
+| `+14B0` | HT: the MPDUs of an A-MPDU in bits 6:0, 13:7 and 20:14 (bytes 42, 46, 42 that `ppCalTxAMPDULength` counts); zero for one frame | `mac_tx_set_htsig` |
+| `+14B8` | HT only: MCS in bits 31:28, bits 23:22 as `+14BC`, length (of the whole A-MPDU for an A-MPDU) in bits 15:0; zero for legacy frames | `mac_tx_set_len` |
+| `+14BC` | Bit 2 set, 1 in bits 23:22, RTS rate in bits 13:6 (the vendor writes the response rate of the frame; the engine writes the protection rate for a protected frame) | `mac_tx_set_len`, `mac_tx_get_rts_rate` |
 | `+14C0` | Duration, from the frame's duration field: SIFS and the ACK at the response rate | `mac_tx_set_duration` |
 | `+CB8/+CB4` | Completed queues / clear | `hal_mac_get_txq_state`, `hal_mac_clr_txq_state` |
 | `+CB0/+CAC` | Collision bits 10:0 and lifetime bits 23:16 / clear | Same |
 | `+14E8` | Completion reason in bits 15:12; zero is success | `hal_mac_get_txq_complete` |
+| `+14DC` | Block ack that answered the queue: starting sequence number in bits 15:4, TID in bits 19:16 | `hal_mac_tx_get_blockack` |
+| `+14D8/+14D4` | Its bitmap, bits 0 to 31 and 32 to 63 | Same |
 
 Rate codes are those of ESP-IDF `wifi_phy_rate_t`: 0 to 3 DSSS/CCK 1, 2,
 5.5, 11 Mbps with long preamble, 5 to 7 the last three with short preamble,
 8 to 15 OFDM (the RATE bits of the SIGNAL field: 48, 24, 12, 6, 54, 36, 18,
-9 Mbps), 16 to 31 HT MCS 0 to 7 with bit 3 for the short guard interval. The
-response rate (`mac_tx_get_rts_rate`) is the highest mandatory rate of the
-same modulation not above the frame rate: 1 Mbps for 1 Mbps, 2 Mbps for the
-other DSSS/CCK rates (short preamble kept), 6, 12 or 24 Mbps for OFDM.
+9 Mbps), 0x10 to 0x19 MCS 0 to 9 with the long guard interval and 0x1A to
+0x23 MCS 0 to 9 with the short one. HT uses MCS 0 to 7; MCS 8 and 9 are for
+802.11ax. The response rate (`mac_tx_get_rts_rate`) is the highest mandatory
+rate of the same modulation not above the frame rate: 1 Mbps for 1 Mbps,
+2 Mbps for the other DSSS/CCK rates (short preamble kept), 6, 12 or 24 Mbps
+for OFDM, and for MCS 0, MCS 1 and 2, MCS 3 to 9, either guard interval.
+
+For one HT frame, 20 MHz, without A-MPDU, the packet engine writes the
+`+1488`, `+1494`, `+14AC`, `+14B0`, `+14B8`, `+14BC`, `+D60` and `+D6C`
+words that `hal_mac_tx_set_ppdu` writes when it is run under emulation for
+the same frame. Bits 23:22 of `+14B8` and `+14BC` come from the vendor A-MPDU
+state of the queue: 0 until it has set up an A-MPDU there, 1 after. The engine
+writes 1, the value of every legacy frame; with it the access point
+acknowledged every MCS on the board (below). `mac_tx_set_txop_q` is not called
+for HT, so bit 22 of `+D6C` stays set.
+
+With the short guard interval (codes 0x1A to 0x21) the vendor writes the same
+words with three differences, as its emulation shows: bit 31 of `+1494` is
+set; the rate field of `+1488` holds the code AND 31, so MCS 6 and 7 (0x20,
+0x21) read 0 and 1 there; and `+14AC` takes the power entry of the long guard
+interval code (code - 10). The packet engine does the same.
+
+Protection. The vendor sends an RTS before a frame when txinfo bit 8 is set
+(`lmacTxFrame`: frame over the RTS threshold, `lmacIsLongFrame`, or after
+retries of a frame marked by txinfo bit 12): `hal_he_set_tx_protection` and
+`mac_tx_set_txop_q` set bit 31 of `+D60`. Neither the vendor nor the engine
+writes the duration of the RTS; the MAC forms it. While
+`WifiMacPacketProtection` is on, the engine sets that bit for each OFDM or HT
+frame or A-MPDU, writes the protection rate (DSSS or CCK) to bits 13:6 of
+`+14BC` and its power bytes to bits 31:16 of `+14AC`. An RTS without a CTS
+ends as completion reason 1 or 2, so an ACK after an RTS also shows the CTS.
+Board result (2026-12-23, AP on channel 5 at -61 dBm): a frame at 12 Mbps
+to an address no station has ended with reason 2 (CTS timeout, result
+0x00BD2300) after an RTS at 1 Mbps and with reason 5 (no ACK) without it;
+the AP answered the RTS at 12 Mbps and MCS 3 with the short guard interval
+(2/2 each), and the shortest time to the ACK grew from 127 to 804 us and
+from 117 to 793 us, the RTS at 1 Mbps and the CTS.
+
+## A-MPDU transmission and block ack
+
+The vendor builds an A-MPDU in `ppCalTxAMPDULength` and `ppAssembleAMPDU`
+and sends it with `hal_mac_tx_set_ppdu`; `lmacEndFrameExchangeSequence`
+reads the block ack with `hal_mac_tx_get_blockack` when the exchange ends
+with reason 0. The MPDUs are one DMA list: the last descriptor of each MPDU
+leads to the first of the next one, and only the last of all has EOF. Each
+MPDU buffer starts with its own 8-byte prefix, set by `ppProcTxSecFrame`:
+on-air length in bits 13:0, the low byte of the sequence number in bits
+23:16, bits 31:29 clear; in the second word, the number of empty delimiters
+after the MPDU in bytes 0 and 1 (`(min_subframe - roundup4(length + 4)) / 4`
+when positive). The hardware adds the MPDU delimiters: the memory holds no
+delimiter and no padding between MPDUs.
+
+The subframe length (`ppCalSubFrameLength`) is the MPDU and FCS rounded up
+to four bytes, plus four for the delimiter and four per empty delimiter. The
+A-MPDU length is the sum, less the padding and empty delimiters of the last
+MPDU; it goes to HT-SIG bits 23:8 and `+14B8` bits 15:0 in place of the MPDU
+length. `ppCheckTxAMPDUlength` stops adding MPDUs at the sequence number
+window of the agreement, at the peer's A-MPDU length (`rcUpdateAMPDUParam`:
+8191 to 65535 bytes) and at a rate limit (`rx11NRate2AMPDULimit`: 6490, 9600,
+19200, 25600, 43200, 50000, 57600, 65535 bytes for MCS 0 to 7, either guard
+interval), of which an HT peer gets half (`rcSetTxAmpduLimit`).
+
+Run under emulation for an A-MPDU (flags bits 19 and 22 set as
+`ppAssembleAMPDU` leaves them), `hal_mac_tx_set_ppdu` writes the words of one
+HT frame with these differences: `+D6C` bits 26:24 = 2 (block ack); HT-SIG
+bit 27 (aggregation) set and the A-MPDU length; `+14B0` = n | n << 7 |
+n << 14 for n MPDUs; `+14B8` with the A-MPDU length; `+D60` with the smallest
+subframe three times. A block ack request (20 bytes, `ppPrepareBarFrame`,
+flag bit 19 only) is one frame with `+D6C` bits 26:24 = 2.
+
+The originator side has no agreement registers: `ht_recv_action_ba_addba_response`
+only enables the TID in software. The MAC answers no frame of it; it waits
+for the block ack, then reports the starting sequence number and bitmap in
+`+14DC`, `+14D8` and `+14D4`. MPDUs missing from the bitmap are sent again
+(`ppResortTxAMPDU`); after the retry limit the vendor sends a block ack
+request (`lmacEndRetryAMPDUFail`, `ppFillAMPDUBar`): control 4 (compressed
+bitmap) with the TID in bits 15:12, starting sequence number in bits 15:4.
+
+The packet engine follows this with up to eight MPDUs, no longer than the
+vendor sends at the rate (half of `rx11NRate2AMPDULimit`, about 4 ms), the
+station frame layer with the agreement it asks the AP for (TID 0). On
+2026-12-23 the station had block acks for A-MPDUs of three MPDUs from MCS 1
+to MCS 6 with the short guard interval. On 2026-12-24 A-MPDUs went with up to
+six MPDUs; 12 were over 8000 bytes, at MCS 5 with the short guard interval,
+and 11 of them were acknowledged in full.
+
+## Block ack agreements, received frames
+
+The MAC answers the A-MPDUs and block ack requests of an agreement with a
+block ack. Entry n of 8 (0 to 3 for the station interface,
+`ampdu_alloc_rx_ba_index`) is at the offsets below minus 40 * n.
+`hal_agreement_add_rx_ba` writes, in this order:
+
+| Offset | Value |
+| --- | --- |
+| `+298` | Transmitter address, bytes 0 to 3 |
+| `+294` | Transmitter address bytes 4 and 5 in bits 15:0, interface in bits 17:16, window in bits 24:18 |
+| `+2A0` | Starting sequence number in bits 11:0 (other bits kept) |
+| `+290` | Bit 31 cleared |
+| `+2A8`, `+2B0` | Zero |
+| `+2B4` | Bit n set (one register for all entries) |
+| `+290` | TID in bits 15:12, `0xC0000005` |
+
+`ht_recv_action_ba_addba_request` gives every agreement the window 64,
+whatever buffer size it answered, and the starting sequence number of the
+request. `hal_agreement_del_rx_ba` clears bit 31 of `+290`, writes zero to
+`+2A8` and `+2B0`, sets bit 31 again, then writes zero to `+290`.
+
+`wDev_IndicateAmpdu` reads several MPDUs, each after an 8-byte length word,
+from one receive buffer, but no object of the C6 library calls it: its
+receive path (`wDev_ProcessRxSucData`, `wDev_IndicateFrame`) takes one MPDU
+per buffer chain, as for other frames. The station receives the MPDUs of an
+A-MPDU the same way; this has not been seen on the board yet. Putting them
+back in order is done in software (`ieee80211_ampdu_reorder` in the vendor
+library, the station frame layer here).
 
 The MAC sends a frame once per submission. The vendor library sends a frame
 without ACK again in software: `lmacProcessAckTimeout`, then
@@ -149,8 +274,9 @@ completion reason or as the collision or lifetime outcome.
 
 Other reasons stop the vendor library with an error message.
 
-The final `+D6C` value uses `0x00200000`: `mac_tx_set_txop_q` clears bit 22
-again for ordinary frames. ACK policy is 0 for broadcast and 1 for unicast.
+The final `+D6C` value uses `0x00200000` for a legacy frame:
+`mac_tx_set_txop_q` clears bit 22 again for ordinary frames. An HT frame uses
+`0x00600000`. ACK policy is 0 for broadcast and 1 for unicast.
 
 A lifetime expiry or a collision ends only that frame. An expired frame is
 withdrawn the way `lmacDisableTransmit` does it: force CCA at `+C5C[31:30]`
@@ -170,10 +296,14 @@ with the new key.
 
 The vendor library draws the backoff of each transmission in software
 (`lmacTxFrame`: `hal_random` masked by the contention window, `2^n - 1`) and
-writes it to `+D68`; each retry raises `n` up to its maximum. The station does
-the same: a window of 15 slots for the first transmission of a frame, doubled
-for each one after it, up to 1023. The packet test and scan probe requests use
-a fixed 7 slots.
+writes it to `+D68`; each retry raises `n` up to its maximum. `lmacSetAcParam`
+keeps AIFSN, ECWmin and ECWmax of each access category as given, and
+`hal_mac_tx_config_edca` writes that AIFSN to `+D68` bits 27:24 (2 for DCF).
+The station does the same: AIFSN and a window of `2^ECWmin - 1` slots for the
+first transmission of a frame, doubled for each one after it, up to
+`2^ECWmax - 1`, from the AP's WMM parameters (AC_BE for data, AC_VO for
+management), or AIFSN 2 and 15 to 1023 slots without WMM. The packet test and
+scan probe requests use AIFSN 2 and a fixed 7 slots.
 The rate and the duration field are set for each transmission
 (`docs/networking.md`, supported station profile).
 
@@ -239,6 +369,28 @@ ESP32-C6-DevKitC-1-N8.
   The rate field of `+1488`, the response rate of `+14BC`, the power word
   `+14AC` and the durations work at every rate. Two requests per rate do not
   tell whether 36, 48 and 54 Mbps failed on the radio link or otherwise.
+- `WifiMacPacketTest` rate sweep with HT, 2026-12-21, the same access point on
+  channel 5 at -53 dBm: ACK at all 23 rates. Two of two at MCS 0 to 6, one at
+  MCS 7; one of two also at 11 Mbps short preamble, 48 and 54 Mbps. HT
+  format and rate in `+1488`, HT-SIG in `+1494`, `+14B0`, `+14B8` and `+14BC`
+  with 1 in bits 23:22, both power bytes in `+14AC`, bit 22 of `+D6C` and the
+  OFDM response rates of MCS 0 to 7 work. Final words after MCS 7:
+  `+1488` `02017000`, `+14AC` `14141212`, `+14BC` `00400244`, `+D6C`
+  `016150DC`.
+- `WifiHttpServer`, 2026-12-22, access point on channel 11: HT and WMM
+  association (AID 20), key exchange and DHCP over QoS data, CCMP of QoS
+  data by the MAC in both directions, the access point's WMM channel access.
+  `ping -c 100 -s 1400`: 100 of 100, average 11.1 ms; `ping -i 0.01 -c 1000
+  -s 1400`: 1000 of 1000, average 6.3 ms; `ping -l 8 -i 0.01 -c 1000 -s 1400`
+  (8 requests at once): 1000 of 1000, average 6.8 ms, with the transmit queue
+  of 8 frames (992 of 1000 with the earlier 3 places for data frames).
+- `WifiStationDemo`, 2026-12-23 and 24, access point on channel 11 asking
+  for ERP protection: HT frames and A-MPDUs after an RTS, block acks for
+  A-MPDUs of up to six MPDUs from MCS 1 to MCS 6 with the short guard
+  interval. Bursts of eight 1400-byte pings (`ping -l 8 -c 8`, 20 times):
+  155 of 160, the 5 lost refused at a full transmit queue; then 160 of 160
+  with received frames held until a place frees and the A-MPDU length at
+  the rate.
 - `WifiHttpServer`, 2026-12-21: DHCP, page and status in a browser, ping with
   small and 1400-byte payloads. With the transmit rate following the ACKs and
   the backoff drawn from the contention window, `ping -c 100 -s 1400`: 100 of

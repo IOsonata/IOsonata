@@ -36,14 +36,18 @@ it. It does not transmit on channels 12 to 14.
 | Broadcast TX | One probe request; queue 0 completion observed |
 | Directed TX | Two probe requests to the selected access point; completion state zero with ACK policy means the ACK was received |
 | Round trip | A probe response from the selected BSSID addressed to this board |
-| Rate sweep | Two directed probe requests at each of the 15 DSSS, CCK and OFDM rates, each with the ACK duration of its response rate. One `RATE` line per rate: ACKs and probe responses, then `RATE SWEEP ACK at n of 15 rates` |
+| Rate sweep | Two directed probe requests at each of the 15 DSSS, CCK and OFDM rates and at HT MCS 0 to 7 with the long, then the short guard interval (20 MHz, no A-MPDU), each with the ACK duration of its response rate; then at 12 and 54 Mbps, MCS 3 and MCS 7 with the short guard interval after an RTS at 1 Mbps (an ACK there also means the AP sent the CTS). One `RATE` line per rate: ACKs, probe responses and the shortest time from submission to an ACK (an RTS at 1 Mbps and its CTS add about 0.6 ms), then `RATE SWEEP ACK at n of 35 rates` |
+| RTS check | One frame at 12 Mbps to an address no station has, after an RTS at 1 Mbps, then one without. Nobody answers: an RTS ends as reason 1 or 2 (no CTS), a frame alone as reason 5 (no ACK). A MAC that left out the RTS gives 5 both times. `RTS CHECK` line with both results, then `PASS RTS sent` or `FAIL RTS check` |
 | Release | MAC events off, MAC reset, DMA guards intact and no DMA write for 10 ms, modem SRAM, PHY and clocks released as they were |
 
-`PACKET BLOCK PASS` needs all of these except the rate sweep, with at least
-one of the two directed requests acknowledged. The rate sweep reports and does
-not change the result: an access point without short preamble does not
-acknowledge the three short preamble rates. Every other rate should be
-acknowledged at short range. `INCOMPLETE` means a radio condition
+`PACKET BLOCK PASS` needs all of these except the rate sweep and the RTS
+check, with at least one of the two directed requests acknowledged. The RTS
+check prints its own PASS or FAIL. The rate sweep reports and does not change
+the result: an access point without short preamble does not
+acknowledge the three short preamble rates, one without 802.11n does not
+acknowledge the MCS rates, and one that does not receive the short guard
+interval may not acknowledge those eight. Every other rate should be acknowledged at short
+range. `INCOMPLETE` means a radio condition
 was not observed, for example no access point in range or one that refuses the
 1 Mbps rate. `FAIL` means a packet engine error or a failed release; the log
 then holds the reason, registers, descriptors, guards and counters.

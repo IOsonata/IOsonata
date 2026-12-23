@@ -8,9 +8,14 @@ MAC archive, WPA supplicant source or ESP-IDF SDK is used.
 
 ## What it supports
 
-- 2.4 GHz, channels 1 to 11, 20 MHz, legacy rates. The access point must allow
-  the 1 Mbps rate. Data frames are sent at a rate that follows the ACKs, up to
-  54 Mbps; management and EAPOL frames at the lowest basic rate.
+- 2.4 GHz, channels 1 to 11, 20 MHz, 802.11b/g, and 802.11n (HT MCS 0 to 7)
+  with WMM when the access point has both. The access point must allow the
+  1 Mbps rate. Data frames are sent at a rate that follows the ACKs, up to
+  54 Mbps, or 65 Mbps with HT (72.2 Mbps with the short guard interval);
+  management and EAPOL frames at the lowest basic rate. With HT it accepts
+  block ack agreements, so the access point can send A-MPDUs; the station
+  gives IP their frames in order. It also asks for one for the data it sends
+  and then sends the frames that wait together in an A-MPDU.
 - WPA2-Personal with CCMP: PSK or PSK-SHA256 key management, with or without
   management frame protection. Password of 8 to 63 characters, or the PMK as
   64 hex digits.
@@ -58,11 +63,14 @@ register dump.
 ## Board checks
 
 Run on an ESP32-C6-DevKitC-1-N8 on 2026-12-21: scan, association, WPA2 key
-exchange and DHCP, with an access point without PMF. Still to run, with a
-Release build:
+exchange and DHCP, with an access point without PMF. On 2026-12-24 the
+bursts of step 1 had 160 of 160 replies. Still to run, with a Release build:
 
 1. Connect and wait for the address. Ping it from the same network: 20
    requests with a small payload, then 20 with a 1400-byte payload.
+   Then bursts of eight 1400-byte requests, from a computer on the same
+   access point: `for i in $(seq 20); do sudo ping -q -l 8 -c 8 -i 0.01 -s
+   1400 <address>; done` (macOS). Every burst should have 8 of 8 replies.
 2. `d`, then `r`, five times, with a ping after each connection.
 3. Wrong password: a disconnection reason or the connection timeout.
 4. Switch the access point off and on: disconnection is reported; `r`

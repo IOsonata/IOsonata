@@ -38,6 +38,10 @@ COLLISION, LIFETIME = 1 << 8, 1 << 19
 EVENTS = RX | TX | COLLISION | LIFETIME
 STOP, RX_CB, TX_CB = 0x4007f000, 0x4007f004, 0x4007f008
 GUARD, CAPACITY, COUNT = 0xdeadbeef, 2048, 8
+# Transmit descriptors (one per MPDU of an A-MPDU), copy buffer of a frame
+# sent from outside the transmit memory, transmit memory of the caller's queue
+TX_DESC_COUNT, TX_MEMORY, TX_QUEUE = 8, 2048, 13312
+TX_EVENTS = EVENTS & ~RX
 BOARD_CONTROLS = (0xc0650800, 0xc0650800, 0xc04c0800, 0xc0650800,
                   0xc0580800, 0xc06d0800, 0xc04c0800, 0xc0650800)
 
@@ -133,7 +137,10 @@ class Machine:
         for i, desc in enumerate(self.desc):
             self.put(desc, 0x82000800, self.buffers[i], self.desc[i + 1] if i < 7 else 0)
             self.put(self.buffers[i] + CAPACITY, GUARD)
-        self.put(self.dma + 96 + COUNT * (CAPACITY + 4) + 12 + 2048, GUARD)
+        self.txdesc = self.dma + 96 + COUNT * (CAPACITY + 4)
+        self.txbuf = self.txdesc + 12 * TX_DESC_COUNT
+        self.txqueue = self.txbuf + TX_MEMORY + 4
+        self.put(self.txbuf + TX_MEMORY, GUARD)
         self.put(self.address('s_pRxHead'), self.desc[0])
         self.put(self.address('s_pRxTail'), self.desc[-1])
         self.put(self.address('s_Cpu'), 160000000)
@@ -322,9 +329,14 @@ class Machine:
         self.raw |= RX
 
     def interrupt(self):
+        # TX completes in the interrupt. RX waits for the foreground with
+        # only its source masked; the TX sources stay enabled.
         assert self.raw & self.enabled
+        enabled = self.enabled
+        rx = self.raw & self.enabled & RX
         self.call('MacInterrupt')
-        assert self.enabled == 0
+        assert self.enabled == (TX_EVENTS if rx else enabled), (hex(self.enabled), hex(enabled))
+        assert not self.raw & self.enabled & ~RX, 'TX event left in the interrupt'
 
     def dispatch(self):
         assert len(self.queued) == 1
@@ -336,7 +348,7 @@ class Machine:
         assert self.stats(6) == recycled, ('recycled', self.stats(6), recycled)
         assert self.received == self.expected
         assert not self.raw & RX, ('uncleared RX', hex(self.raw))
-        assert self.enabled == 0
+        assert self.enabled == TX_EVENTS
         self.call('WifiMacPacketCheckStatus')
         assert self.enabled == EVENTS
         assert self.word(BASE + 0x088) & 0xfffff, 'RX list not attached'
@@ -400,7 +412,7 @@ def check(path):
     m.call('WifiMacPacketHoldRx', 1)
     m.dispatch()
     m.call('WifiMacPacketCheckStatus')
-    assert not m.queued and m.stats(6) == 0 and m.raw & RX and m.enabled == 0
+    assert not m.queued and m.stats(6) == 0 and m.raw & RX and m.enabled == TX_EVENTS
     m.call('WifiMacPacketHoldRx', 0)
     m.call('WifiMacPacketCheckStatus')
     m.dispatch()
@@ -409,22 +421,22 @@ def check(path):
     for simultaneous in (False, True):
         m = Machine(path)
         m.receive(1)
-        if simultaneous:
-            m.raw |= TX
-        m.interrupt()
-        m.raw |= TX
         m.cpu.mem_write(m.address('s_bTx'), b'\x01')
         m.cpu.mem_write(m.address('s_bAck'), b'\x01')
         m.put(BASE + 0xcb8, 1)
+        if simultaneous:
+            m.raw |= TX
+        m.interrupt()
+        if not simultaneous:
+            # TX completes while RX waits for the foreground: its source is
+            # still enabled and the interrupt completes it
+            assert not m.transmitted
+            m.raw |= TX
+            m.interrupt()
+        # Completed in the interrupt, before the RX dispatch
+        assert m.stats(10) == 1 and m.transmitted == [(0, 1)] and len(m.queued) == 1
         m.dispatch()
         m.verify(1, 1)
-        assert m.stats(10) == 1 and m.transmitted == [(0, 1)]
-        if not simultaneous:
-            # TX arrived while MAC IRQs were masked; rearm delivers it.
-            assert m.raw & TX
-            m.interrupt()
-            m.dispatch()
-            m.verify(1, 1)
         assert m.raw == 0 and m.stats(1) == 1
         assert m.stats(10) == 1 and m.transmitted == [(0, 1)]
         cases += 1
@@ -482,7 +494,8 @@ def check(path):
             assert str(error) == 'MAC fault: ' + message, error
         else:
             raise AssertionError('RX restart did not fail with a deadline')
-        assert m.stats(13) == 0 and m.enabled == 0 and m.rebinds == 0
+        # MacFail is hooked before its body: RX is still masked from the interrupt
+        assert m.stats(13) == 0 and m.enabled == TX_EVENTS and m.rebinds == 0
         cases += 1
     m = Machine(path)
     m.fill_on_restart = True
@@ -513,9 +526,9 @@ def check(path):
     assert m.word(BASE + 0xd6c) == 0xc1215704
     assert m.word(BASE + 0xd68) == 0x12007064
     assert m.stats(13) == 1 and m.resets == 0 and m.raw & TX
+    # The TX completion of the stop: in the interrupt, no foreground pass
     m.interrupt()
-    m.dispatch()
-    m.verify(8, 8)
+    assert not m.queued and m.enabled == EVENTS
     assert m.transmitted == [(0, 1)] and m.stats(10) == 1 and m.raw == 0
     cases += 1
     return cases

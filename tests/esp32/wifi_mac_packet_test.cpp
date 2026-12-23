@@ -58,6 +58,7 @@ typedef enum {
 	TEST_RECOVERY,
 	TEST_TX,
 	TEST_RATES,
+	TEST_RTS,
 	TEST_DONE,
 } PacketTestPhase_t;
 
@@ -97,13 +98,17 @@ static uint8_t s_Mac[6];
 static uint8_t s_Channel;
 static uint8_t s_BestChannel;
 static int s_BestRssi = -128;
-static uint32_t s_PhaseStart;
+static volatile uint32_t s_PhaseStart;	// Also read by the transmit callback
 static uint32_t s_CyclesPerMs;
 static uint32_t s_Beacons;
 static uint32_t s_BadFrames;
 static uint32_t s_Responses;
-static uint32_t s_Acks;
-static uint32_t s_BroadcastDone;
+static volatile uint32_t s_Acks;
+static volatile uint32_t s_BroadcastDone;
+// Last completion, from the MAC interrupt, printed by the foreground
+static volatile uint32_t s_TxResult;
+static volatile bool s_TxAckRequested;
+static volatile bool s_TxReport;
 static uint32_t s_RecoveryStart;
 static uint32_t s_RecoveryRecycled;
 static uint32_t s_ChannelBeacons;
@@ -116,6 +121,13 @@ static uint32_t s_TxSubmitted;
 static uint32_t s_TxCompleted;
 static unsigned s_RateIndex;
 static unsigned s_RateProbe;
+// RTS check: a frame at 12 Mbps to an address no station has, after an RTS
+// (step 0), then without (step 1). Nobody answers either: the RTS ends as
+// reason 1 or 2 (no CTS), the frame alone as reason 5 (no ACK). A MAC that
+// left out the RTS would give 5 both times.
+static const uint8_t s_Absent[6] = {0x02, 0x49, 0x4F, 0x53, 0x4E, 0x01};
+static unsigned s_RtsStep;
+static volatile uint32_t s_RtsResult[2];
 static const PacketTestRate_t s_Rates[] = {
 	{WIFI_MAC_RATE_1M, "1"}, {WIFI_MAC_RATE_2M, "2"}, {WIFI_MAC_RATE_5M5, "5.5"},
 	{WIFI_MAC_RATE_11M, "11"}, {WIFI_MAC_RATE_2M_SHORT, "2 short"},
@@ -123,9 +135,28 @@ static const PacketTestRate_t s_Rates[] = {
 	{WIFI_MAC_RATE_6M, "6"}, {WIFI_MAC_RATE_9M, "9"}, {WIFI_MAC_RATE_12M, "12"},
 	{WIFI_MAC_RATE_18M, "18"}, {WIFI_MAC_RATE_24M, "24"}, {WIFI_MAC_RATE_36M, "36"},
 	{WIFI_MAC_RATE_48M, "48"}, {WIFI_MAC_RATE_54M, "54"},
+	{WIFI_MAC_RATE_MCS0, "MCS0 6.5"}, {WIFI_MAC_RATE_MCS1, "MCS1 13"},
+	{WIFI_MAC_RATE_MCS2, "MCS2 19.5"}, {WIFI_MAC_RATE_MCS3, "MCS3 26"},
+	{WIFI_MAC_RATE_MCS4, "MCS4 39"}, {WIFI_MAC_RATE_MCS5, "MCS5 52"},
+	{WIFI_MAC_RATE_MCS6, "MCS6 58.5"}, {WIFI_MAC_RATE_MCS7, "MCS7 65"},
+	{WIFI_MAC_RATE_MCS0_SGI, "MCS0 SGI 7.2"}, {WIFI_MAC_RATE_MCS1_SGI, "MCS1 SGI 14.4"},
+	{WIFI_MAC_RATE_MCS2_SGI, "MCS2 SGI 21.7"}, {WIFI_MAC_RATE_MCS3_SGI, "MCS3 SGI 28.9"},
+	{WIFI_MAC_RATE_MCS4_SGI, "MCS4 SGI 43.3"}, {WIFI_MAC_RATE_MCS5_SGI, "MCS5 SGI 57.8"},
+	{WIFI_MAC_RATE_MCS6_SGI, "MCS6 SGI 65"}, {WIFI_MAC_RATE_MCS7_SGI, "MCS7 SGI 72.2"},
+	// The last RATE_RTS_COUNT go after an RTS at 1 Mbps
+	// (WifiMacPacketProtection); an ACK there also means the AP answered it
+	// with a CTS
+	{WIFI_MAC_RATE_12M, "12 after RTS"}, {WIFI_MAC_RATE_54M, "54 after RTS"},
+	{WIFI_MAC_RATE_MCS3_SGI, "MCS3 SGI 28.9 after RTS"},
+	{WIFI_MAC_RATE_MCS7_SGI, "MCS7 SGI 72.2 after RTS"},
 };
-static uint8_t s_RateAcks[sizeof(s_Rates) / sizeof(s_Rates[0])];
+#define RATE_COUNT			(sizeof(s_Rates) / sizeof(s_Rates[0]))
+#define RATE_RTS_COUNT		4U
+static volatile uint8_t s_RateAcks[sizeof(s_Rates) / sizeof(s_Rates[0])];
 static uint8_t s_RateResponses[sizeof(s_Rates) / sizeof(s_Rates[0])];
+// Shortest time from submission to an ACKed completion, in cycles: an RTS at
+// 1 Mbps and the CTS add about 0.6 ms
+static volatile uint32_t s_RateCycles[sizeof(s_Rates) / sizeof(s_Rates[0])];
 
 static bool Elapsed(unsigned Milliseconds)
 {
@@ -198,30 +229,65 @@ static void PacketRx(const WifiMacRxView_t *pView)
 	}
 }
 
+// Called by the packet engine in the MAC interrupt: counts, the line is
+// printed by the foreground (TxReport)
 static void PacketTx(uint32_t Result, bool bAckRequested)
 {
 	unsigned reason;
+	uint32_t cycles;
 
 	reason = (Result >> 12) & 15U;
+	if (s_Phase == TEST_RTS)
+	{
+		s_RtsResult[s_RtsStep] = Result;
+		return;
+	}
 	if (s_Phase == TEST_RATES)
 	{
-		s_RateAcks[s_RateIndex] += reason == 0 && bAckRequested;
+		if (reason == 0 && bAckRequested)
+		{
+			cycles = WifiMacPacketCycles() - s_PhaseStart;
+			s_RateAcks[s_RateIndex] += 1;
+			if (s_RateCycles[s_RateIndex] == 0 || cycles < s_RateCycles[s_RateIndex])
+			{
+				s_RateCycles[s_RateIndex] = cycles;
+			}
+		}
 		return;
 	}
 	if (reason == 0)
 	{
 		if (bAckRequested)
 		{
-			s_Acks++;
+			s_Acks += 1;
 		}
 		else
 		{
-			s_BroadcastDone++;
+			s_BroadcastDone += 1;
 		}
 	}
+	s_TxResult = Result;
+	s_TxAckRequested = bAckRequested;
+	s_TxReport = true;
+}
+
+static void TxReport(void)
+{
+	uint32_t result;
+	unsigned reason;
+	bool ack;
+
+	if (!s_TxReport)
+	{
+		return;
+	}
+	s_TxReport = false;
+	result = s_TxResult;
+	ack = s_TxAckRequested;
+	reason = (result >> 12) & 15U;
 	SysLogPrintf(SysLogGet(), "TX COMPLETE attempt=%u raw=%08lx reason=%u ack-requested=%u %s\r\n",
-		s_Attempt, (unsigned long)Result, reason, (unsigned)bAckRequested,
-		reason != 0 ? "FAILED" : (bAckRequested ? "ACK received" : "broadcast complete"));
+		s_Attempt, (unsigned long)result, reason, (unsigned)ack,
+		reason != 0 ? "FAILED" : (ack ? "ACK received" : "broadcast complete"));
 }
 
 static void PacketFault(const char *pReason)
@@ -309,7 +375,7 @@ static bool BeginTx(void)
 	SysLogPrintf(SysLogGet(), "TX SUBMIT attempt=%u %s probe request len=%u channel=%u rate=1 Mbps\r\n",
 		s_Attempt, directed ? "directed" : "broadcast", (unsigned)length, s_Channel);
 	s_PhaseStart = WifiMacPacketCycles();
-	return WifiMacPacketTx(frame, length, directed, false, WIFI_MAC_RATE_1M, 7);
+	return WifiMacPacketTx(frame, length, directed, false, WIFI_MAC_RATE_1M, 7, 2);
 }
 
 // One directed probe request at the current sweep rate
@@ -331,16 +397,39 @@ static bool BeginRate(void)
 	frame[2] = (uint8_t)duration;
 	frame[3] = (uint8_t)(duration >> 8);
 	s_PhaseStart = WifiMacPacketCycles();
-	return WifiMacPacketTx(frame, length, true, false, rate, 7);
+	WifiMacPacketProtection(s_RateIndex >= RATE_COUNT - RATE_RTS_COUNT, WIFI_MAC_RATE_1M);
+	return WifiMacPacketTx(frame, length, true, false, rate, 7, 2);
+}
+
+// One frame of the RTS check to the absent address at 12 Mbps
+static bool BeginRts(void)
+{
+	uint8_t frame[96];
+	size_t length;
+	uint16_t duration;
+
+	length = WifiMacProbeRequest(frame, sizeof(frame), s_Mac, s_Absent,
+		s_Ap.Ssid, s_Ap.SsidLength, 100 + s_RtsStep, true);
+	if (!length)
+	{
+		return false;
+	}
+	duration = WifiMacAckDuration(WIFI_MAC_RATE_12M);
+	frame[2] = (uint8_t)duration;
+	frame[3] = (uint8_t)(duration >> 8);
+	s_RtsResult[s_RtsStep] = 0xFFFFFFFFU;
+	s_PhaseStart = WifiMacPacketCycles();
+	WifiMacPacketProtection(s_RtsStep == 0, WIFI_MAC_RATE_1M);
+	return WifiMacPacketTx(frame, length, true, false, WIFI_MAC_RATE_12M, 7, 2);
 }
 
 // One line per rate, printed when its requests are done
 static void PrintRate(unsigned Index)
 {
-	SysLogPrintf(SysLogGet(), "RATE %s Mbps code=%02x duration=%u ACK %u/%u responses=%u\r\n",
+	SysLogPrintf(SysLogGet(), "RATE %s Mbps code=%02x duration=%u ACK %u/%u responses=%u time=%u us\r\n",
 		s_Rates[Index].pName, (unsigned)s_Rates[Index].Rate,
 		(unsigned)WifiMacAckDuration(s_Rates[Index].Rate), s_RateAcks[Index], RATE_PROBES,
-		s_RateResponses[Index]);
+		s_RateResponses[Index], (unsigned)(s_RateCycles[Index] / (s_CyclesPerMs / 1000U)));
 }
 
 bool AppCheckStatus(void)
@@ -348,12 +437,15 @@ bool AppCheckStatus(void)
 	const WifiMacPacketStats_t *stats;
 	unsigned i;
 	unsigned acked = 0;
+	unsigned protectedReason;
+	unsigned aloneReason;
 
 	if (s_Phase == TEST_DONE)
 	{
 		return true;
 	}
 	WifiMacPacketCheckStatus();
+	TxReport();
 	if (s_bFault)
 	{
 		Finish();
@@ -460,11 +552,47 @@ bool AppCheckStatus(void)
 				acked += s_RateAcks[i] != 0;
 			}
 			SysLogPrintf(SysLogGet(), "RATE SWEEP ACK at %u of %u rates\r\n", acked, s_RateIndex);
-			Finish();
+			s_Phase = TEST_RTS;
+			s_RtsStep = 0;
+			if (!BeginRts())
+			{
+				s_bFault = true;
+				Finish();
+			}
 		}
 		else if (!BeginRate())
 		{
 			s_bFault = true;
+			Finish();
+		}
+	}
+	else if (s_Phase == TEST_RTS && Elapsed(RATE_WAIT_MS))
+	{
+		if (++s_RtsStep < 2)
+		{
+			if (!BeginRts())
+			{
+				s_bFault = true;
+				Finish();
+			}
+		}
+		else
+		{
+			WifiMacPacketProtection(false, WIFI_MAC_RATE_1M);
+			protectedReason = (s_RtsResult[0] >> 12) & 15U;
+			aloneReason = (s_RtsResult[1] >> 12) & 15U;
+			SysLogPrintf(SysLogGet(), "RTS CHECK to an absent address at 12 Mbps: after RTS result=%08lx "
+				"reason=%u; without RTS result=%08lx reason=%u\r\n",
+				(unsigned long)s_RtsResult[0], protectedReason,
+				(unsigned long)s_RtsResult[1], aloneReason);
+			if ((protectedReason == 1 || protectedReason == 2) && aloneReason == 5)
+			{
+				SysLogPrintf(SysLogGet(), "PASS RTS sent: no CTS after RTS, no ACK without\r\n");
+			}
+			else
+			{
+				SysLogPrintf(SysLogGet(), "FAIL RTS check: expected reason 1 or 2 after RTS and 5 without\r\n");
+			}
 			Finish();
 		}
 	}

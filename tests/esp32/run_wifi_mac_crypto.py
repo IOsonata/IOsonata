@@ -110,7 +110,7 @@ def check(path):
     m = CryptoMachine(path)
     data, body = frame(True, False, 100)
     m.cpu.mem_write(INPUT, data[:-8])
-    m.call('WifiMacPacketTx', INPUT, len(data) - 8, 1, 1, 0, 7)
+    m.call('WifiMacPacketTx', INPUT, len(data) - 8, 1, 1, 0, 7, 2)
     assert not m.result() and not m.ready()
     for slot in range(5):
         m.stage(slot)
@@ -130,10 +130,10 @@ def check(path):
             encrypted, body = frame(True, management, length)
             plain = encrypted[:32] + body
             m.cpu.mem_write(INPUT, plain)
-            m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7)
+            m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7, 2)
             assert m.result()
-            txdesc = m.dma + COUNT * 12 + COUNT * (CAPACITY + 4)
-            txbuf = txdesc + 12
+            txdesc = m.txdesc
+            txbuf = m.txbuf
             assert m.word(BASE + 0x1488) == (4 << 17) | (len(plain) + 12)
             assert m.word(txdesc) == 0xc0000000 | ((len(plain) + 20) << 14) | CAPACITY
             assert bytes(m.cpu.mem_read(txbuf + 8, len(plain) + 12)) == plain + bytes(12)
@@ -146,11 +146,75 @@ def check(path):
             m.put(BASE + 0xcb8, 1)
             m.put(BASE + 0x14e8, 0)
             m.raw |= TX
+            # Completed in the interrupt; the key goes in at the next
+            # foreground pass, with TX idle
             m.interrupt()
-            m.dispatch()
-            m.call('WifiMacPacketCheckStatus')
+            assert not m.queued and not m.ready()
+            m.apply()
             m.check_key(2, bytes(range(16, 32)))
             assert m.ready()
+
+    # QoS data: the CCMP header follows the QoS control field. A frame with
+    # the CCMP header at the place of a 24-byte header is refused.
+    for length in (1, 344, 1500):
+        header = struct.pack('<HH', 0x4188, 0) + AP + STA + AP + b'\0\0' + b'\0\0'
+        plain = header + b'\x01\0\0\x20' + bytes(4) + bytes(range(256)) * (length // 256) + bytes(length % 256)
+        m.cpu.mem_write(INPUT, plain)
+        m.call('WifiMacPacketTx', INPUT, len(plain), 1, 1, 0, 7, 2)
+        assert m.result()
+        txdesc = m.txdesc
+        txbuf = m.txbuf
+        assert m.word(BASE + 0x1488) == (4 << 17) | (len(plain) + 12)
+        assert bytes(m.cpu.mem_read(txbuf + 8, len(plain) + 12)) == plain + bytes(12)
+        m.put(BASE + 0xcb8, 1)
+        m.put(BASE + 0x14e8, 0)
+        m.raw |= TX
+        m.interrupt()
+        assert not m.queued
+        m.call('WifiMacPacketCheckStatus')
+        shifted = header[:24] + b'\x01\0\0\x20' + bytes(4) + bytes(length)
+        shifted = struct.pack('<H', 0x4188) + shifted[2:]
+        m.cpu.mem_write(INPUT, shifted)
+        m.call('WifiMacPacketTx', INPUT, len(shifted), 1, 1, 0, 7, 2)
+        assert not m.result()
+
+    # A-MPDU of QoS data with CCMP by the MAC: pairwise key selector in the
+    # PLCP word, the MIC and FCS reserved after each MPDU. One without the
+    # CCMP header in place is refused.
+    if any(name.startswith('_Z20WifiMacPacketTxAmpdu') for name in m.symbols):
+        # In the transmit memory, each with its DMA header before it and the
+        # MIC and FCS room after it
+        frames, table, offset, addresses = [], b'', 8, []
+        for n, length in enumerate((40, 1000, 7)):
+            header = struct.pack('<HH', 0x4188, 48) + AP + STA + AP + struct.pack('<H', (20 + n) << 4) + b'\0\0'
+            frames.append(header + bytes((1 + n, 0, 0, 0x20)) + bytes(4) + bytes((i * 7 + n) & 255 for i in range(length)))
+        for f in frames:
+            m.cpu.mem_write(m.txqueue + offset, f)
+            addresses.append(m.txqueue + offset)
+            table += struct.pack('<II', m.txqueue + offset, len(f))
+            offset += ((len(f) + 3) & ~3) + 16 + 8
+        m.cpu.mem_write(INPUT, table)
+        m.call('WifiMacPacketTxAmpdu', INPUT, 3, 1, 0x17, 7, 2, 0)
+        assert m.result()
+        assert m.word(BASE + 0x1488) == (1 << 25) | (0x17 << 12) | (4 << 17)
+        for i, (f, address) in enumerate(zip(frames, addresses)):
+            wire = len(f) + 12
+            size = (wire + 8 + 3) & ~3
+            assert m.word(m.txdesc + 12 * i) == 0x80000000 | ((i == 2) << 30) | ((wire + 8) << 14) | size
+            assert m.word(m.txdesc + 12 * i + 4) == address - 8
+            dma = bytes(m.cpu.mem_read(address - 8, size))
+            assert dma[:8] == struct.pack('<II', wire | (20 + i) << 16, 0) and dma[8:8 + len(f)] == f
+            assert dma[8 + len(f):] == bytes(size - 8 - len(f))
+        m.put(BASE + 0xcb8, 1)
+        m.put(BASE + 0x14e8, 0)
+        m.raw |= TX
+        m.interrupt()
+        assert not m.queued
+        m.call('WifiMacPacketCheckStatus')
+        shifted = frames[1][:26] + bytes(4) + frames[1][30:]
+        m.cpu.mem_write(addresses[1], shifted)
+        m.call('WifiMacPacketTxAmpdu', INPUT, 3, 1, 0x17, 7, 2, 0)
+        assert not m.result()
 
     # The board delivered sig_len=98/282 as DMA lengths 180/364. Keep the
     # full plaintext, omit the hardware-consumed MIC, exclude word padding.

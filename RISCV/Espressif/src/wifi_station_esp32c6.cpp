@@ -46,6 +46,10 @@ SOFTWARE.
 #define STA_BEACON_US 10000000ULL
 #define STA_AKM_PSK ((1UL << WIFI_RSN_AKM_PSK) | (1UL << WIFI_RSN_AKM_PSK_SHA256))
 #define STA_AKM_SAE (1UL << WIFI_RSN_AKM_SAE)
+// Status code of a refused request (ADDBA)
+#define STA_STATUS_DECLINED 37
+// HT Capabilities Info: Short GI for 20 MHz
+#define STA_HT_SHORT_GI 0x20
 
 enum StaState {
 	STA_IDLE, STA_SCAN, STA_SELECT, STA_AUTH, STA_ASSOC, STA_WPA, STA_ONLINE,
@@ -60,6 +64,8 @@ typedef struct {
 	bool bPmf;
 	bool bSha256;
 	uint8_t Erp;			// ERP element, zero if none
+	uint8_t HtMcs;			// MCS 0 to 7 of the HT Capabilities element, zero if none
+	bool bWmm;				// WMM Parameter element
 	bool bUsable;
 } StaAp_t;
 
@@ -92,6 +98,15 @@ static bool s_Probed;
 static bool s_Leaving;
 static bool s_LeaveSent;
 static uint64_t s_LeaveDeadline;
+// HT Capabilities element of the association request: 20 MHz, SM power save
+// disabled, short guard interval, no STBC, LDPC or greenfield, maximum
+// A-MSDU 3839 bytes; A-MPDU up to 16383 bytes, no MPDU spacing (the block ack
+// window of the station holds less); receive MCS 0 to 7.
+static const uint8_t s_HtCapabilities[] = {45, 26, 0x0C | STA_HT_SHORT_GI, 0, 1, 0xFF, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static_assert(sizeof(s_HtCapabilities) == 28, "HT Capabilities element");
+// WMM Information element, no U-APSD
+static const uint8_t s_WmmInformation[] = {221, 7, 0, 0x50, 0xF2, 2, 0, 1, 0};
 
 // Nonce source of the key exchange: the radio random number sampler that
 // Esp32WifiSystemInit binds. It needs the PHY running, as it is here.
@@ -175,6 +190,26 @@ static void Disconnect(void)
 	Post(WIFI_EVT_DISCONNECTED, &event);
 }
 
+// WMM Parameter element: vendor element, OUI 00:50:F2, type 2, subtype 1
+static bool WmmParameter(const uint8_t *pElement)
+{
+	return pElement[0] == 221 && pElement[1] >= 24 && pElement[2] == 0 && pElement[3] == 0x50 &&
+		pElement[4] == 0xF2 && pElement[5] == 2 && pElement[6] == 1;
+}
+
+// MCS 0 to 7 of an HT Capabilities element: first byte of the receive MCS
+// bitmask, after the capabilities and the A-MPDU parameters
+static uint8_t HtMcs(const uint8_t *pElement)
+{
+	return pElement[0] == 45 && pElement[1] >= 26 ? pElement[5] : 0;
+}
+
+// The station asks for HT, with WMM, when the AP has both
+static bool PeerHt(void)
+{
+	return s_Peer.bWmm && s_Peer.HtMcs;
+}
+
 static bool Matches(const StaAp_t *pAp)
 {
 	return pAp->bUsable && !strcmp(pAp->Public.Ssid, s_Network.Ssid) &&
@@ -201,12 +236,30 @@ static uint8_t ErpElement(const uint8_t *pFrame, size_t Length)
 	return 0;
 }
 
+// WMM Parameter element of a beacon, nullptr if none
+static const uint8_t *WmmElement(const uint8_t *pFrame, size_t Length)
+{
+	size_t pos = 36;
+
+	while (pos + 2 <= Length && pFrame[pos + 1] <= Length - pos - 2)
+	{
+		if (WmmParameter(pFrame + pos))
+		{
+			return pFrame + pos;
+		}
+		pos += pFrame[pos + 1] + 2;
+	}
+
+	return nullptr;
+}
+
 static void Advertisement(const WifiMacRxView_t *pView)
 {
 	WifiMacAdvertisement_t advertisement;
 	StaAp_t ap = {};
 	WifiRsn_t rsn = {};
 	const uint8_t *p = pView->pFrame;
+	const uint8_t *wmm;
 	size_t pos;
 	size_t length;
 	unsigned i;
@@ -227,6 +280,12 @@ static void Advertisement(const WifiMacRxView_t *pView)
 	{
 		s_LastBeacon = Esp32WifiTime();
 		Esp32WifiFrameErp(ErpElement(p, pView->Length));
+		// The AP can change its WMM parameters at any beacon
+		wmm = WmmElement(p, pView->Length);
+		if (wmm)
+		{
+			Esp32WifiFrameWmm(wmm);
+		}
 	}
 	if (s_State != STA_SCAN)
 	{
@@ -271,6 +330,14 @@ static void Advertisement(const WifiMacRxView_t *pView)
 				ap.Public.Security = (rsn.AkmSuites & STA_AKM_SAE) ?
 					WIFI_SECURITY_WPA3_PSK : WIFI_SECURITY_ENTERPRISE;
 			}
+		}
+		if (WmmParameter(p + pos))
+		{
+			ap.bWmm = true;
+		}
+		if (HtMcs(p + pos))
+		{
+			ap.HtMcs = HtMcs(p + pos);
 		}
 		if (p[pos] == 1 || p[pos] == 50)
 		{
@@ -342,7 +409,8 @@ static void Advertisement(const WifiMacRxView_t *pView)
 
 static void Receive(const WifiMacRxView_t *pView)
 {
-	if (!pView || pView->State || pView->Length < 24)
+	// 20 bytes: block ack request
+	if (!pView || pView->State || pView->Length < 20)
 	{
 		return;
 	}
@@ -359,9 +427,17 @@ static void Receive(const WifiMacRxView_t *pView)
 void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected)
 {
 	const uint8_t *body = pFrame + 24;
-	uint8_t action[4];
+	uint8_t action[9];
 	uint8_t subtype = pFrame[0] >> 4;
+	uint8_t mcs = 0;
+	uint8_t ampdu = 0;
 	uint16_t status;
+	uint16_t params;
+	size_t pos;
+	unsigned tid;
+	unsigned size;
+	bool shortGi = false;
+	const uint8_t *wmm = nullptr;
 
 	if (Length < 26)
 	{
@@ -398,6 +474,31 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 			Esp32WifiStaFail(2);
 			return;
 		}
+		// The AP answers with the WMM Parameter and HT Capabilities elements
+		// when it has taken them
+		for (pos = 30; pos + 2 <= Length && pFrame[pos + 1] <= Length - pos - 2;
+			pos += pFrame[pos + 1] + 2)
+		{
+			if (WmmParameter(pFrame + pos))
+			{
+				wmm = pFrame + pos;
+			}
+			if (HtMcs(pFrame + pos))
+			{
+				mcs = HtMcs(pFrame + pos);
+				shortGi = (pFrame[pos + 2] & STA_HT_SHORT_GI) != 0;
+				ampdu = pFrame[pos + 4];
+			}
+		}
+		if (!PeerHt())
+		{
+			wmm = nullptr;
+		}
+		Esp32WifiFrameAssociated(wmm != nullptr, wmm ? mcs : 0, shortGi, ampdu);
+		if (wmm)
+		{
+			Esp32WifiFrameWmm(wmm);
+		}
 		s_State = STA_WPA;
 		s_Deadline = (uint64_t)Esp32WifiTime() + STA_HANDSHAKE_US;
 		s_LastBeacon = Esp32WifiTime();
@@ -406,13 +507,66 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 	{
 		Esp32WifiStaFail(Le16(body));
 	}
+	else if (subtype == 13 && Length >= 33 && body[0] == 3 && body[1] == 0 &&
+		Esp32WifiStaAssociated() && (!s_Peer.bPmf || Protected))
+	{
+		// ADDBA request: block ack parameters (bit 1 immediate, TID in bits
+		// 5:2, buffer size in bits 15:6), timeout, starting sequence number
+		// in bits 15:4. An immediate block ack is accepted on an HT
+		// association, without A-MSDU and timeout. The response has the
+		// dialog token, the status, then the parameters and timeout taken,
+		// those of the request when refused.
+		params = Le16(body + 3);
+		tid = (params >> 2) & 15;
+		size = (params & 2) ? Esp32WifiFrameBlockAck(tid, Le16(body + 7) >> 4, params >> 6) : 0;
+		action[0] = 3;
+		action[1] = 1;
+		action[2] = body[2];
+		action[3] = size ? 0 : STA_STATUS_DECLINED;
+		action[4] = 0;
+		memcpy(action + 5, body + 3, 4);
+		if (size)
+		{
+			params = (uint16_t)(2 | (tid << 2) | (size << 6));
+			action[5] = (uint8_t)params;
+			action[6] = (uint8_t)(params >> 8);
+			action[7] = 0;
+			action[8] = 0;
+		}
+		if (!Esp32WifiFrameManagement(13, action, sizeof(action), s_Peer.bPmf) && size)
+		{
+			Esp32WifiFrameBlockAckEnd(tid);
+		}
+	}
+	else if (subtype == 13 && Length >= 33 && body[0] == 3 && body[1] == 1 &&
+		Esp32WifiStaAssociated() && (!s_Peer.bPmf || Protected))
+	{
+		// ADDBA response to the request of the station for the QoS data it
+		// sends: dialog token, status, block ack parameters, timeout
+		(void)Esp32WifiFrameBlockAckReply(body[2], Le16(body + 3), Le16(body + 5));
+	}
+	else if (subtype == 13 && Length >= 30 && body[0] == 3 && body[1] == 2 &&
+		Esp32WifiStaAssociated() && (!s_Peer.bPmf || Protected))
+	{
+		// DELBA: parameters with the initiator in bit 11 and the TID in bits
+		// 15:12. As initiator the AP ends the agreement in which it sends,
+		// as recipient the one in which the station sends.
+		if (body[3] & 8)
+		{
+			(void)Esp32WifiFrameBlockAckEnd(body[3] >> 4);
+		}
+		else
+		{
+			(void)Esp32WifiFrameBlockAckSentEnd(body[3] >> 4);
+		}
+	}
 	else if (subtype == 13 && s_Peer.bPmf && Protected && Length >= 28 && body[0] == 8)
 	{
 		if (body[1] == 0)
 		{
-			memcpy(action, body, sizeof(action));
+			memcpy(action, body, 4);
 			action[1] = 1;
-			Esp32WifiFrameManagement(13, action, sizeof(action), true);
+			Esp32WifiFrameManagement(13, action, 4, true);
 		}
 		else if (body[1] == 1 && s_QueryStart && !memcmp(body + 2, s_QueryId, 2))
 		{
@@ -522,8 +676,8 @@ static bool SendAssociation(void)
 	static const uint8_t rates[] = {1, 8, 0x82, 0x84, 0x8B, 0x96, 12, 18, 24, 36,
 		50, 4, 48, 72, 96, 108};
 
-	// ESS, privacy, short preamble, short slot. No QoS/HT/HE, power save,
-	// aggregation, roaming or vendor capabilities are advertised.
+	// ESS, privacy, short preamble, short slot. HT and WMM when the AP has
+	// both. No HE, power save, aggregation or roaming capability.
 	body[0] = 0x31;
 	body[1] = 0x04;
 	body[2] = 10;
@@ -538,7 +692,15 @@ static bool SendAssociation(void)
 		return false;
 	}
 	memcpy(body + length, s_Wpa.Rsn, rsnLength);
-	return Esp32WifiFrameManagement(0, body, length + rsnLength, false);
+	length += rsnLength;
+	if (PeerHt())
+	{
+		memcpy(body + length, s_HtCapabilities, sizeof(s_HtCapabilities));
+		length += sizeof(s_HtCapabilities);
+		memcpy(body + length, s_WmmInformation, sizeof(s_WmmInformation));
+		length += sizeof(s_WmmInformation);
+	}
+	return Esp32WifiFrameManagement(0, body, length, false);
 }
 
 bool Esp32WifiStaPending(void)
@@ -639,7 +801,7 @@ void Esp32WifiStaProcess(void)
 			length = WifiMacProbeRequest(probe, sizeof(probe), mac, nullptr,
 				(const uint8_t *)s_Network.Ssid, strnlen(s_Network.Ssid, 32), 0, false);
 			// A scan probe request waits a fixed 7 slots
-			if (length && WifiMacPacketTx(probe, length, false, false, WIFI_MAC_RATE_1M, 7))
+			if (length && WifiMacPacketTx(probe, length, false, false, WIFI_MAC_RATE_1M, 7, 2))
 			{
 				s_Probe = false;
 				s_Probed = true;

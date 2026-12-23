@@ -221,6 +221,13 @@ The MAC ISR records events and queues bounded foreground work.
   installation.
 - `wifi_sta_frame_esp32c6.cpp` owns bounded TX queues, Ethernet/802.11 framing,
   PTK/GTK/IGTK storage, CCMP packet numbers and protected management frames.
+  The TX queue follows the UART and USB transmit paths: a frame put in the
+  queue goes to the MAC at once when `DevIntrf_t::bTxReady` shows it free,
+  the transmit completion in the MAC interrupt sends the next frame or
+  A-MPDU, and an empty queue gives the transmitter back and reports
+  `DEVINTRF_EVT_TX_FIFO_EMPTY`. The MAC reads the frames in place from the
+  queue, which lives in the packet engine's DMA memory. The result of an
+  EAPOL message goes to the supplicant at the next foreground pass.
   Packet encryption and authentication use the MAC on interface 0;
   group-management BIP-CMAC uses the station's Crypto object.
   Key changes wait for TX completion and discard queued old-key RX data.
@@ -248,22 +255,64 @@ library project in IOcomposer before the example.
 ### Supported station profile
 
 The first native profile is a single always-awake 2.4 GHz station, channels
-1..11, 20 MHz, legacy unaggregated frames. The selected AP must permit the
-1 Mbps rate; an AP configured to exclude legacy rates is refused. Management and
-EAPOL frames go at the lowest basic rate of the AP. Data frames start at
-12 Mbps, or the highest rate of the AP below it, and the rate follows the ACKs
-(AARF): it rises one step after ten frames acknowledged at their first
-transmission, up to eighty after a raise that failed, and falls after two that
-were not. A frame that gets no ACK is sent up to seven times in all: twice at
-the rate, twice at the rate below, then at the lowest rate. Its backoff is
-drawn from a window of 15 slots for the first transmission, doubled for each
-one after it, up to 1023. While the AP asks for ERP protection, the station
-uses only DSSS and CCK rates, up to 11 Mbps. 2, 5.5 and 11 Mbps use the short
-preamble when the AP capability allows it and its ERP element does not ask for
-the long one.
-The association advertises the legacy rate set and no HT/HE/WMM, aggregation,
-power-save, roaming or coexistence capability. There is no SoftAP or simultaneous
-BLE/Wi-Fi support in this profile.
+1..11, 20 MHz. Up to seven data frames wait to be sent, and one more place
+is kept for EAPOL. The queue drains from the transmit completion in the MAC
+interrupt. While it has no room for a data frame, a frame received for IP
+stays in the interface: its reply would not fit. The MAC interrupt reports it
+again (`DEVINTRF_EVT_RX_DATA`) when it frees a place. A frame from IP that
+finds the queue full waits for a place while a transmission is in the MAC, up
+to 5 ms, and is refused after that, or at once when nothing is in the MAC
+(frames waiting for keys or for the supplicant). The selected
+AP must permit the 1 Mbps rate; an AP configured to exclude legacy rates is
+refused. When the AP has HT Capabilities and the WMM Parameter element, the
+station asks for 802.11n (HT) and WMM. If the AP takes them, data frames are
+QoS data, TID 0, and use HT MCS 0 to 7 (one spatial stream, 6.5 to 65 Mbps,
+or 7.2 to 72.2 Mbps with the short guard interval when the AP receives it) in
+place of the OFDM rates. On such an association the station accepts the block
+ack agreements the AP asks for (ADDBA, immediate block ack, up to two TIDs,
+buffer size up to 6, no A-MSDU in them), so the AP can send its QoS data of
+those TIDs in A-MPDUs; the MAC answers them with a block ack. A frame that
+arrives before an earlier one of its TID is kept until that one arrives, until
+a block ack request of the AP gives it up, or for 100 ms; IP gets the frames
+of a TID in sequence order and the CCMP replay check follows that order. A
+DELBA from the AP ends its agreement after IP has the kept frames; a new
+pairwise key drops the kept frames, which were decrypted with the old one.
+A-MSDU frames from the AP are received.
+The station also asks the AP for an agreement for the QoS data it sends
+(TID 0, immediate block ack, buffer size 8) once a data frame is queued
+behind another one. On it, the data frames that wait go in one A-MPDU at an
+HT rate: up to eight MPDUs within the buffer size of the agreement, the
+AP's A-MPDU length and about 4 ms at the rate (half the vendor limit: 3245
+bytes at MCS 0, 4800 at MCS 1, 9600 at MCS 2, 12800 at MCS 3, up to 32767 at
+MCS 7), with empty delimiters for the AP's MPDU start spacing. The A-MPDU
+ends where the queue memory wraps; the frames after it go in the next one.
+The AP answers with a block ack; the MPDUs missing
+from it are sent again, and one given up is followed by a block ack request.
+A refused request, no response within one second or a DELBA from the AP
+leaves the frames one by one until the next association.
+Otherwise the station uses the 802.11b/g rates and non-QoS data, and refuses
+ADDBA requests. Management and EAPOL frames go at the lowest
+basic rate of the AP. Data frames start at MCS 1 (13 Mbps) on an HT association
+and at 12 Mbps otherwise, or the highest rate of the AP below it, and the rate
+follows the ACKs (AARF): it rises one step after ten frames acknowledged at
+their first transmission, up to eighty after a raise that failed, and falls
+after two that were not. A frame that gets no ACK is sent up to seven times
+in all: twice at the rate, twice at the rate below, then at the lowest rate.
+Each transmission waits AIFSN slots, then a backoff drawn from the contention
+window of the first transmission, doubled for each one after it, up to its
+maximum. On a WMM association data frames take AIFSN and the window of the
+AP's AC_BE, management frames those of AC_VO, from the association response
+and then from each beacon (AIFSN at least 2, window at most 1023 slots;
+admission control and TXOP limits are not used). Otherwise AIFSN is 2 and the
+window 15 to 1023 slots. While the AP asks for ERP protection, each OFDM or
+HT frame or A-MPDU goes after an RTS at the AP's highest DSSS or CCK basic
+rate and the AP's CTS, so that 802.11b stations defer. 2, 5.5 and 11 Mbps
+use the short preamble when the AP capability allows it and its ERP element
+does not ask for the long one.
+The association advertises the 802.11b/g rate set, HT (short guard interval
+at 20 MHz, A-MPDU up to 16383 bytes) and WMM as above, and no HE, 40 MHz,
+power-save (U-APSD), roaming or coexistence capability. There is no SoftAP
+or simultaneous BLE/Wi-Fi support in this profile.
 
 Connections require WPA2-Personal with CCMP for both pairwise and group data.
 PSK and PSK-SHA256 are supported. An 8..63 printable-character passphrase or
@@ -354,6 +403,10 @@ are fixtures. A known-credential independent peer exercises association,
 EAPOL TX completion, both PSK variants, PMF, GTK renewal, rejected malformed
 or unauthenticated traffic, reconnect, DHCP, ARP, DNS and UDP/TCP echoes through
 software-encrypted 802.11 frames. The full-MTU UDP case sends 1472 payload bytes.
+A burst of eight echo requests through lwIP, with the first reply held in the
+MAC, checks that the eighth request waits in the interface and that the MAC
+interrupt, run in the middle of the foreground, reports it again; the wait of
+a frame for a full queue is checked the same way.
 `tests/net/run_wifi_wpa.py` runs the key exchange alone on the host, at O0 and
 O2 with sanitizers. The logging and country checks execute the adapters
 without any MAC archive object. `run_wifi_regulatory.py --reference <file>`
@@ -369,9 +422,17 @@ responses. On 2026-12-21 `WifiStationDemo` scanned, associated on channel 11,
 completed the WPA2-Personal handshake with the IOsonata key exchange and
 obtained an address through DHCP, with CCMP done by the MAC in both
 directions. The same day `WifiHttpServer` served its page and answered pings
-with small and 1400-byte payloads. Not yet run on the board: loss of the
-access point and reconnection, key renewal, PMF, PSK-SHA256 and a second
-access point.
+with small and 1400-byte payloads, and `WifiMacPacketTest` had ACKs at all
+DSSS, CCK, OFDM and HT MCS 0 to 7 rates. On 2026-12-22 `WifiHttpServer`
+associated with 802.11n and WMM, got its address over QoS data and answered
+100 of 100 1400-byte pings. On 2026-12-23 and 24 `WifiStationDemo`, with an
+access point asking for ERP protection, sent its HT frames and A-MPDUs after
+an RTS, had block acks for A-MPDUs of up to six MPDUs from MCS 1 to MCS 6
+with the short guard interval, and answered 160 of 160 1400-byte pings sent
+eight at a time (155 of 160 before received frames were held for a free
+place). Not yet run on the board: the wait of a frame from IP for a place,
+loss of the access point and reconnection, key renewal, PMF, PSK-SHA256 and a
+second access point.
 
 ## nRF71 Wi-Fi
 

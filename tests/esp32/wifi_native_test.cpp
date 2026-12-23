@@ -23,6 +23,10 @@ static WifiMacPacketCfg_t s_Packet;
 static WifiMacPacketStats_t s_Stats;
 static bool s_Busy;
 static bool s_Owned;
+static bool s_ExpectBa;		// The transmission is answered with a block ack
+static bool s_BaValid;
+static uint16_t s_BaSsn;
+static uint64_t s_BaBitmap;
 static unsigned s_Random;
 static const uint8_t s_Mac[6] = {2, 0, 0, 0, 0, 1};
 
@@ -67,6 +71,36 @@ unsigned test_tx_len;
 unsigned test_tx_count;
 unsigned test_tx_rate;
 unsigned test_tx_backoff;
+unsigned test_tx_aifsn;
+// Protection of the engine: 0x100 | RTS rate when on, 0 when off
+unsigned test_protect;
+// Block ack agreements of the MAC: bit n for entry n, and what entry n holds
+unsigned test_ba_mask;
+unsigned test_ba_starts;
+unsigned test_ba_fail;
+unsigned test_ba_tid[4];
+unsigned test_ba_ssn[4];
+uint8_t test_ba_peer[4][6];
+// A-MPDU sent by the station: its MPDUs one after the other as the MAC sent
+// them (after CCMP), their lengths and sequence numbers
+unsigned test_ampdu_count;
+unsigned test_ampdu_sends;
+unsigned test_ampdu_spacing;
+unsigned test_ampdu_len[8];
+unsigned test_ampdu_seq[8];
+uint8_t test_ampdu[8 * 1640];
+// Transmit memory of the packet engine: the station keeps its queue there
+alignas(4) uint8_t test_tx_memory[WIFI_MAC_TX_QUEUE_BYTES];
+// DEVINTRF_EVT_TX_FIFO_EMPTY and DEVINTRF_EVT_RX_DATA reports of the Wi-Fi
+// interface
+unsigned test_tx_empty;
+unsigned test_rx_events;
+// Block ack of the AP for the next completion of an A-MPDU or block ack
+// request; with test_radio_auto, one that acknowledges every MPDU
+unsigned test_tx_ba_valid;
+unsigned test_tx_ba_ssn;
+unsigned test_tx_ba_low;
+unsigned test_tx_ba_high;
 unsigned test_channel;
 unsigned test_connected;
 unsigned test_disconnected;
@@ -168,25 +202,164 @@ void WifiMacPacketKeysClear(void)
 	test_key_mask = 0;
 	test_key_pending = 0;
 }
-bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp, WIFI_MAC_RATE Rate,
-	unsigned Backoff)
+uint8_t *WifiMacPacketTxMemory(size_t *pSize)
 {
-	// The duration field must match the rate, as for the C6 MAC
+	if (pSize)
+	{
+		*pSize = sizeof(test_tx_memory);
+	}
+	return test_tx_memory;
+}
+// As the C6 packet engine: a frame in the transmit memory, with its DMA header
+// and the FCS or MIC room around it
+static bool InPlace(const uint8_t *pFrame, size_t Length)
+{
+	uintptr_t start = (uintptr_t)test_tx_memory;
+	uintptr_t address = (uintptr_t)pFrame;
+
+	return !(address & 3U) && address >= start + WIFI_MAC_TX_HEAD &&
+		address + Length + WIFI_MAC_TX_TAIL <= start + sizeof(test_tx_memory);
+}
+bool WifiMacPacketTx(uint8_t *pFrame, size_t Length, bool, bool Ccmp, WIFI_MAC_RATE Rate,
+	unsigned Backoff, unsigned Aifsn)
+{
+	bool bar = pFrame[0] == 0x84;
+
+	// The duration field must match the rate, as for the C6 MAC. A block ack
+	// request is answered with a block ack.
 	if (s_Busy || Length > sizeof(test_tx) || !WifiMacRateValid(Rate) || Backoff > 1023 ||
-		((uint16_t)pFrame[2] | ((uint16_t)pFrame[3] << 8)) != WifiMacAckDuration(Rate))
+		Aifsn < 1 || Aifsn > 15 || (bar && (Length != 20 || Ccmp)) ||
+		((uint16_t)pFrame[2] | ((uint16_t)pFrame[3] << 8)) !=
+			(bar ? WifiMacBlockAckDuration(Rate) : WifiMacAckDuration(Rate)))
 	{
 		return false;
 	}
+	s_ExpectBa = bar;
+	s_BaValid = false;
 	memcpy(test_tx, pFrame, Length);
 	test_tx_len = Length;
 	test_tx_count++;
 	test_tx_rate = Rate;
 	test_tx_backoff = Backoff;
+	test_tx_aifsn = Aifsn;
 	test_tx_ccmp = Ccmp;
 	s_Busy = true;
 	test_radio_crypto_tx_hook();
 	test_radio_tx_hook();
 	return true;
+}
+bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool Ccmp, WIFI_MAC_RATE Rate,
+	unsigned Backoff, unsigned Aifsn, unsigned Spacing)
+{
+	const uint8_t *frame;
+	size_t offset = 0;
+	unsigned i;
+
+	// As the C6 packet engine: QoS data of one TID to one receiver, each with
+	// the duration of a block ack at the rate, no longer than the vendor
+	// sends at the rate
+	if (s_Busy || Count < 2 || Count > WIFI_MAC_AMPDU_COUNT || !WifiMacRateHt(Rate) ||
+		Backoff > 1023 || Aifsn < 1 || Aifsn > 15 || (Spacing & 3) ||
+		WifiMacAmpduLength(pMpdu, Count, Ccmp, Spacing) > WifiMacAmpduLimit(Rate))
+	{
+		return false;
+	}
+	for (i = 0; i < Count; i++)
+	{
+		frame = pMpdu[i].pFrame;
+		if (pMpdu[i].Length > 1640 - 8 || !InPlace(frame, pMpdu[i].Length) || frame[0] != 0x88 ||
+			(frame[24] & 0x6F) != (pMpdu[0].pFrame[24] & 0x0F) ||
+			memcmp(frame + 4, pMpdu[0].pFrame + 4, 6) ||
+			((uint16_t)frame[2] | ((uint16_t)frame[3] << 8)) != WifiMacBlockAckDuration(Rate))
+		{
+			return false;
+		}
+	}
+	test_ampdu_count = Count;
+	test_ampdu_spacing = Spacing;
+	test_ampdu_sends++;
+	test_tx_count++;
+	test_tx_rate = Rate;
+	test_tx_backoff = Backoff;
+	test_tx_aifsn = Aifsn;
+	for (i = 0; i < Count; i++)
+	{
+		frame = pMpdu[i].pFrame;
+		memcpy(test_tx, frame, pMpdu[i].Length);
+		test_tx_len = pMpdu[i].Length;
+		test_tx_ccmp = Ccmp;
+		test_radio_crypto_tx_hook();
+		test_radio_tx_hook();
+		memcpy(test_ampdu + offset, test_tx, test_tx_len);
+		test_ampdu_len[i] = test_tx_len;
+		test_ampdu_seq[i] = (frame[22] >> 4) | (frame[23] << 4);
+		offset += test_tx_len;
+	}
+	s_ExpectBa = true;
+	s_BaValid = false;
+	s_Busy = true;
+	return true;
+}
+bool WifiMacPacketBlockAck(uint16_t *pSsn, uint64_t *pBitmap)
+{
+	if (!s_BaValid || s_Busy)
+	{
+		return false;
+	}
+	*pSsn = s_BaSsn;
+	*pBitmap = s_BaBitmap;
+	return true;
+}
+// Completion of the transmission with the MAC result: a block ack when one is
+// expected, the result is 0 and the test gives one
+static void Complete(uint32_t Result)
+{
+	unsigned i;
+
+	s_Busy = false;
+	s_BaValid = s_ExpectBa && !((Result >> 12) & 15U) && (test_tx_ba_valid || test_radio_auto);
+	if (s_BaValid && test_tx_ba_valid)
+	{
+		s_BaSsn = test_tx_ba_ssn;
+		s_BaBitmap = test_tx_ba_low | ((uint64_t)test_tx_ba_high << 32);
+	}
+	else if (s_BaValid && test_tx[0] == 0x84)
+	{
+		s_BaSsn = (test_tx[18] >> 4) | (test_tx[19] << 4);
+		s_BaBitmap = 0;
+	}
+	else if (s_BaValid)
+	{
+		s_BaSsn = test_ampdu_seq[0];
+		s_BaBitmap = 0;
+		for (i = 0; i < test_ampdu_count; i++)
+		{
+			s_BaBitmap |= 1ULL << ((test_ampdu_seq[i] - s_BaSsn) & 0xFFF);
+		}
+	}
+	test_tx_ba_valid = 0;
+	s_ExpectBa = false;
+	s_Packet.Tx(Result, true);
+}
+bool WifiMacPacketBlockAckStart(unsigned Index, const uint8_t *pPeer, unsigned Tid, uint16_t Ssn)
+{
+	if (test_ba_fail || Index >= 4 || Tid > 15)
+	{
+		return false;
+	}
+	test_ba_mask |= 1U << Index;
+	test_ba_starts++;
+	test_ba_tid[Index] = Tid;
+	test_ba_ssn[Index] = Ssn;
+	memcpy(test_ba_peer[Index], pPeer, 6);
+	return true;
+}
+void WifiMacPacketBlockAckEnd(unsigned Index)
+{
+	if (Index < 4)
+	{
+		test_ba_mask &= ~(1U << Index);
+	}
 }
 bool WifiMacPacketOwned(void)
 {
@@ -196,6 +369,14 @@ bool WifiMacPacketBusy(void)
 {
 	return s_Busy;
 }
+bool WifiMacPacketProtection(bool bOn, WIFI_MAC_RATE Rate)
+{
+	bool valid = WifiMacRateValid(Rate) && (unsigned)Rate <= (unsigned)WIFI_MAC_RATE_11M_SHORT;
+
+	test_protect = bOn && valid ? 0x100U | (unsigned)Rate : 0U;
+
+	return valid;
+}
 void WifiMacPacketProcess(void)
 {
 	WifiMacRxView_t view;
@@ -203,8 +384,7 @@ void WifiMacPacketProcess(void)
 
 	if (test_radio_auto && s_Busy)
 	{
-		s_Busy = false;
-		s_Packet.Tx(0, true);
+		Complete(0);
 	}
 	if (!s_Busy)
 	{
@@ -243,6 +423,18 @@ const WifiMacPacketStats_t *WifiMacPacketStats(void)
 {
 	return &s_Stats;
 }
+static int DevEvent(DevIntrf_t *, DEVINTRF_EVT Event, uint8_t *, int)
+{
+	if (Event == DEVINTRF_EVT_TX_FIFO_EMPTY)
+	{
+		test_tx_empty++;
+	}
+	if (Event == DEVINTRF_EVT_RX_DATA)
+	{
+		test_rx_events++;
+	}
+	return 0;
+}
 static void Event(WifiDev_t *, WIFI_EVT Event, const WifiEvtData_t *pData, void *)
 {
 	if (Event == WIFI_EVT_CONNECTED)
@@ -271,7 +463,7 @@ void test_prepare(void)
 }
 int test_init(void)
 {
-	WifiCfg_t cfg = {0, {'C', 'A', 0}, nullptr, Event, nullptr};
+	WifiCfg_t cfg = {0, {'C', 'A', 0}, DevEvent, Event, nullptr};
 
 	return WifiInit(&s_Dev, &cfg);
 }
@@ -290,17 +482,40 @@ void test_pump(void)
 	Esp32WifiProcess();
 	AppEvtHandlerExec();
 }
+// The frame handed to the station with no foreground pass after it: it goes to
+// the MAC at once when the MAC is free
+int test_send_now(unsigned Length)
+{
+	int result;
+
+	if (!DeviceIntrfStartTx(&s_Dev.DevIntrf, 0))
+	{
+		return 0;
+	}
+	result = s_Dev.DevIntrf.TxData(&s_Dev.DevIntrf, test_packet, Length);
+	DeviceIntrfStopTx(&s_Dev.DevIntrf);
+	return result;
+}
+// Completion with no foreground pass after it: the station sends the next
+// frame from the completion
+void test_complete(unsigned Result)
+{
+	Complete(Result);
+}
+// Transmitter of the Wi-Fi interface: 1 when free
+unsigned test_tx_ready(void)
+{
+	return s_Dev.DevIntrf.bTxReady;
+}
 void test_done(unsigned Failed)
 {
-	s_Busy = false;
-	s_Packet.Tx(Failed ? 0x1000 : 0, true);
+	Complete(Failed ? 0x1000 : 0);
 	test_pump();
 }
 // Completion with a given MAC result word
 void test_tx_result(unsigned Result)
 {
-	s_Busy = false;
-	s_Packet.Tx(Result, true);
+	Complete(Result);
 	test_pump();
 }
 void test_receive(unsigned Length)
