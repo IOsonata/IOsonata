@@ -2252,6 +2252,16 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/sock_intrf.h</locationURI>
 		</link>
 		<link>
+			<name>include/net/http_server.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/http_server.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/http_server.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/http_server.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/net/ip_lwip.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/net/ip_lwip.cpp</locationURI>
