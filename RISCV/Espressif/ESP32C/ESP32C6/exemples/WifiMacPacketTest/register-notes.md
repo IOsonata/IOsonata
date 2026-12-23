@@ -72,10 +72,19 @@ A channel change resets the MAC before the descriptors are replaced.
 | `+C4C` | Clear | Write the captured bits to acknowledge them |
 
 Bit 14 is RX completion, bit 7 TX completion, bit 19 TX lifetime expiry and
-bit 8 collision. The interrupt handler reads `+C48`, keeps that value and
-masks the source at `+C40`. The foreground acknowledges the kept value at
-`+C4C` before it reads descriptors, then enables the mask again. Reading
-`+C48` again in the foreground returns zero while the source is masked.
+bit 8 collision. The interrupt handler reads `+C48`. It acknowledges the TX
+bits at `+C4C` and completes the transmission there: the TX callback may
+submit the next frame, so the transmit queue drains from the interrupt. For
+bit 14 it keeps the value and masks only that source at `+C40`; the
+foreground acknowledges it at `+C4C` before it reads descriptors, then
+enables it again. Reading `+C48` returns zero for a masked source.
+
+Transmit DMA reads a frame of the caller's queue in place. The queue is in
+the engine's DMA block (`WifiMacPacketTxMemory`), the one SRAM region that
+`Esp32C6ModemRamEnable` opens to the modem: each frame starts on a 4-byte
+boundary with room for the 8-byte DMA prefix before it and for the FCS or
+MIC and padding after it. A frame from elsewhere (scan probe, block ack
+request, packet test) is copied to a 2 KB buffer.
 
 ## Receive
 

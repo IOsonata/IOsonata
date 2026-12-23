@@ -95,12 +95,9 @@ void phy_disable_low_rate(void);
 #define MAC_RX_COUNT         8U
 #define MAC_RX_BYTES         2048U
 #define MAC_RX_FRAME_MAX     4096U
+// Copy buffer of a frame sent from outside the transmit memory, with its
+// eight-byte DMA header and the FCS or MIC
 #define MAC_TX_BYTES         2048U
-// Transmit memory: one frame of up to MAC_TX_BYTES, or the MPDUs of an
-// A-MPDU one after the other, each after its eight-byte DMA header and
-// padded to four bytes. WIFI_MAC_AMPDU_LENGTH bytes of A-MPDU take at most
-// four bytes more per MPDU, and three for the last one.
-#define MAC_TX_MEMORY        8192U
 #define MAC_GUARD            0xDEADBEEFU
 #define MAC_TX_TIMEOUT_MS    500U
 #define MAC_CRYPTO_CONTROL   0x800U
@@ -138,7 +135,9 @@ typedef struct {
 	MacDescriptor_t RxDesc[MAC_RX_COUNT];
 	uint8_t RxMem[MAC_RX_COUNT][MAC_RX_BYTES + 4];
 	MacDescriptor_t TxDesc[WIFI_MAC_AMPDU_COUNT];
-	uint8_t TxMem[MAC_TX_MEMORY + 4];
+	uint8_t TxMem[MAC_TX_BYTES + 4];
+	// The caller's transmit queue: its frames are sent in place
+	uint8_t TxQueue[WIFI_MAC_TX_QUEUE_BYTES];
 } MacDmaMemory_t;
 
 typedef struct {
@@ -154,11 +153,10 @@ typedef struct {
 } MacKey_t;
 
 static_assert(sizeof(MacDescriptor_t) == 12, "C6 DMA descriptor size");
-static_assert(sizeof(MacDmaMemory_t) == 24804, "C6 bounded DMA allocation");
-static_assert(WIFI_MAC_AMPDU_LENGTH + 4 * WIFI_MAC_AMPDU_COUNT + 3 <= MAC_TX_MEMORY,
-	"C6 A-MPDU transmit memory");
+static_assert(sizeof(MacDmaMemory_t) == 31972, "C6 bounded DMA allocation");
 static_assert(offsetof(MacDmaMemory_t, RxMem) % 4 == 0, "C6 RX buffer alignment");
 static_assert(offsetof(MacDmaMemory_t, TxMem) % 4 == 0, "C6 TX buffer alignment");
+static_assert(offsetof(MacDmaMemory_t, TxQueue) % 4 == 0, "C6 TX queue alignment");
 alignas(4) static MacDmaMemory_t s_Dma;
 alignas(4) static uint8_t s_Frame[MAC_RX_FRAME_MAX];
 static int8_t s_Power[43][2];
@@ -187,6 +185,7 @@ static bool s_bBlockAckValid;		// and it came: s_BlockAckSsn, s_BlockAckBitmap
 static uint16_t s_BlockAckSsn;
 static uint64_t s_BlockAckBitmap;
 static uint32_t s_TxStart;
+static volatile uint32_t s_TxNotice;	// Lifetime or collision result to print
 static uint32_t s_Cpu;
 static uint32_t s_Mie;
 static uint8_t s_Channel;
@@ -580,7 +579,7 @@ static bool MacGuards(void)
 			return false;
 		}
 	}
-	return *(volatile uint32_t *)(s_Dma.TxMem + MAC_TX_MEMORY) == MAC_GUARD;
+	return *(volatile uint32_t *)(s_Dma.TxMem + MAC_TX_BYTES) == MAC_GUARD;
 }
 
 static void MacRxPrepare(MacDescriptor_t *pDesc)
@@ -613,7 +612,7 @@ static void MacBuffersInit(void)
 		s_Dma.TxDesc[i].Buffer = (uint32_t)(uintptr_t)s_Dma.TxMem;
 		s_Dma.TxDesc[i].Next = 0;
 	}
-	*(uint32_t *)(s_Dma.TxMem + MAC_TX_MEMORY) = MAC_GUARD;
+	*(uint32_t *)(s_Dma.TxMem + MAC_TX_BYTES) = MAC_GUARD;
 	MacFence();
 	MacModify(0x07C, 0xFF, 0);
 	MacWrite(MAC_RX_BASE, (uint32_t)(uintptr_t)s_pRxHead);
@@ -1170,35 +1169,6 @@ static void MacQueue(void)
 	}
 }
 
-static void MacInterrupt(void)
-{
-	uint32_t events;
-
-	// Mask only this MAC's event source while its queued foreground work
-	// owns the completion registers. UART and all other IRQs remain enabled.
-	events = MacRead(MAC_IRQ_EVENT) & MAC_IRQ_MASK;
-	MacWrite(MAC_IRQ_ENABLE, 0);
-	// INT_ST is masked by INT_ENA. Retain the cause before foreground
-	// dispatch; reading INT_ST again with this source disabled returns zero.
-	s_PendingEvents = events;
-	if (events & MAC_IRQ_RX)
-	{
-		s_Stats.RxIrqs = s_Stats.RxIrqs + 1;
-	}
-	if (events & MAC_IRQ_TX_MASK)
-	{
-		s_Stats.TxIrqs = s_Stats.TxIrqs + 1;
-	}
-	s_bPending = true;
-	MacQueue();
-}
-
-static void MacDispatch(uint32_t, void *)
-{
-	s_bQueued = false;
-	WifiMacPacketProcess();
-}
-
 static bool MacTxExpire(void)
 {
 	uint32_t cca;
@@ -1216,28 +1186,14 @@ static bool MacTxExpire(void)
 	return pending;
 }
 
-void WifiMacPacketProcess(void)
+// Transmit completion, in the MAC interrupt with the TX events cleared. The
+// callback may submit the next frame from here.
+static void MacTxComplete(void)
 {
-	uint32_t events;
 	uint32_t result;
 	uint32_t errors;
 	bool done;
 
-	if (s_bProcessing || !s_bActive || s_bHoldRx)
-	{
-		return;
-	}
-	s_bProcessing = true;
-	if (!s_bPending)
-	{
-		MacCryptoApply();
-		s_bProcessing = false;
-		return;
-	}
-	events = s_PendingEvents;
-	MacWrite(MAC_IRQ_CLEAR, events & MAC_IRQ_MASK);
-	s_PendingEvents = 0;
-	s_bPending = false;
 	MacFence();
 	errors = MacRead(MAC_TX_ERROR) & 0x00010001U;
 	done = s_bTx && (MacRead(MAC_TX_DONE) & 1U);
@@ -1266,34 +1222,86 @@ void WifiMacPacketProcess(void)
 	{
 		MacWrite(MAC_TX_ERROR_CLEAR, errors);
 	}
-	if (s_bTx && done)
+	if (!s_bTx || !done)
 	{
-		s_bTx = false;
-		if (s_bBlockAck && ((result >> 12) & 15U) == 0)
-		{
-			// C6 lmacEndFrameExchangeSequence reads it with
-			// hal_mac_tx_get_blockack after a successful exchange
-			s_BlockAckSsn = (uint16_t)((MacRead(MAC_TX_BA_SEQUENCE) >> 4) & 0xFFFU);
-			s_BlockAckBitmap = MacRead(MAC_TX_BA_LOW) |
-				((uint64_t)MacRead(MAC_TX_BA_HIGH) << 32);
-			s_bBlockAckValid = true;
-		}
-		s_Stats.TxCompleted++;
-		if ((result >> 12) & 15U)
-		{
-			s_Stats.TxFailed++;
-		}
-		if ((result == WIFI_MAC_TX_LIFETIME || result == WIFI_MAC_TX_COLLISION) &&
-			s_Stats.TxFailed <= 8)
-		{
-			SysLogPrintf(SysLogGet(), "Wi-Fi TX %s; frame failed, MAC remains active\r\n",
-				result == WIFI_MAC_TX_LIFETIME ? "lifetime expired" : "collision");
-		}
-		if (s_Cfg.Tx != nullptr)
-		{
-			s_Cfg.Tx(result, s_bAck);
-		}
+		return;
 	}
+	s_bTx = false;
+	if (s_bBlockAck && ((result >> 12) & 15U) == 0)
+	{
+		// C6 lmacEndFrameExchangeSequence reads it with
+		// hal_mac_tx_get_blockack after a successful exchange
+		s_BlockAckSsn = (uint16_t)((MacRead(MAC_TX_BA_SEQUENCE) >> 4) & 0xFFFU);
+		s_BlockAckBitmap = MacRead(MAC_TX_BA_LOW) |
+			((uint64_t)MacRead(MAC_TX_BA_HIGH) << 32);
+		s_bBlockAckValid = true;
+	}
+	s_Stats.TxCompleted++;
+	if ((result >> 12) & 15U)
+	{
+		s_Stats.TxFailed++;
+	}
+	if (result == WIFI_MAC_TX_LIFETIME || result == WIFI_MAC_TX_COLLISION)
+	{
+		s_TxNotice = result;
+	}
+	if (s_Cfg.Tx != nullptr)
+	{
+		s_Cfg.Tx(result, s_bAck);
+	}
+}
+
+static void MacInterrupt(void)
+{
+	uint32_t events;
+
+	events = MacRead(MAC_IRQ_EVENT) & MAC_IRQ_MASK;
+	if (events & MAC_IRQ_TX_MASK)
+	{
+		// The transmitter goes on from here: completion and the next frame
+		MacWrite(MAC_IRQ_CLEAR, events & MAC_IRQ_TX_MASK);
+		s_Stats.TxIrqs = s_Stats.TxIrqs + 1;
+		MacTxComplete();
+	}
+	if (events & MAC_IRQ_RX)
+	{
+		// RX is processed by the foreground: mask only its source until that
+		// batch is done. The TX sources and all other IRQs remain enabled.
+		// INT_ST is masked by INT_ENA, so the cause is kept for the dispatch.
+		MacWrite(MAC_IRQ_ENABLE, MAC_IRQ_TX_MASK);
+		s_PendingEvents = MAC_IRQ_RX;
+		s_Stats.RxIrqs = s_Stats.RxIrqs + 1;
+		s_bPending = true;
+		MacQueue();
+	}
+}
+
+static void MacDispatch(uint32_t, void *)
+{
+	s_bQueued = false;
+	WifiMacPacketProcess();
+}
+
+void WifiMacPacketProcess(void)
+{
+	uint32_t events;
+
+	if (s_bProcessing || !s_bActive || s_bHoldRx)
+	{
+		return;
+	}
+	s_bProcessing = true;
+	if (!s_bPending)
+	{
+		MacCryptoApply();
+		s_bProcessing = false;
+		return;
+	}
+	events = s_PendingEvents;
+	MacWrite(MAC_IRQ_CLEAR, events & MAC_IRQ_RX);
+	s_PendingEvents = 0;
+	s_bPending = false;
+	MacFence();
 	if ((events & MAC_IRQ_RX) && !s_KeyPending && !s_bKeyClear)
 	{
 		MacRxProcess();
@@ -1360,7 +1368,7 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	{
 		*(uint32_t *)(s_Dma.RxMem[i] + MAC_RX_BYTES) = MAC_GUARD;
 	}
-	*(uint32_t *)(s_Dma.TxMem + MAC_TX_MEMORY) = MAC_GUARD;
+	*(uint32_t *)(s_Dma.TxMem + MAC_TX_BYTES) = MAC_GUARD;
 	if (!SystemHighFreqClockEnable())
 	{
 		return false;
@@ -1502,25 +1510,40 @@ static bool MacCcmpFrame(const uint8_t *pFrame, size_t Length)
 		((uint32_t)pFrame[8] | ((uint32_t)pFrame[9] << 8)) == (MacRead(0x004) & 0xFFFFU);
 }
 
-// Copies a frame to transmit memory at Offset after its eight-byte DMA header
-// and points Desc at it. Header word 0 has the length on the air in bits 13:0
-// and, as C6 ppProcTxSecFrame, the low byte of the sequence number in bits
-// 23:16; word 1 has the number of empty delimiters after the MPDU in bytes 0
-// and 1. The hardware fills the MIC (CCMP only) and FCS reserved after the
-// frame; the DMA header is not sent. Returns the memory taken.
-static size_t MacTxCopy(MacDescriptor_t *pDesc, size_t Offset, const uint8_t *pFrame, size_t Length,
-	size_t WireLength, uint32_t Header0, uint32_t Empty)
+// A frame sent in place: in the transmit memory, on a 4-byte boundary, with
+// WIFI_MAC_TX_HEAD bytes before it and WIFI_MAC_TX_TAIL after it
+static bool MacTxInPlace(const uint8_t *pFrame, size_t Length)
 {
-	uint8_t *mem = s_Dma.TxMem + Offset;
+	uintptr_t start = (uintptr_t)s_Dma.TxQueue;
+	uintptr_t address = (uintptr_t)pFrame;
+
+	return !(address & 3U) && address >= start + WIFI_MAC_TX_HEAD &&
+		Length <= sizeof(s_Dma.TxQueue) &&
+		address + Length + WIFI_MAC_TX_TAIL <= start + sizeof(s_Dma.TxQueue);
+}
+
+// Points Desc at a frame after its eight-byte DMA header at pBuffer. The frame
+// is copied there unless it is already in place at pBuffer + 8. Header word 0
+// has the length on the air in bits 13:0 and, as C6 ppProcTxSecFrame, the low
+// byte of the sequence number in bits 23:16; word 1 has the number of empty
+// delimiters after the MPDU in bytes 0 and 1. The hardware fills the MIC
+// (CCMP only) and FCS reserved after the frame, cleared here with the padding
+// to four bytes; the DMA header is not sent. Returns the memory taken.
+static size_t MacTxPrepare(MacDescriptor_t *pDesc, uint8_t *pBuffer, const uint8_t *pFrame,
+	size_t Length, size_t WireLength, uint32_t Header0, uint32_t Empty)
+{
 	size_t dmaLen = WireLength + 8;
 	size_t size = (dmaLen + 3) & ~(size_t)3;
 
-	*(uint32_t *)mem = (uint32_t)WireLength | Header0;
-	*(uint32_t *)(mem + 4) = Empty | (Empty << 8);
-	memcpy(mem + 8, pFrame, Length);
-	memset(mem + 8 + Length, 0, size - 8 - Length);
+	*(uint32_t *)pBuffer = (uint32_t)WireLength | Header0;
+	*(uint32_t *)(pBuffer + 4) = Empty | (Empty << 8);
+	if (pFrame != pBuffer + 8)
+	{
+		memcpy(pBuffer + 8, pFrame, Length);
+	}
+	memset(pBuffer + 8 + Length, 0, size - 8 - Length);
 	pDesc->Control = MAC_DMA_OWNER | ((uint32_t)dmaLen << 14) | (uint32_t)size;
-	pDesc->Buffer = (uint32_t)(uintptr_t)mem;
+	pDesc->Buffer = (uint32_t)(uintptr_t)pBuffer;
 	pDesc->Next = 0;
 
 	return size;
@@ -1610,13 +1633,15 @@ static void MacTxStart(WIFI_MAC_RATE Rate, uint32_t Key, size_t Length, unsigned
 	MacModify(MAC_TX_QUEUE, 0, 0xC0000000);
 }
 
-bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp,
+bool WifiMacPacketTx(uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp,
 	WIFI_MAC_RATE Rate, unsigned Backoff, unsigned Aifsn)
 {
 	size_t wireLen;
+	size_t size;
 	uint32_t key = 0;
 	uint32_t duration;
 	bool bar;
+	bool inPlace;
 
 	if (!s_bActive || s_bFault || s_bTx || pFrame == nullptr || Length < 20 ||
 		Length > MAC_TX_BYTES - (bCcmp ? 20U : 12U) ||
@@ -1646,9 +1671,11 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 		// Interface 0 selects the MAC key path instead of this raw frame.
 		key = 0xC0U;
 	}
-	MacTxCopy(&s_Dma.TxDesc[0], 0, pFrame, Length, wireLen, 0, 0);
+	inPlace = MacTxInPlace(pFrame, Length);
+	size = MacTxPrepare(&s_Dma.TxDesc[0], inPlace ? pFrame - WIFI_MAC_TX_HEAD : s_Dma.TxMem,
+		pFrame, Length, wireLen, 0, 0);
 	s_Dma.TxDesc[0].Control = MAC_DMA_OWNER | MAC_DMA_EOF |
-		((uint32_t)(wireLen + 8) << 14) | MAC_TX_BYTES;
+		((uint32_t)(wireLen + 8) << 14) | (inPlace ? (uint32_t)size : MAC_TX_BYTES);
 	duration = (uint32_t)pFrame[2] | ((uint32_t)pFrame[3] << 8);
 	MacTxStart(Rate, key, wireLen, 0, 0, bar ? 2 : bAckRequested ? 1 : 0, duration, Backoff, Aifsn);
 
@@ -1658,9 +1685,8 @@ bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool bAckRequested, b
 bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool bCcmp, WIFI_MAC_RATE Rate,
 	unsigned Backoff, unsigned Aifsn, unsigned Spacing)
 {
-	const uint8_t *frame;
+	uint8_t *frame;
 	size_t length;
-	size_t offset = 0;
 	size_t wire;
 	uint32_t duration;
 	unsigned i;
@@ -1675,9 +1701,11 @@ bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool bCcmp
 	{
 		frame = pMpdu[i].pFrame;
 		length = pMpdu[i].Length;
-		// QoS data to one receiver, one TID, normal ack policy (bits 6:5 of
-		// the QoS control), with or without CCMP by the MAC
-		if (frame == nullptr || length < 26 || length > MAC_TX_BYTES - 20 || frame[0] != 0x88 ||
+		// QoS data in the transmit memory to one receiver, one TID, normal
+		// ack policy (bits 6:5 of the QoS control), with or without CCMP by
+		// the MAC
+		if (frame == nullptr || length < 26 || length > MAC_TX_BYTES - 20 ||
+			!MacTxInPlace(frame, length) || frame[0] != 0x88 ||
 			(frame[4] & 1U) || memcmp(frame + 4, pMpdu[0].pFrame + 4, 6) ||
 			(frame[24] & 0x6FU) != (pMpdu[0].pFrame[24] & 0x0FU) ||
 			(bCcmp ? !MacCcmpFrame(frame, length) : (frame[1] & 0x40U) != 0))
@@ -1692,12 +1720,12 @@ bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool bCcmp
 	}
 	// One DMA list: the descriptor of each MPDU leads to the next one, and
 	// only the last has EOF, as C6 ppCalTxAMPDULength and ppAssembleAMPDU
-	// chain them
+	// chain them. Each MPDU is read in place.
 	for (i = 0; i < Count; i++)
 	{
 		frame = pMpdu[i].pFrame;
 		wire = pMpdu[i].Length + (bCcmp ? 12U : 4U);
-		offset += MacTxCopy(&s_Dma.TxDesc[i], offset, frame, pMpdu[i].Length, wire,
+		MacTxPrepare(&s_Dma.TxDesc[i], frame - WIFI_MAC_TX_HEAD, frame, pMpdu[i].Length, wire,
 			((uint32_t)((frame[22] >> 4) | (frame[23] << 4)) << 16) & 0xFF0000U,
 			i + 1 < Count ? WifiMacAmpduEmpty(wire, Spacing) : 0);
 		if (i)
@@ -1710,6 +1738,15 @@ bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool bCcmp
 	MacTxStart(Rate, bCcmp ? MAC_KEY_PAIRWISE : 0, length, Count, Spacing, 2, duration, Backoff, Aifsn);
 
 	return true;
+}
+
+uint8_t *WifiMacPacketTxMemory(size_t *pSize)
+{
+	if (pSize != nullptr)
+	{
+		*pSize = sizeof(s_Dma.TxQueue);
+	}
+	return s_Dma.TxQueue;
 }
 
 bool WifiMacPacketBlockAck(uint16_t *pSsn, uint64_t *pBitmap)
@@ -1740,6 +1777,15 @@ void WifiMacPacketCheckStatus(void)
 	{
 		MacFail("TX completion deadline expired");
 		return;
+	}
+	if (s_TxNotice)
+	{
+		if (s_Stats.TxFailed <= 8)
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi TX %s; frame failed, MAC remains active\r\n",
+				s_TxNotice == WIFI_MAC_TX_LIFETIME ? "lifetime expired" : "collision");
+		}
+		s_TxNotice = 0;
 	}
 	if (s_bRearm)
 	{

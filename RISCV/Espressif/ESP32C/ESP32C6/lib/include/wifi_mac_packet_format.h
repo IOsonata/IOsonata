@@ -107,7 +107,7 @@ typedef enum {
 // One MPDU of an A-MPDU: a frame as the C6 packet engine takes it to send,
 // CCMP input with the IV and without the MIC
 typedef struct {
-	const uint8_t *pFrame;
+	uint8_t *pFrame;
 	size_t Length;				// Without the FCS
 } WifiMacMpdu_t;
 

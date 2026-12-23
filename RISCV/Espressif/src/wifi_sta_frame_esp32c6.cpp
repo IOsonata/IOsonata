@@ -35,14 +35,17 @@ SOFTWARE.
 #include <stddef.h>
 #include <string.h>
 #include "cfifo.h"
+#include "coredev/interrupt.h"
 #include "crypto/icrypto.h"
 #include "wifi_sta_esp32c6.h"
 
 // Frames waiting to be sent, the one being sent included. Data frames leave
-// the last one for EAPOL. A burst of IP packets, such as the answers to an
-// A-MPDU of requests, fills it.
+// the last one for EAPOL. The queue is in the transmit memory of the packet
+// engine (WifiMacPacketTxMemory), which sends its frames in place; it drains
+// from the transmit completion in the MAC interrupt.
 #define STA_TX_COUNT 8
 #define STA_FRAME_MAX 1600
+#define STA_TX_MEMORY CFIFO_TOTAL_MEMSIZE(STA_TX_COUNT, sizeof(StaTx_t))
 // Transmissions of a frame, the first one included, as the 802.11 short
 // retry limit. The MAC sends a frame once per submission.
 #define STA_TX_ATTEMPTS 7
@@ -149,11 +152,14 @@ typedef struct {
 	uint8_t CwMax;
 } StaEdca_t;
 
-// A free block is all zero: Esp32WifiFrameClear and TxWipe leave it so, and a
-// frame writes no byte at or after its Length. An EAPOL message stays in Frame
-// as it was given: the MAC encrypts its own copy of the frame.
+// A free block is all zero after Head: Esp32WifiFrameClear and TxWipe leave it
+// so, and a frame writes no byte at or after its Length. The MAC reads the
+// frame in place: the packet engine writes Head and clears the bytes after
+// Length for the FCS or MIC. An EAPOL message stays in Frame as it was given:
+// the MAC encrypts the frame as it reads it.
 typedef struct {
-	uint8_t Frame[STA_FRAME_MAX];
+	uint8_t Head[WIFI_MAC_TX_HEAD];
+	uint8_t Frame[STA_FRAME_MAX + WIFI_MAC_TX_TAIL];
 	size_t Length;
 	size_t EapolLength;			// EAPOL message after the LLC header and EtherType
 	unsigned Attempts;
@@ -180,7 +186,8 @@ static const uint8_t s_Llc[] = {0xAA, 0xAA, 3, 0, 0, 0};
 static StaKey_t s_Ptk;
 static StaKey_t s_Gtk[4];
 static StaKey_t s_Igtk[2];
-alignas(CFifo_t) static uint8_t s_TxMem[CFIFO_TOTAL_MEMSIZE(STA_TX_COUNT, sizeof(StaTx_t))];
+static_assert(sizeof(StaTx_t) % 4 == 0, "Frames in place start on a 4-byte boundary");
+static_assert(STA_TX_MEMORY <= WIFI_MAC_TX_QUEUE_BYTES, "Transmit queue in the engine memory");
 static hCFifo_t s_TxFifo;
 static StaBa_t s_Ba[STA_BA_COUNT];
 static StaTxBa_t s_TxBa;
@@ -213,7 +220,12 @@ static bool s_Protection;
 static bool s_ShortPreamble;	// AP capability
 static bool s_LongPreamble;		// ERP Barker_Preamble_Mode
 static uint32_t s_Random;		// Backoff draws, xorshift32
-static bool s_Busy;
+// The transmitter (Esp32WifiTxTake) is held while one of these is true: a
+// transmission of ours is in the MAC, or an EAPOL frame waits at the head of
+// the queue for the foreground to give its result to the supplicant.
+static volatile bool s_Busy;
+static volatile bool s_EapolWait;
+static bool s_EapolFailed;
 static bool s_Pmf;
 static MacEngine *s_pMac;
 
@@ -221,6 +233,7 @@ static void BaEnd(StaBa_t *pBa);
 static void BaDiscard(void);
 static void BaExpire(StaBa_t *pBa);
 static void TxStart(void);
+static void TxFinish(StaTx_t *pTx, bool Failed);
 
 static void Wipe(void *pData, size_t Length)
 {
@@ -246,8 +259,19 @@ static uint64_t Pn(const uint8_t *pData)
 
 void Esp32WifiFrameClear(void)
 {
+	uint8_t *mem;
+	uintptr_t state;
 	unsigned i;
 
+	// The transmitter is held while the queue is reset. A transmission still
+	// in the MAC completes as not ours.
+	state = DisableInterrupt();
+	(void)Esp32WifiTxTake();
+	s_Busy = false;
+	s_EapolWait = false;
+	s_AmpduCount = 0;
+	s_BarBusy = false;
+	EnableInterrupt(state);
 	for (i = 0; i < STA_BA_COUNT; i++)
 	{
 		if (s_Ba[i].bActive)
@@ -259,14 +283,14 @@ void Esp32WifiFrameClear(void)
 	Wipe(&s_Ptk, sizeof(s_Ptk));
 	Wipe(s_Gtk, sizeof(s_Gtk));
 	Wipe(s_Igtk, sizeof(s_Igtk));
-	Wipe(s_TxMem, sizeof(s_TxMem));
-	s_TxFifo = CFifoInit(s_TxMem, sizeof(s_TxMem), sizeof(StaTx_t), true);
+	mem = WifiMacPacketTxMemory(nullptr);
+	Wipe(mem, STA_TX_MEMORY);
+	s_TxFifo = CFifoInit(mem, STA_TX_MEMORY, sizeof(StaTx_t), true);
 	Wipe(s_Plain, sizeof(s_Plain));
 	Wipe(&s_TxBa, sizeof(s_TxBa));
 	s_TxBa.Start = s_QosSequence;
-	s_AmpduCount = 0;
-	s_BarBusy = false;
-	s_Busy = false;
+	// Frames dropped, not sent: no empty report
+	Esp32WifiTxIdle(false);
 }
 
 // Rate of the AP that can be sent now
@@ -496,6 +520,10 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 
 void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs, bool ShortGi, uint8_t AmpduParams)
 {
+	// Rate and agreement state are also used by the transmit completion in
+	// the MAC interrupt
+	uintptr_t state = DisableInterrupt();
+
 	s_TxStats = {};
 	s_TxBa.State = STA_TXBA_NONE;
 	s_TxBa.Spacing = (AmpduParams >> 2) & 7;
@@ -512,18 +540,22 @@ void Esp32WifiFrameAssociated(bool Qos, uint8_t HtMcs, bool ShortGi, uint8_t Amp
 	s_RateFailures = 0;
 	s_RateUp = STA_RATE_UP;
 	s_RateProbe = false;
+	EnableInterrupt(state);
 }
 
 void Esp32WifiFrameWmm(const uint8_t *pElement)
 {
 	const uint8_t *record;
 	StaEdca_t *edca;
+	uintptr_t state;
 	unsigned i;
 
 	if (!s_Qos)
 	{
 		return;
 	}
+	// Read by the transmit completion in the MAC interrupt
+	state = DisableInterrupt();
 	// Four records after the QoS information and reserved bytes: ACI/AIFSN
 	// (AIFSN bits 3:0, ACI bits 6:5: 0 BE, 1 BK, 2 VI, 3 VO), then ECWmin
 	// in bits 3:0 and ECWmax in bits 7:4, then the TXOP limit. The
@@ -548,11 +580,13 @@ void Esp32WifiFrameWmm(const uint8_t *pElement)
 		edca->CwMax = (record[1] >> 4) > STA_CW_MAX_EXP ? STA_CW_MAX_EXP : record[1] >> 4;
 		edca->CwMin = (record[1] & 15U) > edca->CwMax ? edca->CwMax : record[1] & 15U;
 	}
+	EnableInterrupt(state);
 }
 
 void Esp32WifiFrameErp(uint8_t Erp)
 {
 	bool protection = (Erp & 2) != 0;
+	uintptr_t state = DisableInterrupt();
 
 	s_LongPreamble = (Erp & 4) != 0;
 	if (protection != s_Protection)
@@ -563,6 +597,7 @@ void Esp32WifiFrameErp(uint8_t Erp)
 		s_RateFailures = 0;
 		s_RateProbe = false;
 	}
+	EnableInterrupt(state);
 }
 
 static int Install(StaKey_t *pKey, const uint8_t *pData, const uint8_t *pSeq, size_t SeqLen)
@@ -604,6 +639,7 @@ int Esp32WifiFrameKey(bool Pairwise, unsigned Index, const uint8_t *pKey,
 	const uint8_t *pSeq, size_t SeqLen)
 {
 	StaKey_t *key;
+	uintptr_t state;
 	bool same;
 	int result;
 
@@ -613,20 +649,29 @@ int Esp32WifiFrameKey(bool Pairwise, unsigned Index, const uint8_t *pKey,
 	}
 	key = Pairwise ? &s_Ptk : &s_Gtk[Index];
 	same = pKey && key->bValid && !memcmp(key->Key, pKey, sizeof(key->Key));
+	// The transmit completion in the MAC interrupt takes packet numbers of
+	// the pairwise key
+	state = DisableInterrupt();
 	result = Install(key, pKey, pSeq, SeqLen);
+	if (!result && !same && Pairwise)
+	{
+		// A frame sent again after this keeps no packet number of the old key
+		s_PtkGeneration++;
+	}
+	EnableInterrupt(state);
 	if (result || same)
 	{
 		return result;
 	}
 	if (Pairwise)
 	{
-		// A frame sent again after this keeps no packet number of the old key
-		s_PtkGeneration++;
 		BaDiscard();
 	}
 	if (!WifiMacPacketKey(Pairwise, Index, pKey, s_Bssid))
 	{
+		state = DisableInterrupt();
 		Wipe(key, sizeof(*key));
+		EnableInterrupt(state);
 		return -1;
 	}
 	return 0;
@@ -655,6 +700,7 @@ static void Header(uint8_t *pFrame, uint8_t Type, uint8_t Flags, const uint8_t *
 {
 	bool qos = (Type & 0x8CU) == 0x88U;
 	uint16_t *sequence = qos ? &s_QosSequence : &s_Sequence;
+	uintptr_t state;
 
 	memset(pFrame, 0, qos ? 26 : 24);
 	pFrame[0] = Type;
@@ -663,6 +709,9 @@ static void Header(uint8_t *pFrame, uint8_t Type, uint8_t Flags, const uint8_t *
 	memcpy(pFrame + 4, s_Bssid, 6);
 	memcpy(pFrame + 10, s_Mac, 6);
 	memcpy(pFrame + 16, pThird, 6);
+	// The window of QoS data is also moved by the transmit completion in the
+	// MAC interrupt (TxBaDone)
+	state = qos ? DisableInterrupt() : 0;
 	pFrame[22] = (uint8_t)(*sequence << 4);
 	pFrame[23] = (uint8_t)(*sequence >> 4);
 	if (qos && ((*sequence - s_TxBa.Start) & 0xFFFU) < 64)
@@ -670,6 +719,10 @@ static void Header(uint8_t *pFrame, uint8_t Type, uint8_t Flags, const uint8_t *
 		s_TxBa.Pending |= 1ULL << ((*sequence - s_TxBa.Start) & 0xFFFU);
 	}
 	*sequence = (*sequence + 1) & 0xFFF;
+	if (qos)
+	{
+		EnableInterrupt(state);
+	}
 }
 
 static uint16_t TxSequence(const uint8_t *pFrame)
@@ -789,7 +842,12 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 	tx->bBase = Eapol;
 	tx->EapolLength = Eapol ? Length - 14 : 0;
 	CFifoPut(s_TxFifo);
-	TxStart();
+	// Sent now if the transmitter is free, else from the completion of the
+	// transmission before it
+	if (Esp32WifiTxTake())
+	{
+		TxStart();
+	}
 	return 0;
 }
 
@@ -813,7 +871,10 @@ bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Leng
 	tx->bCcmp = ProtectFrame;
 	tx->bBase = true;
 	CFifoPut(s_TxFifo);
-	TxStart();
+	if (Esp32WifiTxTake())
+	{
+		TxStart();
+	}
 	return true;
 }
 
@@ -937,15 +998,18 @@ static bool TxAmpdu(void)
 		s_Ampdu[i]->Frame[2] = (uint8_t)duration;
 		s_Ampdu[i]->Frame[3] = (uint8_t)(duration >> 8);
 	}
+	// Ours before the MAC can complete it
+	s_AmpduCount = count;
+	s_Busy = true;
 	if (WifiMacPacketTxAmpdu(mpdu, count, true, rate, Backoff(s_Ampdu[0]), Edca(s_Ampdu[0])->Aifsn, spacing))
 	{
-		s_AmpduCount = count;
-		s_Busy = true;
 		s_TxStats.Ampdu++;
 		s_TxStats.AmpduMpdu += count;
 	}
 	else
 	{
+		s_AmpduCount = 0;
+		s_Busy = false;
 		Esp32WifiStaFail(1);
 	}
 
@@ -972,32 +1036,29 @@ static void TxBar(void)
 	s_Bar[17] = 0;
 	s_Bar[18] = (uint8_t)(s_TxBa.Start << 4);
 	s_Bar[19] = (uint8_t)(s_TxBa.Start >> 4);
+	s_BarBusy = true;
+	s_Busy = true;
 	if (WifiMacPacketTx(s_Bar, sizeof(s_Bar), true, false, rate,
 		Draw(&s_DataEdca, s_TxBa.BarAttempts), s_DataEdca.Aifsn))
 	{
-		s_BarBusy = true;
-		s_Busy = true;
 		s_TxStats.Bar++;
 	}
 	else
 	{
+		s_BarBusy = false;
+		s_Busy = false;
 		Esp32WifiStaFail(1);
 	}
 }
 
-// Sends what is at the head of the queue when the MAC is free. Called when a
-// frame enters the queue and when a transmission completes, so the queue
-// drains while it fills.
-static void TxStart(void)
+// The head of the queue to the MAC: a block ack request, an A-MPDU or one
+// frame. s_Busy is set when one went.
+static void TxSubmit(void)
 {
 	StaTx_t *tx;
 	WIFI_MAC_RATE rate;
 	uint16_t duration;
 
-	if (s_Busy || WifiMacPacketBusy())
-	{
-		return;
-	}
 	if (s_TxBa.bBar)
 	{
 		if (s_TxBa.State == STA_TXBA_ACTIVE)
@@ -1021,9 +1082,9 @@ static void TxStart(void)
 	duration = WifiMacAckDuration(rate);
 	tx->Frame[2] = (uint8_t)duration;
 	tx->Frame[3] = (uint8_t)(duration >> 8);
+	s_Busy = true;
 	if (WifiMacPacketTx(tx->Frame, tx->Length, true, tx->bCcmp, rate, Backoff(tx), Edca(tx)->Aifsn))
 	{
-		s_Busy = true;
 		s_TxStats.Sent++;
 		if (tx->Frame[0] == 0x88)
 		{
@@ -1032,13 +1093,35 @@ static void TxStart(void)
 	}
 	else
 	{
+		s_Busy = false;
 		Esp32WifiStaFail(1);
+	}
+}
+
+// Sends the head of the queue. The caller owns the transmitter, as in the
+// UART and USB transmit paths: Esp32WifiTxTake gave it, or the transmission
+// that just completed held it. When nothing goes out it is given back.
+static void TxStart(void)
+{
+	if (s_Busy || s_EapolWait)
+	{
+		return;
+	}
+	if (!WifiMacPacketBusy())
+	{
+		TxSubmit();
+	}
+	if (!s_Busy)
+	{
+		Esp32WifiTxIdle(CFifoUsed(s_TxFifo) == 0);
 	}
 }
 
 void Esp32WifiFrameProcess(void)
 {
+	StaTx_t *tx;
 	unsigned i;
+	bool failed;
 
 	for (i = 0; i < STA_BA_COUNT; i++)
 	{
@@ -1051,7 +1134,27 @@ void Esp32WifiFrameProcess(void)
 	{
 		s_TxBa.State = STA_TXBA_OFF;
 	}
-	TxStart();
+	if (s_EapolWait)
+	{
+		// The transmitter is held for this frame: its result to the
+		// supplicant, which may queue the next message or install keys
+		tx = (StaTx_t *)CFifoPeek(s_TxFifo);
+		failed = s_EapolFailed;
+		Esp32WifiStaEapolDone(tx->Frame + HeaderLength(tx->Frame) + (tx->bCcmp ? 8 : 0) + 8,
+			tx->EapolLength, failed);
+		// Unless the supplicant ended the link (Esp32WifiFrameClear)
+		if (s_EapolWait)
+		{
+			TxFinish(tx, failed);
+			s_EapolWait = false;
+			TxStart();
+		}
+	}
+	else if (CFifoUsed(s_TxFifo) && Esp32WifiTxTake())
+	{
+		// Frames that waited for the MAC or for keys
+		TxStart();
+	}
 }
 
 const Esp32WifiFrameStats_t *Esp32WifiFrameStats(void)
@@ -1087,6 +1190,21 @@ static void TxRelease(void)
 		CFifoRelease(s_TxFifo, 1);
 		tx = (StaTx_t *)CFifoPeek(s_TxFifo);
 	}
+}
+
+// The frame at the head of the queue, sent alone, is done: acknowledged or
+// given up. It leaves the queue, and the frames done after it.
+static void TxFinish(StaTx_t *pTx, bool Failed)
+{
+	if (pTx->Frame[0] == 0x88)
+	{
+		// The AP is told not to wait for QoS data given up on the agreement
+		s_TxBa.bBar |= Failed && s_TxBa.State == STA_TXBA_ACTIVE;
+		TxBaDone(TxSequence(pTx->Frame));
+	}
+	TxWipe(pTx);
+	CFifoRelease(s_TxFifo, 1);
+	TxRelease();
 }
 
 // Completion of an A-MPDU: the MPDUs in the block ack are done. The others
@@ -1203,23 +1321,31 @@ static void TxComplete(uint32_t Result)
 	s_TxStats.GivenUp += failed ? 1 : 0;
 	if (tx->EapolLength)
 	{
-		Esp32WifiStaEapolDone(tx->Frame + HeaderLength(tx->Frame) + (tx->bCcmp ? 8 : 0) + 8,
-			tx->EapolLength, failed);
+		// The supplicant takes the result in the foreground
+		// (Esp32WifiFrameProcess). The frame stays at the head of the queue
+		// and the transmitter stays held until then.
+		s_EapolFailed = failed;
+		s_EapolWait = true;
+		s_Busy = false;
+		return;
 	}
-	if (tx->Frame[0] == 0x88)
-	{
-		// The AP is told not to wait for QoS data given up on the agreement
-		s_TxBa.bBar |= failed && s_TxBa.State == STA_TXBA_ACTIVE;
-		TxBaDone(TxSequence(tx->Frame));
-	}
-	TxWipe(tx);
-	CFifoRelease(s_TxFifo, 1);
 	s_Busy = false;
-	TxRelease();
+	TxFinish(tx, failed);
 }
 
+// Called by the packet engine in the MAC interrupt
 void Esp32WifiFrameTxDone(uint32_t Result, bool)
 {
+	if (!s_Busy)
+	{
+		// Not a transmission of the queue (a scan probe, or one sent before
+		// Esp32WifiFrameClear): the MAC is free for the frames waiting
+		if (CFifoUsed(s_TxFifo) && Esp32WifiTxTake())
+		{
+			TxStart();
+		}
+		return;
+	}
 	TxComplete(Result);
 	// The next frame, or this one again, goes as soon as the MAC is free
 	TxStart();
@@ -1576,6 +1702,7 @@ bool Esp32WifiFrameBlockAckEnd(unsigned Tid)
 int Esp32WifiFrameBlockAckReply(uint8_t Token, uint16_t Status, uint16_t Params)
 {
 	unsigned size = Params >> 6;
+	uintptr_t state;
 
 	if (s_TxBa.State != STA_TXBA_ASKED || Token != s_TxBa.Token)
 	{
@@ -1587,20 +1714,29 @@ int Esp32WifiFrameBlockAckReply(uint8_t Token, uint16_t Status, uint16_t Params)
 		s_TxBa.State = STA_TXBA_OFF;
 		return 0;
 	}
+	// The window, then the agreement, as the transmit completion in the MAC
+	// interrupt reads them
+	state = DisableInterrupt();
 	s_TxBa.Size = size < STA_TXBA_SIZE ? size : STA_TXBA_SIZE;
 	s_TxBa.State = STA_TXBA_ACTIVE;
+	EnableInterrupt(state);
 
 	return s_TxBa.Size;
 }
 
 bool Esp32WifiFrameBlockAckSentEnd(unsigned Tid)
 {
+	uintptr_t state;
+
 	if (Tid || (s_TxBa.State != STA_TXBA_ACTIVE && s_TxBa.State != STA_TXBA_ASKED))
 	{
 		return false;
 	}
+	// Also used by the transmit completion in the MAC interrupt
+	state = DisableInterrupt();
 	s_TxBa.State = STA_TXBA_OFF;
 	s_TxBa.bBar = false;
+	EnableInterrupt(state);
 
 	return true;
 }

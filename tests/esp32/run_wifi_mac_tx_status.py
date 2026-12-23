@@ -61,8 +61,11 @@ class StatusMachine(CryptoMachine):
         self.raw |= event
         if receive:
             self.receive(1)
+        # TX completes in the interrupt; only RX goes to the foreground
         self.interrupt()
-        self.dispatch()
+        if receive:
+            self.dispatch()
+        assert not self.queued
         self.call('WifiMacPacketCheckStatus')
 
     def complete(self, result=SUCCESS):
@@ -164,6 +167,9 @@ def check(path):
     m.stage(4, bytes(range(32, 48)))
     m.event(0x10000, LIFETIME)
     m.active()
+    # The completion was in the interrupt: the key goes in at the next
+    # foreground pass, with TX idle
+    m.apply()
     m.check_key(4, bytes(range(32, 48)))
     assert m.ready() and m.callbacks == [EXPIRED]
     cases += 1

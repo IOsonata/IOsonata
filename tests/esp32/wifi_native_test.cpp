@@ -87,6 +87,10 @@ unsigned test_ampdu_spacing;
 unsigned test_ampdu_len[8];
 unsigned test_ampdu_seq[8];
 uint8_t test_ampdu[8 * 1640];
+// Transmit memory of the packet engine: the station keeps its queue there
+alignas(4) uint8_t test_tx_memory[WIFI_MAC_TX_QUEUE_BYTES];
+// DEVINTRF_EVT_TX_FIFO_EMPTY reports of the Wi-Fi interface
+unsigned test_tx_empty;
 // Block ack of the AP for the next completion of an A-MPDU or block ack
 // request; with test_radio_auto, one that acknowledges every MPDU
 unsigned test_tx_ba_valid;
@@ -194,7 +198,25 @@ void WifiMacPacketKeysClear(void)
 	test_key_mask = 0;
 	test_key_pending = 0;
 }
-bool WifiMacPacketTx(const uint8_t *pFrame, size_t Length, bool, bool Ccmp, WIFI_MAC_RATE Rate,
+uint8_t *WifiMacPacketTxMemory(size_t *pSize)
+{
+	if (pSize)
+	{
+		*pSize = sizeof(test_tx_memory);
+	}
+	return test_tx_memory;
+}
+// As the C6 packet engine: a frame in the transmit memory, with its DMA header
+// and the FCS or MIC room around it
+static bool InPlace(const uint8_t *pFrame, size_t Length)
+{
+	uintptr_t start = (uintptr_t)test_tx_memory;
+	uintptr_t address = (uintptr_t)pFrame;
+
+	return !(address & 3U) && address >= start + WIFI_MAC_TX_HEAD &&
+		address + Length + WIFI_MAC_TX_TAIL <= start + sizeof(test_tx_memory);
+}
+bool WifiMacPacketTx(uint8_t *pFrame, size_t Length, bool, bool Ccmp, WIFI_MAC_RATE Rate,
 	unsigned Backoff, unsigned Aifsn)
 {
 	bool bar = pFrame[0] == 0x84;
@@ -240,7 +262,8 @@ bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool Ccmp,
 	for (i = 0; i < Count; i++)
 	{
 		frame = pMpdu[i].pFrame;
-		if (pMpdu[i].Length > 1640 - 8 || frame[0] != 0x88 || (frame[24] & 0x6F) != (pMpdu[0].pFrame[24] & 0x0F) ||
+		if (pMpdu[i].Length > 1640 - 8 || !InPlace(frame, pMpdu[i].Length) || frame[0] != 0x88 ||
+			(frame[24] & 0x6F) != (pMpdu[0].pFrame[24] & 0x0F) ||
 			memcmp(frame + 4, pMpdu[0].pFrame + 4, 6) ||
 			((uint16_t)frame[2] | ((uint16_t)frame[3] << 8)) != WifiMacBlockAckDuration(Rate))
 		{
@@ -387,6 +410,14 @@ const WifiMacPacketStats_t *WifiMacPacketStats(void)
 {
 	return &s_Stats;
 }
+static int DevEvent(DevIntrf_t *, DEVINTRF_EVT Event, uint8_t *, int)
+{
+	if (Event == DEVINTRF_EVT_TX_FIFO_EMPTY)
+	{
+		test_tx_empty++;
+	}
+	return 0;
+}
 static void Event(WifiDev_t *, WIFI_EVT Event, const WifiEvtData_t *pData, void *)
 {
 	if (Event == WIFI_EVT_CONNECTED)
@@ -415,7 +446,7 @@ void test_prepare(void)
 }
 int test_init(void)
 {
-	WifiCfg_t cfg = {0, {'C', 'A', 0}, nullptr, Event, nullptr};
+	WifiCfg_t cfg = {0, {'C', 'A', 0}, DevEvent, Event, nullptr};
 
 	return WifiInit(&s_Dev, &cfg);
 }
@@ -453,6 +484,11 @@ int test_send_now(unsigned Length)
 void test_complete(unsigned Result)
 {
 	Complete(Result);
+}
+// Transmitter of the Wi-Fi interface: 1 when free
+unsigned test_tx_ready(void)
+{
+	return s_Dev.DevIntrf.bTxReady;
 }
 void test_done(unsigned Failed)
 {

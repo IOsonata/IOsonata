@@ -102,8 +102,12 @@ static uint32_t s_CyclesPerMs;
 static uint32_t s_Beacons;
 static uint32_t s_BadFrames;
 static uint32_t s_Responses;
-static uint32_t s_Acks;
-static uint32_t s_BroadcastDone;
+static volatile uint32_t s_Acks;
+static volatile uint32_t s_BroadcastDone;
+// Last completion, from the MAC interrupt, printed by the foreground
+static volatile uint32_t s_TxResult;
+static volatile bool s_TxAckRequested;
+static volatile bool s_TxReport;
 static uint32_t s_RecoveryStart;
 static uint32_t s_RecoveryRecycled;
 static uint32_t s_ChannelBeacons;
@@ -132,7 +136,7 @@ static const PacketTestRate_t s_Rates[] = {
 	{WIFI_MAC_RATE_MCS4_SGI, "MCS4 SGI 43.3"}, {WIFI_MAC_RATE_MCS5_SGI, "MCS5 SGI 57.8"},
 	{WIFI_MAC_RATE_MCS6_SGI, "MCS6 SGI 65"}, {WIFI_MAC_RATE_MCS7_SGI, "MCS7 SGI 72.2"},
 };
-static uint8_t s_RateAcks[sizeof(s_Rates) / sizeof(s_Rates[0])];
+static volatile uint8_t s_RateAcks[sizeof(s_Rates) / sizeof(s_Rates[0])];
 static uint8_t s_RateResponses[sizeof(s_Rates) / sizeof(s_Rates[0])];
 
 static bool Elapsed(unsigned Milliseconds)
@@ -206,6 +210,8 @@ static void PacketRx(const WifiMacRxView_t *pView)
 	}
 }
 
+// Called by the packet engine in the MAC interrupt: counts, the line is
+// printed by the foreground (TxReport)
 static void PacketTx(uint32_t Result, bool bAckRequested)
 {
 	unsigned reason;
@@ -227,9 +233,28 @@ static void PacketTx(uint32_t Result, bool bAckRequested)
 			s_BroadcastDone++;
 		}
 	}
+	s_TxResult = Result;
+	s_TxAckRequested = bAckRequested;
+	s_TxReport = true;
+}
+
+static void TxReport(void)
+{
+	uint32_t result;
+	unsigned reason;
+	bool ack;
+
+	if (!s_TxReport)
+	{
+		return;
+	}
+	s_TxReport = false;
+	result = s_TxResult;
+	ack = s_TxAckRequested;
+	reason = (result >> 12) & 15U;
 	SysLogPrintf(SysLogGet(), "TX COMPLETE attempt=%u raw=%08lx reason=%u ack-requested=%u %s\r\n",
-		s_Attempt, (unsigned long)Result, reason, (unsigned)bAckRequested,
-		reason != 0 ? "FAILED" : (bAckRequested ? "ACK received" : "broadcast complete"));
+		s_Attempt, (unsigned long)result, reason, (unsigned)ack,
+		reason != 0 ? "FAILED" : (ack ? "ACK received" : "broadcast complete"));
 }
 
 static void PacketFault(const char *pReason)
@@ -362,6 +387,7 @@ bool AppCheckStatus(void)
 		return true;
 	}
 	WifiMacPacketCheckStatus();
+	TxReport();
 	if (s_bFault)
 	{
 		Finish();

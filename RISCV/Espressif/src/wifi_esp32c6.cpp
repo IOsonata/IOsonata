@@ -52,6 +52,7 @@ typedef struct {
 alignas(CFifo_t) static uint8_t s_RxMem[CFIFO_TOTAL_MEMSIZE(WIFI_RX_COUNT, sizeof(WifiFrame_t))];
 static hCFifo_t s_Rx;
 static NetIntrfDev_t *s_pSta;
+static atomic_bool s_TxReady{true};		// Transmitter when no device is attached
 static bool s_Associated;
 static bool s_Enabled;
 
@@ -224,6 +225,25 @@ void Esp32WifiReceive(const uint8_t *pDa, const uint8_t *pSa, const uint8_t *pDa
 		WifiNotify(DEVINTRF_EVT_RX_DATA);
 	}
 
+}
+
+static atomic_bool *WifiTxReady(void)
+{
+	return s_pSta ? &s_pSta->DevIntrf.bTxReady : &s_TxReady;
+}
+
+bool Esp32WifiTxTake(void)
+{
+	return atomic_exchange_explicit(WifiTxReady(), false, memory_order_acquire);
+}
+
+void Esp32WifiTxIdle(bool bEmpty)
+{
+	atomic_store_explicit(WifiTxReady(), true, memory_order_release);
+	if (bEmpty && s_pSta)
+	{
+		WifiNotify(DEVINTRF_EVT_TX_FIFO_EMPTY);
+	}
 }
 
 bool Esp32WifiAttach(NetIntrfDev_t *pDev, DevIntrfEvtHandler_t EvtCB)

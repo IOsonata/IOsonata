@@ -102,5 +102,12 @@ bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Leng
 // One frame for IP: destination and source addresses, then Length bytes of
 // EtherType and data
 void Esp32WifiReceive(const uint8_t *pDa, const uint8_t *pSa, const uint8_t *pData, uint16_t Length);
+// Transmitter of the Wi-Fi interface, DevIntrf_t::bTxReady, taken and given
+// back as UsbIntrf does. Esp32WifiTxTake: true when the caller now owns it.
+// Esp32WifiTxIdle: the owner gives it back; with bEmpty the transmit queue is
+// empty and DEVINTRF_EVT_TX_FIFO_EMPTY is reported. Both may run in the MAC
+// interrupt.
+bool Esp32WifiTxTake(void);
+void Esp32WifiTxIdle(bool bEmpty);
 
 #endif

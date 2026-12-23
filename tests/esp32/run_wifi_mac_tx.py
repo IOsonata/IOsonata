@@ -38,7 +38,7 @@ import struct
 from cryptography.hazmat.primitives.ciphers.aead import AESCCM
 from unicorn import UC_HOOK_MEM_WRITE
 from unicorn.riscv_const import UC_RISCV_REG_A0
-from run_wifi_mac_packet import Machine, BASE, GUARD, TX, TX_MEMORY
+from run_wifi_mac_packet import Machine, BASE, GUARD, TX, TX_MEMORY, TX_QUEUE
 
 
 KEY = bytes(range(16))
@@ -104,10 +104,11 @@ def check(path):
                 m.put(BASE + 0x14e8, 0)
                 m.raw |= TX
                 m.interrupt()
-                m.dispatch()
+                assert not m.queued
                 m.call('WifiMacPacketCheckStatus')
                 assert len(m.transmitted) == cases + 1
                 cases += 1
+    cases += check_in_place(m, cases)
     rates = check_rates(m, txdesc, cases)
     backoffs = check_backoff(m, cases + rates)
     agreements = check_block_ack(m)
@@ -117,7 +118,6 @@ def check(path):
           f'{ampdus} A-MPDU and block ack request checks PASS; RF NOT MODELED')
 
 
-FRAMES = 0x40870000
 TABLE = 0x40874000
 BLOCK_ACK = 0x40875000
 
@@ -127,13 +127,23 @@ def qos(seq, length, tid=0, ra=AP, fc=0x0188, policy=0, duration=48):
     return header + bytes([tid | policy << 5, 0]) + bytes((i * 13 + seq) & 255 for i in range(length))
 
 
-def submit(m, frames, rate, spacing, ccmp=0):
-    offset = 0
-    table = b''
+def place(m, frames, base=None):
+    # Frames in the transmit memory, as a queue keeps them: each on a 4-byte
+    # boundary with its 8-byte DMA header before it and 16 bytes after it
+    base = m.txqueue if base is None else base
+    offset = 8
+    addresses = []
     for f in frames:
-        m.cpu.mem_write(FRAMES + offset, f)
-        table += struct.pack('<II', FRAMES + offset, len(f))
-        offset += (len(f) + 3) & ~3
+        m.cpu.mem_write(base + offset, f)
+        addresses.append(base + offset)
+        offset += ((len(f) + 3) & ~3) + 16 + 8
+    return addresses
+
+
+def submit(m, frames, rate, spacing, ccmp=0, base=None):
+    table = b''
+    for address, f in zip(place(m, frames, base), frames):
+        table += struct.pack('<II', address, len(f))
     m.cpu.mem_write(TABLE, table)
     m.call('WifiMacPacketTxAmpdu', TABLE, len(frames), ccmp, rate, 9, 3, spacing)
     return m.cpu.reg_read(UC_RISCV_REG_A0)
@@ -147,7 +157,7 @@ def complete(m, result, ssn=0, low=0, high=0):
     m.put(BASE + 0x14e8, result)
     m.raw |= TX
     m.interrupt()
-    m.dispatch()
+    assert not m.queued
     m.call('WifiMacPacketCheckStatus')
 
 
@@ -188,21 +198,21 @@ def check_ampdu(m):
         assert m.word(BASE + 0xd68) == 0x13009064
         assert m.word(BASE + 0x14c0) == 48 | 48 << 16
         assert m.word(BASE + 0xd6c) == (m.txdesc & 0xfffff) | 0xc2600000, hex(m.word(BASE + 0xd6c))
-        offset = 0
-        for i, (f, w) in enumerate(zip(frames, wires)):
+        # Each MPDU is read in place: its descriptor points at its DMA header
+        # in the transmit memory, nothing is copied
+        for i, (f, w, address) in enumerate(zip(frames, wires, place(m, frames))):
             desc = m.txdesc + 12 * i
             size = (w + 8 + 3) & ~3
             last = i == count - 1
             assert m.word(desc) == 0x80000000 | (last << 30) | ((w + 8) << 14) | size, (i, hex(m.word(desc)))
-            assert m.word(desc + 4) == m.txbuf + offset
+            assert m.word(desc + 4) == address - 8
             assert m.word(desc + 8) == (0 if last else desc + 12)
             seq = struct.unpack('<H', f[22:24])[0] >> 4
             empty = 0 if last else empties[i]
-            dma = bytes(m.cpu.mem_read(m.txbuf + offset, size))
+            dma = bytes(m.cpu.mem_read(address - 8, size))
             assert dma[:8] == struct.pack('<II', w | (seq & 255) << 16, empty | empty << 8), (i, dma[:8].hex())
             assert dma[8:8 + len(f)] == f and dma[8 + len(f):] == bytes(size - 8 - len(f))
-            offset += size
-        assert m.word(m.txbuf + 8192) == GUARD
+        assert m.word(m.txbuf + TX_MEMORY) == GUARD
         # Nothing to read while it is sent
         assert block_ack(m) is None
         complete(m, 0, ssn=100, low=0x80000005, high=0x12345678)
@@ -256,6 +266,12 @@ def check_ampdu(m):
     for frames, rate, spacing, ccmp in refused:
         before = [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)]
         assert submit(m, frames, rate, spacing, ccmp) == 0, (len(frames), hex(rate), spacing, ccmp)
+        assert [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)] == before
+        cases += 1
+    # MPDUs outside the transmit memory, or with no room for their DMA header
+    for base in (0x40870000, m.txqueue - 8, m.txqueue + TX_QUEUE - 120):
+        before = [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)]
+        assert submit(m, good, 0x17, 0, base=base) == 0, hex(base)
         assert [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)] == before
         cases += 1
     # While a transmission is owned, nothing else is accepted
@@ -312,6 +328,33 @@ def check_block_ack(m):
     return cases + 2
 
 
+def check_in_place(m, sent):
+    # A frame in the transmit memory is read there: its descriptor points at
+    # its DMA header, the bytes after it are cleared for the FCS and padding,
+    # and the copy buffer is not used
+    cases = 0
+    for protected, length in ((False, 23), (False, 1508), (True, 344)):
+        data, _ = frame(protected, False, length)
+        address = place(m, [data])[0]
+        m.cpu.mem_write(address + len(data), b'\xee' * 16)
+        m.cpu.mem_write(m.txbuf, b'\x5a' * 64)
+        m.call('WifiMacPacketTx', address, len(data), 1, 0, 0, 7, 2)
+        assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
+        wire = len(data) + 4
+        size = (wire + 8 + 3) & ~3
+        assert m.word(m.txdesc) == 0xc0000000 | ((wire + 8) << 14) | size, hex(m.word(m.txdesc))
+        assert m.word(m.txdesc + 4) == address - 8 and m.word(m.txdesc + 8) == 0
+        dma = bytes(m.cpu.mem_read(address - 8, size))
+        assert dma[:8] == struct.pack('<II', wire, 0)
+        assert dma[8:8 + len(data)] == data and dma[8 + len(data):] == bytes(size - 8 - len(data))
+        assert bytes(m.cpu.mem_read(address + size - 8, 1)) == b'\xee'
+        assert bytes(m.cpu.mem_read(m.txbuf, 64)) == b'\x5a' * 64
+        complete(m, 0)
+        assert len(m.transmitted) == sent + cases + 1
+        cases += 1
+    return cases
+
+
 def check_backoff(m, sent):
     # AIFSN in bits 27:24 and backoff slots in bits 21:12 of +D68 (C6
     # hal_mac_tx_config_edca); AIFSN 0 or above 15, or a backoff above 1023,
@@ -332,7 +375,7 @@ def check_backoff(m, sent):
         m.put(BASE + 0x14e8, 0)
         m.raw |= TX
         m.interrupt()
-        m.dispatch()
+        assert not m.queued
         m.call('WifiMacPacketCheckStatus')
         sent += 1
         assert len(m.transmitted) == sent
@@ -388,7 +431,7 @@ def check_rates(m, txdesc, sent):
         m.put(BASE + 0x14e8, 0)
         m.raw |= TX
         m.interrupt()
-        m.dispatch()
+        assert not m.queued
         m.call('WifiMacPacketCheckStatus')
         sent += 1
         assert len(m.transmitted) == sent

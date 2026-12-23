@@ -221,6 +221,13 @@ The MAC ISR records events and queues bounded foreground work.
   installation.
 - `wifi_sta_frame_esp32c6.cpp` owns bounded TX queues, Ethernet/802.11 framing,
   PTK/GTK/IGTK storage, CCMP packet numbers and protected management frames.
+  The TX queue follows the UART and USB transmit paths: a frame put in the
+  queue goes to the MAC at once when `DevIntrf_t::bTxReady` shows it free,
+  the transmit completion in the MAC interrupt sends the next frame or
+  A-MPDU, and an empty queue gives the transmitter back and reports
+  `DEVINTRF_EVT_TX_FIFO_EMPTY`. The MAC reads the frames in place from the
+  queue, which lives in the packet engine's DMA memory. The result of an
+  EAPOL message goes to the supplicant at the next foreground pass.
   Packet encryption and authentication use the MAC on interface 0;
   group-management BIP-CMAC uses the station's Crypto object.
   Key changes wait for TX completion and discard queued old-key RX data.

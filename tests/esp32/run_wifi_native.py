@@ -35,7 +35,7 @@ TX_LIFETIME = 0x8000f001
 TX_COLLISION = 0x8000f002
 TX_ATTEMPTS = 7
 HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'test_tx_result', 'test_receive',
-         'test_send_now', 'test_complete',
+         'test_send_now', 'test_complete', 'test_tx_ready',
          'test_link', 'test_send', 'test_read', 'test_stop', 'test_disconnect', 'test_scan', 'test_scan_results',
          'test_ip_start', 'test_ip_tick', 'test_ip_ready', 'test_ip_address', 'test_ip_udp_open',
          'test_ip_tcp_open', 'test_ip_udp_send', 'test_ip_tcp_send', 'test_ip_udp_read', 'test_ip_tcp_read', 'test_ip_close')
@@ -303,7 +303,7 @@ def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RA
     assert m.call('test_link') == 0
 
 
-def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False, qos=False):
+def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False, qos=False, m4_done=True):
     pmk = hashlib.pbkdf2_hmac('sha1', b'password', b'IEEE', 4096, 32)
     anonce = bytes(range(32, 64))
     gtk = bytes(range(0xa0, 0xb0))
@@ -355,6 +355,8 @@ def handshake(m, pmf=False, badmic=False, failed_tx=False, sha256=False, qos=Fal
     assert mic == eapol_mic(reply)
     assert struct.unpack('>H', reply[5:7])[0] == (0x030b if sha256 else 0x030a)
     assert struct.unpack('>Q', reply[9:17])[0] == 2
+    if not m4_done:
+        return ptk, gtk
     if failed_tx:
         for _ in range(TX_ATTEMPTS - 1):
             resent(m, TX_NO_ACK)
@@ -421,6 +423,7 @@ def check(elf):
     print('Authentication/association frames without ACK sent again with the Retry bit PASS')
     retry_check(elf)
     queue_check(elf)
+    eapol_wait_check(elf)
     rate_check(elf)
     ht_check(elf)
     ba_check(elf)
@@ -802,6 +805,24 @@ def ht_check(elf):
           'has no WMM or does not take HT PASS')
 
 
+def eapol_wait_check(elf):
+    # The completion of an EAPOL message comes in the MAC interrupt; the
+    # supplicant takes it in the foreground. Until then the message stays at
+    # the head of the queue and the transmitter stays held: the fourth message
+    # acknowledged authorizes the link only at the next foreground pass.
+    m = Machine(elf)
+    associate(m)
+    handshake(m, m4_done=False)
+    assert m.call('test_tx_ready') == 0
+    m.call('test_complete', 0)
+    assert m.call('test_link') == 0 and m.call('test_tx_ready') == 0
+    assert m.get('test_key_pending') == 0
+    m.call('test_pump')
+    assert m.call('test_link') == 1 and m.call('test_tx_ready') == 1
+    assert m.call('test_stop') == 1
+    print('EAPOL completion: supplicant result at the next foreground pass, transmitter held until then PASS')
+
+
 def queue_check(elf):
     # Eight frames wait to be sent, the one being sent included; data frames
     # leave the last one for EAPOL. They go out in order.
@@ -995,7 +1016,7 @@ def ampdu_check(elf):
         return plaintext(m.tx(), key)[1][8]
 
     def fifo():
-        return struct.unpack('<II', m.read('_ZL7s_TxMem', 8))
+        return struct.unpack('<II', m.read('test_tx_memory', 8))
 
     def empty():
         return fifo()[0] == fifo()[1]
@@ -1334,11 +1355,16 @@ def ampdu_check(elf):
     for n in range(0x61, 0x67):
         send_now(n)
     assert m.get('test_tx_count') == count + 2
+    assert m.call('test_tx_ready') == 0  # Held by the frame in flight
     m.call('test_complete', 0)
     assert m.get('test_tx_count') == count + 3 and sends() == 1
     assert [g[2] for g in mpdus()] == list(range(0x61, 0x67))
+    # The transmitter is given back when the queue is empty, which is reported
+    reports = m.get('test_tx_empty')
+    assert m.call('test_tx_ready') == 0
     all_acked()
-    assert empty() and m.call('test_stop') == 1
+    assert empty() and m.call('test_tx_ready') == 1 and m.get('test_tx_empty') == reports + 1
+    assert m.call('test_stop') == 1
     # No HT: no request
     connect(ht=False)
     for n in range(3):
