@@ -12,7 +12,9 @@ for board wiring. Tests use 1,000,000 baud, 8N1, interrupts, no DMA.
 
 Flash the generated raw `.bin` at offset zero using IOcomposer Direct Boot.
 The linker supplies the two ROM magic words and entry at `0x42000008`.
-The current layout allows 2 MiB flash and reserves upper SRAM for ROM.
+The current layout allows 2 MiB flash, keeps the first 32 KiB of SRAM for
+instruction RAM (the radio archives place code there) and reserves upper SRAM
+for ROM.
 Do not wrap this binary in an ESP-IDF application image.
 
 Startup keeps the ROM clock configuration, disables boot watchdogs, enables
@@ -21,10 +23,13 @@ applications run. The core frequency is decoded from hardware.
 
 This library contains startup, GPIO, UART, Timer Group, I2C, SPI, the shared
 power code and the generic IOsonata sources that the ESP32-C6 library has
-(Bluetooth host, crypto, storage, network, display, sensors). Core and low
-frequency clock selection, the crypto engine, the random number generator,
-NVM, Bluetooth and Wi-Fi are not ported to this chip yet, so an application
-that needs them does not link. Timer
+(Bluetooth host, crypto, storage, network, display, sensors). The radio
+modem clocks, resets and DMA window, and the shared PHY RF calibration
+(`phy_esp32.cpp`, `bt_phy_esp32.cpp`) are ported; the C6 family modem
+functions are declared in `ESP32C6/lib/include`, which the library includes.
+Core and low frequency clock selection, the crypto engine, the random number
+generator, NVM, the Bluetooth controller glue and Wi-Fi are not ported to this
+chip yet, so an application that needs them does not link. Timer
 Group provides two hardware counters through the generic
 C and C++ timer interfaces. Low-frequency timers and PEI are not implemented.
 Build and host MMIO tests do not establish hardware validation; TX must be checked before RX.

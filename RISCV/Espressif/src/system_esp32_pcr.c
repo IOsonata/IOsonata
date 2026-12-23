@@ -45,7 +45,7 @@ SOFTWARE.
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
-#if defined(ESP32C6)
+#if defined(ESP32C6) || defined(ESP32C61)
 #include "esp32xx.h"
 #include "system_modem_esp32c6.h"
 #endif
@@ -158,18 +158,33 @@ SOFTWARE.
 #define LP_WDT_RWDT_EN              (1UL << 31)
 #define LP_WDT_RWDT_FLASHBOOT_EN    (1UL << 12)
 
-#if defined(ESP32C6)
+#if defined(ESP32C6) || defined(ESP32C61)
 #define MODEM_REG(Addr) (*(volatile uint32_t *)(uintptr_t)(Addr))
+#if defined(ESP32C6)
 #define MODEM_CLK_CONF MODEM_REG(0x600A9804U)
 #define MODEM_CLK_MAP MODEM_REG(0x600A980CU)
 #define MODEM_RESET MODEM_REG(0x600A9810U)
 #define MODEM_CLK_CONF1 MODEM_REG(0x600A9814U)
-#define MODEM_LP_TIMER MODEM_REG(0x600AF004U)
 #define MODEM_I2C_CLK MODEM_REG(0x600AF010U)
+#define MODEM_I2C_160M 1U
+#define MODEM_CAL_CLOCKS 0x1FFU
+#else
+// ESP-IDF v5.5.1 esp32c61 modem_syscon_reg.h and modem_clock.c. The analog
+// I2C 160 MHz select is in the syscon clock register. FE 80M, 160M, APB,
+// power detect, ADC and DAC with the PHY calibration Wi-Fi APB and BB 44M
+// clocks are held with the shared front end, as ESP-IDF keeps them on.
+#define MODEM_CLK_CONF MODEM_REG(0x600A9C04U)
+#define MODEM_CLK_MAP MODEM_REG(0x600A9C0CU)
+#define MODEM_RESET MODEM_REG(0x600A9C10U)
+#define MODEM_CLK_CONF1 MODEM_REG(0x600A9C14U)
+#define MODEM_I2C_CLK MODEM_CLK_CONF
+#define MODEM_I2C_160M (1U << 12)
+#define MODEM_CAL_CLOCKS 0U
+#endif
+#define MODEM_LP_TIMER MODEM_REG(0x600AF004U)
 #define MODEM_LP_CLOCK MODEM_REG(0x600AF018U)
 #define MODEM_LP_CLOCK_MAP MODEM_REG(0x600AF020U)
 #define MODEM_PMU_ACTIVE MODEM_REG(ESP32_PMU_BASE + 0x0CU)
-#define MODEM_CAL_CLOCKS 0x1FFU
 #define MODEM_WIFIPWR_ACTIVE (1U << 18)
 #define MODEM_WIFIPWR_EN (1U << 0)
 #define MODEM_LP_TIMER_EN (1U << 3)
@@ -178,6 +193,8 @@ SOFTWARE.
 /* C6 TRM chapter 16. The modem (master 4) fetches descriptors and packet
  * buffers through HP_APM M1. Direct boot leaves the default deny region
  * enabled. Reserve REE0 and region 1 for the modem's static SRAM only. */
+// The C61 TEE and HP_APM registers used here have the C6 offsets and
+// attribute bits (ESP-IDF v5.5.1 tee_reg.h, hp_apm_reg.h).
 #define MODEM_MASTER_MODE MODEM_REG(ESP32_TEE_BASE + 0x10U)
 #define HP_APM_FILTER MODEM_REG(ESP32_HP_APM_BASE)
 #define HP_APM_REGION_START MODEM_REG(ESP32_HP_APM_BASE + 0x10U)
@@ -188,6 +205,19 @@ SOFTWARE.
 #define HP_APM_REE0_RW 6U
 #define MODEM_REE0 1U
 #define MODEM_REE2 3U
+#if defined(ESP32C6)
+// ESP32-C6 soc/apm_defs.h, APM_MASTER_MASK_ALL
+#define MODEM_SRAM_START 0x40810000U
+#define MODEM_SRAM_END 0x40880000U
+#define MODEM_APM_MASTERS 0x03CD007FU
+#define MODEM_APM_MASTER_COUNT 26U
+#else
+// ESP32-C61 soc/apm_defs.h, APM_MASTER_MASK_ALL
+#define MODEM_SRAM_START 0x40808000U
+#define MODEM_SRAM_END 0x40850000U
+#define MODEM_APM_MASTERS 0x018E0175U
+#define MODEM_APM_MASTER_COUNT 25U
+#endif
 
 static bool s_ModemRam;
 
@@ -210,8 +240,13 @@ static struct {
 #define MODEM_ACTIVE_MAP 0x44444000U
 #define MODEM_LP_ACTIVE_MAP 0x44400000U
 #define MODEM_BT_CLOCKS 0x7E400000U
+#if defined(ESP32C6)
 #define MODEM_SHARED_FE_CLOCKS 0x1E000U
 #define MODEM_BT_BB_CLOCKS 0x60000U
+#else
+#define MODEM_SHARED_FE_CLOCKS 0x38E404U
+#define MODEM_BT_BB_CLOCKS 0x70000U
+#endif
 #define MODEM_WIFI_CLOCKS 0x7FFU
 #define MODEM_CLIENT_BT 1U
 #define MODEM_CLIENT_WIFI_PHY 2U
@@ -498,7 +533,7 @@ uint32_t SystemCoreClockGet(void)
 	return SystemCoreClock;
 }
 
-#if defined(ESP32C6)
+#if defined(ESP32C6) || defined(ESP32C61)
 void Esp32C6ModemRamDisable(void)
 {
 	if (s_ModemRam)
@@ -517,7 +552,7 @@ bool Esp32C6ModemRamEnable(uintptr_t Start, uint32_t Size)
 	uint32_t end;
 	unsigned i;
 
-	if (!Size || Start < 0x40810000U || Start >= 0x40880000U || Size > 0x40880000U - Start)
+	if (!Size || Start < MODEM_SRAM_START || Start >= MODEM_SRAM_END || Size > MODEM_SRAM_END - Start)
 	{
 		return false;
 	}
@@ -541,10 +576,9 @@ bool Esp32C6ModemRamEnable(uintptr_t Start, uint32_t Size)
 	{
 		return false;
 	}
-	for (i = 0; i < 26; i++)
+	for (i = 0; i < MODEM_APM_MASTER_COUNT; i++)
 	{
-		/* ESP32-C6 soc/apm_defs.h, APM_MASTER_MASK_ALL. */
-		if ((0x03CD007FU & (1U << i)) && MODEM_REG(ESP32_TEE_BASE + 4U * i) == MODEM_REE0)
+		if ((MODEM_APM_MASTERS & (1U << i)) && MODEM_REG(ESP32_TEE_BASE + 4U * i) == MODEM_REE0)
 		{
 			return false;
 		}
@@ -567,12 +601,14 @@ bool Esp32C6ModemRamEnable(uintptr_t Start, uint32_t Size)
 	return false;
 }
 
+#if defined(ESP32C6)
 uint32_t Esp32C6Revision(void)
 {
 	uint32_t rev = MODEM_REG(ESP32_EFUSE_BASE + 0x50U);
 
 	return ((rev >> 22) & 3U) * 100U + ((rev >> 18) & 15U);
 }
+#endif
 
 static void ModemFieldSet(volatile uint32_t *pReg, uint32_t Mask, uint32_t Value)
 {
@@ -610,7 +646,7 @@ static void ModemClockEnable(uint32_t Client)
 	ModemPmuUpdate();
 
 	/* Shared analog I2C, coexistence and radio front end. */
-	MODEM_I2C_CLK |= 1U;
+	MODEM_I2C_CLK |= MODEM_I2C_160M;
 	MODEM_LP_CLOCK |= 6U;
 	MODEM_CLK_CONF1 |= MODEM_SHARED_FE_CLOCKS;
 	MODEM_RNG_CLOCK |= MODEM_RNG_ENABLE;
@@ -639,7 +675,7 @@ static void ModemClockDisable(uint32_t Client)
 	ModemFieldSet(&MODEM_RNG_CLOCK, MODEM_RNG_ENABLE, s_Modem.Rng);
 	ModemFieldSet(&MODEM_CLK_CONF1, MODEM_SHARED_FE_CLOCKS, s_Modem.Clk1);
 	ModemFieldSet(&MODEM_LP_CLOCK, 6U | MODEM_WIFIPWR_EN, s_Modem.Lp);
-	ModemFieldSet(&MODEM_I2C_CLK, 1U, s_Modem.I2c);
+	ModemFieldSet(&MODEM_I2C_CLK, MODEM_I2C_160M, s_Modem.I2c);
 	ModemFieldSet(&MODEM_LP_CLOCK_MAP, MODEM_LP_ACTIVE_MAP | MODEM_WIFIPWR_ACTIVE, s_Modem.LpMap);
 	ModemFieldSet(&MODEM_CLK_MAP, MODEM_ACTIVE_MAP, s_Modem.Map);
 	ModemFieldSet(&MODEM_PMU_ACTIVE, 3U << 30, s_Modem.Active);
@@ -678,6 +714,7 @@ void Esp32ModemClockDisable(void)
 	ModemClockDisable(MODEM_CLIENT_BT);
 }
 
+#if defined(ESP32C6)
 void Esp32C6WifiPhyClockEnable(void)
 {
 	ModemClockEnable(MODEM_CLIENT_WIFI_PHY);
@@ -732,6 +769,7 @@ void Esp32C6WifiReset(void)
 	MODEM_RESET |= 1U << 10;
 	MODEM_RESET &= ~(1U << 10);
 }
+#endif
 
 void Esp32C6ModemReset(bool ColdStart)
 {
@@ -741,8 +779,9 @@ void Esp32C6ModemReset(bool ColdStart)
 	MODEM_RESET &= ~mask;
 }
 
-/* ESP-IDF v5.5.1 esp_bt_rtc_slow_clk_select. ECO0 takes XTAL directly.
- * Later revisions use the 500 kHz WIFIPWR path behind the XTAL selector. */
+// ESP-IDF v5.5.1 esp_bt_rtc_slow_clk_select. C6 ECO0 and C61 take XTAL
+// directly. Later C6 revisions use the 500 kHz WIFIPWR path behind the
+// XTAL selector.
 static uint32_t ModemTimerClockGet(void)
 {
 	uint32_t cfg = MODEM_LP_TIMER;
@@ -752,6 +791,7 @@ static uint32_t ModemTimerClockGet(void)
 	{
 		return 0;
 	}
+#if defined(ESP32C6)
 	if (Esp32C6Revision())
 	{
 		if (!(MODEM_LP_CLOCK & MODEM_WIFIPWR_EN) || !(MODEM_LP_CLOCK_MAP & MODEM_WIFIPWR_ACTIVE))
@@ -760,12 +800,17 @@ static uint32_t ModemTimerClockGet(void)
 		}
 		source = 500000U;
 	}
+#endif
 	return source / (((cfg >> 4) & 0xFFFU) + 1U);
 }
 
 static uint32_t ModemTimerClockSet(uint32_t Freq)
 {
+#if defined(ESP32C6)
 	bool wifiPwr = Esp32C6Revision() != 0;
+#else
+	bool wifiPwr = false;
+#endif
 	uint32_t source = wifiPwr ? 500000U : Esp32XtalClockGet();
 	uint32_t divider;
 	uint64_t above;
@@ -809,6 +854,12 @@ static uint32_t ModemTimerClockSet(uint32_t Freq)
 uint32_t SystemPeriphClockGet(int Idx)
 {
 #if defined(ESP32C5) || defined(ESP32C61)
+#if defined(ESP32C61)
+	if (Idx == ESP32_PCLK_MODEM_TIMER)
+	{
+		return ModemTimerClockGet();
+	}
+#endif
 	if (Idx != 0)
 	{
 		return 0;
@@ -859,7 +910,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 // APB feeds several devices. A request reports the current bus rate.
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-#if defined(ESP32C6)
+#if defined(ESP32C6) || defined(ESP32C61)
 	if (Idx == ESP32_PCLK_MODEM_TIMER)
 	{
 		return ModemTimerClockSet(Freq);

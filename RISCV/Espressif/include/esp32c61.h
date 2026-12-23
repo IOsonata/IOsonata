@@ -49,6 +49,8 @@ SOFTWARE.
 /*===========================================================================
  * Peripheral register base addresses
  *==========================================================================*/
+#define ESP32_PCLK_MODEM_TIMER              1
+
 #define ESP32C61_UART0_BASE                 0x60000000UL
 #define ESP32C61_UART1_BASE                 0x60001000UL
 #define ESP32C61_MSPI0_BASE                 0x60002000UL    //!< Main flash MSPI 0

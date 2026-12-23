@@ -17,11 +17,14 @@ GROUP( -lstdc++ -lgcc -lc)
 
 /* Direct Boot, flash offset zero. Reserve upper SRAM used by ROM.
  * Memory limits checked against ESP-IDF v5.5.1 esp32c61 memory.ld.in.
+ * 32 KiB IRAM: the Bluetooth controller and PHY archives place up to
+ * 32.8 KB of code here (.iram1 of libble_app.a and libphy.a). RAM keeps
+ * its end at 0x4083C000.
  */
 MEMORY
 {
-	IRAM (RWX) : ORIGIN = 0x40800000, LENGTH = 0x4000
-	RAM (RW) : ORIGIN = 0x40804000, LENGTH = 0x38000
+	IRAM (RWX) : ORIGIN = 0x40800000, LENGTH = 0x8000
+	RAM (RW) : ORIGIN = 0x40808000, LENGTH = 0x34000
 	FLASH (RX) : ORIGIN = 0x42000000, LENGTH = 0x200000
 }
 PROVIDE(Esp32RomClockUpdate = 0x40000044);
