@@ -256,7 +256,13 @@ library project in IOcomposer before the example.
 
 The first native profile is a single always-awake 2.4 GHz station, channels
 1..11, 20 MHz. Up to seven data frames wait to be sent, and one more place
-is kept for EAPOL. The selected
+is kept for EAPOL. The queue drains from the transmit completion in the MAC
+interrupt. While it has no room for a data frame, a frame received for IP
+stays in the interface: its reply would not fit. The MAC interrupt reports it
+again (`DEVINTRF_EVT_RX_DATA`) when it frees a place. A frame from IP that
+finds the queue full waits for a place while a transmission is in the MAC, up
+to 5 ms, and is refused after that, or at once when nothing is in the MAC
+(frames waiting for keys or for the supplicant). The selected
 AP must permit the 1 Mbps rate; an AP configured to exclude legacy rates is
 refused. When the AP has HT Capabilities and the WMM Parameter element, the
 station asks for 802.11n (HT) and WMM. If the AP takes them, data frames are
@@ -276,9 +282,11 @@ The station also asks the AP for an agreement for the QoS data it sends
 (TID 0, immediate block ack, buffer size 8) once a data frame is queued
 behind another one. On it, the data frames that wait go in one A-MPDU at an
 HT rate: up to eight MPDUs within the buffer size of the agreement, the
-AP's A-MPDU length, 8000 bytes and about 4 ms at the rate (half the vendor
-limit: 4800 bytes at MCS 1, 9600 at MCS 2), with empty delimiters for the
-AP's MPDU start spacing. The AP answers with a block ack; the MPDUs missing
+AP's A-MPDU length and about 4 ms at the rate (half the vendor limit: 3245
+bytes at MCS 0, 4800 at MCS 1, 9600 at MCS 2, 12800 at MCS 3, up to 32767 at
+MCS 7), with empty delimiters for the AP's MPDU start spacing. The A-MPDU
+ends where the queue memory wraps; the frames after it go in the next one.
+The AP answers with a block ack; the MPDUs missing
 from it are sent again, and one given up is followed by a block ack request.
 A refused request, no response within one second or a DELBA from the AP
 leaves the frames one by one until the next association.
@@ -395,6 +403,10 @@ are fixtures. A known-credential independent peer exercises association,
 EAPOL TX completion, both PSK variants, PMF, GTK renewal, rejected malformed
 or unauthenticated traffic, reconnect, DHCP, ARP, DNS and UDP/TCP echoes through
 software-encrypted 802.11 frames. The full-MTU UDP case sends 1472 payload bytes.
+A burst of eight echo requests through lwIP, with the first reply held in the
+MAC, checks that the eighth request waits in the interface and that the MAC
+interrupt, run in the middle of the foreground, reports it again; the wait of
+a frame for a full queue is checked the same way.
 `tests/net/run_wifi_wpa.py` runs the key exchange alone on the host, at O0 and
 O2 with sanitizers. The logging and country checks execute the adapters
 without any MAC archive object. `run_wifi_regulatory.py --reference <file>`
@@ -413,7 +425,13 @@ directions. The same day `WifiHttpServer` served its page and answered pings
 with small and 1400-byte payloads, and `WifiMacPacketTest` had ACKs at all
 DSSS, CCK, OFDM and HT MCS 0 to 7 rates. On 2026-12-22 `WifiHttpServer`
 associated with 802.11n and WMM, got its address over QoS data and answered
-100 of 100 1400-byte pings. Not yet run on the board: loss of the
+100 of 100 1400-byte pings. On 2026-12-23 `WifiStationDemo`, with an access
+point asking for ERP protection, sent its HT frames and A-MPDUs after an RTS
+and had block acks for A-MPDUs of three MPDUs from MCS 1 to MCS 6 with the
+short guard interval. It answered 155 of 160 1400-byte pings sent eight at a
+time; the 5 replies lost were refused at a full transmit queue, which the
+received-frame hold and the wait for a place (above) address. Not yet run on
+the board: those two, A-MPDUs over 8000 bytes, loss of the
 access point and reconnection, key renewal, PMF, PSK-SHA256 and a second
 access point.
 

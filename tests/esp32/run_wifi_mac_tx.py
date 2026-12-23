@@ -176,8 +176,10 @@ def check_ampdu(m):
         return 0
     cases = 0
     sent = len(m.transmitted)
+    # Six MPDUs of 1500 bytes at MCS 3: 9214 bytes, above the 8000 the engine
+    # took before and within the 12800 of the vendor at that rate
     for lengths, rate, spacing in (((60, 1400, 33), 0x17, 20), ((1, 2, 3, 4, 5, 6, 7, 8), 0x21, 148),
-                                   ((1500, 1500, 1500, 1500, 1500), 0x10, 0), ((100, 200), 0x1a, 16)):
+                                   ((1500,) * 6, 0x13, 0), ((100, 200), 0x1a, 16)):
         frames = [qos(100 + i, n) for i, n in enumerate(lengths)]
         frames[1] = frames[1][:22] + struct.pack('<H', (4095 << 4) | 0) + frames[1][24:]  # Wraps
         m.put(BASE + 0x14b0, 0xffffffff)
@@ -254,8 +256,9 @@ def check_ampdu(m):
         cases += 1
     # Refused before any register is written: one MPDU, nine, a legacy rate,
     # another receiver, a group receiver, another TID, no-ACK policy, not QoS
-    # data, protected without CCMP by the MAC, CCMP without keys, too long,
-    # a spacing that is not a multiple of four or above 1023
+    # data, protected without CCMP by the MAC, CCMP without keys, longer than
+    # the vendor sends at the rate (9214 bytes at MCS 1, 4800 the limit; 4606
+    # at MCS 0, 3245), a spacing that is not a multiple of four or above 1023
     good = [qos(1, 40), qos(2, 40)]
     refused = (([qos(1, 40)], 0x17, 0, 0), ([qos(n, 10) for n in range(9)], 0x17, 0, 0),
                (good, 0x0b, 0, 0), ([qos(1, 40), qos(2, 40, ra=STA)], 0x17, 0, 0),
@@ -264,7 +267,8 @@ def check_ampdu(m):
                ([qos(1, 40, fc=0x0108), qos(2, 40, fc=0x0108)], 0x17, 0, 0),
                ([qos(1, 40, fc=0x4188), qos(2, 40, fc=0x4188)], 0x17, 0, 0),
                ([qos(1, 40, fc=0x4188), qos(2, 40, fc=0x4188)], 0x17, 0, 1),
-               ([qos(n, 1500) for n in range(6)], 0x17, 0, 0), (good, 0x17, 18, 0), (good, 0x17, 1024, 0))
+               ([qos(n, 1500) for n in range(6)], 0x11, 0, 0), ([qos(n, 1500) for n in range(3)], 0x10, 0, 0),
+               (good, 0x17, 18, 0), (good, 0x17, 1024, 0))
     for frames, rate, spacing, ccmp in refused:
         before = [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)]
         assert submit(m, frames, rate, spacing, ccmp) == 0, (len(frames), hex(rate), spacing, ccmp)

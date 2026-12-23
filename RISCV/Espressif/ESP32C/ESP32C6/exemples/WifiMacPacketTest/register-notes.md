@@ -215,9 +215,12 @@ for the block ack, then reports the starting sequence number and bitmap in
 request (`lmacEndRetryAMPDUFail`, `ppFillAMPDUBar`): control 4 (compressed
 bitmap) with the TID in bits 15:12, starting sequence number in bits 15:4.
 
-The packet engine follows this with up to eight MPDUs and 8000 bytes, the
-station frame layer with the agreement it asks the AP for (TID 0). None of it
-has run on the board yet.
+The packet engine follows this with up to eight MPDUs, no longer than the
+vendor sends at the rate (half of `rx11NRate2AMPDULimit`, about 4 ms), the
+station frame layer with the agreement it asks the AP for (TID 0). On
+2026-12-23 the station had block acks for A-MPDUs of three MPDUs from MCS 1
+to MCS 6 with the short guard interval; A-MPDUs over 8000 bytes have not run
+on the board yet.
 
 ## Block ack agreements, received frames
 

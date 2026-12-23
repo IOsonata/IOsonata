@@ -157,6 +157,7 @@ static_assert(sizeof(MacDmaMemory_t) == 31972, "C6 bounded DMA allocation");
 static_assert(offsetof(MacDmaMemory_t, RxMem) % 4 == 0, "C6 RX buffer alignment");
 static_assert(offsetof(MacDmaMemory_t, TxMem) % 4 == 0, "C6 TX buffer alignment");
 static_assert(offsetof(MacDmaMemory_t, TxQueue) % 4 == 0, "C6 TX queue alignment");
+static_assert(WIFI_MAC_AMPDU_COUNT * MAC_TX_BYTES <= 0xFFFFU, "A-MPDU length in the HT-SIG length");
 alignas(4) static MacDmaMemory_t s_Dma;
 alignas(4) static uint8_t s_Frame[MAC_RX_FRAME_MAX];
 static int8_t s_Power[43][2];
@@ -1722,8 +1723,10 @@ bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool bCcmp
 			return false;
 		}
 	}
+	// No longer than the vendor sends at the rate, about 4 ms. Eight MPDUs
+	// of MAC_TX_BYTES stay within the 16 bits of the HT-SIG length.
 	length = WifiMacAmpduLength(pMpdu, Count, bCcmp, Spacing);
-	if (length > WIFI_MAC_AMPDU_LENGTH)
+	if (length > WifiMacAmpduLimit(Rate))
 	{
 		return false;
 	}

@@ -60,6 +60,10 @@ bool Esp32WifiFrameBlockAckSentEnd(unsigned Tid);
 // Counters of the station from the association, for the console.
 // Detail: the first ESP32_WIFI_AMPDU_DETAIL A-MPDUs, filled at completion.
 #define ESP32_WIFI_AMPDU_DETAIL 6
+// A-MPDUs longer than this are counted for the console check of long
+// A-MPDUs: the longest the station sent before it took the vendor limit at
+// the rate (WifiMacAmpduLimit)
+#define ESP32_WIFI_AMPDU_CHECK 8000
 typedef struct {
 	uint16_t Start;			// Sequence number of the first MPDU
 	uint16_t Count;			// MPDUs, zero until the A-MPDU completed
@@ -87,6 +91,11 @@ typedef struct {
 	uint32_t RxOld;			// QoS data before the receive window, dropped
 	uint32_t RxRepeat;		// QoS data already kept in the window, dropped
 	uint32_t RxReplay;		// Packet number not above the last one, dropped
+	uint32_t RxHeld;		// Frames for IP kept while the queue had no room for a reply
+	uint32_t TxWait;		// Frames from IP that waited for room in the queue
+	uint32_t TxWaitFull;	// Of them, no room at the end of the wait: refused
+	uint32_t AmpduLong;		// A-MPDUs longer than ESP32_WIFI_AMPDU_CHECK
+	uint32_t AmpduLongFull;	// Of them, every MPDU in the block ack
 	uint16_t Window;		// Window start and sequence number of the first frame,
 	uint16_t First;			// at the last AloneWindow
 	uint8_t Rate;			// WIFI_MAC_RATE of the last data frame sent
@@ -103,6 +112,17 @@ int Esp32WifiFrameKey(bool Pairwise, unsigned Index, const uint8_t *pKey,
 	const uint8_t *pSeq, size_t SeqLen);
 int Esp32WifiFrameIgtk(unsigned Index, const uint8_t *pKey, const uint8_t *pSeq);
 int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol);
+// Room in the transmit queue for a data frame from IP. Data frames leave the
+// last block for EAPOL.
+bool Esp32WifiFrameTxRoom(void);
+// Waits up to TimeoutUs for room for a data frame while a transmission is in
+// the MAC: its completion in the MAC interrupt frees blocks. Returns at once
+// when nothing is in the MAC, as when the frames wait for keys or for the
+// supplicant. True when there is room.
+bool Esp32WifiFrameTxWait(uint32_t TimeoutUs);
+// A frame for IP is kept by the interface until a data frame fits in the
+// transmit queue: counted once per frame
+void Esp32WifiFrameRxHeld(void);
 bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Length,
 	bool Protect);
 // One frame for IP: destination and source addresses, then Length bytes of
@@ -115,5 +135,8 @@ void Esp32WifiReceive(const uint8_t *pDa, const uint8_t *pSa, const uint8_t *pDa
 // interrupt.
 bool Esp32WifiTxTake(void);
 void Esp32WifiTxIdle(bool bEmpty);
+// Frames left the transmit queue, also in the MAC interrupt: a frame kept for
+// IP while the queue had no room is reported again with DEVINTRF_EVT_RX_DATA
+void Esp32WifiTxFreed(void);
 
 #endif

@@ -43,6 +43,10 @@ static int s_Received;
 static int s_Changes;
 static uint8_t s_Tx[NET_INTRF_FRAME_SIZE];
 static uint8_t *s_PendingFrame;
+static bool s_Room = true;
+static bool s_ProcessFrees;
+static int s_Waits;
+static int s_Held;
 static const uint8_t s_Mac[] = {2, 1, 2, 3, 4, 5};
 static char s_Log[8192];
 static unsigned s_LogSize;
@@ -78,7 +82,31 @@ bool Esp32WifiProcess(void)
 		Receive(s_PendingFrame, 64);
 		s_PendingFrame = nullptr;
 	}
+	if (s_ProcessFrees)
+	{
+		// The foreground ends what held the transmit queue (EAPOL result)
+		s_Room = true;
+		s_ProcessFrees = false;
+	}
 	return false;
+}
+
+// Transmit queue of the station: room for a data frame or not
+bool Esp32WifiFrameTxRoom(void)
+{
+	return s_Room;
+}
+
+bool Esp32WifiFrameTxWait(uint32_t TimeoutUs)
+{
+	assert(TimeoutUs == 5000);
+	s_Waits++;
+	return s_Room;
+}
+
+void Esp32WifiFrameRxHeld(void)
+{
+	s_Held++;
 }
 
 void Esp32PhyMac(uint8_t *pMac)
@@ -115,6 +143,8 @@ int main(void)
 	DevIntrf_t *dev = &sta.DevIntrf;
 	uint8_t frame[NET_INTRF_FRAME_SIZE] = {};
 	uint8_t rx[sizeof(frame)];
+	int received;
+	int waits;
 	int i;
 
 	s_Status = 0;
@@ -166,6 +196,40 @@ int main(void)
 	s_PendingFrame = frame;
 	assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == 64);
 	assert(!s_PendingFrame && !memcmp(frame, rx, 64));
+	// A frame for IP stays while the transmit queue has no room for its
+	// reply, counted once. A freed block reports it again only when a data
+	// frame then fits; nothing is reported with no frame kept.
+	s_Room = false;
+	Receive(frame, 64);
+	received = s_Received;
+	assert(!DeviceIntrfRx(dev, 0, rx, sizeof(rx)) && !DeviceIntrfRx(dev, 0, rx, sizeof(rx)));
+	assert(s_Held == 1);
+	Esp32WifiTxFreed();
+	assert(s_Received == received);
+	s_Room = true;
+	Esp32WifiTxFreed();
+	assert(s_Received == received + 1);
+	assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == 64 && !memcmp(frame, rx, 64));
+	Esp32WifiTxFreed();
+	assert(s_Received == received + 1 && s_Held == 1);
+	// Foreground work that frees the queue lets the frame go in the same call
+	s_Room = false;
+	s_ProcessFrees = true;
+	Receive(frame, 64);
+	assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == 64 && s_Held == 1);
+	// A frame from IP waits for room first; the station refuses it or not
+	waits = s_Waits;
+	assert(DeviceIntrfTx(dev, 0, frame, 64) == 64 && s_Waits == waits + 1);
+	// A link loss drops the kept frame with the others
+	s_Room = false;
+	Receive(frame, 64);
+	assert(!DeviceIntrfRx(dev, 0, rx, sizeof(rx)) && s_Held == 2);
+	Esp32WifiLink(&sta, false);
+	Esp32WifiLink(&sta, true);
+	s_Room = true;
+	received = s_Received;
+	Esp32WifiTxFreed();
+	assert(s_Received == received && !DeviceIntrfRx(dev, 0, rx, sizeof(rx)));
 	assert(Esp32WifiDetach(&sta) && !DeviceIntrfGetHandle(dev));
 	assert(Esp32WifiAttach(&other, Event));
 	Esp32WifiLink(&other, true);

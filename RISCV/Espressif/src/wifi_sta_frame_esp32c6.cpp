@@ -42,7 +42,10 @@ SOFTWARE.
 // Frames waiting to be sent, the one being sent included. Data frames leave
 // the last one for EAPOL. The queue is in the transmit memory of the packet
 // engine (WifiMacPacketTxMemory), which sends its frames in place; it drains
-// from the transmit completion in the MAC interrupt.
+// from the transmit completion in the MAC interrupt. While it has no room for
+// a data frame, the interface keeps the received frames for IP, whose replies
+// would not fit, and a frame from IP waits for room while the MAC sends
+// (Esp32WifiFrameTxWait).
 #define STA_TX_COUNT 8
 #define STA_FRAME_MAX 1600
 #define STA_TX_MEMORY CFIFO_TOTAL_MEMSIZE(STA_TX_COUNT, sizeof(StaTx_t))
@@ -193,6 +196,7 @@ static StaBa_t s_Ba[STA_BA_COUNT];
 static StaTxBa_t s_TxBa;
 static StaTx_t *s_Ampdu[WIFI_MAC_AMPDU_COUNT];	// A-MPDU being sent
 static unsigned s_AmpduCount;
+static size_t s_AmpduLength;	// Its HT-SIG length (WifiMacAmpduLength)
 static uint8_t s_Bar[20];		// Block ack request being sent
 static bool s_BarBusy;
 static Esp32WifiFrameStats_t s_Stats;
@@ -829,7 +833,7 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 	{
 		return -1;
 	}
-	if (CFifoAvail(s_TxFifo) < (Eapol ? 1 : 2))
+	if (Eapol ? CFifoAvail(s_TxFifo) < 1 : !Esp32WifiFrameTxRoom())
 	{
 		s_Stats.Refused++;
 		return -1;
@@ -859,6 +863,43 @@ int Esp32WifiFrameSend(const uint8_t *pData, size_t Length, bool Eapol)
 		TxStart();
 	}
 	return 0;
+}
+
+bool Esp32WifiFrameTxRoom(void)
+{
+	return CFifoAvail(s_TxFifo) >= 2;
+}
+
+bool Esp32WifiFrameTxWait(uint32_t TimeoutUs)
+{
+	int64_t end;
+
+	if (Esp32WifiFrameTxRoom())
+	{
+		return true;
+	}
+	if (!WifiMacPacketBusy())
+	{
+		return false;
+	}
+	s_Stats.TxWait++;
+	end = Esp32WifiTime() + TimeoutUs;
+	// The MAC interrupt completes the transmission and starts the next one:
+	// the MAC stays busy until the queue has nothing it can send
+	while (WifiMacPacketBusy() && !Esp32WifiFrameTxRoom() && Esp32WifiTime() < end)
+	{
+	}
+	if (Esp32WifiFrameTxRoom())
+	{
+		return true;
+	}
+	s_Stats.TxWaitFull++;
+	return false;
+}
+
+void Esp32WifiFrameRxHeld(void)
+{
+	s_Stats.RxHeld++;
 }
 
 bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Length,
@@ -916,9 +957,10 @@ static bool Aggregable(const StaTx_t *pTx)
 
 // The data frames at the head of the queue in one A-MPDU on the agreement,
 // when two or more of them can go: those not yet acknowledged, in the window
-// of the agreement and in the longest A-MPDU at the rate of the first one.
-// They are next to each other in the queue memory, which ends the A-MPDU where
-// the queue wraps. False if none was sent.
+// of the agreement and in the longest A-MPDU at the rate of the first one
+// (WifiMacAmpduLimit) and of the AP. They are next to each other in the queue
+// memory (CFifoPeekMultiple), which ends the A-MPDU where the queue wraps; the
+// frames after it go in the next one. False if none was sent.
 static bool TxAmpdu(void)
 {
 	WifiMacMpdu_t mpdu[WIFI_MAC_AMPDU_COUNT];
@@ -966,10 +1008,6 @@ static bool TxAmpdu(void)
 	{
 		limit = (8192U << s_TxBa.LengthExp) - 1;
 	}
-	if (limit > WIFI_MAC_AMPDU_LENGTH)
-	{
-		limit = WIFI_MAC_AMPDU_LENGTH;
-	}
 	spacing = WifiMacAmpduSpacing(rate, s_TxBa.Spacing);
 	for (i = 0; i < (unsigned)n && count < WIFI_MAC_AMPDU_COUNT; i++)
 	{
@@ -1010,6 +1048,7 @@ static bool TxAmpdu(void)
 	}
 	// Ours before the MAC can complete it
 	s_AmpduCount = count;
+	s_AmpduLength = WifiMacAmpduLength(mpdu, count, true, spacing);
 	s_Busy = true;
 	if (WifiMacPacketTxAmpdu(mpdu, count, true, rate, Backoff(s_Ampdu[0]), Edca(s_Ampdu[0])->Aifsn, spacing))
 	{
@@ -1189,7 +1228,8 @@ static bool Resend(uint32_t Result)
 		!(((Result >> 12) & 15U) == 4 && (Result & 255U) == 192);
 }
 
-// Frames at the head of the queue that are done leave it
+// Frames at the head of the queue that are done leave it. A frame kept for IP
+// can then go (Esp32WifiTxFreed).
 static void TxRelease(void)
 {
 	StaTx_t *tx = (StaTx_t *)CFifoPeek(s_TxFifo);
@@ -1200,6 +1240,7 @@ static void TxRelease(void)
 		CFifoRelease(s_TxFifo, 1);
 		tx = (StaTx_t *)CFifoPeek(s_TxFifo);
 	}
+	Esp32WifiTxFreed();
 }
 
 // The frame at the head of the queue, sent alone, is done: acknowledged or
@@ -1267,6 +1308,11 @@ static void AmpduDone(uint32_t Result)
 		}
 		tx->bAcked = true;
 		TxBaDone(TxSequence(tx->Frame));
+	}
+	if (s_AmpduLength > ESP32_WIFI_AMPDU_CHECK)
+	{
+		s_Stats.AmpduLong++;
+		s_Stats.AmpduLongFull += answered && acked == s_AmpduCount ? 1 : 0;
 	}
 	// A first transmission at the rate counts as acknowledged when the block
 	// ack has half of the MPDUs or more. Only a block ack or its absence tells

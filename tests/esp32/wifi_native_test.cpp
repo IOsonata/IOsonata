@@ -91,8 +91,10 @@ unsigned test_ampdu_seq[8];
 uint8_t test_ampdu[8 * 1640];
 // Transmit memory of the packet engine: the station keeps its queue there
 alignas(4) uint8_t test_tx_memory[WIFI_MAC_TX_QUEUE_BYTES];
-// DEVINTRF_EVT_TX_FIFO_EMPTY reports of the Wi-Fi interface
+// DEVINTRF_EVT_TX_FIFO_EMPTY and DEVINTRF_EVT_RX_DATA reports of the Wi-Fi
+// interface
 unsigned test_tx_empty;
+unsigned test_rx_events;
 // Block ack of the AP for the next completion of an A-MPDU or block ack
 // request; with test_radio_auto, one that acknowledges every MPDU
 unsigned test_tx_ba_valid;
@@ -254,10 +256,11 @@ bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool Ccmp,
 	unsigned i;
 
 	// As the C6 packet engine: QoS data of one TID to one receiver, each with
-	// the duration of a block ack at the rate, at most WIFI_MAC_AMPDU_LENGTH
+	// the duration of a block ack at the rate, no longer than the vendor
+	// sends at the rate
 	if (s_Busy || Count < 2 || Count > WIFI_MAC_AMPDU_COUNT || !WifiMacRateHt(Rate) ||
 		Backoff > 1023 || Aifsn < 1 || Aifsn > 15 || (Spacing & 3) ||
-		WifiMacAmpduLength(pMpdu, Count, Ccmp, Spacing) > WIFI_MAC_AMPDU_LENGTH)
+		WifiMacAmpduLength(pMpdu, Count, Ccmp, Spacing) > WifiMacAmpduLimit(Rate))
 	{
 		return false;
 	}
@@ -426,6 +429,10 @@ static int DevEvent(DevIntrf_t *, DEVINTRF_EVT Event, uint8_t *, int)
 	{
 		test_tx_empty++;
 	}
+	if (Event == DEVINTRF_EVT_RX_DATA)
+	{
+		test_rx_events++;
+	}
 	return 0;
 }
 static void Event(WifiDev_t *, WIFI_EVT Event, const WifiEvtData_t *pData, void *)
@@ -499,6 +506,16 @@ void test_complete(unsigned Result)
 unsigned test_tx_ready(void)
 {
 	return s_Dev.DevIntrf.bTxReady;
+}
+// Station counters (Esp32WifiFrameStats), in the order of STAT in
+// run_wifi_native.py
+unsigned test_frame_stat(unsigned Which)
+{
+	const Esp32WifiFrameStats_t *stats = Esp32WifiFrameStats();
+	const uint32_t values[] = {stats->Refused, stats->RxHeld, stats->TxWait, stats->TxWaitFull,
+		stats->AmpduLong, stats->AmpduLongFull, stats->TxData, stats->AloneEnd};
+
+	return Which < sizeof(values) / sizeof(values[0]) ? values[Which] : 0;
 }
 void test_done(unsigned Failed)
 {

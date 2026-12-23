@@ -784,6 +784,18 @@ static void TxLog(uint64_t Now)
 		(unsigned)mac->RxExhaustions, (unsigned)mac->RxRestarts, (unsigned)stats->RxData,
 		(unsigned)stats->TxData, (unsigned)stats->RxOld, (unsigned)stats->RxRepeat,
 		(unsigned)stats->RxReplay);
+	// Board checks. Queue: a frame refused fails it; it is reached once the
+	// queue had no room for a data frame.
+	SysLogPrintf(SysLogGet(), "Wi-Fi queue check: %u received held, %u to send waited "
+		"(%u without room), %u refused: %s\r\n",
+		(unsigned)stats->RxHeld, (unsigned)stats->TxWait, (unsigned)stats->TxWaitFull,
+		(unsigned)stats->Refused, stats->Refused ? "FAIL" :
+		stats->RxHeld || stats->TxWait ? "PASS" : "not reached");
+	// Long A-MPDUs: one with every MPDU in its block ack passes it
+	SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU check: %u over %u bytes, %u with every MPDU "
+		"in the block ack: %s\r\n",
+		(unsigned)stats->AmpduLong, (unsigned)ESP32_WIFI_AMPDU_CHECK, (unsigned)stats->AmpduLongFull,
+		stats->AmpduLongFull ? "PASS" : stats->AmpduLong ? "FAIL" : "not reached");
 }
 
 bool Esp32WifiStaPending(void)

@@ -42,10 +42,9 @@ SOFTWARE.
 #define WIFI_MAC_TX_LIFETIME  0x8000F001U
 #define WIFI_MAC_TX_COLLISION 0x8000F002U
 
-// A-MPDU: up to WIFI_MAC_AMPDU_COUNT MPDUs and WIFI_MAC_AMPDU_LENGTH bytes
-// (WifiMacAmpduLength)
+// A-MPDU: up to WIFI_MAC_AMPDU_COUNT MPDUs, no longer (WifiMacAmpduLength)
+// than the vendor sends at its rate (WifiMacAmpduLimit)
 #define WIFI_MAC_AMPDU_COUNT  8
-#define WIFI_MAC_AMPDU_LENGTH 8000U
 
 // Transmit memory: the caller keeps its transmit queue there, in the DMA
 // region of the MAC (WifiMacPacketTxMemory). A frame in it is sent in place.
@@ -104,7 +103,8 @@ bool WifiMacPacketTx(uint8_t *pFrame, size_t Length, bool bAckRequested, bool bC
 // Sends Count MPDUs, 2 to WIFI_MAC_AMPDU_COUNT, as one A-MPDU at an HT Rate:
 // QoS data of one TID with normal ack policy, to one receiver that has a
 // block ack agreement for them, in sequence number order, all with CCMP by
-// the MAC or all without it. Each duration field holds
+// the MAC or all without it, no longer than WifiMacAmpduLimit(Rate)
+// (WifiMacAmpduLength). Each duration field holds
 // WifiMacBlockAckDuration(Rate). Spacing: smallest subframe of the receiver
 // at Rate (WifiMacAmpduSpacing). Backoff and Aifsn as WifiMacPacketTx. The
 // receiver answers with a block ack: result 0 when it came, then

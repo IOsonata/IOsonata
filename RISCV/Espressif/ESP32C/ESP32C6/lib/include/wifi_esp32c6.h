@@ -42,6 +42,10 @@ SOFTWARE.
 // producer. Serialize it with link transitions, reset and enable changes.
 // Serialize association changes and shutdown with foreground IP processing.
 // Stop IP and quiesce radio callbacks before detaching the frame interface.
+// EvtCB gets DEVINTRF_EVT_STATECHG in the foreground, DEVINTRF_EVT_RX_DATA in
+// the foreground for a received frame and in the MAC interrupt for a frame
+// kept while the transmit queue had no room, and DEVINTRF_EVT_TX_FIFO_EMPTY in
+// the MAC interrupt. Read and send frames from the foreground.
 bool Esp32WifiAttach(NetIntrfDev_t *pDev, DevIntrfEvtHandler_t EvtCB);
 void Esp32WifiLink(NetIntrfDev_t *pDev, bool bAssociated);
 bool Esp32WifiDetach(NetIntrfDev_t *pDev);

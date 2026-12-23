@@ -31,6 +31,16 @@ def udp(source, destination, data, broadcast=False):
                 broadcast)
 
 
+# Identifier of the echo requests of echo_request, and of the replies to them
+ECHO_ID = 0x4945
+
+
+def echo_request(sequence, data):
+    message = bytearray(struct.pack('!BBHHH', 8, 0, 0, ECHO_ID, sequence) + data)
+    struct.pack_into('!H', message, 2, checksum(message))
+    return ipv4(1, bytes(message))
+
+
 def tcp(source, destination, sequence, ack, flags, data=b''):
     packet = bytearray(struct.pack('!HHIIBBHHH', source, destination, sequence, ack,
                                   5 << 4, flags, 8192, 0, 0) + data)
@@ -43,6 +53,7 @@ class Peer:
     def __init__(self):
         for name in ('offers', 'acks', 'releases', 'echoes', 'pings', 'dns', 'tcp_echoes'):
             setattr(self, name, 0)
+        self.replies = []  # (sequence, data) of the replies of the station to echo_request
         self.dhcp = True
         self.dhcp_broadcast = True
         self.tcp_sequence = {}
@@ -55,6 +66,10 @@ class Peer:
                     PEER_MAC + PEER_IP + MAC + IP
             return None
         assert frame[12:14] == b'\x08\x00' and checksum(frame[14:34]) == 0
+        if frame[23] == 1 and struct.unpack_from('!H', frame, 38)[0] == ECHO_ID:
+            assert frame[34:36] == b'\x00\x00' and checksum(frame[34:]) == 0 and frame[26:30] == IP
+            self.replies.append((struct.unpack_from('!H', frame, 40)[0], frame[42:]))
+            return None
         if frame[23] == 1:
             assert frame[34:36] == b'\x00\x00' and checksum(frame[34:]) == 0
             assert frame[38:] == b'\x12\x34\x00\x01C6 station'
