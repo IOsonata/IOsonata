@@ -58,6 +58,7 @@ typedef enum {
 	TEST_RECOVERY,
 	TEST_TX,
 	TEST_RATES,
+	TEST_RTS,
 	TEST_DONE,
 } PacketTestPhase_t;
 
@@ -120,6 +121,13 @@ static uint32_t s_TxSubmitted;
 static uint32_t s_TxCompleted;
 static unsigned s_RateIndex;
 static unsigned s_RateProbe;
+// RTS check: a frame at 12 Mbps to an address no station has, after an RTS
+// (step 0), then without (step 1). Nobody answers either: the RTS ends as
+// reason 1 or 2 (no CTS), the frame alone as reason 5 (no ACK). A MAC that
+// left out the RTS would give 5 both times.
+static const uint8_t s_Absent[6] = {0x02, 0x49, 0x4F, 0x53, 0x4E, 0x01};
+static unsigned s_RtsStep;
+static volatile uint32_t s_RtsResult[2];
 static const PacketTestRate_t s_Rates[] = {
 	{WIFI_MAC_RATE_1M, "1"}, {WIFI_MAC_RATE_2M, "2"}, {WIFI_MAC_RATE_5M5, "5.5"},
 	{WIFI_MAC_RATE_11M, "11"}, {WIFI_MAC_RATE_2M_SHORT, "2 short"},
@@ -229,6 +237,11 @@ static void PacketTx(uint32_t Result, bool bAckRequested)
 	uint32_t cycles;
 
 	reason = (Result >> 12) & 15U;
+	if (s_Phase == TEST_RTS)
+	{
+		s_RtsResult[s_RtsStep] = Result;
+		return;
+	}
 	if (s_Phase == TEST_RATES)
 	{
 		if (reason == 0 && bAckRequested)
@@ -388,6 +401,28 @@ static bool BeginRate(void)
 	return WifiMacPacketTx(frame, length, true, false, rate, 7, 2);
 }
 
+// One frame of the RTS check to the absent address at 12 Mbps
+static bool BeginRts(void)
+{
+	uint8_t frame[96];
+	size_t length;
+	uint16_t duration;
+
+	length = WifiMacProbeRequest(frame, sizeof(frame), s_Mac, s_Absent,
+		s_Ap.Ssid, s_Ap.SsidLength, 100 + s_RtsStep, true);
+	if (!length)
+	{
+		return false;
+	}
+	duration = WifiMacAckDuration(WIFI_MAC_RATE_12M);
+	frame[2] = (uint8_t)duration;
+	frame[3] = (uint8_t)(duration >> 8);
+	s_RtsResult[s_RtsStep] = 0xFFFFFFFFU;
+	s_PhaseStart = WifiMacPacketCycles();
+	WifiMacPacketProtection(s_RtsStep == 0, WIFI_MAC_RATE_1M);
+	return WifiMacPacketTx(frame, length, true, false, WIFI_MAC_RATE_12M, 7, 2);
+}
+
 // One line per rate, printed when its requests are done
 static void PrintRate(unsigned Index)
 {
@@ -402,6 +437,8 @@ bool AppCheckStatus(void)
 	const WifiMacPacketStats_t *stats;
 	unsigned i;
 	unsigned acked = 0;
+	unsigned protectedReason;
+	unsigned aloneReason;
 
 	if (s_Phase == TEST_DONE)
 	{
@@ -515,12 +552,47 @@ bool AppCheckStatus(void)
 				acked += s_RateAcks[i] != 0;
 			}
 			SysLogPrintf(SysLogGet(), "RATE SWEEP ACK at %u of %u rates\r\n", acked, s_RateIndex);
-			WifiMacPacketProtection(false, WIFI_MAC_RATE_1M);
-			Finish();
+			s_Phase = TEST_RTS;
+			s_RtsStep = 0;
+			if (!BeginRts())
+			{
+				s_bFault = true;
+				Finish();
+			}
 		}
 		else if (!BeginRate())
 		{
 			s_bFault = true;
+			Finish();
+		}
+	}
+	else if (s_Phase == TEST_RTS && Elapsed(RATE_WAIT_MS))
+	{
+		if (++s_RtsStep < 2)
+		{
+			if (!BeginRts())
+			{
+				s_bFault = true;
+				Finish();
+			}
+		}
+		else
+		{
+			WifiMacPacketProtection(false, WIFI_MAC_RATE_1M);
+			protectedReason = (s_RtsResult[0] >> 12) & 15U;
+			aloneReason = (s_RtsResult[1] >> 12) & 15U;
+			SysLogPrintf(SysLogGet(), "RTS CHECK to an absent address at 12 Mbps: after RTS result=%08lx "
+				"reason=%u; without RTS result=%08lx reason=%u\r\n",
+				(unsigned long)s_RtsResult[0], protectedReason,
+				(unsigned long)s_RtsResult[1], aloneReason);
+			if ((protectedReason == 1 || protectedReason == 2) && aloneReason == 5)
+			{
+				SysLogPrintf(SysLogGet(), "PASS RTS sent: no CTS after RTS, no ACK without\r\n");
+			}
+			else
+			{
+				SysLogPrintf(SysLogGet(), "FAIL RTS check: expected reason 1 or 2 after RTS and 5 without\r\n");
+			}
 			Finish();
 		}
 	}
