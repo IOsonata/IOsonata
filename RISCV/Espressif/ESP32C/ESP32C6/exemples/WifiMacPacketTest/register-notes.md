@@ -219,8 +219,9 @@ The packet engine follows this with up to eight MPDUs, no longer than the
 vendor sends at the rate (half of `rx11NRate2AMPDULimit`, about 4 ms), the
 station frame layer with the agreement it asks the AP for (TID 0). On
 2026-12-23 the station had block acks for A-MPDUs of three MPDUs from MCS 1
-to MCS 6 with the short guard interval; A-MPDUs over 8000 bytes have not run
-on the board yet.
+to MCS 6 with the short guard interval. On 2026-12-24 A-MPDUs went with up to
+six MPDUs; 12 were over 8000 bytes, at MCS 5 with the short guard interval,
+and 11 of them were acknowledged in full.
 
 ## Block ack agreements, received frames
 
