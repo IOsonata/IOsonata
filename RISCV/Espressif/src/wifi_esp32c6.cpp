@@ -183,7 +183,6 @@ static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 {
 	WifiFrame_t *frame;
 	int count = 0;
-	bool held;
 
 	if (!WifiStart(pDev, 0))
 	{
@@ -211,15 +210,12 @@ static int WifiRx(DevIntrf_t *pDev, uint8_t *pData, int Len)
 	}
 	// The reply IP may send for the frame needs room in the transmit queue:
 	// without it the frame stays here until the MAC interrupt frees a block
-	// and reports it again (Esp32WifiTxFreed). Set before the room is read:
-	// a block freed after that reading finds it set.
-	held = atomic_exchange_explicit(&s_RxHeld, true, memory_order_seq_cst);
+	// and reports it again (Esp32WifiTxFreed). Set before the room is read,
+	// with an exchange that the reading cannot move ahead of: a block freed
+	// after that reading finds it set.
+	(void)atomic_exchange_explicit(&s_RxHeld, true, memory_order_seq_cst);
 	if (!Esp32WifiFrameTxRoom())
 	{
-		if (!held)
-		{
-			Esp32WifiFrameRxHeld();
-		}
 		return 0;
 	}
 	atomic_store_explicit(&s_RxHeld, false, memory_order_relaxed);

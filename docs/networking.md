@@ -425,18 +425,14 @@ directions. The same day `WifiHttpServer` served its page and answered pings
 with small and 1400-byte payloads, and `WifiMacPacketTest` had ACKs at all
 DSSS, CCK, OFDM and HT MCS 0 to 7 rates. On 2026-12-22 `WifiHttpServer`
 associated with 802.11n and WMM, got its address over QoS data and answered
-100 of 100 1400-byte pings. On 2026-12-23 `WifiStationDemo`, with an access
-point asking for ERP protection, sent its HT frames and A-MPDUs after an RTS
-and had block acks for A-MPDUs of three MPDUs from MCS 1 to MCS 6 with the
-short guard interval. It answered 155 of 160 1400-byte pings sent eight at a
-time; the 5 replies lost were refused at a full transmit queue, which the
-received-frame hold and the wait for a place (above) address. On 2026-12-24,
-with them and with the A-MPDU length at the rate, it answered 160 of 160 in
-the same test: 11 received frames waited for a place, no frame was refused or
-given up, and 12 A-MPDUs over 8000 bytes went at MCS 5 with the short guard
-interval, 11 of them acknowledged in full. Not yet run on the board: the wait
-of a frame from IP for a place (no frame needed it), loss of the access point
-and reconnection, key renewal, PMF, PSK-SHA256 and a second access point.
+100 of 100 1400-byte pings. On 2026-12-23 and 24 `WifiStationDemo`, with an
+access point asking for ERP protection, sent its HT frames and A-MPDUs after
+an RTS, had block acks for A-MPDUs of up to six MPDUs from MCS 1 to MCS 6
+with the short guard interval, and answered 160 of 160 1400-byte pings sent
+eight at a time (155 of 160 before received frames were held for a free
+place). Not yet run on the board: the wait of a frame from IP for a place,
+loss of the access point and reconnection, key renewal, PMF, PSK-SHA256 and a
+second access point.
 
 ## nRF71 Wi-Fi
 

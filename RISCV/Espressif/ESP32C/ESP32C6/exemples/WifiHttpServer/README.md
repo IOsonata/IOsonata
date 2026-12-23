@@ -83,9 +83,8 @@ saving the complete console:
    seconds.
 3. A-MPDU: on an 802.11n association, `sudo ping -l 8 -i 0.01 -c 1000 -s 1400
    <address>` from another computer. The station asks the access point for a
-   block ack agreement once replies wait to be sent: the console shows
-   `Wi-Fi A-MPDU send: TID 0, buffer size <n>` (or `refused: status <s>`). The
-   ping must have no loss.
+   block ack agreement once replies wait to be sent, then sends the replies
+   that wait together. The ping must have no loss.
 
 ## Software checks
 

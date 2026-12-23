@@ -57,51 +57,6 @@ int Esp32WifiFrameBlockAckReply(uint8_t Token, uint16_t Status, uint16_t Params)
 // The AP ends the agreement for the QoS data of TID that the station sends.
 // False if there is none.
 bool Esp32WifiFrameBlockAckSentEnd(unsigned Tid);
-// Counters of the station from the association, for the console.
-// Detail: the first ESP32_WIFI_AMPDU_DETAIL A-MPDUs, filled at completion.
-#define ESP32_WIFI_AMPDU_DETAIL 6
-// A-MPDUs longer than this are counted for the console check of long
-// A-MPDUs: the longest the station sent before it took the vendor limit at
-// the rate (WifiMacAmpduLimit)
-#define ESP32_WIFI_AMPDU_CHECK 8000
-typedef struct {
-	uint16_t Start;			// Sequence number of the first MPDU
-	uint16_t Count;			// MPDUs, zero until the A-MPDU completed
-	uint32_t Result;		// Completion result of the MAC
-	uint16_t Ssn;			// Block ack: starting sequence number
-	bool bAnswered;			// A block ack came
-	uint64_t Bitmap;		// Block ack: bit n for Ssn + n
-} Esp32WifiAmpduDetail_t;
-typedef struct {
-	uint32_t Sent;			// Transmissions of one frame, block ack requests excluded
-	uint32_t Refused;		// Frames refused, transmit queue full
-	uint32_t Ampdu;			// A-MPDUs sent
-	uint32_t AmpduMpdu;		// MPDUs in them
-	uint32_t AmpduAcked;	// MPDUs in a block ack
-	uint32_t AmpduMissed;	// A-MPDUs without a block ack
-	uint32_t Bar;			// Block ack requests sent
-	uint32_t GivenUp;		// Frames given up after their last transmission
-	// Two or more data frames waiting on the agreement, sent alone because:
-	uint32_t AloneRate;		// the rate of the first one is not HT
-	uint32_t AloneWindow;	// the first one is outside the agreement window
-	uint32_t AloneEnd;		// the first one is the last block of the queue memory
-	uint32_t AloneOther;	// the second one cannot join (kind, window or length)
-	uint32_t TxData;		// Frames taken from the IP layer
-	uint32_t RxData;		// Frames given to the IP layer
-	uint32_t RxOld;			// QoS data before the receive window, dropped
-	uint32_t RxRepeat;		// QoS data already kept in the window, dropped
-	uint32_t RxReplay;		// Packet number not above the last one, dropped
-	uint32_t RxHeld;		// Frames for IP kept while the queue had no room for a reply
-	uint32_t TxWait;		// Frames from IP that waited for room in the queue
-	uint32_t TxWaitFull;	// Of them, no room at the end of the wait: refused
-	uint32_t AmpduLong;		// A-MPDUs longer than ESP32_WIFI_AMPDU_CHECK
-	uint32_t AmpduLongFull;	// Of them, every MPDU in the block ack
-	uint16_t Window;		// Window start and sequence number of the first frame,
-	uint16_t First;			// at the last AloneWindow
-	uint8_t Rate;			// WIFI_MAC_RATE of the last data frame sent
-	Esp32WifiAmpduDetail_t Detail[ESP32_WIFI_AMPDU_DETAIL];
-} Esp32WifiFrameStats_t;
-const Esp32WifiFrameStats_t *Esp32WifiFrameStats(void);
 void Esp32WifiFrameClear(void);
 void Esp32WifiFrameRx(const WifiMacRxView_t *pView);
 void Esp32WifiFrameTxDone(uint32_t Result, bool Ack);
@@ -120,9 +75,6 @@ bool Esp32WifiFrameTxRoom(void);
 // when nothing is in the MAC, as when the frames wait for keys or for the
 // supplicant. True when there is room.
 bool Esp32WifiFrameTxWait(uint32_t TimeoutUs);
-// A frame for IP is kept by the interface until a data frame fits in the
-// transmit queue: counted once per frame
-void Esp32WifiFrameRxHeld(void);
 bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Length,
 	bool Protect);
 // One frame for IP: destination and source addresses, then Length bytes of

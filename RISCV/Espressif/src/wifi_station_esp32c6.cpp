@@ -32,7 +32,6 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
-#include <stddef.h>
 #include <string.h>
 #include "syslog.h"
 #include "phy_esp32.h"
@@ -51,10 +50,6 @@ SOFTWARE.
 #define STA_STATUS_DECLINED 37
 // HT Capabilities Info: Short GI for 20 MHz
 #define STA_HT_SHORT_GI 0x20
-// Transmit counters on the console at most this often, when they changed
-#define STA_TX_LOG_US 2000000ULL
-// Counters of Esp32WifiFrameStats_t compared and printed
-#define STA_TX_LOG_SIZE (offsetof(Esp32WifiFrameStats_t, Rate) + 1)
 
 enum StaState {
 	STA_IDLE, STA_SCAN, STA_SELECT, STA_AUTH, STA_ASSOC, STA_WPA, STA_ONLINE,
@@ -103,9 +98,6 @@ static bool s_Probed;
 static bool s_Leaving;
 static bool s_LeaveSent;
 static uint64_t s_LeaveDeadline;
-static uint64_t s_TxLogTime;
-static Esp32WifiFrameStats_t s_TxLogged;	// Counters last printed
-static unsigned s_AmpduLogged;			// A-MPDU detail lines printed
 // HT Capabilities element of the association request: 20 MHz, SM power save
 // disabled, short guard interval, no STBC, LDPC or greenfield, maximum
 // A-MSDU 3839 bytes; A-MPDU up to 16383 bytes, no MPDU spacing (the block ack
@@ -275,7 +267,6 @@ static void Advertisement(const WifiMacRxView_t *pView)
 	unsigned weakest;
 	bool validRates = true;
 	uint8_t rate;
-	uint8_t erp;
 	WIFI_MAC_RATE code;
 
 	if (WifiMacAdvertisement(p, pView->Length, &advertisement) != WIFI_MAC_FRAME_VALID ||
@@ -288,14 +279,7 @@ static void Advertisement(const WifiMacRxView_t *pView)
 		!memcmp(advertisement.Bssid, s_Peer.Public.Bssid, 6))
 	{
 		s_LastBeacon = Esp32WifiTime();
-		// With protection the station sends no OFDM or HT frame
-		erp = ErpElement(p, pView->Length);
-		if ((erp ^ s_Peer.Erp) & 2)
-		{
-			SysLogPrintf(SysLogGet(), "Wi-Fi AP protection %s\r\n", (erp & 2) ? "on" : "off");
-		}
-		s_Peer.Erp = erp;
-		Esp32WifiFrameErp(erp);
+		Esp32WifiFrameErp(ErpElement(p, pView->Length));
 		// The AP can change its WMM parameters at any beacon
 		wmm = WmmElement(p, pView->Length);
 		if (wmm)
@@ -452,7 +436,6 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 	size_t pos;
 	unsigned tid;
 	unsigned size;
-	int reply;
 	bool shortGi = false;
 	const uint8_t *wmm = nullptr;
 
@@ -512,15 +495,10 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 			wmm = nullptr;
 		}
 		Esp32WifiFrameAssociated(wmm != nullptr, wmm ? mcs : 0, shortGi, ampdu);
-		s_TxLogged = {};
-		s_AmpduLogged = 0;
 		if (wmm)
 		{
 			Esp32WifiFrameWmm(wmm);
 		}
-		SysLogPrintf(SysLogGet(), "Wi-Fi associated: AID=%u %s%s\r\n", s_Aid,
-			!wmm || !mcs ? "legacy" : shortGi ? "HT 20 MHz, WMM, short GI" : "HT 20 MHz, WMM",
-			(s_Peer.Erp & 2) ? ", AP protection" : "");
 		s_State = STA_WPA;
 		s_Deadline = (uint64_t)Esp32WifiTime() + STA_HANDSHAKE_US;
 		s_LastBeacon = Esp32WifiTime();
@@ -558,11 +536,6 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 		if (!Esp32WifiFrameManagement(13, action, sizeof(action), s_Peer.bPmf) && size)
 		{
 			Esp32WifiFrameBlockAckEnd(tid);
-			size = 0;
-		}
-		if (size)
-		{
-			SysLogPrintf(SysLogGet(), "Wi-Fi block ack: TID %u, buffer size %u\r\n", tid, size);
 		}
 	}
 	else if (subtype == 13 && Length >= 33 && body[0] == 3 && body[1] == 1 &&
@@ -570,15 +543,7 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 	{
 		// ADDBA response to the request of the station for the QoS data it
 		// sends: dialog token, status, block ack parameters, timeout
-		reply = Esp32WifiFrameBlockAckReply(body[2], Le16(body + 3), Le16(body + 5));
-		if (reply > 0)
-		{
-			SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU send: TID 0, buffer size %d\r\n", reply);
-		}
-		else if (reply == 0)
-		{
-			SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU send refused: status %u\r\n", Le16(body + 3));
-		}
+		(void)Esp32WifiFrameBlockAckReply(body[2], Le16(body + 3), Le16(body + 5));
 	}
 	else if (subtype == 13 && Length >= 30 && body[0] == 3 && body[1] == 2 &&
 		Esp32WifiStaAssociated() && (!s_Peer.bPmf || Protected))
@@ -586,13 +551,13 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 		// DELBA: parameters with the initiator in bit 11 and the TID in bits
 		// 15:12. As initiator the AP ends the agreement in which it sends,
 		// as recipient the one in which the station sends.
-		if ((body[3] & 8) && Esp32WifiFrameBlockAckEnd(body[3] >> 4))
+		if (body[3] & 8)
 		{
-			SysLogPrintf(SysLogGet(), "Wi-Fi block ack ended: TID %u\r\n", body[3] >> 4);
+			(void)Esp32WifiFrameBlockAckEnd(body[3] >> 4);
 		}
-		else if (!(body[3] & 8) && Esp32WifiFrameBlockAckSentEnd(body[3] >> 4))
+		else
 		{
-			SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU send ended: TID %u\r\n", body[3] >> 4);
+			(void)Esp32WifiFrameBlockAckSentEnd(body[3] >> 4);
 		}
 	}
 	else if (subtype == 13 && s_Peer.bPmf && Protected && Length >= 28 && body[0] == 8)
@@ -738,66 +703,6 @@ static bool SendAssociation(void)
 	return Esp32WifiFrameManagement(0, body, length, false);
 }
 
-// The first A-MPDUs one by one with their block ack, then the transmit and
-// receive counters when the station counters changed
-static void TxLog(uint64_t Now)
-{
-	const Esp32WifiFrameStats_t *stats = Esp32WifiFrameStats();
-	const WifiMacPacketStats_t *mac = WifiMacPacketStats();
-	const Esp32WifiAmpduDetail_t *detail;
-
-	while (s_AmpduLogged < ESP32_WIFI_AMPDU_DETAIL && stats->Detail[s_AmpduLogged].Count)
-	{
-		detail = &stats->Detail[s_AmpduLogged];
-		s_AmpduLogged++;
-		if (detail->bAnswered)
-		{
-			SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU %u: %u MPDUs from %u, block ack %u %08x%08x\r\n",
-				s_AmpduLogged, detail->Count, detail->Start, detail->Ssn,
-				(unsigned)(detail->Bitmap >> 32), (unsigned)detail->Bitmap);
-		}
-		else
-		{
-			SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU %u: %u MPDUs from %u, no block ack, result %08x\r\n",
-				s_AmpduLogged, detail->Count, detail->Start, (unsigned)detail->Result);
-		}
-	}
-	if (Now < s_TxLogTime || !memcmp(&s_TxLogged, stats, STA_TX_LOG_SIZE))
-	{
-		return;
-	}
-	s_TxLogTime = Now + STA_TX_LOG_US;
-	memcpy(&s_TxLogged, stats, STA_TX_LOG_SIZE);
-	SysLogPrintf(SysLogGet(), "Wi-Fi TX: %u frames, %u A-MPDU with %u MPDUs, %u in block ack, "
-		"%u without block ack, %u block ack requests, %u given up, %u refused\r\n",
-		(unsigned)stats->Sent, (unsigned)stats->Ampdu, (unsigned)stats->AmpduMpdu,
-		(unsigned)stats->AmpduAcked, (unsigned)stats->AmpduMissed, (unsigned)stats->Bar,
-		(unsigned)stats->GivenUp, (unsigned)stats->Refused);
-	SysLogPrintf(SysLogGet(), "Wi-Fi TX rate %02x; alone with others waiting: %u rate, "
-		"%u window (start %u, first %u), %u queue end, %u other\r\n",
-		stats->Rate, (unsigned)stats->AloneRate, (unsigned)stats->AloneWindow,
-		stats->Window, stats->First, (unsigned)stats->AloneEnd, (unsigned)stats->AloneOther);
-	// MAC counters are from the start of the packet engine
-	SysLogPrintf(SysLogGet(), "Wi-Fi RX: MAC %u frames, %u unreadable, %u bad state, "
-		"%u buffers full, %u restarts; IP %u in, %u out; dropped %u behind window, %u twice, %u old PN\r\n",
-		(unsigned)mac->RxFrames, (unsigned)mac->RxBadHeader, (unsigned)mac->RxBadState,
-		(unsigned)mac->RxExhaustions, (unsigned)mac->RxRestarts, (unsigned)stats->RxData,
-		(unsigned)stats->TxData, (unsigned)stats->RxOld, (unsigned)stats->RxRepeat,
-		(unsigned)stats->RxReplay);
-	// Board checks. Queue: a frame refused fails it; it is reached once the
-	// queue had no room for a data frame.
-	SysLogPrintf(SysLogGet(), "Wi-Fi queue check: %u received held, %u to send waited "
-		"(%u without room), %u refused: %s\r\n",
-		(unsigned)stats->RxHeld, (unsigned)stats->TxWait, (unsigned)stats->TxWaitFull,
-		(unsigned)stats->Refused, stats->Refused ? "FAIL" :
-		stats->RxHeld || stats->TxWait ? "PASS" : "not reached");
-	// Long A-MPDUs: one with every MPDU in its block ack passes it
-	SysLogPrintf(SysLogGet(), "Wi-Fi A-MPDU check: %u over %u bytes, %u with every MPDU "
-		"in the block ack: %s\r\n",
-		(unsigned)stats->AmpduLong, (unsigned)ESP32_WIFI_AMPDU_CHECK, (unsigned)stats->AmpduLongFull,
-		stats->AmpduLongFull ? "PASS" : stats->AmpduLong ? "FAIL" : "not reached");
-}
-
 bool Esp32WifiStaPending(void)
 {
 	return s_Status.bOwned && (s_Failure || s_PublishLink || s_QueryStart ||
@@ -839,10 +744,6 @@ void Esp32WifiStaProcess(void)
 		return;
 	}
 	Esp32WifiFrameProcess();
-	if (s_State == STA_ONLINE)
-	{
-		TxLog(now);
-	}
 	if (s_Leaving)
 	{
 		Esp32WifiLink(s_pDev, false);

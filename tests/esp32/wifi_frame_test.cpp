@@ -46,7 +46,6 @@ static uint8_t *s_PendingFrame;
 static bool s_Room = true;
 static bool s_ProcessFrees;
 static int s_Waits;
-static int s_Held;
 static const uint8_t s_Mac[] = {2, 1, 2, 3, 4, 5};
 static char s_Log[8192];
 static unsigned s_LogSize;
@@ -102,11 +101,6 @@ bool Esp32WifiFrameTxWait(uint32_t TimeoutUs)
 	assert(TimeoutUs == 5000);
 	s_Waits++;
 	return s_Room;
-}
-
-void Esp32WifiFrameRxHeld(void)
-{
-	s_Held++;
 }
 
 void Esp32PhyMac(uint8_t *pMac)
@@ -197,13 +191,12 @@ int main(void)
 	assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == 64);
 	assert(!s_PendingFrame && !memcmp(frame, rx, 64));
 	// A frame for IP stays while the transmit queue has no room for its
-	// reply, counted once. A freed block reports it again only when a data
-	// frame then fits; nothing is reported with no frame kept.
+	// reply. A freed block reports it again only when a data frame then fits;
+	// nothing is reported with no frame kept.
 	s_Room = false;
 	Receive(frame, 64);
 	received = s_Received;
 	assert(!DeviceIntrfRx(dev, 0, rx, sizeof(rx)) && !DeviceIntrfRx(dev, 0, rx, sizeof(rx)));
-	assert(s_Held == 1);
 	Esp32WifiTxFreed();
 	assert(s_Received == received);
 	s_Room = true;
@@ -211,19 +204,19 @@ int main(void)
 	assert(s_Received == received + 1);
 	assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == 64 && !memcmp(frame, rx, 64));
 	Esp32WifiTxFreed();
-	assert(s_Received == received + 1 && s_Held == 1);
+	assert(s_Received == received + 1);
 	// Foreground work that frees the queue lets the frame go in the same call
 	s_Room = false;
 	s_ProcessFrees = true;
 	Receive(frame, 64);
-	assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == 64 && s_Held == 1);
+	assert(DeviceIntrfRx(dev, 0, rx, sizeof(rx)) == 64);
 	// A frame from IP waits for room first; the station refuses it or not
 	waits = s_Waits;
 	assert(DeviceIntrfTx(dev, 0, frame, 64) == 64 && s_Waits == waits + 1);
 	// A link loss drops the kept frame with the others
 	s_Room = false;
 	Receive(frame, 64);
-	assert(!DeviceIntrfRx(dev, 0, rx, sizeof(rx)) && s_Held == 2);
+	assert(!DeviceIntrfRx(dev, 0, rx, sizeof(rx)));
 	Esp32WifiLink(&sta, false);
 	Esp32WifiLink(&sta, true);
 	s_Room = true;

@@ -377,35 +377,20 @@ ESP32-C6-DevKitC-1-N8.
   OFDM response rates of MCS 0 to 7 work. Final words after MCS 7:
   `+1488` `02017000`, `+14AC` `14141212`, `+14BC` `00400244`, `+D6C`
   `016150DC`.
-- `WifiHttpServer`, 2026-12-22, access point on channel 11: associated with
-  HT and WMM (`Wi-Fi associated: AID=20 HT 20 MHz, WMM`), key exchange and
-  DHCP over QoS data, CCMP of QoS data by the MAC in both directions.
-  `ping -c 100 -s 1400`: 100 of 100 replies, 5.1 to 16.2 ms, average
-  10.0 ms (5.3 to 23.1 ms, average 10.8 ms, with 802.11b/g rates). The
-  console does not show the rate of received frames, so the ping does not
-  tell at which rate the access point sent.
-- The same, 2026-12-22, after received frames that fit in one DMA buffer
-  were read in place and transmit stopped zeroing the whole DMA buffer:
-  page and LED button work, `ping -c 100 -s 1400` 100 of 100, 5.4 to
-  21.6 ms, average 10.7 ms.
-- The same, 2026-12-22, with the access point's WMM channel access: HT and
-  WMM association, DHCP; `ping -c 100 -s 1400` 100 of 100, 5.1 to 101 ms
-  (one reply at 101 ms, the others at most 25 ms), average 11.1 ms;
-  `ping -i 0.01 -c 1000 -s 1400` (100 per second) 1000 of 1000, 4.4 to
-  22.5 ms, average 6.3 ms, median 5.7 ms. At this rate a frame arrives every
-  10 ms and the board answers within about 1 ms, so the receive buffers
-  hold one or two frames, not eight.
-- The same, 2026-12-22, `ping -l 8 -i 0.01 -c 1000 -s 1400` (8 requests at
-  once, then 100 per second). Before 48c3d80c, with 3 places for data frames
-  in the transmit queue: 992 of 1000, the first 3 of the 8 answered and seq 3
-  to 7 lost, and seq 634, 638 and 639 lost while replies took 27 to 62 ms.
-  With the transmit queue on a CFIFO of 8 frames (48c3d80c), clean build:
-  1000 of 1000, 4.3 to 32.8 ms, average 6.8 ms; the replies to the first 8
-  come 18 to 33 ms after the requests, about 2 ms apart. One run of the same
-  change right after flashing lost seq 0 to 5 and nothing after them. lwIP
-  keeps only the newest outgoing packet per address while it waits for the
-  ARP reply (`ARP_QUEUEING` 0), which gives that pattern when the next hop
-  is not yet resolved; it was not seen again.
+- `WifiHttpServer`, 2026-12-22, access point on channel 11: HT and WMM
+  association (AID 20), key exchange and DHCP over QoS data, CCMP of QoS
+  data by the MAC in both directions, the access point's WMM channel access.
+  `ping -c 100 -s 1400`: 100 of 100, average 11.1 ms; `ping -i 0.01 -c 1000
+  -s 1400`: 1000 of 1000, average 6.3 ms; `ping -l 8 -i 0.01 -c 1000 -s 1400`
+  (8 requests at once): 1000 of 1000, average 6.8 ms, with the transmit queue
+  of 8 frames (992 of 1000 with the earlier 3 places for data frames).
+- `WifiStationDemo`, 2026-12-23 and 24, access point on channel 11 asking
+  for ERP protection: HT frames and A-MPDUs after an RTS, block acks for
+  A-MPDUs of up to six MPDUs from MCS 1 to MCS 6 with the short guard
+  interval. Bursts of eight 1400-byte pings (`ping -l 8 -c 8`, 20 times):
+  155 of 160, the 5 lost refused at a full transmit queue; then 160 of 160
+  with received frames held until a place frees and the A-MPDU length at
+  the rate.
 - `WifiHttpServer`, 2026-12-21: DHCP, page and status in a browser, ping with
   small and 1400-byte payloads. With the transmit rate following the ACKs and
   the backoff drawn from the contention window, `ping -c 100 -s 1400`: 100 of

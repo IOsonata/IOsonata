@@ -34,10 +34,8 @@ TX_KEY_ERROR = 0x40c0
 TX_LIFETIME = 0x8000f001
 TX_COLLISION = 0x8000f002
 TX_ATTEMPTS = 7
-# Station counters read with test_frame_stat
-STAT = ('refused', 'held', 'wait', 'wait_full', 'long', 'long_full', 'tx_data', 'end')
 HOOKS = ('test_init', 'test_connect', 'test_key', 'test_pump', 'test_done', 'test_tx_result', 'test_receive',
-         'test_send_now', 'test_complete', 'test_tx_ready', 'test_frame_stat',
+         'test_send_now', 'test_complete', 'test_tx_ready',
          'test_link', 'test_send', 'test_read', 'test_stop', 'test_disconnect', 'test_scan', 'test_scan_results',
          'test_ip_start', 'test_ip_tick', 'test_ip_ready', 'test_ip_address', 'test_ip_udp_open',
          'test_ip_tcp_open', 'test_ip_udp_send', 'test_ip_tcp_send', 'test_ip_udp_read', 'test_ip_tcp_read', 'test_ip_close')
@@ -161,7 +159,6 @@ class Machine:
         assert self.cpu.reg_read(UC_RISCV_REG_PC) == STOP, (name, hex(self.cpu.reg_read(UC_RISCV_REG_PC)))
         self.cpu.context_restore(context)
 
-    def stat(self, name): return self.call('test_frame_stat', STAT.index(name))
     def receive(self, frame):
         plain = self.rx_plain(frame)
         self.put('test_packet', plain)
@@ -330,17 +327,9 @@ def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RA
         resent(m, 1 << 12)
         assert not m.get('test_disconnected')
     m.call('test_done', 0)
-    log = m.get('test_log_len')
     response = header(0x10) + struct.pack('<HHH', 0x431, 0, 0xc001)
     if asked and ht_response: response += AP_WMM + ap_ht
     m.receive(response)
-    text = m.read('test_log_text', m.get('test_log_len'))[log:]
-    expected = b'legacy\r\n'
-    if asked and ht_response:
-        expected = b'HT 20 MHz, WMM, short GI\r\n' if ap_ht[2] & 0x20 else b'HT 20 MHz, WMM\r\n'
-    if erp is not None and erp & 2:
-        expected = expected[:-2] + b', AP protection\r\n'
-    assert b'Wi-Fi associated: AID=1 ' + expected in text, text
     assert m.call('test_link') == 0
 
 
@@ -668,9 +657,7 @@ def rate_check(elf):
     assert m.get('test_protect') == 0x100 | R11S
     handshake(m)
     run(m, R12, 1)
-    log = m.get('test_log_len')
     m.receive(beacon(rates=RATES_G, erp=0))
-    assert m.read('test_log_text', m.get('test_log_len'))[log:] == b'Wi-Fi AP protection off\r\n'
     assert m.get('test_protect') == 0
     run(m, R12, 1)
     m.receive(beacon(rates=RATES_G, erp=6))
@@ -891,9 +878,6 @@ def queue_check(elf):
     def payload():
         return plaintext(m.tx(), ptk[32:])[1]
 
-    def log():
-        return m.read('test_log_text', m.get('test_log_len'))
-
     accepted = [put(n) for n in range(7)]
     assert accepted == [74] * 7, accepted
     # The eighth waits for a block while the first one is in the MAC. None
@@ -902,16 +886,12 @@ def queue_check(elf):
     start = m.now
     assert put(7) == 0
     assert 5000 <= m.now - start < 6000, m.now - start
-    assert [m.stat(s) for s in ('wait', 'wait_full', 'refused')] == [1, 1, 1]
-    m.advance(2000001)
-    assert b'Wi-Fi queue check: 0 received held, 1 to send waited (1 without room), 1 refused: FAIL\r\n' in log(), log()
     # The completion comes in the MAC interrupt during the wait: the frame
     # takes the block it frees, and the next one goes to the MAC
     m.irq = [3, 'test_complete', 0]
     start = m.now
     assert put(7) == 74
     assert m.irq is None and m.now - start < 1000, m.now - start
-    assert [m.stat(s) for s in ('wait', 'wait_full', 'refused')] == [2, 1, 1]
     for n in range(1, 8):
         assert payload() == b'\xaa\xaa\x03\0\0\0\x08\0' + bytes([n]) * 60, n
         m.call('test_done', 0)
@@ -921,7 +901,6 @@ def queue_check(elf):
     assert [put(n, 'test_send_now') for n in range(10, 17)] == [74] * 7
     start = m.now
     assert put(17, 'test_send_now') == 0 and m.now == start
-    assert [m.stat(s) for s in ('wait', 'wait_full', 'refused')] == [2, 1, 2]
     m.put('test_key_pending', struct.pack('<I', 0))
     m.call('test_pump')
     for n in range(10, 17):
@@ -967,10 +946,8 @@ def ba_check(elf):
     associate(m, rates=RATES_G, ht=True)
     ptk, _ = handshake(m, qos=True)
     key = ptk[32:]
-    log = m.get('test_log_len')
     assert addba(0, 100) == bytes([3, 1, 1, 0, 0, 0x82, 0x01, 0, 0])
     assert m.get('test_ba_mask') == 1 and m.get('test_ba_ssn') == 100
-    assert b'Wi-Fi block ack: TID 0, buffer size 6\r\n' in m.read('test_log_text', m.get('test_log_len'))[log:]
     # Immediate block ack only
     assert addba(7, 0, token=9, policy=0)[3] == 37 and m.get('test_ba_mask') == 1
     # In order, out of order, sent again
@@ -980,12 +957,6 @@ def ba_check(elf):
     m.receive(qos(102, 3)); assert got() == []
     m.receive(qos(104, 5)); m.receive(qos(104, 5)); assert got() == []
     m.receive(qos(103, 4)); assert got() == [103, 104]
-    # Console: five frames to IP, 104 dropped as kept twice, 102 sent again
-    # after its release dropped by its packet number
-    m.advance(2100000)
-    text = m.read('test_log_text', m.get('test_log_len'))
-    rx = text[text.rindex(b'Wi-Fi RX: '):]
-    assert rx.split(b'\r\n')[0].endswith(b'IP 5 in, 0 out; dropped 0 behind window, 1 twice, 1 old PN'), rx
     # Nothing kept: nothing to wait for
     m.advance(150000)
     m.receive(qos(105, 6)); assert got() == [105]
@@ -1043,10 +1014,8 @@ def ba_check(elf):
     # One for an agreement of the station (initiator 0) is not for this one.
     m.receive(header(0xd0) + bytes([3, 2]) + struct.pack('<HH', 0x0000, 37))
     assert m.get('test_ba_mask') == 3
-    log = m.get('test_log_len')
     m.receive(header(0xd0) + bytes([3, 2]) + struct.pack('<HH', 0x0800, 37))
     assert got() == [45] and m.get('test_ba_mask') == 2
-    assert b'Wi-Fi block ack ended: TID 0\r\n' in m.read('test_log_text', m.get('test_log_len'))[log:]
     # A new pairwise key: frames kept with the old one give nothing
     m.receive(qos(22, 50, tid=5)); assert got() == []
     newkey = bytes(range(0x40, 0x50))
@@ -1154,9 +1123,6 @@ def ampdu_check(elf):
         got = mpdus()
         block_ack(got[0][0], *[g[0] for g in got])
 
-    def logged(start):
-        return m.read('test_log_text', m.get('test_log_len'))[start:]
-
     def addba_response(token=1, status=0, size=64, protect=None):
         body = bytes([3, 1, token]) + struct.pack('<HHH', status, 2 | size << 6, 0)
         m.receive(ccmp(header(0x40d0), body, key, protect) if protect else header(0xd0) + body)
@@ -1182,14 +1148,13 @@ def ampdu_check(elf):
         assert m.get('test_tx_rate') == R1 and m.get('test_tx_aifsn') == 2
         m.call('test_done', 0)
         assert m.tx()[0] == 0x88 and seq(m.tx()) == 3  # Alone until the response
-        log = m.get('test_log_len')
         if pmf:
-            addba_response(size=size)  # Unprotected under PMF: not taken
-            assert b'A-MPDU' not in logged(log)
+            # Unprotected under PMF: not taken, or this refusal would end the
+            # agreement before the protected answer
+            addba_response(status=37)
             addba_response(size=size, protect=1)
         else:
             addba_response(size=size)
-        assert (b'Wi-Fi A-MPDU send: TID 0, buffer size %d\r\n' % min(size, 8)) in logged(log), logged(log)
         m.call('test_done', 0)
         assert seq(m.tx()) == 4  # The only one waiting: alone
         m.call('test_done', 0)
@@ -1200,7 +1165,6 @@ def ampdu_check(elf):
     # packet numbers in that order, the duration of a block ack at the rate,
     # the spacing of the AP (4 us, code 5) at the rate, AC_BE.
     start()
-    log = m.get('test_log_len')
     align()
     send(10)
     for n in range(11, 16):
@@ -1216,9 +1180,6 @@ def ampdu_check(elf):
     assert m.get('test_tx_aifsn') == 3 and m.get('test_tx_backoff') < 16
     block_ack(first, *range(first, first + 5))
     assert empty() and sends() == 1
-    # Console: each of the first A-MPDUs with its block ack, then the counters
-    assert (b'Wi-Fi A-MPDU 1: 5 MPDUs from %d, block ack %d 000000000000001f\r\n' % (first, first)) in logged(log), logged(log)
-    assert b'Wi-Fi TX: ' in logged(0) and b'Wi-Fi TX rate ' in logged(0), logged(0)
     # Part acknowledged: the others again, with the Retry bit, their sequence
     # and packet numbers; the acknowledged ones not again
     align()
@@ -1235,8 +1196,6 @@ def ampdu_check(elf):
     assert [g[:3] for g in again] == [g[:3] for g in got[1::2]] and all(g[3] for g in again)
     block_ack(s + 1, s + 1, s + 3)
     assert empty()
-    assert (b'Wi-Fi A-MPDU 2: 4 MPDUs from %d, block ack %d 0000000000000005\r\n' % (s, s)) in logged(log)
-    assert (b'Wi-Fi A-MPDU 3: 2 MPDUs from %d, block ack %d 0000000000000005\r\n' % (s + 1, s + 1)) in logged(log)
     # Not answered: all again with the Retry bit. A block ack for other
     # sequence numbers acknowledges none of them: after two transmissions at
     # the rate, the frames go at the rate below (AARF ladder): in an A-MPDU at
@@ -1250,7 +1209,6 @@ def ampdu_check(elf):
     got = mpdus()
     rate = m.get('test_tx_rate')
     m.call('test_tx_result', TX_NO_ACK)
-    assert (b'Wi-Fi A-MPDU 4: 3 MPDUs from %d, no block ack, result %08x\r\n' % (s, TX_NO_ACK)) in logged(log), logged(log)
     again = mpdus()
     assert sends() == 5 and [g[:2] for g in again] == [g[:2] for g in got] and all(g[3] for g in again)
     block_ack(s + 100, s + 100)
@@ -1303,9 +1261,8 @@ def ampdu_check(elf):
     # Longest A-MPDU: the vendor limit at the rate, here above MCS 1 after the
     # frames acknowledged (9600 bytes at MCS 2, more above it). With 1500
     # bytes of IP each MPDU takes a subframe of 1560 bytes: the six that wait,
-    # 9358 bytes, above the 8000 of the console check. Not answered, it fails
-    # the check; the same MPDUs again in a full block ack pass it.
-    assert b'Wi-Fi A-MPDU check: 0 over 8000 bytes, 0 with every MPDU in the block ack: not reached\r\n' in logged(0)
+    # 9358 bytes, above the 8000 the station took before. Not answered, the
+    # same MPDUs go again.
     align()
     send(50)
     for n in range(51, 57):
@@ -1317,15 +1274,8 @@ def ampdu_check(elf):
     before = sends()
     m.call('test_tx_result', TX_NO_ACK)
     assert [g[:2] for g in mpdus()] == [g[:2] for g in got] and sends() == before + 1
-    assert (m.stat('long'), m.stat('long_full')) == (1, 0)
-    log = m.get('test_log_len')
-    m.advance(2000001)
-    assert b'Wi-Fi A-MPDU check: 1 over 8000 bytes, 0 with every MPDU in the block ack: FAIL\r\n' in logged(log), logged(log)
     all_acked()
-    assert empty() and (m.stat('long'), m.stat('long_full')) == (2, 1)
-    log = m.get('test_log_len')
-    m.advance(2000001)
-    assert b'Wi-Fi A-MPDU check: 2 over 8000 bytes, 1 with every MPDU in the block ack: PASS\r\n' in logged(log), logged(log)
+    assert empty()
     # The A-MPDU ends where the queue memory wraps
     align(5)
     send(60)
@@ -1349,9 +1299,7 @@ def ampdu_check(elf):
     all_acked()
     # The AP ends the agreement (DELBA as recipient, initiator bit clear):
     # frames go one by one, and the station does not ask again
-    log = m.get('test_log_len')
     m.receive(header(0xd0) + bytes([3, 2]) + struct.pack('<HH', 0x0000, 37))
-    assert b'Wi-Fi A-MPDU send ended: TID 0\r\n' in logged(log)
     before = sends()
     for n in range(70, 74):
         send(n)
@@ -1421,16 +1369,12 @@ def ampdu_check(elf):
         m.call('test_done', 0)
         assert m.tx()[0] == 0xd0
         m.call('test_done', 0)
-        log = m.get('test_log_len')
         if status:
             addba_response(token=2)  # Another dialog token: not the answer
-            assert b'A-MPDU' not in logged(log)
             addba_response(status=status)
-            assert b'Wi-Fi A-MPDU send refused: status 37\r\n' in logged(log)
         else:
             m.advance(1000001)
             addba_response()  # Too late
-            assert b'A-MPDU' not in logged(log)
         m.call('test_done', 0)
         for n in range(10, 14):
             send(n)
@@ -1631,9 +1575,9 @@ def ip_connect(m, peer):
 def burst_check(elf):
     # Eight echo requests arrive close together, as from ping -l 8, while the
     # reply to the first one is in the MAC. Seven replies fill the transmit
-    # queue; the eighth request stays in the interface, counted as held, until
-    # the completion in the MAC interrupt frees a block and reports it. Its
-    # reply then goes too: none is refused.
+    # queue; the eighth request stays in the interface until the completion in
+    # the MAC interrupt frees a block and reports it. Its reply then goes too:
+    # none is refused.
     import wifi_protocol_peer as ip
     m = Machine(elf)
     associate(m)
@@ -1644,30 +1588,23 @@ def burst_check(elf):
     # move
     m.put('test_radio_auto', struct.pack('<I', 0))
     m.tick = 100
-    sent = m.stat('tx_data')
     for n in range(8):
         peer.deliver(ip.echo_request(n, bytes([n]) * 64))
     assert [r[0] for r in peer.peer.replies] == [0]
-    assert m.stat('tx_data') == sent + 7 and m.stat('held') == 1 and m.stat('refused') == 0
-    # The completion frees a block: the kept request goes to IP at its next
-    # pass, and its reply is queued before the queue drains
+    # The completion frees a block and reports the kept request: IP takes it
+    # at its next pass. The queue then drains with no other pass of IP, so
+    # the eighth reply is there only if that pass took the request.
     m.call('test_complete', 0)
     assert [r[0] for r in peer.peer.replies] == [0, 1]
     m.call('test_pump')
-    assert m.stat('tx_data') == sent + 8
-    while m.call('test_tx_ready') == 0:
+    for _ in range(7):
         m.call('test_complete', 0)
-        m.call('test_pump')
     assert peer.peer.replies == [(n, bytes([n]) * 64) for n in range(8)]
-    assert [m.stat(s) for s in ('held', 'wait', 'refused')] == [1, 0, 0]
-    log = m.get('test_log_len')
-    m.advance(2000001)
-    text = m.read('test_log_text', m.get('test_log_len'))[log:]
-    assert b'Wi-Fi queue check: 1 received held, 0 to send waited (0 without room), 0 refused: PASS\r\n' in text, text
+    assert m.call('test_tx_ready') == 1
     m.put('test_radio_auto', struct.pack('<I', 1))
     assert m.call('test_ip_close') == 1
     print('Echo burst through lwIP: seven replies fill the queue, the eighth request held until the '
-          'MAC interrupt frees a block, eight replies, none refused PASS')
+          'MAC interrupt frees a block, eight replies PASS')
 
 
 def ip_check(elf, ip_start=False, ht=False):

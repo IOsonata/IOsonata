@@ -507,16 +507,6 @@ unsigned test_tx_ready(void)
 {
 	return s_Dev.DevIntrf.bTxReady;
 }
-// Station counters (Esp32WifiFrameStats), in the order of STAT in
-// run_wifi_native.py
-unsigned test_frame_stat(unsigned Which)
-{
-	const Esp32WifiFrameStats_t *stats = Esp32WifiFrameStats();
-	const uint32_t values[] = {stats->Refused, stats->RxHeld, stats->TxWait, stats->TxWaitFull,
-		stats->AmpduLong, stats->AmpduLongFull, stats->TxData, stats->AloneEnd};
-
-	return Which < sizeof(values) / sizeof(values[0]) ? values[Which] : 0;
-}
 void test_done(unsigned Failed)
 {
 	Complete(Failed ? 0x1000 : 0);

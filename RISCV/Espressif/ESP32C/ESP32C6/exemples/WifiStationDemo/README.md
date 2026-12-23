@@ -56,35 +56,21 @@ A connection prints `Connected: <SSID> channel=<n>; waiting for DHCP`, then
 automatic reconnect: use `r`. A connection or a DHCP request that takes more
 than 30 seconds is reported as a timeout.
 
-The library itself prints failures: a refused authentication or
+The library itself prints only failures: a refused authentication or
 association, no usable access point for the SSID, or a MAC fault with its
-register dump. While connected it also prints its transmit and receive
-counters (`Wi-Fi TX:`, `Wi-Fi TX rate`, `Wi-Fi RX:`) when they change, at
-most every 2 s, the first six A-MPDUs with their block ack, and two board
-checks with their result:
-
-- `Wi-Fi queue check: <n> received held, <n> to send waited (<n> without
-  room), <n> refused: PASS`. FAIL when a frame from IP was refused because
-  the transmit queue was full; `not reached` until the queue was full once.
-- `Wi-Fi A-MPDU check: <n> over 8000 bytes, <n> with every MPDU in the block
-  ack: PASS`. PASS once the access point received an A-MPDU over 8000 bytes
-  whole, FAIL when such A-MPDUs were sent and none was; `not reached` while
-  the rate is below MCS 3, where no A-MPDU is that long.
+register dump.
 
 ## Board checks
 
 Run on an ESP32-C6-DevKitC-1-N8 on 2026-12-21: scan, association, WPA2 key
 exchange and DHCP, with an access point without PMF. On 2026-12-24 the
-bursts of step 1 had 160 of 160 replies, with both check lines PASS. Still to
-run, with a Release build:
+bursts of step 1 had 160 of 160 replies. Still to run, with a Release build:
 
 1. Connect and wait for the address. Ping it from the same network: 20
    requests with a small payload, then 20 with a 1400-byte payload.
    Then bursts of eight 1400-byte requests, from a computer on the same
    access point: `for i in $(seq 20); do sudo ping -q -l 8 -c 8 -i 0.01 -s
-   1400 <address>; done` (macOS). Every burst should have 8 of 8 replies,
-   and the queue check line PASS. With an 802.11n access point, the A-MPDU
-   check line should show PASS once the rate is MCS 3 or above.
+   1400 <address>; done` (macOS). Every burst should have 8 of 8 replies.
 2. `d`, then `r`, five times, with a ping after each connection.
 3. Wrong password: a disconnection reason or the connection timeout.
 4. Switch the access point off and on: disconnection is reported; `r`
