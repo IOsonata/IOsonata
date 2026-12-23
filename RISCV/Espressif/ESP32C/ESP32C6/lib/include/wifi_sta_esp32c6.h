@@ -56,7 +56,7 @@ int Esp32WifiFrameBlockAckReply(uint8_t Token, uint16_t Status, uint16_t Params)
 // The AP ends the agreement for the QoS data of TID that the station sends.
 // False if there is none.
 bool Esp32WifiFrameBlockAckSentEnd(unsigned Tid);
-// Transmit counters of the station from the association, for the console.
+// Counters of the station from the association, for the console.
 // Detail: the first ESP32_WIFI_AMPDU_DETAIL A-MPDUs, filled at completion.
 #define ESP32_WIFI_AMPDU_DETAIL 6
 typedef struct {
@@ -81,6 +81,11 @@ typedef struct {
 	uint32_t AloneWindow;	// the first one is outside the agreement window
 	uint32_t AloneEnd;		// the first one is the last block of the queue memory
 	uint32_t AloneOther;	// the second one cannot join (kind, window or length)
+	uint32_t TxData;		// Frames taken from the IP layer
+	uint32_t RxData;		// Frames given to the IP layer
+	uint32_t RxOld;			// QoS data before the receive window, dropped
+	uint32_t RxRepeat;		// QoS data already kept in the window, dropped
+	uint32_t RxReplay;		// Packet number not above the last one, dropped
 	uint16_t Window;		// Window start and sequence number of the first frame,
 	uint16_t First;			// at the last AloneWindow
 	uint8_t Rate;			// WIFI_MAC_RATE of the last data frame sent

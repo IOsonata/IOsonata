@@ -729,11 +729,12 @@ static bool SendAssociation(void)
 	return Esp32WifiFrameManagement(0, body, length, false);
 }
 
-// The first A-MPDUs one by one with their block ack, then the transmit
-// counters when they changed
+// The first A-MPDUs one by one with their block ack, then the transmit and
+// receive counters when the station counters changed
 static void TxLog(uint64_t Now)
 {
 	const Esp32WifiFrameStats_t *stats = Esp32WifiFrameStats();
+	const WifiMacPacketStats_t *mac = WifiMacPacketStats();
 	const Esp32WifiAmpduDetail_t *detail;
 
 	while (s_AmpduLogged < ESP32_WIFI_AMPDU_DETAIL && stats->Detail[s_AmpduLogged].Count)
@@ -767,6 +768,13 @@ static void TxLog(uint64_t Now)
 		"%u window (start %u, first %u), %u queue end, %u other\r\n",
 		stats->Rate, (unsigned)stats->AloneRate, (unsigned)stats->AloneWindow,
 		stats->Window, stats->First, (unsigned)stats->AloneEnd, (unsigned)stats->AloneOther);
+	// MAC counters are from the start of the packet engine
+	SysLogPrintf(SysLogGet(), "Wi-Fi RX: MAC %u frames, %u unreadable, %u bad state, "
+		"%u buffers full, %u restarts; IP %u in, %u out; dropped %u behind window, %u twice, %u old PN\r\n",
+		(unsigned)mac->RxFrames, (unsigned)mac->RxBadHeader, (unsigned)mac->RxBadState,
+		(unsigned)mac->RxExhaustions, (unsigned)mac->RxRestarts, (unsigned)stats->RxData,
+		(unsigned)stats->TxData, (unsigned)stats->RxOld, (unsigned)stats->RxRepeat,
+		(unsigned)stats->RxReplay);
 }
 
 bool Esp32WifiStaPending(void)

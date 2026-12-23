@@ -889,6 +889,12 @@ def ba_check(elf):
     m.receive(qos(102, 3)); assert got() == []
     m.receive(qos(104, 5)); m.receive(qos(104, 5)); assert got() == []
     m.receive(qos(103, 4)); assert got() == [103, 104]
+    # Console: five frames to IP, 104 dropped as kept twice, 102 sent again
+    # after its release dropped by its packet number
+    m.advance(2100000)
+    text = m.read('test_log_text', m.get('test_log_len'))
+    rx = text[text.rindex(b'Wi-Fi RX: '):]
+    assert rx.split(b'\r\n')[0].endswith(b'IP 5 in, 0 out; dropped 0 behind window, 1 twice, 1 old PN'), rx
     # Nothing kept: nothing to wait for
     m.advance(150000)
     m.receive(qos(105, 6)); assert got() == [105]
