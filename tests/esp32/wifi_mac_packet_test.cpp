@@ -64,6 +64,7 @@ typedef enum {
 typedef struct {
 	WIFI_MAC_RATE Rate;
 	const char *pName;
+	bool bRts;		// After an RTS at 1 Mbps (WifiMacPacketProtection)
 } PacketTestRate_t;
 
 static UARTDev_t s_Uart;
@@ -135,6 +136,10 @@ static const PacketTestRate_t s_Rates[] = {
 	{WIFI_MAC_RATE_MCS2_SGI, "MCS2 SGI 21.7"}, {WIFI_MAC_RATE_MCS3_SGI, "MCS3 SGI 28.9"},
 	{WIFI_MAC_RATE_MCS4_SGI, "MCS4 SGI 43.3"}, {WIFI_MAC_RATE_MCS5_SGI, "MCS5 SGI 57.8"},
 	{WIFI_MAC_RATE_MCS6_SGI, "MCS6 SGI 65"}, {WIFI_MAC_RATE_MCS7_SGI, "MCS7 SGI 72.2"},
+	// An ACK here also means the AP answered the RTS with a CTS
+	{WIFI_MAC_RATE_12M, "12 after RTS", true}, {WIFI_MAC_RATE_54M, "54 after RTS", true},
+	{WIFI_MAC_RATE_MCS3_SGI, "MCS3 SGI 28.9 after RTS", true},
+	{WIFI_MAC_RATE_MCS7_SGI, "MCS7 SGI 72.2 after RTS", true},
 };
 static volatile uint8_t s_RateAcks[sizeof(s_Rates) / sizeof(s_Rates[0])];
 static uint8_t s_RateResponses[sizeof(s_Rates) / sizeof(s_Rates[0])];
@@ -364,6 +369,7 @@ static bool BeginRate(void)
 	frame[2] = (uint8_t)duration;
 	frame[3] = (uint8_t)(duration >> 8);
 	s_PhaseStart = WifiMacPacketCycles();
+	WifiMacPacketProtection(s_Rates[s_RateIndex].bRts, WIFI_MAC_RATE_1M);
 	return WifiMacPacketTx(frame, length, true, false, rate, 7, 2);
 }
 
@@ -494,6 +500,7 @@ bool AppCheckStatus(void)
 				acked += s_RateAcks[i] != 0;
 			}
 			SysLogPrintf(SysLogGet(), "RATE SWEEP ACK at %u of %u rates\r\n", acked, s_RateIndex);
+			WifiMacPacketProtection(false, WIFI_MAC_RATE_1M);
 			Finish();
 		}
 		else if (!BeginRate())

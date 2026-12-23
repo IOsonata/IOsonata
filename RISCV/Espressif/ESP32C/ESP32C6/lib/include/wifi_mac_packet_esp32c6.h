@@ -119,6 +119,12 @@ bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool bCcmp
 bool WifiMacPacketBlockAck(uint16_t *pSsn, uint64_t *pBitmap);
 // The transmit memory and its size, WIFI_MAC_TX_QUEUE_BYTES, 4-byte aligned
 uint8_t *WifiMacPacketTxMemory(size_t *pSize);
+// Protection, as asked by the ERP element of the AP: with bOn, each frame or
+// A-MPDU at an OFDM or HT rate goes after an RTS at Rate and the CTS of the
+// receiver, so that DSSS stations hear the exchange. Rate: a DSSS or CCK code
+// (0 to 7). False, and protection off, for any other rate. Off at the start
+// of the engine.
+bool WifiMacPacketProtection(bool bOn, WIFI_MAC_RATE Rate);
 // Stage keys on interface 0. The foreground MAC owner installs them between
 // transfers, discards old RX DMA data and reports readiness after readback.
 bool WifiMacPacketKey(bool bPairwise, unsigned Index, const uint8_t *pKey, const uint8_t *pBssid);

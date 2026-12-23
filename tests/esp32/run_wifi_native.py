@@ -620,21 +620,29 @@ def rate_check(elf):
         m.call('test_done', 0)
     assert max(first) < 16 and len(set(first)) >= 6, first
     assert m.call('test_stop') == 1
-    # ERP protection: OFDM stops at once and starts again when it ends.
-    # Barker_Preamble_Mode follows the beacons too.
+    # ERP protection: OFDM frames go after an RTS at the highest DSSS or CCK
+    # basic rate, 11 Mbps here, with the short preamble unless
+    # Barker_Preamble_Mode asks for the long one. The data rate stays.
     m = Machine(elf)
     associate(m, rates=RATES_G, erp=2)
+    assert m.get('test_protect') == 0x100 | R11S
     handshake(m)
-    run(m, R11S, 10)
+    run(m, R12, 1)
     log = m.get('test_log_len')
     m.receive(beacon(rates=RATES_G, erp=0))
     assert m.read('test_log_text', m.get('test_log_len'))[log:] == b'Wi-Fi AP protection off\r\n'
-    run(m, R11S, 10)
+    assert m.get('test_protect') == 0
     run(m, R12, 1)
     m.receive(beacon(rates=RATES_G, erp=6))
-    run(m, R11, 1)
+    assert m.get('test_protect') == 0x100 | R11
+    run(m, R12, 1)
     m.receive(beacon(rates=RATES_G, erp=2))
-    run(m, R11S, 1)
+    assert m.get('test_protect') == 0x100 | R11S
+    assert m.call('test_stop') == 1
+    # Only 1 Mbps basic: the RTS at 1 Mbps
+    m = Machine(elf)
+    associate(m, rates=(b'\x82\x04\x0b\x16\x0c\x12\x18\x24', b'\x30\x48\x60\x6c'), erp=2)
+    assert m.get('test_protect') == 0x100 | R1
     assert m.call('test_stop') == 1
     print('Rates: management and EAPOL at the lowest basic rate, data from 12 Mbps or the best below, '
           'AARF up/down, fallback per transmission, duration per rate, ERP protection, short preamble, '
@@ -736,12 +744,13 @@ def ht_check(elf):
         first.append(m.get('test_tx_backoff'))
         m.call('test_done', 0)
     assert set(first) == {0, 1, 2, 3}, first
-    # ERP protection: CCK only
+    # ERP protection: MCS stay, after an RTS at 11 Mbps
     m.receive(beacon(rates=RATES_G, erp=2, ht=True))
-    run(m, R11S, 1)
+    assert m.get('test_protect') == 0x100 | R11S
+    run(m, S2, 1)
     m.receive(beacon(rates=RATES_G, erp=0, ht=True))
-    run(m, R11S, 10)
-    run(m, S1, 1)
+    assert m.get('test_protect') == 0
+    run(m, S2, 1)
     # New WMM parameters in a beacon: AC_BE AIFSN 7, CW 31; AC_VO AIFSN 1,
     # which a station may not use: 2.
     wmm = bytearray(AP_WMM)

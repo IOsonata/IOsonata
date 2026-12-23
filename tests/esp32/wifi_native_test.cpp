@@ -72,6 +72,8 @@ unsigned test_tx_count;
 unsigned test_tx_rate;
 unsigned test_tx_backoff;
 unsigned test_tx_aifsn;
+// Protection of the engine: 0x100 | RTS rate when on, 0 when off
+unsigned test_protect;
 // Block ack agreements of the MAC: bit n for entry n, and what entry n holds
 unsigned test_ba_mask;
 unsigned test_ba_starts;
@@ -363,6 +365,14 @@ bool WifiMacPacketOwned(void)
 bool WifiMacPacketBusy(void)
 {
 	return s_Busy;
+}
+bool WifiMacPacketProtection(bool bOn, WIFI_MAC_RATE Rate)
+{
+	bool valid = WifiMacRateValid(Rate) && (unsigned)Rate <= (unsigned)WIFI_MAC_RATE_11M_SHORT;
+
+	test_protect = bOn && valid ? 0x100U | (unsigned)Rate : 0U;
+
+	return valid;
 }
 void WifiMacPacketProcess(void)
 {

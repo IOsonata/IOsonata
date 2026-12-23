@@ -119,14 +119,14 @@ reserved for the hardware FCS.
 | Offset | Use | Reference functions |
 | --- | --- | --- |
 | `+D68` | Lifetime in TU in bits 11:0, backoff slots in bits 21:12, AIFSN in bits 27:24, bits 31:28 set to 1 | `hal_mac_tx_config_timeout`, `hal_mac_tx_config_edca` |
-| `+D60` | Bit 31 RTS/CTS; HT: smallest A-MPDU subframe of the peer in bytes (`rcUpdateAMPDUParam`: 20, 40, 76, 148 for 2 us or less, 4, 8, 16 us) in bits 9:0, 19:10 and 29:20; zero for one frame here | `mac_tx_set_txop_q`, `mac_tx_set_htsig` |
+| `+D60` | Bit 31 SW_RTS: an RTS before the PPDU, set by the vendor for txinfo bit 8 (frames over the RTS threshold); bit 30 SW_CTS (CTS to self), never set by the pinned vendor code (names from the `dbg_read_txq_conf2` text); HT: smallest A-MPDU subframe of the peer in bytes (`rcUpdateAMPDUParam`: 20, 40, 76, 148 for 2 us or less, 4, 8, 16 us) in bits 9:0, 19:10 and 29:20; zero for one frame here | `mac_tx_set_txop_q`, `mac_tx_set_htsig` |
 | `+D6C` | Low 20 bits of the descriptor address; bits 22:21 (bit 22 for HT only, below); response in bits 26:24: 0 none, 1 ACK, 2 block ack (flag bit 19 of the vendor frame: A-MPDU or block ack request); bits 31:30 start the queue | `mac_tx_set_plcp0`, `mac_tx_set_txop_q`, `hal_mac_txq_enable` |
 | `+1488` | Legacy on-air length in bits 11:0 (legacy only), rate code in bits 16:12, key selector in bits 24:17, format in bits 26:25 (0 legacy, 1 HT) | `mac_tx_set_plcp1` |
 | `+1494` | HT-SIG: MCS in bits 6:0, 40 MHz in bit 7, length in bits 23:8, then from bit 24 smoothing, not sounding, reserved (all three 1), aggregation, STBC (2 bits), LDPC, short guard interval | `mac_tx_set_htsig` |
-| `+14AC` | Power byte of the rate in bits 7:0 (HT: both bytes, bits 15:0), both power bytes of the response rate in bits 23:16 and 31:24 | `hal_mac_tx_set_ppdu` |
+| `+14AC` | Power byte of the rate in bits 7:0 (HT: both bytes, bits 15:0), both power bytes of the response (RTS) rate in bits 23:16 and 31:24 | `hal_mac_tx_set_ppdu` |
 | `+14B0` | HT: the MPDUs of an A-MPDU in bits 6:0, 13:7 and 20:14 (bytes 42, 46, 42 that `ppCalTxAMPDULength` counts); zero for one frame | `mac_tx_set_htsig` |
 | `+14B8` | HT only: MCS in bits 31:28, bits 23:22 as `+14BC`, length (of the whole A-MPDU for an A-MPDU) in bits 15:0; zero for legacy frames | `mac_tx_set_len` |
-| `+14BC` | Bit 2 set, 1 in bits 23:22, response rate in bits 13:6 | `mac_tx_set_len`, `mac_tx_get_rts_rate` |
+| `+14BC` | Bit 2 set, 1 in bits 23:22, RTS rate in bits 13:6 (the vendor writes the response rate of the frame; the engine writes the protection rate for a protected frame) | `mac_tx_set_len`, `mac_tx_get_rts_rate` |
 | `+14C0` | Duration, from the frame's duration field: SIFS and the ACK at the response rate | `mac_tx_set_duration` |
 | `+CB8/+CB4` | Completed queues / clear | `hal_mac_get_txq_state`, `hal_mac_clr_txq_state` |
 | `+CB0/+CAC` | Collision bits 10:0 and lifetime bits 23:16 / clear | Same |
@@ -158,6 +158,16 @@ words with three differences, as its emulation shows: bit 31 of `+1494` is
 set; the rate field of `+1488` holds the code AND 31, so MCS 6 and 7 (0x20,
 0x21) read 0 and 1 there; and `+14AC` takes the power entry of the long guard
 interval code (code - 10). The packet engine does the same.
+
+Protection. The vendor sends an RTS before a frame when txinfo bit 8 is set
+(`lmacTxFrame`: frame over the RTS threshold, `lmacIsLongFrame`, or after
+retries of a frame marked by txinfo bit 12): `hal_he_set_tx_protection` and
+`mac_tx_set_txop_q` set bit 31 of `+D60`. Neither the vendor nor the engine
+writes the duration of the RTS; the MAC forms it. While
+`WifiMacPacketProtection` is on, the engine sets that bit for each OFDM or HT
+frame or A-MPDU, writes the protection rate (DSSS or CCK) to bits 13:6 of
+`+14BC` and its power bytes to bits 31:16 of `+14AC`. An RTS without a CTS
+ends as completion reason 1 or 2, so an ACK after an RTS also shows the CTS.
 
 ## A-MPDU transmission and block ack
 

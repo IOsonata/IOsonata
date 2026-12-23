@@ -111,10 +111,12 @@ def check(path):
     cases += check_in_place(m, cases)
     rates = check_rates(m, txdesc, cases)
     backoffs = check_backoff(m, cases + rates)
+    protections = check_protection(m)
     agreements = check_block_ack(m)
     ampdus = check_ampdu(m)
     print(f'{path.parent.name}: {cases} TX selector/DMA checks, {rates} rate checks, '
-          f'{backoffs} backoff checks, {agreements} block ack agreement checks, '
+          f'{backoffs} backoff checks, {protections} protection checks, '
+          f'{agreements} block ack agreement checks, '
           f'{ampdus} A-MPDU and block ack request checks PASS; RF NOT MODELED')
 
 
@@ -436,6 +438,56 @@ def check_rates(m, txdesc, sent):
         sent += 1
         assert len(m.transmitted) == sent
     return len(RESPONSE)
+
+
+def check_protection(m):
+    # Protection at 11 Mbps with the short preamble (7): an RTS before each
+    # OFDM or HT frame (+D60 bit 31) at that rate (+14BC bits 13:6, power
+    # bytes 3:2 of +14AC); DSSS and CCK frames go without it.
+    power = m.address('s_Power')
+    table = [struct.unpack('<bb', bytes(m.cpu.mem_read(power + 2 * i, 2))) for i in range(43)]
+    data, _ = frame(False, False, 23)
+    m.cpu.mem_write(INPUT, data)
+    sent = len(m.transmitted)
+    cases = 0
+
+    def send(rate, rts, rts_rate):
+        nonlocal sent, cases
+        m.put(BASE + 0xd60, 0x7fffffff)
+        m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, rate, 7, 2)
+        assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
+        bit31 = m.word(BASE + 0xd60) >> 31
+        assert bit31 == rts, f'rate {rate:#04x}: RTS bit {bit31}'
+        assert (m.word(BASE + 0x14bc) >> 6) & 0xff == rts_rate, hex(m.word(BASE + 0x14bc))
+        assert m.word(BASE + 0x14ac) >> 16 == ((table[rts_rate][0] & 0xff) |
+                                              ((table[rts_rate][1] & 0xff) << 8))
+        m.put(BASE + 0xcb8, 1)
+        m.put(BASE + 0x14e8, 0)
+        m.raw |= TX
+        m.interrupt()
+        m.call('WifiMacPacketCheckStatus')
+        sent += 1
+        assert len(m.transmitted) == sent
+        cases += 1
+
+    def protect(on, rate):
+        m.call('WifiMacPacketProtection', on, rate)
+        return m.cpu.reg_read(UC_RISCV_REG_A0) & 0xff
+
+    # An OFDM protection rate is refused and leaves protection off
+    assert protect(1, 0x0a) == 0
+    send(0x1b, 0, RESPONSE[0x1b])
+    assert protect(1, 7) == 1
+    for rate in (0x00, 0x03, 0x07):
+        send(rate, 0, RESPONSE[rate])
+    for rate in (0x0b, 0x0a, 0x0c, 0x10, 0x1b, 0x21):
+        send(rate, 1, 7)
+    assert protect(1, 0) == 1
+    send(0x13, 1, 0)
+    assert protect(0, 7) == 1
+    send(0x1b, 0, RESPONSE[0x1b])
+    send(0x0a, 0, RESPONSE[0x0a])
+    return cases + 3
 
 
 if __name__ == '__main__':

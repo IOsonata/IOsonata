@@ -188,6 +188,9 @@ static volatile uint32_t s_TxStart;	// Cycle count at the start, also set there
 static volatile uint32_t s_TxNotice;	// Lifetime or collision result to print
 static uint32_t s_Cpu;
 static uint32_t s_Mie;
+// Protection of OFDM and HT frames: RTS at s_ProtectRate first
+static volatile bool s_bProtect;
+static volatile uint8_t s_ProtectRate;
 static uint8_t s_Channel;
 static MacKey_t s_KeyChange[MAC_KEY_COUNT];
 static uint32_t s_KeyPending;
@@ -1340,6 +1343,7 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	s_bHoldRx = false;
 	s_bBuffers = false;
 	s_bRearm = false;
+	s_bProtect = false;
 	s_Stats = {};
 	s_Cfg = *pCfg;
 	s_Cpu = SystemCoreClockGet();
@@ -1564,6 +1568,7 @@ static void MacTxStart(WIFI_MAC_RATE Rate, uint32_t Key, size_t Length, unsigned
 	unsigned power;
 	bool bHt = WifiMacRateHt(Rate);
 	bool bSgi = WifiMacRateShortGi(Rate);
+	bool bRts = s_bProtect && (unsigned)Rate > (unsigned)WIFI_MAC_RATE_11M_SHORT;
 
 	mcs = bHt ? (uint32_t)Rate - (bSgi ? WIFI_MAC_RATE_MCS0_SGI : WIFI_MAC_RATE_MCS0) : 0;
 	// C6 mac_tx_set_plcp1: rate code in bits 16:12, format in bits 26:25,
@@ -1573,10 +1578,12 @@ static void MacTxStart(WIFI_MAC_RATE Rate, uint32_t Key, size_t Length, unsigned
 	plcp = bHt ? (1U << 25) | (((uint32_t)Rate & 31U) << 12) :
 		(uint32_t)Length | ((uint32_t)Rate << 12);
 	plcp |= Key << 17;
-	response = WifiMacResponseRate(Rate);
+	// The vendor writes the response rate of the frame to the RTS rate field
+	// (mac_tx_get_rts_rate); a protected frame takes the protection rate
+	response = bRts ? (WIFI_MAC_RATE)s_ProtectRate : WifiMacResponseRate(Rate);
 	// C6 hal_mac_tx_set_ppdu: power of the rate (both bytes for HT), then
-	// both bytes of the response rate. A short guard interval code takes the
-	// entry of its long guard interval code, 10 below.
+	// both bytes of the response (RTS) rate. A short guard interval code
+	// takes the entry of its long guard interval code, 10 below.
 	power = bSgi ? (unsigned)Rate - (WIFI_MAC_RATE_MCS0_SGI - WIFI_MAC_RATE_MCS0) : (unsigned)Rate;
 	ppdu = (uint32_t)(int32_t)s_Power[power][0] |
 		((uint32_t)(int32_t)s_Power[response][0] << 16) |
@@ -1587,11 +1594,13 @@ static void MacTxStart(WIFI_MAC_RATE Rate, uint32_t Key, size_t Length, unsigned
 	}
 	MacWrite(MAC_TX_ERROR_CLEAR, 0x00010001);
 	MacModify(MAC_TX_DONE_CLEAR, 0, 1);
-	// No RTS/CTS for these frames. For HT, C6 mac_tx_set_htsig also writes
-	// the smallest A-MPDU subframe of the receiver to bits 9:0, 19:10 and
-	// 29:20; zero for one frame.
+	// Bit 31 SW_RTS: an RTS first, as C6 hal_he_set_tx_protection and
+	// mac_tx_set_txop_q for txinfo bit 8; bit 30 SW_CTS (CTS to self) is not
+	// used. For HT, C6 mac_tx_set_htsig also writes the smallest A-MPDU
+	// subframe of the receiver to bits 9:0, 19:10 and 29:20; zero for one
+	// frame.
 	MacModify(0xD60, bHt ? 0xBFFFFFFFU : 0x80000000U,
-		Count ? Spacing | (Spacing << 10) | (Spacing << 20) : 0);
+		(bRts ? 0x80000000U : 0U) | (Count ? Spacing | (Spacing << 10) | (Spacing << 20) : 0U));
 	MacModify(0xD64, 0xC, 0);
 	// Queue0, as C6 hal_mac_tx_config_edca and hal_mac_tx_config_timeout:
 	// PTI 1 in bits 31:28, AIFSN in bits 27:24 (lmacSetAcParam keeps the
@@ -1613,8 +1622,8 @@ static void MacTxStart(WIFI_MAC_RATE Rate, uint32_t Key, size_t Length, unsigned
 		MacModify(0x14B0, 0x1FFFFF, Count | (Count << 7) | (Count << 14));
 	}
 	// C6 mac_tx_set_len. +14B8, HT only (0 for legacy): MCS in bits 31:28,
-	// 1 in bits 23:22, length in bits 15:0. +14BC: 1 in bits 23:22, response
-	// rate in bits 13:6. For HT the vendor takes bits 23:22 from its A-MPDU
+	// 1 in bits 23:22, length in bits 15:0. +14BC: 1 in bits 23:22, RTS rate
+	// in bits 13:6. For HT the vendor takes bits 23:22 from its A-MPDU
 	// state: 1 once it has set up an A-MPDU on the queue, 0 before.
 	MacWrite(0x14B8, bHt ? (mcs << 28) | 0x00400000U | (uint32_t)Length : 0);
 	MacWrite(0x14BC, 0x00400004 | ((uint32_t)response << 6));
@@ -1747,6 +1756,17 @@ uint8_t *WifiMacPacketTxMemory(size_t *pSize)
 		*pSize = sizeof(s_Dma.TxQueue);
 	}
 	return s_Dma.TxQueue;
+}
+
+bool WifiMacPacketProtection(bool bOn, WIFI_MAC_RATE Rate)
+{
+	bool valid = WifiMacRateValid(Rate) && (unsigned)Rate <= (unsigned)WIFI_MAC_RATE_11M_SHORT;
+
+	// Read by the transmit start, also in the MAC interrupt: the rate first
+	s_ProtectRate = valid ? (uint8_t)Rate : (uint8_t)WIFI_MAC_RATE_1M;
+	s_bProtect = bOn && valid;
+
+	return valid;
 }
 
 bool WifiMacPacketBlockAck(uint16_t *pSsn, uint64_t *pBitmap)

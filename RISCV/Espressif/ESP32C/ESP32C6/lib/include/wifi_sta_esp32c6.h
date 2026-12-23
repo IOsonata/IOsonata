@@ -21,8 +21,9 @@ void Esp32WifiStaEapolDone(const uint8_t *pData, size_t Length, bool Failed);
 
 // Rates and BasicRates: rates of the AP, bit (1 << WIFI_MAC_RATE). ShortPreamble:
 // short preamble bit of the AP capability. Erp: ERP element of the AP, zero if
-// none. With Use_Protection (bit 1) no OFDM frame is sent; with
-// Barker_Preamble_Mode (bit 2) DSSS and CCK use the long preamble.
+// none. With Use_Protection (bit 1) OFDM and HT frames go after an RTS at the
+// highest DSSS or CCK basic rate; with Barker_Preamble_Mode (bit 2) DSSS and
+// CCK use the long preamble.
 void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_t *pBssid, bool Pmf,
 	uint16_t Rates, uint16_t BasicRates, bool ShortPreamble, uint8_t Erp);
 // Association accepted. Qos: WMM, data frames are QoS data. HtMcs: MCS 0 to

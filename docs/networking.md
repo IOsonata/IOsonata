@@ -296,10 +296,11 @@ maximum. On a WMM association data frames take AIFSN and the window of the
 AP's AC_BE, management frames those of AC_VO, from the association response
 and then from each beacon (AIFSN at least 2, window at most 1023 slots;
 admission control and TXOP limits are not used). Otherwise AIFSN is 2 and the
-window 15 to 1023 slots. While the AP asks for ERP protection, the station
-uses only DSSS and CCK rates, up to 11 Mbps. 2, 5.5 and 11 Mbps use the short
-preamble when the AP capability allows it and its ERP element does not ask for
-the long one.
+window 15 to 1023 slots. While the AP asks for ERP protection, each OFDM or
+HT frame or A-MPDU goes after an RTS at the AP's highest DSSS or CCK basic
+rate and the AP's CTS, so that 802.11b stations defer. 2, 5.5 and 11 Mbps
+use the short preamble when the AP capability allows it and its ERP element
+does not ask for the long one.
 The association advertises the 802.11b/g rate set, HT (short guard interval
 at 20 MHz, A-MPDU up to 16383 bytes) and WMM as above, and no HE, 40 MHz,
 power-save (U-APSD), roaming or coexistence capability. There is no SoftAP

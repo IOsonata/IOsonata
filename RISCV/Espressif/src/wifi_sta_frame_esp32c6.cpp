@@ -293,14 +293,11 @@ void Esp32WifiFrameClear(void)
 	Esp32WifiTxIdle(false);
 }
 
-// Rate of the AP that can be sent now
+// Rate of the AP. Under ERP protection the engine sends an RTS before OFDM
+// and HT frames (Protect).
 static bool RateSupported(unsigned Index)
 {
-	WIFI_MAC_RATE rate = s_RateLadder[Index];
-
-	// OFDM codes are 8 to 15, HT codes 16 to 23. ERP protection would need
-	// RTS or CTS first.
-	return (s_Rates & (1UL << rate)) && !(s_Protection && (unsigned)rate >= 8);
+	return (s_Rates & (1UL << s_RateLadder[Index])) != 0;
 }
 
 // Rate for data frames: on an HT association, MCS in place of OFDM
@@ -393,6 +390,24 @@ static WIFI_MAC_RATE RateCode(unsigned Index)
 	}
 
 	return rate;
+}
+
+// ERP protection of the AP to the engine: the RTS goes at its highest DSSS or
+// CCK basic rate, which every station of the BSS receives, 1 Mbps if none.
+static void Protect(void)
+{
+	static const unsigned ladder[] = {6, 2, 1};	// 11, 5.5 and 2 Mbps
+	unsigned index = 0;
+	unsigned i;
+
+	for (i = 0; i < sizeof(ladder) / sizeof(ladder[0]) && index == 0; i++)
+	{
+		if (s_BasicRates & (1UL << s_RateLadder[ladder[i]]))
+		{
+			index = ladder[i];
+		}
+	}
+	WifiMacPacketProtection(s_Protection, RateCode(index));
 }
 
 // Rate of the next transmission of a frame
@@ -509,6 +524,7 @@ void Esp32WifiFrameInit(MacEngine *pMacEngine, const uint8_t *pMac, const uint8_
 	s_RateFailures = 0;
 	s_RateUp = STA_RATE_UP;
 	s_RateProbe = false;
+	Protect();
 	// Stations differ by their address and the time they associate
 	s_Random ^= (uint32_t)Esp32WifiTime() ^ ((uint32_t)pMac[2] << 24) ^
 		((uint32_t)pMac[3] << 16) ^ ((uint32_t)pMac[4] << 8) ^ pMac[5];
@@ -585,18 +601,11 @@ void Esp32WifiFrameWmm(const uint8_t *pElement)
 
 void Esp32WifiFrameErp(uint8_t Erp)
 {
-	bool protection = (Erp & 2) != 0;
 	uintptr_t state = DisableInterrupt();
 
 	s_LongPreamble = (Erp & 4) != 0;
-	if (protection != s_Protection)
-	{
-		s_Protection = protection;
-		s_Rate = RateDown(s_Rate);
-		s_RateSuccesses = 0;
-		s_RateFailures = 0;
-		s_RateProbe = false;
-	}
+	s_Protection = (Erp & 2) != 0;
+	Protect();
 	EnableInterrupt(state);
 }
 
