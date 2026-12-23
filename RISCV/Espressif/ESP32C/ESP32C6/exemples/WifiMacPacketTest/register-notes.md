@@ -168,6 +168,12 @@ writes the duration of the RTS; the MAC forms it. While
 frame or A-MPDU, writes the protection rate (DSSS or CCK) to bits 13:6 of
 `+14BC` and its power bytes to bits 31:16 of `+14AC`. An RTS without a CTS
 ends as completion reason 1 or 2, so an ACK after an RTS also shows the CTS.
+Board result (2026-12-23, AP on channel 5 at -61 dBm): a frame at 12 Mbps
+to an address no station has ended with reason 2 (CTS timeout, result
+0x00BD2300) after an RTS at 1 Mbps and with reason 5 (no ACK) without it;
+the AP answered the RTS at 12 Mbps and MCS 3 with the short guard interval
+(2/2 each), and the shortest time to the ACK grew from 127 to 804 us and
+from 117 to 793 us, the RTS at 1 Mbps and the CTS.
 
 ## A-MPDU transmission and block ack
 
