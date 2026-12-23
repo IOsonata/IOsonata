@@ -275,6 +275,7 @@ static void Advertisement(const WifiMacRxView_t *pView)
 	unsigned weakest;
 	bool validRates = true;
 	uint8_t rate;
+	uint8_t erp;
 	WIFI_MAC_RATE code;
 
 	if (WifiMacAdvertisement(p, pView->Length, &advertisement) != WIFI_MAC_FRAME_VALID ||
@@ -287,7 +288,14 @@ static void Advertisement(const WifiMacRxView_t *pView)
 		!memcmp(advertisement.Bssid, s_Peer.Public.Bssid, 6))
 	{
 		s_LastBeacon = Esp32WifiTime();
-		Esp32WifiFrameErp(ErpElement(p, pView->Length));
+		// With protection the station sends no OFDM or HT frame
+		erp = ErpElement(p, pView->Length);
+		if ((erp ^ s_Peer.Erp) & 2)
+		{
+			SysLogPrintf(SysLogGet(), "Wi-Fi AP protection %s\r\n", (erp & 2) ? "on" : "off");
+		}
+		s_Peer.Erp = erp;
+		Esp32WifiFrameErp(erp);
 		// The AP can change its WMM parameters at any beacon
 		wmm = WmmElement(p, pView->Length);
 		if (wmm)
@@ -510,8 +518,9 @@ void Esp32WifiStaManagement(const uint8_t *pFrame, size_t Length, bool Protected
 		{
 			Esp32WifiFrameWmm(wmm);
 		}
-		SysLogPrintf(SysLogGet(), "Wi-Fi associated: AID=%u %s\r\n", s_Aid,
-			!wmm || !mcs ? "legacy" : shortGi ? "HT 20 MHz, WMM, short GI" : "HT 20 MHz, WMM");
+		SysLogPrintf(SysLogGet(), "Wi-Fi associated: AID=%u %s%s\r\n", s_Aid,
+			!wmm || !mcs ? "legacy" : shortGi ? "HT 20 MHz, WMM, short GI" : "HT 20 MHz, WMM",
+			(s_Peer.Erp & 2) ? ", AP protection" : "");
 		s_State = STA_WPA;
 		s_Deadline = (uint64_t)Esp32WifiTime() + STA_HANDSHAKE_US;
 		s_LastBeacon = Esp32WifiTime();

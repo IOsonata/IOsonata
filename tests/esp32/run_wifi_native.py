@@ -299,6 +299,8 @@ def associate(m, pmf=False, sha256=False, ip_start=False, retry=False, rates=(RA
     expected = b'legacy\r\n'
     if asked and ht_response:
         expected = b'HT 20 MHz, WMM, short GI\r\n' if ap_ht[2] & 0x20 else b'HT 20 MHz, WMM\r\n'
+    if erp is not None and erp & 2:
+        expected = expected[:-2] + b', AP protection\r\n'
     assert b'Wi-Fi associated: AID=1 ' + expected in text, text
     assert m.call('test_link') == 0
 
@@ -624,7 +626,9 @@ def rate_check(elf):
     associate(m, rates=RATES_G, erp=2)
     handshake(m)
     run(m, R11S, 10)
+    log = m.get('test_log_len')
     m.receive(beacon(rates=RATES_G, erp=0))
+    assert m.read('test_log_text', m.get('test_log_len'))[log:] == b'Wi-Fi AP protection off\r\n'
     run(m, R11S, 10)
     run(m, R12, 1)
     m.receive(beacon(rates=RATES_G, erp=6))
