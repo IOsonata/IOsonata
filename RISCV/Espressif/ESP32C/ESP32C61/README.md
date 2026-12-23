@@ -24,12 +24,18 @@ applications run. The core frequency is decoded from hardware.
 This library contains startup, GPIO, UART, Timer Group, I2C, SPI, the shared
 power code and the generic IOsonata sources that the ESP32-C6 library has
 (Bluetooth host, crypto, storage, network, display, sensors). The radio
-modem clocks, resets and DMA window, and the shared PHY RF calibration
-(`phy_esp32.cpp`, `bt_phy_esp32.cpp`) are ported; the C6 family modem
-functions are declared in `ESP32C6/lib/include`, which the library includes.
+modem clocks, resets and DMA window, the shared PHY RF calibration and the
+Bluetooth LE controller glue of the C6 family (`bt_osi_esp32c6.cpp`,
+`bt_hci_esp32c6.cpp`) are ported; their C6 family headers are in
+`ESP32C6/lib/include`, which the library includes. `BleAdvertiser`,
+`UartBleDemo` and `UartBleCentralDemo` link against the Espressif
+controller and PHY archives: install them once with
+`python3 Installer/install_esp32_ble.py --target esp32c61`. See
+[C61 controller](../../../../tests/esp32/BleRadioTest.md#c61-controller).
 Core and low frequency clock selection, the crypto engine, the random number
-generator, NVM, the Bluetooth controller glue and Wi-Fi are not ported to this
-chip yet, so an application that needs them does not link. Timer
+generator for `Crypto::Random()`, NVM (so no bond storage and no secure
+central configurations) and Wi-Fi are not ported to this chip yet, so an
+application that needs them does not link. Timer
 Group provides two hardware counters through the generic
 C and C++ timer interfaces. Low-frequency timers and PEI are not implemented.
 Build and host MMIO tests do not establish hardware validation; TX must be checked before RX.

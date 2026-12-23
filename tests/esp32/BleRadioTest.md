@@ -1,4 +1,4 @@
-# ESP32-C3 and ESP32-C6 Bluetooth radio bring-up
+# ESP32-C3, ESP32-C6 and ESP32-C61 Bluetooth radio bring-up
 
 The ESP32 Bluetooth projects use the normal IOsonata reset entry, UART and
 Eclipse managed projects, and link the shared applications in
@@ -7,7 +7,9 @@ Eclipse managed projects, and link the shared applications in
 `UartBleDemo` and `UartBleCentralDemo`: its controller is configured for
 the broadcaster, peripheral, central and observer roles. None of the C3
 Bluetooth roles has run on a board yet: cold boot, advertising, connection
-and scanning still need verification.
+and scanning still need verification. C61 has `BleAdvertiser`,
+`UartBleDemo` and `UartBleCentralDemo` through the C6 controller glue
+(see [C61 controller](#c61-controller)); nothing has run on a C61 board.
 
 The ESP32-C6 port uses controller 898f73c for one advertising set and
 up to two links shared between peripheral and central roles. The application selects the role and link count.
@@ -382,7 +384,8 @@ From the IOsonata repository, run:
 python3 Installer/install_esp32_ble.py
 ```
 
-Add `--target esp32c3` or `--target esp32c6` for a single chip. This uses
+Add `--target esp32c3`, `--target esp32c6` or `--target esp32c61` for a
+single chip. This uses
 Python's standard library. The installer places the pinned radio archives,
 ROM symbol maps and upstream notices under `../external/esp32-ble`. It
 checks every file against the SHA-256 manifest and reuses matching installed
@@ -392,13 +395,15 @@ copied from another machine. The compiler is the normal xPack RISC-V GCC.
 ## Run on a board
 
 1. Build the matching `lib/ioc` project under
-   `RISCV/Espressif/ESP32C/ESP32C3` or `ESP32C6`.
+   `RISCV/Espressif/ESP32C/ESP32C3`, `ESP32C6` or `ESP32C61`.
 2. Import the `ioc` directory of the example from the same target, for
    example `exemples/BleAdvertiser/ioc`, and select the same Debug or
    Release configuration.
 3. Program the direct-boot `.bin` at flash offset zero using the same
    procedure as CoreClockTest. Open UART0 at **1000000 baud, 8N1** and
-   reset. The C3 TX pin is GPIO21 and the C6 TX pin is GPIO16.
+   reset. The C3 TX pin is GPIO21, the C6 TX pin is GPIO16 and the C61 TX
+   pin is GPIO4 (RX GPIO5, external UART adapter, as the other C61
+   examples).
 
 On C6, UART0 uses interrupt mode with a 512-byte transmit FIFO. The
 driver enables the TX FIFO empty interrupt when data remains queued.
@@ -460,6 +465,39 @@ the interrupt routes, modem memory grant and PHY request acquired for startup.
 This includes a failure to mount the bond store. Reset the chip before retrying
 a partial start. The C6 port returns -17 on a restart attempt after
 the port has shut it down.
+
+### C61 tests
+
+Run `BleAdvertiser`, then the `UartBleDemo` steps of
+[Generic C6 examples](#generic-c6-examples) and the C6 central test with
+the C61 pins. The connection LED is an external LED on GPIO6. The C61
+central has no secure configurations: the bond store needs NVM, which is
+not ported to the C61. Startup errors use the C6 table above.
+
+## C61 controller
+
+The C61 controller archive is the same version as the C6 one (898f73c,
+`esp32c6-bt-lib` `esp32c61/libble_app.a`). ESP-IDF v5.5.1 builds it from the
+C6 sources, so `bt_osi_esp32c6.cpp` and `bt_hci_esp32c6.cpp` serve both
+chips. The differences:
+
+- The configuration has no `version_num` and the external table has no
+  `_esp_reset_modem`. The archive reads the configuration magic at 104 and
+  the table magic at 44 (C6: 112 and 48); `bt_osi_esp32c6.h` checks both.
+- The random callback reads the synchronized RNG register at `0x600B2828`.
+- System Core enables the C61 modem clocks: Bluetooth MAC, baseband and
+  APB, ETM, modem security and timer, coexistence, analog I2C and the front
+  end. The PHY calibration clocks stay on with the front end, as in
+  ESP-IDF. The modem timer runs from the 40 MHz crystal divided to 100 kHz;
+  there is no WIFIPWR path.
+- The modem DMA window uses HP_APM region 1 and REE0 as on the C6. The C61
+  register offsets are the same; whether the modem path is M1 on the C61 is
+  to be confirmed on a board.
+- The examples link `esp32c61.rom.ld`, `esp32c61.rom.phy.ld` and
+  `esp32c61.rom.version.ld`. Most of the C61 PHY is in `libphy.a`, not in
+  ROM, so images are larger than on the C6.
+- The controller and PHY archives place about 24 KB of code in instruction
+  RAM. The C61 linker script keeps 32 KiB for it.
 
 ## Controller interface
 

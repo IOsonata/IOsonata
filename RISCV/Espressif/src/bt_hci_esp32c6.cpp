@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	bt_hci_esp32c6.cpp
 
-@brief	ESP32-C6 vendor packet transport for the shared ESP32 HCI controller.
+@brief	ESP32-C6 and ESP32-C61 vendor packet transport for the shared ESP32 HCI controller.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 14, 2026
