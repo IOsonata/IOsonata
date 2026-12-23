@@ -64,7 +64,6 @@ typedef enum {
 typedef struct {
 	WIFI_MAC_RATE Rate;
 	const char *pName;
-	bool bRts;		// After an RTS at 1 Mbps (WifiMacPacketProtection)
 } PacketTestRate_t;
 
 static UARTDev_t s_Uart;
@@ -136,11 +135,15 @@ static const PacketTestRate_t s_Rates[] = {
 	{WIFI_MAC_RATE_MCS2_SGI, "MCS2 SGI 21.7"}, {WIFI_MAC_RATE_MCS3_SGI, "MCS3 SGI 28.9"},
 	{WIFI_MAC_RATE_MCS4_SGI, "MCS4 SGI 43.3"}, {WIFI_MAC_RATE_MCS5_SGI, "MCS5 SGI 57.8"},
 	{WIFI_MAC_RATE_MCS6_SGI, "MCS6 SGI 65"}, {WIFI_MAC_RATE_MCS7_SGI, "MCS7 SGI 72.2"},
-	// An ACK here also means the AP answered the RTS with a CTS
-	{WIFI_MAC_RATE_12M, "12 after RTS", true}, {WIFI_MAC_RATE_54M, "54 after RTS", true},
-	{WIFI_MAC_RATE_MCS3_SGI, "MCS3 SGI 28.9 after RTS", true},
-	{WIFI_MAC_RATE_MCS7_SGI, "MCS7 SGI 72.2 after RTS", true},
+	// The last RATE_RTS_COUNT go after an RTS at 1 Mbps
+	// (WifiMacPacketProtection); an ACK there also means the AP answered it
+	// with a CTS
+	{WIFI_MAC_RATE_12M, "12 after RTS"}, {WIFI_MAC_RATE_54M, "54 after RTS"},
+	{WIFI_MAC_RATE_MCS3_SGI, "MCS3 SGI 28.9 after RTS"},
+	{WIFI_MAC_RATE_MCS7_SGI, "MCS7 SGI 72.2 after RTS"},
 };
+#define RATE_COUNT			(sizeof(s_Rates) / sizeof(s_Rates[0]))
+#define RATE_RTS_COUNT		4U
 static volatile uint8_t s_RateAcks[sizeof(s_Rates) / sizeof(s_Rates[0])];
 static uint8_t s_RateResponses[sizeof(s_Rates) / sizeof(s_Rates[0])];
 // Shortest time from submission to an ACKed completion, in cycles: an RTS at
@@ -231,7 +234,7 @@ static void PacketTx(uint32_t Result, bool bAckRequested)
 		if (reason == 0 && bAckRequested)
 		{
 			cycles = WifiMacPacketCycles() - s_PhaseStart;
-			s_RateAcks[s_RateIndex]++;
+			s_RateAcks[s_RateIndex] += 1;
 			if (s_RateCycles[s_RateIndex] == 0 || cycles < s_RateCycles[s_RateIndex])
 			{
 				s_RateCycles[s_RateIndex] = cycles;
@@ -243,11 +246,11 @@ static void PacketTx(uint32_t Result, bool bAckRequested)
 	{
 		if (bAckRequested)
 		{
-			s_Acks++;
+			s_Acks += 1;
 		}
 		else
 		{
-			s_BroadcastDone++;
+			s_BroadcastDone += 1;
 		}
 	}
 	s_TxResult = Result;
@@ -381,7 +384,7 @@ static bool BeginRate(void)
 	frame[2] = (uint8_t)duration;
 	frame[3] = (uint8_t)(duration >> 8);
 	s_PhaseStart = WifiMacPacketCycles();
-	WifiMacPacketProtection(s_Rates[s_RateIndex].bRts, WIFI_MAC_RATE_1M);
+	WifiMacPacketProtection(s_RateIndex >= RATE_COUNT - RATE_RTS_COUNT, WIFI_MAC_RATE_1M);
 	return WifiMacPacketTx(frame, length, true, false, rate, 7, 2);
 }
 
