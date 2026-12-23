@@ -98,7 +98,7 @@ static uint8_t s_Mac[6];
 static uint8_t s_Channel;
 static uint8_t s_BestChannel;
 static int s_BestRssi = -128;
-static uint32_t s_PhaseStart;
+static volatile uint32_t s_PhaseStart;	// Also read by the transmit callback
 static uint32_t s_CyclesPerMs;
 static uint32_t s_Beacons;
 static uint32_t s_BadFrames;
@@ -143,6 +143,9 @@ static const PacketTestRate_t s_Rates[] = {
 };
 static volatile uint8_t s_RateAcks[sizeof(s_Rates) / sizeof(s_Rates[0])];
 static uint8_t s_RateResponses[sizeof(s_Rates) / sizeof(s_Rates[0])];
+// Shortest time from submission to an ACKed completion, in cycles: an RTS at
+// 1 Mbps and the CTS add about 0.6 ms
+static volatile uint32_t s_RateCycles[sizeof(s_Rates) / sizeof(s_Rates[0])];
 
 static bool Elapsed(unsigned Milliseconds)
 {
@@ -220,11 +223,20 @@ static void PacketRx(const WifiMacRxView_t *pView)
 static void PacketTx(uint32_t Result, bool bAckRequested)
 {
 	unsigned reason;
+	uint32_t cycles;
 
 	reason = (Result >> 12) & 15U;
 	if (s_Phase == TEST_RATES)
 	{
-		s_RateAcks[s_RateIndex] += reason == 0 && bAckRequested;
+		if (reason == 0 && bAckRequested)
+		{
+			cycles = WifiMacPacketCycles() - s_PhaseStart;
+			s_RateAcks[s_RateIndex]++;
+			if (s_RateCycles[s_RateIndex] == 0 || cycles < s_RateCycles[s_RateIndex])
+			{
+				s_RateCycles[s_RateIndex] = cycles;
+			}
+		}
 		return;
 	}
 	if (reason == 0)
@@ -376,10 +388,10 @@ static bool BeginRate(void)
 // One line per rate, printed when its requests are done
 static void PrintRate(unsigned Index)
 {
-	SysLogPrintf(SysLogGet(), "RATE %s Mbps code=%02x duration=%u ACK %u/%u responses=%u\r\n",
+	SysLogPrintf(SysLogGet(), "RATE %s Mbps code=%02x duration=%u ACK %u/%u responses=%u time=%u us\r\n",
 		s_Rates[Index].pName, (unsigned)s_Rates[Index].Rate,
 		(unsigned)WifiMacAckDuration(s_Rates[Index].Rate), s_RateAcks[Index], RATE_PROBES,
-		s_RateResponses[Index]);
+		s_RateResponses[Index], (unsigned)(s_RateCycles[Index] / (s_CyclesPerMs / 1000U)));
 }
 
 bool AppCheckStatus(void)

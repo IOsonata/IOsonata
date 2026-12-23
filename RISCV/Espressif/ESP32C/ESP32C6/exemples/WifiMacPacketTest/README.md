@@ -36,7 +36,7 @@ it. It does not transmit on channels 12 to 14.
 | Broadcast TX | One probe request; queue 0 completion observed |
 | Directed TX | Two probe requests to the selected access point; completion state zero with ACK policy means the ACK was received |
 | Round trip | A probe response from the selected BSSID addressed to this board |
-| Rate sweep | Two directed probe requests at each of the 15 DSSS, CCK and OFDM rates and at HT MCS 0 to 7 with the long, then the short guard interval (20 MHz, no A-MPDU), each with the ACK duration of its response rate; then at 12 and 54 Mbps, MCS 3 and MCS 7 with the short guard interval after an RTS at 1 Mbps (an ACK there also means the AP sent the CTS). One `RATE` line per rate: ACKs and probe responses, then `RATE SWEEP ACK at n of 35 rates` |
+| Rate sweep | Two directed probe requests at each of the 15 DSSS, CCK and OFDM rates and at HT MCS 0 to 7 with the long, then the short guard interval (20 MHz, no A-MPDU), each with the ACK duration of its response rate; then at 12 and 54 Mbps, MCS 3 and MCS 7 with the short guard interval after an RTS at 1 Mbps (an ACK there also means the AP sent the CTS). One `RATE` line per rate: ACKs, probe responses and the shortest time from submission to an ACK (an RTS at 1 Mbps and its CTS add about 0.6 ms), then `RATE SWEEP ACK at n of 35 rates` |
 | Release | MAC events off, MAC reset, DMA guards intact and no DMA write for 10 ms, modem SRAM, PHY and clocks released as they were |
 
 `PACKET BLOCK PASS` needs all of these except the rate sweep, with at least
