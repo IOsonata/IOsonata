@@ -26,6 +26,7 @@ class StatusMachine(CryptoMachine):
     def __init__(self, path):
         self.tx_writes = []
         self.grant_during_cca = False
+        self.start_after_clock = False
         self.callbacks = []
         super().__init__(path)
         self.put(BASE + 0xc5c, 0x00123456)
@@ -41,6 +42,11 @@ class StatusMachine(CryptoMachine):
         super().write_mmio(cpu, access, address, size, value, data)
 
     def code(self, cpu, address, size, data):
+        if self.start_after_clock and self.hooks.get(address) == 'cycles':
+            # The MAC interrupt comes just after the clock is read: it
+            # completes the frame and starts the next one
+            self.start_after_clock = False
+            self.cpu.mem_write(self.address('s_TxStart'), struct.pack('<I', self.cycles + 160))
         if address == TX_CB:
             assert self.word(BASE + 0xd6c) & 0xc0000000 == 0
             assert self.word(BASE + 0xcb0) & 0x10001 == 0
@@ -182,6 +188,15 @@ def check(path):
         assert str(error) == 'MAC fault: TX completion deadline expired', error
     else:
         raise AssertionError('Unresolved DMA ownership lost its finite deadline')
+    cases += 1
+    # A frame started from the MAC interrupt while the foreground checks the
+    # deadline of the one before it: not a missed completion
+    m = StatusMachine(path)
+    m.submit()
+    m.start_after_clock = True
+    m.call('WifiMacPacketCheckStatus')
+    assert not m.start_after_clock
+    m.active()
     cases += 1
     print(f'{path.parent.name}: {cases} queue lifetime/collision/ownership cases PASS; hardware NOT RUN')
 

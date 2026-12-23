@@ -177,14 +177,14 @@ static bool s_bActive;
 static bool s_bBuffers;
 static bool s_bRearm;
 static bool s_bFault;
-static bool s_bTx;
+static volatile bool s_bTx;			// Also set and cleared in the MAC interrupt
 static bool s_bProcessing;
 static bool s_bAck;
 static bool s_bBlockAck;			// The transmission expects a block ack
 static bool s_bBlockAckValid;		// and it came: s_BlockAckSsn, s_BlockAckBitmap
 static uint16_t s_BlockAckSsn;
 static uint64_t s_BlockAckBitmap;
-static uint32_t s_TxStart;
+static volatile uint32_t s_TxStart;	// Cycle count at the start, also set there
 static volatile uint32_t s_TxNotice;	// Lifetime or collision result to print
 static uint32_t s_Cpu;
 static uint32_t s_Mie;
@@ -1763,6 +1763,8 @@ bool WifiMacPacketBlockAck(uint16_t *pSsn, uint64_t *pBitmap)
 
 void WifiMacPacketCheckStatus(void)
 {
+	uint32_t start;
+
 	if (!s_bActive)
 	{
 		return;
@@ -1772,7 +1774,12 @@ void WifiMacPacketCheckStatus(void)
 		s_Stats.QueueRetries++;
 		MacQueue();
 	}
-	if (s_bTx && (uint32_t)(WifiMacPacketCycles() - s_TxStart) >=
+	// The MAC interrupt may complete the frame and start the next one at any
+	// point here. The start is read before the clock: it can only be an
+	// earlier start, never one after the clock reading, which would count
+	// as a full turn of the counter.
+	start = s_TxStart;
+	if (s_bTx && (uint32_t)(WifiMacPacketCycles() - start) >=
 		(s_Cpu / 1000U) * MAC_TX_TIMEOUT_MS)
 	{
 		MacFail("TX completion deadline expired");
