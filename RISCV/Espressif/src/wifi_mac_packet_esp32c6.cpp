@@ -838,37 +838,6 @@ static void MacPrintCapture(const char *pStage)
 	MacPrintRxCounters();
 }
 
-static void MacRxDiagnostic(const uint8_t *pData, size_t Length)
-{
-	static const char hex[] = "0123456789ABCDEF";
-	char line[49];
-	size_t offset;
-	size_t count;
-	size_t i;
-
-	// Bounded first metadata bytes make an unexpected C6 layout visible.
-	if (Length > 96)
-	{
-		Length = 96;
-	}
-	for (offset = 0; offset < Length; offset += 16)
-	{
-		count = Length - offset;
-		if (count > 16)
-		{
-			count = 16;
-		}
-		for (i = 0; i < count; i++)
-		{
-			line[i * 3] = hex[pData[offset + i] >> 4];
-			line[i * 3 + 1] = hex[pData[offset + i] & 15U];
-			line[i * 3 + 2] = ' ';
-		}
-		line[count * 3] = 0;
-		SysLogPrintf(SysLogGet(), "RX metadata +%u: %s\r\n", (unsigned)offset, line);
-	}
-}
-
 void WifiMacPacketDump(const char *pStage)
 {
 	if (s_bClocks)
@@ -1101,21 +1070,12 @@ static void MacRxProcess(void)
 				MacRead(MAC_CRYPTO_CONTROL) == MAC_CRYPTO_CCMP))
 			{
 				s_Stats.RxBadHeader++;
-				if (s_Stats.RxBadHeader <= 3)
-				{
-					SysLogPrintf(SysLogGet(), "RX metadata rejected; DMA bytes=%u\r\n", (unsigned)used);
-					MacRxDiagnostic(data, used);
-				}
 			}
 			else if (view.State != 0 || view.EndState != 0)
 			{
+				// A frame the MAC marks bad is normal on a busy channel: count it
+				// and drop it.
 				s_Stats.RxBadState++;
-				if (s_Stats.RxBadState <= 3)
-				{
-					SysLogPrintf(SysLogGet(), "RX hardware state=%u end=%u len=%u RSSI=%d; discarded\r\n",
-						view.State, view.EndState, (unsigned)view.Length, view.Rssi);
-					MacRxDiagnostic(data, used);
-				}
 			}
 			else if (s_Cfg.Rx != nullptr)
 			{
