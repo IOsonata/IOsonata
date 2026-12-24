@@ -24,11 +24,20 @@ applications run. The core frequency is decoded from hardware.
 This library contains startup, GPIO, UART, Timer Group, I2C, SPI, the shared
 power code and the generic IOsonata sources that the ESP32-C6 library has
 (Bluetooth host, crypto, storage, network, display, sensors). The radio
-modem clocks, resets and DMA window and the shared PHY RF calibration are
-ported; their C6 family header is in `ESP32C6/lib/include`, which the library
-includes. Core and low frequency clock selection, the crypto engine, the
-random number generator, NVM, Bluetooth and Wi-Fi are not ported to this chip
-yet, so an application that needs them does not link. Timer
+modem clocks, resets and DMA window, the shared PHY RF calibration and the
+Bluetooth LE controller glue of the C6 family (`bt_osi_esp32c6.cpp`,
+`bt_hci_esp32c6.cpp`) are ported; their C6 family headers are in
+`ESP32C6/lib/include`, which the library includes. `BleAdvertiser`,
+`UartBleDemo` and `UartBleCentralDemo` link against the Espressif
+controller and PHY archives: install them once with
+`python3 Installer/install_esp32_ble.py --target esp32c5`.
+`python3 tests/esp32/run_c6_ble_archive.py ESP32C5` runs the installed
+controller archive under `qemu-riscv32` with simulated registers. See
+[C5 controller](../../../../tests/esp32/BleRadioTest.md#c5-controller).
+Core and low frequency clock selection, the crypto engine, the random number
+generator for `Crypto::Random()`, NVM (so no bond storage and no secure
+central configurations) and Wi-Fi are not ported to this chip yet, so an
+application that needs them does not link. Timer
 Group provides two hardware counters through the generic
 C and C++ timer interfaces. Low-frequency timers and PEI are not implemented.
 Build and host MMIO tests do not establish hardware validation; TX must be checked before RX.
@@ -37,7 +46,9 @@ The default crystal descriptor is 40 MHz. For a board with a different
 crystal, supply `MCUOSC` in `board.h` using the existing `McuOsc_t` fields;
 the generic application supplies `g_McuOsc` from that descriptor. Boards with
 a 48 MHz crystal must do this: the radio calibration and the Bluetooth timer
-divider use this frequency.
+divider use this frequency, and the radio refuses to start when it differs
+from the crystal the chip detected. The C5 Bluetooth examples set 48 MHz, the
+crystal of the ESP32-C5 modules.
 
 Register and memory references: Espressif ESP-IDF v5.5.1, per-chip
 `clk_tree_ll.h`, `pcr_reg.h` or `system_reg.h`, watchdog registers,

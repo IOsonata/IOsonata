@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	system_modem_esp32c6.h
 
-@brief	ESP32-C6 System Core modem clock, reset and SRAM access functions.
+@brief	ESP32-C6 family (C6, C61, C5) System Core modem clock, reset and SRAM access functions.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 14, 2026

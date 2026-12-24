@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	c6_ble_archive_test.cpp
 
-@brief	ESP32-C6 and ESP32-C61 controller archive test with simulated registers and radio hardware.
+@brief	ESP32-C6, ESP32-C61 and ESP32-C5 controller archive test with simulated registers and radio hardware.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 14, 2026
@@ -42,9 +42,10 @@ SOFTWARE.
 
 volatile uint8_t g_Registers[0x100000] __attribute__((section(".mmio")));
 
-// Register blocks the archive moves on the C61 (controller 898f73c,
-// esp32c61/libble_app.a): BLE RTC timer 0x600AD000 and AES 0x600A9800.
-#if defined(ESP32C61)
+// Register blocks the archive moves on the C61 and C5 (controller 898f73c,
+// esp32c61/libble_app.a, esp32c5-bt-lib): BLE RTC timer 0x600AD000 and AES
+// 0x600A9800.
+#if defined(ESP32C61) || defined(ESP32C5)
 #define BLE_RTC_BASE	0x600AD000U
 #define BLE_AES_BASE	0x600A9800U
 #else
@@ -108,9 +109,12 @@ static void usDelay(uint32_t Us);
 #include "../../RISCV/Espressif/src/bt_phy_esp32.cpp"
 
 #define REG32(Addr)		(*(volatile uint32_t *)(Addr))
-// CPU 160 MHz from the PLL: C6 source 1, divider 3; C61 source 2.
+// CPU 160 MHz from the PLL: C6 source 1, divider 3; C61 and C5 source 2.
+// The C5 also reports the detected 40 MHz crystal in bits 30:24.
 #if defined(ESP32C61)
 #define TEST_SYSCLK_160M	(2U << 16)
+#elif defined(ESP32C5)
+#define TEST_SYSCLK_160M	((2U << 16) | (40U << 24))
 #else
 #define TEST_SYSCLK_160M	((1U << 16) | (2U << 8))
 #endif
@@ -143,8 +147,8 @@ extern "C" void bt_bb_v2_init_cmplx(int Print)
 }
 
 // The C6 opens its calibration clocks for the calibration only; the C61
-// holds them with the front end.
-#if defined(ESP32C61)
+// and C5 hold them with the front end.
+#if defined(ESP32C61) || defined(ESP32C5)
 #define TEST_CAL_CLOCKS MODEM_SHARED_FE_CLOCKS
 #else
 #define TEST_CAL_CLOCKS MODEM_CAL_CLOCKS
@@ -205,6 +209,90 @@ extern "C" int bt_bb_corr_thresh_aa_lc_en(void)
 {
 	return 0;
 }
+
+#if defined(ESP32C5)
+// The C5 controller takes its constant tone extension baseband entries from
+// libbtbb.a, which the C61 archive holds as empty functions. This test sends
+// no CTE command.
+extern "C" void ble_bb_cte_set_cte_en(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_delay_rx_aoa_1us(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_delay_rx_aoa_2us(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_delay_tx_aod_1us(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_delay_tx_aod_2us(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_switch_delay_rx_aoa_1us(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_switch_delay_rx_aoa_1us_2m(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_switch_delay_rx_aoa_2us(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_switch_delay_rx_aoa_2us_2m(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_switch_delay_rx_aod_1us(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_switch_delay_rx_aod_1us_2m(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_switch_delay_rx_aod_2us(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_ant_switch_delay_rx_aod_2us_2m(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_samp_limit_ref(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_samp_limit_samp(void)
+{
+}
+
+extern "C" void ble_bb_cte_set_cte_samp_limit_switch(void)
+{
+}
+
+extern "C" int ble_bb_cte_get_cte_samp_limit_ref(void)
+{
+	return 0;
+}
+
+extern "C" int ble_bb_cte_get_cte_samp_limit_samp(void)
+{
+	return 0;
+}
+
+extern "C" int ble_bb_cte_get_cte_samp_limit_switch(void)
+{
+	return 0;
+}
+#endif
 
 extern "C" int bt_bb_set_le_tx_on_delay(void)
 {
@@ -423,8 +511,8 @@ static int Test(void)
 	REG32(0x600990C4U) = 15;
 	REG32(ESP32_EFUSE_BASE + 0x44) = 0x11223344;
 	REG32(ESP32_EFUSE_BASE + 0x48) = 0x02AB;
-#if defined(ESP32C61)
-	// The C61 searches the resolving list in hardware and polls bit 2 of
+#if defined(ESP32C61) || defined(ESP32C5)
+	// The C61 and C5 search the resolving list in hardware and poll bit 2 of
 	// 0x600A98BC. Done with no match: the list of this test is empty.
 	REG32(0x600A98BCU) = 1U << 2;
 #endif
@@ -459,11 +547,31 @@ static int Test(void)
 	g_McuOsc.CoreOsc.Type = OSC_TYPE_XTAL;
 	// Synthetic reference to check descriptor conversion without running RF.
 	g_McuOsc.CoreOsc.Freq = 32000000U;
+#if defined(ESP32C5)
+	// The C5 radio takes only the crystal the chip detected at reset.
+	if (rtc_clk_xtal_freq_get() != 0)
+	{
+		return 61;
+	}
+	PCR_SYSCLK_CONF_REG = (PCR_SYSCLK_CONF_REG & ~(0x7FU << 24)) | (32U << 24);
+#endif
 	if (rtc_clk_xtal_freq_get() != 32)
 	{
 		return 61;
 	}
 	g_McuOsc.CoreOsc.Freq = 40000000U;
+#if defined(ESP32C5)
+	// A 48 MHz crystal behind a 40 MHz board descriptor stops the start
+	// before any radio clock is enabled.
+	PCR_SYSCLK_CONF_REG = (PCR_SYSCLK_CONF_REG & ~(0x7FU << 24)) | (48U << 24);
+	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -8 || s_HfUsers || MODEM_CLK_CONF1 ||
+		MODEM_LP_CLOCK || s_RfOpen || s_IrqMask)
+	{
+		return 62;
+	}
+	s_Status = 0;
+	PCR_SYSCLK_CONF_REG = TEST_SYSCLK_160M;
+#endif
 	s_CalStatus = 3;
 	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != 3 || s_HfUsers || MODEM_CLK_CONF1 ||
 		MODEM_LP_CLOCK || s_RfOpen)
@@ -486,12 +594,20 @@ static int Test(void)
 	}
 	s_Status = 0;
 	s_Frozen = false;
+#if defined(ESP32C5)
+	// All four C5 sources run; a divider of 256 leaves no whole MHz.
+	PCR_CPU_FREQ_CONF_REG = 0xFFU;
+#else
 	PCR_SYSCLK_CONF_REG = 3U << 16;
+#endif
 	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -9 || s_IrqMask || s_HfUsers || MODEM_LP_TIMER || MODEM_LP_CLOCK)
 	{
 		return 15;
 	}
 	s_Status = 0;
+#if defined(ESP32C5)
+	PCR_CPU_FREQ_CONF_REG = 0;
+#endif
 	PCR_SYSCLK_CONF_REG = TEST_SYSCLK_160M;
 	// An existing region must survive a rejected cold start.
 	REG32(0x60099000U) = 3;
@@ -674,10 +790,10 @@ static int Test(void)
 	return 0;
 }
 
-#if defined(ESP32C61)
-// The C61 archive latches the BLE timer by setting bit 27 of 0x600A1928 and
-// waits for the hardware to clear it. A second thread of the emulator plays
-// that part: it clears the bit whenever it is set.
+#if defined(ESP32C61) || defined(ESP32C5)
+// The C61 and C5 archives latch the BLE timer by setting bit 27 of
+// 0x600A1928 and wait for the hardware to clear it. A second thread of the
+// emulator plays that part: it clears the bit whenever it is set.
 static uint8_t s_LatchStack[4096] __attribute__((aligned(16)));
 
 extern "C" __attribute__((noreturn, used)) void LatchLoop(void)
@@ -715,7 +831,7 @@ static void LatchStart(void)
 
 extern "C" void _start(void)
 {
-#if defined(ESP32C61)
+#if defined(ESP32C61) || defined(ESP32C5)
 	LatchStart();
 #endif
 	register long result __asm__("a0") = Test();

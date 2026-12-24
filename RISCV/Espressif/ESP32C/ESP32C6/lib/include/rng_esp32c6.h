@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	rng_esp32c6.h
 
-@brief	ESP32-C6 and ESP32-C61 RNG byte access shared by the radio and SAR entropy sources.
+@brief	ESP32-C6, ESP32-C61 and ESP32-C5 RNG byte access shared by the radio and SAR entropy sources.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 14, 2026
@@ -39,8 +39,8 @@ SOFTWARE.
 #ifndef ESP32_RNG_REG
 #define ESP32_RNG_REG(Addr) (*(volatile uint32_t *)(uintptr_t)(Addr))
 #endif
-// ESP-IDF v5.5.1 wdev_reg.h: the C61 reads the synchronized RNG data register.
-#if defined(ESP32C61)
+// ESP-IDF v5.5.1 wdev_reg.h: the C61 and C5 read the synchronized RNG data register.
+#if defined(ESP32C61) || defined(ESP32C5)
 #define RNG_DATA 0x600B2828U
 #else
 #define RNG_DATA 0x600B2808U

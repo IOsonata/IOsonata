@@ -11,7 +11,7 @@ from esp32_archive import install_file
 def main():
     script = Path(__file__).resolve()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--target', choices=['esp32c3', 'esp32c6', 'esp32c61'], action='append',
+    parser.add_argument('--target', choices=['esp32c3', 'esp32c5', 'esp32c6', 'esp32c61'], action='append',
                         help='install one chip (default: all)')
     parser.add_argument('--output', type=Path,
                         default=script.parents[2] / 'external/esp32-ble',

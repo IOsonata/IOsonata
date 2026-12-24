@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	bt_osi_esp32c6.cpp
 
-@brief	ESP32-C6 and ESP32-C61 callbacks required by Espressif BLE controller 898f73c.
+@brief	ESP32-C6, ESP32-C61 and ESP32-C5 callbacks required by Espressif BLE controller 898f73c.
 
 The archive registers interrupt, memory, event and timer callbacks through
 esp_register_ext_funcs and esp_register_npl_funcs. The task creation callback

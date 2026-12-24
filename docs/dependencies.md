@@ -45,7 +45,7 @@ Examples include:
 - ST STM32 device and wireless-stack packages;
 - Renesas device support;
 - Microchip and NXP device headers;
-- Espressif target support, and for ESP32-C3/C6/C61 Bluetooth the controller and PHY archives that `python3 Installer/install_esp32_ble.py` installs in `external/esp32-ble` from pinned commits, checked against SHA-256 (see [ESP32 Bluetooth files](../tests/esp32/BleRadioTest.md#install-the-radio-files));
+- Espressif target support, and for ESP32-C3/C5/C6/C61 Bluetooth the controller and PHY archives that `python3 Installer/install_esp32_ble.py` installs in `external/esp32-ble` from pinned commits, checked against SHA-256 (see [ESP32 Bluetooth files](../tests/esp32/BleRadioTest.md#install-the-radio-files));
 - ESP32-C6 Wi-Fi links the PHY archive and ROM maps that `python3 Installer/install_esp32_ble.py` installs in `external/esp32-ble/esp32c6`, the same files the BLE examples link. The WPA2 key exchange is IOsonata code (`src/net/wifi_wpa.cpp`). No Espressif MAC archive, WPA supplicant source or ESP-IDF SDK is installed (see [ESP32-C6 Wi-Fi](networking.md#esp32-c6-wi-fi));
 - CMSIS components for Arm targets.
 

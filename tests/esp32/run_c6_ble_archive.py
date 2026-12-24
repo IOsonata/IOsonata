@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""Exercise the ESP32-C6 and ESP32-C61 controller archives under RV32 Linux user emulation.
+"""Exercise the ESP32-C6, ESP32-C61 and ESP32-C5 controller archives under RV32 Linux user emulation.
 
-Pass chip names (ESP32C6, ESP32C61) to run only those; default is both."""
+Pass chip names (ESP32C6, ESP32C61, ESP32C5) to run only those; default is all."""
 from pathlib import Path
 import subprocess
 import sys
@@ -9,7 +9,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-CHIPS = ("ESP32C6", "ESP32C61")
+CHIPS = ("ESP32C6", "ESP32C61", "ESP32C5")
 
 
 def main():
@@ -33,7 +33,7 @@ const BtHciCtlrMemPool_t g_BtHciCtlrMemPool = { s_Mem + OFFSET, SIZE };
         for chip, links, size, offset in [(chip, *case) for chip in chips for case in
                                           ((0, 0, 0), (1, 0, 0), (2, 0, 0),
                                            (1, 32768, 0), (1, 32, 0), (1, 32767, 1))]:
-            # The C61 controller is the C6 one, built for the C61 (C6 family glue).
+            # The C61 and C5 controllers are the C6 one built for those chips (C6 family glue).
             archive = ROOT.parent / "external/esp32-ble" / chip.lower() / "libble_app.a"
             pool = [str(override), f"-DSIZE={size}", f"-DOFFSET={offset}"] if size else []
             subprocess.run([

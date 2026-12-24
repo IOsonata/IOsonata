@@ -1,4 +1,4 @@
-# ESP32-C3, ESP32-C6 and ESP32-C61 Bluetooth radio bring-up
+# ESP32-C3, ESP32-C5, ESP32-C6 and ESP32-C61 Bluetooth radio bring-up
 
 The ESP32 Bluetooth projects use the normal IOsonata reset entry, UART and
 Eclipse managed projects, and link the shared applications in
@@ -10,6 +10,8 @@ Bluetooth roles has run on a board yet: cold boot, advertising, connection
 and scanning still need verification. C61 has `BleAdvertiser`,
 `UartBleDemo` and `UartBleCentralDemo` through the C6 controller glue
 (see [C61 controller](#c61-controller)); nothing has run on a C61 board.
+C5 has the same three examples through the same glue (see
+[C5 controller](#c5-controller)); nothing has run on a C5 board.
 
 The ESP32-C6 port uses controller 898f73c for one advertising set and
 up to two links shared between peripheral and central roles. The application selects the role and link count.
@@ -384,8 +386,8 @@ From the IOsonata repository, run:
 python3 Installer/install_esp32_ble.py
 ```
 
-Add `--target esp32c3`, `--target esp32c6` or `--target esp32c61` for a
-single chip. This uses
+Add `--target esp32c3`, `--target esp32c5`, `--target esp32c6` or
+`--target esp32c61` for a single chip. This uses
 Python's standard library. The installer places the pinned radio archives,
 ROM symbol maps and upstream notices under `../external/esp32-ble`. It
 checks every file against the SHA-256 manifest and reuses matching installed
@@ -395,15 +397,15 @@ copied from another machine. The compiler is the normal xPack RISC-V GCC.
 ## Run on a board
 
 1. Build the matching `lib/ioc` project under
-   `RISCV/Espressif/ESP32C/ESP32C3`, `ESP32C6` or `ESP32C61`.
+   `RISCV/Espressif/ESP32C/ESP32C3`, `ESP32C5`, `ESP32C6` or `ESP32C61`.
 2. Import the `ioc` directory of the example from the same target, for
    example `exemples/BleAdvertiser/ioc`, and select the same Debug or
    Release configuration.
 3. Program the direct-boot `.bin` at flash offset zero using the same
    procedure as CoreClockTest. Open UART0 at **1000000 baud, 8N1** and
-   reset. The C3 TX pin is GPIO21, the C6 TX pin is GPIO16 and the C61 TX
-   pin is GPIO4 (RX GPIO5, external UART adapter, as the other C61
-   examples).
+   reset. The C3 TX pin is GPIO21, the C6 TX pin is GPIO16 and the C61 and
+   C5 TX pin is GPIO4 (RX GPIO5, external UART adapter, as the other C61
+   and C5 examples).
 
 On C6, UART0 uses interrupt mode with a 512-byte transmit FIFO. The
 driver enables the TX FIFO empty interrupt when data remains queued.
@@ -474,6 +476,12 @@ the C61 pins. The connection LED is an external LED on GPIO6. The C61
 central has no secure configurations: the bond store needs NVM, which is
 not ported to the C61. Startup errors use the C6 table above.
 
+### C5 tests
+
+Run the C61 tests with the C5 projects. The button is the BOOT button on
+GPIO28. Check the crystal setting in `board.h` first: -8 at startup means
+the board crystal descriptor differs from the crystal the chip detected.
+
 ## C61 controller
 
 The C61 controller archive is the same version as the C6 one (898f73c,
@@ -503,8 +511,33 @@ chips. The differences:
   (C6 `0x600A9400`). It latches the BLE timer through bit 27 of
   `0x600A1928` before each read and searches the resolving list in
   hardware, where the C6 searches it in software. The
-  [archive test](#c6-and-c61-archive-test) runs the C61 archive with these
+  [archive test](#c6-c61-and-c5-archive-test) runs the C61 archive with these
   registers.
+
+## C5 controller
+
+The C5 controller archive (`esp32c5-bt-lib` 74cfecd5) is controller 898f73c
+too. Its configuration, function tables and radio registers are those of the
+C61 archive, so the C5 uses the same glue and the C61 notes above apply,
+with these differences:
+
+- The C5 PHY archive has no combo mode entry: `phy_esp32.cpp` does not call
+  `phy_init_param_set` on the C5, as ESP-IDF. The C5 calibration table has
+  256 bytes.
+- The crystal is 40 or 48 MHz. The chip records the one it detected in
+  `PCR_SYSCLK_CONF` bits 30:24. The C5 radio refuses to start (-8) when the
+  board crystal descriptor differs from it. The modem timer divider follows
+  the crystal (480 for 48 MHz). ESP32-C5 modules carry a 48 MHz crystal, so
+  the C5 Bluetooth examples set `MCU_OSC` or `MCUOSC` to 48 MHz in
+  `board.h`.
+- The modem DMA window covers SRAM up to `0x40860000` and the C5 APM
+  masters (`0x03CE017F`). As on the C61, the modem path M1 is to be
+  confirmed on a board.
+- The baseband archive supplies the constant tone extension entries that
+  the C61 controller archive holds as empty functions.
+- The examples link `esp32c5.rom.ld`, `esp32c5.rom.phy.ld` and
+  `esp32c5.rom.version.ld`. The images use 26.3 KB of the 32 KiB
+  instruction RAM.
 
 ## Controller interface
 
@@ -580,9 +613,9 @@ test injects three connections, reads the GAP device name via ATT over ACL on
 each link and checks that disconnect restarts
 advertising. These tests simulate the controller replies.
 
-## C6 and C61 archive test
+## C6, C61 and C5 archive test
 
-Install the C6 and C61 radio files above. With xPack RISC-V GCC and
+Install the C6, C61 and C5 radio files above. With xPack RISC-V GCC and
 `qemu-riscv32` on PATH, run from the repository root
 
 ```sh
@@ -590,8 +623,8 @@ python3 tests/test_esp32c6_startup_clock.py
 python3 tests/esp32/run_c6_ble_archive.py
 ```
 
-`run_c6_ble_archive.py` runs both chips; pass `ESP32C6` or `ESP32C61` to run
-one.
+`run_c6_ble_archive.py` runs the three chips; pass `ESP32C6`, `ESP32C61` or
+`ESP32C5` to run only those.
 
 The first test checks both C6 modem timer sources, APB isolation and clock
 restoration. It also checks the modem SRAM bounds, rejection of a busy
@@ -624,6 +657,12 @@ engine reports a finished search with no match, as the test list is empty.
 Each of these parts was checked to fail the run when replaced by its C6
 value or removed. The model does not check the resolving list search with
 entries.
+
+The C5 runs use the same model against `esp32c5/libble_app.a`, with the C5
+detected crystal in the PCR register. They also check that a board crystal
+descriptor that differs from the detected crystal stops the start before any
+radio clock is enabled. The constant tone extension baseband entries are
+empty functions in the test.
 
 ## December 17, 2026 correction checks
 

@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	bt_osi_esp32c6.h
 
-@brief	ESP32-C6 and ESP32-C61 controller callback tables and configuration layouts.
+@brief	ESP32-C6, ESP32-C61 and ESP32-C5 controller callback tables and configuration layouts.
 
 @author	Espressif Systems (Shanghai) CO LTD
 @date	ESP-IDF v5.5.1
@@ -15,6 +15,7 @@
  * Unused slots preserve offsets in controller 898f73c. */
 // The C61 controller is built from the C6 sources without version_num and
 // _esp_reset_modem (CONFIG_IDF_TARGET_ESP32C6 only in esp_bt.h and bt.c).
+// The C5 controller (esp32c5-bt-lib, also 898f73c) has the C61 layout.
 #ifndef IOSONATA_BT_OSI_ESP32C6_H
 #define IOSONATA_BT_OSI_ESP32C6_H
 
@@ -168,12 +169,12 @@ typedef struct {
 #if defined(ESP32C6)
 static_assert(offsetof(esp_bt_controller_config_t, config_magic) == 112, "C6 controller config");
 static_assert(sizeof(Esp32BtExt_t) == 52, "C6 external functions");
-#elif defined(ESP32C61)
-// C61 archive 898f73c reads config_magic at 104 and the table magic at 44.
-static_assert(offsetof(esp_bt_controller_config_t, config_magic) == 104, "C61 controller config");
-static_assert(sizeof(Esp32BtExt_t) == 48, "C61 external functions");
+#elif defined(ESP32C61) || defined(ESP32C5)
+// C61 and C5 archives 898f73c read config_magic at 104 and the table magic at 44.
+static_assert(offsetof(esp_bt_controller_config_t, config_magic) == 104, "C61 and C5 controller config");
+static_assert(sizeof(Esp32BtExt_t) == 48, "C61 and C5 external functions");
 #else
-#error "Controller layouts for ESP32C6 and ESP32C61 only"
+#error "Controller layouts for ESP32C6, ESP32C61 and ESP32C5 only"
 #endif
 static_assert(sizeof(Esp32BtNpl_t) == 180, "C6 NPL functions");
 
