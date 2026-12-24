@@ -2537,11 +2537,6 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_evt_esp32c6.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/net/wifi_irq_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_irq_esp32c6.cpp</locationURI>
-		</link>
-		<link>
 			<name>src/net/wifi_log_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_log_esp32c6.cpp</locationURI>
@@ -2577,19 +2572,9 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/net/wifi_wpa.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/net/wifi_phy_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_phy_esp32c6.cpp</locationURI>
-		</link>
-		<link>
 			<name>src/net/wifi_notify_esp32c6.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_notify_esp32c6.cpp</locationURI>
-		</link>
-		<link>
-			<name>src/net/wifi_ctrl_esp32c6.cpp</name>
-			<type>1</type>
-			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_ctrl_esp32c6.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/net/wifi_reg_esp32c6.cpp</name>

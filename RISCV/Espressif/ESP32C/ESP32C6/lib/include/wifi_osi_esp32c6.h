@@ -171,44 +171,6 @@ typedef struct Esp32WifiOsi_t {
 	int32_t _magic;
 } Esp32WifiOsi_t;
 
-// Bind the pinned archive's interrupt and interrupt-lock callbacks. MAC
-// sources 0/2 share CPU input 1. The archive's baseband input 9 is translated
-// to CPU input 18, leaving the IOsonata system-timer vector at 9 alone.
-// Initialization, registration and shutdown run on the foreground owner.
-// Enabling an input preserves the caller's global interrupt enable state.
-bool Esp32WifiInterruptInit(Esp32WifiOsi_t *pOsi);
-void Esp32WifiInterruptShutdown(void);
-
-// The vendor registration callbacks cannot return errors. The station owner
-// must check this after initialization/registration and unwind on failure:
-// 0 = ready, -1 = uninitialized, -2 = invalid callback arguments/order,
-// -3 = interrupt already owned, -4 = fixed lock pool exhausted.
-// Errors remain latched until shutdown and initialization.
-int32_t Esp32WifiInterruptStatus(void);
-
-// Bind foreground control locks, disabled NVS and Wi-Fi-only coexistence
-// callbacks. Call after InterruptInit, before vendor startup. All station
-// commands and radio dispatch must share one foreground owner. The 16 fixed
-// lock records create no RTOS mutex, wait loop, interrupt mask or heap object.
-// Both creation callbacks permit nested acquisition by this owner, matching
-// the pinned adapter's use of recursive take/give for both handle kinds.
-// Rebinding requires all locks idle and preserves allocated handles: the
-// archive retains its API/global handles across stop/deinit/reinitialization.
-// A handle is reclaimed only by the vendor's explicit delete callback.
-// Use nvs_enable = 0 and WIFI_STORAGE_RAM. NVS callbacks return unsupported;
-// application persistence uses NvmRecord. No NVM driver is accessed here.
-// Coexistence entries match the pinned adapter with ESP_COEX_ENABLED off.
-// Simultaneous Wi-Fi/Bluetooth operation is not supported by these entries.
-// Remaining callbacks and version/magic are still the station owner's job.
-bool Esp32WifiControlInit(Esp32WifiOsi_t *pOsi);
-
-// Check after each vendor command, whose wrappers can ignore lock failures:
-// 0 = ready, -1 = not bound, -2 = invalid lock usage/context,
-// -3 = fixed lock records exhausted, -4 = vendor NVS access attempted.
-// Keep the first failure until an idle ControlInit. Cleanup can still release
-// handles after a fault. Status zero does not mean the radio is initialized.
-int32_t Esp32WifiControlStatus(void);
-
 // Read microseconds from the SYSTIMER counter already running after SystemInit.
 // No Timer device, trigger or interrupt is allocated for elapsed-time checks.
 int64_t Esp32WifiTime(void);
@@ -231,23 +193,6 @@ bool Esp32WifiSystemInit(Esp32WifiOsi_t *pOsi);
 // archive supplies formatting and filtering; each callback fragment is one
 // SysLog record. No logger, transport, timestamp timer or heap is created.
 bool Esp32WifiLogInit(Esp32WifiOsi_t *pOsi);
-
-// Bind the PHY, country-table, MAC clock and MAC reset callbacks. Startup,
-// commands and shutdown share the foreground station owner. Init acquires no
-// hardware. The PHY and MAC callbacks each hold the System Core HF root while
-// active; RF calibration/lifetime is shared with the Bluetooth controller.
-// This does not implement radio coexistence or modem sleep.
-bool Esp32WifiRadioInit(Esp32WifiOsi_t *pOsi);
-
-// The vendor enable callbacks return void. The station must check this after
-// each vendor startup/command and unwind on failure: 0 = ready, -1 = not bound,
-// -2 = HF crystal unavailable, -3 = RF calibration failed. Errors stay latched
-// until shutdown and initialization. Ready does not mean associated.
-int32_t Esp32WifiRadioStatus(void);
-
-// Call only after the vendor radio has stopped and callbacks are quiescent.
-// Release outstanding PHY/MAC requests, including failed-startup cleanup.
-void Esp32WifiRadioShutdown(void);
 
 typedef void (*Esp32WifiNotifyHandler_t)(int32_t Event, const void *pData,
 										 size_t Size, void *pContext);
