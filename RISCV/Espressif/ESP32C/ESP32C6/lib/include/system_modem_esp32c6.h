@@ -49,16 +49,10 @@ void Esp32C6ModemRamDisable(void);
 void Esp32C6ModemCalibrationEnd(void);
 void Esp32C6ModemReset(bool ColdStart);
 
-// Wi-Fi has separate MAC/baseband and PHY requests. Shared modem clocks
-// remain held until Bluetooth and both Wi-Fi requests have been released.
-// The MAC request includes WIFIPWR; it does not start a timeout timer.
-// Calls are serialized by the foreground radio owner; no IRQ masking is used.
-void Esp32C6WifiPhyClockEnable(void);
-void Esp32C6WifiPhyClockDisable(void);
+// Calibration clocks of the Wi-Fi PHY request (system_modem_esp32.h), released
+// once the calibration is done. On these chips the Wi-Fi MAC request
+// (Esp32WifiClockEnable) includes WIFIPWR; it does not start a timeout timer.
 void Esp32C6WifiPhyCalibrationEnd(void);
-void Esp32C6WifiClockEnable(void);
-void Esp32C6WifiClockDisable(void);
-void Esp32C6WifiReset(void);
 
 #ifdef __cplusplus
 }

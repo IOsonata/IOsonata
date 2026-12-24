@@ -757,7 +757,7 @@ void Esp32ModemClockDisable(void)
 }
 
 #if defined(ESP32C6) || defined(ESP32C61) || defined(ESP32C5)
-void Esp32C6WifiPhyClockEnable(void)
+void Esp32WifiPhyClockEnable(void)
 {
 	ModemClockEnable(MODEM_CLIENT_WIFI_PHY);
 	s_ModemCalibration |= MODEM_CLIENT_WIFI_PHY;
@@ -769,7 +769,7 @@ void Esp32C6WifiPhyCalibrationEnd(void)
 	ModemCalibrationEnd(MODEM_CLIENT_WIFI_PHY);
 }
 
-void Esp32C6WifiPhyClockDisable(void)
+void Esp32WifiPhyClockDisable(void)
 {
 	if (s_ModemClients & MODEM_CLIENT_WIFI_PHY)
 	{
@@ -778,7 +778,7 @@ void Esp32C6WifiPhyClockDisable(void)
 	}
 }
 
-void Esp32C6WifiClockEnable(void)
+void Esp32WifiClockEnable(void)
 {
 	ModemClockEnable(MODEM_CLIENT_WIFI_MAC);
 	/* ESP-IDF enables WIFIPWR separately during system startup. Direct
@@ -789,7 +789,7 @@ void Esp32C6WifiClockEnable(void)
 	MODEM_CLK_CONF1 |= MODEM_WIFI_CLOCKS;
 }
 
-void Esp32C6WifiClockDisable(void)
+void Esp32WifiClockDisable(void)
 {
 	uint32_t clocks;
 
@@ -806,7 +806,7 @@ void Esp32C6WifiClockDisable(void)
 	ModemClockDisable(MODEM_CLIENT_WIFI_MAC);
 }
 
-void Esp32C6WifiReset(void)
+void Esp32WifiReset(void)
 {
 	MODEM_RESET |= MODEM_WIFI_RESET;
 	MODEM_RESET &= ~MODEM_WIFI_RESET;

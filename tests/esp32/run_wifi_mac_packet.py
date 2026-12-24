@@ -151,7 +151,7 @@ class Machine:
             self.address('phy_get_max_pwr'): 'power',
             self.address('phy_disable_low_rate'): 'phy',
             self.address('Esp32PhyMac'): 'mac',
-            self.address('Esp32C6WifiReset'): 'reset',
+            self.address('Esp32WifiReset'): 'reset',
             RX_CB: 'rx', TX_CB: 'tx'
         }
         # The ROM is not part of the managed ELF. Give its modeled PHY

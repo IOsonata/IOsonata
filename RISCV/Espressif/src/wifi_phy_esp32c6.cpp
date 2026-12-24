@@ -77,14 +77,14 @@ static void WifiPhyEnable(void)
 	{
 		return;
 	}
-	Esp32C6WifiPhyClockEnable();
+	Esp32WifiPhyClockEnable();
 	Esp32PhyEnable();
 	status = Esp32PhyCalibrate();
 	Esp32C6WifiPhyCalibrationEnd();
 	if (status != 0)
 	{
 		Esp32PhyDisable();
-		Esp32C6WifiPhyClockDisable();
+		Esp32WifiPhyClockDisable();
 		SystemHighFreqClockDisable();
 		s_Status = -3;
 		return;
@@ -101,7 +101,7 @@ static void WifiPhyDisable(void)
 	}
 	phy_wifi_enable_set(0);
 	Esp32PhyDisable();
-	Esp32C6WifiPhyClockDisable();
+	Esp32WifiPhyClockDisable();
 	SystemHighFreqClockDisable();
 	s_PhyEnabled = false;
 }
@@ -127,7 +127,7 @@ static void WifiClockEnable(void)
 		{
 			return;
 		}
-		Esp32C6WifiClockEnable();
+		Esp32WifiClockEnable();
 	}
 	s_ClockUsers++;
 }
@@ -141,7 +141,7 @@ static void WifiClockDisable(void)
 	s_ClockUsers--;
 	if (s_ClockUsers == 0)
 	{
-		Esp32C6WifiClockDisable();
+		Esp32WifiClockDisable();
 		SystemHighFreqClockDisable();
 	}
 }
@@ -150,7 +150,7 @@ static void WifiReset(void)
 {
 	if (s_Status == 0)
 	{
-		Esp32C6WifiReset();
+		Esp32WifiReset();
 	}
 }
 

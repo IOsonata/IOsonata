@@ -791,7 +791,7 @@ static void MacFail(const char *pReason)
 	MacModify(MAC_CONTROL, 0, 0xF0);
 	MacCapture();
 	// Disable is not used as a DMA drain guarantee. Reset terminates DMA.
-	Esp32C6WifiReset();
+	Esp32WifiReset();
 	MacCryptoErase();
 	MacKeyWipe(s_KeyChange, sizeof(s_KeyChange));
 	s_KeyPending = 0;
@@ -1274,9 +1274,9 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 		SystemHighFreqClockDisable();
 		return false;
 	}
-	Esp32C6WifiClockEnable();
+	Esp32WifiClockEnable();
 	s_bClocks = true;
-	Esp32C6WifiReset();
+	Esp32WifiReset();
 	lpClock = *(volatile uint32_t *)0x600AF018U;
 	lpMap = *(volatile uint32_t *)0x600AF020U;
 	if (!(lpClock & 1U) || !(lpMap & (1U << 18)))
@@ -1293,7 +1293,7 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 		return false;
 	}
 	s_bRam = true;
-	Esp32C6WifiPhyClockEnable();
+	Esp32WifiPhyClockEnable();
 	Esp32PhyEnable();
 	s_bPhy = true;
 	msDelay(5);
@@ -1333,7 +1333,7 @@ bool WifiMacPacketChannel(uint8_t Channel)
 		MacModify(MAC_CONTROL, 0, 0xF0);
 		// Reset terminates old DMA before replacing descriptors. The first
 		// channel has no old list and keeps the calibrated startup state.
-		Esp32C6WifiReset();
+		Esp32WifiReset();
 		if (!MacGuards())
 		{
 			MacFail("DMA guard overwritten before channel change");
@@ -1771,7 +1771,7 @@ bool WifiMacPacketPowerOff(void)
 		Esp32DisableSourceIrq(MAC_IRQ_SOURCE, MAC_IRQ_CPU);
 		s_bIrq = false;
 	}
-	Esp32C6WifiReset();
+	Esp32WifiReset();
 	MacFence();
 	MacCryptoErase();
 	MacKeyWipe(s_KeyChange, sizeof(s_KeyChange));
@@ -1809,10 +1809,10 @@ bool WifiMacPacketPowerOff(void)
 	{
 		phy_wifi_enable_set(0);
 		Esp32PhyDisable();
-		Esp32C6WifiPhyClockDisable();
+		Esp32WifiPhyClockDisable();
 		s_bPhy = false;
 	}
-	Esp32C6WifiClockDisable();
+	Esp32WifiClockDisable();
 	SystemHighFreqClockDisable();
 	s_bClocks = false;
 	s_bTx = false;

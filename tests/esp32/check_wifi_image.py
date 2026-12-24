@@ -25,9 +25,9 @@ SCRIPTS = {'gcc_esp32c6.ld', 'esp32c6.rom.ld', 'esp32c6.rom.api.ld',
 FORBIDDEN_ARCHIVES = re.compile(r'lib(?:core|net80211|pp|espnow|mesh)\.a\b')
 REQUIRED = {'main', 'ResetEntry', 'UARTInit', 'SysLogInitNoTimer',
             'Esp32PhyEnable()', 'Esp32PhyCalibrate()', 'Esp32PhyDisable()',
-            'Esp32C6WifiClockEnable', 'Esp32C6WifiClockDisable',
-            'Esp32C6WifiPhyClockEnable', 'Esp32C6WifiPhyClockDisable',
-            'Esp32C6WifiPhyCalibrationEnd', 'Esp32C6WifiReset',
+            'Esp32WifiClockEnable', 'Esp32WifiClockDisable',
+            'Esp32WifiPhyClockEnable', 'Esp32WifiPhyClockDisable',
+            'Esp32C6WifiPhyCalibrationEnd', 'Esp32WifiReset',
             'register_chipv7_phy', 'phy_close_rf', 'phy_printf'}
 FORBIDDEN_SYMBOLS = {'WifiInit', 'WifiConnect', 'IpInit', 'TimerInit',
                      'esp_wifi_init_internal', 'esp_wifi_start',
