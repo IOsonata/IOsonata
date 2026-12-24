@@ -7,7 +7,8 @@ the web server `exemples/net/http_server.cpp` is: it starts the network that
 to the shared MQTT or CoAP client as a `DeviceIntrf *`. The protocol code does
 not depend on the modem, Ethernet or Wi-Fi driver.
 
-These are new examples. The existing `LteMqttDemo`, `LteCoapDemo`,
+`LteMqttDemo` and `LteCoapDemo`, which ran the same protocols over LTE only,
+were removed in 0.15: the nRF91 projects below replace them. The existing
 `EthernetCoapDemo` and `EthernetTcpDemo` applications remain available with
 their original settings and validation records.
 
@@ -1024,8 +1025,8 @@ implemented. No fresh automated ARM compile/link result is claimed.
 
 ### Hardware evidence from the original examples
 
-The maintainer supplied these MQTT-over-LTE results for the existing
-`LteMqttDemo` application:
+The maintainer supplied these MQTT-over-LTE results for `LteMqttDemo`, removed
+in 0.15:
 
 | Target | Modem firmware | Observed result |
 | --- | --- | --- |

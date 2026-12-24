@@ -58,7 +58,6 @@ class LinkerFollowupTests(unittest.TestCase):
         examples = (
             ("nRF9160", "CoapDemo"), ("nRF9160", "MqttDemo"),
             ("nRF9160", "MqttTlsDemo"), ("nRF91x1", "CoapDemo"),
-            ("nRF91x1", "LteCoapDemo"), ("nRF91x1", "LteMqttDemo"),
             ("nRF91x1", "MqttDemo"), ("nRF91x1", "MqttTlsDemo"),
         )
         for target, name in examples:
