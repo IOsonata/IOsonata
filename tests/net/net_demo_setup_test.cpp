@@ -35,38 +35,12 @@ public:
 	}
 };
 
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
-class TestInterface : public DeviceIntrf
-{
-public:
-	DevIntrf_t Data = {};
-
-	operator DevIntrf_t *() override
-	{
-		return &Data;
-	}
-	uint32_t Rate(uint32_t Value) override
-	{
-		return Value;
-	}
-	uint32_t Rate() override
-	{
-		return 0;
-	}
-};
-
-static TestInterface s_TestInterface;
-#else
 static SockIntrfDev_t *s_TestSocket;
-#endif
 static TestRng s_TestRng;
 static uint32_t s_TestNow = 0xfffff000U;
 static uint32_t s_TestInitDuration = 700U;
 static uint32_t s_TestOpenDuration = 900U;
 static uint32_t s_TestCloseDuration = 500U;
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
-static uint32_t s_TestProcessDuration = 17U;
-#endif
 static uint32_t s_TestHandlerTime;
 static unsigned s_TestInits;
 static unsigned s_TestOpens;
@@ -92,9 +66,6 @@ static AppEvtHandler_t s_TestQueued;
 static TimerTrigEvtHandler_t s_TestTick;
 static bool s_TestTimerActive[2];
 static uint64_t s_TestPeriod;
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
-static bool s_TestReleaseTimer;
-#endif
 static std::string s_TestLog;
 #if NET_DEMO_NATIVE_TLS
 static std::string s_TestConsoleInput;
@@ -121,9 +92,10 @@ static bool s_TestCredentialChecked;
 static unsigned s_TestCredentialQueries;
 static unsigned s_TestCredentialWrites;
 #endif
-#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
+#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LAN
 static bool s_TestIpWorks;
-static unsigned s_TestEthernetCloses;
+static bool s_TestReleaseTimer;
+static unsigned s_TestLanCloses;
 #endif
 
 RngEngine *NetDemoTestRng()
@@ -330,7 +302,6 @@ int SysLogPrintf(SysLog_t *, const char *pFormat, ...)
 	return length;
 }
 
-#if NET_DEMO_MEDIUM != NET_DEMO_MEDIUM_CUSTOM
 bool SockIntrfInit(SockIntrfDev_t *pDev, const SockIntrfCfg_t *pCfg)
 {
 	assert(pCfg->LocalPort == 0 && !pCfg->EvtCB);
@@ -360,7 +331,6 @@ void SockIntrfClose(SockIntrfDev_t *pDev)
 	pDev->Hdl = -1;
 	pDev->bConnected = false;
 }
-#endif
 
 #if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LTE
 bool LteInit(const LteCfg_t *pCfg)
@@ -471,24 +441,59 @@ bool LteGetInfo(LTE_INFO, char *, int)
 {
 	return false;
 }
-#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
-bool EthernetInit(EthernetDev_t *, const EthernetCfg_t *)
+#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LAN
+static void LanPowerOff(DevIntrf_t *)
+{
+	assert(!s_TestInterrupt);
+	s_TestLanCloses++;
+}
+
+// The interface of the board, which brings its link up by itself
+static bool LanInit(NetIntrfDev_t *pDev)
 {
 	assert(!s_TestInterrupt);
 	s_TestInits++;
 	s_TestNow += s_TestInitDuration;
+	pDev->DevIntrf.PowerOff = LanPowerOff;
 	return s_TestInitWorks;
+}
+
+#ifdef WIFI_DEVNO
+bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg)
+{
+	// The station joins the access point of wifi_config.h itself
+	assert(pCfg->DevNo == WIFI_DEVNO && strcmp(pCfg->Country, WIFI_DEMO_COUNTRY) == 0);
+	assert(strcmp(pCfg->Network.Ssid, WIFI_DEMO_SSID) == 0);
+	assert(strcmp(pCfg->Network.Password, WIFI_DEMO_PASSWORD) == 0);
+	assert(pCfg->Network.Security == WIFI_SECURITY_WPA2_PSK && !pCfg->Network.bBssid);
+	return LanInit(pDev);
+}
+
+bool WifiClose(WifiDev_t *)
+{
+	return true;
+}
+#else
+bool EthernetInit(EthernetDev_t *pDev, const EthernetCfg_t *pCfg)
+{
+	assert(pCfg->DevNo == 0 && pCfg->NbIOPins == 2 && pCfg->MacAddr[0] == 2);
+	return LanInit(pDev);
 }
 
 void EthernetClose(EthernetDev_t *)
 {
-	assert(!s_TestInterrupt);
-	s_TestEthernetCloses++;
 }
+#endif
 
-bool IpInit(const IpCfg_t *pCfg, EthernetDev_t *, TimerDev_t *pTimer, int TriggerNo)
+bool IpInit(const IpCfg_t *pCfg, NetIntrfDev_t *pIntrf, TimerDev_t *pTimer, int TriggerNo)
 {
-	assert(!s_TestInterrupt && pCfg->bDhcp && pTimer && TriggerNo == 0);
+	assert(!s_TestInterrupt && pCfg->bDhcp && pIntrf && pTimer && TriggerNo == 0);
+	if (!s_TestIpWorks && s_TestReleaseTimer)
+	{
+		// A start that fails closes the service, which stops its trigger
+		TimerDisableTrigger(pTimer, TriggerNo);
+		s_TestReleaseTimer = false;
+	}
 	return s_TestIpWorks;
 }
 
@@ -512,50 +517,6 @@ void IpProcess()
 }
 #endif
 }
-
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
-bool NetDemoCustomInit(TimerDev_t *pTimer)
-{
-	assert(!s_TestInterrupt && pTimer);
-	s_TestInits++;
-	s_TestNow += s_TestInitDuration;
-	return s_TestInitWorks;
-}
-
-void NetDemoCustomProcess(uint32_t Now)
-{
-	assert(!s_TestInterrupt && Now == s_TestNow);
-	s_TestProcesses++;
-	// The application's time must also be refreshed after medium service.
-	s_TestNow += s_TestProcessDuration;
-	if (s_TestReleaseTimer)
-	{
-		TimerDisableTrigger(&s_Timer, 0);
-		s_TestReleaseTimer = false;
-	}
-}
-
-bool NetDemoCustomReady()
-{
-	return s_TestReady;
-}
-
-DeviceIntrf *NetDemoCustomOpen(bool Datagram, const char *pHost, uint16_t Port)
-{
-	PrepareInterface(&s_TestInterface.Data);
-	return Open(Datagram, pHost, Port) ? &s_TestInterface : nullptr;
-}
-
-bool NetDemoCustomConnected()
-{
-	return s_TestConnected;
-}
-
-void NetDemoCustomClose()
-{
-	Close();
-}
-#endif
 
 static void Application(uint32_t Now)
 {
@@ -607,11 +568,7 @@ static DeviceIntrf *OpenEndpoint(bool Datagram)
 	assert(intrf && NetDemoConnected() && s_TestDatagram == Datagram);
 	dev = *intrf;
 	assert(dev->MaxRetry == 0);
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
-	assert(intrf == &s_TestInterface && dev == &s_TestInterface.Data);
-#else
 	assert(dev == &s_TestSocket->DevIntrf);
-#endif
 	assert(intrf->Tx(0, (const uint8_t *)"test", 4) == 4);
 	return intrf;
 }
@@ -1029,15 +986,15 @@ int main(int argc, char **argv)
 	assert(s_TestPumps == 1 && !s_TestHandlerReady && !s_TestHandlerConnected);
 	PumpAt(finished + 29999U);
 	assert(s_TestInits == 1);
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
-	// A MAC can start while IP initialization fails; release it before retry.
+#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LAN
+	// The interface can start while IP fails; it is powered off before the retry
 	s_TestInitWorks = true;
 #endif
 	PumpAt(finished + 30000U);
 	finished = NetDemoNow();
 	assert(s_TestInits == 2 && !NetDemoReady());
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
-	assert(s_TestEthernetCloses == 1);
+#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LAN
+	assert(s_TestLanCloses == 1);
 	s_TestIpWorks = true;
 #endif
 	s_TestInitWorks = true;
@@ -1048,6 +1005,16 @@ int main(int argc, char **argv)
 	s_TestReady = true;
 	PumpAt(NetDemoNow());
 	assert(NetDemoReady() && s_TestHandlerReady);
+#ifdef WIFI_DEVNO
+	assert(strcmp(NetDemoMediumName(), "Wi-Fi") == 0);
+	assert(s_TestLog.find("Wi-Fi started, waiting for IPv4") != std::string::npos);
+	assert(s_TestLog.find("Wi-Fi IPv4 192.0.2.20") != std::string::npos);
+#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LAN
+	assert(strcmp(NetDemoMediumName(), "Ethernet") == 0);
+	assert(s_TestLog.find("Ethernet IPv4 192.0.2.20") != std::string::npos);
+#else
+	assert(strcmp(NetDemoMediumName(), "LTE") == 0);
+#endif
 #if NET_DEMO_MEDIUM != NET_DEMO_MEDIUM_LTE
 	assert(s_TestProcesses == 2);
 #else

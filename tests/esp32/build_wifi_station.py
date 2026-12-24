@@ -110,10 +110,9 @@ def build_example(prefix, out, flags, archive, app, mode, count):
     if app == 'WifiStationDemo':
         expected = {'wifi_station_demo.cpp'}
     elif app == 'WifiHttpServer':
-        expected = {'http_server.cpp', 'wifi_net_demo.cpp'}
+        expected = {'http_server.cpp'}
     else:
-        expected = {('mqtt' if app == 'MqttDemo' else 'coap') + '_generic.cpp',
-                    'net_demo.cpp', 'wifi_net_demo.cpp'}
+        expected = {('mqtt' if app == 'MqttDemo' else 'coap') + '_generic.cpp', 'net_demo.cpp'}
     assert {p.name for p in app_sources.values()} == expected
     config = next(c for c in ET.parse(example / '.cproject').findall('.//configuration')
                   if c.get('name') == mode)
@@ -162,14 +161,18 @@ def build_example(prefix, out, flags, archive, app, mode, count):
         if app == 'WifiHttpServer':
             # The server starts and listens without a network. The board LED is on SPI.
             required += ['HttpServerInit', 'SockIntrfListen', 'SPIInit']
-        if configured or app == 'WifiStationDemo':
-            required += ['WifiInit', 'IpInit']
+        # The network examples start the station and IP also without an access
+        # point; the station joins the one of WifiCfg_t without WifiConnect
+        required += ['WifiInit', 'IpInit']
         if configured:
-            required.append('WifiConnect')
+            if app == 'WifiStationDemo':
+                required.append('WifiConnect')
+            else:
+                required.append('Esp32WifiStationConnect')
             if app in ('MqttDemo', 'CoapDemo'):
                 required += ['SockIntrfInit', 'MqttInit' if app == 'MqttDemo' else 'CoapInit']
         for symbol in required:
-            assert re.search(r' T ' + symbol + r'$', symbols, re.M), symbol
+            assert re.search(r' T ' + symbol + r'(\(.*\))?$', symbols, re.M), symbol
         run([prefix + 'objcopy', '-O', 'binary', elf, elf.with_suffix('.bin')])
         assert elf.with_suffix('.bin').read_bytes()[:8] == bytes.fromhex('1d04dbae1d04dbae')
         print(app, mode, 'configured' if configured else 'default', count,

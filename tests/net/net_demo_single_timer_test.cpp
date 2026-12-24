@@ -14,7 +14,6 @@ int main()
 {
 	s_TestNow = 0;
 	s_TestInitDuration = 0;
-	s_TestProcessDuration = 0;
 	s_TestRng.Works = true;
 	s_TestTriggerWorks = true;
 	assert(NetDemoInit());
@@ -32,30 +31,33 @@ int main()
 	Tick();
 	Dispatch();
 	assert(s_TestPumps == 1);
-	// A failed medium start must keep its 30-second retry alive.
+	// A start of IP that fails releases alarm 0. The application resumes it and
+	// the 30-second retry stays alive.
 	s_TestInitWorks = true;
+	s_TestReleaseTimer = true;
 	PumpAt(30000);
-	assert(s_TestInits == 2 && s_MediumStarted);
+	assert(s_TestInits == 2 && !s_MediumStarted && s_TestLanCloses == 1);
+	assert(s_TestTimerActive[0] && s_TestPeriod == 20000000U && !s_TestTick);
+	PumpAt(30020);
+	assert(s_TestPumps == 3);
+	s_TestIpWorks = true;
+	PumpAt(60020);
+	assert(s_TestInits == 3 && s_MediumStarted);
 	// IP replaces the alarm's trigger callback; device events still queue work.
 	assert(msTimerEnableTrigger(&s_Timer, 0, 10, TIMER_TRIG_TYPE_CONTINUOUS, IpTick, nullptr));
-	s_TestNow = 30010;
+	s_TestNow = 60030;
 	Tick();
 	assert(s_IpTicks == 1 && !s_TestQueued);
-	s_TestNow = 30020;
+	s_TestNow = 60040;
 	Tick();
 	assert(s_IpTicks == 2);
 	Dispatch();
 	assert(s_TestPeriod == 10000000U && s_TestTick == IpTick);
-	// IP close during recovery releases alarm 0. The application resumes it.
-	s_TestReleaseTimer = true;
-	PumpAt(30040);
-	assert(s_IpTicks == 3 && s_TestTimerActive[0]);
-	assert(s_TestPeriod == 20000000U && !s_TestTick);
-	PumpAt(30060);
-	assert(s_IpTicks == 3);
+	PumpAt(60060);
+	assert(s_IpTicks == 3 && s_TestTick == IpTick);
 	// Millisecond wrap does not stall the application callback.
 	PumpAt(0xfffffff5U);
 	PumpAt(9);
-	puts("single-alarm network setup: startup, IP sharing, close recovery, queue retry and wrap PASS");
+	puts("single-alarm network setup: startup, IP sharing, failed IP start, queue retry and wrap PASS");
 	return 0;
 }

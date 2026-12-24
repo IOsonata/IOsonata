@@ -20,9 +20,14 @@
 #define NET_DEMO_APN			nullptr
 #define NET_DEMO_RAT			LTE_RAT_LTEM
 #define NET_DEMO_RAT_PREF		LTE_RAT_NONE
+// The LAN medium runs on Wi-Fi with NET_DEMO_TEST_WIFI, on Ethernet otherwise
+#ifdef NET_DEMO_TEST_WIFI
+#define WIFI_DEVNO			0
+#else
 #define ETHERNET_PINS		NET_DEMO_UART_PINS
 #define ETHERNET_MAC_ADDR		{2, 0, 0, 0, 0, 1}
 #define ETHERNET_PHY_ADDR		0
+#endif
 #define NET_DEMO_IP_ADDR		{192, 0, 2, 20}
 #define NET_DEMO_NETMASK		{255, 255, 255, 0}
 #define NET_DEMO_GATEWAY		{192, 0, 2, 1}

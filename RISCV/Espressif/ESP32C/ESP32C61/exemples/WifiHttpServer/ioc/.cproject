@@ -58,7 +58,6 @@
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths.esp32c61.wifihttpserver.36" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths" valueType="includePath" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../exemples/net&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include&quot;" />
@@ -72,7 +71,6 @@
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths.esp32c61.wifihttpserver.41" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths" valueType="includePath" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../exemples/net&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include&quot;" />
@@ -195,7 +193,6 @@
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths.esp32c61.wifihttpserver.101" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.c.compiler.include.paths" valueType="includePath" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../exemples/net&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include&quot;" />
@@ -210,7 +207,6 @@
 								</option>
 								<option id="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths.esp32c61.wifihttpserver.106" superClass="ilg.gnumcueclipse.managedbuild.cross.riscv.option.cpp.compiler.include.paths" valueType="includePath" IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false">
 									<listOptionValue builtIn="false" value="&quot;../../src&quot;" />
-									<listOptionValue builtIn="false" value="&quot;../../../../../../../../exemples/net&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../include&quot;" />
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../include&quot;" />

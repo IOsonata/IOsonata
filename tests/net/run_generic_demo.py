@@ -5,7 +5,7 @@
 
 Compile the actual new applications with each selected board header and run
 their real shared protocol clients through two different DeviceIntrf ports.
-Also exercise LTE, Ethernet and custom setup with hardware substitutes.
+Also exercise LTE, Ethernet and Wi-Fi setup with hardware substitutes.
 Requires g++; no SDK, radio, network connection or Python packages are needed.
 These checks do not replace target compile/link or board testing.
 """
@@ -29,6 +29,9 @@ BASE_FLAGS = [
 	'-std=gnu++17', '-Wall', '-Wextra', '-Werror',
 	'-Wno-missing-field-initializers', '-fno-exceptions', '-fno-rtti',
 ]
+# Medium, label and compiler options of the setup test: LTE, then the LAN
+# medium on Ethernet and on Wi-Fi
+MEDIA = ((1, 'LTE', ()), (2, 'Ethernet', ()), (2, 'Wi-Fi', ('-DNET_DEMO_TEST_WIFI=1',)))
 TEST_FLAGS = [
 	'-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
 	'-fno-pie', '-no-pie', '-ffunction-sections', '-fdata-sections',
@@ -78,7 +81,7 @@ def board_flags(tmp, board_dir, target):
 	if target == 'stm32h753':
 		flags += ['-DSTM32H753xx=1', '-I' + str(ROOT / 'ARM/ST/include')]
 	elif target == 'esp32c6':
-		flags += ['-DESP32C6', '-I' + str(ROOT / 'exemples/net')]
+		flags += ['-DESP32C6']
 	else:
 		flags += ['-DNRF91_SERIES=1', '-I' + str(ROOT / 'ARM/Nordic/include')]
 	return flags
@@ -143,15 +146,16 @@ def main():
 						build_and_run(tmp, name + opt, flags, sources, opt)
 			# Source/header checks select real project settings; hardware substitute
 			# setup tests below select all media independently of the MCU label.
-		for medium, label in ((1, 'LTE'), (2, 'Ethernet'), (3, 'CUSTOM')):
+		for medium, label, extra in MEDIA:
 			flags = ['-I' + str(ROOT / 'tests/net/generic_stubs'),
-				'-I' + str(ROOT / 'include'), '-DNET_DEMO_TEST_MEDIUM=' + str(medium)]
+				'-I' + str(ROOT / 'include'), '-DNET_DEMO_TEST_MEDIUM=' + str(medium), *extra]
 			for opt in ('-O0', '-O2'):
 				build_and_run(tmp, 'setup-' + label + opt, flags,
 					['tests/net/net_demo_setup_test.cpp', 'src/device_intrf.cpp', 'src/device.cpp'], opt)
 				print(label + ' setup ' + opt + ': ASan/UBSan PASS', flush=True)
+		# The C6 timers have one alarm each, with Wi-Fi
 		flags = ['-I' + str(ROOT / 'tests/net/generic_stubs'),
-			'-I' + str(ROOT / 'include'), '-DNET_DEMO_TEST_MEDIUM=3']
+			'-I' + str(ROOT / 'include'), '-DNET_DEMO_TEST_MEDIUM=2', '-DNET_DEMO_TEST_WIFI=1']
 		for opt in ('-O0', '-O2'):
 			build_and_run(tmp, 'single-alarm-setup' + opt, flags,
 				['tests/net/net_demo_single_timer_test.cpp', 'src/device_intrf.cpp', 'src/device.cpp'], opt)

@@ -124,8 +124,9 @@ Each driver transfers one complete Ethernet-format frame per call, up to 1514
 bytes without the FCS. The driver must copy accepted transmit data before
 returning. IP reads the cached `LinkUp()` state on each service call, even
 when the data rate is unknown. Wired drivers refresh PHY state through
-`PollLink()` every 250 ms. An event-driven driver can leave this hook null
-and signal `DEVINTRF_EVT_STATECHG` when its cached state changes.
+`PollLink()` every 250 ms; the Wi-Fi station joins its access point again
+from it. An event-driven driver can leave this hook null and signal
+`DEVINTRF_EVT_STATECHG` when its cached state changes.
 
 `Ethernet` derives from `NetIntrf`, which derives from `DeviceIntrf`. Existing
 wired applications can pass the same Ethernet object to `IpInit()`. Include
@@ -333,8 +334,9 @@ This does not establish product RF certification or measured output power.
 
 ### Events, deadlines and lifetime
 
-`WifiInit` acquires resources but does not start a connection. `WifiScan` and
-`WifiConnect` are asynchronous. Notifications copy inline data before queueing;
+`WifiInit` acquires resources. With an access point in `WifiCfg_t::Network`
+it also starts joining it; without one the application calls `WifiConnect`.
+`WifiScan` and `WifiConnect` are asynchronous. Notifications copy inline data before queueing;
 callbacks record state and queue further operations instead of changing the
 station lifecycle inline. Scan results are bounded to 24 APs, the strongest
 heard; selection of the strongest compatible AP is independent of that public
@@ -345,8 +347,16 @@ three requests separated by one second. WPA has a 15-second deadline; ten
 seconds without a matching AP beacon reports link loss. Explicit disconnect
 sends a deauthentication frame, protected when PMF was negotiated, before local
 cleanup. Errors and refusal status/reasons print through the existing SysLog.
-There is no hidden reconnect loop in the driver. The generic MQTT/CoAP setup
-already supplies paced reconnect and session recovery.
+
+With an access point in `WifiCfg_t`, the interface keeps the link as an
+Ethernet driver does. `PollLink()`, which IP calls in the foreground, joins it
+again after a failure or a loss and starts the station again after an error
+that stops it (`Status().Error`). Each failure doubles the wait before the
+next attempt, from 2 seconds up to 60 seconds; a connection brings it back to
+2 seconds. `Reset()` closes the station and initializes it again with the
+saved configuration, keeping the event callback, as the Ethernet drivers do.
+`Rate()` gives the data rate of the station while the link is up, 0 while it
+is down. `WifiClose` clears the saved configuration, credentials included.
 
 Wi-Fi reads the running C6 SYSTIMER count for elapsed deadlines. It allocates
 no Timer device or hardware alarm and adds no timer callback to a peripheral
@@ -355,7 +365,7 @@ deadline covers it. IP and application
 reporting retain their existing shared Timer device. The C6 exposes only
 trigger 0 on each Timer. Station, MQTT and CoAP examples use its device event
 callback alongside IP's trigger callback, and resume an application tick on
-the same trigger when IP closes. They do not request trigger 1 or allocate an
+the same trigger when IP releases it. They do not request trigger 1 or allocate an
 additional Timer device. The generic MQTT/CoAP setup keeps its separate
 application trigger on timers that provide more than one.
 
@@ -811,9 +821,10 @@ port that implements `SockIntrfListen`. The application gives a table of routes
 and the memory; it uses no heap. `exemples/net/http_server.cpp` is the example,
 with the projects `EthernetHttpServer` for NUCLEO-H753ZI and LPCXpresso54628, and
 [WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiHttpServer/README.md)
-for the ESP32-C6 Wi-Fi station. `board.h` selects the network: `WIFI_DEVNO` for
-the Wi-Fi station, with the Wi-Fi setup of the other network examples, Ethernet
-otherwise.
+for the ESP32-C6 Wi-Fi station. `board.h` picks the network interface:
+`WIFI_DEVNO` for the Wi-Fi station, with its access point in `wifi_config.h`,
+`ETHERNET_PINS` for Ethernet. The rest of the example is the same for both,
+and its `/status` gives `Rate()` of either as `link_mbps`.
 
 ```cpp
 static void StatusHandler(const HttpRequest_t *pReq, HttpResponse_t *pRsp, void *pCtx)
