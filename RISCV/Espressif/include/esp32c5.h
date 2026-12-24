@@ -48,6 +48,8 @@ SOFTWARE.
 /*===========================================================================
  * Peripheral register base addresses
  *==========================================================================*/
+#define ESP32_PCLK_MODEM_TIMER              1
+
 #define ESP32C5_UART0_BASE                  0x60000000UL
 #define ESP32C5_UART1_BASE                  0x60001000UL
 #define ESP32C5_SPIMEM0_BASE                0x60002000UL

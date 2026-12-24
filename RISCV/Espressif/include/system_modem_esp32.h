@@ -43,6 +43,14 @@ extern "C" {
 // in pairs. Disable restores the state saved by Enable.
 void Esp32ModemClockEnable(void);
 void Esp32ModemClockDisable(void);
+// Wi-Fi has separate MAC/baseband and PHY requests. Shared modem clocks
+// remain held until Bluetooth and both Wi-Fi requests have been released.
+// Calls are serialized by the foreground radio owner; no IRQ masking is used.
+void Esp32WifiPhyClockEnable(void);
+void Esp32WifiPhyClockDisable(void);
+void Esp32WifiClockEnable(void);
+void Esp32WifiClockDisable(void);
+void Esp32WifiReset(void);
 
 #ifdef __cplusplus
 }

@@ -26,7 +26,7 @@ given.
 
 - The MAC needs the WIFIPWR clock besides the MAC, baseband and front-end
   clocks: bit 0 of `0x600AF018` and bit 18 of `0x600AF020`.
-  `Esp32C6WifiClockEnable()` sets both and the release restores them. The
+  `Esp32WifiClockEnable()` sets both and the release restores them. The
   packet engine checks both bits before PHY calibration and stops if either
   is clear.
 - Bit 27 of `0x600AD030` is cleared: the station stays awake and does not use

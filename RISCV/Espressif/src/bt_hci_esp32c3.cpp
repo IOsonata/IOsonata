@@ -48,7 +48,7 @@ bool API_vhci_host_check_send_available(void);
 void API_vhci_host_send_packet(uint8_t *pData, uint16_t Len);
 }
 
-bool Esp32C3ControllerStart(void);
+bool Esp32C3ControllerStart(uint8_t Activities, bool bLink, bool bScan);
 void Esp32C3ControllerStop(void);
 void Esp32C3ControllerProcess(void);
 void Esp32C3ControllerCheckStatus(void);
@@ -78,17 +78,34 @@ static int Receive(uint8_t *pData, uint16_t Len)
 
 int Esp32BtControllerStart(BtHciCtlrDev_t *, const BtHciCtlrCfg_t *pCfg)
 {
+	uint16_t links = (pCfg->Role & BT_GAP_ROLE_PERIPHERAL) ? pCfg->CentralDevMax : 0;
+	bool scan = (pCfg->Role & (BT_GAP_ROLE_CENTRAL | BT_GAP_ROLE_OBSERVER)) != 0;
 	int status;
 
-	// The current C3 archive setup enables advertising only. Refuse roles
-	// and optional resources it does not configure instead of ignoring them.
-	if (pCfg->Role != BT_GAP_ROLE_BROADCASTER || pCfg->PeriphDevMax ||
-		pCfg->PeriodicAdvCount || pCfg->PeriodicSyncCount || pCfg->PawrAdvCount || pCfg->PawrSyncCount)
+	if (pCfg->Role & BT_GAP_ROLE_CENTRAL)
 	{
-		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, pCfg->Role);
+		if (!pCfg->PeriphDevMax)
+		{
+			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, 0);
+			return -1;
+		}
+		links += pCfg->PeriphDevMax;
+	}
+	else if (pCfg->PeriphDevMax)
+	{
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, pCfg->PeriphDevMax);
 		return -1;
 	}
-	if (!Esp32C3ControllerStart())
+	// The controller counts activities: the advertising set, the scan or
+	// initiation and each link. Esp32C3ControllerStart checks the total.
+	// Periodic advertising is not configured.
+	if (links > 9 || pCfg->PeriodicAdvCount || pCfg->PeriodicSyncCount ||
+		pCfg->PawrAdvCount || pCfg->PawrSyncCount)
+	{
+		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CFG_SET, links);
+		return -1;
+	}
+	if (!Esp32C3ControllerStart(1U + scan + links, links != 0, scan))
 	{
 		return -1;
 	}

@@ -69,7 +69,6 @@ typedef struct {
 	bool bUsable;
 } StaAp_t;
 
-static Esp32WifiOsi_t s_Osi;
 static Crypto s_Crypto;
 static WifiWpaDev_t s_Wpa;
 static Esp32WifiStationStatus_t s_Status;
@@ -108,8 +107,8 @@ static_assert(sizeof(s_HtCapabilities) == 28, "HT Capabilities element");
 // WMM Information element, no U-APSD
 static const uint8_t s_WmmInformation[] = {221, 7, 0, 0x50, 0xF2, 2, 0, 1, 0};
 
-// Nonce source of the key exchange: the radio random number sampler that
-// Esp32WifiSystemInit binds. It needs the PHY running, as it is here.
+// Nonce source of the key exchange: the radio random number sampler. It needs
+// the PHY running, as it is here.
 class StaRng : public RngEngine {
 public:
 	bool Enable() override { return true; }
@@ -118,7 +117,7 @@ public:
 	bool IsSecure() const override { return true; }
 	CRYPTO_STATUS Random(uint8_t *pOut, size_t Len) override
 	{
-		return s_Osi._get_random(pOut, Len) ? CRYPTO_STATUS_FAIL : CRYPTO_STATUS_OK;
+		return Esp32WifiRandom(pOut, Len) ? CRYPTO_STATUS_FAIL : CRYPTO_STATUS_OK;
 	}
 };
 
@@ -137,13 +136,6 @@ static void Wipe(void *pData, size_t Length)
 static uint16_t Le16(const uint8_t *p)
 {
 	return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-}
-
-static bool FromIsr(void)
-{
-	// The independent MAC records IRQ events only. All supplicant calls are
-	// made by the existing foreground queue owner, never by its ISR.
-	return false;
 }
 
 static void Post(int32_t Event, const WifiEvtData_t *pData)
@@ -581,7 +573,7 @@ void Esp32WifiStaUnprotected(void)
 	{
 		s_QueryStart = Esp32WifiTime();
 		s_QueryNext = 0;
-		if (s_Osi._get_random(s_QueryId, sizeof(s_QueryId)))
+		if (Esp32WifiRandom(s_QueryId, sizeof(s_QueryId)))
 		{
 			Esp32WifiStaFail(1);
 		}
@@ -993,25 +985,18 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const WifiCfg_t *pCfg, Esp32WifiN
 	s_Status = {};
 	s_Status.bOwned = true;
 	s_pDev = pDev;
-	s_Osi = {};
-	s_Osi._is_from_isr = FromIsr;
 	s_State = STA_IDLE;
 	s_Leaving = false;
 	s_LeaveSent = false;
 	s_Failure = 0;
 	s_PublishLink = false;
 	s_QueryStart = 0;
-	if (!Esp32WifiSystemInit(&s_Osi) || !Esp32WifiLogInit(&s_Osi))
+	// The independent MAC records IRQ events only. All supplicant calls and
+	// notifications are made by the foreground queue owner, never by its ISR.
+	s_Notify = Esp32WifiNotifyInit(Notify, nullptr);
+	if (!s_Notify)
 	{
 		s_Status.Error = -1;
-	}
-	if (!s_Status.Error)
-	{
-		s_Notify = Esp32WifiNotifyInit(&s_Osi, Notify, nullptr);
-		if (!s_Notify)
-		{
-			s_Status.Error = -1;
-		}
 	}
 	if (!s_Status.Error)
 	{

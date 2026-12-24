@@ -1,4 +1,4 @@
-"""Execute the C3/C6 startup code against mapped host memory (Linux only)."""
+"""Execute the C3/C6/C61 startup and modem clock code against mapped host memory (Linux only)."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -27,6 +27,24 @@ class Esp32C6ClockTests(unittest.TestCase):
                             "-IRISCV/Espressif/include",
                             "-IRISCV/Espressif/ESP32C/" + chip + "/lib/include", "-ffunction-sections",
                             "-fdata-sections", "tests/esp32/" + source,
+                            "-Wl,--gc-sections", "-o", str(binary),
+                        ], cwd=ROOT, check=True)
+                        subprocess.run([str(binary)], check=True)
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("cc"),
+                         "requires Linux mmap and a host C compiler")
+    def test_c5_c61_modem_clock_registers(self):
+        # The C5 and C61 use the C6 family modem functions declared in the C6 headers.
+        with tempfile.TemporaryDirectory(prefix="esp-clock-") as tmp:
+            for chip in ("ESP32C5", "ESP32C61"):
+                for opt in ("-O0", "-Os"):
+                    with self.subTest(chip=chip, optimization=opt):
+                        binary = Path(tmp) / (chip + opt)
+                        subprocess.run([
+                            "cc", opt, "-D" + chip, "-I.", "-Iinclude", "-IRISCV/include",
+                            "-IRISCV/Espressif/include",
+                            "-IRISCV/Espressif/ESP32C/ESP32C6/lib/include", "-ffunction-sections",
+                            "-fdata-sections", "tests/esp32/c5_c61_modem_clock_test.c",
                             "-Wl,--gc-sections", "-o", str(binary),
                         ], cwd=ROOT, check=True)
                         subprocess.run([str(binary)], check=True)

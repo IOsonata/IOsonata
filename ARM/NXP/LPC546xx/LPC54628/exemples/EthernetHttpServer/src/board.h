@@ -47,8 +47,9 @@ SOFTWARE.
 	{3, 14, IOPINOP_GPIO, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 }
 
-// Virtual timer 0, CTIMER3 on the 12 MHz FRO
-#define ETHERNET_TIMER_DEVNO	0
+// Timer of the IP service and of the pump: virtual timer 0, CTIMER3 on the
+// 12 MHz FRO
+#define IP_TIMER_DEVNO		0
 
 // LAN8720A at MDIO address 0. Its reset (P2_26) is left as the board has it.
 #define ETHERNET_PHY_ADDR	0

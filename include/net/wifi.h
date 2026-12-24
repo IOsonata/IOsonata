@@ -86,14 +86,6 @@ typedef void (*WifiEvtHandler_t)(WifiDev_t *pDev, WIFI_EVT Event,
 								const WifiEvtData_t *pData, void *pContext);
 
 typedef struct {
-	int DevNo;
-	char Country[3];				//!< Two-letter country code, terminated.
-	DevIntrfEvtHandler_t EvtCB;
-	WifiEvtHandler_t WifiEvtCB;
-	void *pContext;
-} WifiCfg_t;
-
-typedef struct {
 	char Ssid[WIFI_SSID_SIZE];
 	char Password[WIFI_PASSWORD_SIZE];
 	uint8_t Bssid[NET_INTRF_ADDR_SIZE];
@@ -102,6 +94,15 @@ typedef struct {
 	bool bPmfRequired;
 	WIFI_SECURITY Security;
 } WifiNetworkCfg_t;
+
+typedef struct {
+	int DevNo;
+	char Country[3];				//!< Two-letter country code, terminated.
+	DevIntrfEvtHandler_t EvtCB;
+	WifiEvtHandler_t WifiEvtCB;
+	void *pContext;
+	WifiNetworkCfg_t Network;		//!< Access point the station joins, empty Ssid for none
+} WifiCfg_t;
 
 typedef struct __Wifi_Scan_Result {
 	char Ssid[WIFI_SSID_SIZE];
@@ -149,17 +150,26 @@ bool WifiEvtQue(uint32_t EvtId, void *pCtx, WifiEvtQueHandler_t Handler);
 /// and before waiting. Startup and shutdown are serialized with that owner.
 void WifiCheckStatus(void);
 
-/// Initialize station mode without starting a connection or IP. The device
-/// must remain alive while Status.bOwned is true, including after a failed
-/// Init or Close. The configuration is copied. Callback
-/// context must outlive the station. Operations share one foreground owner.
-/// The target port defines the valid DevNo. No heap and no implicit task are
-/// created.
+/// Initialize station mode without starting IP. With an access point in
+/// Network, which follows the WifiConnect rules, the station joins it, as an
+/// Ethernet driver negotiates its link after Init. NetIntrf PollLink, which IP
+/// calls in the foreground, joins it again after a failure or a loss, and
+/// starts the station again after an error that stops it. Each failure
+/// doubles the wait before the next attempt, from 2 s up to 60 s. Rate() is
+/// the data rate of the station, 0 while the link is down. Reset closes the
+/// station and initializes it again, keeping the event callback. Without an
+/// access point the application calls WifiConnect. The device must remain
+/// alive while Status.bOwned is true, including after a failed Init or Close.
+/// The configuration is copied, credentials included, until WifiClose.
+/// Callback context must outlive the station. Operations share one foreground
+/// owner. The target port defines the valid DevNo. No heap and no implicit
+/// task are created.
 bool WifiInit(WifiDev_t *pDev, const WifiCfg_t *pCfg);
 
 /// Stop IP and finish frame transfers before Close. False retains resources;
 /// retry before releasing the device. Drain queued events
 /// before restarting. PowerOff uses the same operation; Close reports errors.
+/// Clears the copy of the configuration.
 bool WifiClose(WifiDev_t *pDev);
 WifiStatus_t WifiStatus(WifiDev_t *pDev);
 
@@ -169,6 +179,8 @@ WifiStatus_t WifiStatus(WifiDev_t *pDev);
 /// false for the others. For WPA2-Personal the SSID is 1..32 bytes,
 /// terminated, and the password is 8..63 printable ASCII characters or 64
 /// hexadecimal PMK digits. The caller may wipe credentials after return.
+/// With an access point in WifiCfg_t, PollLink joins it again after any
+/// disconnection, also one asked for.
 bool WifiConnect(WifiDev_t *pDev, const WifiNetworkCfg_t *pCfg);
 bool WifiDisconnect(WifiDev_t *pDev);
 bool WifiScan(WifiDev_t *pDev);

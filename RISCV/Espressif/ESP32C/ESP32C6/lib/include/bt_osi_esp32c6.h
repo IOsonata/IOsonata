@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	bt_osi_esp32c6.h
 
-@brief	ESP32-C6 controller callback tables and configuration layouts.
+@brief	ESP32-C6, ESP32-C61 and ESP32-C5 controller callback tables and configuration layouts.
 
 @author	Espressif Systems (Shanghai) CO LTD
 @date	ESP-IDF v5.5.1
@@ -13,6 +13,9 @@
 /* SPDX-FileCopyrightText: 2015-2025 Espressif Systems (Shanghai) CO LTD */
 /* Private RV32 layouts from ESP-IDF v5.5.1 esp_bt.h, bt.c and nimble_npl.h.
  * Unused slots preserve offsets in controller 898f73c. */
+// The C61 controller is built from the C6 sources without version_num and
+// _esp_reset_modem (CONFIG_IDF_TARGET_ESP32C6 only in esp_bt.h and bt.c).
+// The C5 controller (esp32c5-bt-lib, also 898f73c) has the C61 layout.
 #ifndef IOSONATA_BT_OSI_ESP32C6_H
 #define IOSONATA_BT_OSI_ESP32C6_H
 
@@ -64,7 +67,9 @@ typedef struct {
 	uint8_t cca_drop_mode;
 	int8_t cca_low_tx_pwr;
 	uint8_t main_xtal_freq;
+#if defined(ESP32C6)
 	uint32_t version_num;
+#endif
 	uint8_t cpu_freq_mhz;
 	uint8_t ignore_wl_for_direct_adv;
 	uint8_t enable_pcl;
@@ -100,7 +105,9 @@ typedef struct {
 	int (*_ecc_gen_key_pair)(uint8_t *pPublic, uint8_t *priv);
 	int (*_ecc_gen_dh_key)(const uint8_t *remote_pub_key_x, const uint8_t *remote_pub_key_y,
 	const uint8_t *local_priv_key, uint8_t *dhkey);
+#if defined(ESP32C6)
 	void (*_esp_reset_modem)(uint8_t mdl_opts, uint8_t start);
+#endif
 	uint32_t magic;
 } Esp32BtExt_t;
 
@@ -159,8 +166,16 @@ typedef struct {
 	void (*Clear)(uint32_t, uint32_t);
 } Esp32BtCoex_t;
 
+#if defined(ESP32C6)
 static_assert(offsetof(esp_bt_controller_config_t, config_magic) == 112, "C6 controller config");
 static_assert(sizeof(Esp32BtExt_t) == 52, "C6 external functions");
+#elif defined(ESP32C61) || defined(ESP32C5)
+// C61 and C5 archives 898f73c read config_magic at 104 and the table magic at 44.
+static_assert(offsetof(esp_bt_controller_config_t, config_magic) == 104, "C61 and C5 controller config");
+static_assert(sizeof(Esp32BtExt_t) == 48, "C61 and C5 external functions");
+#else
+#error "Controller layouts for ESP32C6, ESP32C61 and ESP32C5 only"
+#endif
 static_assert(sizeof(Esp32BtNpl_t) == 180, "C6 NPL functions");
 
 #endif

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 I-SYST inc.
-"""Replay C6 queue lifetime/collision handling in actual managed images.
+"""Replay C6 and C61 queue lifetime/collision handling in actual managed images.
 
 The maintainer captured +CB0=0x10000, +CB8=0, queue0=0xc1256204 and
 PLCP length=34 during reconnect authentication. Pinned C6 hal/lmac functions
 identify the upper status bitmap as lifetime expiry, the lower as collision.
+The C61 status registers keep their C6 offsets; its TX slot is that of the
+C61 map in run_wifi_mac_packet.
 This is a register/event/DMA ownership model, not an RF/timing result.
 """
 import argparse
@@ -59,7 +61,7 @@ class StatusMachine(CryptoMachine):
         self.cpu.mem_write(INPUT, AUTH)
         self.call('WifiMacPacketTx', INPUT, len(AUTH), 1, 0, 0, 7, 2)
         assert self.result() == 1
-        assert self.word(BASE + 0x1488) == 34
+        assert self.word(BASE + self.off(0x1488)) == 34
         self.tx_writes.clear()
 
     def event(self, error, event, receive=False):
@@ -77,7 +79,7 @@ class StatusMachine(CryptoMachine):
     def complete(self, result=SUCCESS):
         self.put(BASE + 0xd6c, self.word(BASE + 0xd6c) & ~0x40000000)
         self.put(BASE + 0xcb8, 1)
-        self.put(BASE + 0x14e8, result)
+        self.put(BASE + self.off(0x14e8), result)
         self.event(0, TX)
 
     def active(self):
@@ -160,7 +162,7 @@ def check(path):
             m.submit()
             m.put(BASE + 0xd6c, m.word(BASE + 0xd6c) & ~0x40000000)
             m.put(BASE + 0xcb8, 1)
-            m.put(BASE + 0x14e8, SUCCESS)
+            m.put(BASE + m.off(0x14e8), SUCCESS)
         m.event(0x10001, LIFETIME | COLLISION | TX)
         m.active()
         assert m.callbacks == ([SUCCESS] if owned else [])

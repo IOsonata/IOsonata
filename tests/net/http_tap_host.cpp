@@ -7,7 +7,7 @@ The example, the server, the IP service and lwIP are the real code. Only the Eth
 driver, the timer and the UART are replaced, so that real HTTP clients of the computer
 connect to it over the kernel TCP stack. A second server on port 8081 has routes for
 the test: a large page, a body echo and a short time limit. SIGUSR1 closes the IP
-service for 300 ms and starts it again, as the Wi-Fi setup does after a failure.
+service for 300 ms and starts it again, as an application can do.
 tests/net/run_http_tap.py drives it.
 
 @author	Hoang Nguyen Hoan
@@ -325,7 +325,7 @@ void AppWait(void)
 	else if (s_RestartAt != 0 && now >= s_RestartAt)
 	{
 		s_RestartAt = 0;
-		if (!IpInit(&s_IpCfg, (EthernetDev_t *)s_Ethernet, &s_Timer, HTTP_DEMO_TRIG_NETWORK))
+		if (!IpInit(&s_IpCfg, (NetIntrfDev_t *)s_Net, &s_Timer, HTTP_DEMO_TRIG_NETWORK))
 		{
 			printf("ERROR: IP service not started again\n");
 		}

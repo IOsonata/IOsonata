@@ -12,7 +12,9 @@ for board wiring. Tests use 1,000,000 baud, 8N1, interrupts, no DMA.
 
 Flash the generated raw `.bin` at offset zero using IOcomposer Direct Boot.
 The linker supplies the two ROM magic words and entry at `0x42000008`.
-The current layout allows 2 MiB flash and reserves upper SRAM for ROM.
+The current layout allows 2 MiB flash, keeps the first 32 KiB of SRAM for
+instruction RAM (the radio archives place code there) and reserves upper SRAM
+for ROM.
 Do not wrap this binary in an ESP-IDF application image.
 
 Startup keeps the ROM clock configuration, disables boot watchdogs, enables
@@ -20,7 +22,30 @@ the delay counter, and installs the interrupt matrix/vector handler before
 applications run. The core frequency is decoded from hardware.
 
 This library contains startup, GPIO, UART, Timer Group, I2C, SPI, the shared
-power code, the LVGL display drivers and their generic dependencies. Timer
+power code and the generic IOsonata sources that the ESP32-C6 library has
+(Bluetooth host, crypto, storage, network, display, sensors). The radio
+modem clocks, resets and DMA window, the shared PHY RF calibration and the
+Bluetooth LE controller glue of the C6 family (`bt_osi_esp32c6.cpp`,
+`bt_hci_esp32c6.cpp`) are ported; their C6 family headers are in
+`ESP32C6/lib/include`, which the library includes. `BleAdvertiser`,
+`UartBleDemo` and `UartBleCentralDemo` link against the Espressif
+controller and PHY archives: install them once with
+`python3 Installer/install_esp32_ble.py --target esp32c61`.
+`python3 tests/esp32/run_c6_ble_archive.py ESP32C61` runs the installed
+controller archive under `qemu-riscv32` with simulated registers. See
+[C61 controller](../../../../tests/esp32/BleRadioTest.md#c61-controller).
+The Wi-Fi station of the C6 builds for the C61: the C6 MAC packet engine with
+the C61 registers (Wi-Fi MAC version 3), the station, the WPA2 key exchange
+and lwIP, in `WifiStationDemo`, `WifiHttpServer` and `WifiMacPacketTest`.
+They use the same installed PHY archive and ROM maps as Bluetooth and have
+not run on a board yet; see the
+[C61 register notes](exemples/WifiMacPacketTest/register-notes.md).
+Core and low frequency clock selection, the crypto engine, the random number
+generator for `Crypto::Random()` and NVM (so no bond storage and no secure
+central configurations) are not ported to this chip yet, so an application
+that needs them does not link. The Wi-Fi station uses the software Crypto
+engines and takes its random numbers from the hardware random number
+generator. Timer
 Group provides two hardware counters through the generic
 C and C++ timer interfaces. Low-frequency timers and PEI are not implemented.
 Build and host MMIO tests do not establish hardware validation; TX must be checked before RX.

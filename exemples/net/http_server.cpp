@@ -12,10 +12,11 @@ an addressable RGB LED on SPI with LED_SPI_PINS in board.h. From a computer:
 	curl "http://<address>/hello?name=Hoan"
 	curl -X POST http://<address>/led
 
-The server knows nothing of Ethernet: it works on SockIntrf. board.h selects the
-network: the Wi-Fi station when it defines WIFI_DEVNO, with the access point in
-wifi_config.h, Ethernet otherwise. Another network needs only its own start up
-in NetworkStart and a SockIntrf that can listen.
+The server works on SockIntrf and IP on the network interface (NetIntrf).
+board.h picks the interface: the Wi-Fi station when it defines WIFI_DEVNO,
+with the access point in wifi_config.h, Ethernet when it defines
+ETHERNET_PINS. Both bring their link up and keep it by themselves, so the
+code is the same for both. Another interface needs only its configuration.
 Anyone reaching the port can use these routes. It is plain HTTP, for a network
 that is trusted.
 
@@ -54,21 +55,25 @@ SOFTWARE.
 #include "coredev/timer.h"
 #include "coredev/uart.h"
 #include "iopinctrl.h"
-#include "net/ethernet.h"
 #include "net/http_server.h"
 #include "net/ip.h"
 #include "syslog.h"
 #include "board.h"
-#ifdef WIFI_DEVNO
-#include "net_demo.h"
-#include "wifi_net_demo.h"
+// The board picks the network interface: Wi-Fi station or Ethernet. The rest
+// of the example is the same for both.
+#if defined(WIFI_DEVNO)
+#include "net/wifi.h"
+#include "wifi_config.h"
+#elif defined(ETHERNET_PINS)
+#include "net/ethernet.h"
+#else
+#error "Select the network interface in board.h: WIFI_DEVNO or ETHERNET_PINS"
 #endif
 #if !defined(LED_PINS_MAP) && defined(LED_SPI_PINS)
 #include "coredev/spi.h"
 #include "miscdev/led_ws2812.h"
 #endif
 
-// Ethernet only. The Wi-Fi setup of the network examples always uses DHCP.
 #ifndef HTTP_DEMO_DHCP
 #define HTTP_DEMO_DHCP			true
 #endif
@@ -77,11 +82,6 @@ SOFTWARE.
 #define HTTP_DEMO_IP_ADDR		{192, 168, 1, 50}
 #define HTTP_DEMO_NETMASK		{255, 255, 255, 0}
 #define HTTP_DEMO_GATEWAY		{192, 168, 1, 1}
-#endif
-
-// Timer of the IP service and of the pump
-#ifndef IP_TIMER_DEVNO
-#define IP_TIMER_DEVNO			ETHERNET_TIMER_DEVNO
 #endif
 
 // Timer triggers
@@ -94,11 +94,6 @@ SOFTWARE.
 #endif
 // The server sends at most one TCP window per pass, about 5.8 KB
 #define HTTP_DEMO_PUMP_MS		10
-
-#ifdef WIFI_DEVNO
-// Wait before the Wi-Fi station is started again after a failed start
-#define HTTP_DEMO_RETRY_MS		30000U
-#endif
 
 #define HTTP_DEMO_NBCONN		2
 // The longest request. What it leaves free is for a handler to build its response.
@@ -146,9 +141,22 @@ static const TimerCfg_t s_PumpTimerCfg = {
 	.IntPrio = 6,
 };
 #endif
-#ifndef WIFI_DEVNO
+#if defined(WIFI_DEVNO)
+// The station joins the access point of wifi_config.h and joins it again
+// after a loss
+static const WifiCfg_t s_NetCfg = {
+	.DevNo = WIFI_DEVNO,
+	.Country = WIFI_DEMO_COUNTRY,
+	.Network = {
+		.Ssid = WIFI_DEMO_SSID,
+		.Password = WIFI_DEMO_PASSWORD,
+		.Security = WIFI_SECURITY_WPA2_PSK,
+	},
+};
+static Wifi s_Net;
+#else
 static const IOPinCfg_t s_EthernetPins[] = ETHERNET_PINS;
-static const EthernetCfg_t s_EthernetCfg = {
+static const EthernetCfg_t s_NetCfg = {
 	.DevNo = 0,
 	.pIOPinMap = s_EthernetPins,
 	.NbIOPins = sizeof(s_EthernetPins) / sizeof(s_EthernetPins[0]),
@@ -158,6 +166,8 @@ static const EthernetCfg_t s_EthernetCfg = {
 	.bIntEn = true,
 	.EvtCB = nullptr,
 };
+static Ethernet s_Net;
+#endif
 static const IpCfg_t s_IpCfg = {
 	.Addr = HTTP_DEMO_IP_ADDR,
 	.Netmask = HTTP_DEMO_NETMASK,
@@ -165,7 +175,6 @@ static const IpCfg_t s_IpCfg = {
 	.Dns = HTTP_DEMO_GATEWAY,
 	.bDhcp = HTTP_DEMO_DHCP,
 };
-#endif
 #ifdef LED_PINS_MAP
 static const IOPinCfg_t s_Leds[] = LED_PINS_MAP;
 #elif defined(LED_SPI_PINS)
@@ -202,12 +211,6 @@ static UART s_Uart;
 static TimerDev_t s_Timer;
 #ifdef HTTP_DEMO_PUMP_TIMER_DEVNO
 static TimerDev_t s_PumpTimer;
-#endif
-#ifdef WIFI_DEVNO
-static uint32_t s_WifiRetry;
-static bool s_WifiStarted;
-#else
-static Ethernet s_Ethernet;
 #endif
 #if !defined(LED_PINS_MAP) && defined(LED_SPI_PINS)
 static SPI s_LedSpi;
@@ -251,15 +254,9 @@ static void StatusHandler(const HttpRequest_t *pReq, HttpResponse_t *pRsp, void 
 	IpAddress(addr);
 	pRsp->pType = "application/json";
 	pRsp->pHeaders = "Cache-Control: no-store\r\n";
-#ifdef WIFI_DEVNO
-	HttpPrintf(pRsp, "{\"uptime_ms\":%lu,\"requests\":%lu,\"address\":\"%u.%u.%u.%u\",\"wifi_channel\":%u}\n",
-			   (unsigned long)TimerGetMilisecond(&s_Timer), (unsigned long)s_Requests,
-			   addr[0], addr[1], addr[2], addr[3], (unsigned)WifiNetDemoChannel());
-#else
 	HttpPrintf(pRsp, "{\"uptime_ms\":%lu,\"requests\":%lu,\"address\":\"%u.%u.%u.%u\",\"link_mbps\":%lu}\n",
 			   (unsigned long)TimerGetMilisecond(&s_Timer), (unsigned long)s_Requests,
-			   addr[0], addr[1], addr[2], addr[3], (unsigned long)(s_Ethernet.Rate() / 1000000UL));
-#endif
+			   addr[0], addr[1], addr[2], addr[3], (unsigned long)(s_Net.Rate() / 1000000UL));
 }
 
 static void HelloHandler(const HttpRequest_t *pReq, HttpResponse_t *pRsp, void *pCtx)
@@ -316,56 +313,14 @@ static const HttpServerCfg_t s_HttpCfg = {
 	.Timeout = 0,
 };
 
-#ifdef WIFI_DEVNO
-// The clock of the Wi-Fi setup shared with the other network examples
-uint32_t NetDemoNow()
-{
-	return (uint32_t)TimerGetMilisecond(&s_Timer);
-}
-
-// Starts the Wi-Fi station and the IP service on it
-static void WifiStart(void)
-{
-	s_WifiStarted = NetDemoCustomInit(&s_Timer);
-	// The start can take a while. The wait before a retry counts from its end.
-	s_WifiRetry = NetDemoNow();
-	if (s_WifiStarted == false)
-	{
-		SysLogPrintf(SysLogGet(), "Wi-Fi start failed, retry in 30 s\r\n");
-	}
-}
-
-// Connects, gets the address by DHCP and connects again after a loss. A loss
-// can close the IP service and start it again: the server then takes new
-// connections once the service is back.
-static void NetworkProcess(void)
-{
-	if (s_WifiStarted)
-	{
-		NetDemoCustomProcess(NetDemoNow());
-	}
-	else if ((uint32_t)(NetDemoNow() - s_WifiRetry) >= HTTP_DEMO_RETRY_MS)
-	{
-		WifiStart();
-	}
-}
-#endif
-
 static void Pump(uint32_t Evt, void *pCtx)
 {
 	(void)Evt;
 	(void)pCtx;
 	s_PumpQueued = false;
-#ifdef WIFI_DEVNO
-	NetworkProcess();
-#endif
 	s_Http.Process(TimerGetMilisecond(&s_Timer));
 
-#ifdef WIFI_DEVNO
-	const bool ready = NetDemoCustomReady();
-#else
 	const bool ready = IpReady();
-#endif
 
 	if (ready != s_WasReady)
 	{
@@ -395,21 +350,16 @@ static void PumpTimer(TimerDev_t *pTimer, int TrigNo, void *pCtx)
 	}
 }
 
+// The interface brings its link up and keeps it, as IP polls it
 static bool NetworkStart(void)
 {
-#ifdef WIFI_DEVNO
-	// The pump starts the station again after a failure, so the server starts anyway
-	WifiStart();
-
-	return true;
-#else
-	if (s_Ethernet.Init(s_EthernetCfg) == false)
+	if (s_Net.Init(s_NetCfg) == false)
 	{
-		SysLogPrintf(SysLogGet(), "Ethernet initialization failed\r\n");
+		SysLogPrintf(SysLogGet(), "Network interface initialization failed\r\n");
 
 		return false;
 	}
-	if (IpInit(&s_IpCfg, (EthernetDev_t *)s_Ethernet, &s_Timer, HTTP_DEMO_TRIG_NETWORK) == false)
+	if (IpInit(&s_IpCfg, (NetIntrfDev_t *)s_Net, &s_Timer, HTTP_DEMO_TRIG_NETWORK) == false)
 	{
 		SysLogPrintf(SysLogGet(), "IP initialization failed\r\n");
 
@@ -417,7 +367,6 @@ static bool NetworkStart(void)
 	}
 
 	return true;
-#endif
 }
 
 int main()

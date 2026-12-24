@@ -35,9 +35,10 @@ library supplies the MAC/DMA driver and shared lwIP socket implementation.
 The target configuration retains `STM32H753xx`, GNU C++23, no exceptions and
 no RTTI.
 
-`NET_DEMO_MEDIUM` selects `NET_DEMO_MEDIUM_ETHERNET`. The board uses LAN8742A
-RMII with PHY address 0 and TXD1 on **PB13**, not PG14. Assign a distinct
-unicast `ETHERNET_MAC_ADDR` to every board. `NET_DEMO_DHCP` defaults to `true`.
+`NET_DEMO_MEDIUM` selects `NET_DEMO_MEDIUM_LAN` and `ETHERNET_PINS` its
+Ethernet interface. The board uses LAN8742A RMII with PHY address 0 and TXD1
+on **PB13**, not PG14. Assign a distinct unicast `ETHERNET_MAC_ADDR` to every
+board. `NET_DEMO_DHCP` defaults to `true`.
 For a static address, set it to `false` and configure `NET_DEMO_IP_ADDR`,
 `NET_DEMO_NETMASK`, `NET_DEMO_GATEWAY` and `NET_DEMO_DNS` for the attached LAN.
 Internet endpoints also require working routing and DNS.
@@ -64,9 +65,9 @@ The shared guide explains the expected counters and connection recovery.
 
 Changing `NET_DEMO_MEDIUM` also requires that the selected implementation and
 its board configuration are available. It is not a runtime network selector
-for the current per-MCU socket libraries. A custom Wi-Fi or other interface
-can use the hooks described in the shared guide; this repository does not yet
-provide a functioning Wi-Fi transport for these projects.
+for the current per-MCU socket libraries. On the LAN medium `board.h` picks
+the network interface, Ethernet with `ETHERNET_PINS` or the Wi-Fi station with
+`WIFI_DEVNO`, for the same example source; see the shared guide.
 
 ## Validation
 

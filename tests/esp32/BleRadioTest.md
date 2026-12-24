@@ -1,11 +1,17 @@
-# ESP32-C3 and ESP32-C6 Bluetooth radio bring-up
+# ESP32-C3, ESP32-C5, ESP32-C6 and ESP32-C61 Bluetooth radio bring-up
 
 The ESP32 Bluetooth projects use the normal IOsonata reset entry, UART and
 Eclipse managed projects, and link the shared applications in
 `exemples/bluetooth`. C6 has `BleAdvertiser`, `UartBleDemo`,
-`UartBleCentralDemo` and `BleSecurityDemo`. C3 has `BleAdvertiser`, which
-starts the broadcaster. Cold boot and over-the-air advertising still need
-verification on a C3 board.
+`UartBleCentralDemo` and `BleSecurityDemo`. C3 has `BleAdvertiser`,
+`UartBleDemo` and `UartBleCentralDemo`: its controller is configured for
+the broadcaster, peripheral, central and observer roles. None of the C3
+Bluetooth roles has run on a board yet: cold boot, advertising, connection
+and scanning still need verification. C61 has `BleAdvertiser`,
+`UartBleDemo` and `UartBleCentralDemo` through the C6 controller glue
+(see [C61 controller](#c61-controller)); nothing has run on a C61 board.
+C5 has the same three examples through the same glue (see
+[C5 controller](#c5-controller)); nothing has run on a C5 board.
 
 The ESP32-C6 port uses controller 898f73c for one advertising set and
 up to two links shared between peripheral and central roles. The application selects the role and link count.
@@ -340,7 +346,7 @@ its clock and RAM ownership and records the error.
 
 The controller requests 100000 Hz with
 `SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U)`. Peripheral clock 0
-remains APB. Clock 1 is the modem timer. The C6 clock backend selects
+remains APB. Clock 1 is the modem timer. The C6 clock code selects
 40 MHz divided by 400 on revision 0.0 and 500 kHz divided by 5 on later
 revisions. This leaves the MCU RTC and LF oscillator selection unchanged.
 
@@ -380,7 +386,8 @@ From the IOsonata repository, run:
 python3 Installer/install_esp32_ble.py
 ```
 
-Add `--target esp32c3` or `--target esp32c6` for a single chip. This uses
+Add `--target esp32c3`, `--target esp32c5`, `--target esp32c6` or
+`--target esp32c61` for a single chip. This uses
 Python's standard library. The installer places the pinned radio archives,
 ROM symbol maps and upstream notices under `../external/esp32-ble`. It
 checks every file against the SHA-256 manifest and reuses matching installed
@@ -390,17 +397,28 @@ copied from another machine. The compiler is the normal xPack RISC-V GCC.
 ## Run on a board
 
 1. Build the matching `lib/ioc` project under
-   `RISCV/Espressif/ESP32C/ESP32C3` or `ESP32C6`.
+   `RISCV/Espressif/ESP32C/ESP32C3`, `ESP32C5`, `ESP32C6` or `ESP32C61`.
 2. Import the `ioc` directory of the example from the same target, for
    example `exemples/BleAdvertiser/ioc`, and select the same Debug or
    Release configuration.
 3. Program the direct-boot `.bin` at flash offset zero using the same
    procedure as CoreClockTest. Open UART0 at **1000000 baud, 8N1** and
-   reset. The C3 TX pin is GPIO21 and the C6 TX pin is GPIO16.
+   reset. The C3 TX pin is GPIO21, the C6 TX pin is GPIO16 and the C61 and
+   C5 TX pin is GPIO4 (RX GPIO5, external UART adapter, as the other C61
+   and C5 examples).
 
 On C6, UART0 uses interrupt mode with a 512-byte transmit FIFO. The
 driver enables the TX FIFO empty interrupt when data remains queued.
 No manual flush is needed.
+
+### C3 peripheral and central tests
+
+Build the C3 library, then `UartBleDemo` or `UartBleCentralDemo` in the same
+configuration. UART0 is on GPIO21 (TX) and GPIO20 (RX) at 1000000 baud; the
+connection LED is an external LED on GPIO6. Run the `UartBleDemo` steps of
+[Generic C6 examples](#generic-c6-examples) and the C6 central test, with
+the C3 pins. Start with the broadcaster test: it has not been confirmed on
+a board either.
 
 ### C3 broadcaster test
 
@@ -450,6 +468,77 @@ This includes a failure to mount the bond store. Reset the chip before retrying
 a partial start. The C6 port returns -17 on a restart attempt after
 the port has shut it down.
 
+### C61 tests
+
+Run `BleAdvertiser`, then the `UartBleDemo` steps of
+[Generic C6 examples](#generic-c6-examples) and the C6 central test with
+the C61 pins. The connection LED is an external LED on GPIO6. The C61
+central has no secure configurations: the bond store needs NVM, which is
+not ported to the C61. Startup errors use the C6 table above.
+
+### C5 tests
+
+Run the C61 tests with the C5 projects. The button is the BOOT button on
+GPIO28. The library takes the crystal the chip detected; -8 at startup
+means a board crystal descriptor in `board.h` differs from it.
+
+## C61 controller
+
+The C61 controller archive is the same version as the C6 one (898f73c,
+`esp32c6-bt-lib` `esp32c61/libble_app.a`). ESP-IDF v5.5.1 builds it from the
+C6 sources, so `bt_osi_esp32c6.cpp` and `bt_hci_esp32c6.cpp` serve both
+chips. The differences:
+
+- The configuration has no `version_num` and the external table has no
+  `_esp_reset_modem`. The archive reads the configuration magic at 104 and
+  the table magic at 44 (C6: 112 and 48); `bt_osi_esp32c6.h` checks both.
+- The random callback reads the synchronized RNG register at `0x600B2828`.
+- System Core enables the C61 modem clocks: Bluetooth MAC, baseband and
+  APB, ETM, modem security and timer, coexistence, analog I2C and the front
+  end. The PHY calibration clocks stay on with the front end, as in
+  ESP-IDF. The modem timer runs from the 40 MHz crystal divided to 100 kHz;
+  there is no WIFIPWR path.
+- The modem DMA window uses HP_APM region 1 and REE0 as on the C6. The C61
+  register offsets are the same; whether the modem path is M1 on the C61 is
+  to be confirmed on a board.
+- The examples link `esp32c61.rom.ld`, `esp32c61.rom.phy.ld` and
+  `esp32c61.rom.version.ld`. Most of the C61 PHY is in `libphy.a`, not in
+  ROM, so images are larger than on the C6.
+- The controller and PHY archives place about 24 KB of code in instruction
+  RAM. The C61 linker script keeps 32 KiB for it.
+- The archive moves two register blocks: the BLE RTC timer is at
+  `0x600AD000` (C6 `0x600AE000`) and the AES engine at `0x600A9800`
+  (C6 `0x600A9400`). It latches the BLE timer through bit 27 of
+  `0x600A1928` before each read and searches the resolving list in
+  hardware, where the C6 searches it in software. The
+  [archive test](#c6-c61-and-c5-archive-test) runs the C61 archive with these
+  registers.
+
+## C5 controller
+
+The C5 controller archive (`esp32c5-bt-lib` 74cfecd5) is controller 898f73c
+too. Its configuration, function tables and radio registers are those of the
+C61 archive, so the C5 uses the same glue and the C61 notes above apply,
+with these differences:
+
+- The C5 PHY archive has no combo mode entry: `phy_esp32.cpp` does not call
+  `phy_init_param_set` on the C5, as ESP-IDF. The C5 calibration table has
+  256 bytes.
+- The crystal is 40 or 48 MHz. The chip records the one it detected in
+  `PCR_SYSCLK_CONF` bits 30:24. The C5 radio refuses to start (-8) when the
+  board crystal descriptor differs from it. The modem timer divider follows
+  the crystal (480 for 48 MHz). The library default descriptor takes the
+  detected crystal at startup, so the C5 examples define no crystal in
+  `board.h`.
+- The modem DMA window covers SRAM up to `0x40860000` and the C5 APM
+  masters (`0x03CE017F`). As on the C61, the modem path M1 is to be
+  confirmed on a board.
+- The baseband archive supplies the constant tone extension entries that
+  the C61 controller archive holds as empty functions.
+- The examples link `esp32c5.rom.ld`, `esp32c5.rom.phy.ld` and
+  `esp32c5.rom.version.ld`. The images use 26.3 KB of the 32 KiB
+  instruction RAM.
+
 ## Controller interface
 
 Both targets use the generic host in `bt_app_hci.cpp` and the shared controller
@@ -471,8 +560,13 @@ registering VHCI. The archive initializes the baseband during enable. The
 controller allocates from `g_BtHciCtlrMemPool`, using up to 32 KiB, and routes
 MAC and baseband interrupts to CPU inputs 16 and 17 when requested by the
 archive. `BtHciCtlrMemPoolSizeNeeded()` reports the peak used or the size a
-failed allocation needed. This port currently supports the broadcaster role;
-it rejects connection, scan and periodic-advertising configurations.
+failed allocation needed. The role sets the controller features: scanning
+for the observer and central roles; connection, link encryption, channel
+assessment and LE Ping when the configuration has links. The controller
+counts one activity for the advertising set, one for scanning or initiating
+and one per link, ten at most. Periodic-advertising configurations are
+rejected. The memory a configuration with links needs has not been
+measured on a board; a short pool is reported with the size needed.
 
 The C3 port completes startup requests on the calling stack and queues radio
 work through `BtEvtQue()`. During synchronous commands, including Reset, it
@@ -519,15 +613,18 @@ test injects three connections, reads the GAP device name via ATT over ACL on
 each link and checks that disconnect restarts
 advertising. These tests simulate the controller replies.
 
-## C6 archive test
+## C6, C61 and C5 archive test
 
-Install the C6 radio files above. With xPack RISC-V GCC and
+Install the C6, C61 and C5 radio files above. With xPack RISC-V GCC and
 `qemu-riscv32` on PATH, run from the repository root
 
 ```sh
 python3 tests/test_esp32c6_startup_clock.py
 python3 tests/esp32/run_c6_ble_archive.py
 ```
+
+`run_c6_ble_archive.py` runs the three chips; pass `ESP32C6`, `ESP32C61` or
+`ESP32C5` to run only those.
 
 The first test checks both C6 modem timer sources, APB isolation and clock
 restoration. It also checks the modem SRAM bounds, rejection of a busy
@@ -550,6 +647,22 @@ against the configured SRAM range and models their completion before
 raising the schedule-end interrupt. It also injects a separate MAC status
 bit and verifies acknowledgement by the handler installed for source 4.
 It cannot test radio timing, actual interrupt delivery or transmitted packets.
+
+The C61 runs build the same test with `-DESP32C61` against
+`esp32c61/libble_app.a`. They use the C61 RTC timer, AES and RNG registers
+and the C61 CPU clock value, and check that the front end and PHY
+calibration clocks stay on while the controller runs. A second emulator
+thread clears the timer latch bit as the hardware does. The resolving list
+engine reports a finished search with no match, as the test list is empty.
+Each of these parts was checked to fail the run when replaced by its C6
+value or removed. The model does not check the resolving list search with
+entries.
+
+The C5 runs use the same model against `esp32c5/libble_app.a`, with the C5
+detected crystal in the PCR register. They also check that a board crystal
+descriptor that differs from the detected crystal stops the start before any
+radio clock is enabled. The constant tone extension baseband entries are
+empty functions in the test.
 
 ## December 17, 2026 correction checks
 

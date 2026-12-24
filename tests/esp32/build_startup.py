@@ -31,8 +31,10 @@ def sources(project):
 
 
 def host_checks(chip, output):
+    # The C5 and C61 use the C6 family headers of ESP32C6/lib/include.
     includes = ['-I' + str(ROOT / p) for p in
-                ('.', 'include', 'RISCV/include', 'RISCV/Espressif/include')]
+                ('.', 'include', 'RISCV/include', 'RISCV/Espressif/include',
+                 'RISCV/Espressif/ESP32C/ESP32C6/lib/include')]
     for name in ('startup_clock_test', 'gpio_uart_test'):
         binary = output / (chip + '-' + name)
         run('gcc', '-std=gnu11', '-D' + chip, '-ffunction-sections',
@@ -40,6 +42,15 @@ def host_checks(chip, output):
             '-o', binary)
         run(binary)
         print(chip, name, 'PASS', flush=True)
+    if chip == 'ESP32C5':
+        # An application g_McuOsc replaces the library one, which follows
+        # the detected crystal: startup keeps the application value.
+        binary = output / (chip + '-startup_clock_test-app')
+        run('gcc', '-std=gnu11', '-D' + chip, '-DTEST_APP_OSC', '-ffunction-sections',
+            '-Wl,--gc-sections', *includes, ROOT / 'tests/esp32/startup_clock_test.c',
+            ROOT / 'tests/esp32/app_mcu_osc.c', '-o', binary)
+        run(binary)
+        print(chip, 'startup_clock_test with an application crystal PASS', flush=True)
 
 
 def inspect_image(tool, chip, elf):
@@ -68,7 +79,8 @@ def build(chip, tool, output):
         flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', optimization, '-g3',
                  '-ffunction-sections', '-fdata-sections', '-D' + chip]
         flags += ['-I' + str(ROOT / p) for p in
-                  ('include', 'RISCV/include', 'RISCV/Espressif/include')]
+                  ('include', 'RISCV/include', 'RISCV/Espressif/include',
+                   'RISCV/Espressif/ESP32C/ESP32C6/lib/include')]
         objects = []
         for source in library_sources:
             cpp = source.suffix == '.cpp'

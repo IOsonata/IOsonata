@@ -124,8 +124,9 @@ Each driver transfers one complete Ethernet-format frame per call, up to 1514
 bytes without the FCS. The driver must copy accepted transmit data before
 returning. IP reads the cached `LinkUp()` state on each service call, even
 when the data rate is unknown. Wired drivers refresh PHY state through
-`PollLink()` every 250 ms. An event-driven driver can leave this hook null
-and signal `DEVINTRF_EVT_STATECHG` when its cached state changes.
+`PollLink()` every 250 ms; the Wi-Fi station joins its access point again
+from it. An event-driven driver can leave this hook null and signal
+`DEVINTRF_EVT_STATECHG` when its cached state changes.
 
 `Ethernet` derives from `NetIntrf`, which derives from `DeviceIntrf`. Existing
 wired applications can pass the same Ethernet object to `IpInit()`. Include
@@ -206,8 +207,10 @@ The MAC ISR records events and queues bounded foreground work.
 
 - `wifi_mac_packet_esp32c6.cpp` owns PHY/clock acquisition, modem SRAM access,
   RX descriptors, frame TX, MAC interrupts, inline CCMP key slots and reset/release. It is in the
-  MCU library; `WifiMacPacketTest` links this same implementation. Registers,
-  descriptors and key entries are described in the
+  MCU library; `WifiMacPacketTest` links this same implementation. It includes
+  the register map of the chip's MAC generation: offsets, values and setup
+  tables (`wifi_mac_reg_esp32c6.h` for the C6, `wifi_mac_reg_esp32c61.h` for
+  the C61 and C5, `wifi_mac_reg_esp32c3.h` for the C3). Registers, descriptors and key entries are described in the
   [MAC register notes](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/register-notes.md).
 - `wifi_station_esp32c6.cpp` scans channels 1..11, selects a compatible AP,
   performs Open System authentication and association, checks deadlines and
@@ -331,8 +334,9 @@ This does not establish product RF certification or measured output power.
 
 ### Events, deadlines and lifetime
 
-`WifiInit` acquires resources but does not start a connection. `WifiScan` and
-`WifiConnect` are asynchronous. Notifications copy inline data before queueing;
+`WifiInit` acquires resources. With an access point in `WifiCfg_t::Network`
+it also starts joining it; without one the application calls `WifiConnect`.
+`WifiScan` and `WifiConnect` are asynchronous. Notifications copy inline data before queueing;
 callbacks record state and queue further operations instead of changing the
 station lifecycle inline. Scan results are bounded to 24 APs, the strongest
 heard; selection of the strongest compatible AP is independent of that public
@@ -343,8 +347,16 @@ three requests separated by one second. WPA has a 15-second deadline; ten
 seconds without a matching AP beacon reports link loss. Explicit disconnect
 sends a deauthentication frame, protected when PMF was negotiated, before local
 cleanup. Errors and refusal status/reasons print through the existing SysLog.
-There is no hidden reconnect loop in the driver. The generic MQTT/CoAP setup
-already supplies paced reconnect and session recovery.
+
+With an access point in `WifiCfg_t`, the interface keeps the link as an
+Ethernet driver does. `PollLink()`, which IP calls in the foreground, joins it
+again after a failure or a loss and starts the station again after an error
+that stops it (`Status().Error`). Each failure doubles the wait before the
+next attempt, from 2 seconds up to 60 seconds; a connection brings it back to
+2 seconds. `Reset()` closes the station and initializes it again with the
+saved configuration, keeping the event callback, as the Ethernet drivers do.
+`Rate()` gives the data rate of the station while the link is up, 0 while it
+is down. `WifiClose` clears the saved configuration, credentials included.
 
 Wi-Fi reads the running C6 SYSTIMER count for elapsed deadlines. It allocates
 no Timer device or hardware alarm and adds no timer callback to a peripheral
@@ -353,7 +365,7 @@ deadline covers it. IP and application
 reporting retain their existing shared Timer device. The C6 exposes only
 trigger 0 on each Timer. Station, MQTT and CoAP examples use its device event
 callback alongside IP's trigger callback, and resume an application tick on
-the same trigger when IP closes. They do not request trigger 1 or allocate an
+the same trigger when IP releases it. They do not request trigger 1 or allocate an
 additional Timer device. The generic MQTT/CoAP setup keeps its separate
 application trigger on timers that provide more than one.
 
@@ -433,6 +445,58 @@ eight at a time (155 of 160 before received frames were held for a free
 place). Not yet run on the board: the wait of a frame from IP for a place,
 loss of the access point and reconnection, key renewal, PMF, PSK-SHA256 and a
 second access point.
+
+### ESP32-C61, ESP32-C5 and ESP32-C3
+
+The same station, key exchange and packet engine build for the C61
+([WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiStationDemo/README.md),
+[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiHttpServer/README.md),
+[WifiMacPacketTest](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiMacPacketTest/README.md)).
+The C61 Wi-Fi MAC is version 3 (version 2 on the C6). Its register offsets,
+TX slot and block ack layout, setup values and MAC SRAM window are in
+`wifi_mac_reg_esp32c61.h`; `wifi_mac_packet_esp32c6.cpp` selects that header,
+the modem clocks and reset and the PHY channel function at build time;
+`wifi_mac_packet_format.cpp` parses the 56-byte C61 receive metadata. The
+[C61 register notes](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiMacPacketTest/register-notes.md)
+list each difference and where it comes from. The C61 crypto engine is not
+ported, so the key exchange uses the software Crypto engines; CCMP is done by
+the MAC. `run_wifi_mac_packet.py`, `run_wifi_mac_tx.py`, `run_wifi_mac_crypto.py`
+and `run_wifi_mac_tx_status.py` run on the C61 images with the C61 register
+map, and `test_wifi_mac_packet_format.py` builds the parser for both chips.
+Not yet run on a C61 board; the A-MPDU, block ack request and protection words
+of the C61 were not traced and are those of the C6.
+
+The C5 MAC is also version 3 and takes the C61 register map
+(`wifi_mac_reg_esp32c61.h`) with a few C5 values:
+MAC delays, beamforming setup, a power table of three bytes per rate, a wider
+MAC SRAM window and a 40 or 48 MHz crystal
+([C5 register notes](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiMacPacketTest/register-notes.md)).
+The C5 [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiStationDemo/README.md),
+[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiHttpServer/README.md)
+and [WifiMacPacketTest](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiMacPacketTest/README.md)
+use 2.4 GHz only. The library default crystal descriptor of the C5 takes the
+crystal the chip detected (40 or 48 MHz). The same models run on the C5
+images. Not yet run on a C5 board.
+
+The C3 MAC is of an older generation than the C6 one (no HE, no TX power
+words, no MPDU count) and has its own register map,
+`wifi_mac_reg_esp32c3.h`. The engine keeps the C6 logic; where the C3 MAC
+needs other steps (TX words, BSSID and own address, the block ack window in
+the starting sequence number word) it takes a branch selected by that header.
+`wifi_mac_packet_format.cpp` parses the 44-byte C3 receive metadata and its
+four-byte trailer. The C3 Wi-Fi MAC runs on the radio clocks it shares with
+Bluetooth LE; the C3 System Core counts the radio users and keeps the radio
+domain on while one of them runs. The
+[C3 register notes](../RISCV/Espressif/ESP32C/ESP32C3/exemples/WifiMacPacketTest/register-notes.md)
+list each difference, where it comes from and how the engine was compared
+with the vendor code under emulation: its channel setup state, and its TX
+words for every rate and for A-MPDUs. The C3
+[WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C3/exemples/WifiStationDemo/README.md),
+[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C3/exemples/WifiHttpServer/README.md)
+and [WifiMacPacketTest](../RISCV/Espressif/ESP32C/ESP32C3/exemples/WifiMacPacketTest/README.md)
+link from the project files. `run_wifi_mac_packet.py` and
+`test_wifi_mac_packet_format.py` run on the C3; the other MAC models hold
+C6 and C61 words and do not. Not yet run on a C3 board.
 
 ## nRF71 Wi-Fi
 
@@ -757,9 +821,10 @@ port that implements `SockIntrfListen`. The application gives a table of routes
 and the memory; it uses no heap. `exemples/net/http_server.cpp` is the example,
 with the projects `EthernetHttpServer` for NUCLEO-H753ZI and LPCXpresso54628, and
 [WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiHttpServer/README.md)
-for the ESP32-C6 Wi-Fi station. `board.h` selects the network: `WIFI_DEVNO` for
-the Wi-Fi station, with the Wi-Fi setup of the other network examples, Ethernet
-otherwise.
+for the ESP32-C6 Wi-Fi station. `board.h` picks the network interface:
+`WIFI_DEVNO` for the Wi-Fi station, with its access point in `wifi_config.h`,
+`ETHERNET_PINS` for Ethernet. The rest of the example is the same for both,
+and its `/status` gives `Rate()` of either as `link_mbps`.
 
 ```cpp
 static void StatusHandler(const HttpRequest_t *pReq, HttpResponse_t *pRsp, void *pCtx)

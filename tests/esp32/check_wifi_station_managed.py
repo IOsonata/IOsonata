@@ -22,16 +22,14 @@ def main():
         check.check_project()
         for mode in ('Debug', 'Release'):
             check.REQUIRED = set(base_required)
-            # Empty MQTT/CoAP/web server configuration deliberately leaves the
-            # station stopped; its unreferenced functions may be garbage-collected.
-            if args.configured or app == 'WifiStationDemo':
-                check.REQUIRED |= {'WifiInit', 'IpInit',
-                    'Esp32WifiStaProcess()', 'Esp32WifiFrameRx(WifiMacRxView_t const*)',
-                    'WifiMacPacketInit(WifiMacPacketCfg_t const*)', 'WifiWpaRx'}
-            else:
-                check.REQUIRED -= {name for name in check.REQUIRED if
-                    name.startswith(('Esp32Phy', 'Esp32C6Wifi', 'register_chipv7_phy', 'phy_close_rf'))}
-            if args.configured:
+            # The network examples start the station and IP also without an
+            # access point; the station joins the one of WifiCfg_t by itself
+            check.REQUIRED |= {'WifiInit', 'IpInit',
+                'Esp32WifiStaProcess()', 'Esp32WifiFrameRx(WifiMacRxView_t const*)',
+                'WifiMacPacketInit(WifiMacPacketCfg_t const*)', 'WifiWpaRx'}
+            if app != 'WifiStationDemo':
+                check.REQUIRED.add('Esp32WifiStationConnect(__Net_Intrf_Dev*, WifiNetworkCfg_t const*)')
+            elif args.configured:
                 check.REQUIRED.add('WifiConnect')
             if args.configured and app in ('MqttDemo', 'CoapDemo'):
                 check.REQUIRED |= {'SockIntrfInit', 'MqttInit' if app == 'MqttDemo' else 'CoapInit'}

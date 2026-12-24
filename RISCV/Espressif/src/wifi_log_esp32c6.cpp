@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	wifi_log_esp32c6.cpp
 
-@brief	ESP32-C6 Wi-Fi vendor diagnostics through SysLog.
+@brief	ESP32-C6 PHY archive diagnostics through SysLog.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 19, 2026
@@ -32,91 +32,14 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------*/
 
+#include <stdarg.h>
 #include "syslog.h"
-#include "wifi_osi_esp32c6.h"
 
-// These names are required by the pinned vendor archives; ordinary IOsonata
-// callers use SysLog. Keep the printf ABI here, not in UART or the PHY driver.
-extern "C" {
-int net80211_printf(const char *pFormat, ...);
-int pp_printf(const char *pFormat, ...);
-int phy_printf(const char *pFormat, ...);
-int mesh_printf(const char *pFormat, ...);
-}
-
-static_assert(offsetof(Esp32WifiOsi_t, _log_write) == 332, "C6 Wi-Fi log ABI");
-static_assert(offsetof(Esp32WifiOsi_t, _log_writev) == 336, "C6 Wi-Fi log ABI");
-
-static void WifiLogV(unsigned Level, const char *pTag, const char *pFormat, va_list Args)
-{
-	(void)pTag;
-	// The archive applies its log level and supplies its own prefix/newline.
-	// Forward each fragment exactly; SysLog owns storage, truncation and the
-	// selected transport. A dormant SysLog consumes no output resources.
-	if (Level && pFormat)
-	{
-		SysLogVPrintf(SysLogGet(), pFormat, Args);
-	}
-}
-
-static void WifiLog(unsigned Level, const char *pTag, const char *pFormat, ...)
-{
-	va_list args;
-
-	va_start(args, pFormat);
-	WifiLogV(Level, pTag, pFormat, args);
-	va_end(args);
-}
-
-bool Esp32WifiLogInit(Esp32WifiOsi_t *pOsi)
-{
-	if (pOsi == nullptr)
-	{
-		return false;
-	}
-	pOsi->_log_write = WifiLog;
-	pOsi->_log_writev = WifiLogV;
-
-	return true;
-}
-
-int net80211_printf(const char *pFormat, ...)
-{
-	va_list args;
-	int count;
-
-	va_start(args, pFormat);
-	count = SysLogVPrintf(SysLogGet(), pFormat, args);
-	va_end(args);
-
-	return count;
-}
-
-int pp_printf(const char *pFormat, ...)
-{
-	va_list args;
-	int count;
-
-	va_start(args, pFormat);
-	count = SysLogVPrintf(SysLogGet(), pFormat, args);
-	va_end(args);
-
-	return count;
-}
+// The PHY archive prints with this name. Ordinary IOsonata callers use
+// SysLog. Keep the printf ABI here, not in UART or the PHY driver.
+extern "C" int phy_printf(const char *pFormat, ...);
 
 int phy_printf(const char *pFormat, ...)
-{
-	va_list args;
-	int count;
-
-	va_start(args, pFormat);
-	count = SysLogVPrintf(SysLogGet(), pFormat, args);
-	va_end(args);
-
-	return count;
-}
-
-int mesh_printf(const char *pFormat, ...)
 {
 	va_list args;
 	int count;

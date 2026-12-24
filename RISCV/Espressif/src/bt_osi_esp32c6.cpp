@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	bt_osi_esp32c6.cpp
 
-@brief	ESP32-C6 callbacks required by Espressif BLE controller 898f73c.
+@brief	ESP32-C6, ESP32-C61 and ESP32-C5 callbacks required by Espressif BLE controller 898f73c.
 
 The archive registers interrupt, memory, event and timer callbacks through
 esp_register_ext_funcs and esp_register_npl_funcs. The task creation callback
@@ -272,7 +272,9 @@ static void CalloutDelete(Callout_t *pCall);
 static int CalloutInit(Callout_t *pCall, Queue_t *pQue, ble_npl_event_fn *Handler, void *pArg);
 static int CalloutStart(Callout_t *pCall, uint32_t Ticks);
 static bool CalloutActive(Callout_t *pCall);
+#if defined(ESP32C6)
 static void ResetModem(uint8_t Options, uint8_t Start);
+#endif
 static void CoexStatus(uint32_t Type, uint32_t Status);
 static void ControllerAssert(uint32_t Line, const char *pFile, uint32_t A, uint32_t B);
 static int StartLinkLayer(void *pEntry, const char *pName, uint32_t Stack, void *pArg,
@@ -288,7 +290,9 @@ static Esp32BtExt_t s_Ext = {
 	._task_create = StartLinkLayer,
 	._osi_assert = ControllerAssert,
 	._os_random = Random,
+#if defined(ESP32C6)
 	._esp_reset_modem = ResetModem,
+#endif
 	.magic = 0xA5A5A5A5,
 };
 
@@ -819,6 +823,7 @@ static bool CalloutActive(Callout_t *pCall)
 	return p && p->Active;
 }
 
+#if defined(ESP32C6)
 static void ResetModem(uint8_t Options, uint8_t Start)
 {
 	if (Options == 5 && Start)
@@ -826,6 +831,7 @@ static void ResetModem(uint8_t Options, uint8_t Start)
 		Esp32C6ModemReset(false);
 	}
 }
+#endif
 
 static void CoexStatus(uint32_t Type, uint32_t Status)
 {
@@ -896,7 +902,9 @@ static int ControllerInit(void)
 	{
 		return -7;
 	}
+#if defined(ESP32C6)
 	s_Cfg.version_num = Esp32C6Revision();
+#endif
 	s_Cfg.main_xtal_freq = rtc_clk_xtal_freq_get();
 	s_Cfg.cpu_freq_mhz = SystemCoreClockGet() / 1000000U;
 	// Reset BTMAC, APB, modem security and BLE timer.

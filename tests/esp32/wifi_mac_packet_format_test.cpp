@@ -111,6 +111,13 @@ static const struct {
 int main(void)
 {
 	static const unsigned csiLengths[] = {0, 1, 3, 4, 255, 256, 1023};
+#if defined(ESP32C61) || defined(ESP32C5)
+	// Byte 42, byte 43, expected bytes before the frame trailer
+	static const uint8_t sigbCases[][3] = {
+		{0, 0, 0}, {0xE0, 0x7F, 0}, {0, 0x80, 0}, {0, 0x81, 4}, {0x20, 0x80, 4},
+		{0x20, 0x83, 4}, {0x20, 0x84, 8}, {0xE0, 0x85, 8}, {0, 0xFF, 128}, {0x20, 0xFF, 128},
+	};
+#endif
 	static const unsigned truncated[] = {0, 1, 23, 35, 36, 37, 38, 39, 40, 42, 43};
 	static const uint8_t mac[] = {2, 0x12, 0x34, 0x56, 0x78, 0x9A};
 	static const uint8_t bssid[] = {2, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE};
@@ -159,6 +166,81 @@ int main(void)
 	frame[1] = 4;
 	assert(WifiMacAdvertisement(frame, sizeof(s_Beacon), &info) == WIFI_MAC_FRAME_BAD_BOUNDS);
 
+#if defined(ESP32C61) || defined(ESP32C5)
+	// C61 and C5 (MAC version 3): 56-byte metadata. With CSI capture off, the CSI
+	// length field (bytes 38/39) is not counted. HE-SIG-B data (byte 43 bit 7,
+	// length byte 43 bits 6:0 plus one when byte 42 bits 7:5 are not zero)
+	// comes first, rounded up to four bytes (vendor get_sublen_offset).
+	for (i = 0; i < sizeof(sigbCases) / sizeof(sigbCases[0]); i++)
+	{
+		memset(data, 0, sizeof(data));
+		data[0] = (uint8_t)-47;
+		data[3] = 0x10;
+		data[38] = 0xFF;
+		data[39] = 0xFF;
+		data[42] = sigbCases[i][0];
+		data[43] = sigbCases[i][1];
+		offset = 56 + sigbCases[i][2];
+		total = offset + 8 + sizeof(s_Beacon);
+		data[offset] = sizeof(s_Beacon) + 4;
+		data[offset + 1] = 0xC0;
+		memcpy(data + offset + 8, s_Beacon, sizeof(s_Beacon));
+		assert(WifiMacRxView(data, total, &view));
+		assert(view.Rssi == -47 && view.Length == sizeof(s_Beacon) && view.State == 0);
+		assert(view.Match == 1 && view.EndState == 0 && !view.bCcmp);
+		assert(view.pFrame == data + offset + 8);
+		for (j = 0; j < total; j++)
+		{
+			assert(!WifiMacRxView(data, j, &view));
+		}
+		data[offset + 4] = 245;
+		assert(WifiMacRxView(data, total, &view) && view.State == 245);
+		for (j = 0; j <= 4; j++)
+		{
+			data[offset] = j;
+			assert(!WifiMacRxView(data, total, &view));
+		}
+	}
+	(void)csiLengths;
+#elif defined(ESP32C3)
+	// C3 (first MAC generation): 44-byte metadata, the CSI length in bits
+	// 17:8 of the word at 28 rounded up to four bytes (vendor
+	// wdev_csi_len_align), then a four-byte trailer: frame length in bits
+	// 11:0, RX state in byte 3 (vendor wDev_ProcessRxSucData).
+	for (i = 0; i < sizeof(csiLengths) / sizeof(csiLengths[0]); i++)
+	{
+		memset(data, 0, sizeof(data));
+		data[0] = (uint8_t)-47;
+		data[3] = 0x10;
+		data[28] = 0xFF;
+		data[29] = csiLengths[i];
+		data[30] = (csiLengths[i] >> 8) | 0xFC;
+		data[31] = 0xFF;
+		offset = 44 + ((csiLengths[i] + 3) & ~3U);
+		total = offset + 4 + sizeof(s_Beacon);
+		data[offset] = sizeof(s_Beacon) + 4; // On-air length still counts FCS.
+		data[offset + 1] = 0xF0; // Bits 15:12 are not length.
+		memcpy(data + offset + 4, s_Beacon, sizeof(s_Beacon));
+		assert(WifiMacRxView(data, total, &view));
+		assert(view.Rssi == -47 && view.Length == sizeof(s_Beacon) && view.State == 0);
+		assert(view.Match == 1 && view.EndState == 0 && !view.bCcmp);
+		assert(view.pFrame == data + offset + 4);
+		for (j = 0; j < total; j++)
+		{
+			assert(!WifiMacRxView(data, j, &view));
+		}
+		data[offset + 3] = 245;
+		assert(WifiMacRxView(data, total, &view) && view.State == 245);
+		for (j = 0; j <= 4; j++)
+		{
+			data[offset] = j;
+			assert(!WifiMacRxView(data, total, &view));
+		}
+		data[offset] = 0xFF;
+		data[offset + 1] = 0xFF;
+		assert(!WifiMacRxView(data, total, &view));
+	}
+#else
 	// C6 CSI length is a byte count, including values not divisible by four.
 	for (i = 0; i < sizeof(csiLengths) / sizeof(csiLengths[0]); i++)
 	{
@@ -228,6 +310,7 @@ int main(void)
 		data[93] &= ~0x40;
 		assert(!WifiMacRxView(data, s_CapturedCcmp[i].DmaLength, &view, true));
 	}
+#endif
 
 	// Compare the entire transmitted management frame to independent bytes.
 	assert(WifiMacProbeRequest(frame, sizeof(frame), mac, bssid,
@@ -357,6 +440,29 @@ int main(void)
 				assert(!WifiMacRateFromUnits((uint8_t)units, &rate) && rate == WIFI_MAC_RATE_11M_SHORT);
 			}
 		}
+		// Data rate of each code: the element units of the legacy rates, both
+		// preambles, then the HT MCS with either guard interval
+		for (k = 0; k < 12; k++)
+		{
+			assert(WifiMacRateBps((WIFI_MAC_RATE)pairs[k][1]) == pairs[k][0] * 500000U);
+		}
+		assert(WifiMacRateBps(WIFI_MAC_RATE_2M_SHORT) == 2000000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_5M5_SHORT) == 5500000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_11M_SHORT) == 11000000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_MCS0) == 6500000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_MCS7) == 65000000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_MCS0_SGI) == 7222222U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_MCS6_SGI) == 65000000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_MCS7_SGI) == 72222222U);
+		for (units = 0; units < 256; units++)
+		{
+			assert((WifiMacRateBps((WIFI_MAC_RATE)units) != 0) == WifiMacRateValid((WIFI_MAC_RATE)units));
+		}
+		for (units = 0; units < 8; units++)
+		{
+			assert(WifiMacRateBps((WIFI_MAC_RATE)(WIFI_MAC_RATE_MCS0 + units)) <
+				WifiMacRateBps((WIFI_MAC_RATE)(WIFI_MAC_RATE_MCS0_SGI + units)));
+		}
 	}
 	assert(!WifiMacRxView(nullptr, 100, &view));
 	assert(!WifiMacRxView(data, sizeof(data), nullptr));
@@ -384,6 +490,12 @@ int main(void)
 		result = WifiMacAdvertisement(data, total, &info);
 		assert(result >= WIFI_MAC_FRAME_OTHER && result <= WIFI_MAC_FRAME_BAD_IE);
 	}
+#if defined(ESP32C61) || defined(ESP32C5)
+	puts("PASS packet format: MAC version 3 metadata, HE-SIG-B offset, unused CSI field, stripped FCS, truncation, malformed IE, TX bytes and 20000 malformed inputs");
+#elif defined(ESP32C3)
+	puts("PASS packet format: C3 metadata and four-byte trailer, CSI offset, stripped FCS, truncation, malformed IE, TX bytes and 20000 malformed inputs");
+#else
 	puts("PASS packet format: known frames, captured CCMP MIC removal, stripped FCS, truncation, CSI, malformed IE, TX bytes and 20000 malformed inputs");
+#endif
 	return 0;
 }

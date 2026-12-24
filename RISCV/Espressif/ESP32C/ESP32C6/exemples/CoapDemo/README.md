@@ -3,8 +3,10 @@
 This managed IOcomposer project runs the existing generic CoAP
 application through `Wifi -> NetIntrf -> IP -> SockIntrf -> DeviceIntrf`.
 It uses the same protocol source as the Nordic LTE and STM32 Ethernet
-examples. The shared [Wi-Fi setup](../../../../../../exemples/net/wifi_net_demo.cpp)
-implements the existing application-only `NetDemoCustom*` hooks.
+examples, with the same setup source: `WIFI_DEVNO` in [src/board.h](src/board.h)
+selects the Wi-Fi station where the STM32 board selects Ethernet. The station
+joins the access point of [src/wifi_config.h](src/wifi_config.h) and keeps the
+link by itself, as an Ethernet driver does.
 
 ## Build and run
 
@@ -13,7 +15,7 @@ implements the existing application-only `NetDemoCustom*` hooks.
    C6 PHY archive and ROM maps in `external/esp32-ble/esp32c6`; no full ESP-IDF
    installation is required.
 2. Edit [src/wifi_config.h](src/wifi_config.h): country, test AP SSID and password.
-   An empty SSID leaves the network stopped and prints a configuration message.
+   With an empty SSID the station has no access point to join.
    Use WPA2-Personal/CCMP with an 8-63 character password or 64 hexadecimal
    PMK digits. Credentials are compiled into the image; keep real credentials
    out of commits. Open, WPA3-only and Enterprise APs are unsupported.
@@ -29,7 +31,7 @@ implements the existing application-only `NetDemoCustom*` hooks.
 
 The default peer is `coap.me:5683/test`, with read-only GET every ten
 seconds. This is plaintext UDP; the example does not enable DTLS or OSCORE.
-Expected progress is `Wi-Fi connected`, `Wi-Fi IPv4`, then
+Expected progress is `Wi-Fi started, waiting for IPv4`, `Wi-Fi IPv4`, then
 `CoAP public GET checked 1 code=2.05 ... failures=0`.
 
 For the full eight-step method and payload exercise, run the repository helper
@@ -49,12 +51,11 @@ peer rate controls across transport recovery.
 
 ## Connection recovery and board acceptance
 
-All station notifications and commands remain on the existing `AppRun` owner.
-Notifications record loss; the next foreground application pump performs
-recovery. DevNo 1 has one trigger, numbered 0. IP owns its trigger callback;
-the timer's device event callback also queues the existing 20 ms application
-work. If IP releases the trigger during recovery, the example resumes an idle
-application tick on trigger 0 so retries continue. Wi-Fi owns no Timer device; native MAC/WPA deadlines read
+The station runs on the existing `AppRun` owner. DevNo 1 has one trigger,
+numbered 0. IP owns its trigger callback; the timer's device event callback
+also queues the existing 20 ms application work. If IP releases the trigger
+after a failed start, the example resumes an idle application tick on trigger
+0 so retries continue. Wi-Fi owns no Timer device; native MAC/WPA deadlines read
 the running SYSTIMER. The station keeps the foreground queue active while
 connected and does not implement CPU sleep or Wi-Fi power saving.
 
@@ -63,13 +64,14 @@ The native station uses 20 MHz, with 802.11n and WMM when the AP has both;
 both ends can then send A-MPDUs. PMF is
 supported. See the [native profile](../../../../../../docs/networking.md#esp32-c6-wi-fi).
 
-An ordinary AP disconnect prints its reason and retries association after 30
-seconds, retaining the initialized station and IP service. Connection or DHCP
-timeout, a stopped station or a station fault closes the socket, then IP, then
-Wi-Fi, and attempts startup after 30 seconds. A failed Wi-Fi close retains the
-static device; cleanup is retried before another initialization.
-A short disconnect/reconnect cannot make an old protocol session usable again.
-All failures print automatically; no status command is required.
+IP polls the link of the interface every 250 ms. On Wi-Fi that poll joins the
+access point again after a failure or a loss, after 2 seconds, then after a
+wait that doubles after each failure, up to 60 seconds, and starts a station
+stopped by an error again. The station and IP stay initialized. A link loss
+ends the socket, so a short disconnect/reconnect cannot make an old protocol
+session usable again: the application opens a new one once DHCP has given the
+address back. A failed start of Wi-Fi or IP is retried after 30 seconds, as
+for Ethernet. Failures print automatically; no status command is required.
 
 The radio uses fixed buffers in the library and no heap, as in
 `WifiStationDemo`. Stack peaks and radio timing need board measurement.
@@ -79,12 +81,13 @@ Use Release for both projects and save the complete console with the revision:
 - Verify DHCP, name resolution and at least 100 checked protocol responses.
 - Stop and restore the peer service. Confirm a failure log followed by a new
   session and increasing checked count, without resetting the board.
-- Remove and restore the AP five times. Confirm the disconnection reason,
-  reconnection, DHCP and resumed protocol checks without manual commands.
-- Start with the AP absent or the password wrong. Confirm the automatic reason
-  or timeout and paced retries, then restore the intended AP configuration.
-- Temporarily disable DHCP on a test AP. Confirm the 30-second DHCP timeout and
-  recovery after DHCP is restored.
+- Remove and restore the AP five times. Confirm `Network down`, reconnection
+  within about a minute, DHCP and resumed protocol checks without manual
+  commands.
+- Start with the AP absent or the password wrong, then restore the intended AP
+  configuration. Confirm that the station joins within about a minute.
+- Temporarily disable DHCP on a test AP. Confirm recovery after DHCP is
+  restored.
 
 ## Software checks and limits
 
@@ -95,7 +98,7 @@ python3 tests/esp32/check_wifi_station.py --output /tmp/c6-wifi-check
 ```
 
 Use `--prefix /path/to/riscv-none-elf-` when needed. It includes the actual
-protocol applications at O0/O2 under ASan/UBSan, Wi-Fi setup/recovery tests,
+protocol applications at O0/O2 under ASan/UBSan, Wi-Fi join/restart tests,
 native association/WPA/encrypted-frame/lwIP checks and Debug/Release firmware links for all three
 C6 Wi-Fi examples. Both empty and dummy configured credentials are built.
 No GitHub workflow is invoked.

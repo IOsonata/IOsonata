@@ -35,6 +35,30 @@ SOFTWARE.
 #include <string.h>
 #include "wifi_mac_packet_format.h"
 
+// Receive metadata before the frame trailer: 84 bytes on the C6 (Wi-Fi MAC
+// version 2), 56 bytes on the C61 and C5 (version 3, ESP-IDF
+// esp_wifi_rxctrl_t and the vendor wDev_Indicate* functions). The trailer
+// has the frame length (14 bits) in its first word and the RX state in byte
+// 4. The C3 metadata is the ESP-IDF wifi_pkt_rx_ctrl_t without HE: 44
+// bytes, then a 4-byte trailer with the frame length in bits 11:0 and the RX
+// state in byte 3 (wDev_ProcessRxSucData).
+#if defined(ESP32C61) || defined(ESP32C5)
+#define RX_META_BYTES				56U
+#elif defined(ESP32C3)
+#define RX_META_BYTES				44U
+#else
+#define RX_META_BYTES				84U
+#endif
+#if defined(ESP32C3)
+#define RX_TRAILER_BYTES			4U
+#define RX_STATE_BYTE				3U
+#define RX_LENGTH_MASK				0xFFFU
+#else
+#define RX_TRAILER_BYTES			8U
+#define RX_STATE_BYTE				4U
+#define RX_LENGTH_MASK				0x3FFFU
+#endif
+
 // ACK: 14 bytes with FCS
 #define ACK_BITS					112U
 // Compressed block ack: 32 bytes with FCS
@@ -144,6 +168,42 @@ bool WifiMacRateFromUnits(uint8_t Units, WIFI_MAC_RATE *pRate)
 	*pRate = rate;
 
 	return true;
+}
+
+uint32_t WifiMacRateBps(WIFI_MAC_RATE Rate)
+{
+	static const uint32_t ht[] = {6500000, 13000000, 19500000, 26000000, 39000000, 52000000,
+		58500000, 65000000};
+
+	switch (Rate)
+	{
+		case WIFI_MAC_RATE_1M:			return 1000000;
+		case WIFI_MAC_RATE_2M:
+		case WIFI_MAC_RATE_2M_SHORT:	return 2000000;
+		case WIFI_MAC_RATE_5M5:
+		case WIFI_MAC_RATE_5M5_SHORT:	return 5500000;
+		case WIFI_MAC_RATE_11M:
+		case WIFI_MAC_RATE_11M_SHORT:	return 11000000;
+		case WIFI_MAC_RATE_6M:			return 6000000;
+		case WIFI_MAC_RATE_9M:			return 9000000;
+		case WIFI_MAC_RATE_12M:			return 12000000;
+		case WIFI_MAC_RATE_18M:			return 18000000;
+		case WIFI_MAC_RATE_24M:			return 24000000;
+		case WIFI_MAC_RATE_36M:			return 36000000;
+		case WIFI_MAC_RATE_48M:			return 48000000;
+		case WIFI_MAC_RATE_54M:			return 54000000;
+		default:						break;
+	}
+	if (Rate >= WIFI_MAC_RATE_MCS0 && Rate <= WIFI_MAC_RATE_MCS7)
+	{
+		return ht[Rate - WIFI_MAC_RATE_MCS0];
+	}
+	if (WifiMacRateShortGi(Rate))
+	{
+		return (uint32_t)((uint64_t)ht[Rate - WIFI_MAC_RATE_MCS0_SGI] * 10U / 9U);
+	}
+
+	return 0;
 }
 
 WIFI_MAC_RATE WifiMacResponseRate(WIFI_MAC_RATE Rate)
@@ -268,24 +328,41 @@ bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
 	bool bCcmpEnabled)
 {
 	const uint8_t *frame;
-	size_t csi;
+	size_t sublen;
 	size_t offset;
 	size_t frameLen;
 	size_t header;
 
-	if (pData == nullptr || pView == nullptr || Length < 92)
+	if (pData == nullptr || pView == nullptr || Length < RX_META_BYTES + RX_TRAILER_BYTES)
 	{
 		return false;
 	}
+#if defined(ESP32C61) || defined(ESP32C5)
+	// C61 and C5 get_sublen_offset: HE-SIG-B data of an HE MU frame follows the
+	// metadata, rounded up to four bytes. The CSI only counts with the CSI
+	// capture enable (MAC 0x098 bit 23), which the engine keeps clear.
+	offset = RX_META_BYTES;
+	if (pData[43] & 0x80U)
+	{
+		sublen = (pData[43] & 0x7FU) + ((pData[42] >> 5) != 0);
+		offset += (sublen + 3U) & ~(size_t)3U;
+	}
+#elif defined(ESP32C3)
+	// C3 wdev_csi_len_align: the CSI length in bits 17:8 of the word at 28,
+	// rounded up to four bytes. The engine keeps the CSI capture off.
+	sublen = pData[29] | ((size_t)(pData[30] & 3U) << 8);
+	offset = RX_META_BYTES + ((sublen + 3U) & ~(size_t)3U);
+#else
 	// C6 wdev_csi_len_align returns this ten-bit field directly. The
 	// eight-byte frame trailer follows the 84-byte metadata and CSI.
-	csi = pData[33] | ((size_t)(pData[34] & 3U) << 8);
-	offset = 84 + csi;
-	if (offset > Length - 8)
+	sublen = pData[33] | ((size_t)(pData[34] & 3U) << 8);
+	offset = RX_META_BYTES + sublen;
+#endif
+	if (offset > Length - RX_TRAILER_BYTES)
 	{
 		return false;
 	}
-	frameLen = Read16(pData + offset) & 0x3FFFU;
+	frameLen = Read16(pData + offset) & RX_LENGTH_MASK;
 	// sig_len includes the on-air FCS, but C6 DMA omits those four bytes.
 	// The captured 360/460/404-byte packets contain 268/368/309 frame bytes;
 	// the last also has three alignment bytes which are not frame data.
@@ -294,8 +371,8 @@ bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
 		return false;
 	}
 	frameLen -= 4;
-	frame = pData + offset + 8;
-	if (bCcmpEnabled && Length - offset - 8 >= 2 &&
+	frame = pData + offset + RX_TRAILER_BYTES;
+	if (bCcmpEnabled && Length - offset - RX_TRAILER_BYTES >= 2 &&
 		(pData[3] & 0x10U) && (frame[1] & 0x40U))
 	{
 		// Matched CCMP RX retains the IV but strips the eight-byte MIC.
@@ -308,14 +385,14 @@ bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
 		}
 		frameLen -= 8;
 	}
-	if (frameLen == 0 || frameLen > Length - offset - 8)
+	if (frameLen == 0 || frameLen > Length - offset - RX_TRAILER_BYTES)
 	{
 		return false;
 	}
 	pView->pFrame = frame;
 	pView->Length = frameLen;
 	pView->Rssi = (int8_t)pData[0];
-	pView->State = pData[offset + 4];
+	pView->State = pData[offset + RX_STATE_BYTE];
 	pView->Match = pData[3] >> 4;
 	pView->EndState = pData[8];
 	pView->bCcmp = false;

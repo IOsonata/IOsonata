@@ -8,8 +8,8 @@ the same Debug or Release configuration. Use Release for throughput tests.
 | --- | --- | --- |
 | [NvmDemo](ESP32C6/exemples/NvmDemo/) | Destructive two-sector flash test and power-cycle readback | C6 |
 | BleAdvertiser | Bluetooth LE advertising with a changing data counter | C3/C6 |
-| UartBleDemo | Bluetooth LE peripheral with the UART service, up to two centrals | C6 |
-| UartBleCentralDemo | Bluetooth LE central that finds and connects to UARTDemo | C6 |
+| UartBleDemo | Bluetooth LE peripheral with the UART service, up to two centrals | C3/C6 |
+| UartBleCentralDemo | Bluetooth LE central that finds and connects to UARTDemo | C3/C6 |
 | BleSecurityDemo | LE Secure Connections numeric comparison with bonds kept in NVM | C6 |
 | UartLoopback | Binary echo and full-duplex traffic | C3/C5/C6/C61 |
 | UartPrbsTxTest | Continuous PRBS transmission | C3/C5/C6/C61 |

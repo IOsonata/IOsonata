@@ -178,10 +178,10 @@ def main():
 			run(['gcc', opt, '-g', '-fsanitize=address,undefined', '-fno-pie',
 				'-DuECC_ENABLE_VLI_API=1', '-I' + str(UECC), '-c', str(UECC / 'uECC.c'), '-o', str(ecc)])
 			objects.append(str(ecc))
-			for medium in (1, 2, 3):
+			for medium, label, extra in generic.MEDIA:
 				for missing in (False, True):
-					binary = tmp / ('setup-' + str(medium) + ('-missing' if missing else '') + opt)
-					flags = ['-DNET_DEMO_TEST_MEDIUM=' + str(medium),
+					binary = tmp / ('setup-' + label + ('-missing' if missing else '') + opt)
+					flags = ['-DNET_DEMO_TEST_MEDIUM=' + str(medium), *extra,
 						'-I' + str(ROOT / 'tests/net/generic_stubs'), '-I' + str(ROOT / 'include')]
 					if missing:
 						flags.append('-DNET_DEMO_TEST_NO_CA=1')
@@ -193,7 +193,7 @@ def main():
 			generic.build_and_run(tmp, 'mqtt-opening' + opt, flags,
 				['tests/net/mqtt_generic_test.cpp', 'src/net/mqtt.cpp',
 				'src/device_intrf.cpp', 'src/device.cpp'], opt)
-			print(opt + ': native setup across LTE/Ethernet/CUSTOM and MQTT opening tests ASan/UBSan PASS', flush=True)
+			print(opt + ': native setup across LTE/Ethernet/Wi-Fi and MQTT opening tests ASan/UBSan PASS', flush=True)
 	print('Native TLS example host checks PASS; ARM and hardware not exercised.', flush=True)
 
 

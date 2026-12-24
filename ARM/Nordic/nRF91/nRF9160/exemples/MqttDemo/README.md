@@ -76,9 +76,9 @@ The shared guide explains the expected counters and connection recovery.
 
 Changing `NET_DEMO_MEDIUM` also requires that the selected implementation and
 its board configuration are available. It is not a runtime network selector
-for the current per-MCU socket libraries. A custom Wi-Fi or other interface
-can use the hooks described in the shared guide; this repository does not yet
-provide a functioning Wi-Fi transport for these projects.
+for the current per-MCU socket libraries. On the LAN medium `board.h` picks
+the network interface, Ethernet with `ETHERNET_PINS` or the Wi-Fi station with
+`WIFI_DEVNO`, for the same example source; see the shared guide.
 
 ## Validation
 

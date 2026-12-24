@@ -120,7 +120,7 @@ The application files contain no LTE registration, DHCP, MAC or PHY operations.
 Those belong in the selected setup code. LAN and Internet peers use the same
 protocol application; the network must provide the required route and DNS.
 
-### Built-in medium selections
+### Medium selection
 
 `net_demo.h` is included before `board.h`, which selects one of these values:
 
@@ -131,7 +131,7 @@ protocol application; the network must provide the required route and DNS.
 or:
 
 ```cpp
-#define NET_DEMO_MEDIUM NET_DEMO_MEDIUM_ETHERNET
+#define NET_DEMO_MEDIUM NET_DEMO_MEDIUM_LAN
 ```
 
 The supplied Nordic projects select LTE. Configure `NET_DEMO_APN`,
@@ -140,14 +140,35 @@ the network's APN (`nullptr`) and LTE-M. The helper disables requested PSM,
 eDRX and release assistance for these continuous checks, waits for registration
 and uses the nRF91 modem's connected `SockIntrf`.
 
-The H753 projects select Ethernet. Configure `ETHERNET_PINS`,
-`ETHERNET_MAC_ADDR` and `ETHERNET_PHY_ADDR` for the board. DHCP is enabled by
+The LAN medium runs IP on the network interface that `board.h` picks. The
+setup source is the same for each:
+
+| `board.h` | Interface | Projects |
+| --- | --- | --- |
+| `ETHERNET_PINS` | `Ethernet` | NUCLEO-H753ZI |
+| `WIFI_DEVNO` | `Wifi` station, access point in `wifi_config.h` | ESP32-C6 |
+
+Both are a `NetIntrf` that brings its link up after Init and keeps it while IP
+polls it. Ethernet negotiates with its PHY. The Wi-Fi station joins the access
+point of its configuration, joins it again after a failure or a loss (after 2
+seconds, the wait doubling after each failure up to 60 seconds) and starts
+again after an error that stops it. `Rate()` is the negotiated Ethernet rate
+or the data rate of the station. The setup starts the interface and IP, waits
+for `IpReady()` and uses the shared lwIP `SockIntrf`. A failed start is
+retried after 30 seconds.
+
+For Ethernet configure `ETHERNET_PINS`, `ETHERNET_MAC_ADDR` and
+`ETHERNET_PHY_ADDR`. For Wi-Fi set `WIFI_DEVNO`, then the country, SSID and
+password of a WPA2-Personal access point in `wifi_config.h`. DHCP is enabled by
 default through `NET_DEMO_DHCP`. For static addressing, disable DHCP and set
 `NET_DEMO_IP_ADDR`, `NET_DEMO_NETMASK`, `NET_DEMO_GATEWAY` and `NET_DEMO_DNS`.
-The helper waits for `IpReady()` and uses the shared lwIP `SockIntrf`.
 Its socket configuration allows a 10000-millisecond DNS/connect wait and
 stream-send wait. The 20-millisecond pump period is a scheduling interval,
-not a maximum duration for a blocking network operation.
+not a maximum duration for a blocking network operation. `NET_DEMO_RNG_HEADER`
+and `NET_DEMO_RNG()` name the random generator; without them the setup uses
+the `Crypto` engine of the MCU.
+
+The startup banner uses `NetDemoMediumName()`: `LTE`, `Ethernet` or `Wi-Fi`.
 
 Changing the selection requires an implementation and board configuration for
 that medium. Each current MCU library selects its own global `SockIntrf`
@@ -156,37 +177,16 @@ unchanged into one firmware image, because they define the same public socket
 functions. Simultaneous media require suitable distinct transport
 implementations and explicit application selection between them.
 
-### Custom Wi-Fi or another compatible interface
+### Interface requirements of the protocols
 
-Select `NET_DEMO_MEDIUM_CUSTOM` and provide these functions in an application
-source linked into the project:
-
-| Function | Required behavior |
-| --- | --- |
-| `NetDemoCustomInit(TimerDev_t *)` | Initialize the selected medium; return whether initialization succeeded |
-| `NetDemoCustomProcess(uint32_t)` | Pump any medium-specific foreground work |
-| `NetDemoCustomReady()` | Report whether the network can open a connection |
-| `NetDemoCustomOpen(bool, const char *, uint16_t)` | Open the requested stream or datagram endpoint and return its caller-owned `DeviceIntrf *` |
-| `NetDemoCustomConnected()` | Report whether that endpoint remains usable |
-| `NetDemoCustomClose()` | Close that endpoint and release its connection resources |
-
-The startup banner uses `NetDemoMediumName()` to identify the selected medium.
-Built-in selections report `LTE` or `Ethernet`. A custom project can define
-`NET_DEMO_MEDIUM_NAME` in `board.h`, for example `"Wi-Fi"`; otherwise the label
-is `custom network`.
-
-These functions perform setup and status work. Protocol data flows through
-the returned `DeviceIntrf`, using the existing MQTT or CoAP implementation.
-Keep the interface object and its buffers alive for the whole protocol
-session, including failure processing and protocol reset. Closing a connection
-must not destroy the caller-owned `DeviceIntrf` or its `DevIntrf_t` storage.
-Use static or caller-owned storage and one foreground owner.
-
-`NetDemoCustomProcess()` must not silently replace or reopen an active
-endpoint. Latch a lost connection as disconnected until the application has
-called Close and then Open, even if the network itself has recovered. This
-ensures that a short interruption or the reuse of the same interface object
-still produces fresh protocol initialization.
+Protocol data flows through the `DeviceIntrf` that `NetDemoOpen` returns,
+using the existing MQTT or CoAP implementation. The interface object and its
+buffers stay alive for the whole protocol session, including failure
+processing and protocol reset. Closing a connection does not destroy the
+caller-owned `DeviceIntrf` or its `DevIntrf_t` storage. A lost connection
+stays disconnected until the application has called Close and then Open, even
+if the network itself has recovered, so that a short interruption still
+produces fresh protocol initialization.
 
 For MQTT, the interface must provide an ordered byte stream and support partial
 reads and writes. For CoAP, it must preserve UDP-style message boundaries:
@@ -204,20 +204,13 @@ it can be injected into these protocol clients.
 
 The ESP32-C6 station implementation and
 [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md)
-now supply `Wifi : NetIntrf`, scan/connect requests and an IP integration example.
+supply `Wifi : NetIntrf`, scan/connect requests and an IP integration example.
 C6 [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) and
-[CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) now implement
-these hooks in `exemples/net/wifi_net_demo.cpp`. Both link the unchanged generic
-protocol application and `net_demo.cpp`. Their board header selects CUSTOM and
-a static target `Crypto` device for the existing RNG hook. All traffic uses the
-existing `SockIntrf` and IP service.
-
-The setup owns DHCP and application reconnect policy.
-Disconnects latch endpoint loss, even across a brief restoration; the protocol
-must reset and reopen. Ordinary AP loss retries association after 30 seconds.
-Connection/DHCP timeout or a stopped/faulted station closes socket, IP and Wi-Fi
-in that order before a paced restart. Failed cleanup retains storage. These
-deadlines use the existing application clock and foreground pump.
+[CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) select
+the LAN medium on Wi-Fi. They link the unchanged generic protocol application
+and `net_demo.cpp`, as the H753 projects do. All traffic uses the existing
+`SockIntrf` and IP service. A link loss ends the socket, so the protocol
+resets and reopens, also after a brief interruption.
 
 Both examples have Debug/Release GNU firmware link checks, protocol and recovery
 tests. The station has associated and obtained an address on the board; MQTT

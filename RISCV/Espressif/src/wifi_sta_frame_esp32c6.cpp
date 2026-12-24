@@ -394,6 +394,11 @@ static WIFI_MAC_RATE RateCode(unsigned Index)
 	return rate;
 }
 
+uint32_t Esp32WifiFrameRate(void)
+{
+	return WifiMacRateBps(RateCode(s_Rate));
+}
+
 // ERP protection of the AP to the engine: the RTS goes at its highest DSSS or
 // CCK basic rate, which every station of the BSS receives, 1 Mbps if none.
 static void ErpProtection(void)

@@ -101,7 +101,7 @@ int main()
 
 	s_TestRng.Works = s_TestTriggerWorks = s_TestQueueWorks = true;
 	s_TestInitWorks = s_TestOpenWorks = s_TestReady = true;
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
+#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LAN
 	s_TestIpWorks = true;
 #endif
 	assert(NetDemoInit());

@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: MIT
 """Run C6 Wi-Fi/BT PHY ownership and System Core clocks on RV32 MMIO models.
 
-The five vendor RF entry points are observed test doubles. IOsonata's Wi-Fi
-callbacks, shared PHY, Bluetooth PHY wrapper and HF/modem clocks are unmodified.
-This checks ownership and ordering, not RF calibration or radio coexistence.
+The five vendor RF entry points are observed test doubles. The Wi-Fi side
+(wifi_radio_owner_test.cpp) makes the System Core and shared PHY calls of the
+packet engine in its order. The shared PHY, Bluetooth PHY wrapper and HF/modem
+clocks are unmodified. This checks ownership and ordering, not RF calibration
+or radio coexistence.
 """
 import argparse
 from itertools import permutations
@@ -12,7 +14,6 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
-import xml.etree.ElementTree as ET
 
 from elftools.elf.elffile import ELFFile
 from unicorn import Uc, UC_ARCH_RISCV, UC_MODE_RISCV32, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
@@ -21,7 +22,7 @@ from unicorn.riscv_const import (UC_RISCV_REG_A0, UC_RISCV_REG_A1,
                                 UC_RISCV_REG_PC, UC_RISCV_REG_RA, UC_RISCV_REG_SP)
 
 ROOT = Path(__file__).resolve().parents[2]
-OSI, STOP = 0x90000, 0x10f000
+STOP = 0x10f000
 CONF, CONF1, RESET = 0x600a9804, 0x600a9814, 0x600a9810
 SHARED, BT_BB, WIFI, BT = 0x1e000, 0x60000, 0x7ff, 0x7e400000
 LP_CLOCK, LP_MAP = 0x600af018, 0x600af020
@@ -29,8 +30,6 @@ WIFIPWR, WIFIPWR_ACTIVE = 1, 1 << 18
 REGISTERS = (CONF, CONF1, 0x600a980c, 0x600af004, 0x600af010,
              0x600af018, 0x600af020, 0x600b000c, 0x600b2800)
 ALLOWED = set(REGISTERS) | {RESET, 0x600b00dc, 0x600b00d0}
-CALLBACKS = {'phy_off': 208, 'phy_on': 212, 'country': 216,
-             'reset': 244, 'clock_on': 248, 'clock_off': 252}
 VENDOR = ('phy_init_param_set', 'phy_bbpll_en_usb', 'register_chipv7_phy',
           'phy_close_rf', 'phy_wifi_enable_set')
 
@@ -43,13 +42,15 @@ def build(out, prefix, opt):
              '-I' + str(ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include'),
              '-I' + str(ROOT / 'include')]
     objects = []
-    for name in ('wifi_phy_esp32c6.cpp', 'phy_esp32.cpp', 'bt_phy_esp32.cpp',
-                 'system_esp32_pcr.c', 'system_clock_esp32.c'):
-        obj = out / (name + '.o')
+    sources = [ROOT / 'tests/esp32/wifi_radio_owner_test.cpp'] + \
+        [ROOT / 'RISCV/Espressif/src' / name for name in
+         ('phy_esp32.cpp', 'bt_phy_esp32.cpp', 'system_esp32_pcr.c', 'system_clock_esp32.c')]
+    for source in sources:
+        obj = out / (source.name + '.o')
         compiler = [prefix + 'g++', '-std=gnu++23', '-fno-exceptions', '-fno-rtti'] \
-            if name.endswith('.cpp') else [prefix + 'gcc', '-std=gnu11']
+            if source.suffix == '.cpp' else [prefix + 'gcc', '-std=gnu11']
         subprocess.run([*compiler, *flags, '-Wall', '-Wextra', '-Werror', '-c',
-                        ROOT / 'RISCV/Espressif/src' / name, '-o', obj], check=True)
+                        source, '-o', obj], check=True)
         objects.append(obj)
     stub = out / 'vendor.S'
     stub.write_text('.text\n' + ''.join(f'.global {name}\n{name}:\n ret\n' for name in VENDOR))
@@ -57,11 +58,11 @@ def build(out, prefix, opt):
     subprocess.run([prefix + 'gcc', *flags, '-c', stub, '-o', vendor], check=True)
     names = subprocess.check_output([prefix + 'nm', *objects], text=True).splitlines()
     keep = [line.split()[-1] for line in names if ' T ' in line and any(
-        term in line for term in ('Esp32WifiRadio', 'Esp32BtPhy',
+        term in line for term in ('TestWifi', 'Esp32WifiReset', 'Esp32BtPhy',
                                  'Esp32C6ModemCalibrationEnd', 'Esp32ClockSleepAllowed',
                                  'SystemPeriphClockGet', 'SystemPeriphClockSet'))
         and 'Esp32BtPhyVersion' not in line and 'Esp32BtPhyAddress' not in line]
-    entry = next(name for name in keep if 'Esp32WifiRadioInit' in name)
+    entry = next(name for name in keep if 'TestWifiOn' in name)
     elf = out / 'radio.elf'
     subprocess.run([prefix + 'ld', '--gc-sections', '--no-relax', '-Ttext=0x10000',
                     '-Tdata=0x80000', '-e', entry,
@@ -101,13 +102,6 @@ class Machine:
         self.initial = {address: self.word(address) for address in REGISTERS}
         self.put(0x600b0844, 0x11223344)
         self.put(0x600b0848, 0x02ab)
-        self.cpu.mem_write(OSI, b'\xa5' * 512)
-        assert self.call('Esp32WifiRadioStatus') == 0xffffffff
-        assert self.call('Esp32WifiRadioInit', 0) == 0
-        assert self.call('Esp32WifiRadioInit', OSI) == 1
-        self.callbacks = {name: self.word(OSI + offset) for name, offset in CALLBACKS.items()}
-        changed = {offset + i for offset in CALLBACKS.values() for i in range(4)}
-        assert all(byte == 0xa5 for i, byte in enumerate(self.read(OSI, 512)) if i not in changed)
         assert not self.writes
         assert self.call('Esp32ClockSleepAllowed') == 1
 
@@ -156,7 +150,9 @@ class Machine:
             self.rf_open = False
             self.close_count += 1
         else:
-            assert self.rf_open and a0 in (0, 1)
+            # Reception goes on with the RF open. It is turned off on every
+            # stop, after a failed calibration too, as esp_phy_disable does.
+            assert a0 in (0, 1) and (self.rf_open or not a0)
             self.wifi_rx = bool(a0)
 
     def call(self, target, *args):
@@ -171,27 +167,23 @@ class Machine:
         assert self.cpu.reg_read(UC_RISCV_REG_MSTATUS) == before
         return self.cpu.reg_read(UC_RISCV_REG_A0)
 
-    def op(self, name, *args):
-        return self.call(self.callbacks[name], *args)
-
     def start(self, owner):
         if owner == 'bt':
             assert self.call('Esp32BtPhyEnable') == 1
             assert self.call('Esp32BtPhyCalibrate') == 0
             self.call('Esp32C6ModemCalibrationEnd')
         else:
-            self.op(owner + '_on')
-        assert self.call('Esp32WifiRadioStatus') == 0
-        assert self.call('Esp32ClockSleepAllowed') == 0
-        if owner == 'clock':
+            assert self.call('TestWifiOn') == 1
+            assert self.wifi_rx
             assert self.word(LP_CLOCK) & WIFIPWR
             assert self.word(LP_MAP) & WIFIPWR_ACTIVE
+        assert self.call('Esp32ClockSleepAllowed') == 0
 
     def stop(self, owner):
         if owner == 'bt':
             self.call('Esp32BtPhyDisable')
         else:
-            self.op(owner + '_off')
+            self.call('TestWifiOff')
 
     def restored(self):
         assert not self.rf_open and not self.wifi_rx
@@ -202,11 +194,11 @@ class Machine:
 
 def check(path):
     cases = 0
-    # All three owners may be acquired/released in either order. These are
+    # Wi-Fi and Bluetooth may start and stop in either order. These are
     # clock/RF lifetime checks; the model does not run two radio protocols.
     for seed in (0, 0xa5a5a5a5):
         for interrupts in (0, 8):
-            for order in permutations(('clock', 'phy', 'bt')):
+            for order in permutations(('wifi', 'bt')):
                 for release in permutations(order):
                     m = Machine(path, seed, interrupts)
                     for owner in order:
@@ -216,11 +208,12 @@ def check(path):
                     for owner in release:
                         m.stop(owner)
                         held.remove(owner)
-                        assert m.rf_open == bool(held & {'bt', 'phy'})
+                        assert m.rf_open == bool(held)
+                        assert m.wifi_rx == ('wifi' in held)
                         assert m.word(CONF1) & SHARED == (SHARED if held else seed & SHARED)
                         assert m.word(CONF1) & BT_BB == (BT_BB if 'bt' in held else seed & BT_BB)
-                        assert m.word(CONF1) & WIFI == (WIFI if 'clock' in held else seed & WIFI)
-                        if 'clock' in held:
+                        assert m.word(CONF1) & WIFI == (WIFI if 'wifi' in held else seed & WIFI)
+                        if 'wifi' in held:
                             assert m.word(LP_CLOCK) & WIFIPWR
                             assert m.word(LP_MAP) & WIFIPWR_ACTIVE
                     m.restored()
@@ -231,7 +224,7 @@ def check(path):
     # These checks cover register ownership only, never radio reception.
     for seed in (0, 0xa5a5a5a5):
         for revision in (0, 1):
-            for order in permutations(('clock', 'bt')):
+            for order in permutations(('wifi', 'bt')):
                 for release in permutations(order):
                     m = Machine(path, seed)
                     m.put(0x600b0850, revision << 18)
@@ -248,58 +241,50 @@ def check(path):
                     m.stop(release[1])
                     m.restored()
                     cases += 1
+    # A second start is refused and takes nothing. Wi-Fi alone takes no
+    # Bluetooth clock; a new start after a stop calibrates again.
     m = Machine(path)
-    m.start('clock')
-    m.start('clock')
-    m.start('phy')
-    m.start('phy')  # Vendor PHY bitmap is idempotent for one radio.
+    m.start('wifi')
+    assert m.call('TestWifiOn') == 0
     assert m.word(CONF) & BT == 0 and m.word(CONF1) & BT_BB == 0
-    assert m.word(m.address('s_HfUsers')) == 2
-    assert m.call('Esp32WifiRadioInit', OSI) == 0
-    m.stop('clock')
-    assert m.word(CONF1) & WIFI == WIFI
-    m.stop('phy')
-    m.start('phy')
+    assert m.word(m.address('s_HfUsers')) == 1
+    m.stop('wifi')
+    m.restored()
+    m.start('wifi')
     assert m.cal_count == 2 and m.close_count == 1
+    # MAC reset: a pulse of its bit, the other bits kept
     m.put(RESET, 0x80100020)
-    m.op('reset')
+    m.call('Esp32WifiReset')
     assert m.word(RESET) == 0x80100020
     assert m.writes[-2:] == [(RESET, 0x80100420), (RESET, 0x80100020)]
-    assert m.op('country', 0) == 0
-    m.call('Esp32WifiRadioShutdown')
+    m.stop('wifi')
     m.restored()
-    assert m.call('Esp32WifiRadioStatus') == 0xffffffff
 
-    # Both full-calibration success values, failure unwind, HF refusal and RC
-    # rejection. Leave a live MAC request in place to check failure cleanup.
+    # Both full-calibration success values and a failure: the stop gives
+    # back what the failed start took, and a new start calibrates again.
     for status in (0, 1, 42):
         m = Machine(path)
-        m.start('clock')
         m.cal_result = status
-        m.op('phy_on')
-        assert m.call('Esp32WifiRadioStatus') == (0 if status < 2 else 0xfffffffd)
+        assert m.call('TestWifiOn') == (1 if status < 2 else 0)
         assert m.wifi_rx == (status < 2)
         assert m.word(CONF1) & WIFI == WIFI
-        if status == 42:
-            m.cal_result = 0
-            m.op('phy_on')
-            assert m.cal_count == 1  # Latched error; no retry within failed startup.
-        m.call('Esp32WifiRadioShutdown')
+        m.stop('wifi')
         m.restored()
-        assert m.call('Esp32WifiRadioInit', OSI) == 1
-        m.start('phy')
-        m.stop('phy')
+        m.cal_result = 0
+        m.start('wifi')
+        assert m.cal_count == 2
+        m.stop('wifi')
         m.restored()
+    # HF refusal and an RC clock: nothing is taken or written
     for failure in ('clock', 'rc'):
         m = Machine(path)
         if failure == 'clock':
             m.put(m.address('SystemCoreClock'), 0)
         else:
             m.put(m.address('g_McuOsc'), 0)  # OSC_TYPE_RC
-        m.op('phy_on')
-        assert m.call('Esp32WifiRadioStatus') == 0xfffffffe
+        assert m.call('TestWifiOn') == 0
         assert not m.events and not m.writes
-        m.call('Esp32WifiRadioShutdown')
+        m.stop('wifi')
         m.restored()
     return cases
 
@@ -308,14 +293,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', default='riscv-none-elf-')
     args = parser.parse_args()
-    project = ROOT / 'RISCV/Espressif/ESP32C/ESP32C6/lib/ioc/.project'
-    names = [link.findtext('name') for link in ET.parse(project).findall('linkedResources/link')]
-    assert names.count('src/net/wifi_phy_esp32c6.cpp') == 1
     with tempfile.TemporaryDirectory(prefix='wifi-phy-') as directory:
         for opt in ('-O0', '-Os'):
             elf = build(Path(directory), args.prefix, opt)
             cases = check(elf)
-            print(f'C6 radio {opt}: {cases} ownership orders, callback ABI, failures and reset PASS')
+            print(f'C6 radio {opt}: {cases} ownership orders, second start, reset, calibration and clock failures PASS')
 
 
 if __name__ == '__main__':

@@ -17,7 +17,7 @@ import sys
 import tempfile
 
 from run_generic_demo import (
-	BASE_FLAGS, ENV, ROOT, TARGETS, TEST_FLAGS, board_flags, build_and_run,
+	BASE_FLAGS, ENV, MEDIA, ROOT, TARGETS, TEST_FLAGS, board_flags, build_and_run,
 	check_project, profile_board, run,
 )
 
@@ -26,11 +26,11 @@ def unsupported_media():
 	# Both modem-specific options must reject selection on another medium.
 	for option, define in (('NET_DEMO_MODEM_TLS', 'NET_DEMO_TEST_TLS'),
 		('NET_DEMO_LTE_RECOVERY_TEST', 'NET_DEMO_LTE_RECOVERY_TEST')):
-		for medium, label in ((2, 'Ethernet'), (3, 'CUSTOM')):
+		for medium, label, extra in MEDIA[1:]:
 			result = subprocess.run(['g++', *BASE_FLAGS,
 				'-I' + str(ROOT / 'tests/net/generic_stubs'),
 				'-I' + str(ROOT / 'include'), '-D' + define + '=1',
-				'-DNET_DEMO_TEST_MEDIUM=' + str(medium), '-fsyntax-only',
+				'-DNET_DEMO_TEST_MEDIUM=' + str(medium), *extra, '-fsyntax-only',
 				str(ROOT / 'exemples/net/net_demo.cpp')], capture_output=True, text=True)
 			if result.returncode == 0 or option + ' requires the LTE medium' not in result.stderr:
 				raise RuntimeError(label + ': missing ' + option + ' compile guard\n' + result.stderr)

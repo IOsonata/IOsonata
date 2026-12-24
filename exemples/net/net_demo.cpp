@@ -8,7 +8,11 @@
 #include "syslog.h"
 #include "net_demo.h"
 #include "board.h"
+#ifdef NET_DEMO_RNG_HEADER
 #include NET_DEMO_RNG_HEADER
+#else
+#include "crypto/crypto.h"
+#endif
 
 #ifndef NET_DEMO_NATIVE_TLS
 #define NET_DEMO_NATIVE_TLS	0
@@ -63,12 +67,30 @@ static_assert(NET_DEMO_TLS_SEC_TAG >= 0 && NET_DEMO_TLS_SEC_TAG <= 2147483647,
 #if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LTE
 #include "lte/lte.h"
 #include "net/sock_intrf.h"
-#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
-#include "net/ethernet.h"
+#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LAN
 #include "net/ip.h"
 #include "net/sock_intrf.h"
-#elif NET_DEMO_MEDIUM != NET_DEMO_MEDIUM_CUSTOM
-#error "Select LTE, ETHERNET or CUSTOM with NET_DEMO_MEDIUM"
+// The board picks the network interface: Wi-Fi station or Ethernet
+#if defined(WIFI_DEVNO)
+#include "net/wifi.h"
+#include "wifi_config.h"
+#elif defined(ETHERNET_PINS)
+#include "net/ethernet.h"
+#else
+#error "Select the network interface in board.h: WIFI_DEVNO or ETHERNET_PINS"
+#endif
+// IPv4 by DHCP unless the board sets the addresses
+#ifndef NET_DEMO_DHCP
+#define NET_DEMO_DHCP		true
+#endif
+#ifndef NET_DEMO_IP_ADDR
+#define NET_DEMO_IP_ADDR	{0, 0, 0, 0}
+#define NET_DEMO_NETMASK	{0, 0, 0, 0}
+#define NET_DEMO_GATEWAY	{0, 0, 0, 0}
+#define NET_DEMO_DNS		{0, 0, 0, 0}
+#endif
+#else
+#error "Select LTE or LAN with NET_DEMO_MEDIUM"
 #endif
 
 #define NET_DEMO_TRIG_NETWORK	0
@@ -121,6 +143,11 @@ static const SysLogCfg_t s_LogCfg = {
 };
 static UART s_Uart;
 static TimerDev_t s_Timer;
+#ifndef NET_DEMO_RNG
+// The crypto engine of the MCU when the board names no random generator
+static Crypto s_Crypto;
+#define NET_DEMO_RNG()	(&s_Crypto)
+#endif
 static RngEngine *s_pRng;
 static DeviceIntrf *s_pEndpoint;
 static void (*s_pHandler)(uint32_t Now);
@@ -333,9 +360,24 @@ static const LteCfg_t s_LteCfg = {
 	.UrcHandler = nullptr,
 };
 static SockIntrf s_Socket;
-#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
+#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LAN
+#if defined(WIFI_DEVNO)
+// The station joins the access point of wifi_config.h and joins it again
+// after a loss
+static const WifiCfg_t s_NetCfg = {
+	.DevNo = WIFI_DEVNO,
+	.Country = WIFI_DEMO_COUNTRY,
+	.Network = {
+		.Ssid = WIFI_DEMO_SSID,
+		.Password = WIFI_DEMO_PASSWORD,
+		.Security = WIFI_SECURITY_WPA2_PSK,
+	},
+};
+static Wifi s_Net;
+static const char s_NetName[] = "Wi-Fi";
+#else
 static const IOPinCfg_t s_EthernetPins[] = ETHERNET_PINS;
-static const EthernetCfg_t s_EthernetCfg = {
+static const EthernetCfg_t s_NetCfg = {
 	.DevNo = 0,
 	.pIOPinMap = s_EthernetPins,
 	.NbIOPins = sizeof(s_EthernetPins) / sizeof(s_EthernetPins[0]),
@@ -345,6 +387,9 @@ static const EthernetCfg_t s_EthernetCfg = {
 	.bIntEn = true,
 	.EvtCB = nullptr,
 };
+static Ethernet s_Net;
+static const char s_NetName[] = "Ethernet";
+#endif
 static const IpCfg_t s_IpCfg = {
 	.Addr = NET_DEMO_IP_ADDR,
 	.Netmask = NET_DEMO_NETMASK,
@@ -352,7 +397,6 @@ static const IpCfg_t s_IpCfg = {
 	.Dns = NET_DEMO_DNS,
 	.bDhcp = NET_DEMO_DHCP,
 };
-static Ethernet s_Ethernet;
 static SockIntrf s_Socket;
 #endif
 
@@ -370,12 +414,8 @@ const char *NetDemoMediumName()
 {
 #if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LTE
 	return "LTE";
-#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
-	return "Ethernet";
-#elif defined(NET_DEMO_MEDIUM_NAME)
-	return NET_DEMO_MEDIUM_NAME;
 #else
-	return "custom network";
+	return s_NetName;
 #endif
 }
 
@@ -410,24 +450,14 @@ bool NetDemoReady()
 	}
 #endif
 	return LteRegistered();
-#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
-	return IpReady();
 #else
-	return NetDemoCustomReady();
+	return IpReady();
 #endif
 }
 
 static bool TransportConnected()
 {
-	if (!s_pEndpoint || !NetDemoReady())
-	{
-		return false;
-	}
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
-	return NetDemoCustomConnected();
-#else
-	return s_Socket.Connected();
-#endif
+	return s_pEndpoint && NetDemoReady() && s_Socket.Connected();
 }
 
 bool NetDemoOpening()
@@ -458,11 +488,7 @@ void NetDemoClose()
 	s_Tls.Reset();
 	s_TlsOpening = false;
 #endif
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
-	NetDemoCustomClose();
-#else
 	s_Socket.Close();
-#endif
 	s_pEndpoint = nullptr;
 #if NET_DEMO_LTE_RECOVERY_TEST
 	if (s_LteRecoveryPhase == LTE_RECOVERY_WAIT_DISCONNECT)
@@ -487,15 +513,6 @@ DeviceIntrf *NetDemoOpen(bool Datagram, const char *pHost, uint16_t Port)
 		return nullptr;
 	}
 #endif
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
-	s_pEndpoint = NetDemoCustomOpen(Datagram, pHost, Port);
-	if (!s_pEndpoint || !NetDemoCustomConnected())
-	{
-		NetDemoCustomClose();
-		s_pEndpoint = nullptr;
-		return nullptr;
-	}
-#else
 	SockIntrfCfg_t cfg = {
 #if NET_DEMO_MODEM_TLS
 		.Proto = SOCKINTRF_PROTO_TLS,
@@ -528,7 +545,6 @@ DeviceIntrf *NetDemoOpen(bool Datagram, const char *pHost, uint16_t Port)
 		return nullptr;
 	}
 	s_pEndpoint = &s_Socket;
-#endif
 	dev = *s_pEndpoint;
 	if (!dev)
 	{
@@ -762,23 +778,22 @@ static void StartMedium()
 	{
 		SysLogPrintf(SysLogGet(), "Attaching; PSM, eDRX and RAI disabled for this test\r\n");
 	}
-#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
-	s_MediumStarted = s_Ethernet.Init(s_EthernetCfg);
+#else
+	// The interface brings its link up and keeps it, as IP polls it
+	s_MediumStarted = s_Net.Init(s_NetCfg);
 	if (s_MediumStarted)
 	{
-		s_MediumStarted = IpInit(&s_IpCfg, (EthernetDev_t *)s_Ethernet,
+		s_MediumStarted = IpInit(&s_IpCfg, (NetIntrfDev_t *)s_Net,
 			&s_Timer, NET_DEMO_TRIG_NETWORK);
 		if (!s_MediumStarted)
 		{
-			EthernetClose((EthernetDev_t *)s_Ethernet);
+			s_Net.PowerOff();
 		}
 	}
 	if (s_MediumStarted)
 	{
-		SysLogPrintf(SysLogGet(), "Ethernet started, waiting for IPv4\r\n");
+		SysLogPrintf(SysLogGet(), "%s started, waiting for IPv4\r\n", s_NetName);
 	}
-#else
-	s_MediumStarted = NetDemoCustomInit(&s_Timer);
 #endif
 	// Setup can block. Each retry waits from its completion, including wrap.
 	s_MediumRetry = NetDemoNow();
@@ -806,15 +821,10 @@ static void Pump(uint32_t Evt, void *pCtx)
 #if NET_DEMO_LTE_RECOVERY_TEST
 	LteRecoveryProcess(NetDemoNow());
 #endif
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
+#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LAN
 	if (s_MediumStarted)
 	{
 		IpProcess();
-	}
-#elif NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_CUSTOM
-	if (s_MediumStarted)
-	{
-		NetDemoCustomProcess(NetDemoNow());
 	}
 #endif
 #if NET_DEMO_NATIVE_TLS
@@ -847,12 +857,12 @@ static void Pump(uint32_t Evt, void *pCtx)
 	if (ready != s_WasReady)
 	{
 		s_WasReady = ready;
-#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_ETHERNET
+#if NET_DEMO_MEDIUM == NET_DEMO_MEDIUM_LAN
 		uint8_t addr[4];
 
 		if (ready && IpAddress(addr))
 		{
-			SysLogPrintf(SysLogGet(), "Ethernet IPv4 %u.%u.%u.%u\r\n",
+			SysLogPrintf(SysLogGet(), "%s IPv4 %u.%u.%u.%u\r\n", s_NetName,
 				addr[0], addr[1], addr[2], addr[3]);
 		}
 		else
@@ -864,8 +874,8 @@ static void Pump(uint32_t Evt, void *pCtx)
 	// Always notify the application, including a lost network or failed init.
 	// It owns protocol state, request deadlines and reconnection pacing.
 	s_pHandler(NetDemoNow());
-	// A custom medium can close IP during recovery. On a one-alarm timer,
-	// restore the application tick once that service releases trigger 0.
+	// IP stops trigger 0 when its start fails. On a one-alarm timer, restore
+	// the application tick once that service releases it.
 	if (!ResumePumpTimer())
 	{
 		SysLogPrintf(SysLogGet(), "Application timer restart failed\r\n");

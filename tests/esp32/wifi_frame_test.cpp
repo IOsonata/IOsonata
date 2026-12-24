@@ -108,6 +108,12 @@ void Esp32PhyMac(uint8_t *pMac)
 	memcpy(pMac, s_Mac, sizeof(s_Mac));
 }
 
+// Data rate of the station: MCS 7 with the short guard interval
+uint32_t Esp32WifiFrameRate(void)
+{
+	return 72222222;
+}
+
 int Esp32WifiFrameSend(const uint8_t *pData, size_t Len, bool Eapol)
 {
 	assert(!Eapol && Len >= 14 && Len <= sizeof(s_Tx));
@@ -146,12 +152,14 @@ int main(void)
 	assert(!Esp32WifiAttach(&other, Event) && !Esp32WifiDetach(&other));
 	assert(!memcmp(sta.MacAddr, s_Mac, sizeof(s_Mac)));
 	assert(dev->Type == DEVINTRF_TYPE_WIFI && DeviceIntrfGetHandle(dev) == &sta);
-	assert(!NetIntrfLinkUp(&sta) && !sta.PollLink);
+	assert(!NetIntrfLinkUp(&sta) && !sta.PollLink && !DeviceIntrfGetRate(dev));
 	assert(!DeviceIntrfTx(dev, 0, frame, sizeof(frame)));
 	Receive(frame, 64);
 	Esp32WifiLink(&sta, true);
 	Esp32WifiLink(&sta, true);
-	assert(s_Changes == 1 && NetIntrfLinkUp(&sta) && !DeviceIntrfGetRate(dev));
+	// The rate is the one of the station while the link is up, as Ethernet
+	assert(s_Changes == 1 && NetIntrfLinkUp(&sta) && DeviceIntrfGetRate(dev) == 72222222);
+	assert(DeviceIntrfSetRate(dev, 1000000) == 72222222);
 	assert(!DeviceIntrfTx(dev, 0, frame, 13));
 	assert(!DeviceIntrfTx(dev, 0, frame, sizeof(frame) + 1));
 	s_Status = -1;
@@ -182,7 +190,7 @@ int main(void)
 	Esp32WifiLink(&sta, true);
 	assert(!DeviceIntrfRx(dev, 0, rx, sizeof(rx)));
 	DeviceIntrfDisable(dev);
-	assert(!NetIntrfLinkUp(&sta));
+	assert(!NetIntrfLinkUp(&sta) && !DeviceIntrfGetRate(dev));
 	DeviceIntrfEnable(dev);
 	assert(NetIntrfLinkUp(&sta) && s_Changes == 5);
 	// Foreground radio work must advance when IP calls the frame interface

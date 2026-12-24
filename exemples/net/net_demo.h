@@ -7,9 +7,10 @@
 
 #include "crypto/icrypto.h"
 
+// LTE: the sockets of the modem. LAN: IP over the network interface board.h
+// picks, the Wi-Fi station with WIFI_DEVNO or Ethernet with ETHERNET_PINS.
 #define NET_DEMO_MEDIUM_LTE		1
-#define NET_DEMO_MEDIUM_ETHERNET	2
-#define NET_DEMO_MEDIUM_CUSTOM	3
+#define NET_DEMO_MEDIUM_LAN		2
 
 // Prepare the console, event queue, timer and RNG. Does not start a network.
 bool NetDemoInit();
@@ -17,8 +18,9 @@ bool NetDemoInit();
 // A failed medium initialization is retried after 30 seconds.
 bool NetDemoStart(void (*pHandler)(uint32_t Now));
 uint32_t NetDemoNow();
+// NET_DEMO_RNG() of board.h, or the Crypto engine of the MCU without it
 RngEngine *NetDemoRng();
-// Selected medium's display name. CUSTOM may set NET_DEMO_MEDIUM_NAME in board.h.
+// Name of the medium: LTE, Wi-Fi or Ethernet
 const char *NetDemoMediumName();
 // Security description for an endpoint after NetDemoConnected() is true.
 const char *NetDemoSecurityName();
@@ -36,20 +38,5 @@ DeviceIntrf *NetDemoOpen(bool Datagram, const char *pHost, uint16_t Port);
 bool NetDemoOpening();
 bool NetDemoConnected();
 void NetDemoClose();
-
-// CUSTOM medium: provide these functions in an application source file.
-// They handle connection setup only. All data still flows through the returned
-// existing DeviceIntrf. A Wi-Fi implementation can be selected here without
-// changing either protocol example. Called only from the foreground owner.
-// Keep DeviceIntrf, its DevIntrf_t and callbacks valid through protocol reset,
-// including after Close; closing releases endpoint resources, not that storage.
-// Process must not silently replace an active endpoint. Latch a lost endpoint
-// as disconnected until Close/Open, so the application starts a new session.
-bool NetDemoCustomInit(TimerDev_t *pTimer);
-void NetDemoCustomProcess(uint32_t Now);
-bool NetDemoCustomReady();
-DeviceIntrf *NetDemoCustomOpen(bool Datagram, const char *pHost, uint16_t Port);
-bool NetDemoCustomConnected();
-void NetDemoCustomClose();
 
 #endif
