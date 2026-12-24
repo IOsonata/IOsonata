@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * Mqtt generic example configuration: NUCLEO-H753ZI.
+ * MQTT client example configuration: NUCLEO-H753ZI.
  */
 #ifndef __BOARD_H__
 #define __BOARD_H__

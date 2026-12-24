@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <projectDescription>
 	<name>MqttDemo</name>
-	<comment>ESP32-C6 generic MQTT over Wi-Fi</comment>
+	<comment>ESP32-C6 MQTT client over Wi-Fi</comment>
 	<projects />
 	<buildSpec>
 		<buildCommand>

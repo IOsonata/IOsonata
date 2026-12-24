@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <projectDescription>
 	<name>CoapDemo</name>
-	<comment>ESP32-C6 generic COAP over Wi-Fi</comment>
+	<comment>ESP32-C6 CoAP client over Wi-Fi</comment>
 	<projects />
 	<buildSpec>
 		<buildCommand>

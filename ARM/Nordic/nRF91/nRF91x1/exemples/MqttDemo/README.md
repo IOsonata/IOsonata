@@ -7,8 +7,8 @@ it to the shared protocol client; `src/board.h` contains configuration only.
 The same application source runs on Ethernet, the Wi-Fi station and LTE.
 
 See the [MQTT and CoAP example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
-public peers, custom interfaces and the shared checks. The earlier LTE and
-Ethernet examples remain separate projects.
+public peers, custom interfaces and the shared checks. The LTE-only and
+Ethernet-only MQTT and CoAP examples it replaces were removed in 0.15.
 
 ## Build and connect
 

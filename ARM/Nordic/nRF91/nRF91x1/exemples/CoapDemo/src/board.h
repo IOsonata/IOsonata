@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * Coap generic example configuration: nRF9151 DK or nRF9161 DK.
+ * CoAP client example configuration: nRF9151 DK or nRF9161 DK.
  */
 #ifndef __BOARD_H__
 #define __BOARD_H__
