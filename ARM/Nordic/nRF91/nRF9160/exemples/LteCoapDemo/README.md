@@ -207,8 +207,9 @@ server. Record the
 exchange error, the retry wait and the return to verified responses without a
 board reset. The application keeps the existing context after an exchange
 failure when the socket is still open. Transport or registration loss closes
-the UDP endpoint and starts a fresh context after registration returns. A
-modem fault schedules reinitialization with a 30-second retry interval.
+the UDP endpoint and starts a fresh context after registration returns. After
+a modem fault the LTE subsystem starts the modem again by itself, after a wait
+from 2 s up to 60 s; the application only waits for registration.
 
 Retry waits are at least three seconds and also honor the remaining CoAP
 probing-rate delay. The default 1-byte/second rate limits repeated probes to an
@@ -232,7 +233,8 @@ interoperability tests described in `docs/networking.md`.
 using the actual Thingy:91 board header and Nordic RNG declaration, with an
 empty `nrf.h` host stub. Focused application checks passed at O0/O2 with
 ASan/UBSan: registration-loss close/reopen, retained pacing across repeated
-modem faults and clock wrap, failed-initialization retry after 30 seconds,
+modem faults and clock wrap, no application restart after a modem fault,
+failed-initialization retry after 30 seconds,
 timeout recovery retaining a live endpoint, timer enqueue refusal/coalescing
 and empty-host startup without LTE. Both the public GET and full helper profiles
 pass. Public-profile fixtures check the configured path, alternate response

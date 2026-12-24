@@ -158,7 +158,9 @@ on the public service.
 After registration loss or a closed socket, the application reconnects and
 subscribes again before continuing synthetic traffic. It waits 30 seconds after
 failure handling completes and requires registration before reopening TCP.
-Failed modem initialization and modem faults also use a 30-second retry. The
+Failed modem initialization also uses a 30-second retry. After a modem fault
+the LTE subsystem starts the modem again by itself, after a wait from 2 s up
+to 60 s, and the application waits for registration as above. The
 example uses the current clean-session client, not persistent MQTT sessions or a durable publication
 queue. QoS 1 can deliver duplicates and does not by itself establish exactly-once
 application delivery across reconnects.

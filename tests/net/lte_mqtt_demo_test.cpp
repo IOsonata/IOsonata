@@ -560,17 +560,11 @@ static void Recovery(uint32_t Now, unsigned Kind)
 	assert(s_TestSocketInits == 1 && s_TestLteInits == 0);
 	if (Kind == 3)
 	{
-		s_TestLteDuration = 900U;
+		// The LTE subsystem starts the modem again, not the application
 		Pump(finished + LTE_MQTT_RESTART_MS);
-		assert(s_TestLteInits == 1 && s_LteStarted && s_TestSocketInits == 1);
-		finished = s_TestNow;
-		Pump(finished);
-		assert(s_TestSocketInits == 1);
+		assert(s_TestLteInits == 0 && s_LteStarted && s_TestSocketInits == 1);
 	}
-	else
-	{
-		finished += LTE_MQTT_RESTART_MS;
-	}
+	finished += LTE_MQTT_RESTART_MS;
 	s_TestRegistered = true;
 	next = Handshake(finished, 2);
 	assert(s_Failures == 1 && s_TestSocketInits == 2 && s_Checked == 0);

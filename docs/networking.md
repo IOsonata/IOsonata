@@ -1228,7 +1228,8 @@ board configuration also passed.
 with the actual Thingy:91 board header and Nordic RNG declaration, using an
 empty `nrf.h` host stub. Its O0/O2 ASan/UBSan checks cover registration-loss
 close/reopen, pacing retained across repeated modem faults and clock wrap,
-30-second failed-initialization retry, timeout recovery retaining a live UDP
+no application restart after a modem fault (the LTE subsystem restarts the
+modem), 30-second failed-initialization retry, timeout recovery retaining a live UDP
 endpoint, timer queue refusal/coalescing and empty-host startup without LTE.
 Both the public GET and full helper profiles pass; public-profile fixtures also
 check the configured path, variable response content, response-code/size errors,

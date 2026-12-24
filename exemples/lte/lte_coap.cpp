@@ -437,10 +437,8 @@ static void LteEvent(LTE_EVT Evt, const LteStatus_t * const pStatus)
 			SysLogPrintf(SysLogGet(), "RRC idle\r\n");
 			break;
 		case LTE_EVT_MODEM_FAULT:
+			// The LTE subsystem starts the modem again, LTE_EVT_REGISTERED follows
 			CoapDown(now, "modem fault", true);
-			s_LteStarted = false;
-			s_LteRetry = now;
-			SysLogPrintf(SysLogGet(), "Modem restart in 30 s\r\n");
 			break;
 		default:
 			break;

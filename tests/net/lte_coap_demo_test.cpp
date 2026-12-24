@@ -265,14 +265,13 @@ static void RegistrationLoss(uint32_t Now)
 	assert(s_Coap.RetryAfter(s_TestNow) == 0 && s_ProbeDelay == debt - 100U);
 	s_TestNow = Now + 1000U;
 	LteEvent(LTE_EVT_MODEM_FAULT, &status);
-	assert(s_ProbeDelay == debt - 1000U && !s_LteStarted);
+	assert(s_ProbeDelay == debt - 1000U && s_LteStarted);
 	s_TestNow = Now + 2000U;
 	LteEvent(LTE_EVT_MODEM_FAULT, &status);
 	assert(s_ProbeDelay == debt - 2000U);
-	Pump(Now + 31999U);
-	assert(s_TestLteInits == 0);
+	// The LTE subsystem starts the modem again, not the application
 	Pump(Now + 32000U);
-	assert(s_TestLteInits == 1 && s_LteStarted);
+	assert(s_TestLteInits == 0 && s_LteStarted);
 	s_TestRegistered = true;
 	count = s_TestSocketInits;
 	if (debt > 32000U)
