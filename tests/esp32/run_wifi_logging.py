@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Run the C6 Wi-Fi/PHY log adapter through production SysLog on RV32.
+"""Run the C6 PHY archive log adapter through production SysLog on RV32.
 
 The log adapter, SysLog, CFifo and integer printf formatter are real code.
 Records are read from the existing SysLog store, and one application DeviceIntrf
@@ -24,13 +24,8 @@ STOP = 0x10f000
 SUPPORT = r'''
 #include <string.h>
 #include "syslog.h"
-#include "wifi_osi_esp32c6.h"
 extern "C" {
-Esp32WifiOsi_t test_ops;
-int net80211_printf(const char *, ...);
-int pp_printf(const char *, ...);
 int phy_printf(const char *, ...);
-int mesh_printf(const char *, ...);
 alignas(8) uint8_t test_memory[SYSLOG_MEMSIZE(8, 128)];
 char test_output[512];
 unsigned test_length;
@@ -49,8 +44,6 @@ int test_tx(DevIntrf_t *, const uint8_t *pData, int Length)
 int test_init(unsigned Records, unsigned Width)
 {
 	SysLogCfg_t cfg = {test_memory, (uint32_t)SYSLOG_MEMSIZE(Records, Width), Width, true};
-	memset(&test_ops, 0xa5, sizeof(test_ops));
-	if (Esp32WifiLogInit(nullptr) || !Esp32WifiLogInit(&test_ops)) { return 0; }
 	test_length = 0;
 	memset(test_output, 0, sizeof(test_output));
 	return SysLogInitNoTimer(SysLogGet(), &cfg, nullptr, 0, 0);
@@ -68,29 +61,18 @@ void test_attach(void)
 	test_flush();
 }
 void test_dormant(void) { SysLogGet()->Marker = 0; }
-void test_logv(unsigned Level, const char *pFormat, ...)
-{
-	va_list args;
-
-	va_start(args, pFormat);
-	test_ops._log_writev(Level, "wifi", pFormat, args);
-	va_end(args);
-}
 int test_emit(unsigned Kind)
 {
 	switch (Kind)
 	{
-		case 0: test_logv(1, "start failed: %d %08x %s\n", -42, 0xa1b2c3d4U, "radio"); break;
-		case 1: test_ops._log_write(2, "wifi", "%s=%d\r\n", "retry", -7); break;
-		case 2: return net80211_printf("n:%d %x %s\r\n", -12, 0xfeedU, "sta");
-		case 3: return pp_printf("pp:%u\n", 1234567890U);
+		case 0: return phy_printf("start failed: %d %08x %s\n", -42, 0xa1b2c3d4U, "radio");
+		case 1: return phy_printf("%s=%d\r\n", "retry", -7);
+		case 2: return phy_printf("n:%d %x %s\r\n", -12, 0xfeedU, "sta");
+		case 3: return phy_printf("pp:%u\n", 1234567890U);
 		case 4: return phy_printf("phy:%s\n", "ready");
-		case 5: return mesh_printf("mesh:%02x\n", 7U);
-		case 6: test_ops._log_write(0, "wifi", "hidden"); break;
-		case 7: test_ops._log_write(1, "wifi", nullptr); break;
-		case 8: test_logv(0, "hidden"); break;
-		case 9: return pp_printf("%0200u", 7U);
-		case 10: return pp_printf(nullptr);
+		case 5: return phy_printf("mesh:%02x\n", 7U);
+		case 9: return phy_printf("%0200u", 7U);
+		case 10: return phy_printf(nullptr);
 	}
 	return 0;
 }
@@ -173,8 +155,6 @@ def check(elf):
         m = Machine(elf)
         m.cpu.reg_write(UC_RISCV_REG_MSTATUS, interrupts)
         assert m.call('test_init', 8, 128) == 1
-        table = bytes(m.cpu.mem_read(m.symbols['test_ops'], 488))
-        assert all(b == 0xa5 for i, b in enumerate(table) if i not in range(332, 340))
         m.call('test_emit', 0)
         records = m.records()
         assert records == [b'start failed: -42 a1b2c3d4 radio\n']
@@ -183,10 +163,9 @@ def check(elf):
             m.call('test_emit', code)
             assert m.records() == [expected]
             cases += 1
-        for code in (6, 7, 8, 10):
-            m.call('test_emit', code)
-            assert m.records() == []
-            cases += 1
+        m.call('test_emit', 10)
+        assert m.records() == []
+        cases += 1
         m.call('test_dormant')
         assert m.call('test_emit', 2) == 0
         assert m.call('test_init', 2, 16) == 1
@@ -219,7 +198,7 @@ def main():
         for opt in ('-O0', '-Os'):
             elf = build(Path(directory), args.prefix, opt)
             count = check(elf)
-            print(f'ESP32-C6 Wi-Fi logging {opt}: {count} adapter/SysLog cases PASS')
+            print(f'ESP32-C6 PHY logging {opt}: {count} adapter/SysLog cases PASS')
 
 
 if __name__ == '__main__':

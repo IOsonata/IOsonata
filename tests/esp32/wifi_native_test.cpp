@@ -147,7 +147,7 @@ int SysLogPrintf(SysLog_t *pLog, const char *pFormat, ...)
 	return count;
 }
 }
-static int Random(uint8_t *pData, size_t Length)
+int Esp32WifiRandom(uint8_t *pData, size_t Length)
 {
 	size_t i;
 
@@ -156,12 +156,6 @@ static int Random(uint8_t *pData, size_t Length)
 		pData[i] = ++s_Random;
 	}
 	return 0;
-}
-bool Esp32WifiSystemInit(Esp32WifiOsi_t *pOsi)
-{
-	pOsi->_esp_timer_get_time = Esp32WifiTime;
-	pOsi->_get_random = Random;
-	return true;
 }
 void Esp32PhyMac(uint8_t *pMac)
 {

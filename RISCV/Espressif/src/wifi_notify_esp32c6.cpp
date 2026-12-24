@@ -48,7 +48,6 @@ alignas(CFifo_t) static uint8_t s_Memory[CFIFO_TOTAL_MEMSIZE(WIFI_NOTIFY_COUNT, 
 static hCFifo_t s_Queue;
 static Esp32WifiNotifyHandler_t s_Handler;
 static void *s_pContext;
-static bool (*s_IsFromIsr)(void);
 static bool s_Ready;
 static bool s_Queued;
 static bool s_Processing;
@@ -66,7 +65,7 @@ static void Fault(int32_t Error)
 
 void Esp32WifiNotifyCheckStatus(void)
 {
-	if (!s_Ready || s_Queued || s_IsFromIsr() || !CFifoUsed(s_Queue))
+	if (!s_Ready || s_Queued || !CFifoUsed(s_Queue))
 	{
 		return;
 	}
@@ -84,11 +83,6 @@ bool Esp32WifiNotifyPost(int32_t Event, const WifiEvtData_t *pData)
 
 	if (!s_Ready)
 	{
-		return false;
-	}
-	if (s_IsFromIsr())
-	{
-		Fault(-2);
 		return false;
 	}
 	record = (WifiNotification_t *)CFifoResv(s_Queue);
@@ -118,7 +112,7 @@ bool Esp32WifiNotifyProcess(void)
 	unsigned count;
 	unsigned i;
 
-	if (!s_Ready || s_IsFromIsr() || s_Processing)
+	if (!s_Ready || s_Processing)
 	{
 		return false;
 	}
@@ -151,18 +145,15 @@ static void Run(uint32_t, void *)
 	Esp32WifiNotifyCheckStatus();
 }
 
-bool Esp32WifiNotifyInit(Esp32WifiOsi_t *pOsi, Esp32WifiNotifyHandler_t Handler,
-					   void *pContext)
+bool Esp32WifiNotifyInit(Esp32WifiNotifyHandler_t Handler, void *pContext)
 {
-	if (!pOsi || !Handler || !pOsi->_is_from_isr || pOsi->_is_from_isr() ||
-		s_Ready || s_Queued || s_Processing)
+	if (!Handler || s_Ready || s_Queued || s_Processing)
 	{
 		return false;
 	}
 	s_Queue = CFifoInit(s_Memory, sizeof(s_Memory), sizeof(WifiNotification_t), true);
 	s_Handler = Handler;
 	s_pContext = pContext;
-	s_IsFromIsr = pOsi->_is_from_isr;
 	s_Error = 0;
 	s_Ready = true;
 
@@ -176,7 +167,7 @@ int32_t Esp32WifiNotifyStatus(void)
 
 bool Esp32WifiNotifyShutdown(void)
 {
-	if (s_Processing || (s_Ready && s_IsFromIsr()))
+	if (s_Processing)
 	{
 		return false;
 	}
