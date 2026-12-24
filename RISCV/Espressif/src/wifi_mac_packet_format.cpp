@@ -36,9 +36,9 @@ SOFTWARE.
 #include "wifi_mac_packet_format.h"
 
 // Receive metadata before the frame trailer: 84 bytes on the C6 (Wi-Fi MAC
-// version 2), 56 bytes on the C61 (version 3, ESP-IDF esp_wifi_rxctrl_t and
-// the vendor wDev_Indicate* functions)
-#if defined(ESP32C61)
+// version 2), 56 bytes on the C61 and C5 (version 3, ESP-IDF
+// esp_wifi_rxctrl_t and the vendor wDev_Indicate* functions)
+#if defined(ESP32C61) || defined(ESP32C5)
 #define RX_META_BYTES				56U
 #else
 #define RX_META_BYTES				84U
@@ -286,8 +286,8 @@ bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
 	{
 		return false;
 	}
-#if defined(ESP32C61)
-	// C61 get_sublen_offset: HE-SIG-B data of an HE MU frame follows the
+#if defined(ESP32C61) || defined(ESP32C5)
+	// C61 and C5 get_sublen_offset: HE-SIG-B data of an HE MU frame follows the
 	// metadata, rounded up to four bytes. The CSI only counts with the CSI
 	// capture enable (MAC 0x098 bit 23), which the engine keeps clear.
 	offset = RX_META_BYTES;

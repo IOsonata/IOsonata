@@ -34,10 +34,18 @@ controller and PHY archives: install them once with
 `python3 tests/esp32/run_c6_ble_archive.py ESP32C5` runs the installed
 controller archive under `qemu-riscv32` with simulated registers. See
 [C5 controller](../../../../tests/esp32/BleRadioTest.md#c5-controller).
+The Wi-Fi station of the C6 builds for the C5 on 2.4 GHz: the C6 MAC packet
+engine with the C5 registers (Wi-Fi MAC version 3, as the C61), the station,
+the WPA2 key exchange and lwIP, in `WifiStationDemo`, `WifiHttpServer` and
+`WifiMacPacketTest`. They use the same installed PHY archive and ROM maps as
+Bluetooth and have not run on a board yet. 5 GHz is not supported. See the
+[C5 register notes](exemples/WifiMacPacketTest/register-notes.md).
 Core and low frequency clock selection, the crypto engine, the random number
-generator for `Crypto::Random()`, NVM (so no bond storage and no secure
-central configurations) and Wi-Fi are not ported to this chip yet, so an
-application that needs them does not link. Timer
+generator for `Crypto::Random()` and NVM (so no bond storage and no secure
+central configurations) are not ported to this chip yet, so an application
+that needs them does not link. The Wi-Fi station uses the software Crypto
+engines and takes its random numbers from the hardware random number
+generator. Timer
 Group provides two hardware counters through the generic
 C and C++ timer interfaces. Low-frequency timers and PEI are not implemented.
 Build and host MMIO tests do not establish hardware validation; TX must be checked before RX.
@@ -47,8 +55,8 @@ crystal, supply `MCUOSC` in `board.h` using the existing `McuOsc_t` fields;
 the generic application supplies `g_McuOsc` from that descriptor. Boards with
 a 48 MHz crystal must do this: the radio calibration and the Bluetooth timer
 divider use this frequency, and the radio refuses to start when it differs
-from the crystal the chip detected. The C5 Bluetooth examples set 48 MHz, the
-crystal of the ESP32-C5 modules.
+from the crystal the chip detected. The C5 Bluetooth and Wi-Fi examples set
+48 MHz, the crystal of the ESP32-C5 modules (`MCU_OSC` in their `board.h`).
 
 Register and memory references: Espressif ESP-IDF v5.5.1, per-chip
 `clk_tree_ll.h`, `pcr_reg.h` or `system_reg.h`, watchdog registers,

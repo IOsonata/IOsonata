@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	wifi_mac_packet_test.cpp
 
-@brief	C6 and C61 autonomous beacon RX, DMA recycle and probe-request TX bench.
+@brief	C6, C61 and C5 autonomous beacon RX, DMA recycle and probe-request TX bench.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 20, 2026
@@ -41,6 +41,12 @@ SOFTWARE.
 #include "syslog.h"
 #include "wifi_mac_packet_esp32c6.h"
 #include "board.h"
+
+// Board crystal when board.h gives one, as the Bluetooth examples do. The
+// ESP32-C5 modules carry a 48 MHz crystal; the library default is 40 MHz.
+#ifdef MCU_OSC
+McuOsc_t g_McuOsc = MCU_OSC;
+#endif
 
 #define SCAN_DWELL_MS       750U
 #define RX_HOLD_MS          1500U
@@ -617,7 +623,12 @@ int main(void)
 	SysLogPrintf(SysLogGet(), "C6 revision=%lu CPU=%lu Hz; no vendor MAC, no timeout timer\r\n",
 		(unsigned long)Esp32C6Revision(), (unsigned long)SystemCoreClockGet());
 #else
-	SysLogPrintf(SysLogGet(), "WifiMacPacketTest C61; independent beacon RX and frame TX\r\n");
+	SysLogPrintf(SysLogGet(), "WifiMacPacketTest %s; independent beacon RX and frame TX\r\n",
+#if defined(ESP32C5)
+		"C5");
+#else
+		"C61");
+#endif
 	SysLogPrintf(SysLogGet(), "CPU=%lu Hz; no vendor MAC, no timeout timer\r\n",
 		(unsigned long)SystemCoreClockGet());
 #endif

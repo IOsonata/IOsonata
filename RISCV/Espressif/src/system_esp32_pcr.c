@@ -258,8 +258,9 @@ static struct {
 #define MODEM_WIFI_CLOCKS 0x7FFU
 #define MODEM_WIFI_RESET (1U << 10)
 #else
-// ESP-IDF v5.5.1 esp32c61 modem_syscon_ll.h: Wi-Fi baseband 0x1FB, MAC and
-// APB. The front end holds the baseband 44M (bit 2) and APB (bit 10) clocks.
+// ESP-IDF v5.5.1 esp32c61 and esp32c5 modem_syscon_ll.h: Wi-Fi baseband 0x1FB,
+// MAC and APB. The front end holds the baseband 44M (bit 2) and APB (bit 10)
+// clocks.
 #define MODEM_WIFI_CLOCKS 0x3FBU
 #define MODEM_WIFI_RESET (1U << 9)
 #endif
@@ -729,7 +730,7 @@ void Esp32ModemClockDisable(void)
 	ModemClockDisable(MODEM_CLIENT_BT);
 }
 
-#if defined(ESP32C6) || defined(ESP32C61)
+#if defined(ESP32C6) || defined(ESP32C61) || defined(ESP32C5)
 void Esp32C6WifiPhyClockEnable(void)
 {
 	ModemClockEnable(MODEM_CLIENT_WIFI_PHY);

@@ -25,8 +25,8 @@ def main():
         # LeakSanitizer cannot attach in ptrace-based execution environments.
         # This test uses fixed arrays. ASan and UBSan remain fully enabled.
         env['ASAN_OPTIONS'] = env.get('ASAN_OPTIONS', '') + ':detect_leaks=0'
-    # The C6 (Wi-Fi MAC version 2) and C61 (version 3) receive metadata differ
-    for chip in ('ESP32C6', 'ESP32C61'):
+    # The C6 (Wi-Fi MAC version 2) and C61 and C5 (version 3) receive metadata differ
+    for chip in ('ESP32C6', 'ESP32C61', 'ESP32C5'):
         with tempfile.TemporaryDirectory(prefix='iosonata-packet-format-') as work:
             binary = Path(work) / 'packet-format'
             subprocess.run([args.cxx, *flags, '-D' + chip,

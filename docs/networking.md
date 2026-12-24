@@ -434,7 +434,7 @@ place). Not yet run on the board: the wait of a frame from IP for a place,
 loss of the access point and reconnection, key renewal, PMF, PSK-SHA256 and a
 second access point.
 
-### ESP32-C61
+### ESP32-C61 and ESP32-C5
 
 The same station, key exchange and packet engine build for the C61
 ([WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiStationDemo/README.md),
@@ -452,6 +452,17 @@ and `run_wifi_mac_tx_status.py` run on the C61 images with the C61 register
 map, and `test_wifi_mac_packet_format.py` builds the parser for both chips.
 Not yet run on a C61 board; the A-MPDU, block ack request and protection words
 of the C61 were not traced and are those of the C6.
+
+The C5 MAC is also version 3 and takes the C61 setup with a few C5 values:
+MAC delays, beamforming setup, a power table of three bytes per rate, a wider
+MAC SRAM window and a 40 or 48 MHz crystal
+([C5 register notes](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiMacPacketTest/register-notes.md)).
+The C5 [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiStationDemo/README.md),
+[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiHttpServer/README.md)
+and [WifiMacPacketTest](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiMacPacketTest/README.md)
+use 2.4 GHz only and set the 48 MHz crystal of the C5 modules with `MCU_OSC`
+in `board.h`, which the shared network examples now take as the Bluetooth
+examples do. The same models run on the C5 images. Not yet run on a C5 board.
 
 ## nRF71 Wi-Fi
 

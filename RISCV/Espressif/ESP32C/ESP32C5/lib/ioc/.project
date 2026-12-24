@@ -421,6 +421,11 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/Vectors_esp32.c</locationURI>
 		</link>
 		<link>
+			<name>src/crypto/crypto_default.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_default.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/uart_retarget.c</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/uart_retarget.c</locationURI>
@@ -2247,6 +2252,11 @@
 			<locationURI>PARENT-3-PROJECT_LOC/ESP32C6/lib/include/system_modem_esp32c6.h</locationURI>
 		</link>
 		<link>
+			<name>include/wifi_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/ESP32C6/lib/include/wifi_esp32c6.h</locationURI>
+		</link>
+		<link>
 			<name>include/storage/diskio_nvm.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/storage/diskio_nvm.h</locationURI>
@@ -2472,6 +2482,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/lwip/arch/cc.h</locationURI>
 		</link>
 		<link>
+			<name>src/net/wifi_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_esp32c6.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/phy_esp32.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/phy_esp32.cpp</locationURI>
@@ -2485,6 +2500,31 @@
 			<name>include/bt_hci_esp32.h</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/include/bt_hci_esp32.h</locationURI>
+		</link>
+		<link>
+			<name>include/wifi_osi_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/ESP32C6/lib/include/wifi_osi_esp32c6.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_evt_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_evt_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_log_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_log_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/net/wifi_station_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/ESP32C6/lib/include/wifi_station_esp32c6.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_sys_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_sys_esp32c6.cpp</locationURI>
 		</link>
 		<link>
 			<name>include/net/wifi.h</name>
@@ -2507,6 +2547,31 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/net/wifi_wpa.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/net/wifi_phy_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_phy_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_notify_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_notify_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_ctrl_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_ctrl_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_reg_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_reg_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_device_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_device_esp32c6.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/net/mqtt.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/net/mqtt.cpp</locationURI>
@@ -2525,6 +2590,41 @@
 			<name>include/net/coap.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/coap.h</locationURI>
+		</link>
+		<link>
+			<name>include/wifi_mac_packet_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/ESP32C6/lib/include/wifi_mac_packet_esp32c6.h</locationURI>
+		</link>
+		<link>
+			<name>include/wifi_mac_packet_format.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/ESP32C6/lib/include/wifi_mac_packet_format.h</locationURI>
+		</link>
+		<link>
+			<name>include/wifi_sta_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/ESP32C6/lib/include/wifi_sta_esp32c6.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_mac_packet_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_mac_packet_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_mac_packet_format.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_mac_packet_format.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_sta_frame_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_sta_frame_esp32c6.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_station_esp32c6.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/wifi_station_esp32c6.cpp</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>

@@ -111,7 +111,7 @@ static const struct {
 int main(void)
 {
 	static const unsigned csiLengths[] = {0, 1, 3, 4, 255, 256, 1023};
-#if defined(ESP32C61)
+#if defined(ESP32C61) || defined(ESP32C5)
 	// Byte 42, byte 43, expected bytes before the frame trailer
 	static const uint8_t sigbCases[][3] = {
 		{0, 0, 0}, {0xE0, 0x7F, 0}, {0, 0x80, 0}, {0, 0x81, 4}, {0x20, 0x80, 4},
@@ -166,8 +166,8 @@ int main(void)
 	frame[1] = 4;
 	assert(WifiMacAdvertisement(frame, sizeof(s_Beacon), &info) == WIFI_MAC_FRAME_BAD_BOUNDS);
 
-#if defined(ESP32C61)
-	// C61 (MAC version 3): 56-byte metadata. With CSI capture off, the CSI
+#if defined(ESP32C61) || defined(ESP32C5)
+	// C61 and C5 (MAC version 3): 56-byte metadata. With CSI capture off, the CSI
 	// length field (bytes 38/39) is not counted. HE-SIG-B data (byte 43 bit 7,
 	// length byte 43 bits 6:0 plus one when byte 42 bits 7:5 are not zero)
 	// comes first, rounded up to four bytes (vendor get_sublen_offset).
@@ -429,8 +429,8 @@ int main(void)
 		result = WifiMacAdvertisement(data, total, &info);
 		assert(result >= WIFI_MAC_FRAME_OTHER && result <= WIFI_MAC_FRAME_BAD_IE);
 	}
-#if defined(ESP32C61)
-	puts("PASS packet format: C61 metadata, HE-SIG-B offset, unused CSI field, stripped FCS, truncation, malformed IE, TX bytes and 20000 malformed inputs");
+#if defined(ESP32C61) || defined(ESP32C5)
+	puts("PASS packet format: MAC version 3 metadata, HE-SIG-B offset, unused CSI field, stripped FCS, truncation, malformed IE, TX bytes and 20000 malformed inputs");
 #else
 	puts("PASS packet format: known frames, captured CCMP MIC removal, stripped FCS, truncation, CSI, malformed IE, TX bytes and 20000 malformed inputs");
 #endif

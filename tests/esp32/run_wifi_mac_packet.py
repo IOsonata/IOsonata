@@ -14,11 +14,12 @@ retention, frame bounds, recycling and startup ordering, never RF or timing.
 DMA follows hardware RX_NEXT. The board's failed active rebind after exhaustion
 is a regression condition; idle/attachment failures can be injected separately.
 
-The C61 (Wi-Fi MAC version 3, found by its phy_chip_set_chan) differs here
+The C61 and C5 (Wi-Fi MAC version 3, found by phy_chip_set_chan) differ here
 in the 56-byte receive metadata, the block busy mask 0xE000 (the model busies
 bit 15, which the C6 mask does not hold), the PHY channel function and the
-CSI capture enable it clears. The register addresses this model uses are the
-same; run_wifi_mac_tx and the others use C61_MOVED for those that moved.
+CSI capture enable they clear. The C5 power table has three bytes per rate
+(s_Power size). The register addresses this model uses are the same;
+run_wifi_mac_tx and the others use C61_MOVED for those that moved.
 
 Requires pyelftools and Unicorn with RV32 support.
 """
@@ -90,6 +91,7 @@ class Machine:
         # Unicorn decodes the target before invoking its instruction hook.
         self.cpu.mem_write(STOP, bytes.fromhex('67800000') * 3)
         self.symbols = {}
+        self.sizes = {}
         with path.open('rb') as stream:
             elf = ELFFile(stream)
             for segment in elf.iter_segments():
@@ -102,6 +104,7 @@ class Machine:
                 if symbol['st_info']['bind'] != 'STB_LOCAL' or owner == 'wifi_mac_packet_esp32c6.cpp':
                     if symbol['st_shndx'] != 'SHN_UNDEF':
                         self.symbols[symbol.name] = symbol['st_value']
+                        self.sizes[symbol.name] = symbol['st_size']
         self.cpu.reg_write(UC_RISCV_REG_GP, self.symbols['__global_pointer$'])
         self.c61 = 'phy_chip_set_chan' in self.symbols
         self.meta = 56 if self.c61 else 84
@@ -110,6 +113,10 @@ class Machine:
         self.busy_bit = 0x8000 if self.c61 else 0x4000
         self.ba_stride = 36 if self.c61 else 40
         self.ba_enable = 0xc0000001 if self.c61 else 0xc0000005
+        # phy_get_max_pwr bytes per rate: three on the C5, two on the C6 and C61
+        self.power_bytes = self.sizes[[n for n in self.sizes if n.endswith('s_Power') or
+                                       n.startswith('_ZL7s_Power')][0]] // 43
+        assert self.power_bytes in (2, 3)
         self.cpu.reg_write(UC_RISCV_REG_MSTATUS, 8)
         self.raw = self.enabled = self.refusals = 0
         self.queued = []
@@ -289,7 +296,9 @@ class Machine:
             self.block_busy = self.busy_bit
             self.busy_reads = 0
         elif name == 'power':
-            cpu.mem_write(a1, b'\x14\x14')
+            # A different value in each byte of each rate, so that the
+            # byte the tables take is seen
+            cpu.mem_write(a1, bytes((a0 + 1, 0x14, a0 + 0x21)[:self.power_bytes]))
         elif name == 'mac':
             cpu.mem_write(a0, bytes.fromhex('021020304050'))
         elif name == 'reset':
@@ -398,6 +407,23 @@ class Machine:
         assert seen[-1] == self.word(self.address('s_pRxTail'))
 
 
+def check_power_tables(m):
+    # hal_init_tb_power and hal_init_imrsp_power as the pinned vendor code
+    # writes them: the C5 takes the third byte of the rate (hal_get_tx_pwr
+    # with its second argument set) for the trigger based table and the HT
+    # response rates, the C6 and C61 the first byte. The C6 fills 12 trigger
+    # based entries, the C61 and C5 ten.
+    he = 2 if m.power_bytes == 3 else 0
+    power = lambda rate, byte: (rate + 1, 0x14, rate + 0x21)[byte] & 0x3f
+    for i in range(10 if m.c61 else 12):
+        got = (m.word(BASE + 0x430 + (i // 4) * 4) >> ((i & 3) * 8)) & 0x3f
+        assert got == power(16 + i, he), ('TB power', i, got)
+    for i, rate in enumerate((0, 0, 5, 11, 10, 9, 16, 17, 18, 18)):
+        word = m.word(BASE + 0x408 + i * 4)
+        assert (word >> 8) & 0x3f == power(rate, he if i >= 6 else 0), ('response power', i, hex(word))
+        assert (word >> 16) & 0xff == (1 if i == 1 else rate) | (0x80 if i >= 6 else 0), ('response rate', i)
+
+
 def check(path):
     cases = 0
     for count in (1, 3, 8):
@@ -499,6 +525,7 @@ def check(path):
             m.call('WifiMacPacketChannel', channel)
             assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
             assert bool(m.word(BASE + 0x098) & 0x00800000) != m.c61
+            check_power_tables(m)
             assert m.enabled == EVENTS and not m.block_stopped
             assert m.word(BASE + 0x088) == m.desc[0] & 0xfffff
             assert m.word(m.desc[0]) == 0x82000800

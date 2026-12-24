@@ -28,12 +28,12 @@ block ack response in +D6C bits 26:24, aggregation bit 27 and the A-MPDU
 length in HT-SIG and +14B8, the MPDU count in +14B0, the smallest subframe in
 +D60; then the block ack read back from +14DC, +14D8 and +14D4 as
 hal_mac_tx_get_blockack does.
-On the C61 (Wi-Fi MAC version 3) the registers are those of the C61 map in
-run_wifi_mac_packet. The pinned C61 hal_mac_tx_set_ppdu writes the same words
-as the C6 for legacy and HT MCS 0 to 7 frames, and the C61 block ack agreement
-writes have the C61 entry stride and enable value. The C61 words for A-MPDU,
-block ack requests and protection were not traced: there the C6 words are
-expected.
+On the C61 and C5 (Wi-Fi MAC version 3) the registers are those of the C61
+map in run_wifi_mac_packet. The pinned C61 and C5 hal_mac_tx_set_ppdu write
+the same words as the C6 for legacy and HT MCS 0 to 7 frames, and their block
+ack agreement writes have the version 3 entry stride and enable value. Their
+words for A-MPDU, block ack requests and protection were not traced: there
+the C6 words are expected.
 DMA/MMIO are observed, not a simulation of radio encryption or AP acceptance.
 Requires the dependencies of run_wifi_mac_packet and Python cryptography.
 """
@@ -399,8 +399,10 @@ def check_backoff(m, sent):
 def check_rates(m, txdesc, sent):
     power = m.address('s_Power')
     # A different power in each entry, so that the entry read is seen
-    m.cpu.mem_write(power, bytes((7 * i + 3) & 0x3f for i in range(86)))
-    table = [struct.unpack('<bb', bytes(m.cpu.mem_read(power + 2 * i, 2))) for i in range(43)]
+    # Three bytes per rate on the C5: its TX words take the first two, as on
+    # the C6 and C61 (pinned C5 hal_mac_tx_set_ppdu for these frames)
+    m.cpu.mem_write(power, bytes((7 * i + 3) & 0x3f for i in range(43 * m.power_bytes)))
+    table = [struct.unpack('<bb', bytes(m.cpu.mem_read(power + m.power_bytes * i, 2))) for i in range(43)]
     data, _ = frame(False, False, 23)
     m.cpu.mem_write(INPUT, data)
     wire = len(data) + 4
@@ -457,7 +459,7 @@ def check_protection(m):
     # OFDM or HT frame (+D60 bit 31) at that rate (+14BC bits 13:6, power
     # bytes 3:2 of +14AC); DSSS and CCK frames go without it.
     power = m.address('s_Power')
-    table = [struct.unpack('<bb', bytes(m.cpu.mem_read(power + 2 * i, 2))) for i in range(43)]
+    table = [struct.unpack('<bb', bytes(m.cpu.mem_read(power + m.power_bytes * i, 2))) for i in range(43)]
     data, _ = frame(False, False, 23)
     m.cpu.mem_write(INPUT, data)
     sent = len(m.transmitted)
