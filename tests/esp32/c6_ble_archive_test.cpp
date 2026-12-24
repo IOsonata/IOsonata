@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	c6_ble_archive_test.cpp
 
-@brief	ESP32-C6 controller archive test with simulated registers and radio hardware.
+@brief	ESP32-C6 and ESP32-C61 controller archive test with simulated registers and radio hardware.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 14, 2026
@@ -41,6 +41,17 @@ SOFTWARE.
 #define Esp32DisableSourceIrq(Source, Cpu) (s_IrqMask &= ~(1U << (Source)))
 
 volatile uint8_t g_Registers[0x100000] __attribute__((section(".mmio")));
+
+// Register blocks the archive moves on the C61 (controller 898f73c,
+// esp32c61/libble_app.a): BLE RTC timer 0x600AD000 and AES 0x600A9800.
+#if defined(ESP32C61)
+#define BLE_RTC_BASE	0x600AD000U
+#define BLE_AES_BASE	0x600A9800U
+#else
+#define BLE_RTC_BASE	0x600AE000U
+#define BLE_AES_BASE	0x600A9400U
+#endif
+
 static uint32_t s_IrqMask;
 static void (*s_MacHandler)(void);
 static void (*s_RtcHandler)(void);
@@ -49,7 +60,7 @@ static uint32_t s_Id;
 static void *s_Ctx;
 static void (*s_Handler)(uint32_t, void *);
 
-// Model the C6 byte source, leaving the production random callback in
+// Model the RNG byte source, leaving the production random callback in
 // place. A raw word read would never vary the upper access address bits.
 static bool s_Frozen = true;
 
@@ -97,6 +108,12 @@ static void usDelay(uint32_t Us);
 #include "../../RISCV/Espressif/src/bt_phy_esp32.cpp"
 
 #define REG32(Addr)		(*(volatile uint32_t *)(Addr))
+// CPU 160 MHz from the PLL: C6 source 1, divider 3; C61 source 2.
+#if defined(ESP32C61)
+#define TEST_SYSCLK_160M	(2U << 16)
+#else
+#define TEST_SYSCLK_160M	((1U << 16) | (2U << 8))
+#endif
 
 bool SystemHighFreqClockEnable(void)
 {
@@ -125,9 +142,17 @@ extern "C" void bt_bb_v2_init_cmplx(int Print)
 {
 }
 
+// The C6 opens its calibration clocks for the calibration only; the C61
+// holds them with the front end.
+#if defined(ESP32C61)
+#define TEST_CAL_CLOCKS MODEM_SHARED_FE_CLOCKS
+#else
+#define TEST_CAL_CLOCKS MODEM_CAL_CLOCKS
+#endif
+
 int register_chipv7_phy(const uint8_t *pInit, Esp32PhyCalibration_t *pCal, int Mode)
 {
-	if ((MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS) != MODEM_CAL_CLOCKS)
+	if ((MODEM_CLK_CONF1 & TEST_CAL_CLOCKS) != TEST_CAL_CLOCKS)
 	{
 		return -1;
 	}
@@ -166,12 +191,17 @@ static void usDelay(uint32_t Us)
 
 	if (!s_Frozen && Us >= 16 && (g_Registers[ESP32_LPPERI_BASE - 0x60000000U + 3] & 1))
 	{
-		g_Registers[ESP32_LPPERI_BASE - 0x60000000U + 8] = ++sample;
+		g_Registers[RNG_DATA - 0x60000000U] = ++sample;
 		REG32(0x600A1924U) += Us;
 	}
 }
 
 extern "C" int bt_bb_set_corr_thresh_le(void)
+{
+	return 0;
+}
+
+extern "C" int bt_bb_corr_thresh_aa_lc_en(void)
 {
 	return 0;
 }
@@ -260,10 +290,10 @@ static bool TestEncryptDma(void)
 	unsigned i;
 
 	memset(cmd + 3, 0x5a, 32);
-	REG32(0x600A94C4U) = 1;
+	REG32(BLE_AES_BASE + 0xC4U) = 1;
 	if (!Command(cmd, 0) || s_Reply[1] != 20 ||
-		REG32(0x600A9420U) != (uintptr_t)(block + 16) ||
-		REG32(0x600A9424U) != (uintptr_t)(block + 32))
+		REG32(BLE_AES_BASE + 0x20U) != (uintptr_t)(block + 16) ||
+		REG32(BLE_AES_BASE + 0x24U) != (uintptr_t)(block + 32))
 	{
 		return false;
 	}
@@ -327,17 +357,17 @@ static bool TestCallout(void)
 	QueueInit(&queue);
 	for (i = 0; i < 20; i++)
 	{
-		REG32(0x600AE044U) = 0;
+		REG32(BLE_RTC_BASE + 0x44U) = 0;
 		if (!s_RtcHandler || CalloutInit(&call, &queue, Count, NULL) ||
 			CalloutStart(&call, 40) || CalloutStart(&call, 10) ||
-			!CalloutActive(&call) || REG32(0x600AE060U) != 1000)
+			!CalloutActive(&call) || REG32(BLE_RTC_BASE + 0x60U) != 1000)
 		{
 			return false;
 		}
 		old = s_Id;
-		REG32(0x600AE044U) = 1000;
-		REG32(0x600AE034U) = 1;
-		REG32(0x600AE024U) = 1;
+		REG32(BLE_RTC_BASE + 0x44U) = 1000;
+		REG32(BLE_RTC_BASE + 0x34U) = 1;
+		REG32(BLE_RTC_BASE + 0x24U) = 1;
 		s_RtcHandler();
 		if (s_Id == old || s_Runs != i / 2 || CalloutActive(&call))
 		{
@@ -385,7 +415,7 @@ static int Test(void)
 	unsigned j;
 	int i;
 
-	// C6 direct boot. M1 filters non-CPU accesses to HP SRAM.
+	// Direct boot. M1 filters non-CPU accesses to HP SRAM.
 	REG32(0x60098010U) = 3;
 	REG32(0x60099000U) = 1;
 	REG32(0x60099008U) = UINT32_MAX;
@@ -393,7 +423,12 @@ static int Test(void)
 	REG32(0x600990C4U) = 15;
 	REG32(ESP32_EFUSE_BASE + 0x44) = 0x11223344;
 	REG32(ESP32_EFUSE_BASE + 0x48) = 0x02AB;
-	PCR_SYSCLK_CONF_REG = (1U << 16) | (2U << 8);
+#if defined(ESP32C61)
+	// The C61 searches the resolving list in hardware and polls bit 2 of
+	// 0x600A98BC. Done with no match: the list of this test is empty.
+	REG32(0x600A98BCU) = 1U << 2;
+#endif
+	PCR_SYSCLK_CONF_REG = TEST_SYSCLK_160M;
 	if (BtHciCtlrMemPoolSizeNeeded() != 0)
 	{
 		return 22;
@@ -457,7 +492,7 @@ static int Test(void)
 		return 15;
 	}
 	s_Status = 0;
-	PCR_SYSCLK_CONF_REG = (1U << 16) | (2U << 8);
+	PCR_SYSCLK_CONF_REG = TEST_SYSCLK_160M;
 	// An existing region must survive a rejected cold start.
 	REG32(0x60099000U) = 3;
 	if (Esp32C6OsiInit(TEST_LINKS, 10, 251, 0) != -16 || s_HfUsers || s_IrqMask ||
@@ -471,7 +506,8 @@ static int Test(void)
 		s_HfUsers != 1 || s_Cfg.rtc_freq != 100000U || s_Cfg.cpu_freq_mhz != 160 ||
 		s_Cfg.ble_chan_ass_en != 0 || s_Cfg.conn_rsv_cnt != TEST_LINKS ||
 		s_Cfg.nimble_max_connections != TEST_LINKS || s_Cfg.ble_acl_buf_count != 10 ||
-		s_Cfg.ble_acl_buf_size != 255 || s_Cfg.main_xtal_freq != 40 || (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS))
+		s_Cfg.ble_acl_buf_size != 255 || s_Cfg.main_xtal_freq != 40 || (MODEM_CLK_CONF1 & MODEM_CAL_CLOCKS) ||
+		(MODEM_CLK_CONF1 & MODEM_SHARED_FE_CLOCKS) != MODEM_SHARED_FE_CLOCKS)
 	{
 		return 1;
 	}
@@ -638,10 +674,53 @@ static int Test(void)
 	return 0;
 }
 
+#if defined(ESP32C61)
+// The C61 archive latches the BLE timer by setting bit 27 of 0x600A1928 and
+// waits for the hardware to clear it. A second thread of the emulator plays
+// that part: it clears the bit whenever it is set.
+static uint8_t s_LatchStack[4096] __attribute__((aligned(16)));
+
+extern "C" __attribute__((noreturn, used)) void LatchLoop(void)
+{
+	volatile uint32_t *latch = (volatile uint32_t *)0x600A1928U;
+	uint32_t value;
+
+	// The archive writes the bit, then only reads until it clears: no other
+	// write of this register can fall between the read and the store here.
+	for (;;)
+	{
+		value = *latch;
+		if (value & (1U << 27))
+		{
+			*latch = value & ~(1U << 27);
+		}
+	}
+}
+
+static void LatchStart(void)
+{
+	// CLONE_VM, FS, FILES, SIGHAND, THREAD, SYSVSEM
+	register long flags __asm__("a0") = 0x00000100 | 0x00000200 | 0x00000400 | 0x00000800 |
+		0x00010000 | 0x00040000;
+	register long stack __asm__("a1") = (long)(s_LatchStack + sizeof(s_LatchStack));
+	register long ptid __asm__("a2") = 0;
+	register long tls __asm__("a3") = 0;
+	register long ctid __asm__("a4") = 0;
+	register long call __asm__("a7") = 220;
+
+	__asm__ volatile("ecall\n\tbnez a0, 1f\n\tcall LatchLoop\n1:"
+		: "+r"(flags) : "r"(stack), "r"(ptid), "r"(tls), "r"(ctid), "r"(call) : "memory");
+}
+#endif
+
 extern "C" void _start(void)
 {
+#if defined(ESP32C61)
+	LatchStart();
+#endif
 	register long result __asm__("a0") = Test();
-	register long exitCall __asm__("a7") = 93;
+	// exit_group, which also ends the latch thread
+	register long exitCall __asm__("a7") = 94;
 
 	__asm__ volatile("ecall" : "+r"(result) : "r"(exitCall) : "memory");
 }

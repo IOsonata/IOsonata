@@ -344,7 +344,7 @@ its clock and RAM ownership and records the error.
 
 The controller requests 100000 Hz with
 `SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U)`. Peripheral clock 0
-remains APB. Clock 1 is the modem timer. The C6 clock backend selects
+remains APB. Clock 1 is the modem timer. The C6 clock code selects
 40 MHz divided by 400 on revision 0.0 and 500 kHz divided by 5 on later
 revisions. This leaves the MCU RTC and LF oscillator selection unchanged.
 
@@ -498,6 +498,13 @@ chips. The differences:
   ROM, so images are larger than on the C6.
 - The controller and PHY archives place about 24 KB of code in instruction
   RAM. The C61 linker script keeps 32 KiB for it.
+- The archive moves two register blocks: the BLE RTC timer is at
+  `0x600AD000` (C6 `0x600AE000`) and the AES engine at `0x600A9800`
+  (C6 `0x600A9400`). It latches the BLE timer through bit 27 of
+  `0x600A1928` before each read and searches the resolving list in
+  hardware, where the C6 searches it in software. The
+  [archive test](#c6-and-c61-archive-test) runs the C61 archive with these
+  registers.
 
 ## Controller interface
 
@@ -573,15 +580,18 @@ test injects three connections, reads the GAP device name via ATT over ACL on
 each link and checks that disconnect restarts
 advertising. These tests simulate the controller replies.
 
-## C6 archive test
+## C6 and C61 archive test
 
-Install the C6 radio files above. With xPack RISC-V GCC and
+Install the C6 and C61 radio files above. With xPack RISC-V GCC and
 `qemu-riscv32` on PATH, run from the repository root
 
 ```sh
 python3 tests/test_esp32c6_startup_clock.py
 python3 tests/esp32/run_c6_ble_archive.py
 ```
+
+`run_c6_ble_archive.py` runs both chips; pass `ESP32C6` or `ESP32C61` to run
+one.
 
 The first test checks both C6 modem timer sources, APB isolation and clock
 restoration. It also checks the modem SRAM bounds, rejection of a busy
@@ -604,6 +614,16 @@ against the configured SRAM range and models their completion before
 raising the schedule-end interrupt. It also injects a separate MAC status
 bit and verifies acknowledgement by the handler installed for source 4.
 It cannot test radio timing, actual interrupt delivery or transmitted packets.
+
+The C61 runs build the same test with `-DESP32C61` against
+`esp32c61/libble_app.a`. They use the C61 RTC timer, AES and RNG registers
+and the C61 CPU clock value, and check that the front end and PHY
+calibration clocks stay on while the controller runs. A second emulator
+thread clears the timer latch bit as the hardware does. The resolving list
+engine reports a finished search with no match, as the test list is empty.
+Each of these parts was checked to fail the run when replaced by its C6
+value or removed. The model does not check the resolving list search with
+entries.
 
 ## December 17, 2026 correction checks
 

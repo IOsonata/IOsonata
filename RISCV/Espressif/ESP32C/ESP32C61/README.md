@@ -30,7 +30,9 @@ Bluetooth LE controller glue of the C6 family (`bt_osi_esp32c6.cpp`,
 `ESP32C6/lib/include`, which the library includes. `BleAdvertiser`,
 `UartBleDemo` and `UartBleCentralDemo` link against the Espressif
 controller and PHY archives: install them once with
-`python3 Installer/install_esp32_ble.py --target esp32c61`. See
+`python3 Installer/install_esp32_ble.py --target esp32c61`.
+`python3 tests/esp32/run_c6_ble_archive.py ESP32C61` runs the installed
+controller archive under `qemu-riscv32` with simulated registers. See
 [C61 controller](../../../../tests/esp32/BleRadioTest.md#c61-controller).
 Core and low frequency clock selection, the crypto engine, the random number
 generator for `Crypto::Random()`, NVM (so no bond storage and no secure
