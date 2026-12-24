@@ -142,6 +142,10 @@ static const char * const s_LteResyncPrefix[2] = { "+CEREG:", "+CSCON:" };
 
 static LteCore_t s_Lte;
 
+// The open sockets of the modem end with the network. Weak: an application
+// without sockets does not link the socket port.
+extern void SockIntrfNetDown(bool bModemStopped) __attribute__((weak));
+
 // ---------------------------------------------------------------------------
 // Timer and cycle coding
 // ---------------------------------------------------------------------------
@@ -408,6 +412,10 @@ static void LteCereg(char *pArgs)
 	}
 	else if (wasreg && isreg == false)
 	{
+		if (SockIntrfNetDown != nullptr)
+		{
+			SockIntrfNetDown(false);
+		}
 		LteEvt(LTE_EVT_UNREGISTERED);
 	}
 	else if (isreg == false)
@@ -583,6 +591,10 @@ static void LteWorkEvt(uint32_t EvtId, void *pCtx)
 		memset(&s_Lte.Status, 0, sizeof(s_Lte.Status));
 		s_Lte.Status.UrcLost = lost;
 		s_Lte.UrcLostSeen = lost;
+		if (SockIntrfNetDown != nullptr)
+		{
+			SockIntrfNetDown(true);
+		}
 		LteEvt(LTE_EVT_MODEM_FAULT);
 	}
 	else if (s_Lte.Status.UrcLost != s_Lte.UrcLostSeen)

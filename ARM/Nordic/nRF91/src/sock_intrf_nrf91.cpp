@@ -6,7 +6,8 @@
 Implements net/sock_intrf.h. The modem does the name lookup, the IP stack
 and TLS/DTLS. The poll callback of the socket (NRF_SO_POLLCB) runs in the
 Modem library interrupt and gives the configuration EvtCB the data arrived
-and closed events.
+and closed events. The LTE subsystem ends the open sockets when the network
+is lost (SockIntrfNetDown).
 
 @author	Hoang Nguyen Hoan
 @date	Oct. 6, 2026
@@ -394,6 +395,38 @@ static bool SockIntrfNrf91Open(const SockIntrfCfg_t * const pCfg, struct nrf_add
 bool SockIntrfReady(void)
 {
 	return LteRegistered();
+}
+
+// Called by the LTE subsystem when the network is lost, before the event of
+// the application: each open socket ends as on a close by the peer. After a
+// loss of registration the handle stays until SockIntrfClose, so the data
+// left can still be read. After a modem fault the Modem library is stopped
+// and its handles are no longer valid: they are dropped, so that a close after
+// the restart cannot close a new socket that got the same handle.
+void SockIntrfNetDown(bool bModemStopped)
+{
+	for (int i = 0; i < NRF_MODEM_MAX_SOCKET_COUNT; i++)
+	{
+		uint32_t state = DisableInterrupt();
+		SockIntrfDev_t *dev = s_pSockIntrfNrf91[i];
+
+		if (dev != nullptr && bModemStopped)
+		{
+			s_pSockIntrfNrf91[i] = nullptr;
+			dev->Hdl = -1;
+		}
+		EnableInterrupt(state);
+
+		if (dev == nullptr || dev->bConnected == false)
+		{
+			continue;
+		}
+		dev->bConnected = false;
+		if (dev->DevIntrf.EvtCB != nullptr)
+		{
+			dev->DevIntrf.EvtCB(&dev->DevIntrf, DEVINTRF_EVT_STATECHG, nullptr, 0);
+		}
+	}
 }
 
 bool SockIntrfInit(SockIntrfDev_t * const pDev, const SockIntrfCfg_t * const pCfg)

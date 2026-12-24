@@ -85,6 +85,16 @@ They do not establish an ARM build, modem firmware compatibility or a working
 cellular connection. The maintainer's subsequent nRF9160 MQTT hardware retest
 succeeded; its observed scope is recorded below.
 
+A loss of LTE registration ends the open sockets, as a link loss does on the
+LAN: `SockIntrfConnected()` returns false and the socket EvtCB gets
+`DEVINTRF_EVT_STATECHG` before `LTE_EVT_UNREGISTERED` reaches the application.
+The handle stays until `SockIntrfClose()`, so data left can still be read. A
+modem fault ends them too and drops their handles, since the modem library is
+stopped: a close after the modem restart cannot close a new socket that got the
+same handle. An LTE application that uses no socket does not link the socket
+port. `python3 tests/net/run_lte_core.py` checks both cases with the actual LTE
+core, with and without the socket port linked.
+
 ### LTE example targets
 
 Both target families use the shared `exemples/lte/lte_mqtt.cpp` and

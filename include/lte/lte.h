@@ -117,14 +117,15 @@ typedef enum __Lte_Reg {
 /// Events to the configuration EvtHandler
 typedef enum __Lte_Evt {
 	LTE_EVT_REGISTERED,					//!< Registered, home or roaming: sockets can be used
-	LTE_EVT_UNREGISTERED,				//!< Registration lost, RegStat tells why
+	LTE_EVT_UNREGISTERED,				//!< Registration lost, RegStat tells why, open sockets ended
 	LTE_EVT_REG_STATE,					//!< RegStat changed while not registered
 	LTE_EVT_CELL,						//!< Serving cell changed while registered
 	LTE_EVT_RRC_CONNECTED,				//!< Radio connection up
 	LTE_EVT_RRC_IDLE,					//!< Radio connection released
 	LTE_EVT_PSM,						//!< PSM granted by the network changed
 	LTE_EVT_EDRX,						//!< eDRX granted by the network changed
-	LTE_EVT_MODEM_FAULT,				//!< The modem stopped, status cleared: LteInit restarts it
+	LTE_EVT_MODEM_FAULT,				//!< The modem stopped, status cleared, open sockets ended:
+										//!< LteInit restarts it
 } LTE_EVT;
 
 /// Information LteGetInfo reads from the modem
