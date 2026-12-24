@@ -434,6 +434,25 @@ place). Not yet run on the board: the wait of a frame from IP for a place,
 loss of the access point and reconnection, key renewal, PMF, PSK-SHA256 and a
 second access point.
 
+### ESP32-C61
+
+The same station, key exchange and packet engine build for the C61
+([WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiStationDemo/README.md),
+[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiHttpServer/README.md),
+[WifiMacPacketTest](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiMacPacketTest/README.md)).
+The C61 Wi-Fi MAC is version 3 (version 2 on the C6). `wifi_mac_packet_esp32c6.cpp`
+selects the C61 register offsets, TX slot and block ack layout, setup values,
+modem clocks and reset, MAC SRAM window and PHY channel function at build time;
+`wifi_mac_packet_format.cpp` parses the 56-byte C61 receive metadata. The
+[C61 register notes](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiMacPacketTest/register-notes.md)
+list each difference and where it comes from. The C61 crypto engine is not
+ported, so the key exchange uses the software Crypto engines; CCMP is done by
+the MAC. `run_wifi_mac_packet.py`, `run_wifi_mac_tx.py`, `run_wifi_mac_crypto.py`
+and `run_wifi_mac_tx_status.py` run on the C61 images with the C61 register
+map, and `test_wifi_mac_packet_format.py` builds the parser for both chips.
+Not yet run on a C61 board; the A-MPDU, block ack request and protection words
+of the C61 were not traced and are those of the C6.
+
 ## nRF71 Wi-Fi
 
 The first Nordic Wi-Fi target is the nRF7120x project (`NRF7120E_XXAA`).

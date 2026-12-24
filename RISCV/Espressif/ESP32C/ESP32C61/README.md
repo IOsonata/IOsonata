@@ -34,10 +34,18 @@ controller and PHY archives: install them once with
 `python3 tests/esp32/run_c6_ble_archive.py ESP32C61` runs the installed
 controller archive under `qemu-riscv32` with simulated registers. See
 [C61 controller](../../../../tests/esp32/BleRadioTest.md#c61-controller).
+The Wi-Fi station of the C6 builds for the C61: the C6 MAC packet engine with
+the C61 registers (Wi-Fi MAC version 3), the station, the WPA2 key exchange
+and lwIP, in `WifiStationDemo`, `WifiHttpServer` and `WifiMacPacketTest`.
+They use the same installed PHY archive and ROM maps as Bluetooth and have
+not run on a board yet; see the
+[C61 register notes](exemples/WifiMacPacketTest/register-notes.md).
 Core and low frequency clock selection, the crypto engine, the random number
-generator for `Crypto::Random()`, NVM (so no bond storage and no secure
-central configurations) and Wi-Fi are not ported to this chip yet, so an
-application that needs them does not link. Timer
+generator for `Crypto::Random()` and NVM (so no bond storage and no secure
+central configurations) are not ported to this chip yet, so an application
+that needs them does not link. The Wi-Fi station uses the software Crypto
+engines and takes its random numbers from the hardware random number
+generator. Timer
 Group provides two hardware counters through the generic
 C and C++ timer interfaces. Low-frequency timers and PEI are not implemented.
 Build and host MMIO tests do not establish hardware validation; TX must be checked before RX.

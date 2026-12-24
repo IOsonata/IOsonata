@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	wifi_mac_packet_test.cpp
 
-@brief	C6 autonomous beacon RX, DMA recycle and probe-request TX bench.
+@brief	C6 and C61 autonomous beacon RX, DMA recycle and probe-request TX bench.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 20, 2026
@@ -612,9 +612,15 @@ int main(void)
 		UARTprintf(&s_Uart, "WifiMacPacketTest: log initialization failed\r\n");
 		return 1;
 	}
+#if defined(ESP32C6)
 	SysLogPrintf(SysLogGet(), "WifiMacPacketTest C6; independent beacon RX and frame TX\r\n");
 	SysLogPrintf(SysLogGet(), "C6 revision=%lu CPU=%lu Hz; no vendor MAC, no timeout timer\r\n",
 		(unsigned long)Esp32C6Revision(), (unsigned long)SystemCoreClockGet());
+#else
+	SysLogPrintf(SysLogGet(), "WifiMacPacketTest C61; independent beacon RX and frame TX\r\n");
+	SysLogPrintf(SysLogGet(), "CPU=%lu Hz; no vendor MAC, no timeout timer\r\n",
+		(unsigned long)SystemCoreClockGet());
+#endif
 	Esp32PhyMac(s_Mac);
 	SysLogPrintf(SysLogGet(), "Factory MAC=%02x:%02x:%02x:%02x:%02x:%02x\r\n",
 		s_Mac[0], s_Mac[1], s_Mac[2], s_Mac[3], s_Mac[4], s_Mac[5]);

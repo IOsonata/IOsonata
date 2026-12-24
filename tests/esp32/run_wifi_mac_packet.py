@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 I-SYST inc.
-"""Replay C6 MAC completion handling in actual managed Debug/Release ELFs.
+"""Replay C6 and C61 MAC completion handling in actual managed Debug/Release ELFs.
 
 The board captured eight EOF descriptors with owner31 still set and repeated
 RX interrupts. The C6 reference names +C48 INT_ST, +C44 INT_RAW and +C40
@@ -13,6 +13,12 @@ hardware-stripped FCS; metadata retains its on-air length. This checks event
 retention, frame bounds, recycling and startup ordering, never RF or timing.
 DMA follows hardware RX_NEXT. The board's failed active rebind after exhaustion
 is a regression condition; idle/attachment failures can be injected separately.
+
+The C61 (Wi-Fi MAC version 3, found by its phy_chip_set_chan) differs here
+in the 56-byte receive metadata, the block busy mask 0xE000 (the model busies
+bit 15, which the C6 mask does not hold), the PHY channel function and the
+CSI capture enable it clears. The register addresses this model uses are the
+same; run_wifi_mac_tx and the others use C61_MOVED for those that moved.
 
 Requires pyelftools and Unicorn with RV32 support.
 """
@@ -46,7 +52,17 @@ BOARD_CONTROLS = (0xc0650800, 0xc0650800, 0xc04c0800, 0xc0650800,
                   0xc0580800, 0xc06d0800, 0xc04c0800, 0xc0650800)
 
 
-def packet(length, tag, padding=0):
+# C6 MAC offsets that the C61 (Wi-Fi MAC version 3) moved: TX slot 0 and
+# block ack entry 0, from the vendor C6 and C61 code (traced by address).
+# The block ack entry stride is 40 on the C6 and 36 on the C61.
+C61_MOVED = {0x1488: 0x14b0, 0x148c: 0x14b4, 0x1490: 0x14b8, 0x1494: 0x14c0,
+             0x14ac: 0x14d8, 0x14b0: 0x14dc, 0x14b8: 0x14e4, 0x14bc: 0x14e8,
+             0x14c0: 0x14ec, 0x14d4: 0x1500, 0x14d8: 0x1504, 0x14dc: 0x1508,
+             0x14e8: 0x1514, 0x290: 0x274, 0x294: 0x278, 0x298: 0x27c,
+             0x2a0: 0x284, 0x2a8: 0x28c, 0x2b0: 0x294, 0x2b4: 0x298}
+
+
+def packet(length, tag, padding=0, meta=84):
     """Synthetic beacon; DMA strips FCS and can end with alignment bytes."""
     frame = bytearray(36)
     frame[0] = 0x80
@@ -58,9 +74,9 @@ def packet(length, tag, padding=0):
         count = min(255, length - padding - len(frame) - 2)
         assert count >= 0
         frame += bytes((221, count)) + bytes(count)
-    metadata = bytearray(92)
+    metadata = bytearray(meta + 8)
     metadata[0] = 201  # -55 dBm, synthetic.
-    struct.pack_into('<H', metadata, 84, len(frame) + 4)
+    struct.pack_into('<H', metadata, meta, len(frame) + 4)
     return bytes(metadata + frame + b'\xa5' * padding), bytes(frame)
 
 
@@ -87,6 +103,13 @@ class Machine:
                     if symbol['st_shndx'] != 'SHN_UNDEF':
                         self.symbols[symbol.name] = symbol['st_value']
         self.cpu.reg_write(UC_RISCV_REG_GP, self.symbols['__global_pointer$'])
+        self.c61 = 'phy_chip_set_chan' in self.symbols
+        self.meta = 56 if self.c61 else 84
+        self.busy_mask = 0xe000 if self.c61 else 0x6000
+        # Bit 15 is busy only in the C61 mask
+        self.busy_bit = 0x8000 if self.c61 else 0x4000
+        self.ba_stride = 36 if self.c61 else 40
+        self.ba_enable = 0xc0000001 if self.c61 else 0xc0000005
         self.cpu.reg_write(UC_RISCV_REG_MSTATUS, 8)
         self.raw = self.enabled = self.refusals = 0
         self.queued = []
@@ -110,13 +133,14 @@ class Machine:
         self.pending_fill = False
         self.tx_during_stop = False
         self.resets = 0
+        self.csi_at_reset = False
         self.hooks = {
             self.address('AppEvtHandlerQue'): 'queue',
             self.address('SysLogPrintf'): 'log',
             self.address('IOsonataRiscvCycle32'): 'cycles',
             self.address('MacFail'): 'fault',
             self.address('phy_wifi_enable_set'): 'phy',
-            self.address('chip_v7_set_chan'): 'channel',
+            self.address('phy_chip_set_chan' if self.c61 else 'chip_v7_set_chan'): 'channel',
             self.address('phy_get_max_pwr'): 'power',
             self.address('phy_disable_low_rate'): 'phy',
             self.address('Esp32PhyMac'): 'mac',
@@ -161,6 +185,10 @@ class Machine:
         assert len(matches) == 1, (name, matches)
         return matches[0]
 
+    def off(self, offset):
+        """MAC register offset of this chip for a C6 offset."""
+        return C61_MOVED.get(offset, offset) if self.c61 else offset
+
     def word(self, address):
         return struct.unpack('<I', self.cpu.mem_read(address, 4))[0]
 
@@ -187,7 +215,7 @@ class Machine:
                     self.raw |= TX
                 if self.busy_reads >= 3:
                     self.block_busy = 0
-            self.put(address, (self.word(address) & ~0x6000) | self.block_busy)
+            self.put(address, (self.word(address) & ~self.busy_mask) | self.block_busy)
         elif address == BASE + 0x088 and self.pending_fill:
             self.pending_fill = False
             self.receive(COUNT)
@@ -258,7 +286,7 @@ class Machine:
         elif name == 'tx':
             self.transmitted.append((a0, a1))
         elif name == 'channel':
-            self.block_busy = 0x4000
+            self.block_busy = self.busy_bit
             self.busy_reads = 0
         elif name == 'power':
             cpu.mem_write(a1, b'\x14\x14')
@@ -268,6 +296,8 @@ class Machine:
             self.resets += 1
             cpu.mem_write(BASE, bytes(0x2000))
             self.put(BASE + 0x080, 0x80000000)
+            if self.csi_at_reset:
+                self.put(BASE + 0x098, 0x00800000)
             self.put(BASE + 0xc70, self.dma & 0xfff00000)
             self.raw = self.enabled = 0
             self.ready_requested = self.block_stopped = False
@@ -297,7 +327,7 @@ class Machine:
         desc = (self.dma & 0xfff00000) | pointer
         fragments = []
         if fragmented:
-            payload, frame = packet(3000, 1)
+            payload, frame = packet(3000, 1, meta=self.meta)
             fragments = [payload[:CAPACITY], payload[CAPACITY:]]
             self.expected.append(frame)
             count = 2
@@ -311,9 +341,9 @@ class Machine:
                     control |= 1 << 30
             else:
                 length = (control >> 14) & 0x3fff
-                payload, frame = packet(length - 92, i, padding)
+                payload, frame = packet(length - self.meta - 8, i, padding, self.meta)
                 payload = bytearray(payload)
-                payload[88] = state
+                payload[self.meta + 4] = state
                 if state == 0:
                     self.expected.append(frame)
                 assert len(payload) == length
@@ -324,7 +354,7 @@ class Machine:
         self.put(BASE + 0x088, desc & 0xfffff)
         if desc == 0:
             self.needs_idle = True
-            self.block_busy = 0x4000
+            self.block_busy = self.busy_bit
             self.busy_reads = 0
         self.raw |= RX
 
@@ -461,8 +491,14 @@ def check(path):
         m.cpu.mem_write(m.address('s_bPhy'), b'\x01')
         m.cpu.mem_write(m.address('s_bBuffers'), bytes((old_list,)))
         for channel in (1, 2, 11):
+            # CSI capture enable, set as if by its reset value: the C61
+            # parser counts no channel estimate, so the C61 clears it; the
+            # C6 leaves it
+            m.csi_at_reset = True
+            m.put(BASE + 0x098, 0x00800000)
             m.call('WifiMacPacketChannel', channel)
             assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
+            assert bool(m.word(BASE + 0x098) & 0x00800000) != m.c61
             assert m.enabled == EVENTS and not m.block_stopped
             assert m.word(BASE + 0x088) == m.desc[0] & 0xfffff
             assert m.word(m.desc[0]) == 0x82000800

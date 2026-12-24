@@ -31,8 +31,10 @@ def sources(project):
 
 
 def host_checks(chip, output):
+    # The C5 and C61 use the C6 family headers of ESP32C6/lib/include.
     includes = ['-I' + str(ROOT / p) for p in
-                ('.', 'include', 'RISCV/include', 'RISCV/Espressif/include')]
+                ('.', 'include', 'RISCV/include', 'RISCV/Espressif/include',
+                 'RISCV/Espressif/ESP32C/ESP32C6/lib/include')]
     for name in ('startup_clock_test', 'gpio_uart_test'):
         binary = output / (chip + '-' + name)
         run('gcc', '-std=gnu11', '-D' + chip, '-ffunction-sections',
@@ -68,7 +70,8 @@ def build(chip, tool, output):
         flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', optimization, '-g3',
                  '-ffunction-sections', '-fdata-sections', '-D' + chip]
         flags += ['-I' + str(ROOT / p) for p in
-                  ('include', 'RISCV/include', 'RISCV/Espressif/include')]
+                  ('include', 'RISCV/include', 'RISCV/Espressif/include',
+                   'RISCV/Espressif/ESP32C/ESP32C6/lib/include')]
         objects = []
         for source in library_sources:
             cpp = source.suffix == '.cpp'

@@ -20,17 +20,21 @@ def main():
     flags = ['-I' + str(ROOT.parents[1] / 'RISCV/Espressif/ESP32C/ESP32C6/lib/include'), '-std=c++17', '-Wall', '-Wextra', '-Werror', '-O1', '-g']
     if args.sanitize:
         flags += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer']
-    with tempfile.TemporaryDirectory(prefix='iosonata-packet-format-') as work:
-        binary = Path(work) / 'packet-format'
-        subprocess.run([args.cxx, *flags, str(ROOT.parents[1] / 'RISCV/Espressif/src/wifi_mac_packet_format.cpp'),
-                        str(ROOT / 'wifi_mac_packet_format_test.cpp'), '-o', str(binary)],
-                       check=True)
-        env = os.environ.copy()
-        if args.sanitize:
-            # LeakSanitizer cannot attach in ptrace-based execution environments.
-            # This test uses fixed arrays. ASan and UBSan remain fully enabled.
-            env['ASAN_OPTIONS'] = env.get('ASAN_OPTIONS', '') + ':detect_leaks=0'
-        subprocess.run([str(binary)], env=env, check=True)
+    env = os.environ.copy()
+    if args.sanitize:
+        # LeakSanitizer cannot attach in ptrace-based execution environments.
+        # This test uses fixed arrays. ASan and UBSan remain fully enabled.
+        env['ASAN_OPTIONS'] = env.get('ASAN_OPTIONS', '') + ':detect_leaks=0'
+    # The C6 (Wi-Fi MAC version 2) and C61 (version 3) receive metadata differ
+    for chip in ('ESP32C6', 'ESP32C61'):
+        with tempfile.TemporaryDirectory(prefix='iosonata-packet-format-') as work:
+            binary = Path(work) / 'packet-format'
+            subprocess.run([args.cxx, *flags, '-D' + chip,
+                            str(ROOT.parents[1] / 'RISCV/Espressif/src/wifi_mac_packet_format.cpp'),
+                            str(ROOT / 'wifi_mac_packet_format_test.cpp'), '-o', str(binary)],
+                           check=True)
+            print(chip, end=': ', flush=True)
+            subprocess.run([str(binary)], env=env, check=True)
 
 
 if __name__ == '__main__':

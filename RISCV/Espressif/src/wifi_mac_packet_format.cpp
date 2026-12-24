@@ -35,6 +35,15 @@ SOFTWARE.
 #include <string.h>
 #include "wifi_mac_packet_format.h"
 
+// Receive metadata before the frame trailer: 84 bytes on the C6 (Wi-Fi MAC
+// version 2), 56 bytes on the C61 (version 3, ESP-IDF esp_wifi_rxctrl_t and
+// the vendor wDev_Indicate* functions)
+#if defined(ESP32C61)
+#define RX_META_BYTES				56U
+#else
+#define RX_META_BYTES				84U
+#endif
+
 // ACK: 14 bytes with FCS
 #define ACK_BITS					112U
 // Compressed block ack: 32 bytes with FCS
@@ -268,19 +277,31 @@ bool WifiMacRxView(const uint8_t *pData, size_t Length, WifiMacRxView_t *pView,
 	bool bCcmpEnabled)
 {
 	const uint8_t *frame;
-	size_t csi;
+	size_t sublen;
 	size_t offset;
 	size_t frameLen;
 	size_t header;
 
-	if (pData == nullptr || pView == nullptr || Length < 92)
+	if (pData == nullptr || pView == nullptr || Length < RX_META_BYTES + 8)
 	{
 		return false;
 	}
+#if defined(ESP32C61)
+	// C61 get_sublen_offset: HE-SIG-B data of an HE MU frame follows the
+	// metadata, rounded up to four bytes. The CSI only counts with the CSI
+	// capture enable (MAC 0x098 bit 23), which the engine keeps clear.
+	offset = RX_META_BYTES;
+	if (pData[43] & 0x80U)
+	{
+		sublen = (pData[43] & 0x7FU) + ((pData[42] >> 5) != 0);
+		offset += (sublen + 3U) & ~(size_t)3U;
+	}
+#else
 	// C6 wdev_csi_len_align returns this ten-bit field directly. The
 	// eight-byte frame trailer follows the 84-byte metadata and CSI.
-	csi = pData[33] | ((size_t)(pData[34] & 3U) << 8);
-	offset = 84 + csi;
+	sublen = pData[33] | ((size_t)(pData[34] & 3U) << 8);
+	offset = RX_META_BYTES + sublen;
+#endif
 	if (offset > Length - 8)
 	{
 		return false;

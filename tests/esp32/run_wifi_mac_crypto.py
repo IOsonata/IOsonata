@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 I-SYST inc.
-"""Exercise C6 MAC key ownership and CCMP DMA in real managed station ELFs.
+"""Exercise C6 and C61 MAC key ownership and CCMP DMA in real managed station ELFs.
 
 Expected key-table words and TX slot selection come from pinned C6 reference
-functions documented in WifiMacPacketTest/register-notes.md. This models only
-register storage, DMA and busy/idle transitions. Actual AES/MIC processing,
+functions documented in WifiMacPacketTest/register-notes.md. The pinned C61
+hal_crypto_set_key_entry and key table are the same; the C61 TX slot and
+receive metadata are those of the C61 map in run_wifi_mac_packet. This
+models only register storage, DMA and busy/idle transitions. Actual AES/MIC processing,
 radio ACKs, AP interoperability and elapsed hardware timing are NOT modeled.
 """
 import argparse
@@ -83,9 +85,9 @@ class CryptoMachine(Machine):
         assert self.word(BASE + 0x814) & (1 << slot)
 
     def inject(self, frame, match=1, state=0, end=0):
-        metadata = bytearray(92)
-        metadata[0], metadata[3], metadata[8], metadata[88] = 201, match << 4, end, state
-        struct.pack_into('<HH', metadata, 84, len(frame) + 4, len(frame))
+        metadata = bytearray(self.meta + 8)
+        metadata[0], metadata[3], metadata[8], metadata[self.meta + 4] = 201, match << 4, end, state
+        struct.pack_into('<HH', metadata, self.meta, len(frame) + 4, len(frame))
         # C6 captures retain on-air sig/dump lengths, but a matched CCMP
         # frame reaches DMA without its eight-byte MIC, then word padding.
         plain = frame[:-8] if frame[1] & 0x40 and match & 1 else frame
@@ -134,7 +136,7 @@ def check(path):
             assert m.result()
             txdesc = m.txdesc
             txbuf = m.txbuf
-            assert m.word(BASE + 0x1488) == (4 << 17) | (len(plain) + 12)
+            assert m.word(BASE + m.off(0x1488)) == (4 << 17) | (len(plain) + 12)
             assert m.word(txdesc) == 0xc0000000 | ((len(plain) + 20) << 14) | CAPACITY
             assert bytes(m.cpu.mem_read(txbuf + 8, len(plain) + 12)) == plain + bytes(12)
             assert bytes(m.cpu.mem_read(INPUT, len(plain))) == plain
@@ -144,7 +146,7 @@ def check(path):
             m.apply()
             assert len(m.key_writes) == before and not m.ready()
             m.put(BASE + 0xcb8, 1)
-            m.put(BASE + 0x14e8, 0)
+            m.put(BASE + m.off(0x14e8), 0)
             m.raw |= TX
             # Completed in the interrupt; the key goes in at the next
             # foreground pass, with TX idle
@@ -164,10 +166,10 @@ def check(path):
         assert m.result()
         txdesc = m.txdesc
         txbuf = m.txbuf
-        assert m.word(BASE + 0x1488) == (4 << 17) | (len(plain) + 12)
+        assert m.word(BASE + m.off(0x1488)) == (4 << 17) | (len(plain) + 12)
         assert bytes(m.cpu.mem_read(txbuf + 8, len(plain) + 12)) == plain + bytes(12)
         m.put(BASE + 0xcb8, 1)
-        m.put(BASE + 0x14e8, 0)
+        m.put(BASE + m.off(0x14e8), 0)
         m.raw |= TX
         m.interrupt()
         assert not m.queued
@@ -196,7 +198,7 @@ def check(path):
         m.cpu.mem_write(INPUT, table)
         m.call('WifiMacPacketTxAmpdu', INPUT, 3, 1, 0x17, 7, 2, 0)
         assert m.result()
-        assert m.word(BASE + 0x1488) == (1 << 25) | (0x17 << 12) | (4 << 17)
+        assert m.word(BASE + m.off(0x1488)) == (1 << 25) | (0x17 << 12) | (4 << 17)
         for i, (f, address) in enumerate(zip(frames, addresses)):
             wire = len(f) + 12
             size = (wire + 8 + 3) & ~3
@@ -206,7 +208,7 @@ def check(path):
             assert dma[:8] == struct.pack('<II', wire | (20 + i) << 16, 0) and dma[8:8 + len(f)] == f
             assert dma[8 + len(f):] == bytes(size - 8 - len(f))
         m.put(BASE + 0xcb8, 1)
-        m.put(BASE + 0x14e8, 0)
+        m.put(BASE + m.off(0x14e8), 0)
         m.raw |= TX
         m.interrupt()
         assert not m.queued
@@ -216,14 +218,15 @@ def check(path):
         m.call('WifiMacPacketTxAmpdu', INPUT, 3, 1, 0x17, 7, 2, 0)
         assert not m.result()
 
-    # The board delivered sig_len=98/282 as DMA lengths 180/364. Keep the
+    # The C6 board delivered sig_len=98/282 as DMA lengths 180/364. Keep the
     # full plaintext, omit the hardware-consumed MIC, exclude word padding.
+    # The C61 metadata is 28 bytes shorter.
     for body_len, dma_len in ((54, 180), (238, 364)):
         header = struct.pack('<HH', 0x4208, 0) + STA + AP + AP + b'\0\0'
         iv = b'\x01\0\0\x20' + bytes(4)
         data = header + iv + bytes(range(body_len)) + bytes(8)
         plain = m.inject(data)
-        assert m.last_dma_bytes == dma_len
+        assert m.last_dma_bytes == dma_len - (84 - m.meta)
         assert m.rx_flags[-1] == b'\x01\0\x01'
         assert m.received[-1] == plain and len(plain) == body_len + 32
 

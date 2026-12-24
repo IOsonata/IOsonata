@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	wifi_mac_packet_esp32c6.cpp
 
-@brief	Independent C6 packet initialization, RX DMA and legacy frame TX.
+@brief	Independent C6 and C61 packet initialization, RX DMA and frame TX.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 20, 2026
@@ -46,13 +46,30 @@ SOFTWARE.
 // Retained libphy ABI, checked against the pinned C6 PHY and its callers.
 extern "C" {
 void phy_wifi_enable_set(uint8_t Enable);
+#if defined(ESP32C61)
+// The C61 libphy name of chip_v7_set_chan (same callers and arguments)
+void phy_chip_set_chan(uint16_t Channel, uint8_t Secondary);
+#else
 void chip_v7_set_chan(uint16_t Channel, uint8_t Secondary);
+#endif
 void phy_get_max_pwr(uint8_t Rate, int8_t *pPower);
 void phy_disable_low_rate(void);
 }
 
 // Hardware observations and their pinned reference functions are recorded in
 // WifiMacPacketTest/register-notes.md. No libpp or net80211 code is linked.
+//
+// The C61 MAC is MAC version 3 (ESP-IDF SOC_WIFI_MAC_VERSION_NUM, 2 on the
+// C6). Its offsets and values come from the same functions of the pinned C61
+// libpp: some registers moved and a few vendor values differ. MAC_C6_C61
+// selects the value of the chip for a register or a value used once.
+#if defined(ESP32C61)
+#define MAC_C6_C61(C6, C61)  (C61)
+#define MAC_CHIP             "C61"
+#else
+#define MAC_C6_C61(C6, C61)  (C6)
+#define MAC_CHIP             "C6"
+#endif
 #define MAC_BASE             0x600A4000U
 #define MAC_RX_CONTROL       0x080U
 #define MAC_RX_BASE          0x084U
@@ -66,19 +83,30 @@ void phy_disable_low_rate(void);
 #define MAC_ADDRESS_HIGH     0xC70U
 #define MAC_BLOCK_CONTROL    0xCA8U
 #define MAC_BLOCK_STOP_MASK  0x00FF1000U
-#define MAC_BLOCK_BUSY_MASK  0x00006000U
+#define MAC_BLOCK_BUSY_MASK  MAC_C6_C61(0x00006000U, 0x0000E000U)
 #define MAC_TX_ERROR_CLEAR   0xCACU
 #define MAC_TX_ERROR         0xCB0U
 #define MAC_TX_DONE_CLEAR    0xCB4U
 #define MAC_TX_DONE          0xCB8U
 #define MAC_TX_QUEUE         0xD6CU
 #define MAC_READY            0xDDCU
-#define MAC_TX_RESULT        0x14E8U
+// Transmit slot of queue 0 (slot n at these offsets minus n times the
+// stride). The C61 slot has one more register after +1490.
+#define MAC_TX_PLCP          MAC_C6_C61(0x1488U, 0x14B0U)
+#define MAC_TX_PRIORITY      MAC_C6_C61(0x1490U, 0x14B8U)
+#define MAC_TX_HTSIG         MAC_C6_C61(0x1494U, 0x14C0U)
+#define MAC_TX_POWER         MAC_C6_C61(0x14ACU, 0x14D8U)
+#define MAC_TX_AMPDU         MAC_C6_C61(0x14B0U, 0x14DCU)
+#define MAC_TX_LENGTH        MAC_C6_C61(0x14B8U, 0x14E4U)
+#define MAC_TX_RTS           MAC_C6_C61(0x14BCU, 0x14E8U)
+#define MAC_TX_DURATION      MAC_C6_C61(0x14C0U, 0x14ECU)
+#define MAC_TX_RESULT        MAC_C6_C61(0x14E8U, 0x1514U)
+#define MAC_TX_SLOT_STRIDE   MAC_C6_C61(116U, 120U)
 // Block ack that answered queue 0, C6 hal_mac_tx_get_blockack: starting
 // sequence number in bits 15:4, then the bitmap, bits 0 to 31 and 32 to 63
-#define MAC_TX_BA_SEQUENCE   0x14DCU
-#define MAC_TX_BA_LOW        0x14D8U
-#define MAC_TX_BA_HIGH       0x14D4U
+#define MAC_TX_BA_SEQUENCE   MAC_C6_C61(0x14DCU, 0x1508U)
+#define MAC_TX_BA_LOW        MAC_C6_C61(0x14D8U, 0x1504U)
+#define MAC_TX_BA_HIGH       MAC_C6_C61(0x14D4U, 0x1500U)
 #define MAC_IRQ_RX           (1U << 14)
 #define MAC_IRQ_TX           (1U << 7)
 #define MAC_IRQ_TX_COLLISION (1U << 8)
@@ -108,17 +136,19 @@ void phy_disable_low_rate(void);
 #define MAC_KEY_PAIRWISE     4U
 #define MAC_CRYPTO_CCMP      0x00030103U
 // Block ack agreements for received frames, C6 hal_agreement_add_rx_ba:
-// entry n at the offsets below minus 40 * n. The station interface takes
-// entries 0 to 3. The MAC answers the A-MPDU and block ack requests of an
-// agreement with a block ack.
-#define MAC_BA_CONFIG        0x290U
-#define MAC_BA_PEER_HIGH     0x294U
-#define MAC_BA_PEER_LOW      0x298U
-#define MAC_BA_SSN           0x2A0U
-#define MAC_BA_CLEAR0        0x2A8U
-#define MAC_BA_CLEAR1        0x2B0U
-#define MAC_BA_USED          0x2B4U
-#define MAC_BA_STRIDE        40U
+// entry n at the offsets below minus the stride times n (40 on the C6, 36 on
+// the C61). The station interface takes entries 0 to 3. The MAC answers the
+// A-MPDU and block ack requests of an agreement with a block ack.
+#define MAC_BA_CONFIG        MAC_C6_C61(0x290U, 0x274U)
+#define MAC_BA_PEER_HIGH     MAC_C6_C61(0x294U, 0x278U)
+#define MAC_BA_PEER_LOW      MAC_C6_C61(0x298U, 0x27CU)
+#define MAC_BA_SSN           MAC_C6_C61(0x2A0U, 0x284U)
+#define MAC_BA_CLEAR0        MAC_C6_C61(0x2A8U, 0x28CU)
+#define MAC_BA_CLEAR1        MAC_C6_C61(0x2B0U, 0x294U)
+#define MAC_BA_USED          MAC_C6_C61(0x2B4U, 0x298U)
+#define MAC_BA_STRIDE        MAC_C6_C61(40U, 36U)
+// Enable bits of an agreement: the low field is 5 on the C6, 1 on the C61
+#define MAC_BA_ENABLE        MAC_C6_C61(0xC0000005U, 0xC0000001U)
 #define MAC_BA_COUNT         4U
 #define MAC_BA_WINDOW        64U
 
@@ -197,8 +227,10 @@ static MacKey_t s_KeyChange[MAC_KEY_COUNT];
 static uint32_t s_KeyPending;
 static uint32_t s_KeyValid;
 static bool s_bKeyClear;
+// Modem syscon clock registers: 0x600A9800 on the C6, 0x600A9C00 on the C61
+#define MAC_SYSCON           MAC_C6_C61(0x600A9800U, 0x600A9C00U)
 static const uintptr_t s_ClockAddress[] = {
-	0x600A9804U, 0x600A9814U, 0x600A980CU, 0x600AF018U, 0x600AF020U,
+	MAC_SYSCON + 4U, MAC_SYSCON + 0x14U, MAC_SYSCON + 0xCU, 0x600AF018U, 0x600AF020U,
 };
 static uint32_t s_ClockBefore[sizeof(s_ClockAddress) / sizeof(s_ClockAddress[0])];
 // Read the existing System Core service's modem SRAM policy for diagnostics
@@ -213,7 +245,7 @@ static const unsigned s_DumpRegisters[] = {
 	MAC_RX_CONTROL, MAC_RX_BASE, MAC_RX_NEXT, MAC_RX_LAST,
 	MAC_ADDRESS_HIGH, MAC_BLOCK_CONTROL, 0x0A8,
 	MAC_TX_QUEUE, MAC_TX_ERROR, MAC_TX_DONE, MAC_TX_RESULT,
-	0xD68, 0x1488, 0x1490, 0x14AC, 0x14BC,
+	0xD68, MAC_TX_PLCP, MAC_TX_PRIORITY, MAC_TX_POWER, MAC_TX_RTS,
 };
 static uint32_t s_DumpValues[sizeof(s_DumpRegisters) / sizeof(s_DumpRegisters[0])];
 static uint32_t s_DumpDescriptors[MAC_RX_COUNT][3];
@@ -221,13 +253,16 @@ static uint32_t s_DumpRamValues[sizeof(s_RamAddress) / sizeof(s_RamAddress[0])];
 // Read-only diagnostics: active radio state and hardware RX counters remain
 // useful even when the packet engine produces no DMA completion or interrupt.
 static const uintptr_t s_RadioAddress[] = {
-	0x600A9814U, 0x600A980CU, 0x600A9810U, 0x600A9818U,
-	0x600A981CU, 0x600A0910U, 0x600AF018U, 0x600AF020U,
+	MAC_SYSCON + 0x14U, MAC_SYSCON + 0xCU, MAC_SYSCON + 0x10U, MAC_SYSCON + 0x18U,
+	MAC_SYSCON + 0x1CU, 0x600A0910U, 0x600AF018U, 0x600AF020U,
 };
 static uint32_t s_DumpRadioValues[sizeof(s_RadioAddress) / sizeof(s_RadioAddress[0])];
+// dbg_read_rx_count: the C61 counters from 0x354 on are 12 bytes higher
+#define MAC_RX_COUNTER(C6)   ((C6) >= 0x354U ? MAC_C6_C61((C6), (C6) + 12U) : (C6))
 static const unsigned s_RxCounterRegisters[] = {
-	0x30C, 0x380, 0x37C, 0x358, 0x354, 0x360, 0x35C,
-	0x384, 0x388, 0x310, 0x318, 0x320, 0x324,
+	0x30C, MAC_RX_COUNTER(0x380), MAC_RX_COUNTER(0x37C), MAC_RX_COUNTER(0x358),
+	MAC_RX_COUNTER(0x354), MAC_RX_COUNTER(0x360), MAC_RX_COUNTER(0x35C),
+	MAC_RX_COUNTER(0x384), MAC_RX_COUNTER(0x388), 0x310, 0x318, 0x320, 0x324,
 };
 static uint32_t s_DumpRxCounters[sizeof(s_RxCounterRegisters) / sizeof(s_RxCounterRegisters[0])];
 
@@ -383,21 +418,24 @@ static void MacApply(const MacSetting_t *pSettings, unsigned Count)
 static void MacCommonInit(void)
 {
 	// Common physical-chip timing, ACK rate map, watchdog and RX policy.
+	// The C61 values of hal_he_set_mac_delay (+C58, +C54) and
+	// hal_he_set_bbrxhung_time (+C1C) differ; the 0x0F8 block is 4 higher.
 	static const MacSetting_t settings[] = {
 		{0xC8C, 0, 0x8080A000}, {0xC8C, 0, 0x00001000},
 		{0xC8C, 0, 0x10000000}, {0xC98, 8, 0},
-		{0x0F8, 0xFFFF0000, 0}, {0x0FC, 0xFFFF0000, 0},
-		{0x100, 0xFFFF0000, 0}, {0x104, 0xFFFF0000, 0},
-		{0x0F8, 0, 0x01000000}, {0x0FC, 0, 0x01000000},
-		{0x0F8, 0, 0x04000000}, {0x0FC, 0, 0x04000000},
-		{0xC8C, 0, 0x200}, {0x110, 0, 1}, {0x110, 0, 0x10},
-		{0x114, 0, 0x80000000}, {0x114, 0x0FF00000, 0x01B00000},
+		{MAC_C6_C61(0x0F8, 0x0FC), 0xFFFF0000, 0}, {MAC_C6_C61(0x0FC, 0x100), 0xFFFF0000, 0},
+		{MAC_C6_C61(0x100, 0x104), 0xFFFF0000, 0}, {MAC_C6_C61(0x104, 0x108), 0xFFFF0000, 0},
+		{MAC_C6_C61(0x0F8, 0x0FC), 0, 0x01000000}, {MAC_C6_C61(0x0FC, 0x100), 0, 0x01000000},
+		{MAC_C6_C61(0x0F8, 0x0FC), 0, 0x04000000}, {MAC_C6_C61(0x0FC, 0x100), 0, 0x04000000},
+		{0xC8C, 0, 0x200}, {MAC_C6_C61(0x110, 0x114), 0, 1}, {MAC_C6_C61(0x110, 0x114), 0, 0x10},
+		{MAC_C6_C61(0x114, 0x118), 0, 0x80000000}, {MAC_C6_C61(0x114, 0x118), 0x0FF00000, 0x01B00000},
 		{0xC9C, 0, 3},
-		{0xC58, 0x001FFC00, 0x00123400}, {0xC58, 0x3FF, 0xA0},
+		{0xC58, 0x001FFC00, MAC_C6_C61(0x00123400, 0x000EE400)},
+		{0xC58, 0x3FF, MAC_C6_C61(0xA0, 0xF5)},
 		{0xC58, 0x7FE00000, 0x0BC00000},
-		{0xC54, 0x7FE00000, 0x14000000},
+		{0xC54, 0x7FE00000, MAC_C6_C61(0x14000000, 0x1F400000)},
 		{0xC54, 0x001FFC00, 0x0009D800},
-		{0xC1C, 0xFFF, 0x11}, {0xC1C, 0, 0x80000000},
+		{0xC1C, 0xFFF, MAC_C6_C61(0x11, 0x0F)}, {0xC1C, 0, 0x80000000},
 		{0xC1C, 0, 0x40000000},
 		{0xC20, 0xFFF, 0xF0}, {0xC24, 0xFFF, 0xF0},
 		{0xCA4, 0xF0, 0x40},
@@ -407,10 +445,10 @@ static void MacCommonInit(void)
 	unsigned i;
 
 	MacApply(settings, sizeof(settings) / sizeof(settings[0]));
-	MacWrite(0x440, 0x00090A0B);
-	MacWrite(0x44C, 0x00090A0B);
-	MacWrite(0x444, 0x00050100);
-	MacWrite(0x450, 0x00050100);
+	MacWrite(MAC_C6_C61(0x440, 0x44C), 0x00090A0B);
+	MacWrite(MAC_C6_C61(0x44C, 0x458), 0x00090A0B);
+	MacWrite(MAC_C6_C61(0x444, 0x450), 0x00050100);
+	MacWrite(MAC_C6_C61(0x450, 0x45C), 0x00050100);
 	for (i = 0; i < 4; i++)
 	{
 		MacModify(0x0D8 + i * 4, 0, 0x280);
@@ -439,7 +477,8 @@ static void MacPowerInit(void)
 	{
 		phy_get_max_pwr(i, s_Power[i]);
 	}
-	for (i = 0; i < 12; i++)
+	// The C61 fills ten entries (+438 bytes 0 and 1)
+	for (i = 0; i < MAC_C6_C61(12U, 10U); i++)
 	{
 		shift = (i & 3U) * 8;
 		MacModify(0x430 + (i / 4) * 4, 0x3FU << shift,
@@ -458,40 +497,66 @@ static void MacHeInit(void)
 {
 	// The C6 HE-capable packet engine needs its common state initialized
 	// even though this diagnostic transmits only legacy, non-aggregate frames.
+	// The C61 order and values follow its hal_he_init, hal_init_bf and
+	// hal_he_set_bf_report_rate. Its hal_init has no second interface setup
+	// (C6 +0E0, +02C and +034).
 	static const MacSetting_t settings[] = {
 		{0xC80, 0x80000000, 0}, {0xC80, 0x40000000, 0},
 		{0xC78, 0x00200000, 0}, {0xC78, 0x00800000, 0},
 		{0xC78, 0, 0x00080000}, {0xC78, 0xFF00, 0x7100},
 		{0xC78, 0xFE, 0x20}, {0xC78, 0x70000, 0x50000},
-		{0x474, 0, 0x80000000}, {0x470, 0xFFF000, 0x801000},
+#if defined(ESP32C61)
+		{0xC78, 0, 0x02000000},
+#endif
+		{MAC_C6_C61(0x474, 0x480), 0, 0x80000000}, {MAC_C6_C61(0x470, 0x47C), 0xFFF000, 0x801000},
 		{0x09C, 4, 0}, {0x09C, 0, 8},
-		{0x458, 0x0FFFFFFF, 0x04081020},
-		{0x10C, 0xC0000, 0x80000}, {0x048, 0xFC, 0xF0},
-		{0xC2C, 0x1000, 0}, {0xDF8, 0, 0x8000}, {0xDF8, 0x4000, 0},
-		{0xC7C, 0, 0x400}, {0x400, 0x3F0, 0x350},
+		{MAC_C6_C61(0x458, 0x464), MAC_C6_C61(0x0FFFFFFF, 0x07FFFFFF), MAC_C6_C61(0x04081020, 0x00804020)},
+		{MAC_C6_C61(0x10C, 0x110), 0xC0000, 0x80000},
+		{0x048, MAC_C6_C61(0xFC, 0x1F8), MAC_C6_C61(0xF0, 0x1E0)},
+		{0xC2C, MAC_C6_C61(0x1000, 0), MAC_C6_C61(0, 0x1000)},
+		{MAC_C6_C61(0xDF8, 0xE00), 0, 0x8000}, {MAC_C6_C61(0xDF8, 0xE00), 0x4000, 0},
+		{0xC7C, 0, 0x400},
+#if defined(ESP32C61)
+		{0x404, 0xFFFFFFFF, 0x80808080},
+#endif
+		{0x400, 0x3F0, 0x350},
 		{0xC80, 0xFF8, 0xBE0},
 		{0xD60, 0x40000000, 0}, {0xD50, 0x40000000, 0},
 		{0xD40, 0x40000000, 0}, {0xD30, 0x40000000, 0},
 		{0xC98, 0, 4}, {0xCBC, 0, 0x80000000},
-		{0xC88, 0, 2}, {0xC88, 0, 1}, {0x2D4, 0xC0000000, 0x40000000},
+		{0xC88, 0, 2}, {0xC88, 0, 1}, {MAC_C6_C61(0x2D4, 0x2B8), 0xC0000000, 0x40000000},
 		{0x038, 0, 0x400000}, {0x038, 0x3FF800, 0x3FE800},
 		{0x03C, 0, 0x800}, {0x03C, 0x7FF, 0},
 		{0x03C, 0, 0x800000}, {0x03C, 0x7FF000, 0},
 		{0xC84, 0xFFFC0000, (7U << 25) | (31U << 18)},
-		{0x400, 0, 0x20000}, {0x020, 0x100, 0}, {0x020, 0x20000, 0},
+		{0x400, 0, 0x20000},
+#if defined(ESP32C61)
+		{0x10C, 1, 0}, {0xC7C, 0x40000, 0},
+#endif
+		{0x020, 0x100, 0}, {0x020, 0x20000, 0},
+#if !defined(ESP32C61)
 		{0x0E0, 0x100, 0}, {0x0E0, 2, 0},
 		{0x02C, 0x100, 0}, {0x02C, 0, 0x1FE00}, {0x02C, 0xFF, 0},
 		{0x034, 0xFF0000, 0},
+#endif
 		{0x020, 0, 0x1FE00}, {0x020, 0xFF, 0}, {0x028, 0xFF0000, 0},
 	};
+#if !defined(ESP32C61)
 	uint32_t delay;
+#endif
 	unsigned i;
 
 	MacApply(settings, sizeof(settings) / sizeof(settings[0]));
+#if defined(ESP32C61)
+	// C61 hal_init_bf writes a fixed 0x016 to bits 31:20, with no PHY
+	// register write
+	MacModify(0xDE0, 0xFFF00000, 0x01600000);
+#else
 	delay = (((MacRead(0xDE0) >> 20) & 31U) + 1U) & 31U;
 	MacModify(0xDE0, 0x01F00000, delay << 20);
 	*(volatile uint32_t *)0x600A7128U =
 		(*(volatile uint32_t *)0x600A7128U & 0x00FFFFFFU) | 0xD2000000U;
+#endif
 	for (i = 0x15F0; i <= 0x17CC; i += 4)
 	{
 		MacWrite(i, 0);
@@ -517,13 +582,15 @@ static void MacPacketInit(void)
 	MacHeInit();
 	for (i = 0; i < 6; i++)
 	{
-		MacWrite(0x120 + i * 4, filters[i][0]);
-		MacWrite(0x13C + i * 4, filters[i][1]);
-		MacWrite(0x158 + i * 4, filters[i][2]);
+		MacWrite(MAC_C6_C61(0x120, 0x124) + i * 4, filters[i][0]);
+		MacWrite(MAC_C6_C61(0x13C, 0x140) + i * 4, filters[i][1]);
+		MacWrite(MAC_C6_C61(0x158, 0x15C) + i * 4, filters[i][2]);
 	}
-	MacModify(0x11C, 0, 0x3F00);
-	MacModify(0x11C, 0, 0x7E);
-	MacModify(0x098, 0, 0x08000000);
+	MacModify(MAC_C6_C61(0x11C, 0x120), 0, 0x3F00);
+	MacModify(MAC_C6_C61(0x11C, 0x120), 0, 0x7E);
+	// The C61 receive parser counts no channel estimate, so the C61 keeps
+	// the CSI capture enable (bit 23, vendor hal_mac_set_csi) clear
+	MacModify(0x098, MAC_C6_C61(0, 0x00800000), 0x08000000);
 	phy_disable_low_rate();
 	// Each channel starts without station keys. Scan/discovery is unprotected.
 	MacCryptoErase();
@@ -536,19 +603,20 @@ static void MacPacketInit(void)
 	MacWrite(0x810, 0);
 	for (i = 0; i < 8; i++)
 	{
-		MacModify(0x14BC - i * 116, 7, 0);
-		MacModify(0x14BC - i * 116, 8, 0);
-		MacModify(0x14BC - i * 116, 0, 0x20);
-		MacModify(0x14BC - i * 116, 0x10, 0);
+		MacModify(MAC_TX_RTS - i * MAC_TX_SLOT_STRIDE, 7, 0);
+		MacModify(MAC_TX_RTS - i * MAC_TX_SLOT_STRIDE, 8, 0);
+		MacModify(MAC_TX_RTS - i * MAC_TX_SLOT_STRIDE, 0, 0x20);
+		MacModify(MAC_TX_RTS - i * MAC_TX_SLOT_STRIDE, 0x10, 0);
 	}
-	MacModify(0x2CC, 7, 0);
-	MacModify(0x2CC, 0, 0x20);
+	MacModify(MAC_C6_C61(0x2CC, 0x2B0), 7, 0);
+	MacModify(MAC_C6_C61(0x2CC, 0x2B0), 0, 0x20);
 	MacModify(0x098, 0xFF, 1);
 	MacModify(0x098, 0xFF00, 0x100);
 	MacModify(MAC_RX_CONTROL, 0, 0x08000000);
 	// Awake-only single-radio test: no RTC conversion or Bluetooth schedule.
-	*(volatile uint32_t *)0x600AD030U &= ~0x08000000U;
-	MacModify(0xDD8, 0, 0x20);
+	*(volatile uint32_t *)MAC_C6_C61(0x600AD030U, 0x600AD830U) &= ~0x08000000U;
+	// The C61 hal_init also sets bit 4
+	MacModify(0xDD8, 0, MAC_C6_C61(0x20, 0x30));
 	MacModify(0x2FC, 0xFF, 0);
 	MacModify(0xDD8, 0xF, 1);
 	// Receive management/data through sniffer policy. Control promiscuity
@@ -1280,13 +1348,17 @@ void WifiMacPacketProcess(void)
 	s_bProcessing = false;
 }
 
+// Modem SRAM window of System Core (system_esp32_pcr.c)
+#define MAC_SRAM_START       MAC_C6_C61(0x40810000U, 0x40808000U)
+#define MAC_SRAM_END         MAC_C6_C61(0x40880000U, 0x40850000U)
+
 static bool MacStorageValid(const void *pMemory, size_t Size)
 {
 	uintptr_t address;
 
 	address = (uintptr_t)pMemory;
-	return !(address & 3U) && address >= 0x40810000U &&
-		address < 0x40880000U && Size <= 0x40880000U - address;
+	return !(address & 3U) && address >= MAC_SRAM_START &&
+		address < MAC_SRAM_END && Size <= MAC_SRAM_END - address;
 }
 
 bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
@@ -1317,7 +1389,7 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	}
 	if (!MacStorageValid(&s_Dma, sizeof(s_Dma)))
 	{
-		SysLogPrintf(SysLogGet(), "FAIL descriptors must reside in C6 internal SRAM\r\n");
+		SysLogPrintf(SysLogGet(), "FAIL descriptors must reside in " MAC_CHIP " internal SRAM\r\n");
 		return false;
 	}
 	for (i = 0; i < sizeof(s_ClockAddress) / sizeof(s_ClockAddress[0]); i++)
@@ -1414,7 +1486,11 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	// requests ready. Channel tuning disables AGC and forces TX/RX off;
 	// finish that PHY operation before establishing MAC-ready for this run.
 	phy_wifi_enable_set(1);
+#if defined(ESP32C61)
+	phy_chip_set_chan(Channel, 0);
+#else
 	chip_v7_set_chan(Channel, 0);
+#endif
 	// hal_init requests ready with the reset MAC/RX controls. Applying the
 	// MAC stop bits here, before the handshake, failed on the C6 board.
 	MacModify(MAC_READY, 0, 2);
@@ -1567,28 +1643,28 @@ static void MacTxStart(WIFI_MAC_RATE Rate, uint32_t Key, size_t Length, unsigned
 	// PTI 1 in bits 31:28, AIFSN in bits 27:24 (lmacSetAcParam keeps the
 	// WMM value), backoff slots in bits 21:12, lifetime 100 TU in bits 11:0.
 	MacWrite(0xD68, 0x10000064 | ((uint32_t)Aifsn << 24) | ((uint32_t)Backoff << 12));
-	MacWrite(0x1488, plcp);
-	MacWrite(0x1490, 0x00011110);    // Single-radio transmit priorities.
-	MacWrite(0x14AC, ppdu);
+	MacWrite(MAC_TX_PLCP, plcp);
+	MacWrite(MAC_TX_PRIORITY, 0x00011110);    // Single-radio transmit priorities.
+	MacWrite(MAC_TX_POWER, ppdu);
 	if (bHt)
 	{
 		// C6 mac_tx_set_htsig: HT-SIG MCS in bits 6:0, 20 MHz (bit 7
 		// clear), length in bits 23:8, smoothing, not sounding and reserved
 		// bits 26:24 set, aggregation in bit 27, no STBC or LDPC, short
 		// guard interval in bit 31.
-		MacWrite(0x1494, mcs | ((uint32_t)Length << 8) | 0x07000000U | (Count ? 1U << 27 : 0U) |
+		MacWrite(MAC_TX_HTSIG, mcs | ((uint32_t)Length << 8) | 0x07000000U | (Count ? 1U << 27 : 0U) |
 			(bSgi ? 1U << 31 : 0U));
 		// Bits 20:0: the MPDUs of an A-MPDU in bits 6:0, 13:7 and 20:14, as
 		// C6 ppCalTxAMPDULength counts them; zero for one frame
-		MacModify(0x14B0, 0x1FFFFF, Count | (Count << 7) | (Count << 14));
+		MacModify(MAC_TX_AMPDU, 0x1FFFFF, Count | (Count << 7) | (Count << 14));
 	}
 	// C6 mac_tx_set_len. +14B8, HT only (0 for legacy): MCS in bits 31:28,
 	// 1 in bits 23:22, length in bits 15:0. +14BC: 1 in bits 23:22, RTS rate
 	// in bits 13:6. For HT the vendor takes bits 23:22 from its A-MPDU
 	// state: 1 once it has set up an A-MPDU on the queue, 0 before.
-	MacWrite(0x14B8, bHt ? (mcs << 28) | 0x00400000U | (uint32_t)Length : 0);
-	MacWrite(0x14BC, 0x00400004 | ((uint32_t)response << 6));
-	MacWrite(0x14C0, Duration | (Duration << 16));
+	MacWrite(MAC_TX_LENGTH, bHt ? (mcs << 28) | 0x00400000U | (uint32_t)Length : 0);
+	MacWrite(MAC_TX_RTS, 0x00400004 | ((uint32_t)response << 6));
+	MacWrite(MAC_TX_DURATION, Duration | (Duration << 16));
 	// C6 mac_tx_set_plcp0 sets bits 22:21; for a legacy frame,
 	// mac_tx_set_txop_q clears bit 22 again.
 	MacWrite(MAC_TX_QUEUE, ((uint32_t)(uintptr_t)&s_Dma.TxDesc[0] & 0xFFFFFU) |
@@ -1956,7 +2032,7 @@ bool WifiMacPacketBlockAckStart(unsigned Index, const uint8_t *pPeer, unsigned T
 	MacWrite(MAC_BA_CLEAR0 - entry, 0);
 	MacWrite(MAC_BA_CLEAR1 - entry, 0);
 	MacModify(MAC_BA_USED, 0, 1U << Index);
-	MacWrite(MAC_BA_CONFIG - entry, ((uint32_t)Tid << 12) | 0xC0000005U);
+	MacWrite(MAC_BA_CONFIG - entry, ((uint32_t)Tid << 12) | MAC_BA_ENABLE);
 	MacFence();
 	return true;
 }

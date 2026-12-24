@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 I-SYST inc.
-"""Check native C6 TX framing in managed station/packet-test images.
+"""Check native C6 and C61 TX framing in managed station/packet-test images.
 
 The pinned C6 ieee80211_ccmp_encrypt selects key byte 0xC0 after software
 encryption. mac_tx_set_plcp1 places that byte in +1488[24:17]. The two upper
@@ -28,6 +28,12 @@ block ack response in +D6C bits 26:24, aggregation bit 27 and the A-MPDU
 length in HT-SIG and +14B8, the MPDU count in +14B0, the smallest subframe in
 +D60; then the block ack read back from +14DC, +14D8 and +14D4 as
 hal_mac_tx_get_blockack does.
+On the C61 (Wi-Fi MAC version 3) the registers are those of the C61 map in
+run_wifi_mac_packet. The pinned C61 hal_mac_tx_set_ppdu writes the same words
+as the C6 for legacy and HT MCS 0 to 7 frames, and the C61 block ack agreement
+writes have the C61 entry stride and enable value. The C61 words for A-MPDU,
+block ack requests and protection were not traced: there the C6 words are
+expected.
 DMA/MMIO are observed, not a simulation of radio encryption or AP acceptance.
 Requires the dependencies of run_wifi_mac_packet and Python cryptography.
 """
@@ -78,7 +84,7 @@ def check(path):
                 m.cpu.mem_write(INPUT, data)
                 m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, 0, 7, 2)
                 assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
-                plcp = m.word(BASE + 0x1488)
+                plcp = m.word(BASE + m.off(0x1488))
                 selector = (plcp >> 17) & 255
                 expected = 0xc0 if protected else 0
                 assert selector == expected, (
@@ -101,7 +107,7 @@ def check(path):
                     nonce = bytes((0x10 if management else 0,)) + STA + bytes.fromhex('000000000001')
                     assert AESCCM(KEY, tag_length=8).decrypt(nonce, dma[40:-4], aad) == body
                 m.put(BASE + 0xcb8, 1)
-                m.put(BASE + 0x14e8, 0)
+                m.put(BASE + m.off(0x14e8), 0)
                 m.raw |= TX
                 m.interrupt()
                 assert not m.queued
@@ -152,11 +158,11 @@ def submit(m, frames, rate, spacing, ccmp=0, base=None):
 
 
 def complete(m, result, ssn=0, low=0, high=0):
-    m.put(BASE + 0x14dc, 0xabc00000 | ssn << 4 | 0x5)
-    m.put(BASE + 0x14d8, low)
-    m.put(BASE + 0x14d4, high)
+    m.put(BASE + m.off(0x14dc), 0xabc00000 | ssn << 4 | 0x5)
+    m.put(BASE + m.off(0x14d8), low)
+    m.put(BASE + m.off(0x14d4), high)
     m.put(BASE + 0xcb8, 1)
-    m.put(BASE + 0x14e8, result)
+    m.put(BASE + m.off(0x14e8), result)
     m.raw |= TX
     m.interrupt()
     assert not m.queued
@@ -182,7 +188,7 @@ def check_ampdu(m):
                                    ((1500,) * 6, 0x13, 0), ((100, 200), 0x1a, 16)):
         frames = [qos(100 + i, n) for i, n in enumerate(lengths)]
         frames[1] = frames[1][:22] + struct.pack('<H', (4095 << 4) | 0) + frames[1][24:]  # Wraps
-        m.put(BASE + 0x14b0, 0xffffffff)
+        m.put(BASE + m.off(0x14b0), 0xffffffff)
         m.put(BASE + 0xd60, 0xffffffff)
         assert submit(m, frames, rate, spacing) == 1, (lengths, hex(rate))
         # Vendor arithmetic: subframe = delimiter, MPDU padded to four bytes,
@@ -194,13 +200,13 @@ def check_ampdu(m):
         count = len(frames)
         sgi = rate >= 0x1a
         mcs = rate - (0x1a if sgi else 0x10)
-        assert m.word(BASE + 0x1488) == (1 << 25) | ((rate & 31) << 12)
-        assert m.word(BASE + 0x1494) == mcs | (total << 8) | 0x0f000000 | (sgi << 31), hex(m.word(BASE + 0x1494))
-        assert m.word(BASE + 0x14b0) == 0xffe00000 | count | count << 7 | count << 14
-        assert m.word(BASE + 0x14b8) == (mcs << 28) | 0x00400000 | total
+        assert m.word(BASE + m.off(0x1488)) == (1 << 25) | ((rate & 31) << 12)
+        assert m.word(BASE + m.off(0x1494)) == mcs | (total << 8) | 0x0f000000 | (sgi << 31), hex(m.word(BASE + m.off(0x1494)))
+        assert m.word(BASE + m.off(0x14b0)) == 0xffe00000 | count | count << 7 | count << 14
+        assert m.word(BASE + m.off(0x14b8)) == (mcs << 28) | 0x00400000 | total
         assert m.word(BASE + 0xd60) == 0x40000000 | spacing | spacing << 10 | spacing << 20
         assert m.word(BASE + 0xd68) == 0x13009064
-        assert m.word(BASE + 0x14c0) == 48 | 48 << 16
+        assert m.word(BASE + m.off(0x14c0)) == 48 | 48 << 16
         assert m.word(BASE + 0xd6c) == (m.txdesc & 0xfffff) | 0xc2600000, hex(m.word(BASE + 0xd6c))
         # Each MPDU is read in place: its descriptor points at its DMA header
         # in the transmit memory, nothing is copied
@@ -270,15 +276,15 @@ def check_ampdu(m):
                ([qos(n, 1500) for n in range(6)], 0x11, 0, 0), ([qos(n, 1500) for n in range(3)], 0x10, 0, 0),
                (good, 0x17, 18, 0), (good, 0x17, 1024, 0))
     for frames, rate, spacing, ccmp in refused:
-        before = [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)]
+        before = [m.word(BASE + m.off(r)) for r in (0x1488, 0x1494, 0xd6c, 0xd60)]
         assert submit(m, frames, rate, spacing, ccmp) == 0, (len(frames), hex(rate), spacing, ccmp)
-        assert [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)] == before
+        assert [m.word(BASE + m.off(r)) for r in (0x1488, 0x1494, 0xd6c, 0xd60)] == before
         cases += 1
     # MPDUs outside the transmit memory, or with no room for their DMA header
     for base in (0x40870000, m.txqueue - 8, m.txqueue + TX_QUEUE - 120):
-        before = [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)]
+        before = [m.word(BASE + m.off(r)) for r in (0x1488, 0x1494, 0xd6c, 0xd60)]
         assert submit(m, good, 0x17, 0, base=base) == 0, hex(base)
-        assert [m.word(BASE + r) for r in (0x1488, 0x1494, 0xd6c, 0xd60)] == before
+        assert [m.word(BASE + m.off(r)) for r in (0x1488, 0x1494, 0xd6c, 0xd60)] == before
         cases += 1
     # While a transmission is owned, nothing else is accepted
     assert submit(m, good, 0x17, 0) == 1
@@ -302,19 +308,19 @@ def check_block_ack(m):
     hook = m.cpu.hook_add(UC_HOOK_MEM_WRITE, record, begin=BASE + 0x168, end=BASE + 0x2b7)
     cases = 0
     for index, tid, ssn in ((0, 0, 1), (1, 5, 4095), (3, 7, 0x123)):
-        e = 40 * index
+        e = m.ba_stride * index
         # Bits outside the starting sequence number are kept; the
         # configuration word is replaced.
-        m.put(BASE + 0x2a0 - e, 0xabcde000)
-        m.put(BASE + 0x290 - e, 0x8000f00f)
-        used = m.word(BASE + 0x2b4)
+        m.put(BASE + m.off(0x2a0) - e, 0xabcde000)
+        m.put(BASE + m.off(0x290) - e, 0x8000f00f)
+        used = m.word(BASE + m.off(0x2b4))
         writes.clear()
         m.call('WifiMacPacketBlockAckStart', index, INPUT, tid, ssn)
         assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
-        assert writes == [(0x298 - e, 0x3d2c1b0a), (0x294 - e, 0x5f4e | 64 << 18),
-                          (0x2a0 - e, 0xabcde000 | ssn), (0x290 - e, 0x0000f00f),
-                          (0x2a8 - e, 0), (0x2b0 - e, 0), (0x2b4, used | 1 << index),
-                          (0x290 - e, tid << 12 | 0xc0000005)], [(hex(a), hex(v)) for a, v in writes]
+        assert writes == [(m.off(0x298) - e, 0x3d2c1b0a), (m.off(0x294) - e, 0x5f4e | 64 << 18),
+                          (m.off(0x2a0) - e, 0xabcde000 | ssn), (m.off(0x290) - e, 0x0000f00f),
+                          (m.off(0x2a8) - e, 0), (m.off(0x2b0) - e, 0), (m.off(0x2b4), used | 1 << index),
+                          (m.off(0x290) - e, tid << 12 | m.ba_enable)], [(hex(a), hex(v)) for a, v in writes]
         cases += 1
     for index, tid, pointer in ((4, 0, INPUT), (0, 16, INPUT), (0, 0, 0)):
         writes.clear()
@@ -325,8 +331,10 @@ def check_block_ack(m):
     m.call('WifiMacPacketBlockAckEnd', 1)
     # Entry 1 holds TID 5: enable bit 31 cleared, state cleared, bit 31 set
     # again, then the whole word cleared
-    assert writes == [(0x290 - 40, 5 << 12 | 0x40000005), (0x2a8 - 40, 0), (0x2b0 - 40, 0),
-                      (0x290 - 40, 5 << 12 | 0xc0000005), (0x290 - 40, 0)], [(hex(a), hex(v)) for a, v in writes]
+    e = m.ba_stride
+    assert writes == [(m.off(0x290) - e, 5 << 12 | (m.ba_enable & 0x7fffffff)), (m.off(0x2a8) - e, 0),
+                      (m.off(0x2b0) - e, 0), (m.off(0x290) - e, 5 << 12 | m.ba_enable),
+                      (m.off(0x290) - e, 0)], [(hex(a), hex(v)) for a, v in writes]
     writes.clear()
     m.call('WifiMacPacketBlockAckEnd', 4)
     assert writes == []
@@ -378,7 +386,7 @@ def check_backoff(m, sent):
         assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1, f'backoff {backoff} AIFSN {aifsn} refused'
         assert m.word(BASE + 0xd68) == 0x10000064 | (aifsn << 24) | (backoff << 12), hex(m.word(BASE + 0xd68))
         m.put(BASE + 0xcb8, 1)
-        m.put(BASE + 0x14e8, 0)
+        m.put(BASE + m.off(0x14e8), 0)
         m.raw |= TX
         m.interrupt()
         assert not m.queued
@@ -398,14 +406,14 @@ def check_rates(m, txdesc, sent):
     wire = len(data) + 4
     for rate in range(43):
         # Bits outside those of the HT setup must be kept.
-        m.put(BASE + 0x14b0, 0xffffffff)
+        m.put(BASE + m.off(0x14b0), 0xffffffff)
         m.put(BASE + 0xd60, 0xffffffff)
-        before = (m.word(BASE + 0x1488), m.word(BASE + 0x14bc), m.word(BASE + 0x14ac))
+        before = (m.word(BASE + m.off(0x1488)), m.word(BASE + m.off(0x14bc)), m.word(BASE + m.off(0x14ac)))
         m.call('WifiMacPacketTx', INPUT, len(data), 1, 0, rate, 7, 2)
         if rate not in RESPONSE:
             assert m.cpu.reg_read(UC_RISCV_REG_A0) == 0, f'rate code {rate:#04x} accepted'
-            assert (m.word(BASE + 0x1488), m.word(BASE + 0x14bc),
-                    m.word(BASE + 0x14ac)) == before
+            assert (m.word(BASE + m.off(0x1488)), m.word(BASE + m.off(0x14bc)),
+                    m.word(BASE + m.off(0x14ac))) == before
             continue
         assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1, f'rate code {rate:#04x} refused'
         response = RESPONSE[rate]
@@ -413,28 +421,28 @@ def check_rates(m, txdesc, sent):
         sgi = rate >= 26
         mcs = rate - (26 if sgi else 16)
         power = rate - 10 if sgi else rate
-        assert m.word(BASE + 0x14bc) == 0x00400004 | (response << 6)
+        assert m.word(BASE + m.off(0x14bc)) == 0x00400004 | (response << 6)
         expected = ((table[power][0] & 0xffffffff) | ((table[response][0] << 16) & 0xffffffff) |
                     ((table[response][1] << 24) & 0xffffffff))
         if ht:
             expected |= (table[power][1] << 8) & 0xffffffff
-            assert m.word(BASE + 0x1488) == (1 << 25) | ((rate & 31) << 12), hex(m.word(BASE + 0x1488))
-            assert m.word(BASE + 0x1494) == mcs | (wire << 8) | 0x07000000 | (sgi << 31), hex(m.word(BASE + 0x1494))
-            assert m.word(BASE + 0x14b0) == 0xffe00000
-            assert m.word(BASE + 0x14b8) == (mcs << 28) | 0x00400000 | wire
+            assert m.word(BASE + m.off(0x1488)) == (1 << 25) | ((rate & 31) << 12), hex(m.word(BASE + m.off(0x1488)))
+            assert m.word(BASE + m.off(0x1494)) == mcs | (wire << 8) | 0x07000000 | (sgi << 31), hex(m.word(BASE + m.off(0x1494)))
+            assert m.word(BASE + m.off(0x14b0)) == 0xffe00000
+            assert m.word(BASE + m.off(0x14b8)) == (mcs << 28) | 0x00400000 | wire
             assert m.word(BASE + 0xd60) == 0x40000000
             queue = 0xc1600000
         else:
-            assert m.word(BASE + 0x1488) == wire | (rate << 12)
-            assert m.word(BASE + 0x14b0) == 0xffffffff
-            assert m.word(BASE + 0x14b8) == 0
+            assert m.word(BASE + m.off(0x1488)) == wire | (rate << 12)
+            assert m.word(BASE + m.off(0x14b0)) == 0xffffffff
+            assert m.word(BASE + m.off(0x14b8)) == 0
             assert m.word(BASE + 0xd60) == 0x7fffffff
             queue = 0xc1200000
-        assert m.word(BASE + 0x14ac) == expected, f'rate code {rate:#04x} power'
+        assert m.word(BASE + m.off(0x14ac)) == expected, f'rate code {rate:#04x} power'
         assert m.word(BASE + 0xd6c) == ((txdesc & 0xfffff) | queue), hex(m.word(BASE + 0xd6c))
         assert m.word(txdesc) == (0xc0000000 | ((len(data) + 12) << 14) | 2048)
         m.put(BASE + 0xcb8, 1)
-        m.put(BASE + 0x14e8, 0)
+        m.put(BASE + m.off(0x14e8), 0)
         m.raw |= TX
         m.interrupt()
         assert not m.queued
@@ -462,11 +470,11 @@ def check_protection(m):
         assert m.cpu.reg_read(UC_RISCV_REG_A0) == 1
         bit31 = m.word(BASE + 0xd60) >> 31
         assert bit31 == rts, f'rate {rate:#04x}: RTS bit {bit31}'
-        assert (m.word(BASE + 0x14bc) >> 6) & 0xff == rts_rate, hex(m.word(BASE + 0x14bc))
-        assert m.word(BASE + 0x14ac) >> 16 == ((table[rts_rate][0] & 0xff) |
+        assert (m.word(BASE + m.off(0x14bc)) >> 6) & 0xff == rts_rate, hex(m.word(BASE + m.off(0x14bc)))
+        assert m.word(BASE + m.off(0x14ac)) >> 16 == ((table[rts_rate][0] & 0xff) |
                                               ((table[rts_rate][1] & 0xff) << 8))
         m.put(BASE + 0xcb8, 1)
-        m.put(BASE + 0x14e8, 0)
+        m.put(BASE + m.off(0x14e8), 0)
         m.raw |= TX
         m.interrupt()
         m.call('WifiMacPacketCheckStatus')
