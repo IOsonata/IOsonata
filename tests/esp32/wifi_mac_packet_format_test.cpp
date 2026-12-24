@@ -440,6 +440,29 @@ int main(void)
 				assert(!WifiMacRateFromUnits((uint8_t)units, &rate) && rate == WIFI_MAC_RATE_11M_SHORT);
 			}
 		}
+		// Data rate of each code: the element units of the legacy rates, both
+		// preambles, then the HT MCS with either guard interval
+		for (k = 0; k < 12; k++)
+		{
+			assert(WifiMacRateBps((WIFI_MAC_RATE)pairs[k][1]) == pairs[k][0] * 500000U);
+		}
+		assert(WifiMacRateBps(WIFI_MAC_RATE_2M_SHORT) == 2000000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_5M5_SHORT) == 5500000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_11M_SHORT) == 11000000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_MCS0) == 6500000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_MCS7) == 65000000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_MCS0_SGI) == 7222222U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_MCS6_SGI) == 65000000U);
+		assert(WifiMacRateBps(WIFI_MAC_RATE_MCS7_SGI) == 72222222U);
+		for (units = 0; units < 256; units++)
+		{
+			assert((WifiMacRateBps((WIFI_MAC_RATE)units) != 0) == WifiMacRateValid((WIFI_MAC_RATE)units));
+		}
+		for (units = 0; units < 8; units++)
+		{
+			assert(WifiMacRateBps((WIFI_MAC_RATE)(WIFI_MAC_RATE_MCS0 + units)) <
+				WifiMacRateBps((WIFI_MAC_RATE)(WIFI_MAC_RATE_MCS0_SGI + units)));
+		}
 	}
 	assert(!WifiMacRxView(nullptr, 100, &view));
 	assert(!WifiMacRxView(data, sizeof(data), nullptr));

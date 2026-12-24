@@ -141,9 +141,11 @@ static void WifiPowerOff(DevIntrf_t *pDev)
 	}
 }
 
-static uint32_t WifiRate(DevIntrf_t *)
+// Data rate of the station while the link is up, as Ethernet gives its
+// negotiated rate
+static uint32_t WifiRate(DevIntrf_t *pDev)
 {
-	return 0;
+	return WifiHandle(pDev) && WifiLinkUp(s_pSta) ? Esp32WifiFrameRate() : 0;
 }
 
 static uint32_t WifiSetRate(DevIntrf_t *pDev, uint32_t)

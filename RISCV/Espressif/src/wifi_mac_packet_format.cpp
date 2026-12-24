@@ -170,6 +170,42 @@ bool WifiMacRateFromUnits(uint8_t Units, WIFI_MAC_RATE *pRate)
 	return true;
 }
 
+uint32_t WifiMacRateBps(WIFI_MAC_RATE Rate)
+{
+	static const uint32_t ht[] = {6500000, 13000000, 19500000, 26000000, 39000000, 52000000,
+		58500000, 65000000};
+
+	switch (Rate)
+	{
+		case WIFI_MAC_RATE_1M:			return 1000000;
+		case WIFI_MAC_RATE_2M:
+		case WIFI_MAC_RATE_2M_SHORT:	return 2000000;
+		case WIFI_MAC_RATE_5M5:
+		case WIFI_MAC_RATE_5M5_SHORT:	return 5500000;
+		case WIFI_MAC_RATE_11M:
+		case WIFI_MAC_RATE_11M_SHORT:	return 11000000;
+		case WIFI_MAC_RATE_6M:			return 6000000;
+		case WIFI_MAC_RATE_9M:			return 9000000;
+		case WIFI_MAC_RATE_12M:			return 12000000;
+		case WIFI_MAC_RATE_18M:			return 18000000;
+		case WIFI_MAC_RATE_24M:			return 24000000;
+		case WIFI_MAC_RATE_36M:			return 36000000;
+		case WIFI_MAC_RATE_48M:			return 48000000;
+		case WIFI_MAC_RATE_54M:			return 54000000;
+		default:						break;
+	}
+	if (Rate >= WIFI_MAC_RATE_MCS0 && Rate <= WIFI_MAC_RATE_MCS7)
+	{
+		return ht[Rate - WIFI_MAC_RATE_MCS0];
+	}
+	if (WifiMacRateShortGi(Rate))
+	{
+		return (uint32_t)((uint64_t)ht[Rate - WIFI_MAC_RATE_MCS0_SGI] * 10U / 9U);
+	}
+
+	return 0;
+}
+
 WIFI_MAC_RATE WifiMacResponseRate(WIFI_MAC_RATE Rate)
 {
 	switch (Rate)

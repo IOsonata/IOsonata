@@ -75,6 +75,8 @@ bool Esp32WifiFrameTxRoom(void);
 // when nothing is in the MAC, as when the frames wait for keys or for the
 // supplicant. True when there is room.
 bool Esp32WifiFrameTxWait(uint32_t TimeoutUs);
+// Rate of the data frames the station sends now, in bits per second
+uint32_t Esp32WifiFrameRate(void);
 bool Esp32WifiFrameManagement(uint8_t Subtype, const uint8_t *pBody, size_t Length,
 	bool Protect);
 // One frame for IP: destination and source addresses, then Length bytes of

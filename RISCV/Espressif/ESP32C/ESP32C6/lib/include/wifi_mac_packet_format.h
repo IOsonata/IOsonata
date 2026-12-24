@@ -128,6 +128,9 @@ bool WifiMacRateShortGi(WIFI_MAC_RATE Rate);
 // element, in units of 500 kb/s without the basic bit 7. DSSS and CCK rates
 // are given with the long preamble. False for any other value.
 bool WifiMacRateFromUnits(uint8_t Units, WIFI_MAC_RATE *pRate);
+// Data rate of a rate code in bits per second, 0 for an invalid code. HT
+// rates with the short guard interval are 10/9 of the long one, rounded down.
+uint32_t WifiMacRateBps(WIFI_MAC_RATE Rate);
 // Rate of the control response (ACK) to a frame sent at Rate: the highest
 // mandatory rate of the same modulation not above Rate, as C6
 // mac_tx_get_rts_rate. Short preamble answers with short preamble. An HT

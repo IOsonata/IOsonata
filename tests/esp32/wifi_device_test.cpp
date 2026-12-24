@@ -29,6 +29,10 @@ static WifiEvtData_t s_EventData;
 static WIFI_EVT s_Event;
 static int s_Context;
 static Wifi s_Wifi;
+static int64_t s_Time;
+static unsigned s_Inits;
+static unsigned s_Shutdowns;
+static DevIntrfEvtHandler_t s_InitEvtCB;
 
 static bool Link(NetIntrfDev_t *pDev)
 {
@@ -48,8 +52,16 @@ bool Esp32WifiStationInit(NetIntrfDev_t *pDev, const WifiCfg_t *pCfg, Esp32WifiN
 	s_Device = pDev;
 	s_Config = *pCfg;
 	s_Notify = Notify;
+	s_Inits++;
+	s_InitEvtCB = pCfg->EvtCB;
 	pDev->LinkUp = Link;
 	pDev->DevIntrf.EvtCB = pCfg->EvtCB;
+	if (s_InitError == 0)
+	{
+		// The station attaches the frame interface last
+		pDev->PollLink = nullptr;
+		pDev->DevIntrf.pDevData = pDev;
+	}
 	s_Status = {s_InitError, 0, s_InitError == 0,
 		s_InitError == 0 || s_RetainOnFailure};
 	return s_InitError == 0;
@@ -66,7 +78,15 @@ bool Esp32WifiStationShutdown(NetIntrfDev_t *pDev)
 	}
 	s_Status.bOwned = false;
 	s_Link = false;
+	s_Shutdowns++;
+	pDev->DevIntrf.EvtCB = nullptr;
+	pDev->DevIntrf.pDevData = nullptr;
 	return true;
+}
+
+int64_t Esp32WifiTime(void)
+{
+	return s_Time;
 }
 
 Esp32WifiStationStatus_t Esp32WifiStationStatus(void)
@@ -132,6 +152,142 @@ static void Event(WifiDev_t *pDev, WIFI_EVT Event, const WifiEvtData_t *pData, v
 	s_Event = Event;
 	s_EventData = *pData;
 	s_Events++;
+}
+
+static int IpEvent(DevIntrf_t *, DEVINTRF_EVT, uint8_t *, int)
+{
+	return 0;
+}
+
+static int AppEvent(DevIntrf_t *, DEVINTRF_EVT, uint8_t *, int)
+{
+	return 0;
+}
+
+// The station joins the access point of WifiCfg_t at Init and PollLink joins
+// it again, as an Ethernet driver brings its link up without the application
+static void JoinChecks(void)
+{
+	WifiCfg_t cfg = {0, "CA", AppEvent, Event, &s_Context, {}};
+	WifiDev_t *dev = s_Wifi;
+	WifiEvtData_t data = {};
+	unsigned commands;
+	unsigned inits;
+	unsigned shutdowns;
+	int64_t wait;
+	int i;
+
+	memcpy(cfg.Network.Ssid, "example", 8);
+	memcpy(cfg.Network.Password, "1234567", 8);
+	cfg.Network.Security = WIFI_SECURITY_WPA2_PSK;
+	// An access point WifiConnect would refuse is refused before the station
+	inits = s_Inits;
+	assert(!s_Wifi.Init(cfg) && s_Inits == inits && !s_Wifi.Status().bOwned);
+	memcpy(cfg.Network.Password, "password", 9);
+	commands = s_Commands;
+	s_Time = 1000;
+	assert(s_Wifi.Init(cfg) && s_Inits == inits + 1);
+	memset(&cfg.Network.Password, 0, sizeof(cfg.Network.Password));
+	assert(s_Commands == commands + 1 && !strcmp(s_Network.Ssid, "example"));
+	assert(!strcmp(s_Network.Password, "password"));
+	assert(dev->PollLink && dev->DevIntrf.Reset && dev->DevIntrf.PowerOff);
+	// Nothing to do while the station connects, nor with the link up
+	s_Wifi.PollLink();
+	assert(s_Commands == commands + 1);
+	s_Link = true;
+	s_Notify(WIFI_EVT_CONNECTED, &data, sizeof(data), nullptr);
+	s_Time += 100000000;
+	s_Wifi.PollLink();
+	assert(s_Commands == commands + 1);
+
+	// After each failure or loss the wait before the next attempt doubles,
+	// from 2 s up to 60 s
+	s_Link = false;
+	wait = 2000000;
+	for (i = 0; i < 8; i++)
+	{
+		commands = s_Commands;
+		s_Notify(WIFI_EVT_DISCONNECTED, &data, sizeof(data), nullptr);
+		assert(s_Event == WIFI_EVT_DISCONNECTED);
+		s_Time += wait - 1;
+		s_Wifi.PollLink();
+		assert(s_Commands == commands);
+		s_Time += 1;
+		s_Wifi.PollLink();
+		assert(s_Commands == commands + 1 && !strcmp(s_Network.Password, "password"));
+		s_Wifi.PollLink();
+		assert(s_Commands == commands + 1);
+		wait = wait * 2 > 60000000 ? 60000000 : wait * 2;
+	}
+	// A connection brings the wait back to 2 s
+	s_Link = true;
+	s_Notify(WIFI_EVT_CONNECTED, &data, sizeof(data), nullptr);
+	s_Link = false;
+	commands = s_Commands;
+	s_Notify(WIFI_EVT_DISCONNECTED, &data, sizeof(data), nullptr);
+	s_Time += 2000000;
+	s_Wifi.PollLink();
+	assert(s_Commands == commands + 1);
+	// A join the station refuses waits as a failure does
+	s_Notify(WIFI_EVT_DISCONNECTED, &data, sizeof(data), nullptr);
+	s_CommandError = -1;
+	s_Time += 60000000;
+	s_Wifi.PollLink();
+	assert(s_Commands == commands + 2 && s_Wifi.Status().Error == -1);
+	s_Wifi.PollLink();
+	assert(s_Commands == commands + 2);
+	s_CommandError = 0;
+	s_Time += 60000000;
+	s_Wifi.PollLink();
+	assert(s_Commands == commands + 3 && s_Wifi.Status().Error == 0);
+
+	// A station stopped by an error starts again after the wait, with the
+	// event callback IP put on the interface, and joins
+	dev->DevIntrf.EvtCB = IpEvent;
+	s_Status.Error = -6;
+	inits = s_Inits;
+	shutdowns = s_Shutdowns;
+	commands = s_Commands;
+	s_Time += 60000000;
+	s_Wifi.PollLink();
+	assert(s_Shutdowns == shutdowns + 1 && s_Inits == inits + 1 && s_InitEvtCB == IpEvent);
+	assert(dev->DevIntrf.EvtCB == IpEvent && dev->PollLink && s_Commands == commands + 1);
+	assert(s_Wifi.Status().bReady && s_Wifi.Status().Error == 0);
+	// A start that fails is tried again after the wait, with the same callback
+	s_Status.Error = -100;
+	s_InitError = 23;
+	s_Time += 60000000;
+	s_Wifi.PollLink();
+	assert(!s_Wifi.Status().bOwned && s_Inits == inits + 2);
+	s_Wifi.PollLink();
+	assert(s_Inits == inits + 2);
+	s_InitError = 0;
+	s_Time += 60000000;
+	s_Wifi.PollLink();
+	assert(s_Wifi.Status().bReady && s_Inits == inits + 3 && s_InitEvtCB == IpEvent);
+	assert(dev->DevIntrf.EvtCB == IpEvent && s_Commands == commands + 2);
+
+	// Reset closes and starts again at once, keeping the callback, as Ethernet
+	DeviceIntrfReset(&dev->DevIntrf);
+	assert(s_Inits == inits + 4 && s_InitEvtCB == IpEvent && s_Commands == commands + 3);
+
+	// Close clears the copy of the configuration: nothing more to join
+	assert(s_Wifi.Close());
+	commands = s_Commands;
+	inits = s_Inits;
+	s_Time += 60000000;
+	s_Wifi.PollLink();
+	assert(s_Commands == commands && s_Inits == inits);
+
+	// Without an access point the application connects: no join, no restart
+	cfg = {0, "CA", AppEvent, Event, &s_Context, {}};
+	assert(s_Wifi.Init(cfg) && s_Commands == commands);
+	s_Status.Error = -6;
+	s_Time += 60000000;
+	s_Wifi.PollLink();
+	assert(s_Commands == commands && s_Inits == inits + 1);
+	s_Status.Error = 0;
+	assert(s_Wifi.Close());
 }
 
 int main()
@@ -260,6 +416,7 @@ int main()
 	base->PowerOff();
 	assert(!s_Wifi.Status().bOwned);
 	WifiDeviceCCheck(&cfg);
-	puts("Portable Wi-Fi C/C++ API, events, ownership and failure checks PASS");
+	JoinChecks();
+	puts("Portable Wi-Fi C/C++ API, events, ownership, failure, join and restart checks PASS");
 	return 0;
 }
