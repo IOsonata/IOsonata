@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@example	coap_generic.cpp
+@example	coap_client.cpp
 
 @brief	CoAP client on Ethernet, Wi-Fi or LTE.
 
@@ -733,7 +733,7 @@ int main()
 	AppEvtHandlerInit(g_AppEvtHandlerQueMem, sizeof(g_AppEvtHandlerQueMem));
 	s_Uart.Init(s_UartCfg);
 	SysLogInit(SysLogGet(), &s_LogCfg, (DevIntrf_t *)s_Uart, 0, nullptr, 0);
-	SysLogPrintf(SysLogGet(), "Generic CoAP over %s UDP\r\n", s_NetName);
+	SysLogPrintf(SysLogGet(), "CoAP over %s UDP\r\n", s_NetName);
 	SysLogPrintf(SysLogGet(), COAP_DEMO_PUBLIC_TEST ?
 		"Profile: public read-only GET\r\n" : "Profile: eight-step helper validation\r\n");
 #ifdef COAP_DEMO_RNG

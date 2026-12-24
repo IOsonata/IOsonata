@@ -36,9 +36,9 @@
 			<locationURI>PARENT-1-PROJECT_LOC/src/board.h</locationURI>
 		</link>
 		<link>
-			<name>src/coap_generic.cpp</name>
+			<name>src/coap_client.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-7-PROJECT_LOC/exemples/net/coap_generic.cpp</locationURI>
+			<locationURI>PARENT-7-PROJECT_LOC/exemples/net/coap_client.cpp</locationURI>
 		</link>
 	</linkedResources>
 </projectDescription>

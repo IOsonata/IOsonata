@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
  * Network start, pump, readiness, modem TLS provisioning, LTE radio-off test
- * and native TLS console time of the actual generic examples, with host
- * substitutes of the library (generic_net_host.h). The socket peer answers as
- * an MQTT broker. Built per network (generic_stubs/board.h) and per example;
+ * and native TLS console time of the actual MQTT and CoAP clients, with host
+ * substitutes of the library (client_host.h). The socket peer answers as
+ * an MQTT broker. Built per network (client_stubs/board.h) and per example;
  * one scenario per run. No hardware, radio or network is used.
  */
 #include <assert.h>
@@ -13,13 +13,13 @@
 #include <string>
 #include <vector>
 #define main ExampleMain
-#ifdef GENERIC_TEST_COAP
-#include "../../exemples/net/coap_generic.cpp"
+#ifdef CLIENT_TEST_COAP
+#include "../../exemples/net/coap_client.cpp"
 #else
-#include "../../exemples/net/mqtt_generic.cpp"
+#include "../../exemples/net/mqtt_client.cpp"
 #endif
 #undef main
-#include "generic_net_host.h"
+#include "client_host.h"
 
 class TestRngEngine : public RngEngine
 {
@@ -80,7 +80,7 @@ static int PeerRead(DevIntrf_t *, uint8_t *pData, int Len)
 	return n;
 }
 
-#ifndef GENERIC_TEST_COAP
+#ifndef CLIENT_TEST_COAP
 static uint16_t s_PeerId = 0x7000;
 
 static void PeerSend(const std::vector<uint8_t> &Bytes)
@@ -148,7 +148,7 @@ static int PeerWrite(DevIntrf_t *, const uint8_t *pData, int Len)
 	assert(!s_TestInterrupt && s_TestOpen);
 	s_TestWrites++;
 	s_PeerOut.insert(s_PeerOut.end(), pData, pData + Len);
-#ifndef GENERIC_TEST_COAP
+#ifndef CLIENT_TEST_COAP
 	Broker();
 #else
 	s_PeerOut.clear();
@@ -200,7 +200,7 @@ void SockIntrfClose(SockIntrfDev_t *pDev)
 #ifdef MQTT_DEMO_TLS_SERVER_NAME
 static const uint8_t s_TestCaDer[] = {0x30, 0x00};
 const X509Cert_t g_NetDemoTlsTrustAnchors[] = {{s_TestCaDer, sizeof(s_TestCaDer)}};
-#ifdef GENERIC_TEST_NO_CA
+#ifdef CLIENT_TEST_NO_CA
 const uint32_t g_NetDemoTlsTrustAnchorCount = 0;
 #else
 const uint32_t g_NetDemoTlsTrustAnchorCount = 1;
@@ -275,7 +275,7 @@ static bool Logged(const char *pText)
 	return s_TestLog.find(pText) != std::string::npos;
 }
 
-#ifndef GENERIC_TEST_COAP
+#ifndef CLIENT_TEST_COAP
 // Pump passes from Now, time moving on with what the passes take
 static void Pumps(uint32_t Now, unsigned Count)
 {
@@ -297,7 +297,7 @@ static void Pumps(uint32_t Now, unsigned Count)
 static void Start()
 {
 	TestHostReset();
-#ifdef GENERIC_TEST_WIFI
+#ifdef CLIENT_TEST_WIFI
 	// The ESP32 timers have one trigger
 	s_TestTriggers = 1;
 #endif
@@ -329,7 +329,7 @@ static void ExpectStarted(const char *pTrace)
 static void ExpectStopped(const char *pTrace, const char *pReason)
 {
 	assert(s_TestTrace == pTrace && !TestPumpTrigger() && Logged(pReason));
-#ifdef GENERIC_TEST_COAP
+#ifdef CLIENT_TEST_COAP
 	assert(Logged("CoAP not started"));
 #else
 	assert(Logged("MQTT not started"));
@@ -357,7 +357,7 @@ static void ExpectOpen()
 #else
 	assert(s_TestSockCfg.Timeout == 10000U);
 #endif
-#if defined(GENERIC_TEST_COAP)
+#if defined(CLIENT_TEST_COAP)
 	assert(s_TestSockCfg.Proto == SOCKINTRF_PROTO_UDP && s_TestSockCfg.SecTag == -1);
 #elif defined(MQTT_DEMO_TLS_SEC_TAG)
 	assert(s_TestSockCfg.Proto == SOCKINTRF_PROTO_TLS && s_TestSockCfg.SecTag == MQTT_DEMO_TLS_SEC_TAG);
@@ -408,7 +408,7 @@ static void ScenarioStart()
 #endif
 	assert(s_TestOpens == 1 && s_pIntrf == &s_Socket);
 	ExpectOpen();
-#ifndef GENERIC_TEST_COAP
+#ifndef CLIENT_TEST_COAP
 	Pumps(s_TestNow, 16);
 	assert(Logged("MQTT subscribed") && Logged("MQTT QoS 1 echo checked 1"));
 #endif
@@ -432,7 +432,7 @@ static void ScenarioStart()
 #endif
 	s_TestReady = true;
 	now = s_TestNow;
-#ifdef GENERIC_TEST_COAP
+#ifdef CLIENT_TEST_COAP
 	TestPumpAt(now + COAP_DEMO_RECOVERY_MS - 1U);
 	assert(s_TestOpens == 1);
 	TestPumpAt(now + COAP_DEMO_RECOVERY_MS);
@@ -444,7 +444,7 @@ static void ScenarioStart()
 	assert(Logged("MQTT QoS 1 echo checked 2, failures=1"));
 #endif
 	assert(s_TestOpens == 2 && s_pIntrf == &s_Socket);
-	puts("Generic setup: network start, pump queue and coalescing, readiness, loss and return PASS");
+	puts("Client setup: network start, pump queue and coalescing, readiness, loss and return PASS");
 }
 
 // A network that does not start stops the example before the pump
@@ -462,7 +462,7 @@ static void ScenarioNetFailure()
 	assert(ExampleMain() == 0);
 	ExpectStopped("net;ip;", "IP initialization failed");
 #endif
-	puts("Generic setup: failed network start stops before the pump PASS");
+	puts("Client setup: failed network start stops before the pump PASS");
 }
 
 #ifdef MQTT_DEMO_TLS_SEC_TAG
@@ -676,7 +676,7 @@ static void ScenarioNative()
 
 	Start();
 	assert(ExampleMain() == 0);
-#ifdef GENERIC_TEST_NO_CA
+#ifdef CLIENT_TEST_NO_CA
 	assert(s_TestNetInits == 0 && !TestPumpTrigger() && Logged("configuration missing"));
 	puts("Native TLS setup: missing CA stops before the network start PASS");
 	return;

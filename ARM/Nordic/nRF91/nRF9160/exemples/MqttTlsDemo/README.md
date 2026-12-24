@@ -1,6 +1,6 @@
 # MqttTlsDemo: Nordic Thingy:91 or nRF9160 DK
 
-This project runs the shared `exemples/net/mqtt_generic.cpp` application over
+This project runs the shared `exemples/net/mqtt_client.cpp` application over
 an nRF91 modem TLS 1.2 socket. The example stores the CA with the radio off,
 then opens the socket with CA-chain and hostname verification before giving
 it to the existing MQTT client. The MQTT implementation and
@@ -11,7 +11,7 @@ the modem TLS profile, peer and credential tag; it contains no protocol code.
 The project also links the public demonstration CA declaration and data in
 `exemples/net/net_demo_tls_ca.h` and `net_demo_tls_ca.cpp`.
 
-See the [generic protocol example guide](../../../../../../docs/network-protocol-examples.md#mqtt-over-modem-tls)
+See the [MQTT and CoAP example guide](../../../../../../docs/network-protocol-examples.md#mqtt-over-modem-tls)
 for the shared credential setup, verification limits and test procedure.
 
 ## Build and connect

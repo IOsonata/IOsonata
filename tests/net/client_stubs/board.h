@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * Host board of generic_setup_test.cpp only. The network is LTE with
- * GENERIC_TEST_LTE, the Wi-Fi station on timers of one trigger with
- * GENERIC_TEST_WIFI, Ethernet otherwise.
+ * Host board of client_setup_test.cpp only. The network is LTE with
+ * CLIENT_TEST_LTE, the Wi-Fi station on timers of one trigger with
+ * CLIENT_TEST_WIFI, Ethernet otherwise.
  */
-#ifndef __GENERIC_TEST_BOARD_H__
-#define __GENERIC_TEST_BOARD_H__
+#ifndef __CLIENT_TEST_BOARD_H__
+#define __CLIENT_TEST_BOARD_H__
 
 #define UART_DEVNO				0
 #define UART_PINS	{ \
@@ -26,23 +26,23 @@
 #define COAP_DEMO_INTERVAL		10000U
 #define COAP_DEMO_PROBING_RATE	0U
 
-#if defined(GENERIC_TEST_LTE)
+#if defined(CLIENT_TEST_LTE)
 #define LTE_TIMER_DEVNO			0
 #define LTE_DEMO_APN			nullptr
 #define LTE_DEMO_RAT			LTE_RAT_LTEM
 #define LTE_DEMO_RAT_PREF		LTE_RAT_NONE
-#ifdef GENERIC_TEST_MODEM_TLS
+#ifdef CLIENT_TEST_MODEM_TLS
 #define MQTT_DEMO_TLS_SEC_TAG	42420
-#ifdef GENERIC_TEST_NO_CA
+#ifdef CLIENT_TEST_NO_CA
 #define MQTT_DEMO_TLS_CA_CERT	nullptr
 #else
 #define MQTT_DEMO_TLS_CA_CERT	"-----BEGIN CERTIFICATE-----\nFIXTURE\n-----END CERTIFICATE-----\n"
 #endif
-#ifdef GENERIC_TEST_REPLACE_CA
+#ifdef CLIENT_TEST_REPLACE_CA
 #define MQTT_DEMO_TLS_REPLACE_CA	1
 #endif
 #endif
-#elif defined(GENERIC_TEST_WIFI)
+#elif defined(CLIENT_TEST_WIFI)
 #define WIFI_DEVNO				0
 #define IP_TIMER_DEVNO			1
 #define MQTT_DEMO_PUMP_TIMER_DEVNO	0
@@ -53,7 +53,7 @@
 #define ETHERNET_PHY_ADDR		0
 #define IP_TIMER_DEVNO			9
 #endif
-#ifdef GENERIC_TEST_NATIVE_TLS
+#ifdef CLIENT_TEST_NATIVE_TLS
 #define MQTT_DEMO_TLS_SERVER_NAME	"server.example"
 #endif
 

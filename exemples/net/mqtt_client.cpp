@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@example	mqtt_generic.cpp
+@example	mqtt_client.cpp
 
 @brief	MQTT QoS 1 echo on Ethernet, Wi-Fi or LTE.
 
@@ -1212,7 +1212,7 @@ int main()
 	AppEvtHandlerInit(g_AppEvtHandlerQueMem, sizeof(g_AppEvtHandlerQueMem));
 	s_Uart.Init(s_UartCfg);
 	SysLogInit(SysLogGet(), &s_LogCfg, (DevIntrf_t *)s_Uart, 0, nullptr, 0);
-	SysLogPrintf(SysLogGet(), "Generic MQTT QoS 1 echo through %s\r\n", s_NetName);
+	SysLogPrintf(SysLogGet(), "MQTT QoS 1 echo through %s\r\n", s_NetName);
 #ifdef MQTT_DEMO_RNG
 	s_pRng = MQTT_DEMO_RNG();
 #endif

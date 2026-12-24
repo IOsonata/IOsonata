@@ -130,7 +130,7 @@ The exact ordering of network and clock messages depends on when the console
 connects. A successful session should include:
 
 ```text
-Generic MQTT QoS 1 echo through Ethernet
+MQTT QoS 1 echo through Ethernet
 Native TLS waiting for UTC: time <Unix seconds>
 Ethernet started, waiting for IPv4
 TLS UTC set from console
@@ -161,7 +161,7 @@ From the repository root:
 ```sh
 python3 tests/net/run_native_tls_demo.py
 python3 tests/net/run_tls_cert.py
-python3 tests/net/run_generic_demo.py
+python3 tests/net/run_net_clients.py
 python3 tests/net/run_mqtt_tls_demo.py
 ```
 
@@ -178,4 +178,4 @@ change. The earlier H753 PSK tests and nRF91 modem TLS results apply to those
 profiles. Full protocol restrictions are in
 [networking.md](../../../../../../docs/networking.md); shared application and
 medium selection are in the
-[generic example guide](../../../../../../docs/network-protocol-examples.md).
+[MQTT and CoAP example guide](../../../../../../docs/network-protocol-examples.md).

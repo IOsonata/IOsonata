@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * Access point of the Wi-Fi runs of generic_setup_test.cpp only.
+ * Access point of the Wi-Fi runs of client_setup_test.cpp only.
  */
 #ifndef __WIFI_CONFIG_H__
 #define __WIFI_CONFIG_H__

@@ -120,8 +120,8 @@ The consoles use 1000000 baud, 8N1 and no flow control. The nRF9160 projects als
 provide an nRF9160 DK pin selection. The nRF91x1 projects follow that target's
 existing LteUdp settings, including `NRF9120_XXAA`, its `nrf9120` linker script
 and hard-float modem library. The maintainer's nRF91x1 hardware results for
-`LteMqttDemo` and the new generic `MqttDemo` and `CoapDemo` are recorded in the
-[generic example guide](network-protocol-examples.md#validation-status).
+`LteMqttDemo` and the new `MqttDemo` and `CoapDemo` are recorded in the
+[MQTT and CoAP example guide](network-protocol-examples.md#validation-status).
 No fresh automated ARM compile/link result is claimed.
 
 ## Layers and memory
@@ -386,11 +386,12 @@ no Timer device or hardware alarm and adds no timer callback to a peripheral
 driver. The key exchange has no timer of its own; the station's handshake
 deadline covers it. IP and application
 reporting retain their existing shared Timer device. The C6 exposes only
-trigger 0 on each Timer. Station, MQTT and CoAP examples use its device event
-callback alongside IP's trigger callback, and resume an application tick on
-the same trigger when IP releases it. They do not request trigger 1 or allocate an
-additional Timer device. The generic MQTT/CoAP setup keeps its separate
-application trigger on timers that provide more than one.
+trigger 0 on each Timer. The station example uses its device event callback
+alongside IP's trigger callback, and resumes an application tick on the same
+trigger when IP releases it. The web server, MQTT and CoAP examples give their
+20 ms pump a second Timer (`HTTP_DEMO_PUMP_TIMER_DEVNO`,
+`MQTT_DEMO_PUMP_TIMER_DEVNO`, `COAP_DEMO_PUMP_TIMER_DEVNO`); on a timer with
+more than one trigger they use trigger 1 of the IP timer.
 
 While scanning, connecting or connected, `WifiCheckStatus` keeps the existing
 foreground queue active. This detects an absent AP even when radio interrupts
@@ -590,7 +591,7 @@ keep controller access in the MCU ports.
 The separate `MqttTlsDemo` projects for
 [nRF9160](../ARM/Nordic/nRF91/nRF9160/exemples/MqttTlsDemo/README.md) and
 [nRF91x1](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttTlsDemo/README.md) run the
-shared `exemples/net/mqtt_generic.cpp` application over the modem's TLS 1.2
+shared `exemples/net/mqtt_client.cpp` application over the modem's TLS 1.2
 socket at `test.mosquitto.org:8883`. Setup requires CA-chain and hostname
 verification before exposing the connected `DeviceIntrf` to MQTT. The shared
 protocol source is unchanged, and there is no plaintext fallback.
@@ -604,7 +605,7 @@ This provides server authentication without a client certificate or MQTT
 account login. Nordic documents that modem firmware `mfw_nrf9160_1.2.8` and
 `mfw_nrf91x1_2.0.1` do not enforce server certificate expiry; this profile does
 not add validity-date checking. The
-[generic example guide](network-protocol-examples.md#mqtt-over-modem-tls)
+[MQTT and CoAP example guide](network-protocol-examples.md#mqtt-over-modem-tls)
 records the exact settings, CA origin/fingerprint, Nordic references,
 credential lifecycle and negative-test procedure. Native TLS 1.3 PSK/certificate profiles and
 plaintext CoAP remain separate.
@@ -638,7 +639,7 @@ other dumps and summaries are also incomplete. Full payload equality,
 publication origin and the console truncation cause remain unestablished.
 No PC observer result has been supplied.
 
-The generic example now separately logs and counts a non-retained exact-topic
+The MQTT client example now separately logs and counts a non-retained exact-topic
 QoS 0 copy only when its complete payload matches the current payload and
 that QoS 1 exchange has already completed. It does not count the copy as a
 checked echo or allow it to satisfy an outstanding exchange. A new publication
@@ -812,12 +813,12 @@ verification failures separately from TLS record/protocol errors.
 The new
 [MqttCertDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttCertDemo/README.md)
 project runs the unchanged shared MQTT protocol over this TLS profile and
-H753 Ethernet TCP. Its generic setup pumps TLS in the foreground and waits
+H753 Ethernet TCP. The MQTT client example pumps TLS in the foreground and waits
 for authentication before MQTT initialization. It uses a generated local
 P-256 CA/server certificate and runtime UTC provisioning through the physical
 console. A missing CA header or missing UTC prevents connection startup;
-there is no plaintext or time-validation fallback. The generic setup can also
-layer native TLS over the selected LTE TCP or custom stream implementation.
+there is no plaintext or time-validation fallback. The example layers native
+TLS over LTE TCP and Wi-Fi TCP the same way.
 Both nRF91 library projects include native TLS/X.509 source links, while their
 existing `MqttTlsDemo` projects continue selecting modem TLS.
 
@@ -1238,14 +1239,14 @@ recovery and 10-second request spacing. The default target is `nrf9160`;
 passed at O0/O2 with ASan/UBSan. These use substitutes for target hardware.
 The implementation environment could not resolve the public endpoints, so
 those host checks did not establish public reachability. A subsequent
-maintainer run of the new generic `CoapDemo` on nRF91x1 with modem firmware
+maintainer run of the new `CoapDemo` on nRF91x1 with modem firmware
 `mfw_nrf91x1_2.0.1` registered on roaming LTE-M and reached 100 checked public
 GET responses from `coap.me:5683` over plaintext UDP with `failures=0`.
 The configured interval was 10000 milliseconds. Printed checkpoints at 1 and
 every 10 responses through 100 each reported 2.05 Content and 66 payload
 bytes; elapsed timestamps and packet/retransmission statistics were not
 supplied. See the
-[generic example hardware record](network-protocol-examples.md#hardware-evidence-for-the-generic-coap-example).
+[CoAP client hardware record](network-protocol-examples.md#hardware-evidence-for-the-coap-client-example).
 This repeated public GET check does not establish the controlled-helper
 exercise, deliberate loss/recovery behavior or long-run stability. No fresh
 automated ARM compile/link validation is claimed.

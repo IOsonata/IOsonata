@@ -1,12 +1,12 @@
 # MqttDemo: Nordic Thingy:91 or nRF9160 DK
 
 This project runs the new shared MQTT application in
-`exemples/net/mqtt_generic.cpp`. The example starts the network
+`exemples/net/mqtt_client.cpp`. The example starts the network
 `src/board.h` picks, opens its socket once `SockIntrfReady()` is true and gives
 it to the shared protocol client; `src/board.h` contains configuration only.
 The same application source runs on Ethernet, the Wi-Fi station and LTE.
 
-See the [generic protocol example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
+See the [MQTT and CoAP example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
 public peers, custom interfaces and the shared checks. The earlier LTE and
 Ethernet examples remain separate projects.
 
@@ -84,7 +84,7 @@ guide.
 Run the new host checks from the repository root:
 
 ```sh
-python3 tests/net/run_generic_demo.py --protocol mqtt --target nrf9160
+python3 tests/net/run_net_clients.py --protocol mqtt --target nrf9160
 ```
 
 The host checks use substitutes for hardware and do not replace an ARM

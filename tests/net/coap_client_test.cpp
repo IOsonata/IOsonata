@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * Actual generic CoAP example over substitute sockets: two independent
+ * Actual CoAP client example over substitute sockets: two independent
  * datagram peers stand behind the socket. Network, timers, console and event
  * queue are host substitutes; no radio, modem or Ethernet hardware runs.
  */
@@ -10,10 +10,10 @@
 #include <deque>
 #include <string>
 #include <vector>
-#define main CoapGenericMain
-#include "../../exemples/net/coap_generic.cpp"
+#define main CoapClientMain
+#include "../../exemples/net/coap_client.cpp"
 #undef main
-#include "generic_net_host.h"
+#include "client_host.h"
 
 class DemoRng : public RngEngine
 {
@@ -731,7 +731,7 @@ static void Startup()
 
 	Reset(0);
 	TestHostReset();
-	assert(CoapGenericMain() == 0 && s_OpenCalls == 0);
+	assert(CoapClientMain() == 0 && s_OpenCalls == 0);
 	if (!host || !host[0])
 	{
 		assert(s_TestNetInits == 0 && !TestPumpTrigger());
@@ -757,22 +757,22 @@ static void Startup()
 	Reset(0);
 	TestHostReset();
 	s_TestRng.Works = false;
-	assert(CoapGenericMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
+	assert(CoapClientMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
 	assert(s_TestLog.find("RNG initialization failed") != std::string::npos);
 	Reset(0);
 	TestHostReset();
 	s_TestTimerWorks = false;
-	assert(CoapGenericMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
+	assert(CoapClientMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
 	assert(s_TestLog.find("Timer initialization failed") != std::string::npos);
 	Reset(0);
 	TestHostReset();
 	s_TestNetWorks = false;
-	assert(CoapGenericMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
+	assert(CoapClientMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
 	assert(s_TestLog.find("CoAP not started") != std::string::npos);
 	Reset(0);
 	TestHostReset();
 	s_TestTriggerWorks = false;
-	assert(CoapGenericMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
+	assert(CoapClientMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
 	assert(s_TestLog.find("Timer trigger failed") != std::string::npos);
 }
 
@@ -783,7 +783,7 @@ int main()
 	Startup();
 	if (!host || !host[0])
 	{
-		puts("Generic CoAP empty host: network remains stopped PASS");
+		puts("CoAP client empty host: network remains stopped PASS");
 		return 0;
 	}
 	CompletedSwitch();
@@ -805,7 +805,7 @@ int main()
 		HelperProfile();
 	}
 	puts(COAP_DEMO_PUBLIC_TEST ?
-		"Generic CoAP public GET: two peers, switching, recovery and datagrams PASS" :
-		"Generic CoAP helper: all steps, two peers, switching and pacing PASS");
+		"CoAP client public GET: two peers, switching, recovery and datagrams PASS" :
+		"CoAP client helper: all steps, two peers, switching and pacing PASS");
 	return 0;
 }

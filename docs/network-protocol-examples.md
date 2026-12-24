@@ -1,7 +1,7 @@
-# Generic MQTT and CoAP examples
+# MQTT and CoAP client examples
 
-`MqttDemo`, `MqttTlsDemo` and `MqttCertDemo` run `exemples/net/mqtt_generic.cpp`;
-`CoapDemo` runs `exemples/net/coap_generic.cpp`. Each example is one source, as
+`MqttDemo`, `MqttTlsDemo` and `MqttCertDemo` run `exemples/net/mqtt_client.cpp`;
+`CoapDemo` runs `exemples/net/coap_client.cpp`. Each example is one source, as
 the web server `exemples/net/http_server.cpp` is: it starts the network that
 `board.h` picks, opens its socket once `SockIntrfReady()` is true and gives it
 to the shared MQTT or CoAP client as a `DeviceIntrf *`. The protocol code does
@@ -26,8 +26,8 @@ project for shared native TLS 1.3 server certificates over Ethernet TCP.
 
 | File | Responsibility |
 | --- | --- |
-| `exemples/net/mqtt_generic.cpp` | Network start, MQTT identity, subscription, publication, payload checks and session recovery; TLS of the modem or of IOsonata |
-| `exemples/net/coap_generic.cpp` | Network start, CoAP public GET or controlled-helper requests, response checks and exchange recovery |
+| `exemples/net/mqtt_client.cpp` | Network start, MQTT identity, subscription, publication, payload checks and session recovery; TLS of the modem or of IOsonata |
+| `exemples/net/coap_client.cpp` | Network start, CoAP public GET or controlled-helper requests, response checks and exchange recovery |
 | Target `src/board.h` | Pins, network selection, timers, RNG provider and peer configuration |
 
 `MqttTlsDemo` also links `exemples/net/net_demo_tls_ca.h` and
@@ -308,7 +308,7 @@ detailed diagnostics and does not identify the rejected packet.
 ### MQTT over modem TLS
 
 The separate `MqttTlsDemo` projects for nRF9160 and nRF91x1 select the modem's
-TLS 1.2 socket. They link the same `mqtt_generic.cpp` and shared MQTT client
+TLS 1.2 socket. They link the same `mqtt_client.cpp` and shared MQTT client
 as `MqttDemo`. The example stores the CA, then opens and authenticates the
 stream before MQTT starts on it; the modem does the TLS. Existing plaintext
 example settings remain available.
@@ -535,8 +535,8 @@ The new project's README contains full configuration, storage and hardware
 checks. The example allocates 8192-byte handshake and 12288-byte
 transcript work buffers in addition to the TLS context. It logs
 `TLS 1.3, CA/hostname/time verified` only after authentication, then uses the
-same MQTT subscription, PUBACK/echo checks and retry policy as the other generic
-MQTT projects. A failed TLS attempt reports both `error` and `certificate_error`.
+same MQTT subscription, PUBACK/echo checks and retry policy as the other MQTT
+projects. A failed TLS attempt reports both `error` and `certificate_error`.
 
 The native selection works over LTE TCP and Wi-Fi TCP as well as Ethernet;
 the library and application must include the shared TLS/X.509 files, trust
@@ -643,12 +643,12 @@ The examples became self-contained on December 24, 2026: the network start
 moved from `net_demo.cpp` into each example, and the library took over the
 socket end at a loss of LTE registration and the modem restart after a fault.
 The host checks were rewritten with library substitutes
-(`tests/net/generic_stubs/generic_net_host.h`) and passed at O0/O2 with
+(`tests/net/client_stubs/client_host.h`) and passed at O0/O2 with
 ASan/UBSan:
 
 | Runner | Checks |
 | --- | --- |
-| `run_generic_demo.py` | MQTT and CoAP protocol tests over two substitute socket peers, with the actual board headers of nRF9160, nRF91x1, STM32H753 and ESP32-C6, CoAP public and helper profiles, empty host; `generic_setup_test.cpp` for both examples on Ethernet, Wi-Fi (one trigger per timer, pump on its own timer) and LTE: start sequence, pump queueing, coalescing and refused queue, readiness logs, loss and return, failed starts |
+| `run_net_clients.py` | MQTT and CoAP protocol tests over two substitute socket peers, with the actual board headers of nRF9160, nRF91x1, STM32H753 and ESP32-C6, CoAP public and helper profiles, empty host; `client_setup_test.cpp` for both examples on Ethernet, Wi-Fi (one trigger per timer, pump on its own timer) and LTE: start sequence, pump queueing, coalescing and refused queue, readiness logs, loss and return, failed starts |
 | `run_mqtt_tls_demo.py` | MQTT test with both `MqttTlsDemo` boards; CA provisioning scenarios with default, existing-only and replace settings; radio-off test scenarios with plain and modem TLS; network compile guards; nRF91 socket and LTE core tests |
 | `run_native_tls_demo.py` | MQTT test over a TLS layer with the `MqttCertDemo` board; console UTC, its wrap, handshake before MQTT and reconnect on Ethernet, Wi-Fi and LTE, missing CA; provisioning helper |
 
@@ -661,9 +661,9 @@ yet. The records below were made with the earlier `net_demo.cpp` structure.
 Run the example checks from the repository root:
 
 ```sh
-python3 tests/net/run_generic_demo.py
-python3 tests/net/run_generic_demo.py --protocol mqtt --target nrf9160
-python3 tests/net/run_generic_demo.py --protocol coap --target stm32h753
+python3 tests/net/run_net_clients.py
+python3 tests/net/run_net_clients.py --protocol mqtt --target nrf9160
+python3 tests/net/run_net_clients.py --protocol coap --target stm32h753
 ```
 
 The runner accepts `--protocol mqtt|coap|all` and
@@ -761,7 +761,7 @@ compile/link, a modem TLS handshake, certificate authentication or a live
 broker session, and do not validate modem firmware behavior. The plaintext
 MQTT and CoAP hardware records below do not establish TLS operation.
 
-The echo diagnostic update passed `run_generic_demo.py --protocol mqtt`
+The echo diagnostic update passed `run_net_clients.py --protocol mqtt`
 (14 sanitized runtime builds) and the full `run_mqtt_tls_demo.py` runner
 at O0/O2 with ASan/UBSan. The application fixture checks all five rejection
 reasons, metadata and payload bytes captured before release, empty and binary
@@ -771,7 +771,7 @@ duplicates, retained messages and other topics produce no rejection diagnostic.
 These results validate the diagnostics, not the cause of the hardware failure.
 
 The additional QoS 0 copy policy also passed
-`run_generic_demo.py --protocol mqtt` (14 sanitized runtime builds) and
+`run_net_clients.py --protocol mqtt` (14 sanitized runtime builds) and
 `run_mqtt_tls_demo.py` (12 binaries and 30 process executions), at O0/O2 with
 ASan/UBSan for all configured targets. The fixtures check ignoring an exact
 copy after a completed exchange, rejection while acknowledgements remain
@@ -799,7 +799,7 @@ that a normal radio cycle does not repeat credential preparation.
 The actual nRF91x1 board configuration with recovery enabled passed host
 syntax checking. Selecting the recovery option with Ethernet or a custom
 medium was rejected at compile time. The existing
-`run_generic_demo.py --protocol mqtt` matrix also passed all 14 O0/O2
+`run_net_clients.py --protocol mqtt` matrix also passed all 14 O0/O2
 ASan/UBSan runtime builds across the three target applications and the LTE,
 Ethernet and custom setup configurations.
 
@@ -976,7 +976,7 @@ independently. Actual RF coverage-loss recovery, repeated-cycle reliability
 and long-term stability remain unestablished by this single-cycle capture.
 This result does not diagnose or resolve the earlier reported stop.
 
-### Hardware evidence for the generic MQTT example
+### Hardware evidence for the MQTT client example
 
 The maintainer's first hardware log for the new `MqttDemo` reports nRF91x1
 with modem firmware `mfw_nrf91x1_2.0.1`. It registered on roaming LTE-M,
@@ -985,16 +985,17 @@ plaintext TCP. The client ID was `iosnet0201acf5a919bd59` and the topic was
 `iosonata/demo/0201acf5a919bd59/echo`. A QoS 1 echo was checked at counter 1
 with `failures=0`.
 
-This confirms one successful MQTT round trip for the generic application's
+This confirms one successful MQTT round trip for the MQTT client's
 LTE path on the tested nRF91x1 hardware. Recovery, an extended run and TLS
 are not established by this log. No fresh automated ARM compile/link result
 is claimed.
 
-### Hardware evidence for the generic CoAP example
+### Hardware evidence for the CoAP client example
 
 The maintainer's first hardware log for the new `CoapDemo` reports nRF91x1
 with modem firmware `mfw_nrf91x1_2.0.1`. The startup banner identified
-`Generic CoAP over LTE UDP` and the public read-only GET profile. The modem
+`Generic CoAP over LTE UDP` (now `CoAP over LTE UDP`) and the public read-only
+GET profile. The modem
 registered on roaming LTE-M, and the application reported network ready.
 The console then showed:
 
@@ -1035,7 +1036,7 @@ The nRF91x1 log identified client `iosltee282c3c1af8e35d7` and topic
 `iosonata/lte/e282c3c1af8e35d7/echo`. That confirms the original LTE example
 and its shared MQTT/socket path on the tested nRF91x1 hardware. The log does
 not establish an extended run, recovery test, TLS test or a run of the new
-generic application.
+`MqttDemo`.
 
 H753 MQTT/TLS results likewise belong to the original Ethernet example.
 These records do not substitute for testing the new `MqttDemo` and `CoapDemo`

@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * Host substitutes of the library for the tests of mqtt_generic.cpp and
- * coap_generic.cpp: time, timers, event queue, console, log, socket readiness
+ * Host substitutes of the library for the tests of mqtt_client.cpp and
+ * coap_client.cpp: time, timers, event queue, console, log, socket readiness
  * and the network board.h picks (LTE, Ethernet or Wi-Fi). Included once,
  * after the example source. The test defines SockIntrfInit, SockIntrfClose
  * and TestRng(). No hardware, radio or network is used.
  */
-#ifndef __GENERIC_NET_HOST_H__
-#define __GENERIC_NET_HOST_H__
+#ifndef __CLIENT_HOST_H__
+#define __CLIENT_HOST_H__
 
 #include <assert.h>
 #include <stdarg.h>
@@ -459,4 +459,4 @@ bool IpAddress(uint8_t Addr[4])
 #endif
 }
 
-#endif // __GENERIC_NET_HOST_H__
+#endif // __CLIENT_HOST_H__

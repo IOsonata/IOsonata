@@ -16,10 +16,10 @@ import tempfile
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
-import run_generic_demo as generic
+import run_net_clients as clients
 
 
-ROOT = generic.ROOT
+ROOT = clients.ROOT
 UECC = Path(os.environ.get('UECC_ROOT', ROOT / 'micro-ecc'))
 PROJECT = ROOT / 'ARM/ST/STM32H7xx/STM32H753/exemples/MqttCertDemo'
 
@@ -29,8 +29,8 @@ def run(command, **kwargs):
 
 
 def source_links():
-	generic.check_project(PROJECT, 'mqtt', ('net_demo_tls_trust.cpp', 'net_demo_tls_trust.h'))
-	for family in generic.TARGETS.values():
+	clients.check_project(PROJECT, 'mqtt', ('net_demo_tls_trust.cpp', 'net_demo_tls_trust.h'))
+	for family in clients.TARGETS.values():
 		ioc = ROOT / family / 'lib/ioc'
 		links = ET.parse(ioc / '.project').findall('./linkedResources/link')
 		for name in ('include/net/tls.h', 'src/net/tls.cpp', 'include/crypto/x509.h', 'src/crypto/x509.cpp'):
@@ -144,7 +144,7 @@ def crypto_objects(tmp, opt):
 	for source in ('src/crypto/crypto_aes_modes.cpp', 'src/crypto/crypto_aes_soft.cpp',
 		'src/crypto/crypto_softsha256.cpp', 'src/crypto/crypto_p256.cpp', 'src/crypto/crypto_uecc.cpp'):
 		obj = tmp / (Path(source).stem + opt + '.o')
-		run(['g++', *generic.BASE_FLAGS, *generic.TEST_FLAGS, opt,
+		run(['g++', *clients.BASE_FLAGS, *clients.TEST_FLAGS, opt,
 			'-DuECC_ENABLE_VLI_API=1', '-I' + str(ROOT / 'include'), '-I' + str(UECC),
 			'-c', str(ROOT / source), '-o', str(obj)])
 		objects.append(str(obj))
@@ -162,41 +162,41 @@ def main():
 	with tempfile.TemporaryDirectory(prefix='iosonata-native-demo-') as directory:
 		tmp = Path(directory)
 		(tmp / 'nrf.h').write_text('/* Host: no Nordic registers are used. */\n', encoding='ascii')
-		flags = generic.board_flags(tmp, PROJECT / 'src', 'stm32h753')
-		for source in ('exemples/net/mqtt_generic.cpp', 'exemples/net/net_demo_tls_trust.cpp'):
-			run(['g++', *generic.BASE_FLAGS, *flags, '-fsyntax-only', str(ROOT / source)])
+		flags = clients.board_flags(tmp, PROJECT / 'src', 'stm32h753')
+		for source in ('exemples/net/mqtt_client.cpp', 'exemples/net/net_demo_tls_trust.cpp'):
+			run(['g++', *clients.BASE_FLAGS, *flags, '-fsyntax-only', str(ROOT / source)])
 		provision(tmp)
-		run(['g++', *generic.BASE_FLAGS, *flags, '-fsyntax-only',
+		run(['g++', *clients.BASE_FLAGS, *flags, '-fsyntax-only',
 			str(ROOT / 'exemples/net/net_demo_tls_trust.cpp')])
 		print('MqttCertDemo actual board host syntax, with and without trust header PASS', flush=True)
 		for target in ('nrf9160', 'nrf91x1', 'esp32c6'):
-			board = ROOT / generic.TARGETS[target] / 'exemples/MqttDemo/src'
-			flags = generic.board_flags(tmp, board, target)
-			run(['g++', *generic.BASE_FLAGS, *flags, '-DMQTT_DEMO_TLS_SERVER_NAME="server.example"',
-				'-fsyntax-only', str(ROOT / 'exemples/net/mqtt_generic.cpp')])
-		flags = generic.board_flags(tmp, PROJECT / 'src', 'stm32h753')
-		bad = subprocess.run(['g++', *generic.BASE_FLAGS, *flags, '-DMQTT_DEMO_TLS_SEC_TAG=1',
-			'-fsyntax-only', str(ROOT / 'exemples/net/mqtt_generic.cpp')],
+			board = ROOT / clients.TARGETS[target] / 'exemples/MqttDemo/src'
+			flags = clients.board_flags(tmp, board, target)
+			run(['g++', *clients.BASE_FLAGS, *flags, '-DMQTT_DEMO_TLS_SERVER_NAME="server.example"',
+				'-fsyntax-only', str(ROOT / 'exemples/net/mqtt_client.cpp')])
+		flags = clients.board_flags(tmp, PROJECT / 'src', 'stm32h753')
+		bad = subprocess.run(['g++', *clients.BASE_FLAGS, *flags, '-DMQTT_DEMO_TLS_SEC_TAG=1',
+			'-fsyntax-only', str(ROOT / 'exemples/net/mqtt_client.cpp')],
 			stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 		assert bad.returncode != 0 and b'Select the TLS of the modem or the TLS of IOsonata' in bad.stderr
 		print('Native TLS with the LTE and Wi-Fi boards, and both TLS selected rejection PASS', flush=True)
 		for opt in ('-O0', '-O2'):
 			objects = crypto_objects(tmp, opt)
-			for label, extra in generic.NETWORKS:
+			for label, extra in clients.NETWORKS:
 				for missing in (False, True):
-					flags = [*generic.SETUP_FLAGS, *extra, '-DGENERIC_TEST_NATIVE_TLS=1']
+					flags = [*clients.SETUP_FLAGS, *extra, '-DCLIENT_TEST_NATIVE_TLS=1']
 					if missing:
-						flags.append('-DGENERIC_TEST_NO_CA=1')
+						flags.append('-DCLIENT_TEST_NO_CA=1')
 					name = 'setup-native-' + label + ('-missing' if missing else '') + opt
-					generic.setup_test(tmp, name, flags, opt, ('native',), objects)
-			directory = generic.profile_board(tmp, PROJECT / 'src/board.h', 'mqtt-cert' + opt, {})
-			flags = generic.board_flags(tmp, directory, 'stm32h753')
+					clients.setup_test(tmp, name, flags, opt, ('native',), objects)
+			directory = clients.profile_board(tmp, PROJECT / 'src/board.h', 'mqtt-cert' + opt, {})
+			flags = clients.board_flags(tmp, directory, 'stm32h753')
 			binary = tmp / ('mqtt-cert-test' + opt)
-			run(['g++', *generic.BASE_FLAGS, *flags, opt, *generic.TEST_FLAGS,
-				*[str(ROOT / source) for source in ('tests/net/mqtt_generic_test.cpp', 'src/net/mqtt.cpp',
+			run(['g++', *clients.BASE_FLAGS, *flags, opt, *clients.TEST_FLAGS,
+				*[str(ROOT / source) for source in ('tests/net/mqtt_client_test.cpp', 'src/net/mqtt.cpp',
 				'src/device_intrf.cpp', 'src/device.cpp')], *objects,
 				'-Wl,--gc-sections', '-o', str(binary)])
-			run([str(binary)], env=generic.ENV, timeout=30)
+			run([str(binary)], env=clients.ENV, timeout=30)
 			print(opt + ': native setup on Ethernet, Wi-Fi and LTE, MQTT over TLS ASan/UBSan PASS', flush=True)
 	print('Native TLS example host checks PASS; ARM and hardware not exercised.', flush=True)
 

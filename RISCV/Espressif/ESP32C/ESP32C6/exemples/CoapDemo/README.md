@@ -1,7 +1,7 @@
 # ESP32-C6 CoAP over Wi-Fi
 
-This managed IOcomposer project runs the existing generic CoAP
-application through `Wifi -> NetIntrf -> IP -> SockIntrf -> DeviceIntrf`.
+This managed IOcomposer project runs the CoAP client example
+`exemples/net/coap_client.cpp` through `Wifi -> NetIntrf -> IP -> SockIntrf -> DeviceIntrf`.
 It uses the same protocol source as the Nordic LTE and STM32 Ethernet
 examples, with the same source: `WIFI_DEVNO` in [src/board.h](src/board.h)
 selects the Wi-Fi station where the STM32 board selects Ethernet. The station
@@ -111,5 +111,5 @@ The C6 station has associated and obtained an address on the board, see
 [WifiStationDemo](../WifiStationDemo/README.md). This example's traffic and
 recovery over Wi-Fi have not been run on hardware.
 
-See [generic protocol examples](../../../../../../docs/network-protocol-examples.md)
+See [MQTT and CoAP examples](../../../../../../docs/network-protocol-examples.md)
 and the [station example](../WifiStationDemo/README.md).

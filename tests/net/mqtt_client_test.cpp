@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * Actual generic MQTT example and shared client over substitute sockets.
+ * Actual MQTT client example and shared client over substitute sockets.
  * Two independent stream peers stand behind the socket; network, timers,
  * console and event queue are host substitutes. No modem, radio or Ethernet
  * controller is used.
@@ -11,10 +11,10 @@
 #include <deque>
 #include <string>
 #include <vector>
-#define main GenericMqttDemoMain
-#include "../../exemples/net/mqtt_generic.cpp"
+#define main MqttClientMain
+#include "../../exemples/net/mqtt_client.cpp"
 #undef main
-#include "generic_net_host.h"
+#include "client_host.h"
 
 class DemoRng : public RngEngine
 {
@@ -1063,32 +1063,32 @@ static void Startup()
 	s_TestRng.Works = false;
 	assert(!CreateIdentity());
 	TestHostReset();
-	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
+	assert(MqttClientMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
 	assert(s_TestLog.find("random identity initialization failed") != std::string::npos);
 	s_TestRngPointer = nullptr;
 	assert(!CreateIdentity());
 	TestHostReset();
-	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
+	assert(MqttClientMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
 
 	Reset(0);
 	TestHostReset();
 	s_TestTimerWorks = false;
-	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
+	assert(MqttClientMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
 	assert(s_TestLog.find("Timer initialization failed") != std::string::npos);
 	Reset(0);
 	TestHostReset();
 	s_TestNetWorks = false;
-	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
+	assert(MqttClientMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
 	assert(s_TestLog.find("MQTT not started") != std::string::npos);
 	Reset(0);
 	TestHostReset();
 	s_TestTriggerWorks = false;
-	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
+	assert(MqttClientMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
 	assert(s_TestLog.find("Timer trigger failed") != std::string::npos);
 
 	Reset(0);
 	TestHostReset();
-	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 1);
+	assert(MqttClientMain() == 0 && s_TestNetInits == 1);
 	assert(s_TestLog.find("Waiting for the network") != std::string::npos);
 	assert(TestPumpTrigger(&timer, &trigno));
 #ifdef MQTT_DEMO_PUMP_TIMER_DEVNO
@@ -1167,9 +1167,9 @@ int main()
 	{
 		Reset(0);
 		TestHostReset();
-		assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 0 && s_TestOpens == 0);
+		assert(MqttClientMain() == 0 && s_TestNetInits == 0 && s_TestOpens == 0);
 		assert(!TestPumpTrigger() && s_TestLog.find("Set MQTT_DEMO_HOST") != std::string::npos);
-		puts("Generic MQTT application: empty host rejected before network start PASS");
+		puts("MQTT client: empty host rejected before network start PASS");
 		return 0;
 	}
 	Startup();
@@ -1199,5 +1199,5 @@ int main()
 	Opening();
 #endif
 	WriteClock();
-	puts("Generic MQTT application: peer switching, QoS 1, reconnect and deadlines PASS");
+	puts("MQTT client: peer switching, QoS 1, reconnect and deadlines PASS");
 }

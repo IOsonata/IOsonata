@@ -1,12 +1,12 @@
 # CoapDemo: nRF9151 DK or nRF9161 DK
 
 This project runs the new shared CoAP application in
-`exemples/net/coap_generic.cpp`. The example starts the network
+`exemples/net/coap_client.cpp`. The example starts the network
 `src/board.h` picks, opens its socket once `SockIntrfReady()` is true and gives
 it to the shared protocol client; `src/board.h` contains configuration only.
 The same application source runs on Ethernet, the Wi-Fi station and LTE.
 
-See the [generic protocol example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
+See the [MQTT and CoAP example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
 public peers, custom interfaces and the shared checks. The earlier LTE and
 Ethernet examples remain separate projects.
 
@@ -89,7 +89,7 @@ guide.
 Run the new host checks from the repository root:
 
 ```sh
-python3 tests/net/run_generic_demo.py --protocol coap --target nrf91x1
+python3 tests/net/run_net_clients.py --protocol coap --target nrf91x1
 ```
 
 The host checks use substitutes for hardware and do not replace an ARM
@@ -101,7 +101,7 @@ at 1 and every 10 responses through 100 each reported 2.05 Content and
 66 payload bytes. The log did not include elapsed timestamps or
 packet/retransmission statistics.
 
-The [shared guide](../../../../../../docs/network-protocol-examples.md#hardware-evidence-for-the-generic-coap-example)
+The [shared guide](../../../../../../docs/network-protocol-examples.md#hardware-evidence-for-the-coap-client-example)
 records the observed scope. The controlled-helper exercise, deliberate
 loss/recovery behavior and long-run stability are not established by this
 log. No fresh automated ARM compile/link result is claimed.

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 I-SYST inc.
-"""Host checks for the generic MQTT and CoAP examples.
+"""Host checks for the MQTT and CoAP client examples.
 
 Compile the actual applications with each selected board header and run their
 real shared protocol clients over substitute sockets with two independent
 peers. Also run the network start, pump and readiness of both examples on
-LTE, Ethernet and Wi-Fi with library substitutes (generic_net_host.h).
+LTE, Ethernet and Wi-Fi with library substitutes (client_host.h).
 Requires g++; no SDK, radio, network connection or Python packages are needed.
 These checks do not replace target compile/link or board testing.
 """
@@ -32,9 +32,9 @@ BASE_FLAGS = [
 	'-Wno-missing-field-initializers', '-fno-exceptions', '-fno-rtti',
 	'-DIRQ_PRIO_LOW=5',
 ]
-# Networks of the setup test board (tests/net/generic_stubs/board.h)
-NETWORKS = (('Ethernet', ()), ('Wi-Fi', ('-DGENERIC_TEST_WIFI=1',)), ('LTE', ('-DGENERIC_TEST_LTE=1',)))
-SETUP_FLAGS = ['-I' + str(ROOT / 'tests/net/generic_stubs'), '-I' + str(ROOT / 'include'),
+# Networks of the setup test board (tests/net/client_stubs/board.h)
+NETWORKS = (('Ethernet', ()), ('Wi-Fi', ('-DCLIENT_TEST_WIFI=1',)), ('LTE', ('-DCLIENT_TEST_LTE=1',)))
+SETUP_FLAGS = ['-I' + str(ROOT / 'tests/net/client_stubs'), '-I' + str(ROOT / 'include'),
 	'-I' + str(ROOT / 'exemples/net')]
 TEST_FLAGS = [
 	'-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
@@ -51,7 +51,7 @@ def check_project(project, protocol, extra=()):
 	ioc = project / 'ioc'
 	tree = ET.parse(ioc / '.project')
 	expected = {
-		'src/' + protocol + '_generic.cpp': ROOT / 'exemples/net' / (protocol + '_generic.cpp'),
+		'src/' + protocol + '_client.cpp': ROOT / 'exemples/net' / (protocol + '_client.cpp'),
 	}
 	for name in extra:
 		expected['src/' + name] = ROOT / 'exemples/net' / name
@@ -82,7 +82,7 @@ def build_and_run(tmp, name, flags, sources, opt):
 
 def board_flags(tmp, board_dir, target):
 	flags = ['-I' + str(board_dir), '-I' + str(tmp), '-I' + str(ROOT / 'include'),
-		'-I' + str(ROOT / 'tests/net/generic_stubs'), '-I' + str(ROOT / 'exemples/net')]
+		'-I' + str(ROOT / 'tests/net/client_stubs'), '-I' + str(ROOT / 'exemples/net')]
 	if target == 'stm32h753':
 		flags += ['-DSTM32H753xx=1', '-I' + str(ROOT / 'ARM/ST/include')]
 	elif target == 'esp32c6':
@@ -116,13 +116,13 @@ def test_application(tmp, target, protocol):
 	check_project(project, protocol)
 	flags = board_flags(tmp, board.parent, target)
 	run(['g++', *BASE_FLAGS, *flags, '-fsyntax-only',
-		str(ROOT / 'exemples/net' / (protocol + '_generic.cpp'))])
+		str(ROOT / 'exemples/net' / (protocol + '_client.cpp'))])
 	print(target + ' ' + protocol + ': project links and actual board host syntax PASS', flush=True)
 	profiles = [('default', {})]
 	if protocol == 'coap':
 		profiles += [('helper', {'COAP_DEMO_PUBLIC_TEST': '0'})]
 	sources = [
-		'tests/net/' + protocol + '_generic_test.cpp', 'src/net/' + protocol + '.cpp',
+		'tests/net/' + protocol + '_client_test.cpp', 'src/net/' + protocol + '.cpp',
 		'src/device_intrf.cpp', 'src/device.cpp',
 	]
 	for profile, overrides in profiles:
@@ -138,9 +138,9 @@ def test_application(tmp, target, protocol):
 
 
 def setup_test(tmp, name, flags, opt, scenarios, objects=()):
-	"""Build generic_setup_test.cpp once and run each scenario in its own run."""
+	"""Build client_setup_test.cpp once and run each scenario in its own run."""
 	binary = tmp / name
-	sources = ('tests/net/generic_setup_test.cpp', 'src/net/mqtt.cpp', 'src/net/coap.cpp',
+	sources = ('tests/net/client_setup_test.cpp', 'src/net/mqtt.cpp', 'src/net/coap.cpp',
 		'src/device_intrf.cpp', 'src/device.cpp')
 	run(['g++', *BASE_FLAGS, *flags, opt, *TEST_FLAGS,
 		*[str(ROOT / source) for source in sources], *objects,
@@ -156,7 +156,7 @@ def main():
 	args = parser.parse_args()
 	targets = tuple(TARGETS) if args.target == 'all' else (args.target,)
 	protocols = ('mqtt', 'coap') if args.protocol == 'all' else (args.protocol,)
-	with tempfile.TemporaryDirectory(prefix='iosonata-generic-net-') as directory:
+	with tempfile.TemporaryDirectory(prefix='iosonata-net-clients-') as directory:
 		tmp = Path(directory)
 		(tmp / 'nrf.h').write_text('/* Host: no Nordic registers are used. */\n', encoding='ascii')
 		for target in targets:
@@ -175,12 +175,12 @@ def main():
 			for label, extra in NETWORKS:
 				flags = [*SETUP_FLAGS, *extra]
 				if protocol == 'coap':
-					flags.append('-DGENERIC_TEST_COAP=1')
+					flags.append('-DCLIENT_TEST_COAP=1')
 				name = protocol + '-setup-' + label
 				for opt in ('-O0', '-O2'):
 					setup_test(tmp, name + opt, flags, opt, ('start', 'net-failure'))
 				print(protocol + ' ' + label + ' setup: ASan/UBSan PASS', flush=True)
-	print('Generic network examples: selected host checks PASS; MCU hardware not exercised.', flush=True)
+	print('MQTT and CoAP client examples: selected host checks PASS; MCU hardware not exercised.', flush=True)
 
 
 if __name__ == '__main__':
