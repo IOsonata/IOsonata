@@ -34,19 +34,12 @@ SOFTWARE.
 
 #include <string.h>
 #include "app_evt_handler.h"
-#include "coredev/system_core_clock.h"
 #include "coredev/uart.h"
 #include "net/wifi.h"
 #include "net/ip.h"
 #include "syslog.h"
 #include "board.h"
 #include "wifi_config.h"
-
-// Board crystal when board.h gives one, as the Bluetooth examples do. The
-// ESP32-C5 modules carry a 48 MHz crystal; the library default is 40 MHz.
-#ifdef MCU_OSC
-McuOsc_t g_McuOsc = MCU_OSC;
-#endif
 
 static void StationEvent(WifiDev_t *, WIFI_EVT, const WifiEvtData_t *, void *);
 static void Report(uint32_t, void *);

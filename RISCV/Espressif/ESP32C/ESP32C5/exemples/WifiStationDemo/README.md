@@ -18,9 +18,9 @@ Not yet run on a C5 board.
 - The C5 crypto engine is not ported: the key exchange runs on the software
   Crypto engines. CCMP is done by the MAC, as on the C6. The SNonce comes from
   the hardware random number generator.
-- [src/board.h](src/board.h) sets the 48 MHz crystal of the ESP32-C5 modules
-  (`MCU_OSC`). For a 40 MHz board set 40000000; the radio refuses a value
-  that differs from the crystal the chip detected.
+- The library takes the crystal the chip detected (40 or 48 MHz). An
+  application `g_McuOsc` replaces it; the radio refuses a crystal that
+  differs from the one the chip detected.
 - UART0 on GPIO4 TX and GPIO5 RX.
 
 ## Build and run

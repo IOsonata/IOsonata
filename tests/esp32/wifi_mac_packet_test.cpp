@@ -42,12 +42,6 @@ SOFTWARE.
 #include "wifi_mac_packet_esp32c6.h"
 #include "board.h"
 
-// Board crystal when board.h gives one, as the Bluetooth examples do. The
-// ESP32-C5 modules carry a 48 MHz crystal; the library default is 40 MHz.
-#ifdef MCU_OSC
-McuOsc_t g_McuOsc = MCU_OSC;
-#endif
-
 #define SCAN_DWELL_MS       750U
 #define RX_HOLD_MS          1500U
 #define RX_RECOVERY_MS      1000U

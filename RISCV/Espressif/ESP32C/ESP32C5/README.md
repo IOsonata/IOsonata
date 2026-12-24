@@ -50,13 +50,14 @@ Group provides two hardware counters through the generic
 C and C++ timer interfaces. Low-frequency timers and PEI are not implemented.
 Build and host MMIO tests do not establish hardware validation; TX must be checked before RX.
 
-The default crystal descriptor is 40 MHz. For a board with a different
-crystal, supply `MCUOSC` in `board.h` using the existing `McuOsc_t` fields;
-the generic application supplies `g_McuOsc` from that descriptor. Boards with
-a 48 MHz crystal must do this: the radio calibration and the Bluetooth timer
-divider use this frequency, and the radio refuses to start when it differs
-from the crystal the chip detected. The C5 Bluetooth and Wi-Fi examples set
-48 MHz, the crystal of the ESP32-C5 modules (`MCU_OSC` in their `board.h`).
+The default crystal descriptor (`g_McuOsc` of the library) takes the crystal
+the chip detected at reset, 40 or 48 MHz (`PCR_SYSCLK_CONF` bits 30:24, set
+from `EFUSE_XTAL_48M_SEL`). Startup sets it before any clock is derived. An
+application `g_McuOsc` (the generic Bluetooth applications build one from
+`MCU_OSC` or `MCUOSC` in `board.h`) is kept as given; the radio refuses to
+start when it differs from the crystal the chip detected. The UART, the radio calibration and the
+Bluetooth timer divider use this frequency. The C5 examples take the
+default.
 
 Register and memory references: Espressif ESP-IDF v5.5.1, per-chip
 `clk_tree_ll.h`, `pcr_reg.h` or `system_reg.h`, watchdog registers,

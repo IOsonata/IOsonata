@@ -51,7 +51,6 @@ SOFTWARE.
 #include <string.h>
 
 #include "app_evt_handler.h"
-#include "coredev/system_core_clock.h"
 #include "coredev/timer.h"
 #include "coredev/uart.h"
 #include "iopinctrl.h"
@@ -67,12 +66,6 @@ SOFTWARE.
 #if !defined(LED_PINS_MAP) && defined(LED_SPI_PINS)
 #include "coredev/spi.h"
 #include "miscdev/led_ws2812.h"
-#endif
-
-// Board crystal when board.h gives one, as the Bluetooth examples do. The
-// ESP32-C5 modules carry a 48 MHz crystal; the library default is 40 MHz.
-#ifdef MCU_OSC
-McuOsc_t g_McuOsc = MCU_OSC;
 #endif
 
 // Ethernet only. The Wi-Fi setup of the network examples always uses DHCP.

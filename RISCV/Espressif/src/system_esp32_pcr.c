@@ -286,12 +286,20 @@ uint32_t SystemusCycleFactor = 5242880UL;
 uint32_t SystemmsCycleCnt = 80000UL;
 
 /**
- * Default oscillator descriptor for 40 MHz XTAL targets (C5, C6).
+ * Default oscillator descriptor for 40 MHz XTAL targets (C6, C61). On the C5
+ * it takes the 40 or 48 MHz crystal the chip detected at reset, at startup.
  * Override g_McuOsc in the application for H2 (32 MHz XTAL) or any
  * board that does not use the standard 40 MHz crystal.
  */
+#if defined(ESP32C5)
+// The default g_McuOsc is a weak alias of s_Esp32McuOsc. Startup sets the
+// detected crystal in s_Esp32McuOsc, so an application g_McuOsc is kept. The
+// assembler name keeps the alias valid where this file is built as C++.
+static McuOsc_t s_Esp32McuOsc __asm__("s_Esp32McuOsc") = {
+#else
 __attribute__((weak))
 McuOsc_t g_McuOsc = {
+#endif
 	.CoreOsc = {
 		.Type     = OSC_TYPE_XTAL,
 		.Freq     = 40000000UL,
@@ -310,6 +318,21 @@ McuOsc_t g_McuOsc = {
 	},
 	.bUSBClk = false,
 };
+#if defined(ESP32C5)
+extern McuOsc_t g_McuOsc __attribute__((weak, alias("s_Esp32McuOsc")));
+
+// PCR_SYSCLK_CONF clk_xtal_freq [30:24]: the crystal in MHz, from
+// EFUSE_XTAL_48M_SEL (ESP-IDF v5.5.1 esp32c5 clk_tree_ll.h)
+static void Esp32XtalDefault(void)
+{
+	uint32_t mhz = (PCR_SYSCLK_CONF_REG >> 24) & 0x7FU;
+
+	if (mhz == 40U || mhz == 48U)
+	{
+		s_Esp32McuOsc.CoreOsc.Freq = mhz * 1000000UL;
+	}
+}
+#endif
 
 extern unsigned long __data_start__;
 void SystemCoreClockUpdate(void);
@@ -393,6 +416,9 @@ void Esp32PcrSystemInit(uint32_t CpuHz)
 	DisableTimg1Wdt();
 	DisableLpRtcWdt();
 	DisableSuperWdt();
+#if defined(ESP32C5)
+	Esp32XtalDefault();
+#endif
 
 #if defined(ESP32C6)
 	// Change only the CPU divider of an already running PLL. The ROM owns

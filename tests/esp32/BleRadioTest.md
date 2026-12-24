@@ -479,8 +479,8 @@ not ported to the C61. Startup errors use the C6 table above.
 ### C5 tests
 
 Run the C61 tests with the C5 projects. The button is the BOOT button on
-GPIO28. Check the crystal setting in `board.h` first: -8 at startup means
-the board crystal descriptor differs from the crystal the chip detected.
+GPIO28. The library takes the crystal the chip detected; -8 at startup
+means a board crystal descriptor in `board.h` differs from it.
 
 ## C61 controller
 
@@ -527,8 +527,8 @@ with these differences:
 - The crystal is 40 or 48 MHz. The chip records the one it detected in
   `PCR_SYSCLK_CONF` bits 30:24. The C5 radio refuses to start (-8) when the
   board crystal descriptor differs from it. The modem timer divider follows
-  the crystal (480 for 48 MHz). ESP32-C5 modules carry a 48 MHz crystal, so
-  the C5 Bluetooth examples set `MCU_OSC` or `MCUOSC` to 48 MHz in
+  the crystal (480 for 48 MHz). The library default descriptor takes the
+  detected crystal at startup, so the C5 examples define no crystal in
   `board.h`.
 - The modem DMA window covers SRAM up to `0x40860000` and the C5 APM
   masters (`0x03CE017F`). As on the C61, the modem path M1 is to be

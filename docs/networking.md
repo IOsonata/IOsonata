@@ -460,9 +460,9 @@ MAC SRAM window and a 40 or 48 MHz crystal
 The C5 [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiStationDemo/README.md),
 [WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiHttpServer/README.md)
 and [WifiMacPacketTest](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiMacPacketTest/README.md)
-use 2.4 GHz only and set the 48 MHz crystal of the C5 modules with `MCU_OSC`
-in `board.h`, which the shared network examples now take as the Bluetooth
-examples do. The same models run on the C5 images. Not yet run on a C5 board.
+use 2.4 GHz only. The library default crystal descriptor of the C5 takes the
+crystal the chip detected (40 or 48 MHz). The same models run on the C5
+images. Not yet run on a C5 board.
 
 ## nRF71 Wi-Fi
 

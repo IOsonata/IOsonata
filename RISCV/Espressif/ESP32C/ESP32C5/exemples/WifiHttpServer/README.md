@@ -17,12 +17,10 @@ Not yet run on a C5 board.
 2. Edit [src/wifi_config.h](src/wifi_config.h): country, test AP SSID and
    password (a 2.4 GHz access point). Credentials are compiled into the
    image; keep real credentials out of commits.
-3. [src/board.h](src/board.h) sets the 48 MHz crystal of the ESP32-C5 modules.
-   For a 40 MHz board set 40000000 in `MCU_OSC`.
-4. Import `ESP32C5/lib/ioc` and this `ioc` directory into IOcomposer. Build
+3. Import `ESP32C5/lib/ioc` and this `ioc` directory into IOcomposer. Build
    the library first, then `WifiHttpServer`, with matching Debug or Release
    configurations.
-5. Connect a 3.3 V UART adapter: adapter RX to GPIO4, adapter TX to GPIO5,
+4. Connect a 3.3 V UART adapter: adapter RX to GPIO4, adapter TX to GPIO5,
    ground. Open **1000000 baud, 8N1**, flash with the C5 Direct Boot
    procedure and reset.
 

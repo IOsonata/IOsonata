@@ -43,9 +43,9 @@ zero for 20 MHz), as the C61, and `phy_wifi_enable_set`, `phy_disable_low_rate` 
   argument set). The TX words of the frames the engine sends take the first
   two, as on the C61.
 - MAC SRAM window `[0x40808000, 0x40860000)` (C61 `0x40850000`).
-- Crystal: 40 or 48 MHz. The engine accepts both; the PHY refuses a board
-  crystal that differs from the one the chip detected (`PCR_SYSCLK_CONF`
-  bits 30:24).
+- Crystal: 40 or 48 MHz. The engine accepts both. The library default
+  descriptor takes the one the chip detected (`PCR_SYSCLK_CONF` bits 30:24);
+  the PHY refuses a board crystal that differs from it.
 - The C5 MAC interrupt has an RX EVM event the vendor clears. The engine does
   not enable it.
 

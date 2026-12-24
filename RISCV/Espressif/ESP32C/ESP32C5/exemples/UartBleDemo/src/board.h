@@ -58,9 +58,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "coredev/iopincfg.h"
 
-// ESP32-C5 modules carry a 48 MHz crystal. For a 40 MHz board set 40000000.
-// The radio refuses a value that differs from the crystal the chip detected.
-#define MCU_OSC { {OSC_TYPE_XTAL, 48000000, 30, 0}, {OSC_TYPE_RC, 32000, 5000, 0}, false }
+// The library takes the crystal the C5 detected at reset (40 or 48 MHz).
+// For another oscillator, define MCU_OSC with the McuOsc_t fields.
 
 // *** ESP32C5 UART console
 #define UART_DEVNO          0

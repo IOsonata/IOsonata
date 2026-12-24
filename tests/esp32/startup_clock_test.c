@@ -1,6 +1,7 @@
 /**-------------------------------------------------------------------------
 @file startup_clock_test.c
-@brief C3/C5/C61 boot watchdog and clock decoding checks with host MMIO.
+@brief C3/C5/C61 boot watchdog, clock decoding and C5 crystal checks with host
+MMIO.
 @license MIT License
 Copyright (c) 2026 I-SYST inc. All rights reserved.
 ----------------------------------------------------------------------------*/
@@ -190,6 +191,29 @@ int main(void)
 	assert(REG(0x600B1C1C) == (1U << 30));
 	assert(REG(0x600B1C20) == 0);
 	assert(REG(0x60009048) == 0);
+#if defined(ESP32C5)
+	// The library crystal descriptor takes the crystal the chip detected
+	// (PCR_SYSCLK_CONF bits 30:24, 40 or 48 MHz); an application one is kept.
+#if defined(TEST_APP_OSC)
+	const uint32_t xtal48 = 40000000U;
+#else
+	const uint32_t xtal48 = 48000000U;
+#endif
+	assert(g_McuOsc.CoreOsc.Freq == 40000000U);
+	REG(root) = 48U << 24;
+	Esp32PcrSystemInit(0);
+	assert(g_McuOsc.CoreOsc.Freq == xtal48);
+	SystemCoreClockUpdate();
+	assert(SystemCoreClock == xtal48 / 2U);
+	REG(root) = 32U << 24;
+	Esp32PcrSystemInit(0);
+	assert(g_McuOsc.CoreOsc.Freq == xtal48);
+	REG(root) = 40U << 24;
+	Esp32PcrSystemInit(0);
+	assert(g_McuOsc.CoreOsc.Freq == 40000000U);
+	REG(root) = 0;
+	SystemCoreClockUpdate();
+#endif
 	timer = 0x60008000;
 #endif
 	assert(REG(timer + 0x48) == 0);
@@ -197,6 +221,10 @@ int main(void)
 	assert(SystemCoreClockPeriodus == 20);
 	assert(SystemnsCycleFactor == 85899346U && SystemusCycleFactor == 1310720U &&
 		SystemmsCycleCnt == 20000U);
+#if defined(TEST_APP_OSC)
+	puts("Startup watchdog/clock MMIO with an application crystal PASS");
+#else
 	puts("Startup watchdog/clock MMIO PASS");
+#endif
 	return 0;
 }
