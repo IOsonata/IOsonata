@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * The actual generic application on two independent datagram interfaces.
- * Host containers simulate packets; no radio, modem or Ethernet hardware runs.
+ * Actual generic CoAP example over substitute sockets: two independent
+ * datagram peers stand behind the socket. Network, timers, console and event
+ * queue are host substitutes; no radio, modem or Ethernet hardware runs.
  */
 #include <assert.h>
 #include <stdio.h>
@@ -12,15 +13,17 @@
 #define main CoapGenericMain
 #include "../../exemples/net/coap_generic.cpp"
 #undef main
+#include "generic_net_host.h"
 
 class DemoRng : public RngEngine
 {
 public:
 	uint8_t Draw = 0;
+	bool Works = true;
 
 	bool Enable() override
 	{
-		return true;
+		return Works;
 	}
 	void Disable() override
 	{
@@ -48,8 +51,8 @@ static void TransferStop(DevIntrf_t *)
 {
 }
 
-// This interface receives from a queue of complete packets.
-class QueueDatagram : public DeviceIntrf
+// This peer receives from a queue of complete packets
+class QueueDatagram
 {
 public:
 	DevIntrf_t Dev = {};
@@ -63,25 +66,8 @@ public:
 	QueueDatagram()
 	{
 		Dev.pDevData = this;
-		Dev.Type = DEVINTRF_TYPE_ETH;
-		Dev.EnCnt = 1;
-		Dev.StartRx = Dev.StartTx = TransferStart;
-		Dev.StopRx = Dev.StopTx = TransferStop;
 		Dev.RxData = ReadPacket;
 		Dev.TxData = WritePacket;
-		atomic_flag_clear(&Dev.bBusy);
-	}
-	operator DevIntrf_t *() override
-	{
-		return &Dev;
-	}
-	uint32_t Rate(uint32_t Value) override
-	{
-		return Value;
-	}
-	uint32_t Rate() override
-	{
-		return 0;
 	}
 	static int ReadPacket(DevIntrf_t *pDev, uint8_t *pData, int Len)
 	{
@@ -125,7 +111,7 @@ public:
 
 // A different object layout and function table, with a one-packet mailbox.
 // Its C handle is deliberately not its object's first field.
-class MailboxDatagram : public DeviceIntrf
+class MailboxDatagram
 {
 public:
 	std::vector<uint8_t> Packet;
@@ -138,25 +124,8 @@ public:
 	MailboxDatagram()
 	{
 		Dev.pDevData = this;
-		Dev.Type = DEVINTRF_TYPE_WIFI;
-		Dev.EnCnt = 1;
-		Dev.StartRx = Dev.StartTx = TransferStart;
-		Dev.StopRx = Dev.StopTx = TransferStop;
 		Dev.RxData = ReceivePacket;
 		Dev.TxData = SendPacket;
-		atomic_flag_clear(&Dev.bBusy);
-	}
-	operator DevIntrf_t *() override
-	{
-		return &Dev;
-	}
-	uint32_t Rate(uint32_t Value) override
-	{
-		return Value;
-	}
-	uint32_t Rate() override
-	{
-		return 0;
 	}
 	static int ReceivePacket(DevIntrf_t *pDev, uint8_t *pData, int Len)
 	{
@@ -190,142 +159,105 @@ public:
 static QueueDatagram s_Queue;
 static MailboxDatagram s_Mailbox;
 static DemoRng s_TestRng;
-static DeviceIntrf *s_Selected;
-static DeviceIntrf *s_Active;
-static uint32_t s_TestNow;
+static DevIntrf_t *s_Selected;
+static DevIntrf_t *s_Active;
 static uint32_t s_OpenDuration;
 static uint32_t s_CloseDuration;
 static unsigned s_OpenCalls;
 static unsigned s_CloseCalls;
-static unsigned s_StartCalls;
-static unsigned s_InitCalls;
-static unsigned s_RunCalls;
-static bool s_Ready;
-static bool s_Connected;
 static bool s_OpenWorks;
-static bool s_InitWorks;
-static void (*s_Handler)(uint32_t);
-static std::string s_Log;
 
-bool NetDemoInit()
-{
-	s_InitCalls++;
-	return s_InitWorks;
-}
-
-bool NetDemoStart(void (*pHandler)(uint32_t))
-{
-	s_StartCalls++;
-	s_Handler = pHandler;
-	return true;
-}
-
-uint32_t NetDemoNow()
-{
-	return s_TestNow;
-}
-
-RngEngine *NetDemoRng()
+// COAP_DEMO_RNG() of the test board
+RngEngine *TestRng()
 {
 	return &s_TestRng;
 }
 
-const char *NetDemoMediumName()
+// The peer the connection runs on
+static void *Peer()
 {
-	return "test datagram interface";
-}
-
-bool NetDemoReady()
-{
-	return s_Ready;
-}
-
-DeviceIntrf *NetDemoOpen(bool Datagram, const char *pHost, uint16_t Port)
-{
-	const char *host = COAP_DEMO_HOST;
-
-	assert(Datagram && pHost && host && strcmp(pHost, host) == 0 && Port == COAP_DEMO_PORT);
-	assert(!s_Active && s_Ready);
-	s_OpenCalls++;
-	s_TestNow += s_OpenDuration;
-	if (!s_OpenWorks)
-	{
-		return nullptr;
-	}
-	s_Active = s_Selected;
-	s_Connected = true;
-	return s_Active;
-}
-
-bool NetDemoConnected()
-{
-	return s_Active && s_Connected;
-}
-
-void NetDemoClose()
-{
-	s_CloseCalls++;
-	s_TestNow += s_CloseDuration;
-	s_Active = nullptr;
-	s_Connected = false;
+	return ((DevIntrf_t *)s_Socket)->pDevData;
 }
 
 extern "C"
 {
-void AppRun()
+bool SockIntrfInit(SockIntrfDev_t *pDev, const SockIntrfCfg_t *pCfg)
 {
-	s_RunCalls++;
+	const char *host = COAP_DEMO_HOST;
+	DevIntrf_t *dev = &pDev->DevIntrf;
+
+	assert(!s_TestInterrupt && pDev == (SockIntrfDev_t *)s_Socket);
+	assert(pCfg->Proto == SOCKINTRF_PROTO_UDP && pCfg->pHost && host && strcmp(pCfg->pHost, host) == 0);
+	assert(pCfg->Port == COAP_DEMO_PORT && pCfg->LocalPort == 0 && !pCfg->EvtCB);
+	assert(pCfg->SecTag == -1 && !pCfg->bPeerVerify);
+#ifdef LTE_DEMO_RAT
+	assert(pCfg->Timeout == 100U);
+#else
+	assert(pCfg->Timeout == 10000U);
+#endif
+	assert(!s_Active && s_TestReady);
+	s_OpenCalls++;
+	s_TestNow += s_OpenDuration;
+	dev->pDevData = s_Selected->pDevData;
+	dev->RxData = s_Selected->RxData;
+	dev->TxData = s_Selected->TxData;
+	dev->StartRx = dev->StartTx = TransferStart;
+	dev->StopRx = dev->StopTx = TransferStop;
+	dev->EnCnt = 1;
+	dev->MaxRetry = 99;
+	atomic_flag_clear(&dev->bBusy);
+	pDev->Hdl = 4;
+	pDev->bConnected = s_OpenWorks;
+	if (!s_OpenWorks)
+	{
+		return false;
+	}
+	s_Active = s_Selected;
+	return true;
 }
 
-SysLog_t *SysLogGet()
+void SockIntrfClose(SockIntrfDev_t *pDev)
 {
-	return nullptr;
-}
-
-int SysLogPrintf(SysLog_t *, const char *pFormat, ...)
-{
-	char line[256];
-	va_list args;
-	int length;
-
-	va_start(args, pFormat);
-	length = vsnprintf(line, sizeof(line), pFormat, args);
-	va_end(args);
-	assert(length >= 0 && (size_t)length < sizeof(line));
-	s_Log += line;
-	return length;
+	if (s_Active)
+	{
+		s_CloseCalls++;
+		s_TestNow += s_CloseDuration;
+		s_Active = nullptr;
+	}
+	pDev->Hdl = -1;
+	pDev->bConnected = false;
 }
 }
 
 static void Reset(uint32_t Now)
 {
 	s_Coap.Reset();
+	Close();
+	s_Socket.Close();
+	TestHostReset();
+	s_TestNow = Now;
+	assert(TimerInit(&s_Timer, &s_TimerCfg));
+	s_TestReady = true;
 	s_pIntrf = nullptr;
 	s_pRng = &s_TestRng;
 	s_TestRng.Draw = 0;
+	s_TestRng.Works = true;
 	s_Queue.In.clear();
 	s_Queue.Out.clear();
 	s_Queue.Block = s_Queue.WriteFault = false;
 	s_Queue.Reads = 0;
 	s_Queue.Capacity = 0;
-	s_Queue.Dev.MaxRetry = 0;
-	atomic_flag_clear(&s_Queue.Dev.bBusy);
 	s_Mailbox.Packet.clear();
 	s_Mailbox.Out.clear();
 	s_Mailbox.Full = false;
 	s_Mailbox.Reads = 0;
 	s_Mailbox.Capacity = 0;
-	atomic_flag_clear(&s_Mailbox.Dev.bBusy);
-	s_Selected = &s_Queue;
+	s_Selected = &s_Queue.Dev;
 	s_Active = nullptr;
-	s_TestNow = Now;
 	s_OpenDuration = s_CloseDuration = 0;
-	s_OpenCalls = s_CloseCalls = s_StartCalls = s_InitCalls = s_RunCalls = 0;
-	s_Ready = s_OpenWorks = s_InitWorks = true;
-	s_Connected = false;
-	s_Handler = nullptr;
-	s_Log.clear();
-	s_Started = s_Waiting = s_RecoveryWaiting = false;
+	s_OpenCalls = s_CloseCalls = 0;
+	s_OpenWorks = true;
+	s_Started = s_Waiting = s_RecoveryWaiting = s_WasReady = false;
 	s_Checked = s_Failures = s_Cycle = 0;
 	s_Retry = s_ProbeStarted = s_ProbeDelay = 0;
 	s_Step = s_PayloadLen = 0;
@@ -335,17 +267,18 @@ static void Reset(uint32_t Now)
 static void Pump(uint32_t Now)
 {
 	s_TestNow = Now;
-	Report(Now);
+	Process();
 }
+
 
 static std::vector<std::vector<uint8_t>> &Packets()
 {
-	return s_Selected == &s_Queue ? s_Queue.Out : s_Mailbox.Out;
+	return s_Selected == &s_Queue.Dev ? s_Queue.Out : s_Mailbox.Out;
 }
 
 static void Deliver(const std::vector<uint8_t> &Packet)
 {
-	if (s_Selected == &s_Queue)
+	if (s_Selected == &s_Queue.Dev)
 	{
 		s_Queue.In.push_back(Packet);
 	}
@@ -433,17 +366,17 @@ static void CompletedSwitch()
 	Deliver(Reply(oldRequest, COAP_CONTENT, FirstPayload()));
 	Pump(now + 20U);
 	assert(s_Checked == 1 && !s_Waiting);
-	s_Ready = false;
+	s_TestReady = false;
 	Pump(now + 40U);
 	assert(!s_Started && !s_pIntrf && !s_Active && s_CloseCalls == 1);
 	s_Queue.In.push_back(Reply(oldRequest, COAP_CONTENT, FirstPayload()));
 	reads = s_Queue.Reads;
 	writes = s_Queue.Out.size();
-	s_Selected = &s_Mailbox;
-	s_Ready = true;
+	s_Selected = &s_Mailbox.Dev;
+	s_TestReady = true;
 	newRequest = Begin(now + COAP_DEMO_INTERVAL);
 	CheckFirstRequest(newRequest);
-	assert(s_pIntrf == &s_Mailbox && s_OpenCalls == 2);
+	assert(s_pIntrf == &s_Socket && Peer() == &s_Mailbox && s_OpenCalls == 2);
 	assert(memcmp(oldRequest.data() + 4, newRequest.data() + 4, 8U) != 0);
 	Deliver(Reply(oldRequest, COAP_CONTENT, FirstPayload()));
 	Pump(now + COAP_DEMO_INTERVAL + 20U);
@@ -472,7 +405,7 @@ static void OutstandingSwitch(uint32_t Now, bool SameObject)
 	oldRequest = Begin(Now);
 	debt = (uint32_t)oldRequest.size() * 1000U;
 	assert(s_Coap.RetryAfter(Now) == debt);
-	s_Ready = false;
+	s_TestReady = false;
 	Pump(Now + 100U);
 	assert(!s_Started && s_ProbeDelay == debt - 100U && s_CloseCalls == 1);
 	Pump(Now + 1000U);
@@ -482,8 +415,8 @@ static void OutstandingSwitch(uint32_t Now, bool SameObject)
 	CoapDown(Now + 2000U, "repeated setup loss", true);
 	assert(s_ProbeDelay == debt - 2000U);
 	reads = s_Queue.Reads;
-	s_Selected = SameObject ? (DeviceIntrf *)&s_Queue : (DeviceIntrf *)&s_Mailbox;
-	s_Ready = true;
+	s_Selected = SameObject ? &s_Queue.Dev : &s_Mailbox.Dev;
+	s_TestReady = true;
 	Pump(Now + debt - 1U);
 	assert(s_OpenCalls == 1 && !s_Started);
 	newRequest = Begin(Now + debt);
@@ -531,7 +464,7 @@ static void LiveTimeout()
 	}
 	count = s_Queue.Out.size();
 	Pump(now + deadline);
-	assert(s_Failures == 1 && s_Started && s_Active == &s_Queue);
+	assert(s_Failures == 1 && s_Started && s_Active == &s_Queue.Dev);
 	assert(s_CloseCalls == 0 && s_OpenCalls == 1 && !s_Coap.Busy());
 	assert(s_ProbeDelay == debt - deadline && !s_Waiting);
 	Pump(now + debt - 1U);
@@ -582,9 +515,9 @@ static void AcceptedResponseThenTransportError()
 	Pump(now + 20U);
 	assert(s_Checked == 1 && s_Failures == 1);
 	assert(!s_Started && !s_Waiting && !s_pIntrf && s_CloseCalls == 1);
-	assert(!atomic_flag_test_and_set(&s_Queue.Dev.bBusy));
-	atomic_flag_clear(&s_Queue.Dev.bBusy);
-	assert(s_Log.find("transport closed after response") != std::string::npos);
+	assert(!atomic_flag_test_and_set(&((DevIntrf_t *)s_Socket)->bBusy));
+	atomic_flag_clear(&((DevIntrf_t *)s_Socket)->bBusy);
+	assert(s_TestLog.find("transport closed after response") != std::string::npos);
 }
 
 static void DatagramBoundaries()
@@ -609,7 +542,7 @@ static void DatagramBoundaries()
 	Pump(now + 60U);
 	assert(s_Checked == 1);
 	Reset(now);
-	s_Selected = &s_Mailbox;
+	s_Selected = &s_Mailbox.Dev;
 	request = Begin(now);
 	response = Reply(request, COAP_CONTENT, std::vector<uint8_t>(1200U, 0xa5));
 	Deliver(response);
@@ -656,7 +589,7 @@ static void CloseTiming()
 		request = Begin(start);
 		debt = (uint32_t)request.size() * 1000U;
 		s_CloseDuration = expireDebt ? debt + 5000U : 6000U;
-		s_Ready = false;
+		s_TestReady = false;
 		Pump(start + 100U);
 		finished = s_TestNow;
 		assert(finished < start && s_Retry == finished);
@@ -665,7 +598,7 @@ static void CloseTiming()
 		wait = expireDebt ? COAP_DEMO_RECOVERY_MS : debt - 100U - s_CloseDuration;
 		assert(wait >= COAP_DEMO_RECOVERY_MS);
 		s_CloseDuration = 0;
-		s_Ready = true;
+		s_TestReady = true;
 		Pump(finished + wait - 1U);
 		assert(s_OpenCalls == 1 && !s_Started);
 		Begin(finished + wait);
@@ -696,7 +629,7 @@ static void PublicProfile()
 		assert(s_Started && !s_Waiting && s_CloseCalls == 0);
 		assert(s_Checked == (length <= 1024U ? 1U : 0U));
 		assert(s_Failures == (length <= 1024U ? 0U : 1U));
-		assert(s_Log.find("methods, CON/NON and separate response verified") == std::string::npos);
+		assert(s_TestLog.find("methods, CON/NON and separate response verified") == std::string::npos);
 		Pump(now + COAP_DEMO_INTERVAL - 1U);
 		assert(!s_Waiting && s_Queue.Out.size() == 1);
 		Begin(now + COAP_DEMO_INTERVAL);
@@ -785,32 +718,62 @@ static void HelperProfile()
 		}
 	}
 	assert(s_Cycle == 4 && s_OpenCalls == 1 && s_CloseCalls == 0);
-	assert(s_Log.find("CoAP methods, CON/NON and separate response verified") != std::string::npos);
+	assert(s_TestLog.find("CoAP methods, CON/NON and separate response verified") != std::string::npos);
 }
 
+// The example starts the network once, then the pump, which opens the
+// endpoint when the network is ready
 static void Startup()
 {
 	const char *host = COAP_DEMO_HOST;
+	TimerDev_t *timer = nullptr;
+	int trigno = -1;
 
 	Reset(0);
-	assert(CoapGenericMain() == 0);
-	assert(s_InitCalls == 1 && s_RunCalls == 1 && s_OpenCalls == 0);
+	TestHostReset();
+	assert(CoapGenericMain() == 0 && s_OpenCalls == 0);
 	if (!host || !host[0])
 	{
-		assert(s_StartCalls == 0 && !s_Handler);
-		assert(s_Log.find("Set COAP_DEMO_HOST") != std::string::npos);
+		assert(s_TestNetInits == 0 && !TestPumpTrigger());
+		assert(s_TestLog.find("Set COAP_DEMO_HOST") != std::string::npos);
+		return;
 	}
-	else
-	{
-		assert(s_StartCalls == 1 && s_Handler == Report);
-		s_TestNow = COAP_DEMO_INTERVAL;
-		s_Handler(s_TestNow);
-		assert(s_OpenCalls == 1);
-	}
+	assert(s_TestNetInits == 1 && s_TestLog.find("Waiting for the network") != std::string::npos);
+	assert(TestPumpTrigger(&timer, &trigno));
+#ifdef COAP_DEMO_PUMP_TIMER_DEVNO
+	// One trigger per timer: the pump has a timer of its own
+	assert(timer == &s_PumpTimer && trigno == 0);
+	assert(s_TestTimerCfg[timer].DevNo == COAP_DEMO_PUMP_TIMER_DEVNO);
+#else
+	assert(timer == &s_Timer && trigno == 1);
+#endif
+	s_TestReady = false;
+	TestPumpAt(COAP_DEMO_INTERVAL);
+	assert(s_OpenCalls == 0);
+	s_TestReady = true;
+	TestPumpAt(COAP_DEMO_INTERVAL);
+	assert(s_OpenCalls == 1 && s_pIntrf == &s_Socket);
+
 	Reset(0);
-	s_InitWorks = false;
-	assert(CoapGenericMain() == 1);
-	assert(s_StartCalls == 0 && s_RunCalls == 0 && s_OpenCalls == 0);
+	TestHostReset();
+	s_TestRng.Works = false;
+	assert(CoapGenericMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
+	assert(s_TestLog.find("RNG initialization failed") != std::string::npos);
+	Reset(0);
+	TestHostReset();
+	s_TestTimerWorks = false;
+	assert(CoapGenericMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
+	assert(s_TestLog.find("Timer initialization failed") != std::string::npos);
+	Reset(0);
+	TestHostReset();
+	s_TestNetWorks = false;
+	assert(CoapGenericMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
+	assert(s_TestLog.find("CoAP not started") != std::string::npos);
+	Reset(0);
+	TestHostReset();
+	s_TestTriggerWorks = false;
+	assert(CoapGenericMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
+	assert(s_TestLog.find("Timer trigger failed") != std::string::npos);
 }
 
 int main()
@@ -842,7 +805,7 @@ int main()
 		HelperProfile();
 	}
 	puts(COAP_DEMO_PUBLIC_TEST ?
-		"Generic CoAP public GET: two interfaces, switching, recovery and datagrams PASS" :
-		"Generic CoAP helper: all steps, two interfaces, switching and pacing PASS");
+		"Generic CoAP public GET: two peers, switching, recovery and datagrams PASS" :
+		"Generic CoAP helper: all steps, two peers, switching and pacing PASS");
 	return 0;
 }

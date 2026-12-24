@@ -10,23 +10,18 @@
 #define BOARD NUCLEO_H753ZI
 #include "stm32_boards.h"
 
-#define NET_DEMO_MEDIUM			NET_DEMO_MEDIUM_LAN
-#define NET_DEMO_UART_DEVNO		BOARD_VCP_DEVNO
-#define NET_DEMO_UART_PINS		BOARD_VCP_PINS
-#define NET_DEMO_UART_RATE		1000000U
-#define NET_DEMO_UART_DMA			false
-#define NET_DEMO_INT_PRIO			6
-#define NET_DEMO_TIMER_DEVNO		9
-#define NET_DEMO_TIMER_FREQ		100000U
-#define NET_DEMO_RNG_HEADER		"crypto_rng_stm32.h"
-#define NET_DEMO_RNG()			CryptoRngStm32Instance()
+#define UART_DEVNO				BOARD_VCP_DEVNO
+#define UART_PINS				BOARD_VCP_PINS
+#define IP_TIMER_DEVNO			9
+#define COAP_DEMO_RNG_HEADER		"crypto_rng_stm32.h"
+#define COAP_DEMO_RNG()			CryptoRngStm32Instance()
 
-#define NET_DEMO_DHCP			true
+#define COAP_DEMO_DHCP			true
 // Used when DHCP is disabled; set all four for the attached network.
-#define NET_DEMO_IP_ADDR			{192, 168, 1, 50}
-#define NET_DEMO_NETMASK			{255, 255, 255, 0}
-#define NET_DEMO_GATEWAY			{192, 168, 1, 1}
-#define NET_DEMO_DNS				{192, 168, 1, 1}
+#define COAP_DEMO_IP_ADDR		{192, 168, 1, 50}
+#define COAP_DEMO_NETMASK		{255, 255, 255, 0}
+#define COAP_DEMO_GATEWAY		{192, 168, 1, 1}
+#define COAP_DEMO_DNS			{192, 168, 1, 1}
 
 #define ETHERNET_PHY_ADDR		0
 // Locally administered demonstration address; assign a distinct MAC per board.

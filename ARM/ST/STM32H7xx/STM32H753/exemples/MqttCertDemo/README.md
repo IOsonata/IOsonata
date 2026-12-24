@@ -44,15 +44,14 @@ header that did not yet exist.
 Set these values in `src/board.h`:
 
 ```cpp
-#define NET_DEMO_NATIVE_TLS      1
-#define NET_DEMO_TLS_SERVER_NAME "iosonata.test"
+#define MQTT_DEMO_TLS_SERVER_NAME "iosonata.test"
 #define MQTT_DEMO_HOST           "10.5.5.51"
 #define MQTT_DEMO_PORT           8883
 #define MQTT_DEMO_INTERVAL       10000U
 ```
 
 Use the PC's reachable LAN address for `MQTT_DEMO_HOST`. That address selects
-the TCP destination. `NET_DEMO_TLS_SERVER_NAME` selects SNI and the DNS name
+the TCP destination. `MQTT_DEMO_TLS_SERVER_NAME` selects TLS 1.3 of IOsonata, SNI and the DNS name
 that must match the certificate SAN; it must match `--hostname`. This separation
 allows a controlled LAN test without changing local DNS. The native verifier
 does not support IP-literal certificate identities or common-name fallback.

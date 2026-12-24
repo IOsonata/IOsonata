@@ -1,9 +1,9 @@
 # MqttTlsDemo: Nordic Thingy:91 or nRF9160 DK
 
 This project runs the shared `exemples/net/mqtt_generic.cpp` application over
-an nRF91 modem TLS 1.2 socket. The setup in `exemples/net/net_demo.cpp` requires
-CA-chain and hostname verification before returning its connected
-`DeviceIntrf *` to the existing MQTT client. The MQTT implementation and
+an nRF91 modem TLS 1.2 socket. The example stores the CA with the radio off,
+then opens the socket with CA-chain and hostname verification before giving
+it to the existing MQTT client. The MQTT implementation and
 application use the same injected stream as the plaintext `MqttDemo`.
 
 This is a separate project with its own `src/board.h`. The board header selects
@@ -28,7 +28,7 @@ workspace import has stale source links. Each target has a project named
 imported.
 
 The default console is Thingy:91 UART0, RX P0.19 and TX P0.18, at
-**115200 baud, 8N1, no flow control**. Keep the working nRF52840 Connectivity
+**1000000 baud, 8N1, no flow control**. Keep the working nRF52840 Connectivity
 Bridge or HciController firmware that forwards this UART to USB. This
 application does not start a BLE or HCI host. Program the nRF9160 application
 using the normal Thingy:91 setup and open the console before resetting it.
@@ -49,9 +49,10 @@ selects `CryptoRngNrfInstance()`, whose CryptoCell provider requires secure
 access. Keep the existing secure-image configuration and do not define
 `NRF_TRUSTZONE_NONSECURE` in either the library or application.
 
-`NET_DEMO_MEDIUM` selects `NET_DEMO_MEDIUM_LTE`. `NET_DEMO_APN` defaults to
-`nullptr`; set the SIM provider's APN string if required. `NET_DEMO_RAT` and
-`NET_DEMO_RAT_PREF` both select LTE-M. The SIM needs data service, DNS and
+`LTE_DEMO_RAT` selects the LTE modem. `LTE_DEMO_APN` defaults to
+`nullptr`; set the SIM provider's APN string if required. `LTE_DEMO_RAT` and
+`LTE_DEMO_RAT_PREF` both select LTE-M. After a modem fault the LTE subsystem
+starts the modem again by itself. The SIM needs data service, DNS and
 outbound access to the chosen peer. The setup code disables requested PSM,
 eDRX and RAI for these continuous protocol checks.
 
@@ -66,10 +67,9 @@ application log.
 The supplied `src/board.h` includes `net_demo_tls_ca.h` and selects:
 
 ```cpp
-#define NET_DEMO_MODEM_TLS 1
-#define NET_DEMO_TLS_SEC_TAG 42420
-#define NET_DEMO_TLS_CA_CERT g_NetDemoMosquittoCa
-#define NET_DEMO_TLS_REPLACE_CA 0
+#define MQTT_DEMO_TLS_SEC_TAG 42420
+#define MQTT_DEMO_TLS_CA_CERT g_NetDemoMosquittoCa
+#define MQTT_DEMO_TLS_REPLACE_CA 0
 #define MQTT_DEMO_HOST "test.mosquitto.org"
 #define MQTT_DEMO_PORT 8883
 #define MQTT_DEMO_INTERVAL 10000U
@@ -78,17 +78,17 @@ The supplied `src/board.h` includes `net_demo_tls_ca.h` and selects:
 Reserve modem credential tag **42420** for this demonstration. At modem
 initialization the setup checks that LTE has disconnected, prepares the CA
 while the radio is offline, then reconnects LTE. A missing CA is written from
-`NET_DEMO_TLS_CA_CERT`. An existing CA at the tag is reused with the default
-`NET_DEMO_TLS_REPLACE_CA = 0` when reported present. That query does not
+`MQTT_DEMO_TLS_CA_CERT`. An existing CA at the tag is reused with the default
+`MQTT_DEMO_TLS_REPLACE_CA = 0` when reported present. That query does not
 compare CA contents, and a false result can also indicate a listing failure;
 setup then attempts the configured CA write. Use only the dedicated tag owned
 by this demo. The shared guide records the supplied CA's origin.
 
-Use `NET_DEMO_TLS_REPLACE_CA = 1` only when deliberately replacing the CA in
+Use `MQTT_DEMO_TLS_REPLACE_CA = 1` only when deliberately replacing the CA in
 that dedicated tag. This overwrites its CA entry; it does not delete other
 credential types. Return the setting to zero after provisioning to avoid
 rewriting it on subsequent modem initializations. With
-`NET_DEMO_TLS_CA_CERT = nullptr`, the selected tag must already contain a CA.
+`MQTT_DEMO_TLS_CA_CERT = nullptr`, the selected tag must already contain a CA.
 Credential preparation runs at startup and modem reinitialization, not every
 MQTT reconnect. Setup failures prevent network readiness for this application.
 

@@ -7,19 +7,19 @@
 
 #include "coredev/iopincfg.h"
 
-#define NET_DEMO_MEDIUM NET_DEMO_MEDIUM_LAN
-#define NET_DEMO_UART_DEVNO 0
-#define NET_DEMO_UART_PINS { \
+#define UART_DEVNO 0
+#define UART_PINS { \
 	{0, 17, IOPINOP_FUNC6, IOPINDIR_INPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 	{0, 16, IOPINOP_FUNC6, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 }
-#define NET_DEMO_UART_RATE 1000000U
-#define NET_DEMO_UART_DMA false
-#define NET_DEMO_INT_PRIO 2
-#define NET_DEMO_TIMER_DEVNO 1
-#define NET_DEMO_TIMER_FREQ 1000000U
+
 // The network is the Wi-Fi station, its access point is in wifi_config.h
 #define WIFI_DEVNO 0
+
+// Each timer has one trigger. Timer group 1 runs the IP service and timer
+// group 0 the pump of the example.
+#define IP_TIMER_DEVNO 1
+#define MQTT_DEMO_PUMP_TIMER_DEVNO 0
 
 // Synthetic QoS 1 echo on a random topic. May also name a local broker.
 #define MQTT_DEMO_HOST "test.mosquitto.org"

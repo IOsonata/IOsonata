@@ -1,11 +1,11 @@
 # Generic MQTT and CoAP examples
 
-`MqttDemo`, `MqttTlsDemo` and `MqttCertDemo` use the same shared MQTT application; `CoapDemo`
-uses the shared CoAP application. Both protocols receive a selected
-`DeviceIntrf *`. The target project supplies board configuration;
-`exemples/net/net_demo.cpp` initializes the selected network and opens its
-interface. The MQTT and CoAP applications use the returned pointer without
-depending on the modem, Ethernet or Wi-Fi driver.
+`MqttDemo`, `MqttTlsDemo` and `MqttCertDemo` run `exemples/net/mqtt_generic.cpp`;
+`CoapDemo` runs `exemples/net/coap_generic.cpp`. Each example is one source, as
+the web server `exemples/net/http_server.cpp` is: it starts the network that
+`board.h` picks, opens its socket once `SockIntrfReady()` is true and gives it
+to the shared MQTT or CoAP client as a `DeviceIntrf *`. The protocol code does
+not depend on the modem, Ethernet or Wi-Fi driver.
 
 These are new examples. The existing `LteMqttDemo`, `LteCoapDemo`,
 `EthernetCoapDemo` and `EthernetTcpDemo` applications remain available with
@@ -13,7 +13,7 @@ their original settings and validation records.
 
 ## Projects and files
 
-| Target | Library | MQTT project | Modem TLS MQTT project | CoAP project | Default medium |
+| Target | Library | MQTT project | Modem TLS MQTT project | CoAP project | Default network |
 | --- | --- | --- | --- | --- | --- |
 | nRF9160, Thingy:91 or DK | `IOsonata_nRF9160` | [MqttDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttDemo/README.md) | [MqttTlsDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttTlsDemo/README.md) | [CoapDemo](../ARM/Nordic/nRF91/nRF9160/exemples/CoapDemo/README.md) | LTE-M |
 | nRF9151 DK or nRF9161 DK | `IOsonata_nRF91x1` | [MqttDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttDemo/README.md) | [MqttTlsDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttTlsDemo/README.md) | [CoapDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/CoapDemo/README.md) | LTE-M |
@@ -24,15 +24,11 @@ NUCLEO-H753ZI also has a separate
 [MqttCertDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttCertDemo/README.md)
 project for shared native TLS 1.3 server certificates over Ethernet TCP.
 
-Each project links these shared example files:
-
 | File | Responsibility |
 | --- | --- |
-| `exemples/net/mqtt_generic.cpp` | MQTT identity, subscription, publication, payload checks and session recovery |
-| `exemples/net/coap_generic.cpp` | CoAP public GET or controlled-helper requests, response checks and exchange recovery |
-| `exemples/net/net_demo.cpp` | Console, event queue, timer, RNG, selected medium and connection setup |
-| `exemples/net/net_demo.h` | Example setup functions and custom-medium hooks |
-| Target `src/board.h` | Pins, medium selection, timing, RNG provider and peer configuration |
+| `exemples/net/mqtt_generic.cpp` | Network start, MQTT identity, subscription, publication, payload checks and session recovery; TLS of the modem or of IOsonata |
+| `exemples/net/coap_generic.cpp` | Network start, CoAP public GET or controlled-helper requests, response checks and exchange recovery |
+| Target `src/board.h` | Pins, network selection, timers, RNG provider and peer configuration |
 
 `MqttTlsDemo` also links `exemples/net/net_demo_tls_ca.h` and
 `net_demo_tls_ca.cpp`, which declare and hold the public demonstration CA.
@@ -40,11 +36,12 @@ Each project links these shared example files:
 `net_demo_tls_trust.cpp`; the preparation helper generates its public DER CA
 header beside `board.h`. The private CA/server keys remain on the test PC.
 
-`net_demo.h` is an example helper, not a new public library interface. The
-existing protocol implementations remain `src/net/mqtt.cpp` and
-`src/net/coap.cpp`. Their C functions operate on caller-owned protocol state;
-the C++ `Mqtt : Device` and `Coap : Device` wrappers hold that same state and
-accept `DeviceIntrf *`.
+What the examples need from the network is in the library: `SockIntrfReady()`
+(net/sock_intrf.h), the network interfaces that keep their link, IP, and the
+LTE subsystem, which ends the open sockets at a loss of registration and
+starts the modem again after a fault. The protocol implementations remain
+`src/net/mqtt.cpp` and `src/net/coap.cpp`; the C++ `Mqtt : Device` and
+`Coap : Device` wrappers accept `DeviceIntrf *`.
 
 ## Build and start
 
@@ -64,15 +61,16 @@ an older workspace import and rebuild the library if those links are stale.
 
 | Board | Console | Additional setup |
 | --- | --- | --- |
-| Thingy:91 | UART0 RX P0.19 / TX P0.18, 115200 baud | Keep the working nRF52840 UART-to-USB bridge; program the nRF9160 application |
-| nRF9160 DK | UART0 RX P0.28 / TX P0.29, VCOM0, 115200 baud | Select `NRF9160_DK` instead of `NORDIC_THINGY91` in the board header |
-| nRF9151 DK / nRF9161 DK | UART0 RX P0.26 / TX P0.27, VCOM0, 115200 baud | Use the nRF91x1 library and existing `NRF9120_XXAA` target configuration |
-| NUCLEO-H753ZI | USART3 through ST-LINK VCP, 1000000 baud | Connect CN14 to Ethernet and assign a unique MAC address |
+| Thingy:91 | UART0 RX P0.19 / TX P0.18 | Keep the working nRF52840 UART-to-USB bridge; program the nRF9160 application |
+| nRF9160 DK | UART0 RX P0.28 / TX P0.29, VCOM0 | Select `NRF9160_DK` instead of `NORDIC_THINGY91` in the board header |
+| nRF9151 DK / nRF9161 DK | UART0 RX P0.26 / TX P0.27, VCOM0 | Use the nRF91x1 library and existing `NRF9120_XXAA` target configuration |
+| NUCLEO-H753ZI | USART3 through ST-LINK VCP | Connect CN14 to Ethernet and assign a unique MAC address |
+| ESP32-C6 | UART0 GPIO16/17 | Set the access point in `wifi_config.h` |
 
-All consoles use 8N1 without flow control. The setup helper uses a static
-1024-byte UART TX FIFO and defers application processing through the existing
-event queue. Its timer schedules the foreground pump every 20 milliseconds;
-substantial protocol work is not performed in the timer interrupt.
+All consoles run at 1000000 baud, 8N1 without flow control, from `UART_DEVNO`
+and `UART_PINS` of `board.h`, with a static 1024-byte UART TX FIFO. A timer
+trigger queues the foreground pump every 20 milliseconds through the event
+queue; no protocol work runs in the timer interrupt.
 
 Nordic projects retain the existing `external/nrfx` and
 `external/sdk-nrfxlib` layout, Cortex-M33 hard-float settings and modem library.
@@ -87,106 +85,65 @@ Ethernet DMA cannot access DTCM. The LAN8742A uses RMII, PHY address 0 and
 TXD1 on PB13. Debug requires semihosting enabled; Release can run without the
 debugger. The selected RNG is `CryptoRngStm32Instance()`.
 
-## Selecting the interface
+## Selecting the network
 
-The selection follows the sensor example in
-`exemples/sensor/env_tph_demo.cpp`: initialize the concrete transport, select
-its `DeviceIntrf *`, and pass it to the unchanged device implementation.
-Here the example helper returns the selected network interface. Keep the
-pointer while setup is pending and initialize MQTT once it is connected:
+`board.h` picks the network the way the sensor examples pick SPI or I2C; the
+rest of the example is the same for all:
 
-```cpp
-DeviceIntrf *pIntrf = NetDemoOpen(false, MQTT_DEMO_HOST, MQTT_DEMO_PORT);
+| `board.h` | Network | Timer | Projects |
+| --- | --- | --- | --- |
+| `ETHERNET_PINS` | `Ethernet` and IP | `IP_TIMER_DEVNO` | NUCLEO-H753ZI |
+| `WIFI_DEVNO` | `Wifi` station and IP, access point in `wifi_config.h` | `IP_TIMER_DEVNO` | ESP32-C6 |
+| `LTE_DEMO_RAT` | LTE modem, with `LTE_DEMO_RAT_PREF` and `LTE_DEMO_APN` | `LTE_TIMER_DEVNO` | nRF9160, nRF91x1 |
 
-// Native TLS may still be opening; the foreground setup pump completes it.
-// Initialize MQTT once, after NetDemoConnected() becomes true.
-if (pIntrf && NetDemoConnected())
-{
-	// cfg is the application's MqttCfg_t; open may have taken time.
-	mqtt.Init(cfg, pIntrf, NetDemoNow());
-}
-```
+Trigger 0 of the timer is the one of IP, or of the modem waits; trigger 1 runs
+the pump. A board whose timers have one trigger (ESP32) gives the pump a timer
+of its own with `MQTT_DEMO_PUMP_TIMER_DEVNO` or `COAP_DEMO_PUMP_TIMER_DEVNO`,
+as `HTTP_DEMO_PUMP_TIMER_DEVNO` does for the web server.
 
-CoAP uses `NetDemoOpen(true, COAP_DEMO_HOST, COAP_DEMO_PORT)` and injects its
-result into `Coap::Init`. `false` requests a connected byte stream; `true`
-requests a connected datagram interface. `NetDemoNow()` is sampled after a
-possibly blocking open so protocol deadlines start at the appropriate time.
-`NetDemoOpening()` reports a pending native TLS handshake. The MQTT example
-waits without repeating Open or sending protocol bytes. If setup ends without
-connection readiness, it closes the endpoint and applies its normal retry
-delay. Plain TCP and modem TLS opens retain their existing synchronous setup.
+The example starts the network once, at boot:
 
-The application files contain no LTE registration, DHCP, MAC or PHY operations.
-Those belong in the selected setup code. LAN and Internet peers use the same
-protocol application; the network must provide the required route and DNS.
+- Ethernet and the Wi-Fi station are a `NetIntrf` that brings its link up after
+  Init and keeps it while IP polls it. Ethernet negotiates with its PHY. The
+  Wi-Fi station joins the access point of its configuration, joins it again
+  after a failure or a loss (after 2 seconds, the wait doubling after each
+  failure up to 60 seconds) and starts again after an error that stops it.
+  `IpInit` follows. A link loss ends the open sockets.
+- LTE: `LteInit` starts the modem and the attach. PSM, eDRX and release
+  assistance are not requested for these continuous checks. A loss of
+  registration ends the open sockets, and the LTE subsystem starts the modem
+  again after a fault (after 2 seconds, doubling up to 60 seconds).
 
-### Medium selection
-
-`net_demo.h` is included before `board.h`, which selects one of these values:
-
-```cpp
-#define NET_DEMO_MEDIUM NET_DEMO_MEDIUM_LTE
-```
-
-or:
-
-```cpp
-#define NET_DEMO_MEDIUM NET_DEMO_MEDIUM_LAN
-```
-
-The supplied Nordic projects select LTE. Configure `NET_DEMO_APN`,
-`NET_DEMO_RAT` and `NET_DEMO_RAT_PREF` for the SIM and network. Defaults are
-the network's APN (`nullptr`) and LTE-M. The helper disables requested PSM,
-eDRX and release assistance for these continuous checks, waits for registration
-and uses the nRF91 modem's connected `SockIntrf`.
-
-The LAN medium runs IP on the network interface that `board.h` picks. The
-setup source is the same for each:
-
-| `board.h` | Interface | Projects |
-| --- | --- | --- |
-| `ETHERNET_PINS` | `Ethernet` | NUCLEO-H753ZI |
-| `WIFI_DEVNO` | `Wifi` station, access point in `wifi_config.h` | ESP32-C6 |
-
-Both are a `NetIntrf` that brings its link up after Init and keeps it while IP
-polls it. Ethernet negotiates with its PHY. The Wi-Fi station joins the access
-point of its configuration, joins it again after a failure or a loss (after 2
-seconds, the wait doubling after each failure up to 60 seconds) and starts
-again after an error that stops it. `Rate()` is the negotiated Ethernet rate
-or the data rate of the station. The setup starts the interface and IP, waits
-for `IpReady()` and uses the shared lwIP `SockIntrf`. A failed start is
-retried after 30 seconds.
+A start that fails is reported on the console and the example stops there; a
+board run with a failed start needs a reset. The pump then opens the socket
+once `SockIntrfReady()` is true: the IPv4 address on Ethernet and Wi-Fi,
+registration on LTE. The console reports the address (`Ethernet IPv4 ...`,
+`Wi-Fi IPv4 ...`) or `Network ready`, and `Network down` at a loss.
 
 For Ethernet configure `ETHERNET_PINS`, `ETHERNET_MAC_ADDR` and
 `ETHERNET_PHY_ADDR`. For Wi-Fi set `WIFI_DEVNO`, then the country, SSID and
 password of a WPA2-Personal access point in `wifi_config.h`. DHCP is enabled by
-default through `NET_DEMO_DHCP`. For static addressing, disable DHCP and set
-`NET_DEMO_IP_ADDR`, `NET_DEMO_NETMASK`, `NET_DEMO_GATEWAY` and `NET_DEMO_DNS`.
-Its socket configuration allows a 10000-millisecond DNS/connect wait and
-stream-send wait. The 20-millisecond pump period is a scheduling interval,
-not a maximum duration for a blocking network operation. `NET_DEMO_RNG_HEADER`
-and `NET_DEMO_RNG()` name the random generator; without them the setup uses
-the `Crypto` engine of the MCU.
+default through `MQTT_DEMO_DHCP` or `COAP_DEMO_DHCP`. For static addressing,
+disable DHCP and set `<X>_DEMO_IP_ADDR`, `<X>_DEMO_NETMASK`,
+`<X>_DEMO_GATEWAY` and `<X>_DEMO_DNS`. On the LAN the socket allows a
+10000-millisecond DNS/connect wait and stream-send wait; on LTE the modem gives
+DNS and connect their own wait and the send wait is 100 milliseconds. The
+20-millisecond pump period is a scheduling interval, not a maximum duration for
+a blocking network operation. `MQTT_DEMO_RNG_HEADER` and `MQTT_DEMO_RNG()` (or
+the `COAP_` ones) name the random generator; without them the example uses the
+`Crypto` engine of the MCU.
 
-The startup banner uses `NetDemoMediumName()`: `LTE`, `Ethernet` or `Wi-Fi`.
-
-Changing the selection requires an implementation and board configuration for
-that medium. Each current MCU library selects its own global `SockIntrf`
-implementation. The modem and lwIP implementations cannot both be linked
-unchanged into one firmware image, because they define the same public socket
-functions. Simultaneous media require suitable distinct transport
-implementations and explicit application selection between them.
+Each MCU library has one `SockIntrf` implementation, the modem one on nRF91
+and the lwIP one on the others, so the selection is not a runtime network
+selector.
 
 ### Interface requirements of the protocols
 
-Protocol data flows through the `DeviceIntrf` that `NetDemoOpen` returns,
-using the existing MQTT or CoAP implementation. The interface object and its
-buffers stay alive for the whole protocol session, including failure
-processing and protocol reset. Closing a connection does not destroy the
-caller-owned `DeviceIntrf` or its `DevIntrf_t` storage. A lost connection
-stays disconnected until the application has called Close and then Open, even
-if the network itself has recovered, so that a short interruption still
-produces fresh protocol initialization.
+Protocol data flows through the socket, or through the TLS layer over it,
+using the existing MQTT or CoAP implementation. The socket object lives for the
+whole program. A lost connection stays disconnected until the example has
+called Close and then Init again, even if the network itself has recovered, so
+that a short interruption still produces fresh protocol initialization.
 
 For MQTT, the interface must provide an ordered byte stream and support partial
 reads and writes. For CoAP, it must preserve UDP-style message boundaries:
@@ -200,22 +157,21 @@ The examples use synchronous transfer results and set `MaxRetry` to zero for
 bounded polling. A zero result means no progress yet; a negative transfer
 result indicates failure. An interrupt-driven implementation whose negative
 return means pending completion needs a suitable synchronous adapter before
-it can be injected into these protocol clients.
+it can be given to these protocol clients.
 
 The ESP32-C6 station implementation and
 [WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiStationDemo/README.md)
 supply `Wifi : NetIntrf`, scan/connect requests and an IP integration example.
 C6 [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) and
 [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) select
-the LAN medium on Wi-Fi. They link the unchanged generic protocol application
-and `net_demo.cpp`, as the H753 projects do. All traffic uses the existing
-`SockIntrf` and IP service. A link loss ends the socket, so the protocol
-resets and reopens, also after a brief interruption.
+the Wi-Fi station and run the same example sources as the H753 projects. All
+traffic uses the existing `SockIntrf` and IP service. A link loss ends the
+socket, so the protocol resets and reopens, also after a brief interruption.
 
-Both examples have Debug/Release GNU firmware link checks, protocol and recovery
-tests. The station has associated and obtained an address on the board; MQTT
-and CoAP traffic and recovery over C6 Wi-Fi still require board validation.
-The CMSIS Wi-Fi file under
+Both examples link with the GNU toolchain in Debug and Release, and pass the
+host protocol, setup and recovery tests. The station has associated and
+obtained an address on the board; MQTT and CoAP traffic and recovery over C6
+Wi-Fi still require board validation. The CMSIS Wi-Fi file under
 `DriverTemplates` still returns unsupported operations, and the
 `DEVINTRF_TYPE_WIFI` identifier alone does not implement network access.
 
@@ -353,48 +309,46 @@ detailed diagnostics and does not identify the rejected packet.
 
 The separate `MqttTlsDemo` projects for nRF9160 and nRF91x1 select the modem's
 TLS 1.2 socket. They link the same `mqtt_generic.cpp` and shared MQTT client
-as `MqttDemo`. The setup opens and authenticates the stream before returning
-its `DeviceIntrf *`; the MQTT application does not provision credentials or
-implement TLS. Existing plaintext example settings remain available.
+as `MqttDemo`. The example stores the CA, then opens and authenticates the
+stream before MQTT starts on it; the modem does the TLS. Existing plaintext
+example settings remain available.
 
 The new board headers include `net_demo_tls_ca.h` and select:
 
 ```cpp
-#define NET_DEMO_MODEM_TLS 1
-#define NET_DEMO_TLS_SEC_TAG 42420
-#define NET_DEMO_TLS_CA_CERT g_NetDemoMosquittoCa
-#define NET_DEMO_TLS_REPLACE_CA 0
+#define MQTT_DEMO_TLS_SEC_TAG 42420
+#define MQTT_DEMO_TLS_CA_CERT g_NetDemoMosquittoCa
+#define MQTT_DEMO_TLS_REPLACE_CA 0
 #define MQTT_DEMO_HOST "test.mosquitto.org"
 #define MQTT_DEMO_PORT 8883
 #define MQTT_DEMO_INTERVAL 10000U
 ```
 
 The [broker's service page](https://test.mosquitto.org/) lists port 8883 as
-TLS without a required client certificate. The setup requires peer
+TLS without a required client certificate. The example requires peer
 verification and supplies the configured hostname to the modem. Use the DNS
 hostname whose identity the server certificate establishes; substituting a
 numeric address changes the identity being checked. A TLS failure returns no
-usable stream and never falls back to plaintext. This selection currently
-requires LTE: other built-in/custom media are rejected at compile time, and
-datagram opens are refused.
+usable stream and never falls back to plaintext. This selection requires the
+LTE modem; it is refused at compile time on another network.
 
 #### Credential preparation
 
 Reserve tag **42420** for this demo's CA. It is a persistent modem credential
 slot, so do not share it with another application's trust configuration.
-During startup or modem reinitialization, setup initializes the modem,
-checks that `LteDisconnect()` has put the radio offline, prepares the CA,
-then checks `LteConnect()`. Network readiness remains false if any step fails.
-Ordinary MQTT socket reconnections reuse the prepared credentials.
+At startup the example starts LTE, checks that `LteDisconnect()` has put the
+radio offline, prepares the CA, then checks `LteConnect()`. The example stops
+if any step fails. The modem keeps the CA across its restarts after a fault,
+and MQTT socket reconnections reuse it.
 
-- With `NET_DEMO_TLS_REPLACE_CA = 0`, an existing CA at the selected tag is
+- With `MQTT_DEMO_TLS_REPLACE_CA = 0`, an existing CA at the selected tag is
   reused when reported present. Presence alone does not show that it matches
   the compiled CA. A false presence result can also mean credential listing
   failed; setup then attempts the configured CA write. Use only the dedicated
   tag owned by this demo.
 - If no CA exists, the configured PEM string is written. Set
-  `NET_DEMO_TLS_CA_CERT` to `nullptr` to require an already-provisioned CA.
-- Setting `NET_DEMO_TLS_REPLACE_CA = 1` explicitly replaces the CA entry in
+  `MQTT_DEMO_TLS_CA_CERT` to `nullptr` to require an already-provisioned CA.
+- Setting `MQTT_DEMO_TLS_REPLACE_CA = 1` explicitly replaces the CA entry in
   that tag. Other credential types are not deleted. Return the setting to
   zero after provisioning to avoid rewriting it on each modem initialization.
 
@@ -429,7 +383,7 @@ are the same as the plaintext example. Reconnection performs a fresh TLS
 open before MQTT CONNECT and re-subscription.
 
 For negative checks, use an unused dedicated tag with
-`NET_DEMO_TLS_CA_CERT = nullptr` to exercise missing credentials, or a separate
+`MQTT_DEMO_TLS_CA_CERT = nullptr` to exercise missing credentials, or a separate
 owned tag containing a valid CA that does not trust the broker. The default
 configured CA would otherwise automatically populate a missing tag. A
 hostname check needs a reachable TLS server with a trusted CA and a mismatched
@@ -453,26 +407,26 @@ The nRF91x1 `MqttTlsDemo` has an optional automatic radio-off/on test. Its
 `src/board.h` leaves it disabled by default:
 
 ```cpp
-#define NET_DEMO_LTE_RECOVERY_TEST 0
+#define MQTT_DEMO_LTE_RECOVERY_TEST 0
 ```
 
 Set the value to `1`, rebuild and program the application, then leave the board
-powered throughout the test. Use the existing VCOM0 console at 115200 baud,
+powered throughout the test. Use the existing VCOM0 console at 1000000 baud,
 8N1 without flow control. The test runs automatically; the terminal records
 its progress.
 
 1. Capture the modem firmware, client ID, topic and at least one verified
    QoS 1 echo before the interruption.
-2. Keep the endpoint connected and the LTE network ready for 120 seconds.
-   Closing the endpoint before the test starts resets this arming interval.
+2. Keep the session connected and the LTE network ready for 120 seconds.
+   Closing the session before the test starts resets this arming interval.
    The timer measures connection age; it does not prove that MQTT has
    subscribed or verified an echo.
-3. The setup calls `LteDisconnect()` to put the radio offline, then holds it
+3. The example calls `LteDisconnect()` to put the radio offline, then holds it
    offline for 60 seconds measured from completion of that call. The
    application event queue and protocol handler continue running. MQTT
    observes the unavailable network, closes its session and starts its normal
    30-second reconnect delay.
-4. The setup calls `LteConnect()` to restore the radio. Network readiness
+4. The example calls `LteConnect()` to restore the radio. Network readiness
    remains blocked until fresh registration is observed after the accepted
    radio-on command; a stale cached registered state cannot reopen MQTT.
 5. Require a fresh `TLS 1.2, CA/hostname verified` connection, a QoS 1
@@ -482,10 +436,10 @@ its progress.
 The test's progress messages are:
 
 ```text
-LTE recovery test: radio off in 120 s of connected transport
+LTE recovery test: radio off in 120 s of connected session
 LTE recovery test: radio off for 60 s
 LTE recovery test: radio on; waiting for registration
-LTE recovery test: registration restored; waiting for protocol recovery
+LTE recovery test: registration restored; waiting for MQTT
 ```
 
 The final line confirms registration, not MQTT recovery; require the new
@@ -499,19 +453,20 @@ before a new connection starts. Registration, DNS and TLS can add further
 delay after the radio-on command.
 
 The test runs once per boot. Normal reconnections cannot start another
-intentional interruption. Return `NET_DEMO_LTE_RECOVERY_TEST` to `0` and
+intentional interruption. Return `MQTT_DEMO_LTE_RECOVERY_TEST` to `0` and
 rebuild for ordinary continuous operation. Its default remains off, and the
 other supplied examples retain their existing settings.
 
 If radio-off fails, the test reports an abort rather than a successful outage.
 A failed radio-on command leaves readiness blocked and is retried after
 30 seconds. If fresh registration is not observed within 180 seconds after
-an accepted radio-on command, the test is aborted/inconclusive and the normal
-LTE reinitialization is scheduled after 30 seconds. This does not reset the
-board. A modem fault also aborts the one-shot test and uses the existing modem
-restart handling if it occurs during the interruption or re-attachment.
+an accepted radio-on command, the test ends inconclusive (`registration
+unverified`) and the session follows `SockIntrfReady()` from there on. This
+does not reset the board. A modem fault during the interruption or the
+re-attachment also ends the one-shot test; the LTE subsystem starts the modem
+again.
 `offline notification missing; loss unverified` means the expected
-unregistration was not observed; the setup still attempts to restore the
+unregistration was not observed; the example still attempts to restore the
 radio. An aborted or unverified test is not evidence of a successful recovery.
 
 This exercises controlled modem offline/online recovery through the existing
@@ -528,10 +483,10 @@ automated ARM compile/link result remains unestablished.
 
 ### MQTT over shared native TLS certificates
 
-The new H753 `MqttCertDemo` selects `NET_DEMO_NATIVE_TLS = 1` and the normal
-Ethernet TCP socket. The shared example setup layers `Tls : DeviceIntrf` over
-that socket, pumps TLS before MQTT and exposes connection readiness only after
-the handshake authenticates the server. MQTT receives the TLS interface through
+The new H753 `MqttCertDemo` sets `MQTT_DEMO_TLS_SERVER_NAME`, which selects
+TLS 1.3 of IOsonata over the normal Ethernet TCP socket. The example layers
+`Tls : DeviceIntrf` over that socket, pumps TLS before MQTT and starts MQTT
+only after the handshake authenticates the server. MQTT receives the TLS interface through
 its ordinary injected `DeviceIntrf *`. `board.h` contains configuration; the
 protocol and certificate processing remain in shared sources.
 
@@ -555,7 +510,7 @@ configuration and a public DER trust header in `MqttCertDemo/src`. The private
 keys stay outside the repository. The generated header is ignored by Git;
 without it, the project compiles and reports missing configuration before
 starting the network. Set `MQTT_DEMO_HOST` to the PC's reachable LAN address,
-`MQTT_DEMO_PORT` to 8883 and `NET_DEMO_TLS_SERVER_NAME` to the generated DNS name.
+`MQTT_DEMO_PORT` to 8883 and `MQTT_DEMO_TLS_SERVER_NAME` to the generated DNS name.
 The TCP address and verified certificate name are configured separately. A
 hostname mismatch is not bypassed by connecting to a numerical address.
 
@@ -569,7 +524,7 @@ python3 Python/mqtt_cert_demo.py console --port /dev/cu.usbmodemYOUR_STLINK
 This helper needs pyserial. Select the serial device for the board; its default
 rate is the H753 project's 1000000 baud. The console accepts `time <Unix seconds>`
 from the physically trusted commissioning PC. No connection opens until UTC is
-set. The foreground setup reads at most 32 console bytes per pump, rejects
+set. The foreground pump reads at most 32 console bytes per pass, rejects
 malformed/overflowing commands, and advances UTC with the monotonic timer across
 wrap. Time changes while an endpoint is active are rejected. Reset clears UTC,
 so it must be provisioned again. There is no build-time date or unauthenticated
@@ -577,18 +532,18 @@ network-time fallback. For deployed firmware, supply a trusted clock or an
 authenticated commissioning method with suitable accuracy and persistence.
 
 The new project's README contains full configuration, storage and hardware
-checks. The setup allocates caller-owned 8192-byte handshake and 12288-byte
+checks. The example allocates 8192-byte handshake and 12288-byte
 transcript work buffers in addition to the TLS context. It logs
 `TLS 1.3, CA/hostname/time verified` only after authentication, then uses the
 same MQTT subscription, PUBACK/echo checks and retry policy as the other generic
 MQTT projects. A failed TLS attempt reports both `error` and `certificate_error`.
 
-The native selection is available to the shared setup for LTE TCP and custom
-stream media as well as Ethernet; the library and application must include
-the shared TLS/X.509 files, trust source and chosen crypto engines. The three
-network library projects now link TLS/X.509. No native-certificate LTE or Wi-Fi
-hardware result is claimed. Do not enable `NET_DEMO_NATIVE_TLS` and
-`NET_DEMO_MODEM_TLS` together. The stream TLS profile rejects datagram opens.
+The native selection works over LTE TCP and Wi-Fi TCP as well as Ethernet;
+the library and application must include the shared TLS/X.509 files, trust
+source and chosen crypto engines. The three network library projects now link
+TLS/X.509. No native-certificate LTE or Wi-Fi hardware result is claimed.
+`MQTT_DEMO_TLS_SERVER_NAME` and `MQTT_DEMO_TLS_SEC_TAG` together are refused at
+compile time.
 
 ## CoAP check
 
@@ -684,7 +639,26 @@ details.
 
 ## Validation status
 
-Run the new example checks from the repository root:
+The examples became self-contained on December 24, 2026: the network start
+moved from `net_demo.cpp` into each example, and the library took over the
+socket end at a loss of LTE registration and the modem restart after a fault.
+The host checks were rewritten with library substitutes
+(`tests/net/generic_stubs/generic_net_host.h`) and passed at O0/O2 with
+ASan/UBSan:
+
+| Runner | Checks |
+| --- | --- |
+| `run_generic_demo.py` | MQTT and CoAP protocol tests over two substitute socket peers, with the actual board headers of nRF9160, nRF91x1, STM32H753 and ESP32-C6, CoAP public and helper profiles, empty host; `generic_setup_test.cpp` for both examples on Ethernet, Wi-Fi (one trigger per timer, pump on its own timer) and LTE: start sequence, pump queueing, coalescing and refused queue, readiness logs, loss and return, failed starts |
+| `run_mqtt_tls_demo.py` | MQTT test with both `MqttTlsDemo` boards; CA provisioning scenarios with default, existing-only and replace settings; radio-off test scenarios with plain and modem TLS; network compile guards; nRF91 socket and LTE core tests |
+| `run_native_tls_demo.py` | MQTT test over a TLS layer with the `MqttCertDemo` board; console UTC, its wrap, handshake before MQTT and reconnect on Ethernet, Wi-Fi and LTE, missing CA; provisioning helper |
+
+The setup test peer answers as an MQTT broker, so each scenario also checks a
+QoS 1 echo after a start, a return and a radio-off test. ESP32-C6 `MqttDemo`
+and `CoapDemo` link with the GNU toolchain; the STM32H753 and nRF91 projects
+compile with the ARM toolchain. No board run of the new structure is recorded
+yet. The records below were made with the earlier `net_demo.cpp` structure.
+
+Run the example checks from the repository root:
 
 ```sh
 python3 tests/net/run_generic_demo.py

@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * Actual generic MQTT example and shared client through two DeviceIntrf ports.
- * The peers model stream I/O, not a modem, radio or Ethernet controller.
+ * Actual generic MQTT example and shared client over substitute sockets.
+ * Two independent stream peers stand behind the socket; network, timers,
+ * console and event queue are host substitutes. No modem, radio or Ethernet
+ * controller is used.
  */
 #include <assert.h>
 #include <stdio.h>
@@ -12,6 +14,7 @@
 #define main GenericMqttDemoMain
 #include "../../exemples/net/mqtt_generic.cpp"
 #undef main
+#include "generic_net_host.h"
 
 class DemoRng : public RngEngine
 {
@@ -66,24 +69,25 @@ struct StreamState
 
 static DemoRng s_TestRng;
 static RngEngine *s_TestRngPointer = &s_TestRng;
-static uint32_t s_TestNow;
 static uint32_t s_TestOpenDuration;
 static uint32_t s_TestCloseDuration;
 static uint32_t s_TestWriteDuration;
 static unsigned s_TestOpens;
 static unsigned s_TestCloses;
-static unsigned s_TestStarts;
 static unsigned s_TestSelected;
 static int s_TestActive = -1;
-static bool s_TestReady;
 static bool s_TestOpenWorks;
+#ifdef MQTT_DEMO_TLS_SERVER_NAME
 static bool s_TestOpening;
-static bool s_TestInitWorks;
-static bool s_TestStartWorks;
-static void (*s_TestHandler)(uint32_t);
+#endif
 static StreamState s_TestStreams[2];
 static std::vector<WirePacket> s_TestPackets;
-static std::string s_TestLog;
+
+// MQTT_DEMO_RNG() of the test board
+RngEngine *TestRng()
+{
+	return s_TestRngPointer;
+}
 
 static StreamState &Current()
 {
@@ -116,170 +120,133 @@ static std::string String(const std::vector<uint8_t> &Bytes, size_t Offset)
 	return std::string(Bytes.begin() + Offset + 2U, Bytes.begin() + Offset + 2U + len);
 }
 
-// Two concrete C callback tables and independently owned I/O state. Neither
-// class is SockIntrf, and MQTT must use the object supplied by NetDemoOpen.
-template<unsigned Index> class DemoStream : public DeviceIntrf
+// Two independent peers stand behind the socket, each with its own I/O state.
+// Each new connection takes the one of s_TestSelected.
+template<unsigned Index> static bool StreamStart(DevIntrf_t *pDev, uint32_t Addr)
 {
-public:
-	DevIntrf_t Dev = {};
+	assert(Addr == 0 && pDev->pDevData == &s_TestStreams[Index]);
+	return s_TestStreams[Index].Connected;
+}
 
-	DemoStream()
-	{
-		Dev.pDevData = &s_TestStreams[Index];
-		Dev.StartRx = Dev.StartTx = Start;
-		Dev.StopRx = Dev.StopTx = Stop;
-		Dev.RxData = Receive;
-		Dev.TxData = Send;
-		Dev.EnCnt = 1;
-		Dev.MaxRetry = 0;
-		atomic_flag_clear(&Dev.bBusy);
-	}
+static void StreamStop(DevIntrf_t *)
+{
+}
 
-	operator DevIntrf_t *() override
+template<unsigned Index> static int StreamReceive(DevIntrf_t *, uint8_t *pData, int Len)
+{
+	StreamState &stream = s_TestStreams[Index];
+
+	stream.Reads++;
+	Len = std::min(Len, std::min(stream.Chunk, (int)stream.Input.size()));
+	for (int i = 0; i < Len; i++)
 	{
-		return &Dev;
+		pData[i] = stream.Input.front();
+		stream.Input.pop_front();
 	}
-	uint32_t Rate(uint32_t) override
+	return Len;
+}
+
+template<unsigned Index> static int StreamSend(DevIntrf_t *, const uint8_t *pData, int Len)
+{
+	StreamState &stream = s_TestStreams[Index];
+
+	stream.Writes++;
+	s_TestNow += s_TestWriteDuration;
+	if (stream.BlockTx)
 	{
 		return 0;
 	}
-	uint32_t Rate() override
+	Len = std::min(Len, stream.Chunk);
+	stream.Output.insert(stream.Output.end(), pData, pData + Len);
+	while (Header(stream.Output))
 	{
-		return 0;
-	}
+		size_t header = Header(stream.Output);
+		size_t size = 0;
+		size_t factor = 1;
 
-private:
-	static bool Start(DevIntrf_t *pDev, uint32_t Addr)
-	{
-		assert(Addr == 0 && pDev->pDevData == &s_TestStreams[Index]);
-		return s_TestStreams[Index].Connected;
-	}
-	static void Stop(DevIntrf_t *)
-	{
-	}
-	static int Receive(DevIntrf_t *, uint8_t *pData, int Len)
-	{
-		StreamState &stream = s_TestStreams[Index];
-
-		stream.Reads++;
-		Len = std::min(Len, std::min(stream.Chunk, (int)stream.Input.size()));
-		for (int i = 0; i < Len; i++)
+		for (size_t i = 1; i < header; i++)
 		{
-			pData[i] = stream.Input.front();
-			stream.Input.pop_front();
+			size += (stream.Output[i] & 127U) * factor;
+			factor *= 128U;
 		}
-		return Len;
-	}
-	static int Send(DevIntrf_t *, const uint8_t *pData, int Len)
-	{
-		StreamState &stream = s_TestStreams[Index];
-
-		stream.Writes++;
-		s_TestNow += s_TestWriteDuration;
-		if (stream.BlockTx)
+		size += header;
+		assert(size <= MQTT_PACKET_SIZE + 5U);
+		if (stream.Output.size() < size)
 		{
-			return 0;
+			break;
 		}
-		Len = std::min(Len, stream.Chunk);
-		stream.Output.insert(stream.Output.end(), pData, pData + Len);
-		while (Header(stream.Output))
-		{
-			size_t header = Header(stream.Output);
-			size_t size = 0;
-			size_t factor = 1;
-
-			for (size_t i = 1; i < header; i++)
-			{
-				size += (stream.Output[i] & 127U) * factor;
-				factor *= 128U;
-			}
-			size += header;
-			assert(size <= MQTT_PACKET_SIZE + 5U);
-			if (stream.Output.size() < size)
-			{
-				break;
-			}
-			s_TestPackets.push_back({std::vector<uint8_t>(stream.Output.begin(),
-				stream.Output.begin() + size), s_TestNow, s_TestOpens, Index});
-			stream.Output.erase(stream.Output.begin(), stream.Output.begin() + size);
-		}
-		return Len;
+		s_TestPackets.push_back({std::vector<uint8_t>(stream.Output.begin(),
+			stream.Output.begin() + size), s_TestNow, s_TestOpens, Index});
+		stream.Output.erase(stream.Output.begin(), stream.Output.begin() + size);
 	}
-};
-
-static DemoStream<0> s_TestStreamA;
-static DemoStream<1> s_TestStreamB;
-static DeviceIntrf *s_TestInterfaces[] = {&s_TestStreamA, &s_TestStreamB};
-
-bool NetDemoInit()
-{
-	return s_TestInitWorks;
+	return Len;
 }
 
-bool NetDemoStart(void (*pHandler)(uint32_t))
+// The transfer functions of one peer on an interface
+static void Attach(DevIntrf_t *pDev, void *pData, unsigned Index)
 {
-	s_TestStarts++;
-	s_TestHandler = pHandler;
-	return s_TestStartWorks;
+	pDev->pDevData = pData;
+	pDev->StartRx = pDev->StartTx = Index ? StreamStart<1> : StreamStart<0>;
+	pDev->StopRx = pDev->StopTx = StreamStop;
+	pDev->RxData = Index ? StreamReceive<1> : StreamReceive<0>;
+	pDev->TxData = Index ? StreamSend<1> : StreamSend<0>;
+	pDev->EnCnt = 1;
+	pDev->MaxRetry = 99;
+	atomic_flag_clear(&pDev->bBusy);
 }
 
-uint32_t NetDemoNow()
+// The broker connection lost under the session
+static void LoseConnection()
 {
-	return s_TestNow;
+	Current().Connected = false;
+	((SockIntrfDev_t *)s_Socket)->bConnected = false;
 }
 
-RngEngine *NetDemoRng()
+// What MQTT is given: the socket, or the TLS layer over it
+static DeviceIntrf *Session()
 {
-	return s_TestRngPointer;
-}
-
-const char *NetDemoMediumName()
-{
-	return "test stream";
-}
-
-const char *NetDemoSecurityName()
-{
-#if defined(NET_DEMO_MODEM_TLS) && NET_DEMO_MODEM_TLS
-	return "TLS 1.2, CA/hostname verified";
+#ifdef MQTT_DEMO_TLS_SERVER_NAME
+	return &s_Tls;
 #else
-	return "plaintext";
+	return &s_Socket;
 #endif
 }
 
-bool NetDemoReady()
+extern "C"
 {
-	return s_TestReady;
-}
-
-DeviceIntrf *NetDemoOpen(bool Datagram, const char *pHost, uint16_t Port)
+bool SockIntrfInit(SockIntrfDev_t *pDev, const SockIntrfCfg_t *pCfg)
 {
-	assert(!Datagram && pHost && strcmp(pHost, MQTT_DEMO_HOST) == 0);
-	assert(Port == MQTT_DEMO_PORT && s_TestActive == -1 && s_TestReady);
+	assert(!s_TestInterrupt && pDev == (SockIntrfDev_t *)s_Socket);
+	assert(pCfg->pHost && strcmp(pCfg->pHost, MQTT_DEMO_HOST) == 0 && pCfg->Port == MQTT_DEMO_PORT);
+	assert(pCfg->LocalPort == 0 && !pCfg->EvtCB);
+#ifdef MQTT_DEMO_TLS_SEC_TAG
+	assert(pCfg->Proto == SOCKINTRF_PROTO_TLS && pCfg->SecTag == MQTT_DEMO_TLS_SEC_TAG && pCfg->bPeerVerify);
+#else
+	assert(pCfg->Proto == SOCKINTRF_PROTO_TCP && pCfg->SecTag == -1 && !pCfg->bPeerVerify);
+#endif
+#ifdef LTE_DEMO_RAT
+	assert(pCfg->Timeout == 100U);
+#else
+	assert(pCfg->Timeout == 10000U);
+#endif
+	assert(s_TestActive == -1 && s_TestReady);
 	s_TestOpens++;
 	s_TestNow += s_TestOpenDuration;
+	Attach(&pDev->DevIntrf, &s_TestStreams[s_TestSelected], s_TestSelected);
+	pDev->Hdl = 3;
+	pDev->bConnected = s_TestOpenWorks;
 	if (!s_TestOpenWorks)
 	{
-		return nullptr;
+		return false;
 	}
 	s_TestActive = (int)s_TestSelected;
 	Current().Input.clear();
 	Current().Output.clear();
 	Current().Connected = true;
-	return s_TestInterfaces[s_TestSelected];
+	return true;
 }
 
-bool NetDemoOpening()
-{
-	return s_TestActive >= 0 && s_TestReady && s_TestOpening;
-}
-
-bool NetDemoConnected()
-{
-	return s_TestActive >= 0 && s_TestReady && !s_TestOpening && s_TestStreams[s_TestActive].Connected;
-}
-
-void NetDemoClose()
+void SockIntrfClose(SockIntrfDev_t *pDev)
 {
 	if (s_TestActive >= 0)
 	{
@@ -288,60 +255,102 @@ void NetDemoClose()
 		s_TestStreams[s_TestActive].Connected = false;
 		s_TestActive = -1;
 	}
+	pDev->Hdl = -1;
+	pDev->bConnected = false;
+}
 }
 
+#ifdef MQTT_DEMO_TLS_SERVER_NAME
+// The CA the console provisioning tool generates
+static const uint8_t s_TestCaDer[] = {0x30, 0x00};
+const X509Cert_t g_NetDemoTlsTrustAnchors[] = {{s_TestCaDer, sizeof(s_TestCaDer)}};
+const uint32_t g_NetDemoTlsTrustAnchorCount = 1;
+
+// A TLS layer that passes the stream through. Its handshake ends once
+// s_TestOpening is false. Peer verification is tested by run_tls_cert.py.
 extern "C"
 {
-void AppRun(void)
+bool TlsInit(TlsDev_t *pDev, const TlsCfg_t *pCfg, DevIntrf_t *pTransport, uint32_t Now)
 {
+	assert(!s_TestInterrupt && pCfg && Now == s_TestNow);
+	assert(pTransport == &((SockIntrfDev_t *)s_Socket)->DevIntrf && pTransport->MaxRetry == 0);
+	assert(strcmp(pCfg->pServerName, MQTT_DEMO_TLS_SERVER_NAME) == 0 && pCfg->pCert->UnixTime);
+	Attach(&pDev->DevIntrf, pTransport->pDevData, pTransport->pDevData == &s_TestStreams[1]);
+	pDev->DevIntrf.MaxRetry = 0;
+	pDev->pTransport = pTransport;
+	pDev->State = TLS_SERVER_HELLO;
+	pDev->Error = TLS_ERROR_NONE;
+	pDev->CertificateError = X509_STATUS_OK;
+	return true;
 }
 
-SysLog_t *SysLogGet(void)
+TLS_STATE TlsProcess(TlsDev_t *pDev, uint32_t, bool bTransportOpen)
 {
-	return nullptr;
+	assert(!s_TestInterrupt);
+	if (pDev->State == TLS_IDLE)
+	{
+		return TLS_IDLE;
+	}
+	if (!bTransportOpen)
+	{
+		pDev->State = TLS_CLOSED;
+		pDev->Error = TLS_ERROR_TRANSPORT;
+	}
+	else if (pDev->State == TLS_SERVER_HELLO && !s_TestOpening)
+	{
+		pDev->State = TLS_READY;
+	}
+	return pDev->State;
 }
 
-int SysLogPrintf(SysLog_t *, const char *pFormat, ...)
+void TlsReset(TlsDev_t *pDev)
 {
-	char line[256];
-	va_list args;
-	int length;
+	pDev->State = TLS_IDLE;
+	pDev->Error = TLS_ERROR_NONE;
+	pDev->CertificateError = X509_STATUS_OK;
+	pDev->pTransport = nullptr;
+}
 
-	va_start(args, pFormat);
-	length = vsnprintf(line, sizeof(line), pFormat, args);
-	va_end(args);
-	assert(length >= 0 && (size_t)length < sizeof(line));
-	s_TestLog += line;
-	return length;
+bool TlsClose(TlsDev_t *)
+{
+	return false;
 }
 }
+#endif
 
 static void Reset(uint32_t Now, int Chunk = 1024)
 {
 	s_Mqtt.Reset();
-	NetDemoClose();
+	Close();
+	s_Socket.Close();
+	TestHostReset();
 	s_TestNow = Now;
+	assert(TimerInit(&s_Timer, &s_TimerCfg));
+	s_TestReady = true;
 	s_TestOpenDuration = s_TestCloseDuration = s_TestWriteDuration = 0;
-	s_TestOpens = s_TestCloses = s_TestStarts = s_TestSelected = 0;
-	s_TestReady = s_TestOpenWorks = s_TestInitWorks = s_TestStartWorks = true;
+	s_TestOpens = s_TestCloses = s_TestSelected = 0;
+	s_TestOpenWorks = true;
+#ifdef MQTT_DEMO_TLS_SERVER_NAME
 	s_TestOpening = false;
-	s_TestHandler = nullptr;
+	// The console gave the UTC time
+	s_UtcValid = true;
+	s_UtcSeconds = 1700000000U;
+	s_UtcTick = Now;
+#endif
 	for (StreamState &stream : s_TestStreams)
 	{
 		stream = {};
 		stream.Chunk = Chunk;
 	}
-	atomic_flag_clear(&s_TestStreamA.Dev.bBusy);
-	atomic_flag_clear(&s_TestStreamB.Dev.bBusy);
 	s_TestPackets.clear();
-	s_TestLog.clear();
 	s_TestRng.Seed = 0;
 	s_TestRng.Calls = 0;
 	s_TestRng.Works = true;
 	s_TestRngPointer = &s_TestRng;
+	s_pRng = &s_TestRng;
 	s_pIntrf = nullptr;
 	s_Started = s_SubscribeSent = s_Subscribed = s_Waiting = false;
-	s_EchoReceived = s_SessionChecked = s_RecoveryWaiting = false;
+	s_EchoReceived = s_SessionChecked = s_RecoveryWaiting = s_WasReady = false;
 	s_Checked = s_Failures = s_Sequence = s_ExtraQos0 = 0;
 	s_SentAt = s_Retry = 0;
 	memcpy(s_Payload, "IOsonata MQTT 00000000", sizeof(s_Payload));
@@ -356,11 +365,12 @@ static void Pump(uint32_t Now, unsigned Times = 1)
 		unsigned reads = s_TestStreams[0].Reads + s_TestStreams[1].Reads;
 		unsigned writes = s_TestStreams[0].Writes + s_TestStreams[1].Writes;
 
-		Report(s_TestNow);
+		Process();
 		assert(s_TestStreams[0].Reads + s_TestStreams[1].Reads - reads <= 1U);
 		assert(s_TestStreams[0].Writes + s_TestStreams[1].Writes - writes <= 1U);
 	}
 }
+
 
 static size_t Count(uint8_t Type)
 {
@@ -471,7 +481,7 @@ static WirePacket Handshake(uint32_t Now, unsigned Session)
 
 	Pump(Now, 256);
 	assert(Count(1) == Session && s_Started);
-	assert(s_TestLog.find(std::string(", ") + NetDemoSecurityName() + ", client ") !=
+	assert(s_TestLog.find(std::string(", ") + SecurityName() + ", client ") !=
 		std::string::npos);
 	CheckConnect(Packet(1, Session - 1U));
 	Feed({0x20, 2, 0, 0});
@@ -596,7 +606,7 @@ static void Timeouts(void)
 		Pump(now + MQTT_DEMO_TIMEOUT_MS - 1U, 256);
 		assert(s_Started && s_Failures == 0 && s_Checked == 0);
 		Pump(now + MQTT_DEMO_TIMEOUT_MS);
-		assert(!s_Started && !NetDemoConnected() && s_TestCloses == 1);
+		assert(!s_Started && !Connected() && s_TestCloses == 1);
 		assert(s_Failures == 1 && s_Checked == 0 && s_RecoveryWaiting);
 	}
 }
@@ -808,7 +818,7 @@ static void ExtraQos0Copies(uint32_t Now, bool EchoFirst)
 		assert(s_Failures == 0 && s_Checked == 1 && s_ExtraQos0 == copy);
 		assert(!s_Waiting && s_EchoReceived && !s_Mqtt.Busy());
 		assert(s_Sequence == 1 && s_SentAt == sent && Count(3) == 1);
-		assert(Count(4) == acks && NetDemoConnected());
+		assert(Count(4) == acks && Connected());
 		if (copy == 1 || copy % 10U == 0)
 		{
 			expected = "MQTT extra QoS 0 copy ignored " + std::to_string(copy) +
@@ -902,7 +912,7 @@ static void Qos0AfterReconnect(void)
 	FeedQos0(first);
 	Pump(now, 256);
 	assert(s_ExtraQos0 == 1 && s_Checked == 1);
-	Current().Connected = false;
+	LoseConnection();
 	Pump(now + 100U);
 	assert(!s_Started && !s_EchoReceived && !s_Waiting && s_Failures == 1);
 	retry = s_Retry + MQTT_DEMO_RESTART_MS;
@@ -930,7 +940,7 @@ static void SwitchInterface(uint32_t Now, unsigned Kind, bool Idle)
 	unsigned oldWrites;
 	uint32_t checked = Idle ? 1U : 0U;
 
-	assert(s_pIntrf == &s_TestStreamA && first.Medium == 0);
+	assert(s_pIntrf == Session() && first.Medium == 0);
 	if (Idle)
 	{
 		Complete(first, Now, true);
@@ -939,7 +949,7 @@ static void SwitchInterface(uint32_t Now, unsigned Kind, bool Idle)
 	s_TestCloseDuration = 700U;
 	if (Kind == 0)
 	{
-		Current().Connected = false;
+		LoseConnection();
 	}
 	else if (Kind == 1)
 	{
@@ -947,13 +957,13 @@ static void SwitchInterface(uint32_t Now, unsigned Kind, bool Idle)
 	}
 	else
 	{
-		// A setup callback can close an endpoint before the protocol poll.
-		// Reopening the same C++ object must still begin a fresh MQTT session.
-		NetDemoClose();
+		// The connection can be closed before the protocol poll. Reopening
+		// the same C++ object must still begin a fresh MQTT session.
+		Close();
 	}
 	Pump(s_TestNow);
 	finished = s_TestNow;
-	assert(!s_Started && !NetDemoConnected() && s_TestCloses == 1);
+	assert(!s_Started && !Connected() && s_TestCloses == 1);
 	assert(!s_pIntrf && !s_Subscribed && !s_SubscribeSent && !s_Waiting);
 	assert(!s_EchoReceived && s_Failures == 1 && s_Checked == checked);
 	oldReads = s_TestStreams[0].Reads;
@@ -965,7 +975,7 @@ static void SwitchInterface(uint32_t Now, unsigned Kind, bool Idle)
 	assert(s_TestOpens == 1 && s_TestCloses == 1);
 	finished += MQTT_DEMO_RESTART_MS;
 	next = Handshake(finished, 2);
-	assert(s_pIntrf == s_TestInterfaces[s_TestSelected]);
+	assert(s_pIntrf == Session() && ((DevIntrf_t *)s_Socket)->pDevData == &s_TestStreams[s_TestSelected]);
 	assert(next.Medium == s_TestSelected && next.Bytes != first.Bytes);
 	assert(s_Checked == checked && s_Failures == 1 && s_TestOpens == 2);
 	assert(s_TestRng.Calls == 1 && client == s_ClientId && topic == s_Topic);
@@ -1010,6 +1020,10 @@ static void OpenRetry()
 	assert(s_TestOpens == 2);
 	Pump(finished + MQTT_DEMO_RESTART_MS);
 	finished = s_TestNow;
+#ifdef MQTT_DEMO_TLS_SERVER_NAME
+	// MQTT starts at the pass after the TLS handshake
+	Pump(finished);
+#endif
 	assert(s_TestOpens == 3 && s_Started && Count(1) == 1);
 	// DNS/connect time must not consume the new MQTT CONNACK deadline.
 	Pump(finished + MQTT_DEMO_TIMEOUT_MS - 1U, 256);
@@ -1034,8 +1048,13 @@ static void WriteClock()
 	assert(s_Retry == s_TestNow);
 }
 
+// The example starts the network once, then the pump, which opens the
+// connection when the network is ready
 static void Startup()
 {
+	TimerDev_t *timer = nullptr;
+	int trigno = -1;
+
 	Reset(0);
 	assert(strcmp(s_ClientId, "iosnet0001020304050607") == 0);
 	assert(strcmp(s_Topic, "iosonata/demo/0001020304050607/echo") == 0);
@@ -1043,28 +1062,53 @@ static void Startup()
 	assert(strcmp(s_ClientId, "iosnet08090a0b0c0d0e0f") == 0);
 	s_TestRng.Works = false;
 	assert(!CreateIdentity());
-	assert(GenericMqttDemoMain() == 0 && s_TestStarts == 0 && s_TestOpens == 0);
+	TestHostReset();
+	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
 	assert(s_TestLog.find("random identity initialization failed") != std::string::npos);
 	s_TestRngPointer = nullptr;
 	assert(!CreateIdentity());
-	assert(GenericMqttDemoMain() == 0 && s_TestStarts == 0 && s_TestOpens == 0);
+	TestHostReset();
+	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
+
 	Reset(0);
-	s_TestInitWorks = false;
-	assert(GenericMqttDemoMain() == 1 && s_TestStarts == 0);
+	TestHostReset();
+	s_TestTimerWorks = false;
+	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
+	assert(s_TestLog.find("Timer initialization failed") != std::string::npos);
 	Reset(0);
-	s_TestStartWorks = false;
-	assert(GenericMqttDemoMain() == 0 && s_TestStarts == 1 && s_TestOpens == 0);
-	assert(s_TestLog.find("startup failed") != std::string::npos);
+	TestHostReset();
+	s_TestNetWorks = false;
+	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
+	assert(s_TestLog.find("MQTT not started") != std::string::npos);
 	Reset(0);
-	assert(GenericMqttDemoMain() == 0 && s_TestStarts == 1 && s_TestHandler == Report);
+	TestHostReset();
+	s_TestTriggerWorks = false;
+	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
+	assert(s_TestLog.find("Timer trigger failed") != std::string::npos);
+
+	Reset(0);
+	TestHostReset();
+	assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 1);
+	assert(s_TestLog.find("Waiting for the network") != std::string::npos);
+	assert(TestPumpTrigger(&timer, &trigno));
+#ifdef MQTT_DEMO_PUMP_TIMER_DEVNO
+	// One trigger per timer: the pump has a timer of its own
+	assert(timer == &s_PumpTimer && trigno == 0);
+	assert(s_TestTimerCfg[timer].DevNo == MQTT_DEMO_PUMP_TIMER_DEVNO);
+#else
+	assert(timer == &s_Timer && trigno == 1);
+#endif
 	s_TestReady = false;
-	s_TestHandler(0);
-	assert(s_TestOpens == 0);
+	TestPumpAt(0);
+	assert(s_TestOpens == 0 && !s_pIntrf);
 	s_TestReady = true;
-	s_TestHandler(0);
-	assert(s_TestOpens == 1 && s_pIntrf == &s_TestStreamA);
+	TestPumpAt(0);
+	assert(s_TestOpens == 1 && s_pIntrf == Session());
 }
 
+#ifdef MQTT_DEMO_TLS_SERVER_NAME
+// MQTT starts only once the TLS handshake is done, and its deadlines start
+// then
 static void Opening()
 {
 	const uint32_t start = 0xfffff000U;
@@ -1083,9 +1127,10 @@ static void Opening()
 		{
 			s_TestOpening = false;
 			Pump(start + 20001U);
+			Pump(start + 20001U);
 			assert(s_Started && Count(1) == 1 && s_Failures == 0);
 			assert(s_TestOpens == 1 && s_TestLog.find("MQTT peer ") != std::string::npos);
-			// Time used by lower-layer setup is not part of the MQTT timeout.
+			// Time used by the setup below MQTT is not part of the MQTT timeout
 			Pump(start + 20001U + MQTT_DEMO_TIMEOUT_MS - 1U);
 			assert(s_Started && s_Failures == 0);
 			Pump(start + 20001U + MQTT_DEMO_TIMEOUT_MS);
@@ -1096,7 +1141,7 @@ static void Opening()
 			if (failure == 1)
 			{
 				s_TestOpening = false;
-				Current().Connected = false;
+				LoseConnection();
 			}
 			else
 			{
@@ -1109,19 +1154,21 @@ static void Opening()
 			s_TestOpening = false;
 			Pump(start + 20001U + MQTT_DEMO_RESTART_MS - 1U);
 			assert(s_TestOpens == 1);
-			Pump(start + 20001U + MQTT_DEMO_RESTART_MS);
+			Pump(start + 20001U + MQTT_DEMO_RESTART_MS, 2);
 			assert(s_Started && s_TestOpens == 2 && Count(1) == 1);
 		}
 	}
 }
+#endif
 
 int main()
 {
 	if (!MQTT_DEMO_HOST[0])
 	{
 		Reset(0);
-		assert(GenericMqttDemoMain() == 0 && s_TestStarts == 0 && s_TestOpens == 0);
-		assert(s_TestLog.find("Set MQTT_DEMO_HOST") != std::string::npos);
+		TestHostReset();
+		assert(GenericMqttDemoMain() == 0 && s_TestNetInits == 0 && s_TestOpens == 0);
+		assert(!TestPumpTrigger() && s_TestLog.find("Set MQTT_DEMO_HOST") != std::string::npos);
 		puts("Generic MQTT application: empty host rejected before network start PASS");
 		return 0;
 	}
@@ -1148,8 +1195,9 @@ int main()
 	Qos0AfterReconnect();
 	RejectedMessages();
 	OpenRetry();
+#ifdef MQTT_DEMO_TLS_SERVER_NAME
 	Opening();
+#endif
 	WriteClock();
-	puts("Generic MQTT application: interface switching, QoS 1, reconnect and deadlines PASS");
+	puts("Generic MQTT application: peer switching, QoS 1, reconnect and deadlines PASS");
 }
-
