@@ -92,8 +92,18 @@ The handle stays until `SockIntrfClose()`, so data left can still be read. A
 modem fault ends them too and drops their handles, since the modem library is
 stopped: a close after the modem restart cannot close a new socket that got the
 same handle. An LTE application that uses no socket does not link the socket
-port. `python3 tests/net/run_lte_core.py` checks both cases with the actual LTE
-core, with and without the socket port linked.
+port.
+
+After a modem fault the LTE subsystem starts the modem again by itself, as the
+Wi-Fi station joins its access point again: `LteInit()` runs from the LTE work
+with the configuration of the last `LteInit()`, after a wait on `pTimer` of 2 s,
+doubled after each start that fails or faults again before registration, up to
+60 s. Registration sets the wait back to 2 s. Without `pTimer` the restart is
+queued at once. An application that turned the modem on itself, with its own
+modem settings, does it again from its `LTE_EVT_MODEM_FAULT` handler, which
+replaces the restart. `python3 tests/net/run_lte_core.py` checks the socket end
+and the restart with the actual LTE core, with and without the socket port
+linked.
 
 ### LTE example targets
 
