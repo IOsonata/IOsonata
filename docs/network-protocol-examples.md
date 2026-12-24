@@ -7,10 +7,10 @@ the web server `exemples/net/http_server.cpp` is: it starts the network that
 to the shared MQTT or CoAP client as a `DeviceIntrf *`. The protocol code does
 not depend on the modem, Ethernet or Wi-Fi driver.
 
-`LteMqttDemo` and `LteCoapDemo`, which ran the same protocols over LTE only,
-were removed in 0.15: the nRF91 projects below replace them. The existing
-`EthernetCoapDemo` and `EthernetTcpDemo` applications remain available with
-their original settings and validation records.
+These are the only MQTT and CoAP examples. `LteMqttDemo` and `LteCoapDemo`
+(LTE only), `EthernetCoapDemo` (H753 Ethernet only) and the MQTT test of
+`EthernetTcpDemo` were removed in 0.15: the projects below replace them.
+`EthernetTcpDemo` keeps its UDP/TCP echo, DNS/HTTP and TLS 1.3 PSK echo tests.
 
 ## Projects and files
 
@@ -1039,7 +1039,8 @@ and its shared MQTT/socket path on the tested nRF91x1 hardware. The log does
 not establish an extended run, recovery test, TLS test or a run of the new
 `MqttDemo`.
 
-H753 MQTT/TLS results likewise belong to the original Ethernet example.
+H753 MQTT/TLS results likewise belong to the MQTT test of EthernetTcpDemo,
+removed in 0.15.
 These records do not substitute for testing the new `MqttDemo` and `CoapDemo`
 applications. The earlier intermittent H753 TLS issue remains unresolved;
 the confirmed port-mismatch incident did not establish its cause or fix.

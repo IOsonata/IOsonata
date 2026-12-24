@@ -972,12 +972,12 @@ checkout (UECC_ROOT overrides its path). It uses an OpenSSL TLS 1.3 PSK-DHE
 endpoint forwarding to Mosquitto, because the tested Mosquitto 2.0.18 PSK
 listener does not accept TLS 1.3. This is a host test, not a production proxy.
 
-The H753 EthernetTcpDemo includes an optional MQTT subscribe/self-publish test.
-See its README for broker setup and firmware configuration. Plaintext and
-TLS-protected MQTT echo, broker/cable recovery and wrong-PSK rejection passed
-the hardware checks recorded below. The earlier intermittent TLS failure remains
-unresolved. Both nRF9160 and nRF91x1
-library projects now include the shared MQTT header and source.
+MQTT over Ethernet, Wi-Fi and LTE runs in the MqttDemo, MqttTlsDemo and
+MqttCertDemo projects of `exemples/net/mqtt_client.cpp`, described in the
+[MQTT and CoAP example guide](network-protocol-examples.md). The MQTT test
+that H753 EthernetTcpDemo had, plaintext or over TLS 1.3 PSK, was removed in
+0.15; its hardware results are recorded below. Both nRF9160 and nRF91x1
+library projects include the shared MQTT header and source.
 
 ### MQTT over LTE
 
@@ -1146,12 +1146,12 @@ parameter does not limit traffic to a responsive server.
 
 ### CoAP examples and checks
 
-[EthernetCoapDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/EthernetCoapDemo/README.md)
-links the shared
-`exemples/net/coap_demo.cpp`. It checks GET/POST/PUT/DELETE, binary CON/NON echoes,
-an expected 4.04 and a delayed separate response, then continues without
-resetting the board after reported network/exchange failures. Its README gives
-the build settings, PC command and expected console lines.
+CoAP over Ethernet, Wi-Fi and LTE runs in the CoapDemo projects of
+`exemples/net/coap_client.cpp`, described in the
+[MQTT and CoAP example guide](network-protocol-examples.md#coap-check).
+`EthernetCoapDemo`, which ran the helper exercise on H753 Ethernet only from
+`exemples/net/coap_demo.cpp`, was removed in 0.15; the H753 CoapDemo runs the
+same exercise with `COAP_DEMO_PUBLIC_TEST = 0`.
 
 The nRF91 [CoapDemo](../ARM/Nordic/nRF91/nRF9160/exemples/CoapDemo/README.md)
 runs `exemples/net/coap_client.cpp`, the same source as on Ethernet and Wi-Fi,
@@ -1162,8 +1162,8 @@ the payload length without requiring a fixed public response body. This checks
 DNS/UDP/CoAP reachability and does not replace the full helper exercise.
 
 Set `COAP_DEMO_PUBLIC_TEST` to `0` and select a controlled, reachable helper
-address for the same eight-step method/binary/separate-response exercise as
-EthernetCoapDemo. The Ethernet PC's private `10.5.5.51` address needs an explicit
+address for the same eight-step method/binary/separate-response exercise as on
+Ethernet. The Ethernet PC's private `10.5.5.51` address needs an explicit
 route or public UDP forwarding from ordinary cellular Internet. The default
 request interval is 10 seconds, and unanswered-peer pacing retains the
 library's 1-byte/second default. `LteCoapDemo`, which ran the same client over
@@ -1472,6 +1472,7 @@ was not completed in the implementation session.
 
 ### MQTT hardware results, October 21, 2026
 
+These runs used the MQTT test of EthernetTcpDemo, removed in 0.15.
 EthernetTcpDemo connected to the broker at 10.5.5.51 over plaintext TCP,
 subscribed to iosonata/h753/echo at QoS 1 and verified 200 returned messages.
 Stopping the broker produced transport error 2 and TCP retries every three
@@ -1501,7 +1502,8 @@ failed handshake after cable recovery.
 The exact flashed commit and build profile were not supplied. These maintainer
 results establish hardware interoperability and the observed recovery cases;
 they are not an uninterrupted soak test or a fresh automated ARM compile/link
-result. The EthernetTcpDemo README documents the helper and wrong-key setup.
+result. `tests/net/run_mqtt.py` still runs the shared MQTT client over this TLS
+profile through `Python/mqtt_tls_bridge.py` on the host.
 
 ### nRF9160 MQTT hardware results
 
