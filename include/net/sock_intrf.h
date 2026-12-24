@@ -144,10 +144,21 @@ extern "C" {
 #endif
 
 /**
+ * @brief	The network can take new sockets.
+ *
+ * Ethernet and Wi-Fi: the interface has its IPv4 address (IpReady). LTE: the
+ * modem is registered (LteRegistered). An application opens its sockets once
+ * this is true and opens them again after the network comes back.
+ *
+ * @return	true - SockIntrfInit can connect
+ */
+bool SockIntrfReady(void);
+
+/**
  * @brief	Look the peer up, open the socket and connect it.
  *
  * Waits for the name lookup and, with TCP and TLS, for the connection. Not
- * from an interrupt. The network must be up (LTE_EVT_REGISTERED on LTE).
+ * from an interrupt. The network must be up, see SockIntrfReady.
  *
  * @param	pDev	: Socket interface to initialize
  * @param	pCfg	: Configuration

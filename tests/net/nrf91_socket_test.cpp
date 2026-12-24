@@ -77,6 +77,7 @@ static SysLog_t s_TestLog;
 static std::vector<std::string> s_AtCommands;
 static std::string s_AtResponse;
 static int s_AtResult = -1;
+static bool s_Registered;
 
 static TestSocket &Socket(int Handle)
 {
@@ -361,6 +362,11 @@ int nrf_modem_at_cmd(char *pResponse, size_t Size, const char *pFormat, ...)
 	assert(pResponse && s_AtResponse.size() < Size);
 	memcpy(pResponse, s_AtResponse.c_str(), s_AtResponse.size() + 1U);
 	return s_AtResult;
+}
+
+bool LteRegistered(void)
+{
+	return s_Registered;
 }
 
 SysLog_t *SysLogGet(void)
@@ -766,8 +772,18 @@ static void TestCredentials()
 	assert(!SockIntrfCredDelete(42, SOCKINTRF_CRED_CA_CERT));
 }
 
+// Sockets can be opened while the modem is registered
+static void TestReady()
+{
+	s_Registered = false;
+	assert(!SockIntrfReady());
+	s_Registered = true;
+	assert(SockIntrfReady());
+}
+
 int main()
 {
+	TestReady();
 	TestTimeouts();
 	TestIpv4Fallback();
 	TestLookupLimits();
@@ -775,6 +791,6 @@ int main()
 	TestLocalFailures();
 	TestSecureReopen();
 	TestCredentials();
-	puts("nRF91 socket timeout, address fallback, secure setup/reopen, credentials and cleanup PASS");
+	puts("nRF91 socket readiness, timeout, address fallback, secure setup/reopen, credentials and cleanup PASS");
 	return 0;
 }

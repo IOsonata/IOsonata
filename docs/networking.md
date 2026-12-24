@@ -30,8 +30,10 @@ controller or LTE modem, and neither contains board or MCU register access.
 | LAN socket | `SockIntrf` implemented by shared `src/net/ip_lwip.cpp` over `NetIntrf` |
 | nRF91 socket | `SockIntrf` implemented by `ARM/Nordic/nRF91/src/sock_intrf_nrf91.cpp` through the modem |
 
-An application waits for DHCP/IP readiness or LTE registration, opens the
-appropriate socket, and injects it into the shared protocol. A local server and
+An application waits for `SockIntrfReady()`, opens the appropriate socket,
+and injects it into the shared protocol. `SockIntrfReady()` is true once the
+LAN interface has its IPv4 address (`IpReady()`), or once the nRF91 modem is
+registered (`LteRegistered()`). A local server and
 a public server use the same protocol code. The application supplies a reachable
 address, port, routing/APN settings and suitable timeouts. The same transport
 rules still apply across a LAN or WAN: TCP is a byte stream; UDP preserves
@@ -141,8 +143,9 @@ queue. `IpCheckStatus()` retries a refused event; the default `AppCheckStatus()`
 calls it weakly. Applications overriding that function must include the check.
 No lwIP processing runs in an interrupt handler.
 
-Call `SockIntrfInit()` after `IpReady()` becomes true. Initialization resolves the
-host and connects TCP within the configured timeout; UDP selects a remote peer.
+Call `SockIntrfInit()` after `SockIntrfReady()`, here `IpReady()`, becomes true.
+Initialization resolves the host and connects TCP within the configured
+timeout; UDP selects a remote peer.
 These waits service IP traffic but defer socket callbacks until a subsequent
 foreground `IpProcess()` call, after initialization or the transfer has returned.
 They do not dispatch unrelated application events. This lets receive callbacks

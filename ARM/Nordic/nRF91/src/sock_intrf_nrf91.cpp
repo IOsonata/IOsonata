@@ -46,6 +46,7 @@ SOFTWARE.
 #include "nrf_modem_at.h"
 #include "nrf_errno.h"
 #include "coredev/interrupt.h"
+#include "lte/lte.h"
 #include "net/sock_intrf.h"
 #include "syslog.h"
 
@@ -387,6 +388,12 @@ static bool SockIntrfNrf91Open(const SockIntrfCfg_t * const pCfg, struct nrf_add
 	}
 
 	return true;
+}
+
+// The modem IP stack moves data while registered
+bool SockIntrfReady(void)
+{
+	return LteRegistered();
 }
 
 bool SockIntrfInit(SockIntrfDev_t * const pDev, const SockIntrfCfg_t * const pCfg)

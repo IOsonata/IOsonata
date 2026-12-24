@@ -912,7 +912,7 @@ int main(int Argc, char **Argv)
 	s_Lan.LinkUp = LinkUp;
 	s_Lan.DevIntrf.pDevData = nullptr;
 	CHECK(!IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
-	CHECK(s_Lan.DevIntrf.EvtCB == Event && !IpReady());
+	CHECK(s_Lan.DevIntrf.EvtCB == Event && !IpReady() && !SockIntrfReady());
 	s_Lan.DevIntrf.pDevData = &s_Lan;
 	s_FailTrigger = true;
 	CHECK(!IpInit(&s_Cfg, &s_Lan, &s_Timer, 0));
@@ -926,7 +926,7 @@ int main(int Argc, char **Argv)
 	CHECK(s_Queued != nullptr);
 	s_Queued(0, nullptr);
 	s_Queued = nullptr;
-	CHECK(IpReady());
+	CHECK(IpReady() && SockIntrfReady());
 	CHECK(IpAddress(rx) && memcmp(rx, s_Cfg.Addr, 4) == 0);
 	uint8_t ping[46] = {};
 
@@ -977,7 +977,7 @@ int main(int Argc, char **Argv)
 	Pump();
 	s_Link = false;
 	Pump(30);
-	CHECK(!IpReady() && !SockIntrfConnected(&tcp) && !SockIntrfConnected(&udp));
+	CHECK(!IpReady() && !SockIntrfReady() && !SockIntrfConnected(&tcp) && !SockIntrfConnected(&udp));
 	CHECK(SockIntrfRx(&udp, rx, sizeof(rx)) == 3 && memcmp(rx, "one", 3) == 0);
 	CHECK(SockIntrfRx(&udp, rx, sizeof(rx)) == 3 && memcmp(rx, "two", 3) == 0);
 	s_Link = true;
