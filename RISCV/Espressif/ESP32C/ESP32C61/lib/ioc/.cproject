@@ -62,6 +62,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../ESP32C6/lib/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;"/>
@@ -88,6 +89,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../ESP32C6/lib/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;"/>
@@ -194,6 +196,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../ESP32C6/lib/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;"/>
@@ -220,6 +223,7 @@
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../include/display/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../../../external/lvgl&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../ESP32C6/lib/include&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;../../../../../../include&quot;"/>

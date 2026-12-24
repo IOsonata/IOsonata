@@ -2632,6 +2632,11 @@
 			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_mac_packet_format.h</locationURI>
 		</link>
 		<link>
+			<name>include/wifi_mac_reg_esp32c6.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_mac_reg_esp32c6.h</locationURI>
+		</link>
+		<link>
 			<name>include/wifi_sta_esp32c6.h</name>
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/include/wifi_sta_esp32c6.h</locationURI>

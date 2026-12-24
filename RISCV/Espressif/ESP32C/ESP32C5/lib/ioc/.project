@@ -2602,6 +2602,11 @@
 			<locationURI>PARENT-3-PROJECT_LOC/ESP32C6/lib/include/wifi_mac_packet_format.h</locationURI>
 		</link>
 		<link>
+			<name>include/wifi_mac_reg_esp32c61.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/ESP32C61/lib/include/wifi_mac_reg_esp32c61.h</locationURI>
+		</link>
+		<link>
 			<name>include/wifi_sta_esp32c6.h</name>
 			<type>1</type>
 			<locationURI>PARENT-3-PROJECT_LOC/ESP32C6/lib/include/wifi_sta_esp32c6.h</locationURI>

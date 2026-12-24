@@ -1,7 +1,9 @@
 # ESP32-C61 Wi-Fi MAC register notes
 
 How the C61 differs from the C6 for what
-`RISCV/Espressif/src/wifi_mac_packet_esp32c6.cpp` uses. Everything not listed
+`RISCV/Espressif/src/wifi_mac_packet_esp32c6.cpp` uses. The C61 and C5 values
+are in `ESP32C61/lib/include/wifi_mac_reg_esp32c61.h`, the C6 ones in
+`ESP32C6/lib/include/wifi_mac_reg_esp32c6.h`. Everything not listed
 here is as in the [C6 register notes](../../../ESP32C6/exemples/WifiMacPacketTest/register-notes.md).
 None of this has been confirmed on a C61 board yet.
 

@@ -206,8 +206,10 @@ The MAC ISR records events and queues bounded foreground work.
 
 - `wifi_mac_packet_esp32c6.cpp` owns PHY/clock acquisition, modem SRAM access,
   RX descriptors, frame TX, MAC interrupts, inline CCMP key slots and reset/release. It is in the
-  MCU library; `WifiMacPacketTest` links this same implementation. Registers,
-  descriptors and key entries are described in the
+  MCU library; `WifiMacPacketTest` links this same implementation. It includes
+  the register map of the chip's MAC generation: offsets, values and setup
+  tables (`wifi_mac_reg_esp32c6.h` for the C6, `wifi_mac_reg_esp32c61.h` for
+  the C61 and C5). Registers, descriptors and key entries are described in the
   [MAC register notes](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/register-notes.md).
 - `wifi_station_esp32c6.cpp` scans channels 1..11, selects a compatible AP,
   performs Open System authentication and association, checks deadlines and
@@ -440,9 +442,10 @@ The same station, key exchange and packet engine build for the C61
 ([WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiStationDemo/README.md),
 [WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiHttpServer/README.md),
 [WifiMacPacketTest](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiMacPacketTest/README.md)).
-The C61 Wi-Fi MAC is version 3 (version 2 on the C6). `wifi_mac_packet_esp32c6.cpp`
-selects the C61 register offsets, TX slot and block ack layout, setup values,
-modem clocks and reset, MAC SRAM window and PHY channel function at build time;
+The C61 Wi-Fi MAC is version 3 (version 2 on the C6). Its register offsets,
+TX slot and block ack layout, setup values and MAC SRAM window are in
+`wifi_mac_reg_esp32c61.h`; `wifi_mac_packet_esp32c6.cpp` selects that header,
+the modem clocks and reset and the PHY channel function at build time;
 `wifi_mac_packet_format.cpp` parses the 56-byte C61 receive metadata. The
 [C61 register notes](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiMacPacketTest/register-notes.md)
 list each difference and where it comes from. The C61 crypto engine is not
@@ -453,7 +456,8 @@ map, and `test_wifi_mac_packet_format.py` builds the parser for both chips.
 Not yet run on a C61 board; the A-MPDU, block ack request and protection words
 of the C61 were not traced and are those of the C6.
 
-The C5 MAC is also version 3 and takes the C61 setup with a few C5 values:
+The C5 MAC is also version 3 and takes the C61 register map
+(`wifi_mac_reg_esp32c61.h`) with a few C5 values:
 MAC delays, beamforming setup, a power table of three bytes per rate, a wider
 MAC SRAM window and a 40 or 48 MHz crystal
 ([C5 register notes](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiMacPacketTest/register-notes.md)).

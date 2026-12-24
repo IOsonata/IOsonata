@@ -3,7 +3,9 @@
 The C5 Wi-Fi MAC is version 3, as the C61 (ESP-IDF v5.5.1 `soc_caps.h`). What
 `RISCV/Espressif/src/wifi_mac_packet_esp32c6.cpp` uses is as in the
 [C61 register notes](../../../ESP32C61/exemples/WifiMacPacketTest/register-notes.md),
-except for what is listed here. Only the 2.4 GHz band is used. None of this
+except for what is listed here; both chips take
+`ESP32C61/lib/include/wifi_mac_reg_esp32c61.h`, where `MAC_C61_C5` selects
+these C5 values. Only the 2.4 GHz band is used. None of this
 has been confirmed on a C5 board yet.
 
 The C5 values were found as for the C61: comparing the C61 and C5 vendor
