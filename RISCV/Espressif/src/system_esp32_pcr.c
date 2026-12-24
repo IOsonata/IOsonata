@@ -45,7 +45,7 @@ SOFTWARE.
 
 #include "coredev/system_core_clock.h"
 #include "idelay.h"
-#if defined(ESP32C6) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C6) || defined(ESP32C61)
 #include "esp32xx.h"
 #include "system_modem_esp32c6.h"
 #endif
@@ -158,7 +158,7 @@ SOFTWARE.
 #define LP_WDT_RWDT_EN              (1UL << 31)
 #define LP_WDT_RWDT_FLASHBOOT_EN    (1UL << 12)
 
-#if defined(ESP32C6) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C6) || defined(ESP32C61)
 #define MODEM_REG(Addr) (*(volatile uint32_t *)(uintptr_t)(Addr))
 #if defined(ESP32C6)
 #define MODEM_CLK_CONF MODEM_REG(0x600A9804U)
@@ -173,6 +173,7 @@ SOFTWARE.
 // I2C 160 MHz select is in the syscon clock register. FE 80M, 160M, APB,
 // power detect, ADC and DAC with the PHY calibration Wi-Fi APB and BB 44M
 // clocks are held with the shared front end, as ESP-IDF keeps them on.
+// The C5 modem syscon, LP control and clock HAL are the same as the C61.
 #define MODEM_CLK_CONF MODEM_REG(0x600A9C04U)
 #define MODEM_CLK_MAP MODEM_REG(0x600A9C0CU)
 #define MODEM_RESET MODEM_REG(0x600A9C10U)
@@ -193,8 +194,8 @@ SOFTWARE.
 /* C6 TRM chapter 16. The modem (master 4) fetches descriptors and packet
  * buffers through HP_APM M1. Direct boot leaves the default deny region
  * enabled. Reserve REE0 and region 1 for the modem's static SRAM only. */
-// The C61 TEE and HP_APM registers used here have the C6 offsets and
-// attribute bits (ESP-IDF v5.5.1 tee_reg.h, hp_apm_reg.h).
+// The C5 and C61 TEE and HP_APM registers used here have the C6 offsets
+// and attribute bits (ESP-IDF v5.5.1 tee_reg.h, hp_apm_reg.h).
 #define MODEM_MASTER_MODE MODEM_REG(ESP32_TEE_BASE + 0x10U)
 #define HP_APM_FILTER MODEM_REG(ESP32_HP_APM_BASE)
 #define HP_APM_REGION_START MODEM_REG(ESP32_HP_APM_BASE + 0x10U)
@@ -210,6 +211,12 @@ SOFTWARE.
 #define MODEM_SRAM_START 0x40810000U
 #define MODEM_SRAM_END 0x40880000U
 #define MODEM_APM_MASTERS 0x03CD007FU
+#define MODEM_APM_MASTER_COUNT 26U
+#elif defined(ESP32C5)
+// ESP32-C5 soc/apm_defs.h, APM_MASTER_MASK_ALL
+#define MODEM_SRAM_START 0x40808000U
+#define MODEM_SRAM_END 0x40860000U
+#define MODEM_APM_MASTERS 0x03CE017FU
 #define MODEM_APM_MASTER_COUNT 26U
 #else
 // ESP32-C61 soc/apm_defs.h, APM_MASTER_MASK_ALL
@@ -533,7 +540,7 @@ uint32_t SystemCoreClockGet(void)
 	return SystemCoreClock;
 }
 
-#if defined(ESP32C6) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C6) || defined(ESP32C61)
 void Esp32C6ModemRamDisable(void)
 {
 	if (s_ModemRam)
@@ -779,9 +786,10 @@ void Esp32C6ModemReset(bool ColdStart)
 	MODEM_RESET &= ~mask;
 }
 
-// ESP-IDF v5.5.1 esp_bt_rtc_slow_clk_select. C6 ECO0 and C61 take XTAL
+// ESP-IDF v5.5.1 esp_bt_rtc_slow_clk_select. C6 ECO0, C61 and C5 take XTAL
 // directly. Later C6 revisions use the 500 kHz WIFIPWR path behind the
-// XTAL selector.
+// XTAL selector. ESP-IDF divides 48 MHz on the C5; the divider here comes
+// from the board crystal (40 or 48 MHz).
 static uint32_t ModemTimerClockGet(void)
 {
 	uint32_t cfg = MODEM_LP_TIMER;
@@ -854,12 +862,10 @@ static uint32_t ModemTimerClockSet(uint32_t Freq)
 uint32_t SystemPeriphClockGet(int Idx)
 {
 #if defined(ESP32C5) || defined(ESP32C61)
-#if defined(ESP32C61)
 	if (Idx == ESP32_PCLK_MODEM_TIMER)
 	{
 		return ModemTimerClockGet();
 	}
-#endif
 	if (Idx != 0)
 	{
 		return 0;
@@ -910,7 +916,7 @@ uint32_t SystemPeriphClockGet(int Idx)
 // APB feeds several devices. A request reports the current bus rate.
 uint32_t SystemPeriphClockSet(int Idx, uint32_t Freq)
 {
-#if defined(ESP32C6) || defined(ESP32C61)
+#if defined(ESP32C5) || defined(ESP32C6) || defined(ESP32C61)
 	if (Idx == ESP32_PCLK_MODEM_TIMER)
 	{
 		return ModemTimerClockSet(Freq);

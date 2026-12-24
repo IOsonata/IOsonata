@@ -41,10 +41,10 @@ for chip in ('ESP32C3', 'ESP32C5', 'ESP32C6', 'ESP32C61'):
         directory.mkdir(parents=True, exist_ok=True)
         flags = ['-march=rv32imc_zicsr', '-mabi=ilp32', opt,
                  '-ffunction-sections', '-fdata-sections', '-D' + chip]
-        # The C61 library uses the C6 family headers of ESP32C6/lib/include.
+        # The C5 and C61 libraries use the C6 family headers of ESP32C6/lib/include.
         flags += ['-I' + str(ROOT / p) for p in
                   ('include', 'RISCV/include', 'RISCV/Espressif/include',
-                   'RISCV/Espressif/ESP32C/' + ('ESP32C6' if chip == 'ESP32C61' else chip) + '/lib/include')]
+                   'RISCV/Espressif/ESP32C/' + ('ESP32C6' if chip in ('ESP32C5', 'ESP32C61') else chip) + '/lib/include')]
         objects = []
         for source in selected:
             cpp = source.suffix == '.cpp'

@@ -1,9 +1,10 @@
 /**-------------------------------------------------------------------------
-@file	c61_modem_clock_test.c
-@brief	Host MMIO checks for the C61 modem clocks, reset, timer and DMA window.
+@file	c5_c61_modem_clock_test.c
+@brief	Host MMIO checks for the C5 and C61 modem clocks, reset, timer and DMA window.
 
-Expected values follow ESP-IDF v5.5.1 esp32c61 modem_syscon_struct.h,
-modem_lpcon_struct.h, tee_reg.h, hp_apm_reg.h and apm_defs.h.
+Expected values follow ESP-IDF v5.5.1 esp32c5 and esp32c61
+modem_syscon_struct.h, modem_lpcon_struct.h, tee_reg.h, hp_apm_reg.h and
+apm_defs.h. Build with -DESP32C5 or -DESP32C61.
 
 @license MIT
 Copyright (c) 2026, I-SYST inc., all rights reserved.
@@ -12,7 +13,6 @@ Copyright (c) 2026, I-SYST inc., all rights reserved.
 #include <stdint.h>
 #include <sys/mman.h>
 #include <stdio.h>
-#define ESP32C61
 #include "RISCV/Espressif/src/system_esp32_pcr.c"
 unsigned long __data_start__;
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
@@ -40,6 +40,18 @@ unsigned long __data_start__;
 #define FE_CLOCKS	((1U << 13) | (1U << 14) | (1U << 15) | (1U << 19) | (1U << 20) | \
 	(1U << 21) | (1U << 2) | (1U << 10))
 
+#if defined(ESP32C5)
+// 384 KB SRAM; master 7 is outside APM_MASTER_MASK_ALL 0x03CE017F
+#define SRAM_END		0x40860000U
+#define NOT_MASTER_MODE	0x6009801CU
+#elif defined(ESP32C61)
+// 320 KB SRAM; master 25 is outside APM_MASTER_MASK_ALL 0x018E0175
+#define SRAM_END		0x40850000U
+#define NOT_MASTER_MODE	0x60098064U
+#else
+#error "Build with -DESP32C5 or -DESP32C61"
+#endif
+
 static const struct {
 	uint32_t Request;
 	uint32_t Rate;
@@ -66,16 +78,23 @@ static void TestModemRam(void)
 	REG(0x60098010U) = 3U;
 	assert(!Esp32C6ModemRamEnable(start, 0));
 	assert(!Esp32C6ModemRamEnable(start, UINT32_MAX));
-	// Below the RAM region and past the 320 KB SRAM end
+	// Below the RAM region, past the SRAM end and across it
 	assert(!Esp32C6ModemRamEnable(0x40800000U, size));
-	assert(!Esp32C6ModemRamEnable(0x4084C000U, size));
-	// Master 24 (GDMA ADC) in REE0, inside APM_MASTER_MASK_ALL 0x018E0175
+	assert(!Esp32C6ModemRamEnable(SRAM_END, size));
+	assert(!Esp32C6ModemRamEnable(SRAM_END - size + 0x1000U, size));
+	// Master 24 (GDMA ADC) in REE0, inside APM_MASTER_MASK_ALL
 	REG(0x60098060U) = 1U;
 	assert(!Esp32C6ModemRamEnable(start, size));
 	assert(REG(0x60098010U) == 3U && REG(0x60099000U) == 1U);
 	REG(0x60098060U) = 3U;
-	// Master 25 is not a C61 master, its register is ignored
+#if defined(ESP32C5)
+	// Master 25 is a C5 master, not a C61 one
 	REG(0x60098064U) = 1U;
+	assert(!Esp32C6ModemRamEnable(start, size));
+	REG(0x60098064U) = 3U;
+#endif
+	// A master outside the mask is ignored
+	REG(NOT_MASTER_MODE) = 1U;
 	assert(Esp32C6ModemRamEnable(start, size));
 	assert(Esp32C6ModemRamEnable(start, size));
 	assert(!Esp32C6ModemRamEnable(start, size + 1U));
@@ -86,7 +105,10 @@ static void TestModemRam(void)
 	assert(REG(0x60098010U) == 3U && REG(0x60099000U) == 1U);
 	assert(REG(0x60099010U) == 0U && REG(0x60099014U) == UINT32_MAX);
 	assert(REG(0x60099018U) == 0U && REG(0x600990C4U) == 15U);
-	REG(0x60098064U) = 0;
+	REG(NOT_MASTER_MODE) = 0;
+	// The last SRAM block is accepted
+	assert(Esp32C6ModemRamEnable(SRAM_END - size, size));
+	Esp32C6ModemRamDisable();
 }
 
 static void TestModemClocks(void)
@@ -108,7 +130,7 @@ static void TestModemClocks(void)
 	assert(REG(LPCON_POWER_ST) == (0x80U | 0x44400000U));
 	assert(REG(PMU_ACTIVE_ICG_MODEM) == (0x1234U | (2U << 30)));
 	assert(REG(LPPERI_CLK_EN) == (1U << 24));
-	// The C61 modem source clock register is not the analog I2C select
+	// The modem source clock register is not the analog I2C select
 	assert(REG(LPCON_SRC_CLK) == 0x2U);
 	// The PHY calibration clocks stay on with the front end
 	Esp32C6ModemCalibrationEnd();
@@ -116,7 +138,7 @@ static void TestModemClocks(void)
 	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U) == 100000U);
 	assert(REG(LPCON_LP_TIMER) == (0xA5000004U | (399U << 4)));
 	assert(REG(LPCON_CLK_CONF) == 0x4EU);
-	// No WIFIPWR path on C61
+	// No WIFIPWR path on C5 and C61
 	assert(!(REG(LPCON_POWER_ST) & (1U << 18)));
 	assert(SystemPeriphClockGet(ESP32_PCLK_MODEM_TIMER) == 100000U);
 	Esp32ModemClockDisable();
@@ -152,6 +174,13 @@ static void TestModemTimerClock(void)
 		assert(REG(LPCON_LP_TIMER) == 0xA5000000U);
 		assert(REG(LPCON_CLK_CONF) == 0x40U && REG(LPCON_POWER_ST) == 0x80U);
 	}
+	// The divider follows the board crystal: 48 MHz / 480
+	g_McuOsc.CoreOsc.Freq = 48000000U;
+	Esp32ModemClockEnable();
+	assert(SystemPeriphClockSet(ESP32_PCLK_MODEM_TIMER, 100000U) == 100000U);
+	assert(REG(LPCON_LP_TIMER) == (0xA5000004U | (479U << 4)));
+	Esp32ModemClockDisable();
+	g_McuOsc.CoreOsc.Freq = 40000000U;
 }
 
 // Each reset bit is set then cleared. On plain memory only the clear is seen.
@@ -176,6 +205,10 @@ int main(void)
 	TestModemClocks();
 	TestModemTimerClock();
 	TestModemReset();
+#if defined(ESP32C5)
+	puts("c5 modem clock test passed");
+#else
 	puts("c61 modem clock test passed");
+#endif
 	return 0;
 }
