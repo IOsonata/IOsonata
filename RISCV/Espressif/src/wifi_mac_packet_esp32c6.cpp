@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	wifi_mac_packet_esp32c6.cpp
 
-@brief	Independent C6, C61 and C5 packet initialization, RX DMA and frame TX.
+@brief	Independent C6, C61, C5 and C3 packet initialization, RX DMA and frame TX.
 
 @author	Hoang Nguyen Hoan
 @date	Dec. 20, 2026
@@ -39,13 +39,19 @@ SOFTWARE.
 #include "idelay.h"
 #include "interrupt_esp32.h"
 #include "phy_esp32.h"
+#if defined(ESP32C3)
+#include "system_modem_esp32.h"
+#else
 #include "system_modem_esp32c6.h"
+#endif
 #include "syslog.h"
 #include "wifi_mac_packet_esp32c6.h"
 // Register map of the chip's MAC generation: offsets, values and
 // initialization tables
 #if defined(ESP32C61) || defined(ESP32C5)
 #include "wifi_mac_reg_esp32c61.h"
+#elif defined(ESP32C3)
+#include "wifi_mac_reg_esp32c3.h"
 #else
 #include "wifi_mac_reg_esp32c6.h"
 #endif
@@ -53,7 +59,8 @@ SOFTWARE.
 // Hardware observations and their pinned reference functions are recorded in
 // WifiMacPacketTest/register-notes.md. No libpp or net80211 code is linked.
 
-// Retained libphy ABI, checked against the pinned C6 PHY and its callers.
+// Retained libphy ABI, checked against the pinned C6 PHY and its callers. The
+// C3 libphy has no phy_get_max_pwr: its MAC takes no power words.
 extern "C" {
 void phy_wifi_enable_set(uint8_t Enable);
 #if defined(MAC_VERSION_3)
@@ -124,7 +131,9 @@ static_assert(offsetof(MacDmaMemory_t, TxQueue) % 4 == 0, "C6 TX queue alignment
 static_assert(WIFI_MAC_AMPDU_COUNT * MAC_TX_BYTES <= 0xFFFFU, "A-MPDU length in the HT-SIG length");
 alignas(4) static MacDmaMemory_t s_Dma;
 alignas(4) static uint8_t s_Frame[MAC_RX_FRAME_MAX];
+#if defined(MAC_TX_POWER)
 static int8_t s_Power[43][MAC_POWER_BYTES];
+#endif
 static WifiMacPacketCfg_t s_Cfg;
 static WifiMacPacketStats_t s_Stats;
 static MacDescriptor_t *s_pRxHead;
@@ -137,7 +146,9 @@ static bool s_bHoldRx;
 static bool s_bClocks;
 static bool s_bPhy;
 static bool s_bIrq;
+#if defined(MAC_RAM_REGISTERS)
 static bool s_bRam;
+#endif
 static bool s_bActive;
 static bool s_bBuffers;
 static bool s_bRearm;
@@ -161,42 +172,42 @@ static MacKey_t s_KeyChange[MAC_KEY_COUNT];
 static uint32_t s_KeyPending;
 static uint32_t s_KeyValid;
 static bool s_bKeyClear;
-// Modem syscon clock registers
+// Radio clock registers, restored by the release
 static const uintptr_t s_ClockAddress[] = {
-	MAC_SYSCON + 4U, MAC_SYSCON + 0x14U, MAC_SYSCON + 0xCU, 0x600AF018U, 0x600AF020U,
+	MAC_CLOCK_REGISTERS,
 };
 static uint32_t s_ClockBefore[sizeof(s_ClockAddress) / sizeof(s_ClockAddress[0])];
+#if defined(MAC_RAM_REGISTERS)
 // Read the existing System Core service's modem SRAM policy for diagnostics
 // and release verification. All policy writes stay in that service.
 static const uintptr_t s_RamAddress[] = {
-	0x60098010U, 0x60099000U, 0x60099010U,
-	0x60099014U, 0x60099018U, 0x600990C4U,
+	MAC_RAM_REGISTERS,
 };
 static uint32_t s_RamBefore[sizeof(s_RamAddress) / sizeof(s_RamAddress[0])];
+#endif
 static const unsigned s_DumpRegisters[] = {
-	MAC_READY, MAC_CONTROL, MAC_IRQ_ENABLE, MAC_IRQ_RAW, MAC_IRQ_EVENT,
-	MAC_RX_CONTROL, MAC_RX_BASE, MAC_RX_NEXT, MAC_RX_LAST,
-	MAC_ADDRESS_HIGH, MAC_BLOCK_CONTROL, 0x0A8,
-	MAC_TX_QUEUE, MAC_TX_ERROR, MAC_TX_DONE, MAC_TX_RESULT,
-	0xD68, MAC_TX_PLCP, MAC_TX_PRIORITY, MAC_TX_POWER, MAC_TX_RTS,
+	MAC_DUMP_REGISTERS,
 };
 static uint32_t s_DumpValues[sizeof(s_DumpRegisters) / sizeof(s_DumpRegisters[0])];
 static uint32_t s_DumpDescriptors[MAC_RX_COUNT][3];
+#if defined(MAC_RAM_REGISTERS)
 static uint32_t s_DumpRamValues[sizeof(s_RamAddress) / sizeof(s_RamAddress[0])];
+#endif
 // Read-only diagnostics: active radio state and hardware RX counters remain
 // useful even when the packet engine produces no DMA completion or interrupt.
 static const uintptr_t s_RadioAddress[] = {
-	MAC_SYSCON + 0x14U, MAC_SYSCON + 0xCU, MAC_SYSCON + 0x10U, MAC_SYSCON + 0x18U,
-	MAC_SYSCON + 0x1CU, 0x600A0910U, 0x600AF018U, 0x600AF020U,
+	MAC_RADIO_REGISTERS,
 };
 static uint32_t s_DumpRadioValues[sizeof(s_RadioAddress) / sizeof(s_RadioAddress[0])];
-// dbg_read_rx_count, by the C6 offsets of the counters
+#if defined(MAC_RX_COUNTER)
+// dbg_read_rx_count, by the C6 offsets of the counters (the C3 libpp has none)
 static const unsigned s_RxCounterRegisters[] = {
 	0x30C, MAC_RX_COUNTER(0x380), MAC_RX_COUNTER(0x37C), MAC_RX_COUNTER(0x358),
 	MAC_RX_COUNTER(0x354), MAC_RX_COUNTER(0x360), MAC_RX_COUNTER(0x35C),
 	MAC_RX_COUNTER(0x384), MAC_RX_COUNTER(0x388), 0x310, 0x318, 0x320, 0x324,
 };
 static uint32_t s_DumpRxCounters[sizeof(s_RxCounterRegisters) / sizeof(s_RxCounterRegisters[0])];
+#endif
 
 static void MacDispatch(uint32_t Evt, void *pCtx);
 static void MacFail(const char *pReason);
@@ -272,8 +283,13 @@ bool WifiMacPacketKey(bool bPairwise, unsigned Index, const uint8_t *pKey, const
 	if (!s_bActive || s_bFault || !pKey || !pBssid || Index > 3 ||
 		(bPairwise && Index) || (pBssid[0] & 1) ||
 		MacRead(0x000) != MacWord(pBssid) ||
+#if defined(MAC_BSSID_ENABLE)
+		(MacRead(0x004) & 0xFFFFU) != (pBssid[4] | ((uint32_t)pBssid[5] << 8)) ||
+		!(MacRead(MAC_BSSID_ENABLE) & 0x10000U))
+#else
 		(MacRead(0x004) & 0x8000FFFFU) !=
 			(0x80000000U | pBssid[4] | ((uint32_t)pBssid[5] << 8)))
+#endif
 	{
 		return false;
 	}
@@ -347,6 +363,7 @@ static void MacApply(const MacSetting_t *pSettings, unsigned Count)
 	}
 }
 
+#if defined(MAC_HE)
 static void MacCommonInit(void)
 {
 	// Common physical-chip timing, ACK rate map, watchdog and RX policy
@@ -433,6 +450,15 @@ static void MacHeInit(void)
 	}
 	MacPowerInit();
 }
+#else
+static void MacCommonInit(void)
+{
+	// hal_init up to the receive filters, as one table
+	static const MacSetting_t settings[] = MAC_COMMON_SETTINGS;
+
+	MacApply(settings, sizeof(settings) / sizeof(settings[0]));
+}
+#endif
 
 static void MacPacketInit(void)
 {
@@ -445,7 +471,9 @@ static void MacPacketInit(void)
 	uint8_t mac[6];
 
 	MacCommonInit();
+#if defined(MAC_HE)
 	MacHeInit();
+#endif
 	for (i = 0; i < 6; i++)
 	{
 		MacWrite(MAC_FILTER_TYPE + i * 4, filters[i][0]);
@@ -454,7 +482,7 @@ static void MacPacketInit(void)
 	}
 	MacModify(MAC_FILTER_ENABLE, 0, 0x3F00);
 	MacModify(MAC_FILTER_ENABLE, 0, 0x7E);
-	MacModify(0x098, MAC_RX_POLICY_CLEAR, 0x08000000);
+	MacModify(MAC_RX_POLICY, MAC_RX_POLICY_CLEAR, 0x08000000);
 	phy_disable_low_rate();
 	// Each channel starts without station keys. Scan/discovery is unprotected.
 	MacCryptoErase();
@@ -474,22 +502,46 @@ static void MacPacketInit(void)
 	}
 	MacModify(MAC_ANTENNA, 7, 0);
 	MacModify(MAC_ANTENNA, 0, 0x20);
-	MacModify(0x098, 0xFF, 1);
-	MacModify(0x098, 0xFF00, 0x100);
+#if defined(MAC_HE)
+	MacModify(MAC_RX_POLICY, 0xFF, 1);
+	MacModify(MAC_RX_POLICY, 0xFF00, 0x100);
 	MacModify(MAC_RX_CONTROL, 0, 0x08000000);
+#else
+	// C3 hal_init: +C6C bit 28 after the event enable, 2 in bits 15:8 of the
+	// receive policy and its bit 20 (no hardware beacon reload setting)
+	MacModify(0xC6C, 0, 0x10000000);
+	MacModify(MAC_RX_POLICY, 0xFF, 1);
+	MacModify(MAC_RX_POLICY, 0xFF00, 0x200);
+	MacModify(MAC_RX_POLICY, 0, 0x00100000);
+#endif
 	// Awake-only single-radio test: no RTC conversion or Bluetooth schedule.
 	*(volatile uint32_t *)MAC_RTC_TIMER &= ~MAC_RTC_TIMER_ON;
+#if defined(MAC_HE)
 	MacModify(0xDD8, 0, MAC_COEX_PTI);
-	MacModify(0x2FC, 0xFF, 0);
+	MacModify(MAC_RX_PTI, 0xFF, 0);
 	MacModify(0xDD8, 0xF, 1);
+#else
+	*(volatile uint32_t *)MAC_COEX_PTI |= 2U;
+	MacModify(MAC_RX_PTI, 0xFF, 0);
+	*(volatile uint32_t *)MAC_COEX_DEFAULT_PTI =
+		(*(volatile uint32_t *)MAC_COEX_DEFAULT_PTI & ~0xF00U) | 0x100U;
+#endif
 	// Receive management/data through sniffer policy. Control promiscuity
 	// remains disabled; beacon and probe-response frames need no extra mask.
-	MacModify(0x0E4, 0, 0x20000);
-	MacModify(0x0E4, 0x38F, 0);
+	MacModify(MAC_SNIFFER, 0, MAC_SNIFFER_ON);
+	MacModify(MAC_SNIFFER, MAC_SNIFFER_OFF, 0);
 	Esp32PhyMac(mac);
-	MacWrite(0x05C, (uint32_t)mac[0] | ((uint32_t)mac[1] << 8) |
+	MacWrite(MAC_OWN_LOW, (uint32_t)mac[0] | ((uint32_t)mac[1] << 8) |
 		((uint32_t)mac[2] << 16) | ((uint32_t)mac[3] << 24));
-	MacWrite(0x060, (uint32_t)mac[4] | ((uint32_t)mac[5] << 8) | 0x10000);
+#if defined(MAC_OWN_MASK)
+	// C3 hal_mac_set_addr: the address, its full mask, then the enable
+	MacWrite(MAC_OWN_HIGH, (uint32_t)mac[4] | ((uint32_t)mac[5] << 8));
+	MacWrite(MAC_OWN_MASK, 0xFFFFFFFFU);
+	MacWrite(MAC_OWN_ENABLE, 0xFFFFU);
+	MacModify(MAC_OWN_ENABLE, 0, 0x10000);
+#else
+	MacWrite(MAC_OWN_HIGH, (uint32_t)mac[4] | ((uint32_t)mac[5] << 8) | 0x10000);
+#endif
 }
 
 static bool MacDescriptorValid(const MacDescriptor_t *pDesc)
@@ -525,7 +577,7 @@ static void MacRxPrepare(MacDescriptor_t *pDesc)
 	pDesc->Buffer = (uint32_t)(uintptr_t)s_Dma.RxMem[index];
 	*(uint32_t *)s_Dma.RxMem[index] = MAC_GUARD;
 	*(uint32_t *)(s_Dma.RxMem[index] + MAC_RX_BYTES) = MAC_GUARD;
-	pDesc->Control = MAC_DMA_OWNER | (MAC_RX_BYTES << 14) | MAC_RX_BYTES;
+	pDesc->Control = MAC_DMA_OWNER | (MAC_RX_BYTES << MAC_DMA_LENGTH_SHIFT) | MAC_RX_BYTES;
 }
 
 static void MacBuffersInit(void)
@@ -549,7 +601,7 @@ static void MacBuffersInit(void)
 	}
 	*(uint32_t *)(s_Dma.TxMem + MAC_TX_BYTES) = MAC_GUARD;
 	MacFence();
-	MacModify(0x07C, 0xFF, 0);
+	MacModify(MAC_RX_SETUP, 0xFF, 0);
 	MacWrite(MAC_RX_BASE, (uint32_t)(uintptr_t)s_pRxHead);
 	s_bBuffers = true;
 }
@@ -695,20 +747,25 @@ static void MacCapture(void)
 		s_DumpDescriptors[i][1] = s_Dma.RxDesc[i].Next;
 		s_DumpDescriptors[i][2] = *(volatile uint32_t *)(s_Dma.RxMem[i] + MAC_RX_BYTES);
 	}
+#if defined(MAC_RAM_REGISTERS)
 	for (i = 0; i < sizeof(s_RamAddress) / sizeof(s_RamAddress[0]); i++)
 	{
 		s_DumpRamValues[i] = *(volatile uint32_t *)s_RamAddress[i];
 	}
+#endif
 	for (i = 0; i < sizeof(s_RadioAddress) / sizeof(s_RadioAddress[0]); i++)
 	{
 		s_DumpRadioValues[i] = *(volatile uint32_t *)s_RadioAddress[i];
 	}
+#if defined(MAC_RX_COUNTER)
 	for (i = 0; i < sizeof(s_RxCounterRegisters) / sizeof(s_RxCounterRegisters[0]); i++)
 	{
 		s_DumpRxCounters[i] = MacRead(s_RxCounterRegisters[i]);
 	}
+#endif
 }
 
+#if defined(MAC_RX_COUNTER)
 static void MacPrintRxCounters(void)
 {
 	// Widths and meanings come from the pinned dbg_read_rx_count and
@@ -733,6 +790,7 @@ static void MacPrintRxCounters(void)
 		(unsigned long)(s_DumpRxCounters[12] & 0x3FFU));
 	msDelay(1);
 }
+#endif
 
 static void MacPrintCapture(const char *pStage)
 {
@@ -754,19 +812,23 @@ static void MacPrintCapture(const char *pStage)
 			(unsigned long)s_DumpDescriptors[i][2]);
 		msDelay(1);
 	}
+#if defined(MAC_RAM_REGISTERS)
 	for (i = 0; i < sizeof(s_RamAddress) / sizeof(s_RamAddress[0]); i++)
 	{
 		SysLogPrintf(SysLogGet(), "%s SRAM [%08lx]=%08lx\r\n", pStage,
 			(unsigned long)s_RamAddress[i], (unsigned long)s_DumpRamValues[i]);
 		msDelay(1);
 	}
+#endif
 	for (i = 0; i < sizeof(s_RadioAddress) / sizeof(s_RadioAddress[0]); i++)
 	{
 		SysLogPrintf(SysLogGet(), "%s RADIO [%08lx]=%08lx\r\n", pStage,
 			(unsigned long)s_RadioAddress[i], (unsigned long)s_DumpRadioValues[i]);
 		msDelay(1);
 	}
+#if defined(MAC_RX_COUNTER)
 	MacPrintRxCounters();
+#endif
 }
 
 void WifiMacPacketDump(const char *pStage)
@@ -960,7 +1022,7 @@ static void MacRxProcess(void)
 			return;
 		}
 		index = p - s_Dma.RxDesc;
-		length = (p->Control >> 14) & MAC_DMA_SIZE_MASK;
+		length = (p->Control >> MAC_DMA_LENGTH_SHIFT) & MAC_DMA_SIZE_MASK;
 		next = (MacDescriptor_t *)(uintptr_t)p->Next;
 		if (p->Buffer != (uint32_t)(uintptr_t)s_Dma.RxMem[index] ||
 			(p->Control & MAC_DMA_SIZE_MASK) != MAC_RX_BYTES ||
@@ -1072,12 +1134,12 @@ static bool MacTxExpire(void)
 	// Pinned lmacDisableTransmit: prevent a new medium-access grant while
 	// withdrawing the expired queue. A queue already granted to the radio
 	// has cleared valid bit30; retain its DMA until the normal completion.
-	cca = MacRead(0xC5C);
-	MacModify(0xC5C, 0xC0000000U, 0xC0000000U);
+	cca = MacRead(MAC_TX_CCA);
+	MacModify(MAC_TX_CCA, 0xC0000000U, 0xC0000000U);
 	usDelay(16);
 	pending = (MacRead(MAC_TX_QUEUE) & 0x40000000U) != 0;
 	MacModify(MAC_TX_QUEUE, 0x40000000U, 0);
-	MacModify(0xC5C, 0xC0000000U, cca & 0xC0000000U);
+	MacModify(MAC_TX_CCA, 0xC0000000U, cca & 0xC0000000U);
 	return pending;
 }
 
@@ -1115,7 +1177,11 @@ static void MacTxComplete(void)
 	}
 	if (errors)
 	{
+#if defined(MAC_TX_ERROR_FIELDS)
+		MacModify(MAC_TX_ERROR_CLEAR, MAC_TX_ERROR_FIELDS, errors);
+#else
 		MacWrite(MAC_TX_ERROR_CLEAR, errors);
+#endif
 	}
 	if (!s_bTx || !done)
 	{
@@ -1126,7 +1192,7 @@ static void MacTxComplete(void)
 	{
 		// C6 lmacEndFrameExchangeSequence reads it with
 		// hal_mac_tx_get_blockack after a successful exchange
-		s_BlockAckSsn = (uint16_t)((MacRead(MAC_TX_BA_SEQUENCE) >> 4) & 0xFFFU);
+		s_BlockAckSsn = (uint16_t)((MacRead(MAC_TX_BA_SEQUENCE) >> MAC_TX_BA_SSN_SHIFT) & 0xFFFU);
 		s_BlockAckBitmap = MacRead(MAC_TX_BA_LOW) |
 			((uint64_t)MacRead(MAC_TX_BA_HIGH) << 32);
 		s_bBlockAckValid = true;
@@ -1224,8 +1290,10 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 {
 	unsigned i;
 	int status;
+#if defined(MAC_WIFIPWR_CLOCK)
 	uint32_t lpClock;
 	uint32_t lpMap;
+#endif
 
 	if (pCfg == nullptr || s_bClocks)
 	{
@@ -1255,10 +1323,12 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	{
 		s_ClockBefore[i] = *(volatile uint32_t *)s_ClockAddress[i];
 	}
+#if defined(MAC_RAM_REGISTERS)
 	for (i = 0; i < sizeof(s_RamAddress) / sizeof(s_RamAddress[0]); i++)
 	{
 		s_RamBefore[i] = *(volatile uint32_t *)s_RamAddress[i];
 	}
+#endif
 	// Guards are valid even if PHY initialization fails before RX is bound.
 	for (i = 0; i < MAC_RX_COUNT; i++)
 	{
@@ -1277,34 +1347,40 @@ bool WifiMacPacketInit(const WifiMacPacketCfg_t *pCfg)
 	Esp32WifiClockEnable();
 	s_bClocks = true;
 	Esp32WifiReset();
-	lpClock = *(volatile uint32_t *)0x600AF018U;
-	lpMap = *(volatile uint32_t *)0x600AF020U;
+#if defined(MAC_WIFIPWR_CLOCK)
+	lpClock = *(volatile uint32_t *)MAC_WIFIPWR_CLOCK;
+	lpMap = *(volatile uint32_t *)MAC_WIFIPWR_MAP;
 	if (!(lpClock & 1U) || !(lpMap & (1U << 18)))
 	{
 		MacFail("Wi-Fi power clock disabled");
 		return false;
 	}
+#endif
 	// Leave the MAC/RX stop controls at their reset values for calibration.
 	// The ready request also requires them clear. No DMA list is bound yet.
 	MacWrite(MAC_IRQ_ENABLE, 0);
+#if defined(MAC_RAM_REGISTERS)
 	if (!Esp32C6ModemRamEnable((uintptr_t)&s_Dma, sizeof(s_Dma)))
 	{
 		MacFail("modem SRAM access request failed");
 		return false;
 	}
 	s_bRam = true;
+#endif
 	Esp32WifiPhyClockEnable();
 	Esp32PhyEnable();
 	s_bPhy = true;
 	msDelay(5);
 	status = Esp32PhyCalibrate();
+#if defined(MAC_WIFIPWR_CLOCK)
 	Esp32C6WifiPhyCalibrationEnd();
+#endif
 	if (status != 0)
 	{
 		SysLogPrintf(SysLogGet(), "FAIL PHY calibration status=%d\r\n", status);
 		return false;
 	}
-	// The C6 MAC owns CPU1; UART0 uses CPU2. The router checks ownership.
+	// The MAC owns CPU1; UART0 uses CPU2. The router checks ownership.
 	if (!Esp32EnableSourceIrq(MAC_IRQ_SOURCE, MAC_IRQ_CPU, 1, MacInterrupt))
 	{
 		SysLogPrintf(SysLogGet(), "FAIL MAC interrupt route\r\n");
@@ -1327,8 +1403,8 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	MacWrite(MAC_IRQ_ENABLE, 0);
 	if (s_bBuffers)
 	{
-		MacWrite(0xC44, 0);
-		MacWrite(0xC30, 0);
+		MacWrite(MAC_IRQ_RAW, 0);
+		MacWrite(MAC_IRQ_ENABLE1, 0);
 		MacModify(MAC_RX_CONTROL, MAC_RX_ENABLE, 0);
 		MacModify(MAC_CONTROL, 0, 0xF0);
 		// Reset terminates old DMA before replacing descriptors. The first
@@ -1386,7 +1462,11 @@ bool WifiMacPacketChannel(uint8_t Channel)
 	s_bHoldRx = false;
 	s_bRearm = false;
 	MacWrite(MAC_IRQ_CLEAR, 0xFFFFFFFF);
+#if defined(MAC_TX_ERROR_FIELDS)
+	MacModify(MAC_TX_ERROR_CLEAR, MAC_TX_ERROR_FIELDS, 0x00010001);
+#else
 	MacWrite(MAC_TX_ERROR_CLEAR, 0x00010001);
+#endif
 	MacModify(MAC_TX_DONE_CLEAR, 0, 1);
 	s_bActive = true;
 	MacFence();
@@ -1442,13 +1522,14 @@ static size_t MacTxPrepare(MacDescriptor_t *pDesc, uint8_t *pBuffer, const uint8
 		memcpy(pBuffer + 8, pFrame, Length);
 	}
 	memset(pBuffer + 8 + Length, 0, size - 8 - Length);
-	pDesc->Control = MAC_DMA_OWNER | ((uint32_t)dmaLen << 14) | (uint32_t)size;
+	pDesc->Control = MAC_DMA_OWNER | ((uint32_t)dmaLen << MAC_DMA_LENGTH_SHIFT) | (uint32_t)size;
 	pDesc->Buffer = (uint32_t)(uintptr_t)pBuffer;
 	pDesc->Next = 0;
 
 	return size;
 }
 
+#if defined(MAC_HE)
 // Queue 0 setup of C6 hal_mac_tx_set_ppdu for one PPDU from TxDesc[0], then
 // its start. Length: the frame or A-MPDU on the air. Count: MPDUs of an
 // A-MPDU, zero for a frame outside one. Response, as C6 mac_tx_set_plcp0 in
@@ -1537,6 +1618,73 @@ static void MacTxStart(WIFI_MAC_RATE Rate, uint32_t Key, size_t Length, unsigned
 	MacFence();
 	MacModify(MAC_TX_QUEUE, 0, 0xC0000000);
 }
+#else
+// Queue 0 setup of C3 hal_mac_tx_set_ppdu for one PPDU from TxDesc[0], then
+// its start. Arguments as for the C6. The C3 MAC takes no power words and no
+// MPDU count; the receiver's smallest A-MPDU subframe is met with the empty
+// delimiters of the DMA headers only.
+static void MacTxStart(WIFI_MAC_RATE Rate, uint32_t Key, size_t Length, unsigned Count,
+	unsigned Spacing, uint32_t Response, uint32_t Duration, unsigned Backoff, unsigned Aifsn)
+{
+	uint32_t code;
+	uint32_t mcs;
+	uint32_t rts;
+	bool bHt = WifiMacRateHt(Rate);
+	bool bSgi = WifiMacRateShortGi(Rate);
+	bool bRts = s_bProtect && (unsigned)Rate > (unsigned)WIFI_MAC_RATE_11M_SHORT;
+
+	(void)Spacing;
+	mcs = bHt ? (uint32_t)Rate - (bSgi ? WIFI_MAC_RATE_MCS0_SGI : WIFI_MAC_RATE_MCS0) : 0;
+	// C3 rate codes: 0x10 to 0x17 MCS 0 to 7 with the long guard interval,
+	// 0x18 to 0x1F with the short one (mac_tx_set_htsig sets short GI above
+	// 0x17)
+	code = bHt ? 0x10U + mcs + (bSgi ? 8U : 0U) : (uint32_t)Rate;
+	// C3 mac_tx_set_plcp1 rate of the RTS field: a DSSS or CCK rate itself,
+	// 6 Mbit/s for OFDM and for MCS 0 to 2, 24 Mbit/s for MCS 3 to 7; a
+	// protected frame takes the protection rate
+	rts = bRts ? (uint32_t)s_ProtectRate : (unsigned)Rate <= (unsigned)WIFI_MAC_RATE_11M_SHORT ?
+		(uint32_t)Rate : bHt && mcs > 2 ? (uint32_t)WIFI_MAC_RATE_24M : (uint32_t)WIFI_MAC_RATE_6M;
+	// hal_mac_clr_txq_state writes the queue bits into both result fields
+	MacModify(MAC_TX_ERROR_CLEAR, MAC_TX_ERROR_FIELDS, 0x00010001);
+	MacModify(MAC_TX_DONE_CLEAR, 0, 1);
+	// Queue0, as hal_mac_tx_config_edca and hal_mac_tx_config_timeout: PTI 1
+	// in bits 31:28, AIFSN in bits 27:24, backoff slots in bits 21:12,
+	// lifetime 100 TU in bits 11:0
+	MacWrite(MAC_TX_EDCA, 0x10000064 | ((uint32_t)Aifsn << 24) | ((uint32_t)Backoff << 12));
+	// mac_tx_set_plcp1: length in bits 11:0 for HT too, rate code in bits
+	// 16:12, key selector in bits 24:17, HT in bit 25
+	MacWrite(MAC_TX_PLCP, ((uint32_t)Length & 0xFFFU) | (code << 12) | (Key << 17) |
+		(bHt ? 1U << 25 : 0U));
+	MacWrite(MAC_TX_PRIORITY, 0x00011110);    // Single-radio transmit priorities.
+	if (bHt)
+	{
+		// mac_tx_set_htsig, as the C6: MCS, 20 MHz, length in bits 23:8,
+		// bits 26:24 set, aggregation in bit 27, short guard interval in bit 31
+		MacWrite(MAC_TX_HTSIG, mcs | ((uint32_t)Length << 8) | 0x07000000U | (Count ? 1U << 27 : 0U) |
+			(bSgi ? 1U << 31 : 0U));
+	}
+	// mac_tx_set_htsig for every frame: rate code bits 2:0 in bits 30:28, 1
+	// in bits 23:22 (as the C6), length in bits 18:0
+	MacModify(MAC_TX_LENGTH, 0xF0C7FFFFU, ((code & 7U) << 28) | 0x00400000U | (uint32_t)Length);
+	// mac_tx_set_plcp1, mac_tx_set_plcp2 and mac_tx_set_htsig: RTS rate in
+	// bits 13:6, bit 4 clear, 1 in bits 23:22; bits 5 and 3:0 of
+	// hal_attenna_init are kept
+	MacModify(MAC_TX_RTS, 0x3FC03FD0U, 0x00400000U | (rts << 6));
+	MacWrite(MAC_TX_DURATION, Duration | (Duration << 16));
+	// mac_tx_set_plcp0: descriptor, bit 21 and the response in bits 26:24;
+	// an RTS first with bit 27 (mac_tx_set_txop_q for txinfo bit 8)
+	MacWrite(MAC_TX_QUEUE, ((uint32_t)(uintptr_t)&s_Dma.TxDesc[0] & 0xFFFFFU) | 0x00200000U |
+		(Response << 24) | (bRts ? 0x08000000U : 0U));
+	s_bAck = Response != 0;
+	s_bBlockAck = Response == 2;
+	s_bBlockAckValid = false;
+	s_bTx = true;
+	s_TxStart = WifiMacPacketCycles();
+	s_Stats.TxSubmitted++;
+	MacFence();
+	MacModify(MAC_TX_QUEUE, 0, 0xC0000000);
+}
+#endif
 
 bool WifiMacPacketTx(uint8_t *pFrame, size_t Length, bool bAckRequested, bool bCcmp,
 	WIFI_MAC_RATE Rate, unsigned Backoff, unsigned Aifsn)
@@ -1580,7 +1728,7 @@ bool WifiMacPacketTx(uint8_t *pFrame, size_t Length, bool bAckRequested, bool bC
 	size = MacTxPrepare(&s_Dma.TxDesc[0], inPlace ? pFrame - WIFI_MAC_TX_HEAD : s_Dma.TxMem,
 		pFrame, Length, wireLen, 0, 0);
 	s_Dma.TxDesc[0].Control = MAC_DMA_OWNER | MAC_DMA_EOF |
-		((uint32_t)(wireLen + 8) << 14) | (inPlace ? (uint32_t)size : MAC_TX_BYTES);
+		((uint32_t)(wireLen + 8) << MAC_DMA_LENGTH_SHIFT) | (inPlace ? (uint32_t)size : MAC_TX_BYTES);
 	duration = (uint32_t)pFrame[2] | ((uint32_t)pFrame[3] << 8);
 	MacTxStart(Rate, key, wireLen, 0, 0, bar ? 2 : bAckRequested ? 1 : 0, duration, Backoff, Aifsn);
 
@@ -1632,9 +1780,15 @@ bool WifiMacPacketTxAmpdu(const WifiMacMpdu_t *pMpdu, unsigned Count, bool bCcmp
 	{
 		frame = pMpdu[i].pFrame;
 		wire = pMpdu[i].Length + (bCcmp ? 12U : 4U);
+#if defined(MAC_HE)
 		MacTxPrepare(&s_Dma.TxDesc[i], frame - WIFI_MAC_TX_HEAD, frame, pMpdu[i].Length, wire,
 			((uint32_t)((frame[22] >> 4) | (frame[23] << 4)) << 16) & 0xFF0000U,
 			i + 1 < Count ? WifiMacAmpduEmpty(wire, Spacing) : 0);
+#else
+		// C3 ppProcTxSecFrame puts no sequence number in the DMA header
+		MacTxPrepare(&s_Dma.TxDesc[i], frame - WIFI_MAC_TX_HEAD, frame, pMpdu[i].Length, wire, 0,
+			i + 1 < Count ? WifiMacAmpduEmpty(wire, Spacing) : 0);
+#endif
 		if (i)
 		{
 			s_Dma.TxDesc[i - 1].Next = (uint32_t)(uintptr_t)&s_Dma.TxDesc[i];
@@ -1790,13 +1944,16 @@ bool WifiMacPacketPowerOff(void)
 		MacPoisonRetained(s_Dma.TxMem, sizeof(s_Dma.TxMem)) &&
 		MacPoisonRetained(s_Dma.RxDesc, sizeof(s_Dma.RxDesc)) &&
 		MacPoisonRetained(s_Dma.TxDesc, sizeof(s_Dma.TxDesc));
+#if defined(MAC_RAM_REGISTERS)
 	// Revoke the modem's SRAM request only after reset and the quiet check.
 	if (s_bRam)
 	{
 		Esp32C6ModemRamDisable();
 		s_bRam = false;
 	}
+#endif
 	ram = true;
+#if defined(MAC_RAM_REGISTERS)
 	for (i = 0; i < sizeof(s_RamAddress) / sizeof(s_RamAddress[0]); i++)
 	{
 		value = *(volatile uint32_t *)s_RamAddress[i];
@@ -1805,6 +1962,7 @@ bool WifiMacPacketPowerOff(void)
 			ram = false;
 		}
 	}
+#endif
 	if (s_bPhy)
 	{
 		phy_wifi_enable_set(0);
@@ -1849,10 +2007,28 @@ bool WifiMacPacketStation(const uint8_t *pBssid)
 	{
 		return false;
 	}
+#if defined(MAC_BSSID_ENABLE)
+	if (!pBssid)
+	{
+		MacModify(MAC_BSSID_ENABLE, 0x10000U, 0);
+		MacModify(MAC_SNIFFER, MAC_SNIFFER_OFF, MAC_SNIFFER_ON);
+		return true;
+	}
+	low = (uint32_t)pBssid[0] | ((uint32_t)pBssid[1] << 8) |
+		((uint32_t)pBssid[2] << 16) | ((uint32_t)pBssid[3] << 24);
+	high = (uint32_t)pBssid[4] | ((uint32_t)pBssid[5] << 8);
+	// C3 hal_mac_set_bssid: the address, its full mask, then the enable
+	MacModify(MAC_BSSID_ENABLE, 0x10000U, 0);
+	MacWrite(0x000, low);
+	MacModify(0x004, 0xFFFFU, high);
+	MacWrite(MAC_BSSID_MASK, 0xFFFFFFFFU);
+	MacWrite(MAC_BSSID_ENABLE, 0xFFFFU);
+	MacModify(MAC_BSSID_ENABLE, 0, 0x10000U);
+#else
 	if (!pBssid)
 	{
 		MacModify(0x004, 0x80000000U, 0);
-		MacModify(0x0E4, 0x38F, 0x20000);
+		MacModify(MAC_SNIFFER, MAC_SNIFFER_OFF, MAC_SNIFFER_ON);
 		return true;
 	}
 	low = (uint32_t)pBssid[0] | ((uint32_t)pBssid[1] << 8) |
@@ -1861,9 +2037,10 @@ bool WifiMacPacketStation(const uint8_t *pBssid)
 	MacModify(0x004, 0x80000000U, 0);
 	MacWrite(0x000, low);
 	MacModify(0x004, 0x4000FFFFU, high | 0x80000000U);
-	MacModify(0x0D8, 0x410, 2);
-	MacModify(0x060, 0, 0x10000);
-	MacModify(0x0E4, 0x20000, 0x38F);
+#endif
+	MacModify(0x0D8, MAC_RX_POLICY_ANY, 2);
+	MacModify(MAC_OWN_ENABLE, 0, 0x10000);
+	MacModify(MAC_SNIFFER, MAC_SNIFFER_ON, MAC_SNIFFER_OFF);
 	return true;
 }
 
@@ -1884,13 +2061,20 @@ bool WifiMacPacketBlockAckStart(unsigned Index, const uint8_t *pPeer, unsigned T
 	}
 	entry = Index * MAC_BA_STRIDE;
 	MacWrite(MAC_BA_PEER_LOW - entry, MacWord(pPeer));
+#if defined(MAC_BA_SSN_WINDOW)
+	MacWrite(MAC_BA_PEER_HIGH - entry, (uint32_t)pPeer[4] | ((uint32_t)pPeer[5] << 8));
+	MacWrite(MAC_BA_SSN - entry, (MAC_BA_WINDOW << MAC_BA_SSN_WINDOW) | (Ssn & 0xFFFU));
+#else
 	MacWrite(MAC_BA_PEER_HIGH - entry, (uint32_t)pPeer[4] | ((uint32_t)pPeer[5] << 8) |
-		(MAC_BA_WINDOW << 18));
+		(MAC_BA_WINDOW << MAC_BA_PEER_WINDOW));
 	MacModify(MAC_BA_SSN - entry, 0xFFF, Ssn & 0xFFFU);
+#endif
 	MacModify(MAC_BA_CONFIG - entry, 0x80000000U, 0);
 	MacWrite(MAC_BA_CLEAR0 - entry, 0);
 	MacWrite(MAC_BA_CLEAR1 - entry, 0);
+#if defined(MAC_BA_USED)
 	MacModify(MAC_BA_USED, 0, 1U << Index);
+#endif
 	MacWrite(MAC_BA_CONFIG - entry, ((uint32_t)Tid << 12) | MAC_BA_ENABLE);
 	MacFence();
 	return true;

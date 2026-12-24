@@ -202,6 +202,44 @@ int main(void)
 		}
 	}
 	(void)csiLengths;
+#elif defined(ESP32C3)
+	// C3 (first MAC generation): 44-byte metadata, the CSI length in bits
+	// 17:8 of the word at 28 rounded up to four bytes (vendor
+	// wdev_csi_len_align), then a four-byte trailer: frame length in bits
+	// 11:0, RX state in byte 3 (vendor wDev_ProcessRxSucData).
+	for (i = 0; i < sizeof(csiLengths) / sizeof(csiLengths[0]); i++)
+	{
+		memset(data, 0, sizeof(data));
+		data[0] = (uint8_t)-47;
+		data[3] = 0x10;
+		data[28] = 0xFF;
+		data[29] = csiLengths[i];
+		data[30] = (csiLengths[i] >> 8) | 0xFC;
+		data[31] = 0xFF;
+		offset = 44 + ((csiLengths[i] + 3) & ~3U);
+		total = offset + 4 + sizeof(s_Beacon);
+		data[offset] = sizeof(s_Beacon) + 4; // On-air length still counts FCS.
+		data[offset + 1] = 0xF0; // Bits 15:12 are not length.
+		memcpy(data + offset + 4, s_Beacon, sizeof(s_Beacon));
+		assert(WifiMacRxView(data, total, &view));
+		assert(view.Rssi == -47 && view.Length == sizeof(s_Beacon) && view.State == 0);
+		assert(view.Match == 1 && view.EndState == 0 && !view.bCcmp);
+		assert(view.pFrame == data + offset + 4);
+		for (j = 0; j < total; j++)
+		{
+			assert(!WifiMacRxView(data, j, &view));
+		}
+		data[offset + 3] = 245;
+		assert(WifiMacRxView(data, total, &view) && view.State == 245);
+		for (j = 0; j <= 4; j++)
+		{
+			data[offset] = j;
+			assert(!WifiMacRxView(data, total, &view));
+		}
+		data[offset] = 0xFF;
+		data[offset + 1] = 0xFF;
+		assert(!WifiMacRxView(data, total, &view));
+	}
 #else
 	// C6 CSI length is a byte count, including values not divisible by four.
 	for (i = 0; i < sizeof(csiLengths) / sizeof(csiLengths[0]); i++)
@@ -431,6 +469,8 @@ int main(void)
 	}
 #if defined(ESP32C61) || defined(ESP32C5)
 	puts("PASS packet format: MAC version 3 metadata, HE-SIG-B offset, unused CSI field, stripped FCS, truncation, malformed IE, TX bytes and 20000 malformed inputs");
+#elif defined(ESP32C3)
+	puts("PASS packet format: C3 metadata and four-byte trailer, CSI offset, stripped FCS, truncation, malformed IE, TX bytes and 20000 malformed inputs");
 #else
 	puts("PASS packet format: known frames, captured CCMP MIC removal, stripped FCS, truncation, CSI, malformed IE, TX bytes and 20000 malformed inputs");
 #endif

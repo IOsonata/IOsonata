@@ -620,6 +620,8 @@ int main(void)
 	SysLogPrintf(SysLogGet(), "WifiMacPacketTest %s; independent beacon RX and frame TX\r\n",
 #if defined(ESP32C5)
 		"C5");
+#elif defined(ESP32C3)
+		"C3");
 #else
 		"C61");
 #endif

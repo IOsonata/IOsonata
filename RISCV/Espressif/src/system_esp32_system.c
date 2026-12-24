@@ -177,10 +177,21 @@ SOFTWARE.
 // WIFI_FORCE_PD and BT_FORCE_PD, WIFI_FORCE_ISO and BT_FORCE_ISO
 #define MODEM_FORCE_PD				((1UL << 17) | (1UL << 11))
 #define MODEM_FORCE_ISO				((1UL << 28) | (1UL << 22))
-// Shared modem clocks, Bluetooth baseband and link controller
-#define MODEM_CLK_EN				(0x78078FUL | (1UL << 11) | (3UL << 16))
+// Clocks shared by Wi-Fi and Bluetooth (ESP-IDF SYSTEM_WIFI_CLK_WIFI_BT_COMMON_M):
+// the C3 Wi-Fi MAC has no clock of its own (SYSTEM_WIFI_CLK_WIFI_EN_M is empty)
+#define MODEM_COMMON_CLK			0x78078FUL
+// Bluetooth baseband and link controller
+#define MODEM_BT_CLK				((1UL << 11) | (3UL << 16))
+#define MODEM_CLK_EN				(MODEM_COMMON_CLK | MODEM_BT_CLK)
 // BTBB, RW_BTMAC, RW_BTLP and their registers only
 #define MODEM_BT_RST				0x3E08UL
+// Wi-Fi MAC reset (SYSTEM_WIFIMAC_RST), ESP-IDF periph_module_reset of the
+// Wi-Fi module
+#define MODEM_WIFI_RST				(1UL << 2)
+// Radio domain users
+#define MODEM_CLIENT_BT				1U
+#define MODEM_CLIENT_WIFI_MAC		2U
+#define MODEM_CLIENT_WIFI_PHY		4U
 #endif
 
 /*---------------------------------------------------------------------------
@@ -218,7 +229,7 @@ McuOsc_t g_McuOsc = {
 };
 
 #if defined(ESP32C3)
-// Radio domain fields saved by Esp32ModemClockEnable
+// Radio domain fields saved by its first user
 static struct {
 	uint32_t Power;
 	uint32_t Iso;
@@ -227,6 +238,7 @@ static struct {
 	uint32_t LpDiv;
 	uint32_t LpFrac;
 } s_Modem;
+static uint32_t s_ModemClients;
 #endif
 
 extern unsigned long __data_start__;
@@ -478,14 +490,32 @@ void *SystemRamStart(void)
 }
 
 #if defined(ESP32C3)
-// The radio domain stays powered and clocked until Esp32ModemClockDisable.
-// Only the fields used by the radio are changed.
-void Esp32ModemClockEnable(void)
+// The first radio user saves the radio domain fields
+static void ModemSave(void)
 {
 	s_Modem.Power = RTC_CNTL_DIG_PWC_REG & MODEM_FORCE_PD;
 	s_Modem.Iso = RTC_CNTL_DIG_ISO_REG & MODEM_FORCE_ISO;
 	s_Modem.Clk = SYSCON_WIFI_CLK_EN_REG & MODEM_CLK_EN;
 	s_Modem.Rst = SYSCON_WIFI_RST_EN_REG & MODEM_BT_RST;
+}
+
+// The last radio user restores them
+static void ModemRestore(void)
+{
+	SYSCON_WIFI_RST_EN_REG = (SYSCON_WIFI_RST_EN_REG & ~MODEM_BT_RST) | s_Modem.Rst;
+	SYSCON_WIFI_CLK_EN_REG = (SYSCON_WIFI_CLK_EN_REG & ~MODEM_CLK_EN) | s_Modem.Clk;
+	RTC_CNTL_DIG_ISO_REG = (RTC_CNTL_DIG_ISO_REG & ~MODEM_FORCE_ISO) | s_Modem.Iso;
+	RTC_CNTL_DIG_PWC_REG = (RTC_CNTL_DIG_PWC_REG & ~MODEM_FORCE_PD) | s_Modem.Power;
+}
+
+// The radio domain stays powered and clocked until Esp32ModemClockDisable.
+// Only the fields used by the radio are changed.
+void Esp32ModemClockEnable(void)
+{
+	if (!s_ModemClients)
+	{
+		ModemSave();
+	}
 	s_Modem.LpDiv = SYSTEM_BT_LPCK_DIV_INT_REG;
 	s_Modem.LpFrac = SYSTEM_BT_LPCK_DIV_FRAC_REG;
 
@@ -495,6 +525,7 @@ void Esp32ModemClockEnable(void)
 	SYSCON_WIFI_RST_EN_REG |= MODEM_BT_RST;
 	SYSCON_WIFI_RST_EN_REG &= ~MODEM_BT_RST;
 	RTC_CNTL_DIG_ISO_REG &= ~MODEM_FORCE_ISO;
+	s_ModemClients |= MODEM_CLIENT_BT;
 }
 
 // The Bluetooth controller programs the low power clock, restore it as well.
@@ -502,9 +533,69 @@ void Esp32ModemClockDisable(void)
 {
 	SYSTEM_BT_LPCK_DIV_INT_REG = s_Modem.LpDiv;
 	SYSTEM_BT_LPCK_DIV_FRAC_REG = s_Modem.LpFrac;
-	SYSCON_WIFI_RST_EN_REG = (SYSCON_WIFI_RST_EN_REG & ~MODEM_BT_RST) | s_Modem.Rst;
-	SYSCON_WIFI_CLK_EN_REG = (SYSCON_WIFI_CLK_EN_REG & ~MODEM_CLK_EN) | s_Modem.Clk;
-	RTC_CNTL_DIG_ISO_REG = (RTC_CNTL_DIG_ISO_REG & ~MODEM_FORCE_ISO) | s_Modem.Iso;
-	RTC_CNTL_DIG_PWC_REG = (RTC_CNTL_DIG_PWC_REG & ~MODEM_FORCE_PD) | s_Modem.Power;
+	s_ModemClients &= ~MODEM_CLIENT_BT;
+	if (!s_ModemClients)
+	{
+		ModemRestore();
+	}
+	else
+	{
+		// Wi-Fi keeps the shared clocks, only the Bluetooth ones go back
+		SYSCON_WIFI_CLK_EN_REG = (SYSCON_WIFI_CLK_EN_REG & ~MODEM_BT_CLK) | (s_Modem.Clk & MODEM_BT_CLK);
+	}
+}
+
+// Wi-Fi powers the radio domain and its shared clocks, as ESP-IDF
+// esp_wifi_power_domain_on and wifi_bt_common_module_enable
+static void ModemWifiEnable(uint32_t Client)
+{
+	if (!s_ModemClients)
+	{
+		ModemSave();
+		RTC_CNTL_DIG_PWC_REG &= ~MODEM_FORCE_PD;
+		Esp32RomDelayUs(10);
+		SYSCON_WIFI_CLK_EN_REG |= MODEM_COMMON_CLK;
+		RTC_CNTL_DIG_ISO_REG &= ~MODEM_FORCE_ISO;
+	}
+	s_ModemClients |= Client;
+}
+
+static void ModemWifiDisable(uint32_t Client)
+{
+	if (!(s_ModemClients & Client))
+	{
+		return;
+	}
+	s_ModemClients &= ~Client;
+	if (!s_ModemClients)
+	{
+		ModemRestore();
+	}
+}
+
+void Esp32WifiPhyClockEnable(void)
+{
+	ModemWifiEnable(MODEM_CLIENT_WIFI_PHY);
+}
+
+void Esp32WifiPhyClockDisable(void)
+{
+	ModemWifiDisable(MODEM_CLIENT_WIFI_PHY);
+}
+
+void Esp32WifiClockEnable(void)
+{
+	ModemWifiEnable(MODEM_CLIENT_WIFI_MAC);
+}
+
+void Esp32WifiClockDisable(void)
+{
+	ModemWifiDisable(MODEM_CLIENT_WIFI_MAC);
+}
+
+void Esp32WifiReset(void)
+{
+	SYSCON_WIFI_RST_EN_REG |= MODEM_WIFI_RST;
+	SYSCON_WIFI_RST_EN_REG &= ~MODEM_WIFI_RST;
 }
 #endif

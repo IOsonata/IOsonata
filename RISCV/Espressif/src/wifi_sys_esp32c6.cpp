@@ -33,14 +33,28 @@ SOFTWARE.
 ----------------------------------------------------------------------------*/
 
 #include "phy_esp32.h"
+#if defined(ESP32C3)
+#include "rng_esp32c3.h"
+#else
 #include "rng_esp32c6.h"
+#endif
 #include "wifi_osi_esp32c6.h"
 
-// LP_AON_STORE1 holds the Q19 microsecond period written by SystemOscInit.
-// The pinned C6 Wi-Fi ABI consumes the same period with 12 fractional bits.
+// LP_AON_STORE1 (RTC_CNTL_STORE1 on the C3) holds the Q19 microsecond period
+// written by SystemOscInit. The pinned C6 Wi-Fi ABI consumes the same period
+// with 12 fractional bits. The C3 RNG data is in SYSCON and its clock is bit
+// 15 of SYSCON WIFI_CLK_EN (ESP-IDF SYSTEM_WIFI_CLK_RNG_EN).
+#if defined(ESP32C3)
+#define WIFI_LF_PERIOD (*(volatile uint32_t *)0x60008054U)
+#define WIFI_RNG_CLOCK (*(volatile uint32_t *)0x60026014U)
+#define WIFI_RNG_CLOCK_EN (1U << 15)
+#define WIFI_RNG_BYTE() ((uint8_t)Esp32C3RngWord())
+#else
 #define WIFI_LF_PERIOD (*(volatile uint32_t *)0x600B1004U)
 #define WIFI_RNG_CLOCK (*(volatile uint32_t *)0x600B2800U)
 #define WIFI_RNG_CLOCK_EN (1U << 24)
+#define WIFI_RNG_BYTE() Esp32C6RngByte()
+#endif
 #define WIFI_TIME_MASK ((1ULL << 48) - 1U)
 
 // ESP-IDF v5.5.1 components/wpa_supplicant/port/include/os.h:
@@ -90,7 +104,7 @@ static int WifiGetRandom(uint8_t *pData, size_t Size)
 		while ((((uint64_t)Esp32WifiTime() - start) & WIFI_TIME_MASK) < 16U)
 		{
 		}
-		pData[i] = Esp32C6RngByte();
+		pData[i] = WIFI_RNG_BYTE();
 	}
 	WIFI_RNG_CLOCK = (WIFI_RNG_CLOCK & ~WIFI_RNG_CLOCK_EN) | clock;
 

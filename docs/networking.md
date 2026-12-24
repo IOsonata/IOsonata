@@ -209,7 +209,7 @@ The MAC ISR records events and queues bounded foreground work.
   MCU library; `WifiMacPacketTest` links this same implementation. It includes
   the register map of the chip's MAC generation: offsets, values and setup
   tables (`wifi_mac_reg_esp32c6.h` for the C6, `wifi_mac_reg_esp32c61.h` for
-  the C61 and C5). Registers, descriptors and key entries are described in the
+  the C61 and C5, `wifi_mac_reg_esp32c3.h` for the C3). Registers, descriptors and key entries are described in the
   [MAC register notes](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiMacPacketTest/register-notes.md).
 - `wifi_station_esp32c6.cpp` scans channels 1..11, selects a compatible AP,
   performs Open System authentication and association, checks deadlines and
@@ -436,7 +436,7 @@ place). Not yet run on the board: the wait of a frame from IP for a place,
 loss of the access point and reconnection, key renewal, PMF, PSK-SHA256 and a
 second access point.
 
-### ESP32-C61 and ESP32-C5
+### ESP32-C61, ESP32-C5 and ESP32-C3
 
 The same station, key exchange and packet engine build for the C61
 ([WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/WifiStationDemo/README.md),
@@ -467,6 +467,26 @@ and [WifiMacPacketTest](../RISCV/Espressif/ESP32C/ESP32C5/exemples/WifiMacPacket
 use 2.4 GHz only. The library default crystal descriptor of the C5 takes the
 crystal the chip detected (40 or 48 MHz). The same models run on the C5
 images. Not yet run on a C5 board.
+
+The C3 MAC is of an older generation than the C6 one (no HE, no TX power
+words, no MPDU count) and has its own register map,
+`wifi_mac_reg_esp32c3.h`. The engine keeps the C6 logic; where the C3 MAC
+needs other steps (TX words, BSSID and own address, the block ack window in
+the starting sequence number word) it takes a branch selected by that header.
+`wifi_mac_packet_format.cpp` parses the 44-byte C3 receive metadata and its
+four-byte trailer. The C3 Wi-Fi MAC runs on the radio clocks it shares with
+Bluetooth LE; the C3 System Core counts the radio users and keeps the radio
+domain on while one of them runs. The
+[C3 register notes](../RISCV/Espressif/ESP32C/ESP32C3/exemples/WifiMacPacketTest/register-notes.md)
+list each difference, where it comes from and how the engine was compared
+with the vendor code under emulation: its channel setup state, and its TX
+words for every rate and for A-MPDUs. The C3
+[WifiStationDemo](../RISCV/Espressif/ESP32C/ESP32C3/exemples/WifiStationDemo/README.md),
+[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C3/exemples/WifiHttpServer/README.md)
+and [WifiMacPacketTest](../RISCV/Espressif/ESP32C/ESP32C3/exemples/WifiMacPacketTest/README.md)
+link from the project files. `run_wifi_mac_packet.py` and
+`test_wifi_mac_packet_format.py` run on the C3; the other MAC models hold
+C6 and C61 words and do not. Not yet run on a C3 board.
 
 ## nRF71 Wi-Fi
 
