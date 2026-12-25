@@ -49,8 +49,9 @@ def main():
                                            '--target', 'esp32c6']))
     commands.append(('firmware', [sys.executable, str(ROOT / 'tests/esp32/build_wifi_station.py'),
                                   '--prefix', args.prefix, '--output', str(out / 'firmware'),
-                                  '--examples', 'WifiStationDemo', 'MqttDemo', 'CoapDemo',
-                                  'WifiHttpServer']))
+                                  '--examples', 'WifiStationDemo', 'MqttDemo', 'MqttTlsDemo',
+                                  'CoapDemo', 'WifiHttpServer']))
+    commands.append(('native_tls_example', [sys.executable, str(ROOT / 'tests/net/run_native_tls_demo.py')]))
 
     def run(item):
         name, command = item

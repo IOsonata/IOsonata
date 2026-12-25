@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 I-SYST inc.
-"""Host checks for the H753 MqttTlsDemo provisioning, setup, and MQTT startup ordering.
+"""Host checks for the MqttTlsDemo projects of native TLS: provisioning, setup and
+MQTT startup ordering.
 
 Uses the real shared example sources with hardware and TLS-state substitutes.
 Cryptographic interoperability/error tests are in run_tls_cert.py. No ARM
-compile/link, board, radio or external network access is performed here.
+or RISC-V compile/link, board, radio or external network access is performed here.
 """
 import importlib.util
 import os
@@ -21,7 +22,13 @@ import run_net_clients as clients
 
 ROOT = clients.ROOT
 UECC = Path(os.environ.get('UECC_ROOT', ROOT / 'micro-ecc'))
-PROJECT = ROOT / 'ARM/ST/STM32H7xx/STM32H753/exemples/MqttTlsDemo'
+# The MqttTlsDemo projects that use the TLS of IOsonata. The nRF91 ones use the
+# TLS of the modem and are checked by run_mqtt_tls_demo.py.
+NATIVE = ('stm32h753', 'esp32c6', 'esp32c61', 'esp32c5', 'esp32c3')
+
+
+def project(target):
+	return ROOT / clients.TARGETS[target] / 'exemples/MqttTlsDemo'
 
 
 def run(command, **kwargs):
@@ -29,9 +36,8 @@ def run(command, **kwargs):
 
 
 def source_links():
-	clients.check_project(PROJECT, 'mqtt', ('net_demo_tls_trust.cpp', 'net_demo_tls_trust.h'))
 	# The libraries that link the native TLS; the others leave it out
-	for family in (clients.TARGETS[target] for target in ('nrf9160', 'nrf91x1', 'stm32h753')):
+	for family in (clients.TARGETS[target] for target in ('nrf9160', 'nrf91x1', *NATIVE)):
 		ioc = ROOT / family / 'lib/ioc'
 		links = ET.parse(ioc / '.project').findall('./linkedResources/link')
 		for name in ('include/net/tls.h', 'src/net/tls.cpp', 'include/crypto/x509.h', 'src/crypto/x509.cpp'):
@@ -39,12 +45,15 @@ def source_links():
 			assert len(found) == 1
 			assert found[0].findtext('locationURI') == 'PARENT-6-PROJECT_LOC/' + name
 			assert (ioc.parents[5] / name).resolve() == ROOT / name
-	links = ET.parse(PROJECT / 'ioc/.project').findall('./linkedResources/link')
-	for name in ('net_demo_tls_trust.cpp', 'net_demo_tls_trust.h'):
-		found = [link for link in links if link.findtext('name') == 'src/' + name]
-		assert len(found) == 1
-		assert found[0].findtext('locationURI') == 'PARENT-7-PROJECT_LOC/exemples/net/' + name
-	print('Native TLS demo and all three library source links PASS', flush=True)
+	for target in NATIVE:
+		clients.check_project(project(target), 'mqtt', ('net_demo_tls_trust.cpp', 'net_demo_tls_trust.h'))
+		links = ET.parse(project(target) / 'ioc/.project').findall('./linkedResources/link')
+		for name in ('net_demo_tls_trust.cpp', 'net_demo_tls_trust.h'):
+			found = [link for link in links if link.findtext('name') == 'src/' + name]
+			assert len(found) == 1
+			assert found[0].findtext('locationURI') == 'PARENT-7-PROJECT_LOC/exemples/net/' + name
+		assert (project(target) / '.gitignore').read_text() == '/src/net_demo_tls_trust_generated.h\n'
+	print('Native TLS projects of ' + ', '.join(NATIVE) + ' and their library source links PASS', flush=True)
 
 
 def provision(tmp):
@@ -163,24 +172,27 @@ def main():
 	with tempfile.TemporaryDirectory(prefix='iosonata-native-demo-') as directory:
 		tmp = Path(directory)
 		(tmp / 'nrf.h').write_text('/* Host: no Nordic registers are used. */\n', encoding='ascii')
-		flags = clients.board_flags(tmp, PROJECT / 'src', 'stm32h753')
-		for source in ('exemples/net/mqtt_client.cpp', 'exemples/net/net_demo_tls_trust.cpp'):
-			run(['g++', *clients.BASE_FLAGS, *flags, '-fsyntax-only', str(ROOT / source)])
+		for target in NATIVE:
+			flags = clients.board_flags(tmp, project(target) / 'src', target)
+			for source in ('exemples/net/mqtt_client.cpp', 'exemples/net/net_demo_tls_trust.cpp'):
+				run(['g++', *clients.BASE_FLAGS, *flags, '-fsyntax-only', str(ROOT / source)])
 		provision(tmp)
-		run(['g++', *clients.BASE_FLAGS, *flags, '-fsyntax-only',
-			str(ROOT / 'exemples/net/net_demo_tls_trust.cpp')])
-		print('H753 MqttTlsDemo actual board host syntax, with and without trust header PASS', flush=True)
-		for target in ('nrf9160', 'nrf91x1', 'esp32c6'):
+		for target in NATIVE:
+			flags = clients.board_flags(tmp, project(target) / 'src', target)
+			for source in ('exemples/net/mqtt_client.cpp', 'exemples/net/net_demo_tls_trust.cpp'):
+				run(['g++', *clients.BASE_FLAGS, *flags, '-fsyntax-only', str(ROOT / source)])
+		print('MqttTlsDemo actual board host syntax, with and without trust header PASS', flush=True)
+		for target in ('nrf9160', 'nrf91x1'):
 			board = ROOT / clients.TARGETS[target] / 'exemples/MqttDemo/src'
 			flags = clients.board_flags(tmp, board, target)
 			run(['g++', *clients.BASE_FLAGS, *flags, '-DMQTT_DEMO_TLS_SERVER_NAME="server.example"',
 				'-fsyntax-only', str(ROOT / 'exemples/net/mqtt_client.cpp')])
-		flags = clients.board_flags(tmp, PROJECT / 'src', 'stm32h753')
+		flags = clients.board_flags(tmp, project('stm32h753') / 'src', 'stm32h753')
 		bad = subprocess.run(['g++', *clients.BASE_FLAGS, *flags, '-DMQTT_DEMO_TLS_SEC_TAG=1',
 			'-fsyntax-only', str(ROOT / 'exemples/net/mqtt_client.cpp')],
 			stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 		assert bad.returncode != 0 and b'Select the TLS of the modem or the TLS of IOsonata' in bad.stderr
-		print('Native TLS with the LTE and Wi-Fi boards, and both TLS selected rejection PASS', flush=True)
+		print('Native TLS with the LTE boards, and both TLS selected rejection PASS', flush=True)
 		for opt in ('-O0', '-O2'):
 			objects = crypto_objects(tmp, opt)
 			for label, extra in clients.NETWORKS:
@@ -190,16 +202,19 @@ def main():
 						flags.append('-DCLIENT_TEST_NO_CA=1')
 					name = 'setup-native-' + label + ('-missing' if missing else '') + opt
 					clients.setup_test(tmp, name, flags, opt, ('native',), objects)
-			directory = clients.profile_board(tmp, PROJECT / 'src/board.h', 'mqtt-cert' + opt, {})
-			flags = clients.board_flags(tmp, directory, 'stm32h753')
-			binary = tmp / ('mqtt-cert-test' + opt)
-			run(['g++', *clients.BASE_FLAGS, *flags, opt, *clients.TEST_FLAGS,
-				*[str(ROOT / source) for source in ('tests/net/mqtt_client_test.cpp', 'src/net/mqtt.cpp',
-				'src/device_intrf.cpp', 'src/device.cpp')], *objects,
-				'-Wl,--gc-sections', '-o', str(binary)])
-			run([str(binary)], env=clients.ENV, timeout=30)
-			print(opt + ': native setup on Ethernet, Wi-Fi and LTE, MQTT over TLS ASan/UBSan PASS', flush=True)
-	print('Native TLS example host checks PASS; ARM and hardware not exercised.', flush=True)
+			for target in NATIVE:
+				name = 'mqtt-tls-' + target + opt
+				directory = clients.profile_board(tmp, project(target) / 'src/board.h', name, {})
+				flags = clients.board_flags(tmp, directory, target)
+				binary = tmp / (name + '-test')
+				run(['g++', *clients.BASE_FLAGS, *flags, opt, *clients.TEST_FLAGS,
+					*[str(ROOT / source) for source in ('tests/net/mqtt_client_test.cpp', 'src/net/mqtt.cpp',
+					'src/device_intrf.cpp', 'src/device.cpp')], *objects,
+					'-Wl,--gc-sections', '-o', str(binary)])
+				run([str(binary)], env=clients.ENV, timeout=30)
+				print(opt + ': ' + target + ' MqttTlsDemo board, MQTT over TLS ASan/UBSan PASS', flush=True)
+			print(opt + ': native setup on Ethernet, Wi-Fi and LTE ASan/UBSan PASS', flush=True)
+	print('Native TLS example host checks PASS; ARM, RISC-V and hardware not exercised.', flush=True)
 
 
 if __name__ == '__main__':

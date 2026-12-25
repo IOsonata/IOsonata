@@ -20,14 +20,14 @@ These are the only MQTT and CoAP examples. `LteMqttDemo` and `LteCoapDemo`
 | nRF9151 DK or nRF9161 DK | `IOsonata_nRF91x1` | [MqttDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttDemo/README.md) | [MqttTlsDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttTlsDemo/README.md) | [CoapDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/CoapDemo/README.md) | LTE-M |
 | NUCLEO-H753ZI | `IOsonata_STM32H753` | [MqttDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttDemo/README.md) | [MqttTlsDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttTlsDemo/README.md) | [CoapDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/CoapDemo/README.md) | Ethernet with DHCP |
 | LPCXpresso54628 | `IOsonata_LPC54628` | [MqttDemo](../ARM/NXP/LPC546xx/LPC54628/exemples/MqttDemo/README.md) | - | [CoapDemo](../ARM/NXP/LPC546xx/LPC54628/exemples/CoapDemo/README.md) | Ethernet with DHCP |
-| ESP32-C6 | `IOsonata_ESP32C6` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) | - | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) | Wi-Fi with DHCP |
-| ESP32-C61 | `IOsonata_ESP32C61` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/MqttDemo/README.md) | - | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/CoapDemo/README.md) | Wi-Fi with DHCP |
-| ESP32-C5 | `IOsonata_ESP32C5` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C5/exemples/MqttDemo/README.md) | - | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C5/exemples/CoapDemo/README.md) | Wi-Fi with DHCP, 2.4 GHz |
-| ESP32-C3 | `IOsonata_ESP32C3` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C3/exemples/MqttDemo/README.md) | - | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C3/exemples/CoapDemo/README.md) | Wi-Fi with DHCP |
+| ESP32-C6 | `IOsonata_ESP32C6` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) | [MqttTlsDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttTlsDemo/README.md) | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) | Wi-Fi with DHCP |
+| ESP32-C61 | `IOsonata_ESP32C61` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/MqttDemo/README.md) | [MqttTlsDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/MqttTlsDemo/README.md) | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/CoapDemo/README.md) | Wi-Fi with DHCP |
+| ESP32-C5 | `IOsonata_ESP32C5` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C5/exemples/MqttDemo/README.md) | [MqttTlsDemo](../RISCV/Espressif/ESP32C/ESP32C5/exemples/MqttTlsDemo/README.md) | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C5/exemples/CoapDemo/README.md) | Wi-Fi with DHCP, 2.4 GHz |
+| ESP32-C3 | `IOsonata_ESP32C3` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C3/exemples/MqttDemo/README.md) | [MqttTlsDemo](../RISCV/Espressif/ESP32C/ESP32C3/exemples/MqttTlsDemo/README.md) | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C3/exemples/CoapDemo/README.md) | Wi-Fi with DHCP |
 
-`MqttTlsDemo` uses the TLS of the modem on the nRF91 boards and the native
-TLS 1.3 client of IOsonata over Ethernet TCP on NUCLEO-H753ZI, where it was
-named `MqttCertDemo` before 0.15.
+`MqttTlsDemo` uses the TLS of the modem on the nRF91 boards. On NUCLEO-H753ZI
+(Ethernet, named `MqttCertDemo` before 0.15) and on ESP32-C6, C61, C5 and C3
+(Wi-Fi) it uses the native TLS 1.3 client of IOsonata over TCP.
 
 | File | Responsibility |
 | --- | --- |
@@ -37,8 +37,8 @@ named `MqttCertDemo` before 0.15.
 
 The nRF91 `MqttTlsDemo` also links `exemples/net/net_demo_tls_ca.h` and
 `net_demo_tls_ca.cpp`, which declare and hold the public demonstration CA.
-The H753 `MqttTlsDemo` instead links `net_demo_tls_trust.h` and
-`net_demo_tls_trust.cpp`; the preparation helper generates its public DER CA
+The native TLS `MqttTlsDemo` projects instead link `net_demo_tls_trust.h` and
+`net_demo_tls_trust.cpp`; the preparation helper generates their public DER CA
 header beside `board.h`. The private CA/server keys remain on the test PC.
 
 What the examples need from the network is in the library: `SockIntrfReady()`
@@ -203,8 +203,8 @@ publication queue. Application delivery policy across reconnects remains
 explicit. If a custom interface provides authenticated TLS, finish its
 handshake before presenting it as connected to MQTT. `MqttDemo` and `CoapDemo`
 default to plaintext TCP and UDP. The nRF91 `MqttTlsDemo` uses modem TLS
-with CA-chain and hostname verification. The H753 `MqttTlsDemo` uses the
-shared native TLS client with CA-chain, DNS SAN and validity-date checks.
+with CA-chain and hostname verification. The H753 and ESP32 `MqttTlsDemo`
+use the shared native TLS client with CA-chain, DNS SAN and validity-date checks.
 CoAP remains
 plaintext; these examples do not enable DTLS or OSCORE.
 
@@ -502,7 +502,8 @@ automated ARM compile/link result remains unestablished.
 ### MQTT over shared native TLS certificates
 
 The H753 `MqttTlsDemo` sets `MQTT_DEMO_TLS_SERVER_NAME`, which selects
-TLS 1.3 of IOsonata over the normal Ethernet TCP socket. The example layers
+TLS 1.3 of IOsonata over the normal Ethernet TCP socket; the ESP32 ones do the
+same over the TCP socket of the Wi-Fi station. The example layers
 `Tls : DeviceIntrf` over that socket, pumps TLS before MQTT and starts MQTT
 only after the handshake authenticates the server. MQTT receives the TLS interface through
 its ordinary injected `DeviceIntrf *`. `board.h` contains configuration; the
@@ -524,7 +525,9 @@ mosquitto -c ../mqtt-cert-demo/mosquitto.conf -v
 ```
 
 The helper generates a local CA and server certificate, a TLS 1.3 Mosquitto
-configuration and a public DER trust header in `MqttTlsDemo/src`. The private
+configuration and a public DER trust header in the H753 `MqttTlsDemo/src`;
+for an ESP32 board, give `--header` with the `src` folder of its
+`MqttTlsDemo`. The private
 keys stay outside the repository. The generated header is ignored by Git;
 without it, the project compiles and reports missing configuration before
 starting the network. Set `MQTT_DEMO_HOST` to the PC's reachable LAN address,
@@ -681,7 +684,7 @@ ASan/UBSan:
 | --- | --- |
 | `run_net_clients.py` | MQTT and CoAP protocol tests over two substitute socket peers, with the actual board headers of nRF9160, nRF91x1, STM32H753, LPC54628 and ESP32-C6, C61, C5, C3, the MQTT client ID drawn at the first network-ready and its failed draw retried, CoAP public and helper profiles, empty host; `client_setup_test.cpp` for both examples on Ethernet, Wi-Fi (one trigger per timer, pump on its own timer) and LTE: start sequence, pump queueing, coalescing and refused queue, readiness logs, loss and return, failed starts |
 | `run_mqtt_tls_demo.py` | MQTT test with the nRF9160 and nRF91x1 `MqttTlsDemo` boards; CA provisioning scenarios with default, existing-only and replace settings; radio-off test scenarios with plain and modem TLS; network compile guards; nRF91 socket and LTE core tests |
-| `run_native_tls_demo.py` | MQTT test over a TLS layer with the H753 `MqttTlsDemo` board; console UTC, its wrap, handshake before MQTT and reconnect on Ethernet, Wi-Fi and LTE, missing CA; provisioning helper |
+| `run_native_tls_demo.py` | MQTT test over a TLS layer with the H753 and ESP32 `MqttTlsDemo` boards; console UTC, its wrap, handshake before MQTT and reconnect on Ethernet, Wi-Fi and LTE, missing CA; provisioning helper |
 
 The setup test peer answers as an MQTT broker, so each scenario also checks a
 QoS 1 echo after a start, a return and a radio-off test.
@@ -761,17 +764,19 @@ python3 tests/net/run_native_tls_demo.py
 python3 tests/net/run_tls_cert.py
 ```
 
-The native example runner passed 14 runtime binaries at O0/O2 with ASan/UBSan:
-12 setup binaries across LTE, Ethernet and custom media with configured or
-missing CA data, plus two shared MQTT application binaries. It checks UTC
+The native example runner passed 22 runtime binaries at O0/O2 with ASan/UBSan:
+12 setup binaries across LTE, Ethernet and Wi-Fi with configured or missing CA
+data, plus the shared MQTT application with the board header of each of the
+five native `MqttTlsDemo` projects. It checks UTC
 gating, malformed/overlong commands, timer wrap, connection changes, TLS
 initialization failure and deferred MQTT startup. No MQTT CONNECT or verified
 peer message is produced while the lower interface is opening or after setup
 fails. Each reconnection starts a fresh MQTT deadline and subscription.
 
-It also checked the new H753 project and all three native TLS/X.509 library
-source links, actual H753 board/header host syntax with and without a generated
-CA, native setup syntax with both Nordic board configurations, conflicting
+It also checked the `MqttTlsDemo` projects of NUCLEO-H753ZI and ESP32-C6,
+C61, C5 and C3 with the native TLS/X.509 links of their libraries and of the
+nRF91 libraries, the actual board headers with and without a generated CA,
+native setup syntax with both Nordic board configurations, conflicting
 TLS-selection rejection, and locally generated P-256 credentials with OpenSSL
 hostname verification. A serial substitute checked UTC commands, acknowledgment,
 retry after a board startup prompt and console cleanup in the PC helper.

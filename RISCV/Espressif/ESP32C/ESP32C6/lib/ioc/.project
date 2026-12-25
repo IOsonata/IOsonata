@@ -2047,6 +2047,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto_p256.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/crypto/x509.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/x509.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/micro-ecc/uECC.c</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/micro-ecc/uECC.c</locationURI>
@@ -2080,6 +2085,11 @@
 			<name>include/crypto/crypto_uecc.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto_uecc.h</locationURI>
+		</link>
+		<link>
+			<name>include/crypto/x509.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/x509.h</locationURI>
 		</link>
 		<link>
 			<name>src/crypto/crypto_esp32.cpp</name>
@@ -2615,6 +2625,16 @@
 			<name>include/net/coap.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/coap.h</locationURI>
+		</link>
+		<link>
+			<name>include/net/tls.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/tls.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/tls.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/tls.cpp</locationURI>
 		</link>
 		<link>
 			<name>include/wifi_mac_packet_esp32c6.h</name>

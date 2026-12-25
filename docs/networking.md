@@ -831,7 +831,8 @@ for authentication before MQTT initialization. It uses a generated local
 P-256 CA/server certificate and runtime UTC provisioning through the physical
 console. A missing CA header or missing UTC prevents connection startup;
 there is no plaintext or time-validation fallback. The example layers native
-TLS over LTE TCP and Wi-Fi TCP the same way.
+TLS over LTE TCP and Wi-Fi TCP the same way; the `MqttTlsDemo` projects of
+ESP32-C6, C61, C5 and C3 run it over the Wi-Fi station, with the radio RNG.
 Both nRF91 library projects include native TLS/X.509 source links, while their
 existing `MqttTlsDemo` projects continue selecting modem TLS.
 
