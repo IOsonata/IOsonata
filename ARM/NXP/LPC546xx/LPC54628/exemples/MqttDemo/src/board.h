@@ -77,7 +77,7 @@ SOFTWARE.
 #define MQTT_DEMO_DNS			{192, 168, 1, 1}
 
 // Public test broker. The application sends synthetic data on a random topic.
-#define MQTT_DEMO_HOST		"test.mosquitto.org"
+#define MQTT_DEMO_HOST		"broker.emqx.io"
 #define MQTT_DEMO_PORT		1883
 #define MQTT_DEMO_INTERVAL	10000U
 

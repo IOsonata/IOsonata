@@ -29,7 +29,7 @@ link by itself, as an Ethernet driver does.
    Open **1000000 baud, 8N1**, program using the normal C6 Direct Boot procedure
    and reset. This project uses UART0, not USB CDC.
 
-The default peer is `test.mosquitto.org:1883`. The application generates
+The default peer is `broker.emqx.io:1883`. The application generates
 one random client ID and topic per boot, subscribes at QoS 1 and checks both
 the broker's PUBACK and the matching echo. It sends synthetic data every ten
 seconds. Set `MQTT_DEMO_HOST` and `MQTT_DEMO_PORT` for a local broker if preferred.

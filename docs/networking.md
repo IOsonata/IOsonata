@@ -993,9 +993,10 @@ library projects include the shared MQTT header and source.
 
 The nRF91 [MqttDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttDemo/README.md)
 runs `exemples/net/mqtt_client.cpp`, the same source as on Ethernet and Wi-Fi,
-over the modem TCP socket. The default peer is `test.mosquitto.org:1883`; the
-[broker's published settings](https://test.mosquitto.org/) identify this as an
-unauthenticated plaintext MQTT listener. The client ID and topic carry a random
+over the modem TCP socket. The default peer is `broker.emqx.io:1883`, the
+[EMQX public broker](https://www.emqx.com/en/mqtt/public-mqtt5-broker), an
+unauthenticated plaintext MQTT listener; test.mosquitto.org, the earlier
+default, closed most connections on December 25, 2026. The client ID and topic carry a random
 suffix per boot; the suffix avoids ordinary client/topic collisions and does
 not make a public topic private. Use this for connectivity checks, not
 confidential telemetry or broker performance measurements.

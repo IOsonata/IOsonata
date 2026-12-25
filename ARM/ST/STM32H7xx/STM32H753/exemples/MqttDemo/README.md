@@ -49,7 +49,7 @@ the foreground protocol pump runs every 20 milliseconds.
 
 Edit the settings in `src/board.h`, then rebuild the application.
 
-The defaults are `MQTT_DEMO_HOST = "test.mosquitto.org"`, TCP port `1883`
+The defaults are `MQTT_DEMO_HOST = "broker.emqx.io"`, TCP port `1883`
 and `MQTT_DEMO_INTERVAL = 10000U`. The application generates a boot-stable
 `iosnet<16-hex-suffix>` client ID and subscribes to
 `iosonata/demo/<16-hex-suffix>/echo` at QoS 1. It publishes synthetic data

@@ -214,13 +214,18 @@ plaintext; these examples do not enable DTLS or OSCORE.
 All `MqttDemo` targets default to the same settings:
 
 ```cpp
-#define MQTT_DEMO_HOST "test.mosquitto.org"
+#define MQTT_DEMO_HOST "broker.emqx.io"
 #define MQTT_DEMO_PORT 1883
 #define MQTT_DEMO_INTERVAL 10000U
 ```
 
-The [public broker's service page](https://test.mosquitto.org/) identifies
-1883 as an unencrypted, unauthenticated listener. A public test needs no
+The [EMQX public broker page](https://www.emqx.com/en/mqtt/public-mqtt5-broker)
+lists 1883 as unencrypted TCP and warns that every message is visible to
+other users. The earlier default, test.mosquitto.org, closed most connections
+before CONNACK on December 25, 2026, from the board and from `mosquitto_sub`
+alike, while broker.emqx.io accepted the first CONNECT; set `MQTT_DEMO_HOST`
+back to `"test.mosquitto.org"` if preferred. `MqttTlsDemo` stays on
+test.mosquitto.org, because its CA is Mosquitto's. A public test needs no
 broker on the PC, but the selected network must provide DNS and outbound TCP
 access. For repeatable failure and recovery testing, use a broker you control.
 
@@ -263,7 +268,7 @@ read or publish to it. To observe the exact topic from a PC, substitute the
 suffix printed by the board:
 
 ```sh
-mosquitto_sub -h test.mosquitto.org -p 1883 \
+mosquitto_sub -h broker.emqx.io -p 1883 \
   -t 'iosonata/demo/SUFFIX_FROM_CONSOLE/echo' -q 1 -v
 ```
 
@@ -681,7 +686,10 @@ to run on.
 First board runs of the new structure, ESP32-C6 on Wi-Fi, December 25, 2026:
 `MqttDemo` printed its client ID after `Wi-Fi IPv4 192.168.18.131`, subscribed
 on `test.mosquitto.org:1883` and checked its first QoS 1 echo with
-`failures=0`. `CoapDemo` timed out against coap.me (error 5, `COAP_ERROR_TIMEOUT`);
+`failures=0`. A later run of `MqttDemo` connected to test.mosquitto.org and
+ended before CONNACK (`MQTT FAIL: session ended, mqtt_error=2`); from the same
+network, `mosquitto_sub` needed three and then four CONNECTs to get one
+accepted, and one CONNECT to broker.emqx.io. `CoapDemo` timed out against coap.me (error 5, `COAP_ERROR_TIMEOUT`);
 from the same network `aiocoap-client coap://coap.me/test` got "port not open",
 so that server was not answering. Against `californium.eclipseprojects.io:5683`
 it checked a 2.05 response of 62 bytes and printed `CoAP public GET smoke test

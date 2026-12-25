@@ -18,7 +18,7 @@ service and the 20 ms pump. The random client ID comes from the ROM RNG through
 
 Connect the RJ45 jack of the board to a LAN with a DHCP server and Internet access.
 The console is Flexcomm 0 on the LPC-Link2 VCOM at 1000000 baud, 8N1. The default
-peer is `test.mosquitto.org:1883`, plaintext. Expected console output:
+peer is `broker.emqx.io:1883`, plaintext. Expected console output:
 `Ethernet started, waiting for IPv4`, `Ethernet IPv4 <address>`, `MQTT subscribed`,
 then `MQTT QoS 1 echo checked 1, failures=0`, and every tenth check after it.
 

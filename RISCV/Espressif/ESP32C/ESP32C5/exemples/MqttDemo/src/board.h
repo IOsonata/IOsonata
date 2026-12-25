@@ -29,7 +29,7 @@
 #define MQTT_DEMO_RNG() CryptoRngEsp32RadioInstance()
 
 // Synthetic QoS 1 echo on a random topic. May also name a local broker.
-#define MQTT_DEMO_HOST "test.mosquitto.org"
+#define MQTT_DEMO_HOST "broker.emqx.io"
 #define MQTT_DEMO_PORT 1883
 #define MQTT_DEMO_INTERVAL 10000U
 
