@@ -38,16 +38,28 @@ For the full eight-step method and payload exercise, run the repository helper
 on a computer reachable from the AP:
 
 ```sh
-python3 Python/coap_server.py --host 0.0.0.0 --port 5683 --verbose
+python3 Python/coap_server.py --host <computer LAN address> --port 5683 --verbose
 ```
 
-Set `COAP_DEMO_PUBLIC_TEST` to `0` and `COAP_DEMO_HOST` to that computer's LAN
-address. Permit UDP port 5683 through its firewall. The unchanged application
+The helper needs Python 3.10 or newer and binds one concrete address. Set
+`COAP_DEMO_PUBLIC_TEST` to `0` and `COAP_DEMO_HOST` to the same address. Keep
+the computer on the access point of the board: a router between two networks
+can drop the UDP of the board. Permit UDP port 5683 through the firewall of the
+computer; see the [guide](../../../../../../docs/network-protocol-examples.md#controlled-helper-exercise)
+for macOS. The unchanged application
 checks GET, CON/NON POST, PUT, DELETE, missing-resource and separate-response
 behavior, with payloads up to 900 bytes. The console reports
 `CoAP methods, CON/NON and separate response verified` after one complete cycle.
 The existing CoAP application retains its retransmission, retry and unanswered
 peer rate controls across transport recovery.
+
+## Board results
+
+December 25, 2026, radio RNG: 30 public GET checks with `failures=0` on
+`californium.eclipseprojects.io:5683`, and all eight helper steps against
+`Python/coap_server.py` on the same subnet, with recovery after the server was
+stopped and started. coap.me did not answer that day. See the
+[guide](../../../../../../docs/network-protocol-examples.md#validation-status).
 
 ## Connection recovery and board acceptance
 

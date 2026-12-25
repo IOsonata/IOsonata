@@ -606,7 +606,17 @@ python3 Python/coap_server.py --host SERVER_INTERFACE_IP --port 5683 --verbose
 
 Replace `SERVER_INTERFACE_IP` with an address assigned to that server. The
 helper binds one concrete address, not `0.0.0.0` or `::`; its loopback default
-is for host tests. Allow UDP 5683 through the server's firewall.
+is for host tests. Allow UDP 5683 through the server's firewall. On macOS the
+application firewall checks the interpreter binary itself, not the `python3`
+link or the venv: allow the path that
+`python3 -c 'import sys,os; print(os.path.realpath(sys.executable))'` prints,
+or switch the firewall off for the test. Check with
+`aiocoap-client coap://SERVER_INTERFACE_IP/hello` on the server.
+
+Keep the server on the board's own subnet. A router between two local networks
+can pass a ping from the computer to the board yet drop the UDP that the board
+sends to the computer; the board then times out with error 5 and no request
+reaches the server.
 
 The eight-step cycle checks:
 
@@ -683,17 +693,23 @@ with the ARM toolchain (`tests/lpc/peripheral_link.py`); the STM32H753 and
 nRF91 projects compile with the ARM toolchain. The C61 and C5 have no board
 to run on.
 
-First board runs of the new structure, ESP32-C6 on Wi-Fi, December 25, 2026:
-`MqttDemo` printed its client ID after `Wi-Fi IPv4 192.168.18.131`, subscribed
-on `test.mosquitto.org:1883` and checked its first QoS 1 echo with
-`failures=0`. A later run of `MqttDemo` connected to test.mosquitto.org and
-ended before CONNACK (`MQTT FAIL: session ended, mqtt_error=2`); from the same
-network, `mosquitto_sub` needed three and then four CONNECTs to get one
-accepted, and one CONNECT to broker.emqx.io. `CoapDemo` timed out against coap.me (error 5, `COAP_ERROR_TIMEOUT`);
-from the same network `aiocoap-client coap://coap.me/test` got "port not open",
-so that server was not answering. Against `californium.eclipseprojects.io:5683`
-it checked a 2.05 response of 62 bytes and printed `CoAP public GET smoke test
-verified`. These are the first CoAP exchanges over lwIP UDP on a board. The records below were made with the earlier `net_demo.cpp` structure.
+First board runs of the new structure, ESP32-C6 on Wi-Fi, December 25, 2026,
+with the radio RNG:
+
+| Example | Peer | Result |
+| --- | --- | --- |
+| `MqttDemo` | `test.mosquitto.org:1883` | First run: client ID after `Wi-Fi IPv4`, subscribed, first QoS 1 echo with `failures=0`. Later runs ended before CONNACK (`MQTT FAIL: session ended, mqtt_error=2`); `mosquitto_sub` from the same network needed three and then four CONNECTs to get one accepted |
+| `MqttDemo` | `broker.emqx.io:1883` | 50 checked QoS 1 echoes with `failures=0` over about 8 minutes. Three boots gave three client IDs: `934b581d778def84`, `d453266059fb7fa8`, `179df0eb8bb1df0c` |
+| `CoapDemo` | `coap.me:5683` | Timeout (error 5); `aiocoap-client coap://coap.me/test` got "port not open" from the same network |
+| `CoapDemo` | `californium.eclipseprojects.io:5683` | 30 public GET checks with `failures=0`, payloads of 59 to 62 bytes. During a later run, 1000 pings of 1400 bytes at 10 ms got 996 replies, no duplicates, average 29 ms; the exchanges of that run timed out while `aiocoap-client` from the Mac got no answer from the server either |
+| `CoapDemo` | `Python/coap_server.py` on the same subnet | All eight steps and `CoAP methods, CON/NON and separate response verified`; with the server stopped after step 4, two timeouts, then the cycle again from step 1 without a reset; 16-byte and 257-byte cycles checked (`checked 20`, `checked 30`) after the macOS firewall of the server had blocked five exchanges. The 900-byte cycle was not reported |
+
+These are the first CoAP exchanges over lwIP UDP on a board. With the server
+on another subnet, behind a second access point, no request from the board
+reached it (`tcpdump` on the server saw nothing) although pings from the
+server reached the board. Recovery after a Wi-Fi loss was not run: the access
+point could not be switched off. The records below were made with the earlier
+`net_demo.cpp` structure.
 
 Run the example checks from the repository root:
 

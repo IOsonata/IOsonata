@@ -41,6 +41,13 @@ The existing MQTT application reports session errors and retries after 30
 seconds when the network is ready. A broker interruption must create a fresh
 protocol session using the same boot's client ID/topic.
 
+## Board results
+
+December 25, 2026, radio RNG: 50 QoS 1 echoes with `failures=0` on
+`broker.emqx.io:1883`, and a new client ID at each of three boots.
+test.mosquitto.org closed most connections that day. See the
+[guide](../../../../../../docs/network-protocol-examples.md#validation-status).
+
 ## Connection recovery and board acceptance
 
 The station runs on the existing `AppRun` owner. Each C6 timer has one
