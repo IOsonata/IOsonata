@@ -1186,6 +1186,16 @@
 			<locationURI>PARENT-4-PROJECT_LOC/include/phy_esp32.h</locationURI>
 		</link>
 		<link>
+			<name>include/crypto_rng_esp32radio.h</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/include/crypto_rng_esp32radio.h</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/crypto_rng_esp32radio.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/crypto_rng_esp32radio.cpp</locationURI>
+		</link>
+		<link>
 			<name>include/bt_osi_esp32c3.h</name>
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/include/bt_osi_esp32c3.h</locationURI>

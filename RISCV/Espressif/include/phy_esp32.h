@@ -49,6 +49,10 @@ void Esp32PhyEnable(void);
 int Esp32PhyCalibrate(void);
 void Esp32PhyDisable(void);
 
+// True while a controller holds the RF and the PHY is calibrated. The radio
+// random number sampler gives RF entropy only then.
+bool Esp32PhyRunning(void);
+
 // Factory MAC from eFuse, most significant byte first. The Bluetooth and
 // Wi-Fi addresses are derived from it.
 void Esp32PhyMac(uint8_t *pMac);

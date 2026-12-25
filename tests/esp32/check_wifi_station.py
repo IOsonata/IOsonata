@@ -42,6 +42,7 @@ def main():
     commands += [(name, [sys.executable, str(ROOT / path)]) for name, path in (
         ('frames', 'tests/esp32/run_wifi.py'),
         ('device', 'tests/esp32/run_wifi_device.py'),
+        ('rng_radio', 'tests/esp32/run_rng_radio.py'),
         ('ip_packets', 'tests/net/run.py'),
         ('application_setup', 'tests/esp32/run_wifi_demo.py'))]
     commands.append(('protocol_examples', [sys.executable, str(ROOT / 'tests/net/run_net_clients.py'),
