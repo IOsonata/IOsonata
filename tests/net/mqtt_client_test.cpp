@@ -1064,11 +1064,12 @@ static void Startup()
 	assert(!CreateIdentity());
 	TestHostReset();
 	assert(MqttClientMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
-	assert(s_TestLog.find("random identity initialization failed") != std::string::npos);
+	assert(s_TestLog.find("RNG initialization failed") != std::string::npos);
 	s_TestRngPointer = nullptr;
 	assert(!CreateIdentity());
 	TestHostReset();
 	assert(MqttClientMain() == 0 && s_TestNetInits == 0 && !TestPumpTrigger());
+	assert(s_TestLog.find("RNG initialization failed") != std::string::npos);
 
 	Reset(0);
 	TestHostReset();
@@ -1086,8 +1087,12 @@ static void Startup()
 	assert(MqttClientMain() == 0 && s_TestNetInits == 1 && !TestPumpTrigger());
 	assert(s_TestLog.find("Timer trigger failed") != std::string::npos);
 
+	// The client ID is drawn once the network is up, not at boot
 	Reset(0);
 	TestHostReset();
+	s_ClientId[0] = 0;
+	s_TestRng.Seed = 0x10;
+	s_TestRng.Calls = 0;
 	assert(MqttClientMain() == 0 && s_TestNetInits == 1);
 	assert(s_TestLog.find("Waiting for the network") != std::string::npos);
 	assert(TestPumpTrigger(&timer, &trigno));
@@ -1100,10 +1105,20 @@ static void Startup()
 #endif
 	s_TestReady = false;
 	TestPumpAt(0);
-	assert(s_TestOpens == 0 && !s_pIntrf);
+	assert(s_TestOpens == 0 && !s_pIntrf && s_TestRng.Calls == 0 && !s_ClientId[0]);
+	// A failed draw is retried after the restart wait, without a connection
+	s_TestRng.Works = false;
 	s_TestReady = true;
 	TestPumpAt(0);
-	assert(s_TestOpens == 1 && s_pIntrf == Session());
+	assert(s_TestOpens == 0 && !s_pIntrf && s_Failures == 1 && !s_ClientId[0]);
+	assert(s_TestLog.find("MQTT FAIL: random identity") != std::string::npos);
+	s_TestRng.Works = true;
+	TestPumpAt(MQTT_DEMO_RESTART_MS - 1U);
+	assert(s_TestOpens == 0 && s_TestRng.Calls == 1);
+	TestPumpAt(MQTT_DEMO_RESTART_MS);
+	assert(s_TestOpens == 1 && s_pIntrf == Session() && s_TestRng.Calls == 2);
+	assert(strcmp(s_ClientId, "iosnet1011121314151617") == 0);
+	assert(strcmp(s_Topic, "iosonata/demo/1011121314151617/echo") == 0);
 }
 
 #ifdef MQTT_DEMO_TLS_SERVER_NAME

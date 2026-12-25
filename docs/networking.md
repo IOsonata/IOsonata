@@ -395,6 +395,15 @@ trigger when IP releases it. The web server, MQTT and CoAP examples give their
 `MQTT_DEMO_PUMP_TIMER_DEVNO`, `COAP_DEMO_PUMP_TIMER_DEVNO`); on a timer with
 more than one trigger they use trigger 1 of the IP timer.
 
+The station takes its key exchange nonces from the radio random number
+sampler, which gives RF entropy while the PHY runs. `CryptoRngEsp32Radio`
+(`crypto_rng_esp32radio.h`, in the C6, C61, C5 and C3 libraries) gives the
+same bytes to an application as an `RngEngine`: `Random()` fails, with the
+buffer wiped, while the PHY is off (`Esp32PhyRunning()`), and `IsSecure()`
+follows the PHY. It turns on no SAR ADC entropy source, unlike `Crypto` on the
+C6 and C3, so it does not disturb the radio. The MQTT and CoAP examples of
+the ESP32 boards select it.
+
 While scanning, connecting or connected, `WifiCheckStatus` keeps the existing
 foreground queue active. This detects an absent AP even when radio interrupts
 stop. Consequently, this version does not sleep the CPU while associated.
@@ -571,7 +580,8 @@ buffers (12,416 bytes) and the lwIP pools are in the `.ram2` section, SRAM1 to
 SRAM3, which `gcc_lpc54628.ld` places in RAM2: the LPC54628 library defines
 `IOSONATA_LWIP_POOL_SECTION=.ram2` for `include/net/lwip/arch/cc.h`. SRAM0
 keeps the data, the heap and the stack. The tail pointers follow the NXP SDK
-examples. No hardware result yet.
+examples. The LPCXpresso54628 runs EthernetDemo, EthernetHttpServer and the
+MQTT and CoAP client examples (MqttDemo, CoapDemo). No hardware result yet.
 
 ## Secure socket implementation status
 

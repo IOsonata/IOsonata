@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * ESP32-C6: generic COAP through Wi-Fi, UART0 GPIO16/17 at 1000000 baud.
+ * ESP32-C6: CoAP client through Wi-Fi, UART0 GPIO16/17 at 1000000 baud.
  */
 #ifndef __BOARD_H__
 #define __BOARD_H__
@@ -20,6 +20,11 @@
 // group 0 the pump of the example.
 #define IP_TIMER_DEVNO 1
 #define COAP_DEMO_PUMP_TIMER_DEVNO 0
+
+// Random bytes of the radio, valid once Wi-Fi runs. The SAR ADC entropy that
+// Crypto samples is not used while Wi-Fi owns the analog hardware.
+#define COAP_DEMO_RNG_HEADER "crypto_rng_esp32radio.h"
+#define COAP_DEMO_RNG() CryptoRngEsp32RadioInstance()
 
 // Public read-only GET. Select 0 and a local helper for all eight steps.
 #define COAP_DEMO_PUBLIC_TEST 1

@@ -24,7 +24,11 @@ TARGETS = {
 	'nrf9160': 'ARM/Nordic/nRF91/nRF9160',
 	'nrf91x1': 'ARM/Nordic/nRF91/nRF91x1',
 	'stm32h753': 'ARM/ST/STM32H7xx/STM32H753',
+	'lpc54628': 'ARM/NXP/LPC546xx/LPC54628',
 	'esp32c6': 'RISCV/Espressif/ESP32C/ESP32C6',
+	'esp32c61': 'RISCV/Espressif/ESP32C/ESP32C61',
+	'esp32c5': 'RISCV/Espressif/ESP32C/ESP32C5',
+	'esp32c3': 'RISCV/Espressif/ESP32C/ESP32C3',
 }
 # The host has no MCU interrupt priorities: the examples take IRQ_PRIO_LOW
 BASE_FLAGS = [
@@ -85,8 +89,11 @@ def board_flags(tmp, board_dir, target):
 		'-I' + str(ROOT / 'tests/net/client_stubs'), '-I' + str(ROOT / 'exemples/net')]
 	if target == 'stm32h753':
 		flags += ['-DSTM32H753xx=1', '-I' + str(ROOT / 'ARM/ST/include')]
-	elif target == 'esp32c6':
-		flags += ['-DESP32C6']
+	elif target == 'lpc54628':
+		flags += ['-DLPC54628_SERIES=1']
+	elif target.startswith('esp32'):
+		# Radio RNG header of the Wi-Fi boards
+		flags += ['-D' + target.upper(), '-I' + str(ROOT / 'RISCV/Espressif/include')]
 	else:
 		flags += ['-DNRF91_SERIES=1', '-I' + str(ROOT / 'ARM/Nordic/include')]
 	return flags

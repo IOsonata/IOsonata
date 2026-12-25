@@ -1045,6 +1045,13 @@ static void MqttTest(uint32_t Now)
 		{
 			return;
 		}
+		// Drawn once the network is up: the radio RNG of a Wi-Fi board gives
+		// random bytes only while the PHY runs
+		if (!s_ClientId[0] && !CreateIdentity())
+		{
+			MqttDown("random identity");
+			return;
+		}
 		if (!s_pIntrf)
 		{
 			SysLogPrintf(SysLogGet(), "MQTT connecting: %s:%u\r\n",
@@ -1224,9 +1231,9 @@ int main()
 	{
 		SysLogPrintf(SysLogGet(), "Timer initialization failed\r\n");
 	}
-	else if (!s_pRng || !s_pRng->Enable() || !CreateIdentity())
+	else if (!s_pRng || !s_pRng->Enable())
 	{
-		SysLogPrintf(SysLogGet(), "MQTT random identity initialization failed\r\n");
+		SysLogPrintf(SysLogGet(), "RNG initialization failed\r\n");
 	}
 #ifdef MQTT_DEMO_TLS_SERVER_NAME
 	else if (!PrepareTls())

@@ -3,9 +3,9 @@
 
 Copyright (c) 2026, I-SYST inc. MIT License.
 Uses the timer suite's verified startup/runtime source lists and the managed
-project board headers. No hardware is exercised. The LPC54628 EthernetDemo and
-EthernetHttpServer are built when lwIP is in external/lwip beside IOsonata, else
-they are skipped.
+project board headers. No hardware is exercised. The LPC54628 EthernetDemo,
+EthernetHttpServer, MqttDemo and CoapDemo are built when lwIP is in external/lwip
+beside IOsonata, else they are skipped.
 """
 from pathlib import Path
 import argparse
@@ -78,6 +78,8 @@ SYMBOLS = {
                 '_ZN11TouchFt54064InitERK14__Touch_ConfigP11DeviceIntrf'],
     'EthernetDemo': ['EthernetInit', 'EthernetPollLink', 'ETHERNET_IRQHandler', 'IpInit'],
     'EthernetHttpServer': ['EthernetInit', 'ETHERNET_IRQHandler', 'IpInit', 'SockIntrfListen', 'HttpServerInit'],
+    'MqttDemo': ['EthernetInit', 'ETHERNET_IRQHandler', 'IpInit', 'SockIntrfInit', 'MqttInit'],
+    'CoapDemo': ['EthernetInit', 'ETHERNET_IRQHandler', 'IpInit', 'SockIntrfInit', 'CoapInit'],
 }
 
 
@@ -126,13 +128,24 @@ def build(target, prefix, directory):
     if target == '546':
         if LWIP.is_dir():
             sources += ['ARM/NXP/LPC546xx/src/ethernet_lpc546xx.cpp', 'src/net/ip_lwip.cpp',
-                        'src/net/http_server.cpp',
+                        'src/net/http_server.cpp', 'src/net/mqtt.cpp', 'src/net/coap.cpp',
                         'src/app_evt_handler.cpp', 'src/app_run.cpp', 'src/app_wait.cpp']
             sources += sorted(str(path) for path in linked if LWIP in path.parents)
+            # Crypto of the MCU (ROM RNG), the random source of MQTT and CoAP
+            sources += sorted(str(path.relative_to(ROOT)) for path in linked
+                              if path.suffix in ('.c', '.cpp') and
+                              ('crypto' in path.name or path.name in ('uECC.c', 'isha1.c', 'isha256.c')) and
+                              str(path.relative_to(ROOT)) not in sources)
             net_includes = ['-I' + str(ROOT / 'include/net/lwip'), '-I' + str(LWIP / 'src/include'),
-                            '-DIOSONATA_LWIP_POOL_SECTION=.ram2']
+                            '-DIOSONATA_LWIP_POOL_SECTION=.ram2',
+                            # micro-ecc settings of the library project
+                            '-I' + str(ROOT / 'micro-ecc'), '-DuECC_ENABLE_VLI_API',
+                            '-DuECC_OPTIMIZATION_LEVEL=3', '-DuECC_SQUARE_FUNC=1',
+                            '-DuECC_SUPPORTS_secp256r1=1', '-DuECC_SUPPORT_COMPRESSED_POINT=0']
             applications['EthernetDemo'] = 'exemples/net/ethernet_demo.cpp'
             applications['EthernetHttpServer'] = 'exemples/net/http_server.cpp'
+            applications['MqttDemo'] = 'exemples/net/mqtt_client.cpp'
+            applications['CoapDemo'] = 'exemples/net/coap_client.cpp'
         else:
             print(f'{mcu} EthernetDemo: SKIP, no {LWIP}', flush=True)
     for source in sources:

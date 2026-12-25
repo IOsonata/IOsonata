@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 I-SYST inc.
+ * ESP32-C61: CoAP client over Wi-Fi, UART0 GPIO4 TX / GPIO5 RX at 1000000 baud.
+ */
+#ifndef __BOARD_H__
+#define __BOARD_H__
+
+#include "coredev/iopincfg.h"
+
+#define UART_DEVNO 0
+#define UART_PINS { \
+	{0, 5, IOPINOP_FUNC6, IOPINDIR_INPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
+	{0, 4, IOPINOP_FUNC6, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
+}
+
+// The network is the Wi-Fi station, its access point is in wifi_config.h
+#define WIFI_DEVNO 0
+
+// Each timer has one trigger. Timer group 1 runs the IP service and timer
+// group 0 the pump of the example.
+#define IP_TIMER_DEVNO 1
+#define COAP_DEMO_PUMP_TIMER_DEVNO 0
+
+// Random bytes of the radio, valid once Wi-Fi runs. The SAR ADC entropy that
+// Crypto samples is not used while Wi-Fi owns the analog hardware.
+#define COAP_DEMO_RNG_HEADER "crypto_rng_esp32radio.h"
+#define COAP_DEMO_RNG() CryptoRngEsp32RadioInstance()
+
+// Public read-only GET. Select 0 and a local helper for all eight steps.
+#define COAP_DEMO_PUBLIC_TEST 1
+#define COAP_DEMO_HOST "coap.me"
+#define COAP_DEMO_RESOURCE "test"
+#define COAP_DEMO_PORT 5683
+#define COAP_DEMO_INTERVAL 10000U
+#define COAP_DEMO_PROBING_RATE 0U
+
+#endif

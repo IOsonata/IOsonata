@@ -30,7 +30,8 @@ def run(command, **kwargs):
 
 def source_links():
 	clients.check_project(PROJECT, 'mqtt', ('net_demo_tls_trust.cpp', 'net_demo_tls_trust.h'))
-	for family in clients.TARGETS.values():
+	# The libraries that link the native TLS; the others leave it out
+	for family in (clients.TARGETS[target] for target in ('nrf9160', 'nrf91x1', 'stm32h753')):
 		ioc = ROOT / family / 'lib/ioc'
 		links = ET.parse(ioc / '.project').findall('./linkedResources/link')
 		for name in ('include/net/tls.h', 'src/net/tls.cpp', 'include/crypto/x509.h', 'src/crypto/x509.cpp'):

@@ -19,7 +19,11 @@ These are the only MQTT and CoAP examples. `LteMqttDemo` and `LteCoapDemo`
 | nRF9160, Thingy:91 or DK | `IOsonata_nRF9160` | [MqttDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttDemo/README.md) | [MqttTlsDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttTlsDemo/README.md) | [CoapDemo](../ARM/Nordic/nRF91/nRF9160/exemples/CoapDemo/README.md) | LTE-M |
 | nRF9151 DK or nRF9161 DK | `IOsonata_nRF91x1` | [MqttDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttDemo/README.md) | [MqttTlsDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttTlsDemo/README.md) | [CoapDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/CoapDemo/README.md) | LTE-M |
 | NUCLEO-H753ZI | `IOsonata_STM32H753` | [MqttDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttDemo/README.md) | - | [CoapDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/CoapDemo/README.md) | Ethernet with DHCP |
+| LPCXpresso54628 | `IOsonata_LPC54628` | [MqttDemo](../ARM/NXP/LPC546xx/LPC54628/exemples/MqttDemo/README.md) | - | [CoapDemo](../ARM/NXP/LPC546xx/LPC54628/exemples/CoapDemo/README.md) | Ethernet with DHCP |
 | ESP32-C6 | `IOsonata_ESP32C6` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/MqttDemo/README.md) | - | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C6/exemples/CoapDemo/README.md) | Wi-Fi with DHCP |
+| ESP32-C61 | `IOsonata_ESP32C61` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/MqttDemo/README.md) | - | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C61/exemples/CoapDemo/README.md) | Wi-Fi with DHCP |
+| ESP32-C5 | `IOsonata_ESP32C5` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C5/exemples/MqttDemo/README.md) | - | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C5/exemples/CoapDemo/README.md) | Wi-Fi with DHCP, 2.4 GHz |
+| ESP32-C3 | `IOsonata_ESP32C3` | [MqttDemo](../RISCV/Espressif/ESP32C/ESP32C3/exemples/MqttDemo/README.md) | - | [CoapDemo](../RISCV/Espressif/ESP32C/ESP32C3/exemples/CoapDemo/README.md) | Wi-Fi with DHCP |
 
 NUCLEO-H753ZI also has a separate
 [MqttCertDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttCertDemo/README.md)
@@ -66,7 +70,10 @@ an older workspace import and rebuild the library if those links are stale.
 | nRF9160 DK | UART0 RX P0.28 / TX P0.29, VCOM0 | Select `NRF9160_DK` instead of `NORDIC_THINGY91` in the board header |
 | nRF9151 DK / nRF9161 DK | UART0 RX P0.26 / TX P0.27, VCOM0 | Use the nRF91x1 library and existing `NRF9120_XXAA` target configuration |
 | NUCLEO-H753ZI | USART3 through ST-LINK VCP | Connect CN14 to Ethernet and assign a unique MAC address |
+| LPCXpresso54628 | Flexcomm 0 through LPC-Link2 VCOM | Connect the RJ45 jack to Ethernet and assign a unique MAC address |
 | ESP32-C6 | UART0 GPIO16/17 | Set the access point in `wifi_config.h` |
+| ESP32-C61 / C5 | UART0 GPIO4 TX / GPIO5 RX | Set the access point in `wifi_config.h` |
+| ESP32-C3 | UART0 GPIO21 TX / GPIO20 RX | Set the access point in `wifi_config.h` |
 
 All consoles run at 1000000 baud, 8N1 without flow control, from `UART_DEVNO`
 and `UART_PINS` of `board.h`, with a static 1024-byte UART TX FIFO. A timer
@@ -93,8 +100,8 @@ rest of the example is the same for all:
 
 | `board.h` | Network | Timer | Projects |
 | --- | --- | --- | --- |
-| `ETHERNET_PINS` | `Ethernet` and IP | `IP_TIMER_DEVNO` | NUCLEO-H753ZI |
-| `WIFI_DEVNO` | `Wifi` station and IP, access point in `wifi_config.h` | `IP_TIMER_DEVNO` | ESP32-C6 |
+| `ETHERNET_PINS` | `Ethernet` and IP | `IP_TIMER_DEVNO` | NUCLEO-H753ZI, LPCXpresso54628 |
+| `WIFI_DEVNO` | `Wifi` station and IP, access point in `wifi_config.h` | `IP_TIMER_DEVNO` | ESP32-C6, C61, C5, C3 |
 | `LTE_DEMO_RAT` | LTE modem, with `LTE_DEMO_RAT_PREF` and `LTE_DEMO_APN` | `LTE_TIMER_DEVNO` | nRF9160, nRF91x1 |
 
 Trigger 0 of the timer is the one of IP, or of the modem waits; trigger 1 runs
@@ -132,7 +139,13 @@ DNS and connect their own wait and the send wait is 100 milliseconds. The
 20-millisecond pump period is a scheduling interval, not a maximum duration for
 a blocking network operation. `MQTT_DEMO_RNG_HEADER` and `MQTT_DEMO_RNG()` (or
 the `COAP_` ones) name the random generator; without them the example uses the
-`Crypto` engine of the MCU.
+`Crypto` engine of the MCU (the ROM RNG on LPC54628). The ESP32 boards select
+`CryptoRngEsp32RadioInstance()` (`crypto_rng_esp32radio.h`): the radio random
+number sampler that the Wi-Fi station takes its key exchange nonces from. It
+gives bytes only while the PHY runs and fails before, and it turns on no SAR
+ADC entropy source, which the C6 Wi-Fi library keeps off while Wi-Fi runs. So
+the MQTT example draws its client ID once the network is first ready, not at
+boot, on every board, and CoAP draws its tokens per request.
 
 Each MCU library has one `SockIntrf` implementation, the modem one on nRF91
 and the lwIP one on the others, so the selection is not a runtime network
@@ -649,15 +662,18 @@ ASan/UBSan:
 
 | Runner | Checks |
 | --- | --- |
-| `run_net_clients.py` | MQTT and CoAP protocol tests over two substitute socket peers, with the actual board headers of nRF9160, nRF91x1, STM32H753 and ESP32-C6, CoAP public and helper profiles, empty host; `client_setup_test.cpp` for both examples on Ethernet, Wi-Fi (one trigger per timer, pump on its own timer) and LTE: start sequence, pump queueing, coalescing and refused queue, readiness logs, loss and return, failed starts |
+| `run_net_clients.py` | MQTT and CoAP protocol tests over two substitute socket peers, with the actual board headers of nRF9160, nRF91x1, STM32H753, LPC54628 and ESP32-C6, C61, C5, C3, the MQTT client ID drawn at the first network-ready and its failed draw retried, CoAP public and helper profiles, empty host; `client_setup_test.cpp` for both examples on Ethernet, Wi-Fi (one trigger per timer, pump on its own timer) and LTE: start sequence, pump queueing, coalescing and refused queue, readiness logs, loss and return, failed starts |
 | `run_mqtt_tls_demo.py` | MQTT test with both `MqttTlsDemo` boards; CA provisioning scenarios with default, existing-only and replace settings; radio-off test scenarios with plain and modem TLS; network compile guards; nRF91 socket and LTE core tests |
 | `run_native_tls_demo.py` | MQTT test over a TLS layer with the `MqttCertDemo` board; console UTC, its wrap, handshake before MQTT and reconnect on Ethernet, Wi-Fi and LTE, missing CA; provisioning helper |
 
 The setup test peer answers as an MQTT broker, so each scenario also checks a
-QoS 1 echo after a start, a return and a radio-off test. ESP32-C6 `MqttDemo`
-and `CoapDemo` link with the GNU toolchain; the STM32H753 and nRF91 projects
-compile with the ARM toolchain. No board run of the new structure is recorded
-yet. The records below were made with the earlier `net_demo.cpp` structure.
+QoS 1 echo after a start, a return and a radio-off test.
+`tests/esp32/run_rng_radio.py` runs the radio RNG engine with the PHY state and
+the sampler as substitutes, and three source mutants fail it. ESP32-C6, C61, C5
+and C3 `MqttDemo` and `CoapDemo` link with the GNU toolchain, and LPC54628 ones
+with the ARM toolchain (`tests/lpc/peripheral_link.py`); the STM32H753 and
+nRF91 projects compile with the ARM toolchain. No board run of the new
+structure is recorded yet; the C61 and C5 have no board to run on. The records below were made with the earlier `net_demo.cpp` structure.
 
 Run the example checks from the repository root:
 
@@ -668,8 +684,9 @@ python3 tests/net/run_net_clients.py --protocol coap --target stm32h753
 ```
 
 The runner accepts `--protocol mqtt|coap|all` and
-`--target nrf9160|nrf91x1|stm32h753|all`. The original plaintext-example
-default matrix passed:
+`--target nrf9160|nrf91x1|stm32h753|lpc54628|esp32c6|esp32c61|esp32c5|esp32c3|all`.
+The original plaintext-example default matrix, before the ESP32 and LPC54628
+boards were added, passed:
 
 | Check | Result |
 | --- | --- |
