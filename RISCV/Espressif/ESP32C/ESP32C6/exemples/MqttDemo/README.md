@@ -1,9 +1,9 @@
 # ESP32-C6 MQTT over Wi-Fi
 
-This managed IOcomposer project runs the existing generic MQTT
-application through `Wifi -> NetIntrf -> IP -> SockIntrf -> DeviceIntrf`.
+This managed IOcomposer project runs the MQTT client example
+`exemples/net/mqtt_client.cpp` through `Wifi -> NetIntrf -> IP -> SockIntrf -> DeviceIntrf`.
 It uses the same protocol source as the Nordic LTE and STM32 Ethernet
-examples, with the same setup source: `WIFI_DEVNO` in [src/board.h](src/board.h)
+examples, with the same source: `WIFI_DEVNO` in [src/board.h](src/board.h)
 selects the Wi-Fi station where the STM32 board selects Ethernet. The station
 joins the access point of [src/wifi_config.h](src/wifi_config.h) and keeps the
 link by itself, as an Ethernet driver does.
@@ -29,7 +29,7 @@ link by itself, as an Ethernet driver does.
    Open **1000000 baud, 8N1**, program using the normal C6 Direct Boot procedure
    and reset. This project uses UART0, not USB CDC.
 
-The default peer is `test.mosquitto.org:1883`. The application generates
+The default peer is `broker.emqx.io:1883`. The application generates
 one random client ID and topic per boot, subscribes at QoS 1 and checks both
 the broker's PUBACK and the matching echo. It sends synthetic data every ten
 seconds. Set `MQTT_DEMO_HOST` and `MQTT_DEMO_PORT` for a local broker if preferred.
@@ -41,14 +41,20 @@ The existing MQTT application reports session errors and retries after 30
 seconds when the network is ready. A broker interruption must create a fresh
 protocol session using the same boot's client ID/topic.
 
+## Board results
+
+December 25, 2026, radio RNG: 50 QoS 1 echoes with `failures=0` on
+`broker.emqx.io:1883`, and a new client ID at each of three boots.
+test.mosquitto.org closed most connections that day. See the
+[guide](../../../../../../docs/network-protocol-examples.md#validation-status).
+
 ## Connection recovery and board acceptance
 
-The station runs on the existing `AppRun` owner. DevNo 1 has one trigger,
-numbered 0. IP owns its trigger callback; the timer's device event callback
-also queues the existing 20 ms application work. If IP releases the trigger
-after a failed start, the example resumes an idle application tick on trigger
-0 so retries continue. Wi-Fi owns no Timer device; native MAC/WPA deadlines read
-the running SYSTIMER. The station keeps the foreground queue active while
+The station runs on the existing `AppRun` owner. Each C6 timer has one
+trigger: timer group 1 (`IP_TIMER_DEVNO`) runs the IP service and timer group 0
+(`MQTT_DEMO_PUMP_TIMER_DEVNO`) the 20 ms pump of the example, as in
+WifiHttpServer. Wi-Fi owns no Timer device; native MAC/WPA deadlines read the
+running SYSTIMER. The station keeps the foreground queue active while
 connected and does not implement CPU sleep or Wi-Fi power saving.
 
 Use a 2.4 GHz WPA2-CCMP AP on channel 1..11 with the legacy 1 Mbps rate enabled.
@@ -62,8 +68,9 @@ wait that doubles after each failure, up to 60 seconds, and starts a station
 stopped by an error again. The station and IP stay initialized. A link loss
 ends the socket, so a short disconnect/reconnect cannot make an old protocol
 session usable again: the application opens a new one once DHCP has given the
-address back. A failed start of Wi-Fi or IP is retried after 30 seconds, as
-for Ethernet. Failures print automatically; no status command is required.
+address back. A failed start of Wi-Fi or IP is reported on the console and
+the example stops there, as for Ethernet. Failures print automatically; no
+status command is required.
 
 The radio uses fixed buffers in the library and no heap, as in
 `WifiStationDemo`. Stack peaks and radio timing need board measurement.
@@ -103,5 +110,5 @@ The C6 station has associated and obtained an address on the board, see
 [WifiStationDemo](../WifiStationDemo/README.md). This example's traffic and
 recovery over Wi-Fi have not been run on hardware.
 
-See [generic protocol examples](../../../../../../docs/network-protocol-examples.md)
+See [MQTT and CoAP examples](../../../../../../docs/network-protocol-examples.md)
 and the [station example](../WifiStationDemo/README.md).

@@ -120,7 +120,7 @@ def prepare(args):
 		os.umask(mask)
 	print('Created local P-256 CA and server credentials in ' + str(output))
 	print('Public firmware trust header: ' + str(header))
-	print('Set NET_DEMO_TLS_SERVER_NAME to "' + args.hostname + '" and MQTT_DEMO_HOST to the PC LAN address.')
+	print('Set MQTT_DEMO_TLS_SERVER_NAME to "' + args.hostname + '" and MQTT_DEMO_HOST to the PC LAN address.')
 	print('Build the library, then clean/rebuild MqttCertDemo after generating the header.')
 	print('Start as the same ordinary user: mosquitto -c ' + str(output / 'mosquitto.conf') + ' -v')
 

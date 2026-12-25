@@ -7,7 +7,8 @@ The parts of the LTE subsystem that are the same for every modem, see
 lte.h. The port reports URCs and faults from the modem interrupt with
 LteUrcPut and LteFaultPut. One work event, queued through LteEvtQue, takes
 them out of the interrupt: it parses the URCs, updates the status and calls
-the configuration handlers.
+the configuration handlers. After a fault another work event, queued at the
+end of a wait, starts the modem again with LteInit.
 
 Timer and cycle coding from 3GPP 24.008: periodic TAU is a GPRS Timer 3
 (10.5.7.4a), active time a GPRS Timer 2 (10.5.7.3), both sent as 8 bit
@@ -80,12 +81,25 @@ SOFTWARE.
 #define LTE_CESQ_RSRQ_OFFSET		39
 #define LTE_CESQ_UNKNOWN			255
 
+// Wait in ms before the modem restart after a fault, doubled after each
+// start that fails or faults again before registration, up to the max
+#define LTE_RESTART_WAIT_MS			2000U
+#define LTE_RESTART_WAIT_MAX_MS		60000U
+
 // State of the queued work, so that it is queued once and queued again
 // when LteEvtQue refused it
 enum {
 	LTE_WORK_IDLE,
 	LTE_WORK_PENDING,
 	LTE_WORK_QUEUED,
+};
+
+// State of the modem restart after a fault
+enum {
+	LTE_RESTART_IDLE,
+	LTE_RESTART_WAIT,					// Waiting before the restart
+	LTE_RESTART_PENDING,				// Wait over, LteEvtQue refused the restart
+	LTE_RESTART_QUEUED,
 };
 
 #pragma pack(push, 4)
@@ -95,7 +109,9 @@ typedef struct {
 	hCFifo_t hUrc;
 	LteStatus_t Status;
 	uint32_t UrcLostSeen;				// UrcLost when the state was last read back
+	uint32_t RestartWait;				// Wait before the next restart, in ms
 	volatile uint8_t WorkState;
+	volatile uint8_t RestartState;
 	volatile bool bFault;
 } LteCore_t;
 
@@ -141,6 +157,10 @@ static const char * const s_LteResyncCmd[2] = { "AT+CEREG?", "AT+CSCON?" };
 static const char * const s_LteResyncPrefix[2] = { "+CEREG:", "+CSCON:" };
 
 static LteCore_t s_Lte;
+
+// The open sockets of the modem end with the network. Weak: an application
+// without sockets does not link the socket port.
+extern void SockIntrfNetDown(bool bModemStopped) __attribute__((weak));
 
 // ---------------------------------------------------------------------------
 // Timer and cycle coding
@@ -404,10 +424,16 @@ static void LteCereg(char *pArgs)
 
 	if (isreg && wasreg == false)
 	{
+		// The modem works again: the next fault waits the shortest time
+		s_Lte.RestartWait = LTE_RESTART_WAIT_MS;
 		LteEvt(LTE_EVT_REGISTERED);
 	}
 	else if (wasreg && isreg == false)
 	{
+		if (SockIntrfNetDown != nullptr)
+		{
+			SockIntrfNetDown(false);
+		}
 		LteEvt(LTE_EVT_UNREGISTERED);
 	}
 	else if (isreg == false)
@@ -553,6 +579,77 @@ static void LteResync(void)
 	}
 }
 
+static void LteRestartWork(uint32_t EvtId, void *pCtx);
+
+// Queue the modem restart: from the timer interrupt at the end of the wait,
+// from the LTE work without a timer, and from LteCheckStatus after a refusal
+static void LteRestartQue(void)
+{
+	uint32_t state = DisableInterrupt();
+
+	if (s_Lte.RestartState != LTE_RESTART_WAIT && s_Lte.RestartState != LTE_RESTART_PENDING)
+	{
+		EnableInterrupt(state);
+
+		return;
+	}
+	s_Lte.RestartState = LTE_RESTART_QUEUED;
+	EnableInterrupt(state);
+
+	if (LteEvtQue(0, nullptr, LteRestartWork) == false)
+	{
+		s_Lte.RestartState = LTE_RESTART_PENDING;
+	}
+}
+
+// End of the wait before the restart. Timer interrupt.
+static void LteRestartTimer(TimerDev_t * const pTimer, int TrigNo, void * const pCtx)
+{
+	(void)pTimer;
+	(void)TrigNo;
+	(void)pCtx;
+
+	LteRestartQue();
+}
+
+// Wait before the restart on the trigger kept for the modem waits, which the
+// stopped modem does not use. Without a timer the restart is queued at once.
+static void LteRestartWait(void)
+{
+	s_Lte.RestartState = LTE_RESTART_WAIT;
+	if (s_Lte.Cfg.pTimer == nullptr ||
+		msTimerEnableTrigger(s_Lte.Cfg.pTimer, s_Lte.Cfg.TimerTrigNo, s_Lte.RestartWait,
+							 TIMER_TRIG_TYPE_SINGLE, LteRestartTimer, nullptr) == 0)
+	{
+		LteRestartQue();
+	}
+}
+
+// Start the modem again with the configuration of the last LteInit
+static void LteRestartWork(uint32_t EvtId, void *pCtx)
+{
+	(void)EvtId;
+	(void)pCtx;
+
+	if (s_Lte.RestartState != LTE_RESTART_QUEUED)
+	{
+		// The application started the modem in the meantime
+		return;
+	}
+
+	LteCfg_t cfg = s_Lte.Cfg;
+	uint32_t wait = s_Lte.RestartWait;
+	bool started = LteInit(&cfg);
+
+	// LteInit set the shortest wait. A start that fails, or a fault before
+	// registration, waits longer.
+	s_Lte.RestartWait = wait < LTE_RESTART_WAIT_MAX_MS / 2 ? wait * 2 : LTE_RESTART_WAIT_MAX_MS;
+	if (started == false)
+	{
+		LteRestartWait();
+	}
+}
+
 static void LteWorkEvt(uint32_t EvtId, void *pCtx)
 {
 	(void)EvtId;
@@ -583,7 +680,17 @@ static void LteWorkEvt(uint32_t EvtId, void *pCtx)
 		memset(&s_Lte.Status, 0, sizeof(s_Lte.Status));
 		s_Lte.Status.UrcLost = lost;
 		s_Lte.UrcLostSeen = lost;
+		if (SockIntrfNetDown != nullptr)
+		{
+			SockIntrfNetDown(true);
+		}
+		s_Lte.RestartState = LTE_RESTART_WAIT;
 		LteEvt(LTE_EVT_MODEM_FAULT);
+		// Restarted by the subsystem unless the application did it from the event
+		if (s_Lte.RestartState == LTE_RESTART_WAIT)
+		{
+			LteRestartWait();
+		}
 	}
 	else if (s_Lte.Status.UrcLost != s_Lte.UrcLostSeen)
 	{
@@ -626,6 +733,10 @@ void LteCheckStatus(void)
 	if (s_Lte.WorkState == LTE_WORK_PENDING)
 	{
 		LteWorkQue();
+	}
+	if (s_Lte.RestartState == LTE_RESTART_PENDING)
+	{
+		LteRestartQue();
 	}
 }
 
@@ -695,7 +806,9 @@ bool LteCoreInit(const LteCfg_t * const pCfg)
 	s_Lte.hUrc = fifo;
 	memset(&s_Lte.Status, 0, sizeof(s_Lte.Status));
 	s_Lte.UrcLostSeen = 0;
+	s_Lte.RestartWait = LTE_RESTART_WAIT_MS;
 	s_Lte.WorkState = LTE_WORK_IDLE;
+	s_Lte.RestartState = LTE_RESTART_IDLE;
 	s_Lte.bFault = false;
 
 	return true;

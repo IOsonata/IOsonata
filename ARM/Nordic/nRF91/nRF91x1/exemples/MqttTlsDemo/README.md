@@ -1,9 +1,9 @@
 # MqttTlsDemo: nRF9151 DK or nRF9161 DK
 
-This project runs the shared `exemples/net/mqtt_generic.cpp` application over
-an nRF91 modem TLS 1.2 socket. The setup in `exemples/net/net_demo.cpp` requires
-CA-chain and hostname verification before returning its connected
-`DeviceIntrf *` to the existing MQTT client. The MQTT implementation and
+This project runs the shared `exemples/net/mqtt_client.cpp` application over
+an nRF91 modem TLS 1.2 socket. The example stores the CA with the radio off,
+then opens the socket with CA-chain and hostname verification before giving
+it to the existing MQTT client. The MQTT implementation and
 application use the same injected stream as the plaintext `MqttDemo`.
 
 This is a separate project with its own `src/board.h`. The board header selects
@@ -11,7 +11,7 @@ the modem TLS profile, peer and credential tag; it contains no protocol code.
 The project also links the public demonstration CA declaration and data in
 `exemples/net/net_demo_tls_ca.h` and `net_demo_tls_ca.cpp`.
 
-See the [generic protocol example guide](../../../../../../docs/network-protocol-examples.md#mqtt-over-modem-tls)
+See the [MQTT and CoAP example guide](../../../../../../docs/network-protocol-examples.md#mqtt-over-modem-tls)
 for the shared credential setup, verification limits and test procedure.
 
 ## Build and connect
@@ -28,7 +28,7 @@ workspace import has stale source links. Each target has a project named
 imported.
 
 The nRF9151 DK and nRF9161 DK use UART0 through the interface MCU's
-**VCOM0**, RX P0.26 and TX P0.27, at **115200 baud, 8N1, no flow control**.
+**VCOM0**, RX P0.26 and TX P0.27, at **1000000 baud, 8N1, no flow control**.
 Program the selected nRF91x1 application target using the normal DK setup,
 then reset it with the console open. RTC0 trigger 0 supplies modem waits and
 trigger 1 drives the foreground application pump.
@@ -53,9 +53,10 @@ selects `CryptoRngNrfInstance()`, whose CryptoCell provider requires secure
 access. Keep the existing secure-image configuration and do not define
 `NRF_TRUSTZONE_NONSECURE` in either the library or application.
 
-`NET_DEMO_MEDIUM` selects `NET_DEMO_MEDIUM_LTE`. `NET_DEMO_APN` defaults to
-`nullptr`; set the SIM provider's APN string if required. `NET_DEMO_RAT` and
-`NET_DEMO_RAT_PREF` both select LTE-M. The SIM needs data service, DNS and
+`LTE_DEMO_RAT` selects the LTE modem. `LTE_DEMO_APN` defaults to
+`nullptr`; set the SIM provider's APN string if required. `LTE_DEMO_RAT` and
+`LTE_DEMO_RAT_PREF` both select LTE-M. After a modem fault the LTE subsystem
+starts the modem again by itself. The SIM needs data service, DNS and
 outbound access to the chosen peer. The setup code disables requested PSM,
 eDRX and RAI for these continuous protocol checks.
 
@@ -70,10 +71,9 @@ application log.
 The supplied `src/board.h` includes `net_demo_tls_ca.h` and selects:
 
 ```cpp
-#define NET_DEMO_MODEM_TLS 1
-#define NET_DEMO_TLS_SEC_TAG 42420
-#define NET_DEMO_TLS_CA_CERT g_NetDemoMosquittoCa
-#define NET_DEMO_TLS_REPLACE_CA 0
+#define MQTT_DEMO_TLS_SEC_TAG 42420
+#define MQTT_DEMO_TLS_CA_CERT g_NetDemoMosquittoCa
+#define MQTT_DEMO_TLS_REPLACE_CA 0
 #define MQTT_DEMO_HOST "test.mosquitto.org"
 #define MQTT_DEMO_PORT 8883
 #define MQTT_DEMO_INTERVAL 10000U
@@ -82,17 +82,17 @@ The supplied `src/board.h` includes `net_demo_tls_ca.h` and selects:
 Reserve modem credential tag **42420** for this demonstration. At modem
 initialization the setup checks that LTE has disconnected, prepares the CA
 while the radio is offline, then reconnects LTE. A missing CA is written from
-`NET_DEMO_TLS_CA_CERT`. An existing CA at the tag is reused with the default
-`NET_DEMO_TLS_REPLACE_CA = 0` when reported present. That query does not
+`MQTT_DEMO_TLS_CA_CERT`. An existing CA at the tag is reused with the default
+`MQTT_DEMO_TLS_REPLACE_CA = 0` when reported present. That query does not
 compare CA contents, and a false result can also indicate a listing failure;
 setup then attempts the configured CA write. Use only the dedicated tag owned
 by this demo. The shared guide records the supplied CA's origin.
 
-Use `NET_DEMO_TLS_REPLACE_CA = 1` only when deliberately replacing the CA in
+Use `MQTT_DEMO_TLS_REPLACE_CA = 1` only when deliberately replacing the CA in
 that dedicated tag. This overwrites its CA entry; it does not delete other
 credential types. Return the setting to zero after provisioning to avoid
 rewriting it on subsequent modem initializations. With
-`NET_DEMO_TLS_CA_CERT = nullptr`, the selected tag must already contain a CA.
+`MQTT_DEMO_TLS_CA_CERT = nullptr`, the selected tag must already contain a CA.
 Credential preparation runs at startup and modem reinitialization, not every
 MQTT reconnect. Setup failures prevent network readiness for this application.
 
@@ -157,22 +157,22 @@ The supplied `src/board.h` disables the test by default. To exercise one
 radio-off/on cycle without resetting the board during recovery, set:
 
 ```cpp
-#define NET_DEMO_LTE_RECOVERY_TEST 1
+#define MQTT_DEMO_LTE_RECOVERY_TEST 1
 ```
 
 Rebuild and program this application, then keep it powered and capture the
-existing VCOM0 console at 115200 baud, 8N1 without flow control. The test runs
+existing VCOM0 console at 1000000 baud, 8N1 without flow control. The test runs
 automatically:
 
 1. Record a verified QoS 1 echo, client ID, topic and checked counter before
    the interruption.
-2. After the endpoint has remained connected with LTE ready for 120 seconds,
-   setup calls `LteDisconnect()`. Closing the endpoint beforehand resets
+2. After the session has remained connected with LTE ready for 120 seconds,
+   the example calls `LteDisconnect()`. Closing the session beforehand resets
    this timer. Connection age alone is not proof of a successful MQTT echo.
 3. The radio remains offline for 60 seconds while the foreground event queue
    and MQTT handler continue running. Expect network loss and normally one
    added MQTT failure, followed by the normal reconnect delay.
-4. Setup calls `LteConnect()` and waits for fresh registration. Require a
+4. The example calls `LteConnect()` and waits for fresh registration. Require a
    new verified TLS connection, QoS 1 subscription to the same topic and a
    checked counter above the pre-loss value, without resetting the board.
 
@@ -183,12 +183,12 @@ and network readiness both govern reopening; registration, DNS and TLS may
 take additional time. A nonzero failure counter caused by the deliberate
 interruption does not by itself fail the test.
 
-The test runs once per boot. Return `NET_DEMO_LTE_RECOVERY_TEST` to `0` and
+The test runs once per boot. Return `MQTT_DEMO_LTE_RECOVERY_TEST` to `0` and
 rebuild when finished. A radio-off failure aborts the test. Radio-on failures
 are retried after 30 seconds; no fresh registration within 180 seconds after
-an accepted radio-on command aborts the test and schedules normal LTE
-reinitialization after 30 seconds. A modem fault uses the existing restart
-handling. These cases do not establish a successful controlled recovery.
+an accepted radio-on command ends the test, and the session then follows
+`SockIntrfReady()`. A modem fault ends the test; the LTE subsystem restarts
+the modem. These cases do not establish a successful controlled recovery.
 
 This is a modem offline/online test. Actual RF coverage-loss recovery requires
 attenuation or a suitable shielded enclosure while the board keeps running;

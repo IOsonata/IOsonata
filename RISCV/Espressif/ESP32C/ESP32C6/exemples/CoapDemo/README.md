@@ -1,9 +1,9 @@
 # ESP32-C6 CoAP over Wi-Fi
 
-This managed IOcomposer project runs the existing generic CoAP
-application through `Wifi -> NetIntrf -> IP -> SockIntrf -> DeviceIntrf`.
+This managed IOcomposer project runs the CoAP client example
+`exemples/net/coap_client.cpp` through `Wifi -> NetIntrf -> IP -> SockIntrf -> DeviceIntrf`.
 It uses the same protocol source as the Nordic LTE and STM32 Ethernet
-examples, with the same setup source: `WIFI_DEVNO` in [src/board.h](src/board.h)
+examples, with the same source: `WIFI_DEVNO` in [src/board.h](src/board.h)
 selects the Wi-Fi station where the STM32 board selects Ethernet. The station
 joins the access point of [src/wifi_config.h](src/wifi_config.h) and keeps the
 link by itself, as an Ethernet driver does.
@@ -29,8 +29,8 @@ link by itself, as an Ethernet driver does.
    Open **1000000 baud, 8N1**, program using the normal C6 Direct Boot procedure
    and reset. This project uses UART0, not USB CDC.
 
-The default peer is `coap.me:5683/test`, with read-only GET every ten
-seconds. This is plaintext UDP; the example does not enable DTLS or OSCORE.
+The default peer is `californium.eclipseprojects.io:5683/test`, with read-only
+GET every ten seconds. This is plaintext UDP; the example does not enable DTLS or OSCORE.
 Expected progress is `Wi-Fi started, waiting for IPv4`, `Wi-Fi IPv4`, then
 `CoAP public GET checked 1 code=2.05 ... failures=0`.
 
@@ -38,25 +38,38 @@ For the full eight-step method and payload exercise, run the repository helper
 on a computer reachable from the AP:
 
 ```sh
-python3 Python/coap_server.py --host 0.0.0.0 --port 5683 --verbose
+python3 Python/coap_server.py --host <computer LAN address> --port 5683 --verbose
 ```
 
-Set `COAP_DEMO_PUBLIC_TEST` to `0` and `COAP_DEMO_HOST` to that computer's LAN
-address. Permit UDP port 5683 through its firewall. The unchanged application
+The helper needs Python 3.10 or newer and binds one concrete address. Set
+`COAP_DEMO_PUBLIC_TEST` to `0` and `COAP_DEMO_HOST` to the same address. Keep
+the computer on the access point of the board: a router between two networks
+can drop the UDP of the board. Permit UDP port 5683 through the firewall of the
+computer; see the [guide](../../../../../../docs/network-protocol-examples.md#controlled-helper-exercise)
+for macOS. The unchanged application
 checks GET, CON/NON POST, PUT, DELETE, missing-resource and separate-response
 behavior, with payloads up to 900 bytes. The console reports
 `CoAP methods, CON/NON and separate response verified` after one complete cycle.
 The existing CoAP application retains its retransmission, retry and unanswered
 peer rate controls across transport recovery.
 
+## Board results
+
+December 25, 2026, radio RNG: 30 public GET checks with `failures=0` on
+`californium.eclipseprojects.io:5683`, and all eight helper steps against
+`Python/coap_server.py` on the same subnet, with recovery after the server was
+stopped and started. A second helper run reached 70 exchanges with
+`failures=0`, through all four payload sizes up to 900 bytes. coap.me did not
+answer that day. See the
+[guide](../../../../../../docs/network-protocol-examples.md#validation-status).
+
 ## Connection recovery and board acceptance
 
-The station runs on the existing `AppRun` owner. DevNo 1 has one trigger,
-numbered 0. IP owns its trigger callback; the timer's device event callback
-also queues the existing 20 ms application work. If IP releases the trigger
-after a failed start, the example resumes an idle application tick on trigger
-0 so retries continue. Wi-Fi owns no Timer device; native MAC/WPA deadlines read
-the running SYSTIMER. The station keeps the foreground queue active while
+The station runs on the existing `AppRun` owner. Each C6 timer has one
+trigger: timer group 1 (`IP_TIMER_DEVNO`) runs the IP service and timer group 0
+(`COAP_DEMO_PUMP_TIMER_DEVNO`) the 20 ms pump of the example, as in
+WifiHttpServer. Wi-Fi owns no Timer device; native MAC/WPA deadlines read the
+running SYSTIMER. The station keeps the foreground queue active while
 connected and does not implement CPU sleep or Wi-Fi power saving.
 
 Use a 2.4 GHz WPA2-CCMP AP on channel 1..11 with the legacy 1 Mbps rate enabled.
@@ -70,8 +83,9 @@ wait that doubles after each failure, up to 60 seconds, and starts a station
 stopped by an error again. The station and IP stay initialized. A link loss
 ends the socket, so a short disconnect/reconnect cannot make an old protocol
 session usable again: the application opens a new one once DHCP has given the
-address back. A failed start of Wi-Fi or IP is retried after 30 seconds, as
-for Ethernet. Failures print automatically; no status command is required.
+address back. A failed start of Wi-Fi or IP is reported on the console and
+the example stops there, as for Ethernet. Failures print automatically; no
+status command is required.
 
 The radio uses fixed buffers in the library and no heap, as in
 `WifiStationDemo`. Stack peaks and radio timing need board measurement.
@@ -111,5 +125,5 @@ The C6 station has associated and obtained an address on the board, see
 [WifiStationDemo](../WifiStationDemo/README.md). This example's traffic and
 recovery over Wi-Fi have not been run on hardware.
 
-See [generic protocol examples](../../../../../../docs/network-protocol-examples.md)
+See [MQTT and CoAP examples](../../../../../../docs/network-protocol-examples.md)
 and the [station example](../WifiStationDemo/README.md).

@@ -20,8 +20,10 @@ configuration Timeout. RxData does not wait: it returns 0 when nothing has
 arrived. The configuration EvtCB is called from the port service context with
 DEVINTRF_EVT_RX_DATA when data arrives and DEVINTRF_EVT_STATECHG when the
 peer or the network closes the socket (SockIntrfConnected then returns
-false). The nRF91 callback runs in the modem interrupt; the Ethernet/lwIP
-callback runs in the serialized IP service. Neither may block. Both have no
+false). The nRF91 callback runs in the modem interrupt, or in the LTE work
+(lte.h) when a loss of registration or a modem fault ends the open sockets;
+the Ethernet/lwIP callback runs in the serialized IP service, which ends them
+at a link loss. Neither may block. Both have no
 buffer. A transfer on a closed socket returns 0. A temporary error (no buffer, rate control, timeout) also returns 0 and leaves
 the socket open; data left after a close can still be read.
 
@@ -144,10 +146,21 @@ extern "C" {
 #endif
 
 /**
+ * @brief	The network can take new sockets.
+ *
+ * Ethernet and Wi-Fi: the interface has its IPv4 address (IpReady). LTE: the
+ * modem is registered (LteRegistered). An application opens its sockets once
+ * this is true and opens them again after the network comes back.
+ *
+ * @return	true - SockIntrfInit can connect
+ */
+bool SockIntrfReady(void);
+
+/**
  * @brief	Look the peer up, open the socket and connect it.
  *
  * Waits for the name lookup and, with TCP and TLS, for the connection. Not
- * from an interrupt. The network must be up (LTE_EVT_REGISTERED on LTE).
+ * from an interrupt. The network must be up, see SockIntrfReady.
  *
  * @param	pDev	: Socket interface to initialize
  * @param	pCfg	: Configuration

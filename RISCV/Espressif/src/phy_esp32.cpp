@@ -138,6 +138,11 @@ int Esp32PhyCalibrate(void)
 	return 0;
 }
 
+bool Esp32PhyRunning(void)
+{
+	return s_RfUsers != 0 && s_Calibrated;
+}
+
 void Esp32PhyDisable(void)
 {
 	if (!s_RfUsers)

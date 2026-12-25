@@ -10,7 +10,8 @@ One init for the modem and the network, the same shape as BtAppInit:
 	sock.Init(sockcfg);		// sockets once registered, see net/sock_intrf.h
 
 LteInit starts the network attach as its last step. LteDisconnect leaves the
-network (flight mode) and LteConnect attaches again.
+network (flight mode) and LteConnect attaches again. After a modem fault the
+subsystem starts the modem again by itself, see LteInit.
 
 Work leaves the modem interrupt through LteEvtQue, the same way UsbEvtQue and
 BtEvtQue do: bare metal it runs from the application event queue (AppRun),
@@ -117,14 +118,15 @@ typedef enum __Lte_Reg {
 /// Events to the configuration EvtHandler
 typedef enum __Lte_Evt {
 	LTE_EVT_REGISTERED,					//!< Registered, home or roaming: sockets can be used
-	LTE_EVT_UNREGISTERED,				//!< Registration lost, RegStat tells why
+	LTE_EVT_UNREGISTERED,				//!< Registration lost, RegStat tells why, open sockets ended
 	LTE_EVT_REG_STATE,					//!< RegStat changed while not registered
 	LTE_EVT_CELL,						//!< Serving cell changed while registered
 	LTE_EVT_RRC_CONNECTED,				//!< Radio connection up
 	LTE_EVT_RRC_IDLE,					//!< Radio connection released
 	LTE_EVT_PSM,						//!< PSM granted by the network changed
 	LTE_EVT_EDRX,						//!< eDRX granted by the network changed
-	LTE_EVT_MODEM_FAULT,				//!< The modem stopped, status cleared: LteInit restarts it
+	LTE_EVT_MODEM_FAULT,				//!< The modem stopped, status cleared, open sockets ended:
+										//!< the subsystem restarts it, see LteInit
 } LTE_EVT;
 
 /// Information LteGetInfo reads from the modem
@@ -192,7 +194,8 @@ typedef struct __Lte_Cfg {
 	int IntPrio;						//!< Modem interrupt priority
 	TimerDev_t *pTimer;					//!< Time base of the waits for the modem, NULL for
 										//!< busy steps
-	int TimerTrigNo;					//!< Trigger of pTimer kept for those waits
+	int TimerTrigNo;					//!< Trigger of pTimer kept for those waits and for the
+										//!< wait before a restart after a fault
 	uint32_t UrcMemSize;				//!< Size of g_LteUrcMem, 0 for the default
 	LteEvtHandler_t EvtHandler;			//!< Network events, may be NULL
 	LteUrcHandler_t UrcHandler;			//!< URCs the subsystem does not use, may be NULL
@@ -223,6 +226,14 @@ extern uint8_t g_LteUrcMem[];
  * An application that needs settings this configuration does not have turns
  * the modem on itself (on nRF91 with nRF91ModemInit), sends them with
  * LteAtCmd, then calls LteInit.
+ *
+ * After a modem fault (LTE_EVT_MODEM_FAULT) the subsystem calls LteInit again
+ * with this configuration, from the LTE work (LteEvtQue), after a wait on
+ * pTimer: 2 s, doubled after each start that fails or faults again before
+ * registration, up to 60 s. Registration sets it back to 2 s. Without pTimer
+ * the restart is queued at once. An application that turned the modem on
+ * itself does it again from its LTE_EVT_MODEM_FAULT handler, which replaces
+ * the restart; so does any LteInit from the application in the meantime.
  *
  * @param	pCfg : Configuration, copied
  *
@@ -305,7 +316,8 @@ bool LteGetSignal(int *pRsrp, int *pRsrq);
  */
 bool LteEvtQue(uint32_t EvtId, void *pCtx, LteEvtQueHandler_t Handler);
 
-/// Queue again the work LteEvtQue refused. AppRun calls it when idle.
+/// Queue again the work LteEvtQue refused, the modem restart included. AppRun
+/// calls it when idle.
 void LteCheckStatus(void);
 
 //

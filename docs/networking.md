@@ -30,8 +30,10 @@ controller or LTE modem, and neither contains board or MCU register access.
 | LAN socket | `SockIntrf` implemented by shared `src/net/ip_lwip.cpp` over `NetIntrf` |
 | nRF91 socket | `SockIntrf` implemented by `ARM/Nordic/nRF91/src/sock_intrf_nrf91.cpp` through the modem |
 
-An application waits for DHCP/IP readiness or LTE registration, opens the
-appropriate socket, and injects it into the shared protocol. A local server and
+An application waits for `SockIntrfReady()`, opens the appropriate socket,
+and injects it into the shared protocol. `SockIntrfReady()` is true once the
+LAN interface has its IPv4 address (`IpReady()`), or once the nRF91 modem is
+registered (`LteRegistered()`). A local server and
 a public server use the same protocol code. The application supplies a reachable
 address, port, routing/APN settings and suitable timeouts. The same transport
 rules still apply across a LAN or WAN: TCP is a byte stream; UDP preserves
@@ -83,24 +85,46 @@ They do not establish an ARM build, modem firmware compatibility or a working
 cellular connection. The maintainer's subsequent nRF9160 MQTT hardware retest
 succeeded; its observed scope is recorded below.
 
+A loss of LTE registration ends the open sockets, as a link loss does on the
+LAN: `SockIntrfConnected()` returns false and the socket EvtCB gets
+`DEVINTRF_EVT_STATECHG` before `LTE_EVT_UNREGISTERED` reaches the application.
+The handle stays until `SockIntrfClose()`, so data left can still be read. A
+modem fault ends them too and drops their handles, since the modem library is
+stopped: a close after the modem restart cannot close a new socket that got the
+same handle. An LTE application that uses no socket does not link the socket
+port.
+
+After a modem fault the LTE subsystem starts the modem again by itself, as the
+Wi-Fi station joins its access point again: `LteInit()` runs from the LTE work
+with the configuration of the last `LteInit()`, after a wait on `pTimer` of 2 s,
+doubled after each start that fails or faults again before registration, up to
+60 s. Registration sets the wait back to 2 s. Without `pTimer` the restart is
+queued at once. An application that turned the modem on itself, with its own
+modem settings, does it again from its `LTE_EVT_MODEM_FAULT` handler, which
+replaces the restart. `python3 tests/net/run_lte_core.py` checks the socket end
+and the restart with the actual LTE core, with and without the socket port
+linked.
+
 ### LTE example targets
 
-Both target families use the shared `exemples/lte/lte_mqtt.cpp` and
-`exemples/lte/lte_coap.cpp` applications, the shared protocols and the nRF91
-modem socket port. Their projects select the target library and board pins.
+MQTT and CoAP over LTE use the same example sources as Ethernet and Wi-Fi,
+`exemples/net/mqtt_client.cpp` and `exemples/net/coap_client.cpp`, with the
+shared protocols and the nRF91 modem socket port. `LTE_DEMO_RAT` in `board.h`
+selects LTE. The projects select the target library and board pins.
 
-| Target | Library | MQTT example | CoAP example | Default UART0 console |
+| Target | Library | MQTT examples | CoAP example | Default UART0 console |
 | --- | --- | --- | --- | --- |
-| nRF9160, Thingy:91 | `IOsonata_nRF9160` | [LteMqttDemo](../ARM/Nordic/nRF91/nRF9160/exemples/LteMqttDemo/README.md) | [LteCoapDemo](../ARM/Nordic/nRF91/nRF9160/exemples/LteCoapDemo/README.md) | RX P0.19 / TX P0.18 through the nRF52840 USB bridge |
-| nRF9151 DK or nRF9161 DK | `IOsonata_nRF91x1` | [LteMqttDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/LteMqttDemo/README.md) | [LteCoapDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/LteCoapDemo/README.md) | RX P0.26 / TX P0.27 through VCOM0 |
+| nRF9160, Thingy:91 | `IOsonata_nRF9160` | [MqttDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttDemo/README.md), [MqttTlsDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttTlsDemo/README.md) | [CoapDemo](../ARM/Nordic/nRF91/nRF9160/exemples/CoapDemo/README.md) | RX P0.19 / TX P0.18 through the nRF52840 USB bridge |
+| nRF9151 DK or nRF9161 DK | `IOsonata_nRF91x1` | [MqttDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttDemo/README.md), [MqttTlsDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttTlsDemo/README.md) | [CoapDemo](../ARM/Nordic/nRF91/nRF91x1/exemples/CoapDemo/README.md) | RX P0.26 / TX P0.27 through VCOM0 |
 
 The consoles use 1000000 baud, 8N1 and no flow control. The nRF9160 projects also
 provide an nRF9160 DK pin selection. The nRF91x1 projects follow that target's
 existing LteUdp settings, including `NRF9120_XXAA`, its `nrf9120` linker script
-and hard-float modem library. The maintainer's nRF91x1 hardware results for
-`LteMqttDemo` and the new generic `MqttDemo` and `CoapDemo` are recorded in the
-[generic example guide](network-protocol-examples.md#validation-status).
-No fresh automated ARM compile/link result is claimed.
+and hard-float modem library. `LteMqttDemo` and `LteCoapDemo`, which ran the
+same protocols over LTE only, were removed in 0.15. The maintainer's nRF91x1
+hardware results for `LteMqttDemo` and for `MqttDemo` and `CoapDemo` are
+recorded in the
+[MQTT and CoAP example guide](network-protocol-examples.md#validation-status).
 
 ## Layers and memory
 
@@ -141,8 +165,9 @@ queue. `IpCheckStatus()` retries a refused event; the default `AppCheckStatus()`
 calls it weakly. Applications overriding that function must include the check.
 No lwIP processing runs in an interrupt handler.
 
-Call `SockIntrfInit()` after `IpReady()` becomes true. Initialization resolves the
-host and connects TCP within the configured timeout; UDP selects a remote peer.
+Call `SockIntrfInit()` after `SockIntrfReady()`, here `IpReady()`, becomes true.
+Initialization resolves the host and connects TCP within the configured
+timeout; UDP selects a remote peer.
 These waits service IP traffic but defer socket callbacks until a subsequent
 foreground `IpProcess()` call, after initialization or the transfer has returned.
 They do not dispatch unrelated application events. This lets receive callbacks
@@ -363,11 +388,21 @@ no Timer device or hardware alarm and adds no timer callback to a peripheral
 driver. The key exchange has no timer of its own; the station's handshake
 deadline covers it. IP and application
 reporting retain their existing shared Timer device. The C6 exposes only
-trigger 0 on each Timer. Station, MQTT and CoAP examples use its device event
-callback alongside IP's trigger callback, and resume an application tick on
-the same trigger when IP releases it. They do not request trigger 1 or allocate an
-additional Timer device. The generic MQTT/CoAP setup keeps its separate
-application trigger on timers that provide more than one.
+trigger 0 on each Timer. The station example uses its device event callback
+alongside IP's trigger callback, and resumes an application tick on the same
+trigger when IP releases it. The web server, MQTT and CoAP examples give their
+20 ms pump a second Timer (`HTTP_DEMO_PUMP_TIMER_DEVNO`,
+`MQTT_DEMO_PUMP_TIMER_DEVNO`, `COAP_DEMO_PUMP_TIMER_DEVNO`); on a timer with
+more than one trigger they use trigger 1 of the IP timer.
+
+The station takes its key exchange nonces from the radio random number
+sampler, which gives RF entropy while the PHY runs. `CryptoRngEsp32Radio`
+(`crypto_rng_esp32radio.h`, in the C6, C61, C5 and C3 libraries) gives the
+same bytes to an application as an `RngEngine`: `Random()` fails, with the
+buffer wiped, while the PHY is off (`Esp32PhyRunning()`), and `IsSecure()`
+follows the PHY. It turns on no SAR ADC entropy source, unlike `Crypto` on the
+C6 and C3, so it does not disturb the radio. The MQTT and CoAP examples of
+the ESP32 boards select it.
 
 While scanning, connecting or connected, `WifiCheckStatus` keeps the existing
 foreground queue active. This detects an absent AP even when radio interrupts
@@ -545,7 +580,8 @@ buffers (12,416 bytes) and the lwIP pools are in the `.ram2` section, SRAM1 to
 SRAM3, which `gcc_lpc54628.ld` places in RAM2: the LPC54628 library defines
 `IOSONATA_LWIP_POOL_SECTION=.ram2` for `include/net/lwip/arch/cc.h`. SRAM0
 keeps the data, the heap and the stack. The tail pointers follow the NXP SDK
-examples. No hardware result yet.
+examples. The LPCXpresso54628 runs EthernetDemo, EthernetHttpServer and the
+MQTT and CoAP client examples (MqttDemo, CoapDemo). No hardware result yet.
 
 ## Secure socket implementation status
 
@@ -567,7 +603,7 @@ keep controller access in the MCU ports.
 The separate `MqttTlsDemo` projects for
 [nRF9160](../ARM/Nordic/nRF91/nRF9160/exemples/MqttTlsDemo/README.md) and
 [nRF91x1](../ARM/Nordic/nRF91/nRF91x1/exemples/MqttTlsDemo/README.md) run the
-shared `exemples/net/mqtt_generic.cpp` application over the modem's TLS 1.2
+shared `exemples/net/mqtt_client.cpp` application over the modem's TLS 1.2
 socket at `test.mosquitto.org:8883`. Setup requires CA-chain and hostname
 verification before exposing the connected `DeviceIntrf` to MQTT. The shared
 protocol source is unchanged, and there is no plaintext fallback.
@@ -581,7 +617,7 @@ This provides server authentication without a client certificate or MQTT
 account login. Nordic documents that modem firmware `mfw_nrf9160_1.2.8` and
 `mfw_nrf91x1_2.0.1` do not enforce server certificate expiry; this profile does
 not add validity-date checking. The
-[generic example guide](network-protocol-examples.md#mqtt-over-modem-tls)
+[MQTT and CoAP example guide](network-protocol-examples.md#mqtt-over-modem-tls)
 records the exact settings, CA origin/fingerprint, Nordic references,
 credential lifecycle and negative-test procedure. Native TLS 1.3 PSK/certificate profiles and
 plaintext CoAP remain separate.
@@ -615,7 +651,7 @@ other dumps and summaries are also incomplete. Full payload equality,
 publication origin and the console truncation cause remain unestablished.
 No PC observer result has been supplied.
 
-The generic example now separately logs and counts a non-retained exact-topic
+The MQTT client example now separately logs and counts a non-retained exact-topic
 QoS 0 copy only when its complete payload matches the current payload and
 that QoS 1 exchange has already completed. It does not count the copy as a
 checked echo or allow it to satisfy an outstanding exchange. A new publication
@@ -789,12 +825,12 @@ verification failures separately from TLS record/protocol errors.
 The new
 [MqttCertDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttCertDemo/README.md)
 project runs the unchanged shared MQTT protocol over this TLS profile and
-H753 Ethernet TCP. Its generic setup pumps TLS in the foreground and waits
+H753 Ethernet TCP. The MQTT client example pumps TLS in the foreground and waits
 for authentication before MQTT initialization. It uses a generated local
 P-256 CA/server certificate and runtime UTC provisioning through the physical
 console. A missing CA header or missing UTC prevents connection startup;
-there is no plaintext or time-validation fallback. The generic setup can also
-layer native TLS over the selected LTE TCP or custom stream implementation.
+there is no plaintext or time-validation fallback. The example layers native
+TLS over LTE TCP and Wi-Fi TCP the same way.
 Both nRF91 library projects include native TLS/X.509 source links, while their
 existing `MqttTlsDemo` projects continue selecting modem TLS.
 
@@ -946,54 +982,32 @@ checkout (UECC_ROOT overrides its path). It uses an OpenSSL TLS 1.3 PSK-DHE
 endpoint forwarding to Mosquitto, because the tested Mosquitto 2.0.18 PSK
 listener does not accept TLS 1.3. This is a host test, not a production proxy.
 
-The H753 EthernetTcpDemo includes an optional MQTT subscribe/self-publish test.
-See its README for broker setup and firmware configuration. Plaintext and
-TLS-protected MQTT echo, broker/cable recovery and wrong-PSK rejection passed
-the hardware checks recorded below. The earlier intermittent TLS failure remains
-unresolved. Both nRF9160 and nRF91x1
-library projects now include the shared MQTT header and source.
+MQTT over Ethernet, Wi-Fi and LTE runs in the MqttDemo, MqttTlsDemo and
+MqttCertDemo projects of `exemples/net/mqtt_client.cpp`, described in the
+[MQTT and CoAP example guide](network-protocol-examples.md). The MQTT test
+that H753 EthernetTcpDemo had, plaintext or over TLS 1.3 PSK, was removed in
+0.15; its hardware results are recorded below. Both nRF9160 and nRF91x1
+library projects include the shared MQTT header and source.
 
-### LTE MQTT public-broker example
+### MQTT over LTE
 
-[LteMqttDemo](../ARM/Nordic/nRF91/nRF9160/exemples/LteMqttDemo/README.md)
-links `exemples/lte/lte_mqtt.cpp` and runs the same shared MQTT client over the
-nRF9160 TCP socket. Its default board is Thingy:91 with the existing
-UART0 console bridge, at 1000000 baud. The default peer is `test.mosquitto.org:1883`;
-the [broker's published settings](https://test.mosquitto.org/) identify this as
-an unauthenticated plaintext MQTT listener.
+The nRF91 [MqttDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttDemo/README.md)
+runs `exemples/net/mqtt_client.cpp`, the same source as on Ethernet and Wi-Fi,
+over the modem TCP socket. The default peer is `broker.emqx.io:1883`, the
+[EMQX public broker](https://www.emqx.com/en/mqtt/public-mqtt5-broker), an
+unauthenticated plaintext MQTT listener; test.mosquitto.org, the earlier
+default, closed most connections on December 25, 2026. The client ID and topic carry a random
+suffix per boot; the suffix avoids ordinary client/topic collisions and does
+not make a public topic private. Use this for connectivity checks, not
+confidential telemetry or broker performance measurements.
+[MqttTlsDemo](../ARM/Nordic/nRF91/nRF9160/exemples/MqttTlsDemo/README.md)
+selects the modem's TLS on port 8883. The
+[MQTT and CoAP example guide](network-protocol-examples.md) describes both and
+their host checks.
 
-The application generates a random client suffix with the existing Nordic RNG,
-subscribes at QoS 1 to its own `iosonata/lte/<suffix>/echo` topic, and publishes
-synthetic test payloads every 10 seconds. It checks the returned topic/payload
-and subscribes again after reconnecting. The suffix avoids ordinary client/topic
-collisions; it does not make a public topic private. Use this for connectivity
-checks, not confidential telemetry or broker performance measurements.
-
-This demo does not enable TLS. The public broker's encrypted listeners use
-X.509 certificates, which are not part of the external-PSK profile. The native
-certificate profile above has its own configured trust, time and algorithm
-requirements. Changing the port to 8883 alone does not make this demo encrypted.
-The nRF91 modem's separate credential/TLS operations remain available to an
-application that explicitly configures and validates that path.
-
-`python3 tests/net/run_lte_mqtt.py` passed host syntax with the actual Thingy:91
-board header and Nordic RNG declaration using an empty `nrf.h` host stub.
-O0/O2 ASan/UBSan checks use the actual application and shared MQTT client with
-1/7/1024-byte stream fragments, both PUBACK/self-echo arrival orders, duplicate,
-stale, retained, unrelated and malformed messages, QoS 0 rejection and
-subscription downgrade/refusal. They also cover sequence/clock wrap, blocked
-I/O and deadlines, random identity failure/stability, timer queue refusal and
-socket/registration/modem recovery with fresh CONNECT and SUBSCRIBE. Target
-interfaces are replaced by host test implementations.
-The default target is `nrf9160`; `--target nrf91x1` selects the nRF9151/nRF9161
-DK board configuration. That host variant also passed at O0/O2 with ASan/UBSan.
-
-The shared MQTT wire suite and C header check also passed in this session.
-Optional Mosquitto interoperability checks were skipped because the executable
-was unavailable. Public-host DNS resolution was unavailable in the environment,
-so these host checks add no live public-broker or fresh automated ARM
-compile/link result. The maintainer's initial failed hardware run and successful
-nRF9160 retest after the socket corrections are recorded below.
+`LteMqttDemo`, which ran the same MQTT client over LTE only from
+`exemples/lte/lte_mqtt.cpp`, was removed in 0.15. Its hardware runs below led
+to the nRF91 socket corrections.
 
 Protocol reference: [OASIS MQTT 3.1.1 plus Errata 01](https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/errata01/os/mqtt-v3.1.1-errata01-os-complete.html).
 
@@ -1143,34 +1157,29 @@ parameter does not limit traffic to a responsive server.
 
 ### CoAP examples and checks
 
-[EthernetCoapDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/EthernetCoapDemo/README.md)
-links the shared
-`exemples/net/coap_demo.cpp`. It checks GET/POST/PUT/DELETE, binary CON/NON echoes,
-an expected 4.04 and a delayed separate response, then continues without
-resetting the board after reported network/exchange failures. Its README gives
-the build settings, PC command and expected console lines.
+CoAP over Ethernet, Wi-Fi and LTE runs in the CoapDemo projects of
+`exemples/net/coap_client.cpp`, described in the
+[MQTT and CoAP example guide](network-protocol-examples.md#coap-check).
+`EthernetCoapDemo`, which ran the helper exercise on H753 Ethernet only from
+`exemples/net/coap_demo.cpp`, was removed in 0.15; the H753 CoapDemo runs the
+same exercise with `COAP_DEMO_PUBLIC_TEST = 0`.
 
-[LteCoapDemo](../ARM/Nordic/nRF91/nRF9160/exemples/LteCoapDemo/README.md)
-links `exemples/lte/lte_coap.cpp` through the existing nRF9160 modem UDP socket.
-Its default board is Thingy:91, with the existing UART0 USB console bridge,
-at 1000000 baud. `COAP_DEMO_PUBLIC_TEST = 1` sends read-only CON GET requests to
-`coap.me:5683/test`; this public client-test service is described at
-[coap.me/about](https://coap.me/about). It checks 2.05 Content and reports the
-payload length without requiring a fixed public response body. This checks
+The nRF91 [CoapDemo](../ARM/Nordic/nRF91/nRF9160/exemples/CoapDemo/README.md)
+runs `exemples/net/coap_client.cpp`, the same source as on Ethernet and Wi-Fi,
+over the modem UDP socket. `COAP_DEMO_PUBLIC_TEST = 1` sends read-only CON GET
+requests to `californium.eclipseprojects.io:5683/test`, the public Californium
+server of the Eclipse IoT sandbox; coap.me, the earlier default, did not
+answer on UDP 5683 on December 25, 2026. It checks 2.05 Content and reports
+the payload length without requiring a fixed public response body. This checks
 DNS/UDP/CoAP reachability and does not replace the full helper exercise.
 
 Set `COAP_DEMO_PUBLIC_TEST` to `0` and select a controlled, reachable helper
-address for the same eight-step method/binary/separate-response exercise as
-EthernetCoapDemo. The Ethernet PC's private `10.5.5.51` address needs an explicit
+address for the same eight-step method/binary/separate-response exercise as on
+Ethernet. The Ethernet PC's private `10.5.5.51` address needs an explicit
 route or public UDP forwarding from ordinary cellular Internet. The default
 request interval is 10 seconds, and unanswered-peer pacing retains the
-library's 1-byte/second default. This is a standalone LTE test; it does not
-start BLE.
-The nRF9160 and nRF91x1 libraries include shared CoAP, and both target families
-have dedicated demo projects listed above. The nRF9160 project uses its
-existing secure-image CryptoCell RNG configuration. The nRF91x1
-`LteCoapDemo` project reuses the same application for the nRF9151 DK and
-nRF9161 DK; its ARM build and hardware validation remain pending.
+library's 1-byte/second default. `LteCoapDemo`, which ran the same client over
+LTE only from `exemples/lte/lte_coap.cpp`, was removed in 0.15.
 
 `Python/coap_server.py` uses the independent aiocoap implementation for the PC
 peer. It serves `/hello`, `/echo`, `/value` and `/slow`, with plaintext UDP on
@@ -1201,27 +1210,20 @@ live interoperability checks explicitly. The runner does not download
 dependencies. A host C++23 syntax check of the application with the actual H753
 board configuration also passed.
 
-`python3 tests/net/run_lte_coap.py` passed the LTE application host syntax check
-with the actual Thingy:91 board header and Nordic RNG declaration, using an
-empty `nrf.h` host stub. Its O0/O2 ASan/UBSan checks cover registration-loss
-close/reopen, pacing retained across repeated modem faults and clock wrap,
-30-second failed-initialization retry, timeout recovery retaining a live UDP
-endpoint, timer queue refusal/coalescing and empty-host startup without LTE.
-Both the public GET and full helper profiles pass; public-profile fixtures also
-check the configured path, variable response content, response-code/size errors,
-recovery and 10-second request spacing. The default target is `nrf9160`;
-`--target nrf91x1` selects the nRF9151/nRF9161 DK board configuration, which also
-passed at O0/O2 with ASan/UBSan. These use substitutes for target hardware.
-The implementation environment could not resolve the public endpoints, so
-those host checks did not establish public reachability. A subsequent
-maintainer run of the new generic `CoapDemo` on nRF91x1 with modem firmware
+`python3 tests/net/run_net_clients.py` runs the CoAP client with the actual
+nRF91, STM32H753 and ESP32-C6 board headers: both profiles, registration or
+link loss with close and reopen, pacing kept across repeated faults and clock
+wrap, a modem fault without an application restart (the LTE subsystem restarts
+the modem), pump queue refusal and coalescing, and an empty host. These use
+substitutes for target hardware. A maintainer run of `CoapDemo` on nRF91x1
+with modem firmware
 `mfw_nrf91x1_2.0.1` registered on roaming LTE-M and reached 100 checked public
 GET responses from `coap.me:5683` over plaintext UDP with `failures=0`.
 The configured interval was 10000 milliseconds. Printed checkpoints at 1 and
 every 10 responses through 100 each reported 2.05 Content and 66 payload
 bytes; elapsed timestamps and packet/retransmission statistics were not
 supplied. See the
-[generic example hardware record](network-protocol-examples.md#hardware-evidence-for-the-generic-coap-example).
+[CoAP client hardware record](network-protocol-examples.md#hardware-evidence-for-the-coap-client-example).
 This repeated public GET check does not establish the controlled-helper
 exercise, deliberate loss/recovery behavior or long-run stability. No fresh
 automated ARM compile/link validation is claimed.
@@ -1482,6 +1484,7 @@ was not completed in the implementation session.
 
 ### MQTT hardware results, October 21, 2026
 
+These runs used the MQTT test of EthernetTcpDemo, removed in 0.15.
 EthernetTcpDemo connected to the broker at 10.5.5.51 over plaintext TCP,
 subscribed to iosonata/h753/echo at QoS 1 and verified 200 returned messages.
 Stopping the broker produced transport error 2 and TCP retries every three
@@ -1511,11 +1514,13 @@ failed handshake after cable recovery.
 The exact flashed commit and build profile were not supplied. These maintainer
 results establish hardware interoperability and the observed recovery cases;
 they are not an uninterrupted soak test or a fresh automated ARM compile/link
-result. The EthernetTcpDemo README documents the helper and wrong-key setup.
+result. `tests/net/run_mqtt.py` still runs the shared MQTT client over this TLS
+profile through `Python/mqtt_tls_bridge.py` on the host.
 
 ### nRF9160 MQTT hardware results
 
-The maintainer ran `LteMqttDemo` with modem firmware
+The maintainer ran `LteMqttDemo` (removed in 0.15; `MqttDemo` runs the same
+MQTT client over LTE) with modem firmware
 `mfw_nrf9160_1.2.8`. The console showed successful roaming LTE-M registration,
 then three socket-initialization failures with no successful broker connection.
 That initial run did not demonstrate MQTT subscription or a verified self-echo.

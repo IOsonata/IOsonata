@@ -993,6 +993,11 @@ bool SockIntrfListen(SockIntrfDev_t *pDev, const SockIntrfCfg_t *pCfg)
 	return true;
 }
 
+bool SockIntrfReady(void)
+{
+	return IpReady();
+}
+
 bool SockIntrfInit(SockIntrfDev_t *pDev, const SockIntrfCfg_t *pCfg)
 {
 	IpSocket_t *sock;

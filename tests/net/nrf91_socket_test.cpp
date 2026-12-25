@@ -77,6 +77,8 @@ static SysLog_t s_TestLog;
 static std::vector<std::string> s_AtCommands;
 static std::string s_AtResponse;
 static int s_AtResult = -1;
+static bool s_Registered;
+static unsigned s_StateEvents;
 
 static TestSocket &Socket(int Handle)
 {
@@ -361,6 +363,11 @@ int nrf_modem_at_cmd(char *pResponse, size_t Size, const char *pFormat, ...)
 	assert(pResponse && s_AtResponse.size() < Size);
 	memcpy(pResponse, s_AtResponse.c_str(), s_AtResponse.size() + 1U);
 	return s_AtResult;
+}
+
+bool LteRegistered(void)
+{
+	return s_Registered;
 }
 
 SysLog_t *SysLogGet(void)
@@ -766,8 +773,78 @@ static void TestCredentials()
 	assert(!SockIntrfCredDelete(42, SOCKINTRF_CRED_CA_CERT));
 }
 
+// Ends the open sockets, called by the LTE subsystem
+extern void SockIntrfNetDown(bool bModemStopped);
+
+static int StateEvent(DevIntrf_t *pDev, DEVINTRF_EVT Evt, uint8_t *pData, int Len)
+{
+	(void)pDev;
+	(void)pData;
+	(void)Len;
+	if (Evt == DEVINTRF_EVT_STATECHG)
+	{
+		s_StateEvents++;
+	}
+	return 0;
+}
+
+// The open sockets end with the LTE network. A loss of registration keeps the
+// handles until Close; a modem fault drops them, the modem library being
+// stopped, so that Close does not close a handle of the restarted modem.
+static void TestNetDown()
+{
+	Reset();
+	SockIntrfDev_t a = {};
+	SockIntrfDev_t b = {};
+	SockIntrfCfg_t cfg = Config();
+
+	cfg.EvtCB = StateEvent;
+	assert(SockIntrfInit(&a, &cfg) && SockIntrfInit(&b, &cfg));
+	int ha = a.Hdl;
+	int hb = b.Hdl;
+
+	s_StateEvents = 0;
+	SockIntrfNetDown(false);
+	assert(!SockIntrfConnected(&a) && !SockIntrfConnected(&b) && s_StateEvents == 2);
+	assert(a.Hdl == ha && b.Hdl == hb && Socket(ha).Open && Socket(hb).Open);
+	SockIntrfNetDown(false);
+	assert(s_StateEvents == 2);
+	SockIntrfClose(&a);
+	SockIntrfClose(&b);
+	RequireClosed(&b);
+
+	assert(SockIntrfInit(&a, &cfg));
+	ha = a.Hdl;
+	nrf_modem_pollcb_t callback = Socket(ha).Callback;
+	nrf_pollfd hup = {ha, NRF_POLLIN, NRF_POLLHUP};
+	unsigned closes = s_Closes;
+
+	s_StateEvents = 0;
+	SockIntrfNetDown(true);
+	assert(!SockIntrfConnected(&a) && a.Hdl < 0 && s_StateEvents == 1);
+	callback(&hup);
+	assert(s_StateEvents == 1);
+	SockIntrfClose(&a);
+	assert(s_Closes == closes);
+	SockIntrfNetDown(true);
+	assert(s_StateEvents == 1);
+	// The modem library restart releases the handles of the stopped one
+	s_Sockets[ha].Open = false;
+}
+
+// Sockets can be opened while the modem is registered
+static void TestReady()
+{
+	s_Registered = false;
+	assert(!SockIntrfReady());
+	s_Registered = true;
+	assert(SockIntrfReady());
+}
+
 int main()
 {
+	TestReady();
+	TestNetDown();
 	TestTimeouts();
 	TestIpv4Fallback();
 	TestLookupLimits();
@@ -775,6 +852,6 @@ int main()
 	TestLocalFailures();
 	TestSecureReopen();
 	TestCredentials();
-	puts("nRF91 socket timeout, address fallback, secure setup/reopen, credentials and cleanup PASS");
+	puts("nRF91 socket readiness, end with the network, timeout, address fallback, secure setup/reopen, credentials and cleanup PASS");
 	return 0;
 }

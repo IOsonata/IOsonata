@@ -338,12 +338,9 @@ static void LteUdpEvtHandler(LTE_EVT Evt, const LteStatus_t * const pStatus)
 			break;
 
 		case LTE_EVT_MODEM_FAULT:
+			// The LTE subsystem starts the modem again, LTE_EVT_REGISTERED follows
 			SysLogPrintf(SysLogGet(), "Modem fault, restarting\r\n");
 			s_Sock.Close();
-			if (LteInit(&s_LteCfg) == false)
-			{
-				SysLogPrintf(SysLogGet(), "LTE init failed\r\n");
-			}
 			break;
 	}
 }

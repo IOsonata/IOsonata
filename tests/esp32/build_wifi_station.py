@@ -112,7 +112,7 @@ def build_example(prefix, out, flags, archive, app, mode, count):
     elif app == 'WifiHttpServer':
         expected = {'http_server.cpp'}
     else:
-        expected = {('mqtt' if app == 'MqttDemo' else 'coap') + '_generic.cpp', 'net_demo.cpp'}
+        expected = {('mqtt' if app == 'MqttDemo' else 'coap') + '_client.cpp'}
     assert {p.name for p in app_sources.values()} == expected
     config = next(c for c in ET.parse(example / '.cproject').findall('.//configuration')
                   if c.get('name') == mode)

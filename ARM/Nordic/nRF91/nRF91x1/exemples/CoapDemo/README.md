@@ -1,15 +1,14 @@
 # CoapDemo: nRF9151 DK or nRF9161 DK
 
 This project runs the new shared CoAP application in
-`exemples/net/coap_generic.cpp`. It injects a connected `DeviceIntrf *` into the existing
-IOsonata protocol client. `exemples/net/net_demo.cpp` initializes the selected
-medium, console, timer and RNG; this project's `src/board.h` contains
-configuration only. The same protocol application is used by all three target
-families.
+`exemples/net/coap_client.cpp`. The example starts the network
+`src/board.h` picks, opens its socket once `SockIntrfReady()` is true and gives
+it to the shared protocol client; `src/board.h` contains configuration only.
+The same application source runs on Ethernet, the Wi-Fi station and LTE.
 
-See the [generic protocol example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
-public peers, custom interfaces and the shared checks. The earlier LTE and
-Ethernet examples remain separate projects.
+See the [MQTT and CoAP example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
+public peers, custom interfaces and the shared checks. The LTE-only and
+Ethernet-only MQTT and CoAP examples it replaces were removed in 0.15.
 
 ## Build and connect
 
@@ -25,7 +24,7 @@ workspace import has stale source links. Each target has a project named
 imported.
 
 The nRF9151 DK and nRF9161 DK use UART0 through the interface MCU's
-**VCOM0**, RX P0.26 and TX P0.27, at **115200 baud, 8N1, no flow control**.
+**VCOM0**, RX P0.26 and TX P0.27, at **1000000 baud, 8N1, no flow control**.
 Program the selected nRF91x1 application target using the normal DK setup,
 then reset it with the console open. RTC0 trigger 0 supplies modem waits and
 trigger 1 drives the foreground application pump.
@@ -50,9 +49,10 @@ selects `CryptoRngNrfInstance()`, whose CryptoCell provider requires secure
 access. Keep the existing secure-image configuration and do not define
 `NRF_TRUSTZONE_NONSECURE` in either the library or application.
 
-`NET_DEMO_MEDIUM` selects `NET_DEMO_MEDIUM_LTE`. `NET_DEMO_APN` defaults to
-`nullptr`; set the SIM provider's APN string if required. `NET_DEMO_RAT` and
-`NET_DEMO_RAT_PREF` both select LTE-M. The SIM needs data service, DNS and
+`LTE_DEMO_RAT` selects the LTE modem. `LTE_DEMO_APN` defaults to
+`nullptr`; set the SIM provider's APN string if required. `LTE_DEMO_RAT` and
+`LTE_DEMO_RAT_PREF` both select LTE-M. After a modem fault the LTE subsystem
+starts the modem again by itself. The SIM needs data service, DNS and
 outbound access to the chosen peer. The setup code disables requested PSM,
 eDRX and RAI for these continuous protocol checks.
 
@@ -66,8 +66,8 @@ application log.
 
 Edit the settings in `src/board.h`, then rebuild the application.
 
-The defaults are a read-only confirmable GET to `coap.me:5683`, resource
-`/test`, with `COAP_DEMO_INTERVAL = 10000U`. A success is a 2.05 Content
+The defaults are a read-only confirmable GET to
+`californium.eclipseprojects.io:5683`, resource `/test`, with `COAP_DEMO_INTERVAL = 10000U`. A success is a 2.05 Content
 response with at most 1024 payload bytes; public content can change, so its
 body is not compared against a fixed string. The test uses plaintext UDP,
 with no DTLS or OSCORE.
@@ -79,18 +79,17 @@ steps and the helper setup. `COAP_DEMO_PROBING_RATE = 0U` selects the library's
 default one-byte/second rate for unanswered peers; recovery after large
 unanswered requests can therefore take longer than the minimum retry delay.
 
-Changing `NET_DEMO_MEDIUM` also requires that the selected implementation and
-its board configuration are available. It is not a runtime network selector
-for the current per-MCU socket libraries. On the LAN medium `board.h` picks
-the network interface, Ethernet with `ETHERNET_PINS` or the Wi-Fi station with
-`WIFI_DEVNO`, for the same example source; see the shared guide.
+`board.h` picks the network for the same example source: `ETHERNET_PINS`,
+`WIFI_DEVNO` (access point in `wifi_config.h`) or `LTE_DEMO_RAT`. The target
+library must have that network; it is not a runtime selector. See the shared
+guide.
 
 ## Validation
 
 Run the new host checks from the repository root:
 
 ```sh
-python3 tests/net/run_generic_demo.py --protocol coap --target nrf91x1
+python3 tests/net/run_net_clients.py --protocol coap --target nrf91x1
 ```
 
 The host checks use substitutes for hardware and do not replace an ARM
@@ -102,7 +101,7 @@ at 1 and every 10 responses through 100 each reported 2.05 Content and
 66 payload bytes. The log did not include elapsed timestamps or
 packet/retransmission statistics.
 
-The [shared guide](../../../../../../docs/network-protocol-examples.md#hardware-evidence-for-the-generic-coap-example)
+The [shared guide](../../../../../../docs/network-protocol-examples.md#hardware-evidence-for-the-coap-client-example)
 records the observed scope. The controlled-helper exercise, deliberate
 loss/recovery behavior and long-run stability are not established by this
 log. No fresh automated ARM compile/link result is claimed.

@@ -1,15 +1,14 @@
 # MqttDemo: nRF9151 DK or nRF9161 DK
 
 This project runs the new shared MQTT application in
-`exemples/net/mqtt_generic.cpp`. It injects a connected `DeviceIntrf *` into the existing
-IOsonata protocol client. `exemples/net/net_demo.cpp` initializes the selected
-medium, console, timer and RNG; this project's `src/board.h` contains
-configuration only. The same protocol application is used by all three target
-families.
+`exemples/net/mqtt_client.cpp`. The example starts the network
+`src/board.h` picks, opens its socket once `SockIntrfReady()` is true and gives
+it to the shared protocol client; `src/board.h` contains configuration only.
+The same application source runs on Ethernet, the Wi-Fi station and LTE.
 
-See the [generic protocol example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
-public peers, custom interfaces and the shared checks. The earlier LTE and
-Ethernet examples remain separate projects.
+See the [MQTT and CoAP example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
+public peers, custom interfaces and the shared checks. The LTE-only and
+Ethernet-only MQTT and CoAP examples it replaces were removed in 0.15.
 
 ## Build and connect
 
@@ -25,7 +24,7 @@ workspace import has stale source links. Each target has a project named
 imported.
 
 The nRF9151 DK and nRF9161 DK use UART0 through the interface MCU's
-**VCOM0**, RX P0.26 and TX P0.27, at **115200 baud, 8N1, no flow control**.
+**VCOM0**, RX P0.26 and TX P0.27, at **1000000 baud, 8N1, no flow control**.
 Program the selected nRF91x1 application target using the normal DK setup,
 then reset it with the console open. RTC0 trigger 0 supplies modem waits and
 trigger 1 drives the foreground application pump.
@@ -50,9 +49,10 @@ selects `CryptoRngNrfInstance()`, whose CryptoCell provider requires secure
 access. Keep the existing secure-image configuration and do not define
 `NRF_TRUSTZONE_NONSECURE` in either the library or application.
 
-`NET_DEMO_MEDIUM` selects `NET_DEMO_MEDIUM_LTE`. `NET_DEMO_APN` defaults to
-`nullptr`; set the SIM provider's APN string if required. `NET_DEMO_RAT` and
-`NET_DEMO_RAT_PREF` both select LTE-M. The SIM needs data service, DNS and
+`LTE_DEMO_RAT` selects the LTE modem. `LTE_DEMO_APN` defaults to
+`nullptr`; set the SIM provider's APN string if required. `LTE_DEMO_RAT` and
+`LTE_DEMO_RAT_PREF` both select LTE-M. After a modem fault the LTE subsystem
+starts the modem again by itself. The SIM needs data service, DNS and
 outbound access to the chosen peer. The setup code disables requested PSM,
 eDRX and RAI for these continuous protocol checks.
 
@@ -66,7 +66,7 @@ application log.
 
 Edit the settings in `src/board.h`, then rebuild the application.
 
-The defaults are `MQTT_DEMO_HOST = "test.mosquitto.org"`, TCP port `1883`
+The defaults are `MQTT_DEMO_HOST = "broker.emqx.io"`, TCP port `1883`
 and `MQTT_DEMO_INTERVAL = 10000U`. The application generates a boot-stable
 `iosnet<16-hex-suffix>` client ID and subscribes to
 `iosonata/demo/<16-hex-suffix>/echo` at QoS 1. It publishes synthetic data
@@ -78,18 +78,17 @@ changing the port to 8883 does not configure TLS or certificate authentication.
 For repeatable broker-restart tests, configure a reachable broker you control.
 The shared guide explains the expected counters and connection recovery.
 
-Changing `NET_DEMO_MEDIUM` also requires that the selected implementation and
-its board configuration are available. It is not a runtime network selector
-for the current per-MCU socket libraries. On the LAN medium `board.h` picks
-the network interface, Ethernet with `ETHERNET_PINS` or the Wi-Fi station with
-`WIFI_DEVNO`, for the same example source; see the shared guide.
+`board.h` picks the network for the same example source: `ETHERNET_PINS`,
+`WIFI_DEVNO` (access point in `wifi_config.h`) or `LTE_DEMO_RAT`. The target
+library must have that network; it is not a runtime selector. See the shared
+guide.
 
 ## Validation
 
 Run the new host checks from the repository root:
 
 ```sh
-python3 tests/net/run_generic_demo.py --protocol mqtt --target nrf91x1
+python3 tests/net/run_net_clients.py --protocol mqtt --target nrf91x1
 ```
 
 The host checks use substitutes for hardware and do not replace an ARM

@@ -44,15 +44,14 @@ header that did not yet exist.
 Set these values in `src/board.h`:
 
 ```cpp
-#define NET_DEMO_NATIVE_TLS      1
-#define NET_DEMO_TLS_SERVER_NAME "iosonata.test"
+#define MQTT_DEMO_TLS_SERVER_NAME "iosonata.test"
 #define MQTT_DEMO_HOST           "10.5.5.51"
 #define MQTT_DEMO_PORT           8883
 #define MQTT_DEMO_INTERVAL       10000U
 ```
 
 Use the PC's reachable LAN address for `MQTT_DEMO_HOST`. That address selects
-the TCP destination. `NET_DEMO_TLS_SERVER_NAME` selects SNI and the DNS name
+the TCP destination. `MQTT_DEMO_TLS_SERVER_NAME` selects TLS 1.3 of IOsonata, SNI and the DNS name
 that must match the certificate SAN; it must match `--hostname`. This separation
 allows a controlled LAN test without changing local DNS. The native verifier
 does not support IP-literal certificate identities or common-name fallback.
@@ -131,7 +130,7 @@ The exact ordering of network and clock messages depends on when the console
 connects. A successful session should include:
 
 ```text
-Generic MQTT QoS 1 echo through Ethernet
+MQTT QoS 1 echo through Ethernet
 Native TLS waiting for UTC: time <Unix seconds>
 Ethernet started, waiting for IPv4
 TLS UTC set from console
@@ -162,7 +161,7 @@ From the repository root:
 ```sh
 python3 tests/net/run_native_tls_demo.py
 python3 tests/net/run_tls_cert.py
-python3 tests/net/run_generic_demo.py
+python3 tests/net/run_net_clients.py
 python3 tests/net/run_mqtt_tls_demo.py
 ```
 
@@ -179,4 +178,4 @@ change. The earlier H753 PSK tests and nRF91 modem TLS results apply to those
 profiles. Full protocol restrictions are in
 [networking.md](../../../../../../docs/networking.md); shared application and
 medium selection are in the
-[generic example guide](../../../../../../docs/network-protocol-examples.md).
+[MQTT and CoAP example guide](../../../../../../docs/network-protocol-examples.md).

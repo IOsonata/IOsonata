@@ -1,15 +1,14 @@
 # MqttDemo: NUCLEO-H753ZI
 
 This project runs the new shared MQTT application in
-`exemples/net/mqtt_generic.cpp`. It injects a connected `DeviceIntrf *` into the existing
-IOsonata protocol client. `exemples/net/net_demo.cpp` initializes the selected
-medium, console, timer and RNG; this project's `src/board.h` contains
-configuration only. The same protocol application is used by all three target
-families.
+`exemples/net/mqtt_client.cpp`. The example starts the network
+`src/board.h` picks, opens its socket once `SockIntrfReady()` is true and gives
+it to the shared protocol client; `src/board.h` contains configuration only.
+The same application source runs on Ethernet, the Wi-Fi station and LTE.
 
-See the [generic protocol example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
-public peers, custom interfaces and the shared checks. The earlier LTE and
-Ethernet examples remain separate projects.
+See the [MQTT and CoAP example guide](../../../../../../docs/network-protocol-examples.md) for transport selection,
+public peers, custom interfaces and the shared checks. The LTE-only and
+Ethernet-only MQTT and CoAP examples it replaces were removed in 0.15.
 
 ## Build and connect
 
@@ -35,23 +34,22 @@ library supplies the MAC/DMA driver and shared lwIP socket implementation.
 The target configuration retains `STM32H753xx`, GNU C++23, no exceptions and
 no RTTI.
 
-`NET_DEMO_MEDIUM` selects `NET_DEMO_MEDIUM_LAN` and `ETHERNET_PINS` its
-Ethernet interface. The board uses LAN8742A RMII with PHY address 0 and TXD1
+`ETHERNET_PINS` selects the Ethernet interface. The board uses LAN8742A RMII with PHY address 0 and TXD1
 on **PB13**, not PG14. Assign a distinct unicast `ETHERNET_MAC_ADDR` to every
-board. `NET_DEMO_DHCP` defaults to `true`.
-For a static address, set it to `false` and configure `NET_DEMO_IP_ADDR`,
-`NET_DEMO_NETMASK`, `NET_DEMO_GATEWAY` and `NET_DEMO_DNS` for the attached LAN.
+board. `MQTT_DEMO_DHCP` defaults to `true`.
+For a static address, set it to `false` and configure `MQTT_DEMO_IP_ADDR`,
+`MQTT_DEMO_NETMASK`, `MQTT_DEMO_GATEWAY` and `MQTT_DEMO_DNS` for the attached LAN.
 Internet endpoints also require working routing and DNS.
 
 The board selects the existing `CryptoRngStm32Instance()` provider. Timer
-DevNo 9 (TIM2) and the shared IP service retain the established H753 example setup;
+DevNo 9 (TIM2, `IP_TIMER_DEVNO`) runs the shared IP service, as in the H753 web server;
 the foreground protocol pump runs every 20 milliseconds.
 
 ## Peer and protocol configuration
 
 Edit the settings in `src/board.h`, then rebuild the application.
 
-The defaults are `MQTT_DEMO_HOST = "test.mosquitto.org"`, TCP port `1883`
+The defaults are `MQTT_DEMO_HOST = "broker.emqx.io"`, TCP port `1883`
 and `MQTT_DEMO_INTERVAL = 10000U`. The application generates a boot-stable
 `iosnet<16-hex-suffix>` client ID and subscribes to
 `iosonata/demo/<16-hex-suffix>/echo` at QoS 1. It publishes synthetic data
@@ -63,18 +61,17 @@ changing the port to 8883 does not configure TLS or certificate authentication.
 For repeatable broker-restart tests, configure a reachable broker you control.
 The shared guide explains the expected counters and connection recovery.
 
-Changing `NET_DEMO_MEDIUM` also requires that the selected implementation and
-its board configuration are available. It is not a runtime network selector
-for the current per-MCU socket libraries. On the LAN medium `board.h` picks
-the network interface, Ethernet with `ETHERNET_PINS` or the Wi-Fi station with
-`WIFI_DEVNO`, for the same example source; see the shared guide.
+`board.h` picks the network for the same example source: `ETHERNET_PINS`,
+`WIFI_DEVNO` (access point in `wifi_config.h`) or `LTE_DEMO_RAT`. The target
+library must have that network; it is not a runtime selector. See the shared
+guide.
 
 ## Validation
 
 Run the new host checks from the repository root:
 
 ```sh
-python3 tests/net/run_generic_demo.py --protocol mqtt --target stm32h753
+python3 tests/net/run_net_clients.py --protocol mqtt --target stm32h753
 ```
 
 The host checks use substitutes for hardware and do not replace an ARM
