@@ -822,9 +822,10 @@ fetched or checked, so successful validation does not establish revocation
 status. `TLS_ERROR_CERTIFICATE` and `Tls::CertificateError()` report chain
 verification failures separately from TLS record/protocol errors.
 
-The new
-[MqttCertDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttCertDemo/README.md)
-project runs the unchanged shared MQTT protocol over this TLS profile and
+The H753
+[MqttTlsDemo](../ARM/ST/STM32H7xx/STM32H753/exemples/MqttTlsDemo/README.md)
+project, named `MqttCertDemo` before 0.15, runs the unchanged shared MQTT
+protocol over this TLS profile and
 H753 Ethernet TCP. The MQTT client example pumps TLS in the foreground and waits
 for authentication before MQTT initialization. It uses a generated local
 P-256 CA/server certificate and runtime UTC provisioning through the physical
@@ -982,8 +983,8 @@ checkout (UECC_ROOT overrides its path). It uses an OpenSSL TLS 1.3 PSK-DHE
 endpoint forwarding to Mosquitto, because the tested Mosquitto 2.0.18 PSK
 listener does not accept TLS 1.3. This is a host test, not a production proxy.
 
-MQTT over Ethernet, Wi-Fi and LTE runs in the MqttDemo, MqttTlsDemo and
-MqttCertDemo projects of `exemples/net/mqtt_client.cpp`, described in the
+MQTT over Ethernet, Wi-Fi and LTE runs in the MqttDemo and MqttTlsDemo
+projects of `exemples/net/mqtt_client.cpp`, described in the
 [MQTT and CoAP example guide](network-protocol-examples.md). The MQTT test
 that H753 EthernetTcpDemo had, plaintext or over TLS 1.3 PSK, was removed in
 0.15; its hardware results are recorded below. Both nRF9160 and nRF91x1

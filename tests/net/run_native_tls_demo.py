@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 I-SYST inc.
-"""Host checks for MqttCertDemo provisioning, setup, and MQTT startup ordering.
+"""Host checks for the H753 MqttTlsDemo provisioning, setup, and MQTT startup ordering.
 
 Uses the real shared example sources with hardware and TLS-state substitutes.
 Cryptographic interoperability/error tests are in run_tls_cert.py. No ARM
@@ -21,7 +21,7 @@ import run_net_clients as clients
 
 ROOT = clients.ROOT
 UECC = Path(os.environ.get('UECC_ROOT', ROOT / 'micro-ecc'))
-PROJECT = ROOT / 'ARM/ST/STM32H7xx/STM32H753/exemples/MqttCertDemo'
+PROJECT = ROOT / 'ARM/ST/STM32H7xx/STM32H753/exemples/MqttTlsDemo'
 
 
 def run(command, **kwargs):
@@ -169,7 +169,7 @@ def main():
 		provision(tmp)
 		run(['g++', *clients.BASE_FLAGS, *flags, '-fsyntax-only',
 			str(ROOT / 'exemples/net/net_demo_tls_trust.cpp')])
-		print('MqttCertDemo actual board host syntax, with and without trust header PASS', flush=True)
+		print('H753 MqttTlsDemo actual board host syntax, with and without trust header PASS', flush=True)
 		for target in ('nrf9160', 'nrf91x1', 'esp32c6'):
 			board = ROOT / clients.TARGETS[target] / 'exemples/MqttDemo/src'
 			flags = clients.board_flags(tmp, board, target)

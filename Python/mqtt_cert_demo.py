@@ -19,7 +19,7 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_HEADER = ROOT / 'ARM/ST/STM32H7xx/STM32H753/exemples/MqttCertDemo/src/net_demo_tls_trust_generated.h'
+DEFAULT_HEADER = ROOT / 'ARM/ST/STM32H7xx/STM32H753/exemples/MqttTlsDemo/src/net_demo_tls_trust_generated.h'
 
 
 def openssl(*arguments):
@@ -121,7 +121,7 @@ def prepare(args):
 	print('Created local P-256 CA and server credentials in ' + str(output))
 	print('Public firmware trust header: ' + str(header))
 	print('Set MQTT_DEMO_TLS_SERVER_NAME to "' + args.hostname + '" and MQTT_DEMO_HOST to the PC LAN address.')
-	print('Build the library, then clean/rebuild MqttCertDemo after generating the header.')
+	print('Build the library, then clean/rebuild MqttTlsDemo after generating the header.')
 	print('Start as the same ordinary user: mosquitto -c ' + str(output / 'mosquitto.conf') + ' -v')
 
 

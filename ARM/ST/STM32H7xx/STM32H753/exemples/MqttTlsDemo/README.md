@@ -1,8 +1,9 @@
-# MqttCertDemo: native TLS certificates on NUCLEO-H753ZI
+# MqttTlsDemo: native TLS 1.3 on NUCLEO-H753ZI
 
 This new project runs the shared MQTT QoS 1 application over the shared native
 TLS 1.3 client and an Ethernet TCP socket. The same MQTT application is used by
-`MqttDemo` and the nRF91 modem `MqttTlsDemo`. The selected interface is injected
+`MqttDemo`, and by the nRF91 `MqttTlsDemo` over the TLS of the modem. This
+project was named `MqttCertDemo` before 0.15. The selected interface is injected
 after its TLS handshake completes. No MQTT packet or verified-peer message is
 sent before server authentication succeeds.
 
@@ -75,7 +76,7 @@ The options are described in the
 Import these IOcomposer projects:
 
 1. `ARM/ST/STM32H7xx/STM32H753/lib/ioc`, named `IOsonata_STM32H753`.
-2. `ARM/ST/STM32H7xx/STM32H753/exemples/MqttCertDemo/ioc`, named `MqttCertDemo`.
+2. `ARM/ST/STM32H7xx/STM32H753/exemples/MqttTlsDemo/ioc`, named `MqttTlsDemo`.
 
 Build the library first, then this application with matching Debug or Release
 configurations. Refresh an older library import so that `src/net/tls.cpp` and
@@ -173,8 +174,8 @@ startup, connection loss, and MQTT initialization after transport readiness.
 TLS state is scripted in that setup test; `run_tls_cert.py` exercises the real
 TLS/X.509 implementation and crypto against independent local peers.
 
-No fresh ARM compile/link or MqttCertDemo hardware result is recorded for this
-change. The earlier H753 PSK tests and nRF91 modem TLS results apply to those
+No fresh ARM compile/link or hardware result of this project is recorded for
+this change. The earlier H753 PSK tests and nRF91 modem TLS results apply to those
 profiles. Full protocol restrictions are in
 [networking.md](../../../../../../docs/networking.md); shared application and
 medium selection are in the
