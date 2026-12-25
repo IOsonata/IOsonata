@@ -29,8 +29,8 @@ link by itself, as an Ethernet driver does.
    Open **1000000 baud, 8N1**, program using the normal C6 Direct Boot procedure
    and reset. This project uses UART0, not USB CDC.
 
-The default peer is `coap.me:5683/test`, with read-only GET every ten
-seconds. This is plaintext UDP; the example does not enable DTLS or OSCORE.
+The default peer is `californium.eclipseprojects.io:5683/test`, with read-only
+GET every ten seconds. This is plaintext UDP; the example does not enable DTLS or OSCORE.
 Expected progress is `Wi-Fi started, waiting for IPv4`, `Wi-Fi IPv4`, then
 `CoAP public GET checked 1 code=2.05 ... failures=0`.
 

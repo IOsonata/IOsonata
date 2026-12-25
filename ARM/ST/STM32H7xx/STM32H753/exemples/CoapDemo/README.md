@@ -49,8 +49,8 @@ the foreground protocol pump runs every 20 milliseconds.
 
 Edit the settings in `src/board.h`, then rebuild the application.
 
-The defaults are a read-only confirmable GET to `coap.me:5683`, resource
-`/test`, with `COAP_DEMO_INTERVAL = 10000U`. A success is a 2.05 Content
+The defaults are a read-only confirmable GET to
+`californium.eclipseprojects.io:5683`, resource `/test`, with `COAP_DEMO_INTERVAL = 10000U`. A success is a 2.05 Content
 response with at most 1024 payload bytes; public content can change, so its
 body is not compared against a fixed string. The test uses plaintext UDP,
 with no DTLS or OSCORE.

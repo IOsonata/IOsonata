@@ -1166,8 +1166,9 @@ same exercise with `COAP_DEMO_PUBLIC_TEST = 0`.
 The nRF91 [CoapDemo](../ARM/Nordic/nRF91/nRF9160/exemples/CoapDemo/README.md)
 runs `exemples/net/coap_client.cpp`, the same source as on Ethernet and Wi-Fi,
 over the modem UDP socket. `COAP_DEMO_PUBLIC_TEST = 1` sends read-only CON GET
-requests to `coap.me:5683/test`; this public client-test service is described
-at [coap.me/about](https://coap.me/about). It checks 2.05 Content and reports
+requests to `californium.eclipseprojects.io:5683/test`, the public Californium
+server of the Eclipse IoT sandbox; coap.me, the earlier default, did not
+answer on UDP 5683 on December 25, 2026. It checks 2.05 Content and reports
 the payload length without requiring a fixed public response body. This checks
 DNS/UDP/CoAP reachability and does not replace the full helper exercise.
 

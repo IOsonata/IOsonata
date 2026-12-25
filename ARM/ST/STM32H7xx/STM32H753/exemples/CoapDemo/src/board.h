@@ -41,7 +41,7 @@
 
 // Public read-only GET. Select 0 and a reachable helper for the full exercise.
 #define COAP_DEMO_PUBLIC_TEST	1
-#define COAP_DEMO_HOST			"coap.me"
+#define COAP_DEMO_HOST			"californium.eclipseprojects.io"
 #define COAP_DEMO_RESOURCE		"test"
 #define COAP_DEMO_PORT			5683
 #define COAP_DEMO_INTERVAL		10000U

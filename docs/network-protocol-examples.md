@@ -565,16 +565,19 @@ All supplied targets default to a public read-only profile:
 
 ```cpp
 #define COAP_DEMO_PUBLIC_TEST 1
-#define COAP_DEMO_HOST "coap.me"
+#define COAP_DEMO_HOST "californium.eclipseprojects.io"
 #define COAP_DEMO_RESOURCE "test"
 #define COAP_DEMO_PORT 5683
 #define COAP_DEMO_INTERVAL 10000U
 #define COAP_DEMO_PROBING_RATE 0U
 ```
 
-The [coap.me service](https://coap.me/about) publishes a public client-test
-server. This profile sends a confirmable GET with Uri-Host and one Uri-Path
-segment. `COAP_DEMO_RESOURCE` contains that single raw segment, without a
+The Eclipse IoT sandbox runs this public Californium CoAP server for testing
+clients ([iot.eclipse.org sandboxes](https://iot.eclipse.org/projects/sandboxes/)).
+The earlier default, [coap.me](https://coap.me/about), answered "port
+unreachable" on UDP 5683 on December 25, 2026; set `COAP_DEMO_HOST` back to
+`"coap.me"` once it answers again. This profile sends a confirmable GET with
+Uri-Host and one Uri-Path segment. `COAP_DEMO_RESOURCE` contains that single raw segment, without a
 leading slash, URL scheme, query or fragment. It must contain 1..255 bytes and
 must not be `.` or `..`.
 
@@ -672,8 +675,17 @@ QoS 1 echo after a start, a return and a radio-off test.
 the sampler as substitutes, and three source mutants fail it. ESP32-C6, C61, C5
 and C3 `MqttDemo` and `CoapDemo` link with the GNU toolchain, and LPC54628 ones
 with the ARM toolchain (`tests/lpc/peripheral_link.py`); the STM32H753 and
-nRF91 projects compile with the ARM toolchain. No board run of the new
-structure is recorded yet; the C61 and C5 have no board to run on. The records below were made with the earlier `net_demo.cpp` structure.
+nRF91 projects compile with the ARM toolchain. The C61 and C5 have no board
+to run on.
+
+First board runs of the new structure, ESP32-C6 on Wi-Fi, December 25, 2026:
+`MqttDemo` printed its client ID after `Wi-Fi IPv4 192.168.18.131`, subscribed
+on `test.mosquitto.org:1883` and checked its first QoS 1 echo with
+`failures=0`. `CoapDemo` timed out against coap.me (error 5, `COAP_ERROR_TIMEOUT`);
+from the same network `aiocoap-client coap://coap.me/test` got "port not open",
+so that server was not answering. Against `californium.eclipseprojects.io:5683`
+it checked a 2.05 response of 62 bytes and printed `CoAP public GET smoke test
+verified`. These are the first CoAP exchanges over lwIP UDP on a board. The records below were made with the earlier `net_demo.cpp` structure.
 
 Run the example checks from the repository root:
 
