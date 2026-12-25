@@ -58,7 +58,9 @@ peer rate controls across transport recovery.
 December 25, 2026, radio RNG: 30 public GET checks with `failures=0` on
 `californium.eclipseprojects.io:5683`, and all eight helper steps against
 `Python/coap_server.py` on the same subnet, with recovery after the server was
-stopped and started. coap.me did not answer that day. See the
+stopped and started. A second helper run reached 70 exchanges with
+`failures=0`, through all four payload sizes up to 900 bytes. coap.me did not
+answer that day. See the
 [guide](../../../../../../docs/network-protocol-examples.md#validation-status).
 
 ## Connection recovery and board acceptance
