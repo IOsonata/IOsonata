@@ -24,7 +24,7 @@ CORE = {'ResetEntry.c', 'iatomic.c', 'timer.cpp', 'timer_esp32.cpp',
         'system_clock_esp32.c', 'system_lfclock_esp32.c', 'system_esp32c6.c',
         'system_esp32_pcr.c', 'system_power_esp32.c', 'system_sleep_esp32c6.c',
         'app_evt_handler.cpp', 'app_run.cpp', 'app_wait.cpp', 'syslog.cpp',
-        'phy_esp32.cpp', 'isha1.c', 'uECC.c', 'ip_lwip.cpp', 'mqtt.cpp', 'coap.cpp',
+        'phy_esp32.cpp', 'isha1.c', 'uECC.c', 'ip_lwip.cpp', 'mqtt.cpp', 'coap.cpp', 'tls.cpp',
         'http_server.cpp', 'spi.cpp', 'spi_esp32.cpp', 'led_ws2812.cpp'}
 
 
@@ -67,7 +67,7 @@ def main():
     parser.add_argument('--prefix', default='riscv-none-elf-')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--examples', nargs='+',
-                        choices=('WifiStationDemo', 'MqttDemo', 'CoapDemo', 'WifiHttpServer'),
+                        choices=('WifiStationDemo', 'MqttDemo', 'MqttTlsDemo', 'CoapDemo', 'WifiHttpServer'),
                         default=['WifiStationDemo'])
     args = parser.parse_args()
     # The examples link the PHY archive and the ROM maps that install_esp32_ble.py installs
@@ -111,6 +111,8 @@ def build_example(prefix, out, flags, archive, app, mode, count):
         expected = {'wifi_station_demo.cpp'}
     elif app == 'WifiHttpServer':
         expected = {'http_server.cpp'}
+    elif app == 'MqttTlsDemo':
+        expected = {'mqtt_client.cpp', 'net_demo_tls_trust.cpp'}
     else:
         expected = {('mqtt' if app == 'MqttDemo' else 'coap') + '_client.cpp'}
     assert {p.name for p in app_sources.values()} == expected
@@ -169,8 +171,10 @@ def build_example(prefix, out, flags, archive, app, mode, count):
                 required.append('WifiConnect')
             else:
                 required.append('Esp32WifiStationConnect')
-            if app in ('MqttDemo', 'CoapDemo'):
-                required += ['SockIntrfInit', 'MqttInit' if app == 'MqttDemo' else 'CoapInit']
+            if app in ('MqttDemo', 'MqttTlsDemo', 'CoapDemo'):
+                required += ['SockIntrfInit', 'CoapInit' if app == 'CoapDemo' else 'MqttInit']
+            if app == 'MqttTlsDemo':
+                required.append('TlsInit')
         for symbol in required:
             assert re.search(r' T ' + symbol + r'(\(.*\))?$', symbols, re.M), symbol
         run([prefix + 'objcopy', '-O', 'binary', elf, elf.with_suffix('.bin')])

@@ -33,7 +33,8 @@ The default peer is `broker.emqx.io:1883`. The application generates
 one random client ID and topic per boot, subscribes at QoS 1 and checks both
 the broker's PUBACK and the matching echo. It sends synthetic data every ten
 seconds. Set `MQTT_DEMO_HOST` and `MQTT_DEMO_PORT` for a local broker if preferred.
-TCP carries plaintext MQTT in this example; it does not enable TLS.
+MQTT runs in plaintext over TCP in this example;
+[MqttTlsDemo](../MqttTlsDemo/README.md) is the same example over TLS 1.3.
 
 Expected progress is `Wi-Fi started, waiting for IPv4`, `Wi-Fi IPv4`, `MQTT subscribed`, then
 `MQTT QoS 1 echo checked 1, failures=0`. Later checks print every ten echoes.

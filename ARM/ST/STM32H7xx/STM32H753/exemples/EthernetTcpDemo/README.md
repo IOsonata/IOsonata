@@ -94,7 +94,7 @@ logged by the board; keys and decrypted record buffers are not logged.
 ## MQTT and CoAP
 
 MQTT and CoAP over this Ethernet port run in the examples shared with Wi-Fi and
-LTE: [MqttDemo](../MqttDemo/README.md), [MqttCertDemo](../MqttCertDemo/README.md)
+LTE: [MqttDemo](../MqttDemo/README.md), [MqttTlsDemo](../MqttTlsDemo/README.md)
 (TLS 1.3 with certificates) and [CoapDemo](../CoapDemo/README.md). The MQTT
 test that ran here, plaintext or over this TLS 1.3 PSK profile, was removed in
 0.15. Its hardware records stay in

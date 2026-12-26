@@ -1,21 +1,18 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version='1.0' encoding='UTF-8'?>
 <projectDescription>
-	<name>MqttCertDemo</name>
-	<comment></comment>
-	<projects>
-	</projects>
+	<name>MqttTlsDemo</name>
+	<comment>ESP32-C5 MQTT client over TLS 1.3 through Wi-Fi</comment>
+	<projects />
 	<buildSpec>
 		<buildCommand>
 			<name>org.eclipse.cdt.managedbuilder.core.genmakebuilder</name>
 			<triggers>clean,full,incremental,</triggers>
-			<arguments>
-			</arguments>
+			<arguments />
 		</buildCommand>
 		<buildCommand>
 			<name>org.eclipse.cdt.managedbuilder.core.ScannerConfigBuilder</name>
-			<triggers>full,incremental,</triggers>
-			<arguments>
-			</arguments>
+			<triggers>clean,full,incremental,</triggers>
+			<arguments />
 		</buildCommand>
 	</buildSpec>
 	<natures>
@@ -34,6 +31,11 @@
 			<name>src/board.h</name>
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/src/board.h</locationURI>
+		</link>
+		<link>
+			<name>src/wifi_config.h</name>
+			<type>1</type>
+			<locationURI>PARENT-1-PROJECT_LOC/src/wifi_config.h</locationURI>
 		</link>
 		<link>
 			<name>src/mqtt_client.cpp</name>
