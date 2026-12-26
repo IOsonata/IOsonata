@@ -1,12 +1,13 @@
 /**-------------------------------------------------------------------------
 @example main.cpp
 
-@brief Thingy:91 X nPM1300 PMIC test.
+@brief Thingy:91 X and WildThing51 nPM1300 PMIC test.
 
 The default test is board-safe: it attaches without changing charger or
 regulator state, configures only the NTC ADC selector, then reports PMIC,
 battery-voltage, current, temperature, SOC, BUCK, load-switch and board GPIO status.
 Fuel gauging uses the LP803448 model for the original Thingy:91 X battery.
+WildThing51 reports PMIC and regulator status without configuring a battery.
 Programming tests are compile-time guarded and disabled by default.
 
 @license
@@ -37,12 +38,20 @@ SOFTWARE.
 #include "coredev/i2c.h"
 #include "coredev/uart.h"
 #include "idelay.h"
+
+#include "board.h"
+
+#if NPM1300_TEST_BATTERY_MODEL
 #include "pwrmgnt/pm_npm1300_fuel.h"
 #include "coredev/timer.h"
 #include "lp803448_model.h"
-
-#include "board.h"
 #include "thingy91x_board.h"
+#else
+#include "pwrmgnt/pm_npm1300.h"
+#if NPM1300_TEST_PROGRAM_CHARGER || NPM1300_TEST_PROGRAM_RAILS
+#error "WildThing51 charger and rail programming requires board-specific settings"
+#endif
+#endif
 
 #define UART_FIFO_SIZE	CFIFO_MEMSIZE(256)
 
@@ -98,6 +107,7 @@ static const I2CCfg_t s_I2cCfg = {
 	.EvtCB = NULL,
 };
 
+#if NPM1300_TEST_BATTERY_MODEL
 static const BatProfile_t s_BatteryProfile = {
 	.OpVolt = 3700,
 	.ChrgVolt = 4200,
@@ -107,11 +117,16 @@ static const BatProfile_t s_BatteryProfile = {
 };
 
 static const TimerCfg_t s_TimerCfg = {0, TIMER_CLKSRC_DEFAULT, 32768, 7, NULL, false};
+#endif
 
 UART g_Uart;
 I2C g_I2c;
+#if NPM1300_TEST_BATTERY_MODEL
 PmnPM1300FuelGauge g_Pmic;
 Timer g_SampleTimer;
+#else
+PmnPM1300 g_Pmic;
+#endif
 
 static void PrintStatus()
 {
@@ -123,11 +138,13 @@ static void PrintStatus()
 	uint8_t voltageCode;
 	uint8_t buckStatus;
 	uint8_t ldswStatus;
+#if NPM1300_TEST_BATTERY_MODEL
 	int32_t batteryMv;
 	int32_t temperature;
 	bool npm6001Ready;
 	int32_t currentUa;
 	uint16_t level;
+#endif
 
 	if (!g_Pmic.ReadStatus(charger, chargerErrors, vbus, ntc, resetCause))
 	{
@@ -135,14 +152,17 @@ static void PrintStatus()
 		return;
 	}
 
+#if NPM1300_TEST_BATTERY_MODEL
 	batteryMv = g_Pmic.Voltage();
 	temperature = g_Pmic.Temperature();
 	currentUa = g_Pmic.Current();
 	level = g_Pmic.Level();
+#endif
 
 	g_Uart.printf("charger=0x%02x errors=0x%02x vbus=0x%02x ntc=0x%02x reset=0x%02x\r\n",
 		(unsigned)charger, (unsigned)chargerErrors, (unsigned)vbus,
 		(unsigned)ntc, (unsigned)resetCause);
+#if NPM1300_TEST_BATTERY_MODEL
 	g_Uart.printf("VBAT=%ld mV temp=%ld dC battery_state=%u level=%u charging=%u\r\n",
 		(long)batteryMv, (long)temperature, (unsigned)g_Pmic.BatteryState(),
 		(unsigned)g_Pmic.Level(), g_Pmic.Charging() ? 1U : 0U);
@@ -155,6 +175,7 @@ static void PrintStatus()
 		g_Uart.printf("SOC=%u.%u%%\r\n", level / 10U, level % 10U);
 	else
 		g_Uart.printf("SOC unavailable\r\n");
+#endif
 
 	if (g_Pmic.ReadBuckStatus(0, voltageCode, buckStatus))
 		g_Uart.printf("BUCK1 code=%u status=0x%02x\r\n",
@@ -164,23 +185,27 @@ static void PrintStatus()
 			(unsigned)voltageCode, (unsigned)buckStatus);
 	if (g_Pmic.ReadLoadSwitchStatus(ldswStatus))
 		g_Uart.printf("LDSW status=0x%02x\r\n", (unsigned)ldswStatus);
+#if NPM1300_TEST_BATTERY_MODEL
 	if (Thingy91XNpm6001Ready(g_Pmic, npm6001Ready))
 		g_Uart.printf("GPIO4 nPM6001_READY=%u\r\n", npm6001Ready ? 1U : 0U);
+#endif
 }
 
 int main()
 {
+#if NPM1300_TEST_BATTERY_MODEL
 	bool fuelStarted;
 	FuelGaugeCfg_t fuelCfg = {
 		NPM1300_I2C_7BITS_ADDR,
 		s_BatteryProfile,
 		NULL
 	};
+#endif
 
 	if (!g_Uart.Init(s_UartCfg))
 		return 1;
 
-	g_Uart.printf("Thingy:91 X nPM1300 test\r\n");
+	g_Uart.printf(NPM1300_TEST_BOARD_NAME " nPM1300 test\r\n");
 
 	if (!g_I2c.Init(s_I2cCfg))
 	{
@@ -188,7 +213,11 @@ int main()
 		return 1;
 	}
 
+#if NPM1300_TEST_BATTERY_MODEL
 	if (!g_Pmic.Init(fuelCfg, &g_I2c, &g_Pmic))
+#else
+	if (!g_Pmic.Init(&g_I2c))
+#endif
 	{
 		g_Uart.printf("nPM1300 initialization failed\r\n");
 		return 1;
@@ -212,6 +241,7 @@ int main()
 	}
 #endif
 
+#if NPM1300_TEST_BATTERY_MODEL
 	if (!g_SampleTimer.Init(s_TimerCfg) || !g_SampleTimer.Enable())
 	{
 		g_Uart.printf("Sample timer initialization failed\r\n");
@@ -219,15 +249,18 @@ int main()
 	}
 
 	fuelStarted = g_Pmic.StartFuelGauge(battery_model, g_SampleTimer.mSecond());
+#endif
 	PrintStatus();
 
 	while (1)
 	{
 		msDelay(1000);
+#if NPM1300_TEST_BATTERY_MODEL
 		if (!fuelStarted)
 			fuelStarted = g_Pmic.StartFuelGauge(battery_model, g_SampleTimer.mSecond());
 		else
 			g_Pmic.UpdateFuelGauge(g_SampleTimer.mSecond());
+#endif
 		PrintStatus();
 	}
 

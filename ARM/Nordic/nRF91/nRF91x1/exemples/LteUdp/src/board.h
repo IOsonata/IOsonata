@@ -37,12 +37,28 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_wildthing51.h"
+
 #include "coredev/iopincfg.h"
 
 #define LTE_UDP_HOST		"echo.u-blox.com"
 #define LTE_UDP_PORT		7
 #define LTE_UDP_RAI			0
 
+#if defined(BOARD) && BOARD == WILDTHING51
+#define UART_DEVNO	WILDTHING51_UART_DEVNO
+#define UART_RX_PORT	WILDTHING51_UART_RX_PORT
+#define UART_RX_PIN	WILDTHING51_UART_RX_PIN
+#define UART_RX_PINOP	WILDTHING51_UART_RX_PINOP
+#define UART_TX_PORT	WILDTHING51_UART_TX_PORT
+#define UART_TX_PIN	WILDTHING51_UART_TX_PIN
+#define UART_TX_PINOP	WILDTHING51_UART_TX_PINOP
+#define UART_PINS	WILDTHING51_UART_PINS_CFG
+#define UART_FLOWCTRL	UART_FLWCTRL_NONE
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	115200
+#endif
+#else
 // Console, UART0 to the interface MCU (VCOM0)
 #define UART_DEVNO			0
 #define UART_RX_PORT		0
@@ -51,6 +67,7 @@ SOFTWARE.
 #define UART_TX_PORT		0
 #define UART_TX_PIN			27
 #define UART_TX_PINOP		1
+#endif
 
 // Timer of the modem waits and of the send interval. The Bluetooth host
 // over the HCI link has no timer of its own.

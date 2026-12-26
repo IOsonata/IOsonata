@@ -37,10 +37,19 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_wildthing51.h"
+
 #include "coredev/iopincfg.h"
 
 // Define NRF91X1_DK in the project settings to use the DK pin map.
-#if defined(NRF91X1_DK)
+#if defined(BOARD) && BOARD == WILDTHING51
+#define UART_RX_PIN	WILDTHING51_UART_RX_PIN
+#define UART_TX_PIN	WILDTHING51_UART_TX_PIN
+#define WAKE_BUT_PIN	WILDTHING51_BUT1_PIN
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	115200
+#endif
+#elif defined(NRF91X1_DK)
 #define UART_RX_PIN			26
 #define UART_TX_PIN			27
 #define WAKE_BUT_PIN		8

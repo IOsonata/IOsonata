@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file board.h
 
-@brief Thingy:91 X board definitions for nPM1300 test.
+@brief Thingy:91 X and WildThing51 board definitions for nPM1300 test.
 
 @license
 MIT License
@@ -29,6 +29,28 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_wildthing51.h"
+
+#if defined(BOARD) && BOARD == WILDTHING51
+#define UART_DEVNO	WILDTHING51_UART_DEVNO
+#define UART_RX_PORT	WILDTHING51_UART_RX_PORT
+#define UART_RX_PIN	WILDTHING51_UART_RX_PIN
+#define UART_RX_PINOP	WILDTHING51_UART_RX_PINOP
+#define UART_TX_PORT	WILDTHING51_UART_TX_PORT
+#define UART_TX_PIN	WILDTHING51_UART_TX_PIN
+#define UART_TX_PINOP	WILDTHING51_UART_TX_PINOP
+#define UART_PINS	WILDTHING51_UART_PINS_CFG
+#define UART_FLOWCTRL	UART_FLWCTRL_NONE
+#define I2C_DEVNO	WILDTHING51_PMIC_I2C_DEVNO
+#define I2C_SDA_PORT	WILDTHING51_PMIC_SDA_PORT
+#define I2C_SDA_PIN	WILDTHING51_PMIC_SDA_PIN
+#define I2C_SDA_PINOP	WILDTHING51_PMIC_SDA_PINOP
+#define I2C_SCL_PORT	WILDTHING51_PMIC_SCL_PORT
+#define I2C_SCL_PIN	WILDTHING51_PMIC_SCL_PIN
+#define I2C_SCL_PINOP	WILDTHING51_PMIC_SCL_PINOP
+#define NPM1300_TEST_BATTERY_MODEL	0
+#define NPM1300_TEST_BOARD_NAME	"WildThing51"
+#else
 #define UART_DEVNO					0
 #define UART_RX_PORT				0
 #define UART_RX_PIN					0
@@ -44,6 +66,9 @@ SOFTWARE.
 #define I2C_SCL_PORT				0
 #define I2C_SCL_PIN					8
 #define I2C_SCL_PINOP				1
+#define NPM1300_TEST_BATTERY_MODEL	1
+#define NPM1300_TEST_BOARD_NAME	"Thingy:91 X"
+#endif
 
 
 /* Destructive programming is disabled for the board-safe default test. */

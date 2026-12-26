@@ -37,8 +37,21 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_wildthing51.h"
+
 #include "coredev/iopincfg.h"
 
+#if defined(BOARD) && BOARD == WILDTHING51
+#define UART_DEVNO	WILDTHING51_UART_DEVNO
+#define UART_RX_PORT	WILDTHING51_UART_RX_PORT
+#define UART_RX_PIN	WILDTHING51_UART_RX_PIN
+#define UART_RX_PINOP	WILDTHING51_UART_RX_PINOP
+#define UART_TX_PORT	WILDTHING51_UART_TX_PORT
+#define UART_TX_PIN	WILDTHING51_UART_TX_PIN
+#define UART_TX_PINOP	WILDTHING51_UART_TX_PINOP
+#define UART_PINS	WILDTHING51_UART_PINS_CFG
+#define UART_FLOWCTRL	UART_FLWCTRL_NONE
+#else
 // Console, UART0, the SysLog output. P0.8 and P0.6 go to the interface MCU
 // VCOM0 on the nRF52840 DK.
 #define UART_DEVNO			0
@@ -48,6 +61,7 @@ SOFTWARE.
 #define UART_TX_PORT		0
 #define UART_TX_PIN			6
 #define UART_TX_PINOP		1
+#endif
 
 // System OFF console: use legacy UART polling so TX can be drained
 // synchronously before the peripheral and clock stop.
@@ -55,10 +69,16 @@ SOFTWARE.
 #define POWER_DEMO_UART_DMA	false
 #define POWER_DEMO_UART_OFF	1
 
+#if defined(BOARD) && BOARD == WILDTHING51
+#define WAKE_BUT_PORT	WILDTHING51_BUT1_PORT
+#define WAKE_BUT_PIN	WILDTHING51_BUT1_PIN
+#define WAKE_BUT_PINOP	WILDTHING51_BUT1_PINOP
+#else
 // Wake up button, to ground
 #define WAKE_BUT_PORT		0
 #define WAKE_BUT_PIN		11
 #define WAKE_BUT_PINOP		0
+#endif
 #define WAKE_BUT_SYSTEM_OFF	1
 
 // Sample preserved across the System OFF wake reset.

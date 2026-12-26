@@ -5,14 +5,20 @@
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_wildthing51.h"
+
 #include "coredev/iopincfg.h"
 #include "net_demo_tls_ca.h"
 
+#if defined(BOARD) && BOARD == WILDTHING51
+#define UART_PINS	WILDTHING51_UART_PINS_CFG
+#else
 // nRF9151 DK / nRF9161 DK: UART0 through VCOM0, 1000000 baud, 8N1.
 #define UART_PINS { \
 	{0, 26, 1, IOPINDIR_INPUT, IOPINRES_PULLUP, IOPINTYPE_NORMAL}, \
 	{0, 27, 1, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 }
+#endif
 
 #define UART_DEVNO					0
 #define LTE_TIMER_DEVNO				0

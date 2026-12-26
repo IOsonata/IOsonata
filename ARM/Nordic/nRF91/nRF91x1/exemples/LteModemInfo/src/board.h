@@ -37,10 +37,18 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_wildthing51.h"
+
 #include "coredev/iopincfg.h"
 
 // Define THINGY91X for its USB bridge. The DK uses VCOM0.
-#if defined(THINGY91X)
+#if defined(BOARD) && BOARD == WILDTHING51
+#define UART_RX_PIN	WILDTHING51_UART_RX_PIN
+#define UART_TX_PIN	WILDTHING51_UART_TX_PIN
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	115200
+#endif
+#elif defined(THINGY91X)
 #define UART_RX_PIN			0
 #define UART_TX_PIN			1
 #ifndef UART_BAUDRATE
