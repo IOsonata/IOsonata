@@ -20,6 +20,11 @@ the address (IP_TIMER_DEVNO). On LTE the subsystem attaches and restarts the
 modem after a fault (LTE_TIMER_DEVNO). The UDP endpoint opens once
 SockIntrfReady is true; the network ends it at a loss.
 
+Optional PMIC setup is in main(), before the modem or network starts.
+board.h selects PMIC_DEV, PMIC_I2C_DEVNO, PMIC_I2C_PINS and PMIC_CFG.
+PMIC_INPUT_CURRENT_MA optionally calls the selected driver's
+SetInputCurrentLimit(). Boards without PMIC_DEV omit the setup.
+
 @author	Hoang Nguyen Hoan
 @date	Dec. 24, 2026
 
@@ -59,6 +64,11 @@ SOFTWARE.
 #include "net/sock_intrf.h"
 #include "syslog.h"
 #include "board.h"
+
+#ifdef PMIC_DEV
+#include "coredev/i2c.h"
+#endif
+
 // The board picks the network. The rest of the example is the same for all.
 #if defined(WIFI_DEVNO)
 #include "net/ip.h"
@@ -152,6 +162,31 @@ static const UARTCfg_t s_UartCfg = {
 	.pTxMem = s_UartTxMem,
 	.bDMAMode = false,
 };
+
+#ifdef PMIC_DEV
+// Optional power management, selected and configured by this example's board.h.
+static const IOPinCfg_t s_PmicI2cPins[] = PMIC_I2C_PINS;
+static const I2CCfg_t s_PmicI2cCfg = {
+	.DevNo = PMIC_I2C_DEVNO,
+	.Type = I2CTYPE_STANDARD,
+	.Mode = I2CMODE_MASTER,
+	.pIOPinMap = s_PmicI2cPins,
+	.NbIOPins = sizeof(s_PmicI2cPins) / sizeof(s_PmicI2cPins[0]),
+	.Rate = 100000,
+	.MaxRetry = 5,
+	.AddrType = I2CADDR_TYPE_NORMAL,
+	.NbSlaveAddr = 0,
+	.SlaveAddr = {0,},
+	.bDmaEn = true,
+	.bIntEn = false,
+	.IntPrio = IRQ_PRIO_LOW,
+	.EvtCB = nullptr,
+};
+static const PwrMgntCfg_t s_PmicCfg = PMIC_CFG;
+static I2C s_PmicI2c;
+static PMIC_DEV s_Pmic;
+#endif
+
 alignas(4) static uint8_t s_LogMem[SYSLOG_MEMSIZE(16, 192)];
 static const SysLogCfg_t s_LogCfg = {
 	.pMem = s_LogMem,
@@ -734,6 +769,33 @@ int main()
 	s_Uart.Init(s_UartCfg);
 	SysLogInit(SysLogGet(), &s_LogCfg, (DevIntrf_t *)s_Uart, 0, nullptr, 0);
 	SysLogPrintf(SysLogGet(), "CoAP over %s UDP\r\n", s_NetName);
+
+#ifdef PMIC_DEV
+	// Complete power setup before any modem or network initialization.
+	if (!s_PmicI2c.Init(s_PmicI2cCfg))
+	{
+		SysLogPrintf(SysLogGet(), "PMIC I2C initialization failed; application stopped\r\n");
+		return 1;
+	}
+	// Init probes the configured device before applying the board settings.
+	if (!s_Pmic.Init(s_PmicCfg, &s_PmicI2c))
+	{
+		SysLogPrintf(SysLogGet(), "PMIC initialization failed; application stopped\r\n");
+		return 1;
+	}
+#if defined(PMIC_INPUT_CURRENT_MA) && PMIC_INPUT_CURRENT_MA > 0
+	if (!s_Pmic.SetInputCurrentLimit(PMIC_INPUT_CURRENT_MA))
+	{
+		SysLogPrintf(SysLogGet(), "PMIC input-current setup failed; application stopped\r\n");
+		return 1;
+	}
+	SysLogPrintf(SysLogGet(), "PMIC ready; input-current limit %u mA\r\n",
+		(unsigned)PMIC_INPUT_CURRENT_MA);
+#else
+	SysLogPrintf(SysLogGet(), "PMIC ready\r\n");
+#endif
+#endif
+
 	SysLogPrintf(SysLogGet(), COAP_DEMO_PUBLIC_TEST ?
 		"Profile: public read-only GET\r\n" : "Profile: eight-step helper validation\r\n");
 #ifdef COAP_DEMO_RNG

@@ -75,9 +75,10 @@ P1.10/P1.11/P1.12 and P1.14 on the fitted BLYST840.
    I2C2 on P0.11/P0.12 and reports PMIC and regulator status. It does not
    configure charging, regulator outputs, the NTC or a battery model. The
    Thingy:91 X battery model remains confined to the original board selection.
-5. Continue with LteModemInfo, then LTE registration/data tests after checking
-   the supply during modem startup. Adding the board selection does not change
-   the USB input current limit or resolve the reported LTE-startup reboot.
+5. Continue with LteModemInfo, then LTE registration/data tests. With
+   `BOARD=WILDTHING51`, these examples initialize the nPM1300 before starting
+   the modem, as described below. Check the supply during modem startup to
+   determine whether the reported LTE-startup reboot is resolved.
 
 The nRF9151 CoreClockTest, CorePowerTest, TimerTest, LteModemInfo, LteUdp,
 LteUdpTaktOS, GnssDemo, NvmDemo and nPM1300Test use 115200 baud with this
@@ -92,6 +93,46 @@ one. Both local EEPROMs are 24CS512 devices at address 0x50 with WP tied high
 in this schematic, so the existing EEPROM write demo is not selected. The
 shared flash is MX35LF1GE4 NAND, not the NOR device used by the NOR examples.
 
+## Optional PMIC initialization
+
+LteModemInfo, LteUdp, LteUdpTaktOS, GnssDemo, MqttDemo, MqttTlsDemo and CoapDemo
+keep the PMIC configuration and startup in their example source and `board.h`.
+There is no shared startup helper. The WildThing51 selection enables the
+nPM1300 on I2C2, with SDA on P0.11 and SCL on P0.12.
+
+Each `main()` initializes the I2C interface, calls the PMIC driver's `Init()`
+with `PwrMgntCfg_t`, and applies the configured input-current limit before any
+modem or network initialization. `Init()` probes the configured device before
+applying its settings. A failed bus initialization, PMIC initialization or
+input-current write reports an error and stops the application before the
+modem starts. In LteUdpTaktOS, power setup precedes kernel and thread startup;
+the modem still starts in the LTE thread.
+
+The following settings are local to each project's `board.h`. The first two
+can also be supplied as compiler preprocessor symbols.
+
+| Setting | WildThing51 default | Purpose |
+| --- | --- | --- |
+| `PMIC_ENABLE` | `1` | Set to `0` to omit PMIC setup from the example. |
+| `PMIC_INPUT_CURRENT_MA` | `500` | USB input-current limit in mA. Set to `0` to keep the existing hardware limit. |
+| `PMIC_DEV` | `PmnPM1300` | Driver selected by this board. Boards without this definition omit PMIC setup. |
+| `PMIC_CFG` | USB-only configuration | Keeps regulator voltages and disables battery charging. |
+
+The USB supply must support the selected input current. The 500 mA default is
+for the current USB-only bring-up; it is not evidence that the supply can
+support every LTE transmit peak. Select a supported higher limit only when the
+USB source and cable can supply it.
+
+`PMIC_CFG` has no regulator output entries, so initialization leaves the active
+BUCK voltages unchanged. Charging is disabled with `ChrgCurr = 0`; no battery
+profile, NTC configuration or PMIC interrupts are enabled. Configure the actual
+battery and charging requirements before enabling charging. The nRF9151 owns
+this setup; the nRF52840 examples do not program the shared PMIC.
+
+With the default setting, the console prints
+`PMIC ready; input-current limit 500 mA` before modem or network startup.
+`nPM1300Test` remains a separate read-only inspection example on WildThing51.
+
 ## Validation
 
 - All 31 WildThing51 example board configurations pass C++ preprocessing and
@@ -101,6 +142,19 @@ shared flash is MX35LF1GE4 NAND, not the NOR device used by the NOR examples.
 - The configured C/C++ include paths resolve the new family headers. Missing
   paths were added to I2CScan and the nRF91x1 UartPrbsTxTest managed projects.
 - nPM1300Test passes host C++ syntax checks for both board selections.
+- The seven modem/network example projects pass host C++ syntax checks with
+  WildThing51 PMIC setup enabled, disabled and with their original board
+  selection. With PMIC setup disabled, the preprocessed application source
+  matches the previous source for WildThing51 and the original board.
+- Host checks run the examples' PMIC startup block with the production driver
+  and a simulated I2C interface. The 500 mA, 1000 mA, unchanged-limit and
+  disabled settings pass. Bus, probe, configuration and input-limit failures
+  stop startup; regulator writes and charger-enable writes are absent.
+  All seven projects have the same PMIC block, placed before modem or kernel
+  startup.
+- The existing nPM1300 production-driver tests pass at `-O0` and `-O2` with
+  address and undefined-behavior sanitizers. Leak detection was disabled for
+  the host test environment.
 
 These are source checks, not firmware links or hardware results. IOcomposer
 managed builds and board validation remain to be run on the development setup.

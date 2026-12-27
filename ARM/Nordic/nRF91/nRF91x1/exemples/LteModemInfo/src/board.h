@@ -43,6 +43,43 @@ SOFTWARE.
 
 // Define THINGY91X for its USB bridge. The DK uses VCOM0.
 #if defined(BOARD) && BOARD == WILDTHING51
+
+// The nRF9151 configures the shared PMIC before starting the modem.
+// Set PMIC_ENABLE to 0 to omit this example's PMIC initialization.
+#ifndef PMIC_ENABLE
+#define PMIC_ENABLE			1
+#endif
+#if PMIC_ENABLE
+#include "pwrmgnt/pm_npm1300.h"
+#define PMIC_DEV			PmnPM1300
+#define PMIC_I2C_DEVNO		WILDTHING51_PMIC_I2C_DEVNO
+#define PMIC_I2C_PINS		WILDTHING51_PMIC_PINS_CFG
+
+// USB source must support this current. Set 0 to keep the existing limit.
+#ifndef PMIC_INPUT_CURRENT_MA
+#define PMIC_INPUT_CURRENT_MA	500
+#endif
+
+// USB-only bring-up: keep the regulator voltages and disable charging.
+// Supply the actual battery profile before enabling charging.
+#define PMIC_CFG { \
+	.DevAddr = NPM1300_I2C_7BITS_ADDR, \
+	.pVout = nullptr, \
+	.NbVout = 0, \
+	.VEndChrg = 0, \
+	.ChrgCurr = 0, \
+	.ChrgTimeout = 0, \
+	.pBatProf = nullptr, \
+	.bIntEn = false, \
+	.IntPrio = 6, \
+	.OffSwPin = -1, \
+	.OffSwHold = 0, \
+	.pLed = nullptr, \
+	.NbLed = 0, \
+	.pEvtHandler = nullptr, \
+}
+#endif
+
 #define UART_RX_PIN	WILDTHING51_UART_RX_PIN
 #define UART_TX_PIN	WILDTHING51_UART_TX_PIN
 #ifndef UART_BAUDRATE
