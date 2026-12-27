@@ -242,6 +242,10 @@ static volatile bool s_bRxPending = false;
 
 static void LteUdpSend(uint32_t Evt, void *pCtx)
 {
+	char msg[LTE_UDP_MSG_LEN];
+	int rsrp;
+	int len;
+
 	(void)Evt;
 	(void)pCtx;
 
@@ -262,15 +266,15 @@ static void LteUdpSend(uint32_t Evt, void *pCtx)
 		return;
 	}
 
-	char msg[LTE_UDP_MSG_LEN];
-	int rsrp = 0;
-
-	if (LteGetSignal(&rsrp, nullptr) == false)
+	// A sleeping modem may have no signal measurement before this send.
+	if (LteGetSignal(&rsrp, nullptr))
 	{
-		rsrp = 0;
+		len = snprintf(msg, sizeof(msg), "IOsonata LteUdp %u rsrp %d", (unsigned)s_TxCount, rsrp);
 	}
-
-	int len = snprintf(msg, sizeof(msg), "IOsonata LteUdp %u rsrp %d", (unsigned)s_TxCount, rsrp);
+	else
+	{
+		len = snprintf(msg, sizeof(msg), "IOsonata LteUdp %u rsrp unavailable", (unsigned)s_TxCount);
+	}
 
 	// The send is the last of the exchange: the network releases the radio
 	// connection right after it

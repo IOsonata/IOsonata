@@ -133,6 +133,40 @@ With the default setting, the console prints
 `PMIC ready; input-current limit 500 mA` before modem or network startup.
 `nPM1300Test` remains a separate read-only inspection example on WildThing51.
 
+## UDP signal reporting
+
+LteUdp and LteUdpTaktOS send `rsrp unavailable` when `LteGetSignal()` cannot
+read a measurement. A valid measurement is still sent as a number. An
+unavailable signal reading does not stop the UDP exchange.
+
+The first query runs from the registration event. Later queries run before
+the next UDP transmission, after the previous radio connection may have been
+released. The examples request PSM. Nordic documents that `AT+CESQ` can report
+255 (unknown) while the modem is asleep, so querying before the next send can
+explain a valid first reading followed by unavailable readings. The reported
+RRC idle state alone does not establish that PSM was entered.
+
+`LteGetSignal()` now reports failures through the application's global SysLog:
+
+- `measurement unavailable (CESQ rsrp=255 rsrq=255, RRC idle)` means the AT
+  command succeeded and the modem reported unknown measurements. RRC is the
+  last state reported to the LTE subsystem.
+- `AT+CESQ failed (<code>), response: ...` reports the command return code and
+  its response. A positive code is a modem error; a negative code is a local
+  command or response-buffer error, as documented by `LteAtCmd()`.
+- `missing +CESQ response` or `incomplete +CESQ response` identifies a response
+  the signal reader could not parse.
+
+The query is not retried and no extra data is transmitted to wake the modem.
+The next board capture is needed to distinguish these cases for WildThing51.
+Rebuild the nRF91x1 IOsonata library and the example in the same configuration
+so that the new signal diagnostics are included.
+
+References:
+
+- [Nordic nRF91x1 +CESQ values](https://docs.nordicsemi.com/r/bundle/ref_at_commands_nrf91x1/page/ref/at_commands/mob_termination_ctrl_status/cesq_set.html)
+- [Nordic explanation of unknown signal readings in PSM](https://devzone.nordicsemi.com/f/nordic-q-a/70240/at-cesq-signal-strength-255-unknown-yet-connection-works-great/288270)
+
 ## Validation
 
 - All 31 WildThing51 example board configurations pass C++ preprocessing and
@@ -156,5 +190,23 @@ With the default setting, the console prints
   address and undefined-behavior sanitizers. Leak detection was disabled for
   the host test environment.
 
-These are source checks, not firmware links or hardware results. IOcomposer
-managed builds and board validation remain to be run on the development setup.
+These host checks do not constitute firmware links or power measurements.
+IOcomposer builds of the signal-reporting update and its board diagnostics
+remain to be run on the development setup.
+
+### LTE UDP board capture reported 2026-12-28
+
+With modem firmware `mfw_nrf91x1_2.0.4`, the supplied LteUdp capture shows LTE-M
+roaming registration and matching replies for all twelve packets numbered
+0 through 11. RRC returns to idle between exchanges. No reboot or modem fault
+appears in the capture. The PMIC startup line was outside the captured portion,
+so its configured current limit is not verified by this log.
+
+The first packet reported RSRP -121; the subsequent packets reported the old
+example's zero fallback. The capture predates the signal diagnostics above and
+does not identify which `LteGetSignal()` failure occurred.
+
+The LTE host tests exercise valid and unknown +CESQ readings, later recovery,
+positive and negative AT errors, missing and incomplete responses, and bounded
+logging after a response-buffer failure. The same reads are checked without
+the optional logger linked. Run `python3 tests/net/run_lte_core.py`.

@@ -288,6 +288,13 @@ bool LteRegistered(void);
 /**
  * @brief	Signal of the serving cell (AT+CESQ).
  *
+ * Queries once. A modem without a current measurement, including while
+ * asleep, can report the +CESQ unknown value 255. Returns false in that
+ * case, on an AT error, or when the response cannot be read; output values
+ * are left unchanged. The optional global SysLog reports the failure reason
+ * when linked and initialized. This call does not wake the radio with data
+ * traffic or retry the query.
+ *
  * @param	pRsrp	: Receives RSRP in dBm
  * @param	pRsrq	: Receives RSRQ in dB, may be NULL
  *

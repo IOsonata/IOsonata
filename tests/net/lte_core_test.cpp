@@ -5,6 +5,7 @@
  * the port reports them, and the queued LTE work is run by the test.
  */
 #include <assert.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <deque>
@@ -12,6 +13,7 @@
 #include <vector>
 #include "app_evt_handler.h"
 #include "lte/lte.h"
+#include "syslog.h"
 
 static std::vector<std::string> s_Trace;
 static std::deque<LteEvtQueHandler_t> s_Work;
@@ -25,6 +27,35 @@ static TimerDev_t s_Timer;
 static TimerTrigEvtHandler_t s_TrigHandler;
 static uint64_t s_TrigPeriod;
 static int s_TrigNo = -1;
+static const char *s_AtResponse;
+static int s_AtResult = -1;
+static unsigned s_AtCalls;
+static std::vector<std::string> s_Log;
+
+#ifndef LTE_TEST_NO_LOG
+SysLog_t *SysLogGet(void)
+{
+	static SysLog_t log = {};
+
+	return &log;
+}
+
+int SysLogPrintf(SysLog_t * const pLog, const char *pFormat, ...)
+{
+	char line[256];
+	va_list args;
+	int len;
+
+	assert(pLog == SysLogGet());
+	va_start(args, pFormat);
+	len = vsnprintf(line, sizeof(line), pFormat, args);
+	va_end(args);
+	assert(len >= 0 && len < (int)sizeof(line));
+	s_Log.push_back(line);
+
+	return len;
+}
+#endif
 
 static void Event(LTE_EVT Evt, const LteStatus_t * const pStatus)
 {
@@ -92,10 +123,26 @@ bool AppEvtHandlerQue(uint32_t EvtId, void *pCtx, AppEvtHandler_t Handler)
 
 int LteAtCmd(const char *pCmd, char *pResp, int RespLen)
 {
-	(void)pCmd;
-	(void)pResp;
-	(void)RespLen;
-	return -1;
+	size_t len;
+
+	if (strcmp(pCmd, "AT+CESQ") != 0)
+	{
+		return -1;
+	}
+	s_AtCalls++;
+	assert(pResp != nullptr && RespLen > 0);
+	if (s_AtResponse != nullptr)
+	{
+		len = strlen(s_AtResponse) + 1;
+		if (len > (size_t)RespLen)
+		{
+			len = (size_t)RespLen;
+			assert(s_AtResult < 0);
+		}
+		memcpy(pResp, s_AtResponse, len);
+	}
+
+	return s_AtResult;
 }
 
 // Run the queued LTE work, as the event queue or the LTE thread does
@@ -143,6 +190,10 @@ static void Start(bool bTimer = false)
 	s_Inits = 0;
 	s_TrigHandler = nullptr;
 	s_TrigNo = -1;
+	s_AtResponse = nullptr;
+	s_AtResult = -1;
+	s_AtCalls = 0;
+	s_Log.clear();
 }
 
 static void Expect(const std::vector<std::string> &Trace)
@@ -330,12 +381,111 @@ static void TestRestartNoTimer()
 	assert(s_Work.empty());
 }
 
+static void ExpectSignalLog(const char *pText)
+{
+#ifndef LTE_TEST_NO_LOG
+	if (pText != nullptr)
+	{
+		assert(s_Log.size() == 1);
+		assert(s_Log[0].find(pText) != std::string::npos);
+	}
+	else
+	{
+		assert(s_Log.empty());
+	}
+#else
+	(void)pText;
+	assert(s_Log.empty());
+#endif
+	s_Log.clear();
+}
+
+// A measurement can become unavailable after RRC release, then return on a
+// later query. The core uses the modem response, not a cached signal or RRC
+// state. Each call sends exactly one command and failures leave outputs alone.
+static void TestSignal()
+{
+	const struct {
+		int Result;
+		const char *pResponse;
+		const char *pLog;
+	} failures[] = {
+		{ 1, "ERROR\r\n", "AT+CESQ failed (1), response: ERROR" },
+		{ -11, nullptr, "AT+CESQ failed (-11), response:" },
+		{ 0, "OK\r\n", "missing +CESQ response: OK" },
+		{ 0, "+CESQ: 99,99,255,255,31\r\nOK\r\n", "incomplete +CESQ response (5 fields)" },
+		{ -7, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+			"AT+CESQ failed (-7), response: x" },
+	};
+	int rsrp;
+	int rsrq;
+	unsigned calls;
+	size_t i;
+
+	Start();
+	Urc("+CEREG: 5,\"0A0B\",\"01020304\",7");
+	Urc("+CSCON: 1");
+	s_AtResult = 0;
+	s_AtResponse = "\r\n+CESQ: 99,99,255,255,31,19\r\nOK\r\n";
+	assert(LteGetSignal(&rsrp, nullptr));
+	assert(rsrp == -121 && s_AtCalls == 1);
+	ExpectSignalLog(nullptr);
+
+	Urc("+CSCON: 0");
+	s_AtResponse = "+CESQ: 99,99,255,255,255,255\r\nOK\r\n";
+	rsrp = -777;
+	rsrq = -888;
+	assert(!LteGetSignal(&rsrp, &rsrq));
+	assert(rsrp == -777 && rsrq == -888 && s_AtCalls == 2);
+	ExpectSignalLog("measurement unavailable (CESQ rsrp=255 rsrq=255, RRC idle)");
+
+	// RRC idle alone does not make an available measurement invalid.
+	s_AtResponse = "+CESQ: 99,99,255,255,31,37\r\nOK\r\n";
+	assert(LteGetSignal(&rsrp, &rsrq));
+	assert(rsrp == -103 && rsrq == -4 && s_AtCalls == 3);
+	ExpectSignalLog(nullptr);
+
+	// RSRQ is optional. Its unknown value must not hide a usable RSRP.
+	s_AtResponse = "+CESQ: 99,99,255,255,255,19\r\nOK\r\n";
+	assert(LteGetSignal(&rsrp, nullptr));
+	assert(rsrp == -121 && s_AtCalls == 4);
+	ExpectSignalLog(nullptr);
+	assert(!LteGetSignal(&rsrp, &rsrq));
+	assert(rsrp == -121 && rsrq == -4 && s_AtCalls == 5);
+	ExpectSignalLog("measurement unavailable (CESQ rsrp=19 rsrq=255, RRC idle)");
+
+	for (i = 0; i < sizeof(failures) / sizeof(failures[0]); i++)
+	{
+		s_AtResult = failures[i].Result;
+		s_AtResponse = failures[i].pResponse;
+		calls = s_AtCalls;
+		rsrp = -777;
+		rsrq = -888;
+		assert(!LteGetSignal(&rsrp, &rsrq));
+		assert(rsrp == -777 && rsrq == -888 && s_AtCalls == calls + 1);
+		ExpectSignalLog(failures[i].pLog);
+	}
+	calls = s_AtCalls;
+	assert(!LteGetSignal(nullptr, nullptr));
+	assert(s_AtCalls == calls);
+	ExpectSignalLog(nullptr);
+
+	// An earlier command error does not prevent the next measurement.
+	s_AtResult = 0;
+	s_AtResponse = "+CESQ: 99,99,255,255,31,19\r\nOK\r\n";
+	assert(LteGetSignal(&rsrp, nullptr));
+	assert(rsrp == -121 && s_AtCalls == calls + 1);
+	ExpectSignalLog(nullptr);
+	puts("LTE signal: available/unavailable/recovery, command errors and diagnostics PASS");
+}
+
 int main()
 {
 	TestNetDown();
 	TestRestart();
 	TestAppRestart();
 	TestRestartNoTimer();
+	TestSignal();
 #ifdef LTE_TEST_NO_SOCKETS
 	puts("LTE core without sockets: network loss, fault events and modem restart PASS");
 #else
