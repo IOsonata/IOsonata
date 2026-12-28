@@ -1,0 +1,179 @@
+# BleLteGateway on WildThing51
+
+This example forwards BLE manufacturer advertisements and subscribed GATT
+notifications through LTE UDP. The nRF9151 runs the IOsonata BLE host, LTE and
+socket interfaces in `AppRun()`. The BLYST840/nRF52840 runs the existing
+[IOsonata HciController](https://github.com/IOsonata/HciController).
+
+The application, UART configurations, timer, static storage and optional PMIC
+startup are in
+[`ble_lte_gateway.cpp`](../../../../../../exemples/gateway/ble_lte_gateway.cpp).
+Board selection and application settings are in [`src/board.h`](src/board.h).
+There is no shared example startup helper, Device Tree, Kconfig or Zephyr code.
+
+## Build and flash
+
+1. Import `ARM/Nordic/nRF91/nRF91x1/lib/ioc` and this example's `ioc` directory
+   into IOcomposer. Build the library and `BleLteGateway` in the same Debug or
+   Release configuration. The project retains the existing nRF91x1 target,
+   modem archive and linker script used by `LteAtClient` and `LteUdp`.
+2. WildThing51 is this project's default board. Edit `src/board.h` for the
+   server, SIM APN and BLE sensors to use. The example starts LTE-M registration
+   automatically; the SIM and LTE antenna must be fitted.
+3. Build `HciController/nRF52840/ioc` with `BOARD=WILDTHING51` and flash the
+   nRF52840. Follow its
+   [build instructions](https://github.com/IOsonata/HciController/blob/main/BUILDING.md)
+   for the library configuration and installed bootloader layout. The existing
+   WildThing51 selection supplies both the HCI transport and console bridge.
+   `UartUsbBridge` alone cannot supply the Bluetooth controller.
+4. Flash `BleLteGateway` onto the nRF9151. Open HciController's **CDC 1 UART
+   bridge** at **115200, 8-N-1, no flow control**. CDC 0 is the controller's own
+   diagnostic log. Start the controller before resetting the nRF9151.
+
+| Connection | nRF9151 | nRF52840 | Rate |
+| --- | --- | --- | --- |
+| HCI TX -> RX | UART1 TX P0.00 | UART0 RX P0.23 | 1000000 |
+| HCI RX <- TX | UART1 RX P0.01 | UART0 TX P0.24 | 1000000 |
+| Console TX -> RX | UART0 TX P0.02 | Bridge UART1 RX P0.21 | 115200 |
+| Console RX <- TX | UART0 RX P0.03 | Bridge UART1 TX P1.04 | 115200 |
+| nPM1300 SDA / SCL | I2C2 P0.11 / P0.12 | Shared bus | 100000 |
+
+There are no HCI RTS/CTS wires on WildThing51. The HCI and console UARTs have
+separate FIFO memory. This example does not drive either peer-reset pin.
+
+## Startup and settings
+
+Startup is: console, optional nPM1300, timer, BLE host, LTE, then scanning and
+`AppRun()`. PMIC bus, probe/configuration or input-current-limit failure stops
+startup before `LteInit()` can start the radio. HciController does not configure
+the shared PMIC.
+
+| Setting in `board.h` | Default | Meaning |
+| --- | --- | --- |
+| `PMIC_ENABLE` | `1` | Set `0` to omit PMIC initialization. |
+| `PMIC_INPUT_CURRENT_MA` | `500` | USB input-current limit; `0` preserves the existing limit. |
+| `PMIC_CFG` | Charging off, no output entries | Leaves BUCK voltages unchanged; no battery profile. |
+| `GATEWAY_UDP_HOST`, `GATEWAY_UDP_PORT` | `echo.u-blox.com`, `7` | Same development echo endpoint as `LteUdp`; replace with your reachable server. |
+| `GATEWAY_APN` | `nullptr` | SIM/network default APN. |
+| `GATEWAY_RAT`, `GATEWAY_RAT_PREF` | LTE-M, no preference | Passed directly to `LteCfg_t`. |
+| `GATEWAY_REPORT_MS` | `60000` | Latest readings are sent once per minute, and when LTE registers. |
+| `GATEWAY_STALE_MS` | `180000` | Discard a reading after three minutes without an update. |
+| `GATEWAY_MAX_REPORTS` | `16` | Total records: one per address/type/company for advertisements, one per address/type/characteristic for notifications. |
+| `GATEWAY_COMPANY_ID` | `0x0177` | Manufacturer advertisement filter; `-1` accepts any company. |
+| `GATEWAY_GATT_MAX_PEERS` | `2` | Simultaneous GATT sensor connections, configurable from 1 to 4. |
+| `GATEWAY_GATT_SERVICE` | `0x0200` | Environmental service identifier used for discovery. |
+| `GATEWAY_GATT_CHARACTERISTICS` | `{0x0201, 0x0202, 0x0203}` | Temperature, pressure and humidity notification identifiers. |
+| `GATEWAY_GATT_NAME` | `"BlueIOThingy"` | Exact advertised name selecting a GATT peer; `""` disables name selection. |
+
+The current USB-only PMIC profile disables charging. Select a different input
+limit only when the USB source supports it, and configure the actual battery
+profile before enabling charging.
+
+## BLE data selection
+
+Advertisement forwarding accepts manufacturer data with the selected company
+ID. It keeps the manufacturer payload, address type, address and RSSI. The
+existing `TPHSensorTag` broadcaster can test this path without a connection.
+BlueIO TPH data is also decoded into integer Pa, centi-degrees Celsius and
+centi-percent humidity; any trailing payload bytes remain in the raw data.
+
+GATT candidates advertise either the configured 16-bit service UUID or the exact
+configured name. `BlueIOThingy` is selected by name because its advertised
+configuration service uses a vendor UUID. Manufacturer data alone does **not**
+trigger a connection: `TPHSensorTag` is non-connectable even though it shares
+BlueIOThingy's manufacturer format.
+
+For another GATT sensor, change the name, service and characteristic identifiers
+together. The discovery calls use IOsonata's existing 16-bit identifier helpers,
+including the short identifiers in discovered vendor UUIDs. Select a known
+connectable sensor with notification-capable characteristics. This example does
+not initiate pairing or enable indications.
+
+The stack performs discovery and owns the BLE peer records. Each application
+subscription stores the address and the callback's connection handle so readings
+from different peers stay separate. It writes one CCCD, waits for its completion,
+then enables the next. A rejected subscription, missing service/characteristic
+or discovery/setup timeout disconnects that peer. Other links keep running.
+A disconnected peer may be retried after 30 seconds and a new matching report.
+
+Connection initiation follows the existing `BtGapConnect()` completion/failure
+callbacks. The current public GAP API has no cancellation operation: if a selected
+sensor disappears while a connection is pending, keep it powered and in range
+or reset the gateway to abandon that attempt. The 45-second setup timeout starts
+**after connection**, and covers discovery and subscription only.
+
+## UDP readings
+
+Each successful send contains one ASCII record. Example advertisement:
+
+```text
+ble source=adv seq=0 addr_type=0 addr=06:05:04:03:02:01 rssi=-61 age_ms=500 reports=3 rsrp=-121 company=0177 data=01cd8b0100d4fe8813 pressure_pa=101325 temperature_centi_c=-300 humidity_centi_pct=5000
+```
+
+Example notification:
+
+```text
+ble source=gatt seq=1 addr_type=0 addr=06:05:04:03:02:01 rssi=unavailable age_ms=500 reports=2 rsrp=unavailable characteristic=0201 data=1732
+```
+
+`data` is hexadecimal, preserving the notification's actual representation.
+For BlueIOThingy's temperature characteristic, `17 32` means 23 degrees and 50
+hundredths. It is not the little-endian centi-degree encoding used by the TPH
+advertisement. Notification RSSI is unavailable rather than a cached scan value.
+LTE RSRP is queried once per batch; a failed reading prints `unavailable`.
+
+`reports` counts updates received for that record, and `age_ms` is its age on the
+gateway. A new reading replaces an older reading for the same key. Records are
+limited to 64 payload bytes; oversized readings and records refused by a full
+table increment the printed counters. Fresh records are never evicted to make
+room for a new source. This is a latest-value example, not a history recorder.
+
+On LTE loss or UDP failure, unsent readings remain in RAM until the next report
+interval or registration event, subject to the age limit. Successfully submitted
+readings are marked sent. UDP acceptance is not delivery acknowledgement; there
+is no persistent queue or resend based on an application acknowledgement. Received
+UDP data is printed, including replies from an echo server.
+
+Scans pause around DNS/modem operations. Sends are limited to one datagram per
+application event, with a one-second socket send timeout, so queued BLE events
+can run between sends. Established sensors can still notify during a modem call;
+the HCI RX FIFO is 8 KiB. Slow DNS/modem recovery or high-rate notifications can
+exceed this finite storage without RTS/CTS. Use low-rate environmental sensors
+for bring-up and a numeric server address when practical. LTE PSM requests do not
+make this a complete low-power application: scanning and a one-second BLE
+maintenance timer remain active.
+
+## Bench checks
+
+1. Confirm `PMIC ready; input-current limit 500 mA` precedes LTE registration.
+   A PMIC failure must stop startup. Repeat with `PMIC_ENABLE=0` only when the
+   board already has the required power configuration.
+2. Run a `TPHSensorTag` broadcaster and confirm `source=adv` packets arrive at
+   the server. It must not produce a `GATT connecting` line.
+3. Start a `BlueIOThingy` sensor and wait for `GATT connected` followed by
+   `GATT notifications enabled`. Confirm `source=gatt` packets for 0201, 0202
+   and 0203. Add a second sensor and distinguish them by address.
+4. Turn one connected sensor off. Confirm the other keeps reporting; restore
+   it and check discovery/subscription after the retry interval.
+5. Interrupt LTE service and restore it. Check that recent readings resume,
+   expired readings are omitted and failed RSRP queries show `unavailable`.
+6. Run both BLE paths through repeated LTE sends while watching the controller
+   and application logs for UART/HCI errors and unexpected resets.
+
+## Host checks
+
+From the IOsonata root:
+
+```sh
+python3 tests/nordic/run_ble_lte_gateway.py
+```
+
+The tests run the actual example with the production event queue, DeviceIntrf,
+manufacturer/name parser, discovery queries and peer pool. Physical peripherals,
+HCI procedures and LTE calls are substituted. PMIC on/off and preserved-limit
+selections are checked at `-O0` and `-O2` with address and undefined-behavior
+sanitizers. Separate syntax checks use the real nPM1300 header. The project XML
+and matching Debug/Release library paths are checked as well.
+
+These checks do not establish firmware-link, radio, USB, power or over-the-air
+results. IOcomposer builds and the bench checks above remain required.

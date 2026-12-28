@@ -1,5 +1,19 @@
 # IOsonata LTE/BLE UDP examples
 
+## BleLteGateway: WildThing51
+
+The self-contained nRF91x1 example is
+[`BleLteGateway`](../../ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/README.md),
+with source in `ble_lte_gateway.cpp`. It forwards manufacturer advertisements
+and multiple peers' GATT notifications over LTE UDP. Its own `board.h` selects
+WildThing51 pins, optional nPM1300 initialization, server and BLE filters.
+PMIC startup precedes LTE. It uses the existing IOsonata HCI host, discovery
+callbacks, socket interface and `AppRun`; HciController runs on the nRF52840.
+
+Host checks pass; firmware builds and WildThing51 radio validation are pending.
+The earlier Thingy:91 milestones and their recorded hardware results follow.
+
+
 Development branch: `ble_gateway_asset_tracker_udp` (based on IOsonata main).
 These examples reuse the IOsonata LTE, UDP socket and BLE host implementations;
 HciController runs independently on the companion nRF52840 of Thingy:91.
@@ -72,3 +86,4 @@ its native environmental sensor data is exposed through its GATT services.
 The BlueIO advertising decoder does not automatically cover that device.
 Thingy:52 service discovery and notifications remain to implement and test.
 These additional source changes have not yet been rebuilt or hardware tested.
+

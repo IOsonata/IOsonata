@@ -14,6 +14,7 @@ Add `BOARD=WILDTHING51` to the C and C++ compiler preprocessor symbols for the
 configurations being built. Without this symbol, the existing board selection
 is retained. The nRF91x1 projects currently use `NRF9120_XXAA`; this change adds
 board wiring and does not change their MCU, library or linker selection.
+The new `BleLteGateway` project selects WildThing51 by default in its own `board.h`.
 
 The physical mappings are in the family headers:
 
@@ -27,7 +28,7 @@ following examples include the WildThing51 selection:
 | --- | --- |
 | Both | Blinky, LedDemo, TimerDemo, CoreClockTest, CorePowerTest, TimerTest, UartPrbsTxTest, UartPrbsRxTest |
 | nRF52840 | BleAdvertiser, UartBleDemo, UartLoopbackTest, UartPrbsTxTestTaktOS, UartUsbBridge, I2CScan |
-| nRF9151 | LteModemInfo, LteAtClient, LteUdp, LteUdpTaktOS, GnssDemo, NvmDemo, MqttDemo, MqttTlsDemo, CoapDemo, nPM1300Test |
+| nRF9151 | LteModemInfo, LteAtClient, BleLteGateway, LteUdp, LteUdpTaktOS, GnssDemo, NvmDemo, MqttDemo, MqttTlsDemo, CoapDemo, nPM1300Test |
 
 ## Pin map
 
@@ -80,7 +81,7 @@ P1.10/P1.11/P1.12 and P1.14 on the fitted BLYST840.
    the modem, as described below. Check the supply during modem startup to
    determine whether the reported LTE-startup reboot is resolved.
 
-The nRF9151 CoreClockTest, CorePowerTest, TimerTest, LteModemInfo, LteAtClient, LteUdp,
+The nRF9151 CoreClockTest, CorePowerTest, TimerTest, LteModemInfo, LteAtClient, BleLteGateway, LteUdp,
 LteUdpTaktOS, GnssDemo, NvmDemo and nPM1300Test use 115200 baud with this
 selection. UART PRBS, MQTT, CoAP and the ordinary UART/TimerDemo examples
 retain their 1000000-baud settings. Match the bridge's host terminal rate to
@@ -95,7 +96,7 @@ shared flash is MX35LF1GE4 NAND, not the NOR device used by the NOR examples.
 
 ## Optional PMIC initialization
 
-LteModemInfo, LteAtClient, LteUdp, LteUdpTaktOS, GnssDemo, MqttDemo, MqttTlsDemo
+LteModemInfo, LteAtClient, BleLteGateway, LteUdp, LteUdpTaktOS, GnssDemo, MqttDemo, MqttTlsDemo
 and CoapDemo keep the PMIC configuration and startup in their example source and `board.h`.
 There is no shared startup helper. The WildThing51 selection enables the
 nPM1300 on I2C2, with SDA on P0.11 and SCL on P0.12.
@@ -132,6 +133,26 @@ this setup; the nRF52840 examples do not program the shared PMIC.
 With the default setting, the console prints
 `PMIC ready; input-current limit 500 mA` before modem or network startup.
 `nPM1300Test` remains a separate read-only inspection example on WildThing51.
+
+## BLE to LTE gateway
+
+Import `ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/ioc`. It forwards
+manufacturer advertisements and GATT notifications using IOsonata `BtApp`,
+`Lte`, `SockIntrf` and `AppRun`. Its source and `board.h` contain all example
+configuration and optional nPM1300 startup, which completes before LTE starts.
+
+The nRF52840 must run **HciController with `BOARD=WILDTHING51`**. Its separate
+CDC 1 console bridge runs at 115200 baud; `UartUsbBridge` alone cannot provide
+BLE. Defaults accept I-SYST manufacturer data and connect to up to two
+`BlueIOThingy` sensors for environmental notifications. A non-connectable
+`TPHSensorTag` remains an advertisement source. The UDP server, filters and
+service/characteristic identifiers are configurable in the example's `board.h`.
+
+See [BleLteGateway/README.md](../ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/README.md)
+for both firmware builds, pin assignments, packet format, limits and bench
+checks. Host tests cover both BLE paths, two peers, PMIC options, retry/expiry
+handling and the managed project. Firmware builds and WildThing51 gateway
+hardware validation remain to be performed.
 
 ## AT command terminal
 
