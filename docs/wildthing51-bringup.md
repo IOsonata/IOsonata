@@ -27,7 +27,7 @@ following examples include the WildThing51 selection:
 | --- | --- |
 | Both | Blinky, LedDemo, TimerDemo, CoreClockTest, CorePowerTest, TimerTest, UartPrbsTxTest, UartPrbsRxTest |
 | nRF52840 | BleAdvertiser, UartBleDemo, UartLoopbackTest, UartPrbsTxTestTaktOS, UartUsbBridge, I2CScan |
-| nRF9151 | LteModemInfo, LteUdp, LteUdpTaktOS, GnssDemo, NvmDemo, MqttDemo, MqttTlsDemo, CoapDemo, nPM1300Test |
+| nRF9151 | LteModemInfo, LteAtClient, LteUdp, LteUdpTaktOS, GnssDemo, NvmDemo, MqttDemo, MqttTlsDemo, CoapDemo, nPM1300Test |
 
 ## Pin map
 
@@ -80,7 +80,7 @@ P1.10/P1.11/P1.12 and P1.14 on the fitted BLYST840.
    the modem, as described below. Check the supply during modem startup to
    determine whether the reported LTE-startup reboot is resolved.
 
-The nRF9151 CoreClockTest, CorePowerTest, TimerTest, LteModemInfo, LteUdp,
+The nRF9151 CoreClockTest, CorePowerTest, TimerTest, LteModemInfo, LteAtClient, LteUdp,
 LteUdpTaktOS, GnssDemo, NvmDemo and nPM1300Test use 115200 baud with this
 selection. UART PRBS, MQTT, CoAP and the ordinary UART/TimerDemo examples
 retain their 1000000-baud settings. Match the bridge's host terminal rate to
@@ -95,8 +95,8 @@ shared flash is MX35LF1GE4 NAND, not the NOR device used by the NOR examples.
 
 ## Optional PMIC initialization
 
-LteModemInfo, LteUdp, LteUdpTaktOS, GnssDemo, MqttDemo, MqttTlsDemo and CoapDemo
-keep the PMIC configuration and startup in their example source and `board.h`.
+LteModemInfo, LteAtClient, LteUdp, LteUdpTaktOS, GnssDemo, MqttDemo, MqttTlsDemo
+and CoapDemo keep the PMIC configuration and startup in their example source and `board.h`.
 There is no shared startup helper. The WildThing51 selection enables the
 nPM1300 on I2C2, with SDA on P0.11 and SCL on P0.12.
 
@@ -132,6 +132,31 @@ this setup; the nRF52840 examples do not program the shared PMIC.
 With the default setting, the console prints
 `PMIC ready; input-current limit 500 mA` before modem or network startup.
 `nPM1300Test` remains a separate read-only inspection example on WildThing51.
+
+## AT command terminal
+
+Import `ARM/Nordic/nRF91/nRF91x1/exemples/LteAtClient/ioc`, select
+`BOARD=WILDTHING51`, and rebuild the nRF91x1 library and example in the same
+Debug or Release configuration. Also rebuild the nRF52840 library and
+UartUsbBridge, select `BOARD=WILDTHING51` in the bridge, and flash both
+processors. Open the bridge at 115200 baud, 8-N-1, without flow control.
+Enable local echo in the terminal.
+
+The PMIC setup is local to this example and finishes before the modem starts.
+`PMIC_ENABLE=0` omits it. There is no automatic network attachment: type AT
+commands to inspect the modem and then start registration. See the
+[LteAtClient instructions](../ARM/Nordic/nRF91/nRF91x1/exemples/LteAtClient/README.md)
+for the command sequence and input limits.
+
+The nRF91 and nRF52840 UART receive blocks are now one byte. Previously their
+four-byte blocks could leave a short command or reply waiting for more input.
+This is why both libraries must also be rebuilt. The receive storage size is
+retained; this change increases RX completion interrupts on these targets.
+
+Host checks cover the production terminal with simulated UART, modem and PMIC
+calls at O0/O2 with address and undefined-behavior sanitizers, plus the
+production UART receive completion functions. IOcomposer firmware builds and
+WildThing51 terminal reception remain to be verified on hardware.
 
 ## UDP signal reporting
 
