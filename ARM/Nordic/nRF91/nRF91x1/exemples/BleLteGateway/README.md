@@ -73,8 +73,9 @@ profile before enabling charging.
 
 Advertisement forwarding accepts manufacturer data with the selected company
 ID. It keeps the manufacturer payload, address type, address and RSSI. The
-existing `BleAdvertiser` example can test this path without a connection.
-`TPHSensorTag` is another source when its sensor hardware is available.
+existing `TPHSensorTag` example advertises temperature, pressure and humidity
+and is the primary sensor-data test. `BleAdvertiser` supplies a simple counter
+for testing without sensors. Neither example needs a BLE connection.
 BlueIO TPH data is also decoded into integer Pa, centi-degrees Celsius and
 centi-percent humidity; any trailing payload bytes remain in the raw data.
 
@@ -105,34 +106,56 @@ or reset the gateway to abandon that attempt. The 45-second setup timeout starts
 
 ## Test with existing BLE examples
 
-Use IOsonata's existing managed examples on a separate BLE board. Both
-`BleAdvertiser` and `UartBleDemo` have projects for nRF52832, nRF52840 and
-nRF54L15. For example, use the `ioc` directory under each example in
-`ARM/Nordic/nRF54/nRF54L15/exemples`, select the spare board's pin map, and
-build its matching IOsonata BLE library in the same Debug or Release
-configuration. The WildThing51 nRF52840 must keep running HciController.
+Use IOsonata's existing managed examples on separate BLE boards. TPHSensorTag
+has projects in `ARM/Nordic/nRF52/nRF52832/exemples/TPHSensorTag/ioc` and
+`ARM/Nordic/nRF52/nRF52840/exemples/TPHSensorTag/ioc`. Select the sensor and
+pin map for the board running it. BleAdvertiser and UartBleDemo have projects
+for nRF52832, nRF52840 and nRF54L15. Build each with its matching IOsonata BLE
+library in the same Debug or Release configuration. The WildThing51 nRF52840
+must keep running HciController.
 
-One spare board is enough for sequential tests. Two let advertisements continue
-while a UART peripheral is connected.
+One spare board with the required sensors can run the tests in turn. Two let
+sensor advertisements continue while a UART peripheral is connected.
 
 | Existing example | Shared source | Gateway path |
 | --- | --- | --- |
-| BleAdvertiser | [ble_advertiser.cpp](../../../../../../exemples/bluetooth/ble_advertiser.cpp) | Non-connectable manufacturer advertisement with a four-byte counter. |
+| TPHSensorTag | [TPHSensorTag.cpp](../../../../../../ARM/Nordic/exemples/TPHSensorTag.cpp) | Non-connectable sensor advertisements; checks raw forwarding and TPH decoding. |
+| BleAdvertiser | [ble_advertiser.cpp](../../../../../../exemples/bluetooth/ble_advertiser.cpp) | Counter-only alternative without sensors. |
 | UartBleDemo | [uart_ble.cpp](../../../../../../exemples/bluetooth/uart_ble.cpp) | Received UART bytes sent as GATT notifications. |
 
 ### Advertisements
 
-Keep `BleAdvertiser` in its default legacy mode (`EXTADV` disabled). Leave
-`GATEWAY_COMPANY_ID` at `0x0177`. After LTE registration, each report interval
-should produce an echoed `source=adv` record for the advertiser's address,
-with `company=0177` and eight hexadecimal digits in `data`. The four payload
-bytes contain the counter in little-endian order on these Nordic targets.
-Counter updates depend on the BLE port delivering the example's advertising
-timeout callback; an unchanged counter alone does not mean forwarding failed.
-Check repeated advertisement reports and their UDP echoes.
+Run `TPHSensorTag` on its sensor board. Its advertised name is
+`EnvSensorTag`; it places sensor data in manufacturer advertisements with
+company ID `0x0177`. Leave `GATEWAY_COMPANY_ID` at its default. No gateway
+GATT setting changes are needed for this path.
 
-The broadcaster must not cause a `GATT connecting` line with either the
-default BlueIOThingy selection or the UART selection below.
+After LTE registration, expect echoed `source=adv` records for the tag's
+address at the gateway's 60-second report interval. Every record contains
+`company=0177` and raw hexadecimal `data`. TPH payloads additionally contain:
+
+| UDP field | Unit |
+| --- | --- |
+| `pressure_pa` | Pa |
+| `temperature_centi_c` | 0.01 degrees Celsius |
+| `humidity_centi_pct` | 0.01 percent relative humidity |
+
+Check the decoded measurements and matching UDP echoes over several cycles.
+TPHSensorTag interleaves TPH, gas and battery payloads. Gas and battery records
+are forwarded as raw bytes; the gateway only adds decoded fields for TPH.
+It keeps the latest manufacturer payload per address and company, so a report
+cycle need not contain every payload type.
+
+TPHSensorTag is non-connectable. It must not cause a `GATT connecting` line.
+Keep `GATEWAY_GATT_NAME` for the connectable notification peer; do not select
+`EnvSensorTag` as a GATT candidate.
+
+For a counter-only check, use `BleAdvertiser` with `EXTADV` disabled. Its
+four-byte payload appears as eight hexadecimal digits in `data`, with the
+counter in little-endian order on these Nordic targets. Counter updates depend
+on the BLE port delivering the example's advertising timeout callback; an
+unchanged counter alone does not mean forwarding failed. Check repeated
+advertisement reports and UDP echoes. It must not trigger a connection either.
 
 ### GATT notifications
 
@@ -163,7 +186,7 @@ The checked-in gateway defaults remain the BlueIOThingy environmental profile.
 4. Send `B` and `C` in separate report cycles; expect `data=42` and
    `data=43`. Wait for each echo before sending the next byte. The gateway
    retains only the latest notification for each characteristic.
-5. Keep a separate BleAdvertiser running, if available, to check both paths
+5. Keep TPHSensorTag (or a separate BleAdvertiser) running to check both paths
    during LTE sends. Power off the connected UART peripheral after subscription,
    check that advertisement forwarding continues, then restore it. After the
    30-second retry interval and renewed subscription, send another byte.
@@ -176,9 +199,9 @@ typing a line can produce several notifications, of which only the latest is
 retained. Continuous PRBS traffic is a separate load test and can exceed the
 gateway's finite HCI storage during modem calls.
 
-`TPHSensorTag` and `BlueIOThingy` remain optional sensor tests. To return to
-BlueIOThingy, restore the default name, service `0x0200` and notification
-identifiers `{0x0201, 0x0202, 0x0203}` together, then rebuild the gateway.
+`BlueIOThingy` is an additional sensor test for GATT notifications. To use it,
+restore the default name, service `0x0200` and notification identifiers
+`{0x0201, 0x0202, 0x0203}` together, then rebuild the gateway.
 
 ## UDP readings
 
@@ -226,8 +249,9 @@ maintenance timer remain active.
 1. Confirm `PMIC ready; input-current limit 500 mA` precedes LTE registration.
    A PMIC failure must stop startup. Repeat with `PMIC_ENABLE=0` only when the
    board already has the required power configuration.
-2. Run `BleAdvertiser` and confirm `source=adv` packets arrive at the server.
-   It must not produce a `GATT connecting` line.
+2. Run `TPHSensorTag` and confirm echoed `source=adv` packets, including
+   decoded TPH fields when a TPH payload is reported. It must not produce a
+   `GATT connecting` line. BleAdvertiser is the counter-only alternative.
 3. Apply the UART GATT settings above and run `UartBleDemo`. Wait for
    `GATT connected` followed by `GATT notifications enabled`, then send a
    single UART byte and confirm the echoed `source=gatt` record for 0102.

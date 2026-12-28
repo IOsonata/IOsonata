@@ -156,10 +156,12 @@ hardware validation remain to be performed.
 
 ### Next bench test after LteUdp
 
-Use the existing IOsonata `BleAdvertiser` and `UartBleDemo` examples as BLE
-peers. One spare BLE board can run them in turn; two spare boards allow both
-paths to be checked together. The WildThing51 nRF52840 remains the gateway's
-HciController. No sensor hardware is needed for these tests.
+Use the existing IOsonata `TPHSensorTag` example to test advertised sensor
+data, and `UartBleDemo` to test GATT notifications. `BleAdvertiser` is a simple
+counter alternative when testing without sensors. Run the peers on separate
+BLE boards; the WildThing51 nRF52840 remains the gateway's HciController.
+One spare board can run the tests in turn if it has the sensor hardware needed
+by TPHSensorTag; two let advertisements and notifications run together.
 
 1. Keep the working USB supply, SIM, LTE antenna and UDP echo-server settings
    from the LteUdp test. Leave `PMIC_ENABLE=1` and
@@ -178,14 +180,19 @@ HciController. No sensor hardware is needed for these tests.
    numbers may change after replacing UartUsbBridge. Confirm the gateway
    banner, PMIC-ready line and LTE registration. With no matching BLE source,
    `pending no` and no UDP readings are expected.
-5. On a spare BLE board, build and flash its existing `BleAdvertiser/ioc`
-   project with the matching IOsonata library and board pin map. Keep the
-   default legacy advertising selection (`EXTADV` disabled). Its four-byte
-   manufacturer counter uses company ID `0x0177`, accepted by the gateway's
-   default filter. Within a 60-second report cycle, expect
-   `Sent ... source=adv ... company=0177 data=...` and the matching
-   `Received ...` echo, with eight hexadecimal digits in `data`.
-   This non-connectable example must not trigger `GATT connecting`.
+5. Run the existing `TPHSensorTag` example on its sensor board. Managed
+   projects are under the nRF52832 and nRF52840 `exemples/TPHSensorTag/ioc`
+   directories; use the matching library, sensor selection and board pin map.
+   It advertises as `EnvSensorTag`, with company ID `0x0177`, accepted by
+   the gateway's default filter. Within a 60-second report cycle, expect
+   `Sent ... source=adv ... company=0177 data=...` and its `Received ...`
+   echo. TPH records also contain `pressure_pa`, `temperature_centi_c` and
+   `humidity_centi_pct`. The example interleaves gas and battery payloads;
+   those are forwarded as raw `data` without the TPH fields.
+   TPHSensorTag is non-connectable and must not trigger `GATT connecting`.
+   No GATT setting change is needed to receive its advertisements.
+   For a counter-only check, run `BleAdvertiser` with `EXTADV` disabled;
+   its four-byte payload appears as eight hexadecimal digits in `data`.
 6. Flash the spare board's existing `UartBleDemo/ioc` project, or use a second
    spare board. Wait for `GATT connected` and `GATT notifications enabled`
    on the gateway. Open the peripheral board's UART terminal at 1000000 baud,
@@ -197,7 +204,8 @@ HciController. No sensor hardware is needed for these tests.
 7. After that echo, send `B` and then `C`, waiting for each report before the
    next byte. Expect `data=42` and `data=43`. The gateway keeps the latest
    notification, so several notifications before a report can replace earlier
-   ones. With two spare boards, leave BleAdvertiser running during this test.
+   ones. With two spare boards, leave TPHSensorTag (or BleAdvertiser) running
+   during this test.
    Turn the connected UART peripheral off and confirm advertisements still
    arrive; restore it, wait for reconnection/subscription after the 30-second
    retry interval, then send another byte. A second UART peripheral can test
@@ -220,10 +228,11 @@ select BlueIOThingy, so the UART test requires this local configuration change.
 UartBleDemo also advertises manufacturer data; its `source=adv` records alone
 do not establish that notification forwarding works.
 
-Existing nRF52832, nRF52840 and nRF54L15 managed projects provide both test
-examples. Select the spare board's own pin map and BLE library configuration.
+TPHSensorTag has nRF52832 and nRF52840 managed projects. BleAdvertiser and
+UartBleDemo also have nRF54L15 projects. Select the spare board's own pin map
+and BLE library configuration.
 See the gateway README's [existing-example test instructions](../ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/README.md#test-with-existing-ble-examples)
-for the source links and optional sensor checks.
+for the source links and optional BlueIOThingy GATT checks.
 
 The existing GAP API cannot cancel a pending connection attempt. Keep the
 selected GATT peripheral powered and in range while it connects; reset the
