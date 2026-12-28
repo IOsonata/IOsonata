@@ -73,7 +73,8 @@ profile before enabling charging.
 
 Advertisement forwarding accepts manufacturer data with the selected company
 ID. It keeps the manufacturer payload, address type, address and RSSI. The
-existing `TPHSensorTag` broadcaster can test this path without a connection.
+existing `BleAdvertiser` example can test this path without a connection.
+`TPHSensorTag` is another source when its sensor hardware is available.
 BlueIO TPH data is also decoded into integer Pa, centi-degrees Celsius and
 centi-percent humidity; any trailing payload bytes remain in the raw data.
 
@@ -101,6 +102,83 @@ callbacks. The current public GAP API has no cancellation operation: if a select
 sensor disappears while a connection is pending, keep it powered and in range
 or reset the gateway to abandon that attempt. The 45-second setup timeout starts
 **after connection**, and covers discovery and subscription only.
+
+## Test with existing BLE examples
+
+Use IOsonata's existing managed examples on a separate BLE board. Both
+`BleAdvertiser` and `UartBleDemo` have projects for nRF52832, nRF52840 and
+nRF54L15. For example, use the `ioc` directory under each example in
+`ARM/Nordic/nRF54/nRF54L15/exemples`, select the spare board's pin map, and
+build its matching IOsonata BLE library in the same Debug or Release
+configuration. The WildThing51 nRF52840 must keep running HciController.
+
+One spare board is enough for sequential tests. Two let advertisements continue
+while a UART peripheral is connected.
+
+| Existing example | Shared source | Gateway path |
+| --- | --- | --- |
+| BleAdvertiser | [ble_advertiser.cpp](../../../../../../exemples/bluetooth/ble_advertiser.cpp) | Non-connectable manufacturer advertisement with a four-byte counter. |
+| UartBleDemo | [uart_ble.cpp](../../../../../../exemples/bluetooth/uart_ble.cpp) | Received UART bytes sent as GATT notifications. |
+
+### Advertisements
+
+Keep `BleAdvertiser` in its default legacy mode (`EXTADV` disabled). Leave
+`GATEWAY_COMPANY_ID` at `0x0177`. After LTE registration, each report interval
+should produce an echoed `source=adv` record for the advertiser's address,
+with `company=0177` and eight hexadecimal digits in `data`. The four payload
+bytes contain the counter in little-endian order on these Nordic targets.
+Counter updates depend on the BLE port delivering the example's advertising
+timeout callback; an unchanged counter alone does not mean forwarding failed.
+Check repeated advertisement reports and their UDP echoes.
+
+The broadcaster must not cause a `GATT connecting` line with either the
+default BlueIOThingy selection or the UART selection below.
+
+### GATT notifications
+
+Before building the gateway for `UartBleDemo`, replace these three definitions
+in its `src/board.h`:
+
+```c
+#define GATEWAY_GATT_NAME "UARTDemo"
+#define GATEWAY_GATT_SERVICE 0x0101
+#define GATEWAY_GATT_CHARACTERISTICS {0x0102}
+```
+
+The identifiers are defined in
+[blueio_blesrvc.h](../../../../../../include/bluetooth/blueio_blesrvc.h).
+`0x0102` is the UART notification characteristic; `0x0103` is the write
+characteristic. These are short identifiers within the BlueIO vendor UUID.
+The checked-in gateway defaults remain the BlueIOThingy environmental profile.
+
+1. Start `UartBleDemo` on the spare board and wait for `GATT connected` and
+   `GATT notifications enabled` on the gateway.
+2. Open the peripheral's UART terminal at **1000000, 8-N-1, no flow control**.
+   Send one ASCII `A` with no line ending. Keep the gateway's own CDC 1 console
+   at **115200**. UartBleDemo sends notifications when UART bytes arrive; it
+   does not produce sample values automatically.
+3. Within the next 60-second report cycle, expect matching `Sent` and
+   `Received` records containing `source=gatt`, `characteristic=0102` and
+   `data=41`, with the peripheral's address.
+4. Send `B` and `C` in separate report cycles; expect `data=42` and
+   `data=43`. Wait for each echo before sending the next byte. The gateway
+   retains only the latest notification for each characteristic.
+5. Keep a separate BleAdvertiser running, if available, to check both paths
+   during LTE sends. Power off the connected UART peripheral after subscription,
+   check that advertisement forwarding continues, then restore it. After the
+   30-second retry interval and renewed subscription, send another byte.
+   A second UartBleDemo peripheral can test the second GATT slot; distinguish
+   the two by address.
+
+UartBleDemo also sends manufacturer advertisements, so `source=adv` output from
+that address alone is not a GATT pass. Use individual bytes for the first test:
+typing a line can produce several notifications, of which only the latest is
+retained. Continuous PRBS traffic is a separate load test and can exceed the
+gateway's finite HCI storage during modem calls.
+
+`TPHSensorTag` and `BlueIOThingy` remain optional sensor tests. To return to
+BlueIOThingy, restore the default name, service `0x0200` and notification
+identifiers `{0x0201, 0x0202, 0x0203}` together, then rebuild the gateway.
 
 ## UDP readings
 
@@ -148,13 +226,15 @@ maintenance timer remain active.
 1. Confirm `PMIC ready; input-current limit 500 mA` precedes LTE registration.
    A PMIC failure must stop startup. Repeat with `PMIC_ENABLE=0` only when the
    board already has the required power configuration.
-2. Run a `TPHSensorTag` broadcaster and confirm `source=adv` packets arrive at
-   the server. It must not produce a `GATT connecting` line.
-3. Start a `BlueIOThingy` sensor and wait for `GATT connected` followed by
-   `GATT notifications enabled`. Confirm `source=gatt` packets for 0201, 0202
-   and 0203. Add a second sensor and distinguish them by address.
-4. Turn one connected sensor off. Confirm the other keeps reporting; restore
-   it and check discovery/subscription after the retry interval.
+2. Run `BleAdvertiser` and confirm `source=adv` packets arrive at the server.
+   It must not produce a `GATT connecting` line.
+3. Apply the UART GATT settings above and run `UartBleDemo`. Wait for
+   `GATT connected` followed by `GATT notifications enabled`, then send a
+   single UART byte and confirm the echoed `source=gatt` record for 0102.
+   Add a second peripheral if available and distinguish them by address.
+4. Turn one connected peripheral off. Confirm other active sources keep
+   reporting; restore it and check discovery/subscription after the retry
+   interval. Send new UART input after subscription resumes.
 5. Interrupt LTE service and restore it. Check that recent readings resume,
    expired readings are omitted and failed RSRP queries show `unavailable`.
 6. Run both BLE paths through repeated LTE sends while watching the controller

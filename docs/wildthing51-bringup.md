@@ -156,6 +156,11 @@ hardware validation remain to be performed.
 
 ### Next bench test after LteUdp
 
+Use the existing IOsonata `BleAdvertiser` and `UartBleDemo` examples as BLE
+peers. One spare BLE board can run them in turn; two spare boards allow both
+paths to be checked together. The WildThing51 nRF52840 remains the gateway's
+HciController. No sensor hardware is needed for these tests.
+
 1. Keep the working USB supply, SIM, LTE antenna and UDP echo-server settings
    from the LteUdp test. Leave `PMIC_ENABLE=1` and
    `PMIC_INPUT_CURRENT_MA=500` for this comparison.
@@ -163,7 +168,8 @@ hardware validation remain to be performed.
    BLYST840. Rebuild its required IOsonata and TaktOS libraries in the matching
    configuration. Select the HciController linker layout for the installed
    bootloader; ordinary SWD builds without a bootloader use Debug or Release.
-3. In IOcomposer, build `ARM/Nordic/nRF91/nRF91x1/lib/ioc` and
+3. Set the gateway's three GATT settings to the UART profile shown below.
+   In IOcomposer, build `ARM/Nordic/nRF91/nRF91x1/lib/ioc` and
    `ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/ioc` in the same Debug or
    Release configuration. Flash the gateway onto the nRF9151. WildThing51 is
    already the default in this example's `board.h`.
@@ -172,26 +178,56 @@ hardware validation remain to be performed.
    numbers may change after replacing UartUsbBridge. Confirm the gateway
    banner, PMIC-ready line and LTE registration. With no matching BLE source,
    `pending no` and no UDP readings are expected.
-5. Use a separate BLE device running `TPHSensorTag` to test advertisements.
-   The default manufacturer filter accepts I-SYST company ID `0x0177`.
-   Within a 60-second report cycle, expect `Sent ... source=adv ...` and the
-   matching `Received ...` echo. A TPHSensorTag must not trigger
-   `GATT connecting`, because it is a non-connectable broadcaster.
-6. Use a separate BLE device running `BlueIOThingy` to test GATT. Expect
-   `GATT connected` followed by `GATT notifications enabled`, then echoed
-   `source=gatt` readings for characteristics 0201, 0202 and 0203. For another
-   sensor, set `GATEWAY_GATT_NAME`, `GATEWAY_GATT_SERVICE` and
-   `GATEWAY_GATT_CHARACTERISTICS` in `board.h` to its actual values.
-7. Run both BLE sources for at least three report cycles. Add a second GATT
-   sensor if available; distinguish its readings by address. Turn one connected
-   sensor off and confirm the other source keeps reporting. Restore the sensor
-   and check reconnection/subscription after the 30-second retry interval.
-   Keep the startup log and three complete send/receive cycles, with the build
-   revision and configuration used.
+5. On a spare BLE board, build and flash its existing `BleAdvertiser/ioc`
+   project with the matching IOsonata library and board pin map. Keep the
+   default legacy advertising selection (`EXTADV` disabled). Its four-byte
+   manufacturer counter uses company ID `0x0177`, accepted by the gateway's
+   default filter. Within a 60-second report cycle, expect
+   `Sent ... source=adv ... company=0177 data=...` and the matching
+   `Received ...` echo, with eight hexadecimal digits in `data`.
+   This non-connectable example must not trigger `GATT connecting`.
+6. Flash the spare board's existing `UartBleDemo/ioc` project, or use a second
+   spare board. Wait for `GATT connected` and `GATT notifications enabled`
+   on the gateway. Open the peripheral board's UART terminal at 1000000 baud,
+   8-N-1, no flow control. Send one ASCII `A` with no line ending. Within the
+   next report cycle, expect an echoed `source=gatt` record with
+   `characteristic=0102 data=41`. The peripheral forwards received UART bytes;
+   connecting alone does not generate notification data. The gateway console
+   remains at 115200 baud.
+7. After that echo, send `B` and then `C`, waiting for each report before the
+   next byte. Expect `data=42` and `data=43`. The gateway keeps the latest
+   notification, so several notifications before a report can replace earlier
+   ones. With two spare boards, leave BleAdvertiser running during this test.
+   Turn the connected UART peripheral off and confirm advertisements still
+   arrive; restore it, wait for reconnection/subscription after the 30-second
+   retry interval, then send another byte. A second UART peripheral can test
+   both GATT slots; identify their records by address. Keep the startup log
+   and three complete send/receive cycles, with build revisions/configurations.
+
+For step 3, replace these definitions in the gateway's
+`ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/src/board.h`:
+
+```c
+#define GATEWAY_GATT_NAME "UARTDemo"
+#define GATEWAY_GATT_SERVICE 0x0101
+#define GATEWAY_GATT_CHARACTERISTICS {0x0102}
+```
+
+These values come from `exemples/bluetooth/uart_ble.cpp` and
+`include/bluetooth/blueio_blesrvc.h`. Characteristic `0x0102` provides
+notifications; `0x0103` receives writes. The checked-in gateway defaults still
+select BlueIOThingy, so the UART test requires this local configuration change.
+UartBleDemo also advertises manufacturer data; its `source=adv` records alone
+do not establish that notification forwarding works.
+
+Existing nRF52832, nRF52840 and nRF54L15 managed projects provide both test
+examples. Select the spare board's own pin map and BLE library configuration.
+See the gateway README's [existing-example test instructions](../ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/README.md#test-with-existing-ble-examples)
+for the source links and optional sensor checks.
 
 The existing GAP API cannot cancel a pending connection attempt. Keep the
-selected GATT sensor powered and in range while it connects; reset the gateway
-if that attempt remains pending. Test sensor removal after notifications have
+selected GATT peripheral powered and in range while it connects; reset the
+gateway if that attempt remains pending. Test removal after notifications have
 been enabled. The gateway README describes the other current limits.
 
 ## AT command terminal
