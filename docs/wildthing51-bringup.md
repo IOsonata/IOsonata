@@ -154,6 +154,46 @@ checks. Host tests cover both BLE paths, two peers, PMIC options, retry/expiry
 handling and the managed project. Firmware builds and WildThing51 gateway
 hardware validation remain to be performed.
 
+### Next bench test after LteUdp
+
+1. Keep the working USB supply, SIM, LTE antenna and UDP echo-server settings
+   from the LteUdp test. Leave `PMIC_ENABLE=1` and
+   `PMIC_INPUT_CURRENT_MA=500` for this comparison.
+2. Build and flash `HciController/nRF52840/ioc` with `BOARD=WILDTHING51` on the
+   BLYST840. Rebuild its required IOsonata and TaktOS libraries in the matching
+   configuration. Select the HciController linker layout for the installed
+   bootloader; ordinary SWD builds without a bootloader use Debug or Release.
+3. In IOcomposer, build `ARM/Nordic/nRF91/nRF91x1/lib/ioc` and
+   `ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/ioc` in the same Debug or
+   Release configuration. Flash the gateway onto the nRF9151. WildThing51 is
+   already the default in this example's `board.h`.
+4. Start HciController, then reset the nRF9151. Open the CDC 1 UART bridge at
+   115200, 8-N-1, no flow control. CDC 0 carries controller diagnostics; USB COM
+   numbers may change after replacing UartUsbBridge. Confirm the gateway
+   banner, PMIC-ready line and LTE registration. With no matching BLE source,
+   `pending no` and no UDP readings are expected.
+5. Use a separate BLE device running `TPHSensorTag` to test advertisements.
+   The default manufacturer filter accepts I-SYST company ID `0x0177`.
+   Within a 60-second report cycle, expect `Sent ... source=adv ...` and the
+   matching `Received ...` echo. A TPHSensorTag must not trigger
+   `GATT connecting`, because it is a non-connectable broadcaster.
+6. Use a separate BLE device running `BlueIOThingy` to test GATT. Expect
+   `GATT connected` followed by `GATT notifications enabled`, then echoed
+   `source=gatt` readings for characteristics 0201, 0202 and 0203. For another
+   sensor, set `GATEWAY_GATT_NAME`, `GATEWAY_GATT_SERVICE` and
+   `GATEWAY_GATT_CHARACTERISTICS` in `board.h` to its actual values.
+7. Run both BLE sources for at least three report cycles. Add a second GATT
+   sensor if available; distinguish its readings by address. Turn one connected
+   sensor off and confirm the other source keeps reporting. Restore the sensor
+   and check reconnection/subscription after the 30-second retry interval.
+   Keep the startup log and three complete send/receive cycles, with the build
+   revision and configuration used.
+
+The existing GAP API cannot cancel a pending connection attempt. Keep the
+selected GATT sensor powered and in range while it connects; reset the gateway
+if that attempt remains pending. Test sensor removal after notifications have
+been enabled. The gateway README describes the other current limits.
+
 ## AT command terminal
 
 Import `ARM/Nordic/nRF91/nRF91x1/exemples/LteAtClient/ioc`, select
@@ -204,9 +244,11 @@ RRC idle state alone does not establish that PSM was entered.
   the signal reader could not parse.
 
 The query is not retried and no extra data is transmitted to wake the modem.
-The next board capture is needed to distinguish these cases for WildThing51.
-Rebuild the nRF91x1 IOsonata library and the example in the same configuration
-so that the new signal diagnostics are included.
+The follow-up capture below shows valid RSRP on all seven exchanges, including
+those after the first packet. It does not reproduce or identify the cause of
+the earlier failed reads. If unavailable readings recur, capture the diagnostic
+line to distinguish these cases. Rebuild the nRF91x1 IOsonata library and the
+example in the same configuration so that the signal diagnostics are included.
 
 References:
 
@@ -237,8 +279,8 @@ References:
   the host test environment.
 
 These host checks do not constitute firmware links or power measurements.
-IOcomposer builds of the signal-reporting update and its board diagnostics
-remain to be run on the development setup.
+The maintainer's LteUdp board observations are recorded below. BleLteGateway
+firmware builds and simultaneous BLE/LTE hardware validation remain pending.
 
 ### LTE UDP board capture reported 2026-12-28
 
@@ -256,3 +298,35 @@ The LTE host tests exercise valid and unknown +CESQ readings, later recovery,
 positive and negative AT errors, missing and incomplete responses, and bounded
 logging after a response-buffer failure. The same reads are checked without
 the optional logger linked. Run `python3 tests/net/run_lte_core.py`.
+
+### Follow-up LTE UDP validation reported 2026-12-28
+
+**Observed result: PASS for the seven captured exchanges.** The maintainer's
+WildThing51 LteUdp screenshot shows modem firmware `mfw_nrf91x1_2.0.4`,
+LTE-M roaming registration, and the console at 115200 baud. The bring-up power
+setup was previously reported as USB only, with no battery connected.
+
+The console prints `PMIC ready; input-current limit 500 mA` before modem
+information and attachment. Every transmitted packet has a matching reply:
+
+| Packet sequence | Reported RSRP (dBm) | UDP echo |
+| --- | --- | --- |
+| 0 | -120 | Matching reply |
+| 1 | -116 | Matching reply |
+| 2 | -116 | Matching reply |
+| 3 | -118 | Matching reply |
+| 4 | -120 | Matching reply |
+| 5 | -119 | Matching reply |
+| 6 | -118 | Matching reply |
+
+RSRP continues updating after the first packet; all seven values are between
+-120 and -116 dBm. There is no zero fallback, unavailable measurement or signal
+query error in the capture. RRC returns to idle between exchanges, and no reboot
+or modem fault appears in the shown run.
+
+This confirms repeated signal reporting and UDP echo operation for this run.
+It does not exercise the unavailable-measurement path or establish the cause of
+the earlier failed readings. The PMIC current limit is the reported setting,
+not a supply-current measurement. Application/library revisions and the build
+configuration are not shown in the capture. This result applies to LteUdp;
+BleLteGateway still needs its own hardware test.
