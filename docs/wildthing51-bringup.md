@@ -14,7 +14,8 @@ Add `BOARD=WILDTHING51` to the C and C++ compiler preprocessor symbols for the
 configurations being built. Without this symbol, the existing board selection
 is retained. The nRF91x1 projects currently use `NRF9120_XXAA`; this change adds
 board wiring and does not change their MCU, library or linker selection.
-The new `BleLteGateway` project selects WildThing51 by default in its own `board.h`.
+The `BleLteGateway` and `AssetTracker` projects select WildThing51 by default
+in their own `board.h` files.
 
 The physical mappings are in the family headers:
 
@@ -28,7 +29,7 @@ following examples include the WildThing51 selection:
 | --- | --- |
 | Both | Blinky, LedDemo, TimerDemo, CoreClockTest, CorePowerTest, TimerTest, UartPrbsTxTest, UartPrbsRxTest |
 | nRF52840 | BleAdvertiser, UartBleDemo, UartLoopbackTest, UartPrbsTxTestTaktOS, UartUsbBridge, I2CScan |
-| nRF9151 | LteModemInfo, LteAtClient, BleLteGateway, LteUdp, LteUdpTaktOS, GnssDemo, NvmDemo, MqttDemo, MqttTlsDemo, CoapDemo, nPM1300Test |
+| nRF9151 | LteModemInfo, LteAtClient, BleLteGateway, AssetTracker, LteUdp, LteUdpTaktOS, GnssDemo, NvmDemo, MqttDemo, MqttTlsDemo, CoapDemo, nPM1300Test |
 
 ## Pin map
 
@@ -81,7 +82,7 @@ P1.10/P1.11/P1.12 and P1.14 on the fitted BLYST840.
    the modem, as described below. Check the supply during modem startup to
    determine whether the reported LTE-startup reboot is resolved.
 
-The nRF9151 CoreClockTest, CorePowerTest, TimerTest, LteModemInfo, LteAtClient, BleLteGateway, LteUdp,
+The nRF9151 CoreClockTest, CorePowerTest, TimerTest, LteModemInfo, LteAtClient, BleLteGateway, AssetTracker, LteUdp,
 LteUdpTaktOS, GnssDemo, NvmDemo and nPM1300Test use 115200 baud with this
 selection. UART PRBS, MQTT, CoAP and the ordinary UART/TimerDemo examples
 retain their 1000000-baud settings. Match the bridge's host terminal rate to
@@ -96,7 +97,7 @@ shared flash is MX35LF1GE4 NAND, not the NOR device used by the NOR examples.
 
 ## Optional PMIC initialization
 
-LteModemInfo, LteAtClient, BleLteGateway, LteUdp, LteUdpTaktOS, GnssDemo, MqttDemo, MqttTlsDemo
+LteModemInfo, LteAtClient, BleLteGateway, AssetTracker, LteUdp, LteUdpTaktOS, GnssDemo, MqttDemo, MqttTlsDemo
 and CoapDemo keep the PMIC configuration and startup in their example source and `board.h`.
 There is no shared startup helper. The WildThing51 selection enables the
 nPM1300 on I2C2, with SDA on P0.11 and SCL on P0.12.
@@ -239,6 +240,27 @@ selected GATT peripheral powered and in range while it connects; reset the
 gateway if that attempt remains pending. Test removal after notifications have
 been enabled. The gateway README describes the other current limits.
 
+## GNSS asset tracker
+
+Import `ARM/Nordic/nRF91/nRF91x1/exemples/AssetTracker/ioc`. This self-contained
+IOsonata example combines the existing GNSS receiver, LTE and MQTT/TLS client.
+Its optional nPM1300 initialization completes before the modem starts.
+Set your broker, per-board client ID/topic and CA in its `src/board.h` first;
+the host is empty by default because reports contain real coordinates.
+
+The default runs continuous GNSS and sends a JSON report every 60 seconds with
+QoS 1, waiting for PUBACK. Missing or stale coordinates and unavailable RSRP
+are null. One pending report is retained in RAM for bounded retry; there is
+no persistent offline history. LTE owns modem recovery, after which the
+example reinitializes the GNSS interface without waiting for registration.
+
+Use the existing UartUsbBridge at 115200 baud for the console. BLE is not
+required. See [AssetTracker/README.md](../ARM/Nordic/nRF91/nRF91x1/exemples/AssetTracker/README.md)
+for broker/CA setup, receiver settings, report fields and the bench sequence.
+Host checks use the production MQTT, generic LTE and GNSS code with simulated
+hardware. Firmware linking, the actual TLS connection, GNSS antenna control
+and acquisition, LTE/GNSS coexistence and power measurements remain pending.
+
 ## AT command terminal
 
 Import `ARM/Nordic/nRF91/nRF91x1/exemples/LteAtClient/ioc`, select
@@ -323,6 +345,14 @@ References:
   address and undefined-behavior sanitizers. Leak detection was disabled for
   the host test environment.
 
+- AssetTracker passes host checks at `-O0` and `-O2` with address and
+  undefined-behavior sanitizers: 44 cases per optimization across PMIC and
+  credential configurations. The real MQTT client, LTE core, GNSS driver and
+  application queue run with simulated hardware. Source links, project XML,
+  matching Debug/Release libraries and real-PMIC-header syntax checks pass.
+  Run `python3 tests/nordic/run_asset_tracker.py`. The 2026-12-29 run used
+  sdk-nrfxlib public headers from `17f4b2d128bb01358a0727e0126b580cf7e56d53`.
+
 These host checks do not constitute firmware links or power measurements.
 The maintainer's LteUdp board observations are recorded below. BleLteGateway
 firmware builds and simultaneous BLE/LTE hardware validation remain pending.
@@ -375,3 +405,4 @@ the earlier failed readings. The PMIC current limit is the reported setting,
 not a supply-current measurement. Application/library revisions and the build
 configuration are not shown in the capture. This result applies to LteUdp;
 BleLteGateway still needs its own hardware test.
+
