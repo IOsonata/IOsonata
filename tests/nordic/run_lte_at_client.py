@@ -24,7 +24,10 @@ with tempfile.TemporaryDirectory() as temp:
         ('no-pmic', ['-DBOARD=WILDTHING51', '-DPMIC_ENABLE=0']),
         ('keep-limit', ['-DBOARD=WILDTHING51', '-DPMIC_INPUT_CURRENT_MA=0']),
         ('dk', []),
-        ('thingy91x', ['-DTHINGY91X']),
+        ('thingy-legacy', ['-DTHINGY91X']),
+        ('thingy91x', ['-DBOARD=THINGY91X']),
+        ('thingy-no-pmic', ['-DBOARD=THINGY91X', '-DPMIC_ENABLE=0']),
+        ('thingy-keep-limit', ['-DBOARD=THINGY91X', '-DPMIC_INPUT_CURRENT_MA=0']),
     ):
         for opt in ('-O0', '-O2'):
             binary = Path(temp) / (selection + opt[2:])

@@ -38,9 +38,10 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_thingy91x.h"
 #include "board_wildthing51.h"
 
-// Select BOARD=WILDTHING51 in the IOcomposer preprocessor symbols.
+// Select BOARD=WILDTHING51 or BOARD=THINGY91X in the preprocessor symbols.
 #if defined(BOARD) && BOARD == WILDTHING51
 
 #define UART_DEVNO	WILDTHING51_UART_DEVNO
@@ -56,6 +57,25 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define UART_PORTPINS	IOPinCfg_t s_UartPortPins[] = UART_PINS
 #define UART_PORTPIN_COUNT	(sizeof(s_UartPortPins) / sizeof(s_UartPortPins[0]))
 
+#elif defined(BOARD) && BOARD == THINGY91X
+
+#define UART_DEVNO	THINGY91X_UART_DEVNO
+#define UART_RX_PORT	THINGY91X_UART_RX_PORT
+#define UART_RX_PIN	THINGY91X_UART_RX_PIN
+#define UART_RX_PINOP	THINGY91X_UART_RX_PINOP
+#define UART_TX_PORT	THINGY91X_UART_TX_PORT
+#define UART_TX_PIN	THINGY91X_UART_TX_PIN
+#define UART_TX_PINOP	THINGY91X_UART_TX_PINOP
+#define UART_PINS	THINGY91X_UART_PINS_CFG
+#define UART_FLOWCTRL	UART_FLWCTRL_NONE
+#define UART_NO	UART_DEVNO
+#define UART_PORTPINS	IOPinCfg_t s_UartPortPins[] = UART_PINS
+#define UART_PORTPIN_COUNT	(sizeof(s_UartPortPins) / sizeof(s_UartPortPins[0]))
+
+
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	115200
+#endif
 #else
 
 #include "coredev/iopincfg.h"

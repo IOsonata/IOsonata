@@ -65,6 +65,10 @@ SOFTWARE.
 #include "syslog.h"
 #include "board.h"
 
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	1000000
+#endif
+
 #ifdef PMIC_DEV
 #include "coredev/i2c.h"
 #endif
@@ -149,7 +153,7 @@ static const UARTCfg_t s_UartCfg = {
 	.DevNo = UART_DEVNO,
 	.pIOPinMap = s_UartPins,
 	.NbIOPins = sizeof(s_UartPins) / sizeof(s_UartPins[0]),
-	.Rate = 1000000,
+	.Rate = UART_BAUDRATE,
 	.DataBits = 8,
 	.Parity = UART_PARITY_NONE,
 	.StopBits = 1,

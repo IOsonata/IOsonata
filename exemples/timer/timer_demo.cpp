@@ -53,6 +53,10 @@ SOFTWARE.
 
 #include "board.h"
 
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	1000000
+#endif
+
 #ifdef NDEBUG
 #include "coredev/uart.h"
 #else
@@ -141,7 +145,7 @@ static const UARTCfg_t s_UartCfg = {
 	.DevNo = UART_DEVNO,
 	.pIOPinMap = s_UartPins,
 	.NbIOPins = sizeof(s_UartPins) / sizeof(IOPinCfg_t),
-	.Rate = 1000000,
+	.Rate = UART_BAUDRATE,
 	.DataBits = 8,
 	.Parity = UART_PARITY_NONE,
 	.StopBits = 1,

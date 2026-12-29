@@ -140,7 +140,11 @@ int main()
 	// Clear all leds
 	for (i = 0; i < s_NbLeds; i++)
 	{
+#if defined(BLINKY_LED_ACTIVE_HIGH) && BLINKY_LED_ACTIVE_HIGH
+		IOPinClear(s_Leds[i].PortNo, s_Leds[i].PinNo);
+#else
 		IOPinSet(s_Leds[i].PortNo, s_Leds[i].PinNo);
+#endif
 	}
 
 	// Configure buttons
@@ -194,9 +198,15 @@ int main()
 #ifdef USE_TOGGLE
 		IOPinToggle(s_Leds[i].PortNo, s_Leds[i].PinNo);
 #else
+#if defined(BLINKY_LED_ACTIVE_HIGH) && BLINKY_LED_ACTIVE_HIGH
+		IOPinSet(s_Leds[i].PortNo, s_Leds[i].PinNo);
+		msDelay(250);
+		IOPinClear(s_Leds[i].PortNo, s_Leds[i].PinNo);
+#else
 		IOPinClear(s_Leds[i].PortNo, s_Leds[i].PinNo);
 		msDelay(250);
 		IOPinSet(s_Leds[i].PortNo, s_Leds[i].PinNo);
+#endif
 #endif
 		msDelay(250);
 		i++;

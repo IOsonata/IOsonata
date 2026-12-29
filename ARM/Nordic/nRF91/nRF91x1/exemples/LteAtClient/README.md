@@ -12,7 +12,8 @@ PMIC configuration are in this project's `src/board.h`.
    - `ARM/Nordic/nRF91/nRF91x1/exemples/LteAtClient/ioc`
 2. Add `BOARD=WILDTHING51` to the example's C and C++ preprocessor symbols for
    the configuration being built. Without it, the example uses the
-   nRF9151/nRF9161 DK console pins. `THINGY91X` selects that board's console.
+   nRF9151/nRF9161 DK console pins. `BOARD=THINGY91X` selects the Thingy
+   console and PMIC; the older `THINGY91X` symbol is also accepted.
 3. Rebuild both the library and example, matching Debug with Debug or Release
    with Release. The project keeps the existing `NRF9120_XXAA`, nRF91x1 linker
    script and cellular modem archive selection used by LteModemInfo.
@@ -45,6 +46,18 @@ The I2C interface, PMIC and configured input limit must initialize successfully
 before `nRF91ModemInit()` runs. On failure, the example prints the failing step
 and stops. Configure the actual battery profile before enabling charging; the
 USB source must support the chosen input limit.
+
+## Thingy:91 X antenna setup
+
+With `BOARD=THINGY91X`, the local `MODEM_INIT_CMDS` array configures the LTE
+antenna tuner and GNSS LNA before accepting commands. Its final `AT+CFUN=0`
+saves the settings. Wait for `Modem board setup complete` and `Ready`; a
+failed command stops startup. Run this once before other LTE examples and
+repeat after modem configuration erasure. See the
+[Thingy bring-up guide](../../../../../../docs/thingy91x-bringup.md).
+The PMIC default is the same 500 mA, charging-disabled profile as WildThing51,
+on Thingy I2C2 SDA P0.09/SCL P0.08. `PMIC_ENABLE=0` omits power setup but
+does not omit the antenna settings.
 
 ## First commands
 

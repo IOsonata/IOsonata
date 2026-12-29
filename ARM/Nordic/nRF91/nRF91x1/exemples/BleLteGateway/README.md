@@ -1,5 +1,12 @@
 # BleLteGateway on WildThing51
 
+For the nRF9151 side of Thingy:91 X, select `BOARD=THINGY91X` and follow the
+[Thingy bring-up guide](../../../../../../docs/thingy91x-bringup.md). Its stock
+nRF5340 USB bridge does not provide BLE HCI. A matching nRF5340 controller/bridge
+integration is still required; the nRF52840 firmware described below is for
+WildThing51. The Thingy selection includes its console, UART1 HCI pins and
+optional local nPM1300 initialization before LTE.
+
 This example forwards BLE manufacturer advertisements and subscribed GATT
 notifications through LTE UDP. The nRF9151 runs the IOsonata BLE host, LTE and
 socket interfaces in `AppRun()`. The BLYST840/nRF52840 runs the existing

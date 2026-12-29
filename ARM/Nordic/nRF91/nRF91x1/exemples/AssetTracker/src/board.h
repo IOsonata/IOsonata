@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 I-SYST inc.
- * AssetTracker configuration for WildThing51 (nRF9151).
+ * AssetTracker configuration for WildThing51 and Thingy:91 X (nRF9151).
  */
 #ifndef __BOARD_H__
 #define __BOARD_H__
+
+#include "board_thingy91x.h"
 
 #ifndef BOARD
 #define BOARD WILDTHING51
@@ -13,8 +15,8 @@
 #include "gnss_nrf91.h"
 #include "modem_ipc_nrf91.h"
 
-#if BOARD != WILDTHING51
-#error "Select the WildThing51 pins and power settings for this project"
+#if BOARD != WILDTHING51 && BOARD != THINGY91X
+#error "Select BOARD=WILDTHING51 or BOARD=THINGY91X"
 #endif
 
 // The nRF9151 configures the shared PMIC before starting the modem.
@@ -25,8 +27,13 @@
 #if PMIC_ENABLE
 #include "pwrmgnt/pm_npm1300.h"
 #define PMIC_DEV			PmnPM1300
+#if BOARD == THINGY91X
+#define PMIC_I2C_DEVNO		THINGY91X_PMIC_I2C_DEVNO
+#define PMIC_I2C_PINS		THINGY91X_PMIC_PINS_CFG
+#else
 #define PMIC_I2C_DEVNO		WILDTHING51_PMIC_I2C_DEVNO
 #define PMIC_I2C_PINS		WILDTHING51_PMIC_PINS_CFG
+#endif
 
 // USB source must support this current. Set 0 to keep the existing limit.
 #ifndef PMIC_INPUT_CURRENT_MA
@@ -53,8 +60,14 @@
 }
 #endif
 
+#if BOARD == THINGY91X
+#define UART_DEVNO		THINGY91X_UART_DEVNO
+#define UART_PINS		THINGY91X_UART_PINS_CFG
+#define GNSS_CMD_LIST { "AT%XCOEX0=1,1,1565,1586" }
+#else
 #define UART_DEVNO		WILDTHING51_UART_DEVNO
 #define UART_PINS		WILDTHING51_UART_PINS_CFG
+#endif
 #define UART_BAUDRATE	115200
 #define TRACKER_TIMER_DEVNO	0
 

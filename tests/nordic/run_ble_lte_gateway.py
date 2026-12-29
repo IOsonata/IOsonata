@@ -26,6 +26,9 @@ with tempfile.TemporaryDirectory() as temp:
     for selection, defines in (
         ('wildthing51', []), ('no-pmic', ['-DPMIC_ENABLE=0']),
         ('keep-limit', ['-DPMIC_INPUT_CURRENT_MA=0']),
+        ('thingy91x', ['-DBOARD=THINGY91X']),
+        ('thingy-no-pmic', ['-DBOARD=THINGY91X', '-DPMIC_ENABLE=0']),
+        ('thingy-keep-limit', ['-DBOARD=THINGY91X', '-DPMIC_INPUT_CURRENT_MA=0']),
     ):
         # Syntax-check the entire example with the actual nPM1300 header as well.
         subprocess.run([*flags, '-fsyntax-only', *includes, *defines,
@@ -46,3 +49,4 @@ with tempfile.TemporaryDirectory() as temp:
                            env={**os.environ, 'ASAN_OPTIONS': 'detect_leaks=0'})
         print('PASS BleLteGateway', selection, '(O0/O2, ASan/UBSan)')
 print('PASS managed Debug/Release library paths and project XML')
+

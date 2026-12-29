@@ -31,6 +31,11 @@ following examples include the WildThing51 selection:
 | nRF52840 | BleAdvertiser, UartBleDemo, UartLoopbackTest, UartPrbsTxTestTaktOS, UartUsbBridge, I2CScan |
 | nRF9151 | LteModemInfo, LteAtClient, BleLteGateway, AssetTracker, LteUdp, LteUdpTaktOS, GnssDemo, NvmDemo, MqttDemo, MqttTlsDemo, CoapDemo, nPM1300Test |
 
+For a reference-board comparison, select `BOARD=THINGY91X` in the nRF91x1
+examples and follow the [Thingy:91 X bring-up guide](thingy91x-bringup.md),
+including its one-time antenna setup. The WildThing51 pin map and hardware
+results below remain unchanged.
+
 ## Pin map
 
 UART directions below are relative to each processor.

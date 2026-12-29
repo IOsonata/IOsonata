@@ -1,6 +1,6 @@
 # AssetTracker
 
-GNSS position reports over LTE-M and MQTT/TLS on WildThing51's nRF9151.
+GNSS position reports over LTE-M and MQTT/TLS on WildThing51 or Thingy:91 X.
 This is a bare-metal IOsonata example: `GnssNrf91` on `ModemIpcIntrf`, `Lte`,
 `SockIntrf`, the existing MQTT 3.1.1 client, and `AppRun`. It uses static
 storage and the application event queue. It does not require Zephyr or a
@@ -9,7 +9,10 @@ particular cloud service.
 Application startup, reporting and recovery are in
 [asset_tracker.cpp](../../../../../../exemples/asset_tracker/asset_tracker.cpp).
 Configuration is in [src/board.h](src/board.h), which selects WildThing51 by
-default. There is no shared example startup helper.
+default. For Thingy, select `BOARD=THINGY91X` in both compiler settings and
+follow the [Thingy bring-up guide](../../../../../../docs/thingy91x-bringup.md)
+for antenna provisioning and the stock nRF5340 USB bridge. There is no shared
+example startup helper.
 
 ## Configure before building
 
@@ -62,12 +65,13 @@ A failed TLS connection is retried; there is no insecure transport fallback.
 4. Initialize the GNSS IPC interface and receiver, then run the application
    event queue. Open MQTT/TLS after LTE registration.
 
-`PMIC_ENABLE=1` is the default. The example initializes I2C2 on SDA P0.11 and
-SCL P0.12, probes/configures the nPM1300, and applies a 500 mA input limit
+`PMIC_ENABLE=1` is the default. The example initializes I2C2 on SDA P0.11 /
+SCL P0.12 for WildThing51, or SDA P0.09 / SCL P0.08 for Thingy:91 X,
+probes/configures the nPM1300, and applies a 500 mA input limit
 before starting the modem. Bus, PMIC or input-current failure stops startup.
 `PMIC_ENABLE=0` omits this setup; `PMIC_INPUT_CURRENT_MA=0` preserves the
 existing current limit. The default leaves regulator voltages unchanged and
-disables charging. The nRF52840 must not also configure the shared PMIC.
+disables charging. The companion MCU must not also configure the shared PMIC.
 
 The default receiver mode is continuous, one fix per second, with no search
 timeout. This allows an unassisted cold start to keep searching. LTE is
@@ -77,6 +81,7 @@ not a battery-life measurement or a low-power tracking profile.
 periodic mode when required. GNSS shares the radio with LTE and can be held
 off while LTE is active; the console reports these transitions.
 
+Thingy:91 X selects its COEX0 GNSS LNA command in `board.h`.
 No DK-specific antenna/LNA command is assumed for WildThing51. If the fitted
 GNSS antenna circuit requires modem control, define `GNSS_CMD_LIST` in
 `board.h` using its confirmed wiring. Check antenna supply and RF routing
@@ -174,4 +179,4 @@ Managed source links and Debug/Release library selections are checked too.
 
 These checks do not perform a TLS handshake, an Arm firmware link or a board
 test. IOcomposer builds, actual CA/hostname rejection, GNSS acquisition,
-LTE/GNSS coexistence and power behavior remain to be verified on WildThing51.
+LTE/GNSS coexistence and power behavior remain to be verified on WildThing51 and Thingy:91 X.

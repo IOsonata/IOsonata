@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "board_thingy91x.h"
+#if defined(BOARD) && BOARD == THINGY91X
+#error "Thingy91X has no onboard display; configure an external display"
+#endif
+
 // nRF9161 DK; see the SPI LCD wiring table.
 #define SPI_DEVNO 3
 #define SPI_RATE 8000000U

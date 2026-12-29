@@ -66,14 +66,14 @@ static void InitIntrf(DevIntrf_t *Dev)
 bool UARTInit(UARTDev_t *Dev, const UARTCfg_t *Cfg)
 {
 	assert(Cfg->DevNo == 0 && Cfg->Rate == 115200);
-	assert(((const IOPinCfg_t *)Cfg->pIOPinMap)[0].PinNo == 3 && ((const IOPinCfg_t *)Cfg->pIOPinMap)[1].PinNo == 2);
+	assert(((const IOPinCfg_t *)Cfg->pIOPinMap)[0].PinNo == (BOARD == THINGY91X ? 0 : 3) && ((const IOPinCfg_t *)Cfg->pIOPinMap)[1].PinNo == (BOARD == THINGY91X ? 1 : 2));
 	InitIntrf(&Dev->DevIntrf);
 	return Step("uart");
 }
 void UARTSetCtrlLineState(UARTDev_t *, uint32_t) {}
 bool I2CInit(I2CDev_t *Dev, const I2CCfg_t *Cfg)
 {
-	assert(Cfg->DevNo == 2 && ((const IOPinCfg_t *)Cfg->pIOPinMap)[0].PinNo == 11 && ((const IOPinCfg_t *)Cfg->pIOPinMap)[1].PinNo == 12);
+	assert(Cfg->DevNo == 2 && ((const IOPinCfg_t *)Cfg->pIOPinMap)[0].PinNo == (BOARD == THINGY91X ? 9 : 11) && ((const IOPinCfg_t *)Cfg->pIOPinMap)[1].PinNo == (BOARD == THINGY91X ? 8 : 12));
 	InitIntrf(&Dev->DevIntrf);
 	return Step("i2c");
 }
@@ -128,7 +128,7 @@ bool BtAppInit(const BtAppCfg_t *Cfg)
 	assert(Cfg->Role == BTAPP_ROLE_CENTRAL && Cfg->PeriphDevMax == GATEWAY_GATT_MAX_PEERS);
 	assert(g_BtHciUartCfg.DevNo == 1 && g_BtHciUartCfg.Rate == 1000000);
 	assert(g_BtHciUartCfg.FlowControl == UART_FLWCTRL_NONE);
-	assert(((const IOPinCfg_t *)g_BtHciUartCfg.pIOPinMap)[0].PinNo == 1 && ((const IOPinCfg_t *)g_BtHciUartCfg.pIOPinMap)[1].PinNo == 0);
+	assert(((const IOPinCfg_t *)g_BtHciUartCfg.pIOPinMap)[0].PinNo == (BOARD == THINGY91X ? 4 : 1) && ((const IOPinCfg_t *)g_BtHciUartCfg.pIOPinMap)[1].PinNo == (BOARD == THINGY91X ? 5 : 0));
 	assert(g_BtDevSrvcCacheCfg.Count == GATEWAY_GATT_MAX_PEERS);
 	assert(BtPeerInit(nullptr, 0));
 	return Step("ble");
@@ -569,3 +569,4 @@ int main()
 	assert(!s_ModemFault && s_Scanning);
 	puts("PASS BleLteGateway startup, advertisement/GATT forwarding, retries and queue handling");
 }
+

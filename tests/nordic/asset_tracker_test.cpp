@@ -76,8 +76,8 @@ static void InitIntrf(DevIntrf_t *Dev)
 bool UARTInit(UARTDev_t *Dev, const UARTCfg_t *Cfg)
 {
 	assert(Cfg->DevNo == 0 && Cfg->Rate == 115200);
-	assert(((const IOPinCfg_t *)Cfg->pIOPinMap)[0].PinNo == 3);
-	assert(((const IOPinCfg_t *)Cfg->pIOPinMap)[1].PinNo == 2);
+	assert(((const IOPinCfg_t *)Cfg->pIOPinMap)[0].PinNo == (BOARD == THINGY91X ? 0 : 3));
+	assert(((const IOPinCfg_t *)Cfg->pIOPinMap)[1].PinNo == (BOARD == THINGY91X ? 1 : 2));
 	InitIntrf(&Dev->DevIntrf);
 	return Step("uart");
 }
@@ -85,8 +85,8 @@ void UARTSetCtrlLineState(UARTDev_t *, uint32_t) {}
 bool I2CInit(I2CDev_t *Dev, const I2CCfg_t *Cfg)
 {
 	assert(Cfg->DevNo == 2 && Cfg->Rate == 100000);
-	assert(((const IOPinCfg_t *)Cfg->pIOPinMap)[0].PinNo == 11);
-	assert(((const IOPinCfg_t *)Cfg->pIOPinMap)[1].PinNo == 12);
+	assert(((const IOPinCfg_t *)Cfg->pIOPinMap)[0].PinNo == (BOARD == THINGY91X ? 9 : 11));
+	assert(((const IOPinCfg_t *)Cfg->pIOPinMap)[1].PinNo == (BOARD == THINGY91X ? 8 : 12));
 	InitIntrf(&Dev->DevIntrf);
 	return Step("i2c");
 }

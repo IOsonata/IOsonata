@@ -15,6 +15,8 @@ unsigned txLimit = 13;
 static std::vector<std::string> commands;
 static std::string response = "OK\r\n";
 static int atResult;
+static size_t failInitCommand;
+static int initResult;
 static void (*notify)(const char *);
 static bool notifyDuringCommand;
 static bool enteredAppRun;
@@ -91,18 +93,23 @@ int nrf_modem_at_notif_handler_set(void (*handler)(const char *))
 int nrf_modem_at_cmd(void *buffer, size_t size, const char *format, ...)
 {
 	va_list args;
+	int result = atResult;
 	assert(!inNotification);
 	assert(std::strcmp(format, "%s") == 0);
 	va_start(args, format);
 	commands.emplace_back(va_arg(args, const char *));
 	va_end(args);
+	if (failInitCommand && commands.size() == failInitCommand)
+	{
+		result = initResult;
+	}
 	if (notifyDuringCommand)
 	{
 		inNotification = true;
 		notify("+CEREG: 5\r\n");
 		inNotification = false;
 	}
-	if (atResult < 0)
+	if (result < 0)
 	{
 		// A failing library call need not provide terminated response data.
 		std::memset(buffer, 'X', size);
@@ -112,7 +119,7 @@ int nrf_modem_at_cmd(void *buffer, size_t size, const char *format, ...)
 		assert(response.size() < size);
 		std::memcpy(buffer, response.c_str(), response.size() + 1);
 	}
-	return atResult;
+	return result;
 }
 void AppRun() { enteredAppRun = true; }
 
@@ -163,7 +170,36 @@ int main()
 	failAt.clear();
 	calls.clear();
 	assert(LteAtClientMain() == 0 && enteredAppRun);
-	assert(calls == expected && commands.empty());
+	assert(calls == expected);
+#ifdef MODEM_INIT_CMDS
+	assert(commands.size() >= 7);
+	assert(std::equal(std::begin(s_ModemInitCmds), std::end(s_ModemInitCmds), commands.end() - 7));
+	assert(commands.back() == "AT+CFUN=0");
+	// Both transport failures and modem ERROR responses stop before AppRun.
+	for (int failure : {-1, 1})
+	{
+		for (size_t command = 1; command <= 7; command++)
+		{
+			commands.clear();
+			console.clear();
+			enteredAppRun = false;
+			failInitCommand = command;
+			initResult = failure;
+			assert(LteAtClientMain() == 1 && !enteredAppRun);
+			assert(commands.size() == command);
+			assert(console.find("Modem board setup failed") != std::string::npos);
+			assert(console.find("Modem board setup complete") == std::string::npos);
+		}
+		failInitCommand = 0;
+	}
+	atResult = 0;
+	commands.clear();
+	assert(LteAtClientMain() == 0 && enteredAppRun);
+	assert(commands.size() == 7);
+#else
+	assert(commands.empty());
+#endif
+	commands.clear();
 	console.clear();
 	Input("AT\rAT+CGMR\nAT%XMONITOR\r\n\r\n \t\r");
 	assert((commands == std::vector<std::string>{"AT", "AT+CGMR", "AT%XMONITOR"}));

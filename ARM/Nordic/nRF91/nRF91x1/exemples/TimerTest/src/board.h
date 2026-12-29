@@ -37,6 +37,7 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_thingy91x.h"
 #include "board_wildthing51.h"
 
 #include "coredev/iopincfg.h"
@@ -46,6 +47,13 @@ SOFTWARE.
 #define UART_RX_PIN	WILDTHING51_UART_RX_PIN
 #define UART_TX_PIN	WILDTHING51_UART_TX_PIN
 #define WAKE_BUT_PIN	WILDTHING51_BUT1_PIN
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	115200
+#endif
+#elif defined(BOARD) && BOARD == THINGY91X
+#define UART_RX_PIN	THINGY91X_UART_RX_PIN
+#define UART_TX_PIN	THINGY91X_UART_TX_PIN
+#define WAKE_BUT_PIN	THINGY91X_BUT1_PIN
 #ifndef UART_BAUDRATE
 #define UART_BAUDRATE	115200
 #endif

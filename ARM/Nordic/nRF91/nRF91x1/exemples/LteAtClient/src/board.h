@@ -37,12 +37,17 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+// Preserve the earlier -DTHINGY91X selection. Prefer BOARD=THINGY91X.
+#if defined(THINGY91X) && !defined(BOARD)
+#define BOARD THINGY91X
+#endif
+#include "board_thingy91x.h"
 #include "board_wildthing51.h"
 
 #include "coredev/iopincfg.h"
 
-// Define THINGY91X for its USB bridge. The DK uses VCOM0.
-#if defined(BOARD) && BOARD == WILDTHING51
+// Select BOARD=THINGY91X or BOARD=WILDTHING51. The DK uses VCOM0.
+#if defined(BOARD) && (BOARD == WILDTHING51 || BOARD == THINGY91X)
 
 // The nRF9151 configures the shared PMIC before starting the modem.
 // Set PMIC_ENABLE to 0 to omit this example's PMIC initialization.
@@ -52,8 +57,13 @@ SOFTWARE.
 #if PMIC_ENABLE
 #include "pwrmgnt/pm_npm1300.h"
 #define PMIC_DEV			PmnPM1300
+#if BOARD == THINGY91X
+#define PMIC_I2C_DEVNO		THINGY91X_PMIC_I2C_DEVNO
+#define PMIC_I2C_PINS		THINGY91X_PMIC_PINS_CFG
+#else
 #define PMIC_I2C_DEVNO		WILDTHING51_PMIC_I2C_DEVNO
 #define PMIC_I2C_PINS		WILDTHING51_PMIC_PINS_CFG
+#endif
 
 // USB source must support this current. Set 0 to keep the existing limit.
 #ifndef PMIC_INPUT_CURRENT_MA
@@ -80,16 +90,18 @@ SOFTWARE.
 }
 #endif
 
+#if BOARD == THINGY91X
+#define UART_RX_PIN	THINGY91X_UART_RX_PIN
+#define UART_TX_PIN	THINGY91X_UART_TX_PIN
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	115200
+#endif
+#else
 #define UART_RX_PIN	WILDTHING51_UART_RX_PIN
 #define UART_TX_PIN	WILDTHING51_UART_TX_PIN
 #ifndef UART_BAUDRATE
 #define UART_BAUDRATE	115200
 #endif
-#elif defined(THINGY91X)
-#define UART_RX_PIN			0
-#define UART_TX_PIN			1
-#ifndef UART_BAUDRATE
-#define UART_BAUDRATE			115200
 #endif
 #else
 #define UART_RX_PIN			26
@@ -104,5 +116,22 @@ SOFTWARE.
 
 // Timer used by the modem library waits.
 #define LTE_TIMER_DEVNO		0
+
+// Configure the Thingy antenna tuner before RF activity, then persist it.
+// Run this example once before the LTE examples, and again after modem erasure.
+// PMIC initialization remains independent of these modem settings.
+#if defined(BOARD) && BOARD == THINGY91X
+#ifndef MODEM_INIT_CMDS
+#define MODEM_INIT_CMDS { \
+	"AT%XMIPIRFFEDEV=1,4,71,198,248", \
+	"AT%XMIPIRFFECTRL=1,0,1,28,248", \
+	"AT%XMIPIRFFECTRL=1,1,1,28,56,13,0,0,8,8,715,4,4,770,12,12,829,11,11,863,130,130,892,1,1,939,129,129,978,26,26,1042,8,8,1118,4,4,1270,12,12,1386,14,14,1523,130,130,2200", \
+	"AT%XMIPIRFFECTRL=1,2,1,28,184", \
+	"AT%XMIPIRFFECTRL=1,3,1,28,184", \
+	"AT%XCOEX0=1,1,1565,1586", \
+	"AT+CFUN=0", \
+}
+#endif
+#endif
 
 #endif

@@ -51,6 +51,9 @@ with tempfile.TemporaryDirectory() as temp:
         ('provision', [host, ca], ['provision', 'ca-write']),
         ('replace-ca', [host, ca, '-DTRACKER_TLS_REPLACE_CA=1'], ['replace']),
         ('unconfigured', [], ['unconfigured']),
+        ('thingy91x', [host, '-DBOARD=THINGY91X'], scenarios + ['i2c', 'pmic', 'limit', 'missing-ca']),
+        ('thingy-no-pmic', [host, '-DBOARD=THINGY91X', '-DPMIC_ENABLE=0'], ['reports', 'fault']),
+        ('thingy-keep-limit', [host, '-DBOARD=THINGY91X', '-DPMIC_INPUT_CURRENT_MA=0'], ['reports']),
     ):
         # Real PMIC header, including variants omitted by the runtime substitute.
         subprocess.run([*flags, '-fsyntax-only', *includes, *defines,

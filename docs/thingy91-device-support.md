@@ -19,6 +19,11 @@ Working baseline: `prerelease_0.13_4`. This is a hardware inventory and implemen
 
 ## Thingy:91 X (PCA20065)
 
+The nRF91x1 core, console, LTE/GNSS and networking examples now accept
+`BOARD=THINGY91X`. See [bring-up and WildThing51 comparison](thingy91x-bringup.md)
+for the exact example list, PMIC startup, antenna provisioning and the separate
+nRF5340 HCI requirement. Hardware validation is pending.
+
 | Device | Interface | IOsonata status |
 | --- | --- | --- |
 | nRF9151 LTE/GNSS | Modem | nRF91x1 library uses MCU target nRF9120 (`NRF9120_XXAA`, `gcc_nrf9120_xxaa.ld`) |

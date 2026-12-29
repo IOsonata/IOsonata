@@ -150,6 +150,10 @@ static const nRF91ModemCfg_t s_ModemCfg = {
 	.DfuHandler = nullptr,
 };
 
+#ifdef MODEM_INIT_CMDS
+static const char * const s_ModemInitCmds[] = MODEM_INIT_CMDS;
+#endif
+
 static UART s_Uart;
 
 static hCFifo_t s_Notifications;
@@ -387,6 +391,9 @@ bool AppCheckStatus(void)
 int main()
 {
 	int result;
+#ifdef MODEM_INIT_CMDS
+	size_t i;
+#endif
 	char message[96];
 
 	if (!AppEvtHandlerInit(g_AppEvtHandlerQueMem, sizeof(g_AppEvtHandlerQueMem)))
@@ -441,6 +448,21 @@ int main()
 		LteAtWrite(message);
 		return 1;
 	}
+#ifdef MODEM_INIT_CMDS
+	// Apply the board antenna settings before accepting any RF command.
+	for (i = 0; i < sizeof(s_ModemInitCmds) / sizeof(s_ModemInitCmds[0]); i++)
+	{
+		result = nrf_modem_at_cmd(s_Response, sizeof(s_Response), "%s", s_ModemInitCmds[i]);
+		if (result != 0)
+		{
+			snprintf(message, sizeof(message), "Modem board setup failed at command %u (%d); application stopped\r\n",
+				(unsigned)(i + 1), result);
+			LteAtWrite(message);
+			return 1;
+		}
+	}
+	LteAtWrite("Modem board setup complete\r\n");
+#endif
 	result = nrf_modem_at_notif_handler_set(LteAtNotification);
 	if (result != 0)
 	{

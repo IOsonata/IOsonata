@@ -37,6 +37,7 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_thingy91x.h"
 #include "board_wildthing51.h"
 
 #include "coredev/iopincfg.h"
@@ -45,7 +46,7 @@ SOFTWARE.
 #define BOARD WILDTHING51
 #endif
 
-#if BOARD == WILDTHING51
+#if (BOARD == WILDTHING51 || BOARD == THINGY91X)
 
 // The nRF9151 configures the shared PMIC before starting the modem.
 // Set PMIC_ENABLE to 0 to omit this example's PMIC initialization.
@@ -55,8 +56,13 @@ SOFTWARE.
 #if PMIC_ENABLE
 #include "pwrmgnt/pm_npm1300.h"
 #define PMIC_DEV			PmnPM1300
+#if BOARD == THINGY91X
+#define PMIC_I2C_DEVNO		THINGY91X_PMIC_I2C_DEVNO
+#define PMIC_I2C_PINS		THINGY91X_PMIC_PINS_CFG
+#else
 #define PMIC_I2C_DEVNO		WILDTHING51_PMIC_I2C_DEVNO
 #define PMIC_I2C_PINS		WILDTHING51_PMIC_PINS_CFG
+#endif
 
 // USB source must support this current. Set 0 to keep the existing limit.
 #ifndef PMIC_INPUT_CURRENT_MA
@@ -83,10 +89,24 @@ SOFTWARE.
 }
 #endif
 
+#if BOARD == THINGY91X
+#define UART_RX_PIN	THINGY91X_UART_RX_PIN
+#define UART_TX_PIN	THINGY91X_UART_TX_PIN
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	115200
+#endif
+
+#define HCI_UART_DEVNO		THINGY91X_HCI_UART_DEVNO
+#define HCI_UART_PINS		THINGY91X_HCI_PINS_CFG
+#else
 #define UART_RX_PIN	WILDTHING51_UART_RX_PIN
 #define UART_TX_PIN	WILDTHING51_UART_TX_PIN
 #ifndef UART_BAUDRATE
 #define UART_BAUDRATE	115200
+#endif
+
+#define HCI_UART_DEVNO		WILDTHING51_HCI_UART_DEVNO
+#define HCI_UART_PINS		WILDTHING51_HCI_PINS_CFG
 #endif
 #else
 #error "Add the console, HCI UART and optional PMIC pin map for this board"
@@ -98,9 +118,7 @@ SOFTWARE.
 #define UART_TX_PORT		0
 #define UART_TX_PINOP		1
 
-// Separate UART pair to IOsonata HciController on the nRF52840.
-#define HCI_UART_DEVNO		WILDTHING51_HCI_UART_DEVNO
-#define HCI_UART_PINS		WILDTHING51_HCI_PINS_CFG
+// Separate UART pair to the companion HCI controller. See the board guide.
 #define HCI_UART_RATE		1000000
 #define HCI_UART_FLOWCTRL	UART_FLWCTRL_NONE
 
