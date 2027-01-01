@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	usb_ctrlr_nrf52.cpp
 
-@brief	USB device controller for Nordic nRF52 parts.
+@brief	USB device controller for Nordic nRF52 and nRF5340 application core.
 
 Direct register implementation for the full-speed USBD peripheral. The port
 owns bus power, clock and VBUS handling, endpoint events and the single shared
@@ -71,14 +71,21 @@ SOFTWARE.
 #define NRFX_USBD_ERRATA_UNLOCK_KEY		0x00009375UL
 #define NRFX_USBD_ERRATA_171_REG			0x4006EC14UL
 #define NRFX_USBD_ERRATA_187_REG			0x4006ED14UL
-#define NRFX_USBD_ERRATA_166_REG_A			(NRF_USBD_BASE + 0x800UL)
-#define NRFX_USBD_ERRATA_166_REG_B			(NRF_USBD_BASE + 0x804UL)
+#define NRFX_USBD_ERRATA_166_REG_A			((uintptr_t)NRF_USBD + 0x800UL)
+#define NRFX_USBD_ERRATA_166_REG_B			((uintptr_t)NRF_USBD + 0x804UL)
 
 #define NRFX_USBD_REG32(a)					(*(volatile uint32_t *)(a))
 
 // Errata 199's hardware-visible EasyDMA busy register is also the shared DMA
 // ownership flag: 0x82 before STARTEP and zero after ENDEP.
+#if defined(NRF5340_XXAA_APPLICATION)
+// nRF5340 shares the USBD register layout, but has no nRF52 errata 199
+// register. Keep DMA ownership in RAM using the same scheduling path.
+static volatile uint32_t s_UsbdDmaBusy;
+#define NRFX_USBD_EASYDMA_BUSY_REG			s_UsbdDmaBusy
+#else
 #define NRFX_USBD_EASYDMA_BUSY_REG			(*((volatile uint32_t *)0x40027C1CUL))
+#endif
 #define NRFX_USBD_EASYDMA_BUSY_REG_BUSY		0x82UL
 #define NRFX_USBD_EASYDMA_BUSY_REG_CLEAR	0UL
 
@@ -156,7 +163,8 @@ static bool s_bUsbdXtalHeld = false;
 
 extern bool nRFUsbdIsoStart(void) __attribute__((weak));
 
-// usb_ctrlr_nrf52_vbus.cpp: cable attach and removal interrupt
+// Family-specific usb_ctrlr_nrf52_vbus.cpp or usb_ctrlr_nrf53_vbus.cpp
+// supplies the cable interrupt. Endpoint and DMA handling are shared.
 void nRFUsbdVbusIntInit(uint32_t Prio);
 
 static inline __attribute__((always_inline)) bool nRFUsbdDmaActive(void);
@@ -253,6 +261,7 @@ static inline void UsbdXtalRelease(void)
  *
  * Same sequence as Nordic's own driver.
  */
+#if !defined(NRF5340_XXAA_APPLICATION)
 static __attribute__((noinline)) void UsbdErrataWrite(uint32_t Reg, uint32_t Value)
 {
 	if (NRFX_USBD_REG32(NRFX_USBD_ERRATA_UNLOCK_REG) == 0)
@@ -311,6 +320,16 @@ static void UsbdErrataRevert(void)
 		__DSB();
 	}
 }
+#else
+// These nRF52 enable workarounds do not apply to nRF5340.
+static void UsbdErrataApply(void)
+{
+}
+
+static void UsbdErrataRevert(void)
+{
+}
+#endif
 
 
 static inline bool UsbdIsForceNormal(void)
@@ -351,8 +370,13 @@ static bool UsbdStartCtrlr(void)
 
 	// The regulator reports itself usable separately from the controller, and
 	// pulling up before it does gives the host a device that cannot answer.
+#if defined(NRF5340_XXAA_APPLICATION)
+	if (!ready || !UsbdWaitReady(&NRF_USBREGULATOR->USBREGSTATUS,
+					   USBREG_USBREGSTATUS_OUTPUTRDY_Msk,
+#else
 	if (!ready || !UsbdWaitReady(&NRF_POWER->USBREGSTATUS,
 					   POWER_USBREGSTATUS_OUTPUTRDY_Msk,
+#endif
 					   NRFX_USBD_READY_WAIT_LOOPS))
 	{
 		NRF_USBD->ENABLE = 0;

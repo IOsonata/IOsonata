@@ -235,8 +235,13 @@ void UsbCtrlrProcess(int DevNo);
 static inline bool UsbCtrlrVbusDetected(int DevNo)
 {
 	(void)DevNo;
+#if defined(NRF5340_XXAA_APPLICATION)
+	return (NRF_USBREGULATOR->USBREGSTATUS &
+		USBREG_USBREGSTATUS_VBUSDETECT_Msk) != 0;
+#else
 	return (NRF_POWER->USBREGSTATUS &
 		POWER_USBREGSTATUS_VBUSDETECT_Msk) != 0;
+#endif
 }
 #else
 bool UsbCtrlrVbusDetected(int DevNo);
@@ -347,7 +352,7 @@ size_t UsbCtrlrGetSerial(int DevNo, char *pBuff, size_t BuffLen);
 
 #if defined(USBD_PRESENT)
 
-// Shared nRF52 USBD implementation state used by the base and optional ISO
+// Shared nRF52/nRF5340 USBD state used by the base and optional ISO
 // archive members. This is a target-family header; nRF54 USBHS does not see it.
 enum
 {

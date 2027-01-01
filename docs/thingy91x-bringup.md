@@ -37,7 +37,8 @@ There is no Zephyr application, device tree or Kconfig to configure.
 Program the nRF9151 through SWD with the board's debug selector in the nRF91
 position. These managed projects produce standalone images at the existing
 linker address; they are not signed images for the factory MCUboot/USB DFU
-workflow. Keep the nRF5340 connectivity-bridge firmware installed. Do not
+workflow. Keep the nRF5340 connectivity bridge for LTE-only tests; the BLE
+gateway uses the replacement relay described below. Do not
 erase the companion MCU or modem configuration as part of an ordinary
 application update.
 
@@ -170,17 +171,30 @@ The existing implementations have different host connections:
 | [IOsonata IPC controller port](../src/bluetooth/bt_hci_ctlr_ipc.cpp) | BLE host on the nRF5340 application core, attaching to the controller's packet rings |
 | [BleLteGateway board selection](../ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/src/board.h), `BOARD=THINGY91X` | BLE host on the nRF9151, H:4 over UART1 |
 
-For this nRF9151-hosted gateway, the nRF5340 application core must forward
-HCI packets between UART1 and the existing network-core IPC controller,
-while retaining the separate UART0-to-USB console bridge. This relay is the
-specific integration still needed by the new gateway selection; neither
-the controller nor IOsonata's IPC host needs to be implemented again. The
-current application-core IPC host terminates HCI at that core and does not
-relay it to the nRF9151. The stock connectivity bridge does not supply this
-H:4-to-IOsonata-IPC relay either.
+The self-contained
+[HciUartIpcRelay example](../ARM/Nordic/nRF53/nRF5340_App/exemples/HciUartIpcRelay/README.md)
+now supplies the nRF5340 application-core image. It uses the existing
+`BtHciH4` framing and `IpcIntrf` packet rings, preserving packet order and
+retaining blocked transfers until UART or IPC has room. BLE connection
+handling remains in the nRF9151 stack. The relay retains a separate
+UART0-to-USB CDC console, with terminal baud changes confined to UART0.
 
-The application core must also enable the short-range RF front end (P0.18
-active low), as specified by HciController's board configuration. Do not flash
+Build the matching `IOsonata_nRF5340_App` library and `HciUartIpcRelay`
+managed projects, then program the application core through SWD. Program
+HciController `nRF5340_Net`, `BOARD=THINGY91X_NRF5340`, on the network core.
+Its current managed configuration has one central link: start with
+`GATEWAY_GATT_MAX_PEERS=1`, or increase `HCI_SDC_CENTRAL_COUNT` to 2 in the
+controller project and verify network-core RAM use before testing two peers.
+
+The relay replaces the stock connectivity bridge and exposes one new USB
+console port, **115200 baud, 8-N-1, DTR asserted**. It has no factory bridge
+USB DFU interface; retain SWD access. The existing application-core IPC BLE
+host is not used alongside the relay. The relay itself sends no HCI reset
+or console text and does not configure the PMIC.
+
+The relay enables the short-range RF front end (P0.18 active low), holds
+LFCLK, then initializes IPC through the existing MCU port to release the
+network core. Do not flash
 the WildThing51 nRF52840 image onto the nRF5340. LTE, GNSS and AssetTracker
 can use the existing USB console bridge independently of this BLE relay.
 
@@ -204,6 +218,13 @@ example selections and changed startup behavior. Keep their build and board
 results separate from the completed Thingy:91 X validation above. Remaining
 checks concern the new LteAtClient, AssetTracker and BleLteGateway behavior,
 including the gateway relay; they do not reopen the earlier core tests.
+
+The relay's O0/O2 host tests with ASan/UBSan passed on 2027-01-02: real H4,
+IPC and USB CDC forwarding with simulated peripherals, congestion, startup,
+packet order, queue retry, baud isolation and USB reattachment. The nRF5340
+USB regulator tests, syntax checks against Nordic's real MDK registers and
+existing nRF52 USB regressions passed. See the relay README for commands.
+Its managed ARM links and physical gateway/USB checks remain to be recorded.
 
 These check physical pin selections, managed include paths, optional PMIC
 configuration, AT setup ordering/failure handling and existing tracker/gateway
