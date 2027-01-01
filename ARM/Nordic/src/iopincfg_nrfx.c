@@ -592,7 +592,7 @@ bool IOPinEnableInterrupt(int IntNo, int IntPrio, uint32_t PortNo, uint32_t PinN
 	if (IntNo < -1 || IntNo >= IOPIN_MAX_INT)
 		return false;
 
-#if defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || defined(NRF71_SERIES)
 	// P2 has no GPIOTE.
 	if ((PortNo & 0x7F) == 2)
 	{
@@ -1393,7 +1393,7 @@ static int IOPinFindAvailInterrupt(int PortNo)
 
 	first = 0;
 	end = IOPIN_MAX_INT;
-#if defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || defined(NRF71_SERIES)
 	// P2 has no GPIOTE.
 	if ((PortNo & 0x7F) == 2)
 	{
@@ -1489,7 +1489,7 @@ void IOPinSetSense(int PortNo, int PinNo, IOPINSENSE Sense)
 {
 	NRF_GPIO_Type *reg = nRFGpioGetReg(PortNo);
 
-#if defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || defined(NRF71_SERIES)
 	// P2 has no SENSE or DETECT mechanism.
 	if ((PortNo & 0x7F) == 2)
 	{

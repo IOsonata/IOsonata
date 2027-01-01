@@ -28,6 +28,7 @@ PORTS = (
 	"ARM/Nordic/nRF91/src/system_nrf91.c",
 	"ARM/Nordic/nRF54/src/system_nrf54l.c",
 	"ARM/Nordic/nRF54/src/system_nrf54h.c",
+	"ARM/Nordic/nRF71/src/system_nrf71.c",
 )
 
 

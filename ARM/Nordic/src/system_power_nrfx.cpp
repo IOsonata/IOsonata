@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	system_power_nrfx.cpp
 
-@brief	Power functions of system_core_clock.h on the nRF53, nRF54L and nRF91
+@brief	Power functions of system_core_clock.h on the nRF53, nRF54L, nRF71 and nRF91
 
 The nRF52 has its own, system_power_nrf52.cpp, for the SoftDevice paths.
 
@@ -15,9 +15,8 @@ Power off is System OFF through REGULATORS. The pin driver sets the SENSE
 level of a pin, GPIO DETECT wakes the MCU on that level. The nRF5340 network
 core has no REGULATORS, power off is done by the application core,
 SystemPowerOff returns there. On the nRF91 the modem must be shut down
-before. On the nRF54L RESETREAS is cleared before System OFF, a reason left
-in it can wake the part up at once, and the VPR retention bit (MEMCONF
-POWER[1].RET MEM0) is cleared so the VPR stays in reset on wake up.
+before. The nRF54L and nRF71 clear RESETREAS before System OFF. The nRF54L
+also clears MEMCONF POWER[1].RET MEM0 so the VPR stays in reset on wake up.
 
 The retention registers are GPREGRET[0] and GPREGRET[1] of POWER, 8 bits
 each.
@@ -26,7 +25,7 @@ RAM is in sections of the same size, grouped in blocks:
 - nRF5340 application core: 8 blocks of 16 sections of 4 KB, VMC;
 - nRF5340 network core: 4 blocks of 4 sections of 4 KB, VMC;
 - nRF91: 8 blocks of 4 sections of 8 KB, VMC;
-- nRF54L: sections of 32 KB, MEMCONF POWER[0] RET and RET2.
+- nRF54L and nRF71 use 32 KB sections, MEMCONF POWER[0] RET and RET2.
 The RAM size comes from FICR INFO.RAM. VMC retention is off at reset, as on
 the nRF52. MEMCONF retention is on for all RAM at reset, SystemRamRetain
 records the sections and SystemPowerOff writes them to RET and RET2, the
@@ -100,7 +99,7 @@ SOFTWARE.
 #define SYS_PWR_RAM_BASE			0x20000000UL
 #define SYS_PWR_RAM_SECT			8192UL
 #define SYS_PWR_RAM_PERBLK			4UL
-#elif defined(NRF54L_SERIES)
+#elif defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 #define SYS_PWR_RESET				NRF_RESET
 #define SYS_PWR_POWER				NRF_POWER
 #define SYS_PWR_REGULATORS			NRF_REGULATORS
@@ -111,18 +110,9 @@ SOFTWARE.
 #define SYS_PWR_RAM_SECT			32768UL
 #define SYS_PWR_RAM_PERBLK			32UL		// One RET bit per section
 #define SYS_PWR_NB_RAMBLK			1			// POWER[0], RAM sections
+#if defined(NRF54L_SERIES)
 #define SYS_PWR_VPR_BLK				1			// POWER[1], VPR saved context
-#define SYS_PWR_HFXO_OFF			1
-#elif defined(NRF71_SERIES)
-// The size of a MEMCONF retention block is not documented for this part, so
-// the RAM retention is not configured: System OFF keeps the reset state of the
-// RET registers.
-#define SYS_PWR_RESET				NRF_RESET
-#define SYS_PWR_POWER				NRF_POWER
-#define SYS_PWR_REGULATORS			NRF_REGULATORS
-#define SYS_PWR_SYSTEMOFF			REGULATORS_SYSTEMOFF_SYSTEMOFF_Enter
-#define SYS_PWR_FICR				NRF_FICR
-#define SYS_PWR_RAM_BASE			0x20000000UL
+#endif
 #define SYS_PWR_HFXO_OFF			1
 #else
 #error "system_power_nrfx.cpp is for the nRF53, nRF54L, nRF71 and nRF91"
@@ -224,6 +214,21 @@ static uint32_t s_SysPwrResetReason = 0;
 static uint32_t s_SysPwrRamRet = 0;		// Sections kept in System OFF, one bit each
 #endif
 
+static inline uint32_t nRFxRamSize(void)
+{
+	uint32_t size = SYS_PWR_FICR->INFO.RAM;
+
+#if defined(NRF71_SERIES)
+	// Both nRF7120 variants have 1016 KB. The MDK also permits an
+	// unspecified FICR value, which would overflow the byte count.
+	if (size == FICR_INFO_RAM_RAM_Unspecified)
+	{
+		size = FICR_INFO_RAM_RAM_K1016;
+	}
+#endif
+	return size * 1024UL;
+}
+
 uint32_t SystemResetReason(void)
 {
 	if (s_bSysPwrResetRead == false)
@@ -289,17 +294,11 @@ uint32_t SystemPowerCapabilitiesGet(void)
 #elif defined(NRF5340_XXAA_NETWORK)
 	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE |
 		SYSTEM_POWER_CAP_RET_REG;
-#elif defined(NRF54L_SERIES)
+#elif defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	// GRTC compare interrupts wake the CPU from System ON sleep.
 	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE |
 		SYSTEM_POWER_CAP_SYSTEM_OFF | SYSTEM_POWER_CAP_WAKE_PIN |
 		SYSTEM_POWER_CAP_RAM_RETENTION | SYSTEM_POWER_CAP_RET_REG;
-#elif defined(NRF71_SERIES)
-	// GRTC compare interrupts wake the CPU from System ON sleep. The RAM
-	// retention blocks are not described for this part.
-	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE |
-		SYSTEM_POWER_CAP_SYSTEM_OFF | SYSTEM_POWER_CAP_WAKE_PIN |
-		SYSTEM_POWER_CAP_RET_REG;
 #elif defined(NRF91_SERIES)
 	// RTC interrupts wake System ON IDLE without resetting the CPU.
 	return SYSTEM_POWER_CAP_SLEEP | SYSTEM_POWER_CAP_TIMER_WAKE |
@@ -314,6 +313,11 @@ uint32_t SystemPowerCapabilitiesGet(void)
 
 void SystemPowerOff(void)
 {
+#ifdef SYS_PWR_MEMCONF
+	uint32_t nbsect;
+	uint32_t msk;
+#endif
+
 #if defined(NRF9120_XXAA)
 	// The modem must finish shutting down before entering System OFF.
 	if ((SYS_PWR_POWER->POWERSTATUS & POWER_POWERSTATUS_LTEMODEM_Msk) != 0U)
@@ -330,14 +334,18 @@ void SystemPowerOff(void)
 	}
 #endif
 #ifdef SYS_PWR_MEMCONF
-	uint32_t nbsect = SYS_PWR_FICR->INFO.RAM * 1024UL / SYS_PWR_RAM_SECT;
-	uint32_t msk = nbsect < 32 ? (1UL << nbsect) - 1 : 0xFFFFFFFFUL;
+	// nrfx_soc_defines.h groups both RAM banks in each 32 KB section.
+	// The last nRF7120 section has only 24 KB of addressable RAM.
+	nbsect = (nRFxRamSize() + SYS_PWR_RAM_SECT - 1U) / SYS_PWR_RAM_SECT;
+	msk = nbsect < SYS_PWR_RAM_PERBLK ? (1UL << nbsect) - 1U : UINT32_MAX;
 
 	SYS_PWR_MEMCONF->POWER[0].RET = (SYS_PWR_MEMCONF->POWER[0].RET & ~msk) | s_SysPwrRamRet;
 #ifdef MEMCONF_POWER_RET2_MEM0_Msk
 	SYS_PWR_MEMCONF->POWER[0].RET2 = (SYS_PWR_MEMCONF->POWER[0].RET2 & ~msk) | s_SysPwrRamRet;
 #endif
+#ifdef SYS_PWR_VPR_BLK
 	SYS_PWR_MEMCONF->POWER[SYS_PWR_VPR_BLK].RET &= ~MEMCONF_POWER_RET_MEM0_Msk;
+#endif
 #endif
 #ifdef SYS_PWR_HFXO_OFF
 	SYS_PWR_RESET->RESETREAS = 0xFFFFFFFFUL;
@@ -391,7 +399,7 @@ bool SystemRamRetain(uintptr_t Addr, uint32_t Size, bool bRetain)
 
 	return false;
 #else
-	uint32_t ramsize = SYS_PWR_FICR->INFO.RAM * 1024UL;
+	uint32_t ramsize = nRFxRamSize();
 
 	if (Addr < SYS_PWR_RAM_BASE || Addr - SYS_PWR_RAM_BASE >= ramsize)
 	{

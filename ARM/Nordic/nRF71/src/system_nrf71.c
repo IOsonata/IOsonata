@@ -32,6 +32,7 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 #include "system_config_sau.h"
 
 #include "coredev/system_core_clock.h"
+#include "idelay.h"
 
 /*lint ++flb "Enter library region" */
 
@@ -56,6 +57,9 @@ NOTICE: This file has been modified by Nordic Semiconductor ASA.
 /* Boot count limit to avoid MRAM recovery */
 #define BOOTCOUNTCLAMP              (2)
 
+// ResetEntry.c supplies SystemMicroSecLoopCnt. Both use 16 fraction bits.
+uint32_t SystemnsDelayFactor = 65UL;
+
 #if defined ( __CC_ARM ) || defined ( __GNUC__ )
     uint32_t SystemCoreClock __attribute__((used)) = __SYSTEM_CLOCK_DEFAULT;
 #elif defined ( __ICCARM__ )
@@ -74,21 +78,36 @@ uint32_t SystemCoreClockGet(void)
 
 void SystemCoreClockUpdate(void)
 {
-    switch(NRF_OSCILLATORS->PLL.CURRENTFREQ)
-    {
-        case OSCILLATORS_PLL_CURRENTFREQ_CURRENTFREQ_CK64M:
-            SystemCoreClock = 64000000ul;
-            break;
-        case OSCILLATORS_PLL_CURRENTFREQ_CURRENTFREQ_CK128M:
-            SystemCoreClock = 128000000ul;
-            break;
-        case OSCILLATORS_PLL_CURRENTFREQ_CURRENTFREQ_CK256M:
-            SystemCoreClock = 256000000ul;
-            break;
-    }
+	// Read the running PLL, including rates another image can leave selected.
+	switch (NRF_OSCILLATORS->PLL.CURRENTFREQ)
+	{
+		case OSCILLATORS_PLL_CURRENTFREQ_CURRENTFREQ_CK64M:
+			SystemCoreClock = 64000000UL;
+			break;
+		case OSCILLATORS_PLL_CURRENTFREQ_CURRENTFREQ_CK96M:
+			SystemCoreClock = 96000000UL;
+			break;
+		case OSCILLATORS_PLL_CURRENTFREQ_CURRENTFREQ_CK128M:
+			SystemCoreClock = 128000000UL;
+			break;
+		case OSCILLATORS_PLL_CURRENTFREQ_CURRENTFREQ_CK192M:
+			SystemCoreClock = 192000000UL;
+			break;
+		case OSCILLATORS_PLL_CURRENTFREQ_CURRENTFREQ_CK256M:
+			SystemCoreClock = 256000000UL;
+			break;
+	}
+
+	// Initial estimates from the cached nRF54L Cortex-M33 loops, 6 and 3
+	// cycles. Replace the two pairs of rates with nRF7120 CoreClockTest
+	// measurements at 64 and 256 MHz when available.
+	SystemMicroSecLoopCnt = UsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		64000000UL, 64000000UL / 6U, 256000000UL, 256000000UL / 6U));
+	SystemnsDelayFactor = NsDelayFactor(CalcDelayFactor(SystemCoreClock,
+		64000000UL, 64000000UL / 3U, 256000000UL, 256000000UL / 3U));
 }
 
-#if defined(__CORTEX_M) && !defined(NRF_SKIP_CLOCK_CONFIGURATION)
+#if defined(__CORTEX_M) && !defined(NRF_TRUSTZONE_NONSECURE) && !defined(NRF_SKIP_CLOCK_CONFIGURATION)
 // Set the CPU frequency on boot from CoreFreq: 64, 128 or 256 MHz, 0 the
 // fastest.
 //
@@ -126,7 +145,7 @@ void SystemInit(void)
 {
 
     #ifdef __CORTEX_M
-        #ifndef NRF_SKIP_CLOCK_CONFIGURATION
+        #if !defined(NRF_TRUSTZONE_NONSECURE) && !defined(NRF_SKIP_CLOCK_CONFIGURATION)
 			nRF71CpuFreqSet(g_McuOsc.CoreFreq);
 
 			/* Start the selected PLL and wait for the clock to be ready. */
@@ -206,10 +225,6 @@ void SystemInit(void)
         /* Enable the FPU if the compiler used floating point unit instructions. __FPU_USED is a MACRO defined by the
         * compiler. Since the FPU consumes energy, remember to disable FPU use in the compiler if floating point unit
         * operations are not used in your code. */
-        
-        /* Allow Non-Secure code to run FPU instructions.
-         * If only the secure code should control FPU power state these registers should be configured accordingly in the secure application code. */
-        SCB->NSACR |= (3UL << 10ul);
 
         #if (__FPU_USED == 1ul)
             SCB->CPACR |= (3UL << 20ul) | (3UL << 22ul);
@@ -347,6 +362,10 @@ void SystemInit(void)
                 #endif
             #endif
         #endif
+		// Apply the board load after FICR trim and before the first LFCLK user.
+#if !defined(NRF_TRUSTZONE_NONSECURE) && !defined(NRF_SKIP_CLOCK_CONFIGURATION)
+		SystemOscInit();
+#endif
     #endif
 }
 

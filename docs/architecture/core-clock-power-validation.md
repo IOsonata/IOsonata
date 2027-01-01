@@ -270,6 +270,53 @@ table above identifies the exact firmware used for each board measurement.
 | SAM4E and RP2 | Host tests passed for the PLL and CPU clock selections. |
 | ESP32-C | C3 and C6 startup register suites passed. The C5 and C61 libraries and UART examples linked in Debug and Release. |
 
+### nRF7120 DK
+
+Build the library, CoreClockTest, CorePowerTest and TimerTest with the
+Eclipse managed builder. The last two commands require pyelftools and
+Unicorn 2. The startup selector test also requires the Arm GNU compiler.
+
+```sh
+python3 tests/nordic/build_managed_power_clock.py --target nrf7120x --config Debug --config Release
+python3 tests/nordic/run_startup_frequency.py
+python3 tests/nordic/run_nrf71_core.py
+```
+
+The nRF7120E Debug and Release images passed the register tests. Release
+builds of CoreClockTest with 64, 128 and 256 MHz selected in `board.h`
+also reached `main` at each requested rate in the model. The model starts
+at the reset vector and calls the linked firmware to
+check the PLL, LFXO load, HF/LF requests, delay factors, Standby, pin
+interrupts, reset reason, GPREGRET and System OFF retention masks. The model
+supplies clock events and simulates wake. Physical timing and retention
+still require the following DK runs.
+
+Use the first virtual COM port at 1,000,000 baud, 8N1, without flow control.
+Run the Release images without a debugger for the System OFF test.
+
+1. In [CoreClockTest board.h](../../ARM/Nordic/nRF71/nRF7120x/exemples/CoreClockTest/src/board.h),
+   set `CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ` to 256000000 and then 64000000.
+   Rebuild and run the example at each rate. A lower retained PLL selection
+   causes one reset. Check the requested CPU rate, PCLK0 at 16000000 Hz and
+   shared HF/LF requests. A reduced CPU mode at run time is unsupported.
+2. Record the `Measured` lines for both loop rates at each frequency. Use
+   these four values in the two `CalcDelayFactor` calls in `system_nrf71.c`.
+   Rebuild the library and example. Verify the 2 percent delay checks at
+   64, 128 and 256 MHz, then restore the 256 MHz test default.
+3. Run CorePowerTest. Expect capabilities `0x3F` and three timed Standby
+   wakes. Press and release the active-low button on P4.00 at the Standby
+   prompt and press it again at the System OFF prompt. After reset check
+   wake reason `0x100`, the GPREGRET marker and both 32 KiB RAM patterns.
+   The region at `0x20080000` should retain its pattern. The region at
+   `0x20088000` should lose it.
+4. Run TimerTest to check the GRTC and high-frequency timers. Use
+   UartLoopbackTest to check interrupt-driven EasyDMA reception and echo.
+
+Nordic's nRF7120 DK board definition assigns the button to P4.00 and the
+SoC definition routes P4 to GPIOTE20. The nrfx v4.7.1 interim header omits
+P4 from `GPIOTE20_AVAILABLE_GPIO_PORTS`. Verify both the GPIOTE20 interrupt
+in Standby and GPIO SENSE in System OFF on the board.
+
 ### RE01 board results
 
 The first EK-RE01 run exposed duplicated SCI4 characters and a 16-bit timer that wrapped repeatedly during the 100 ms measurement. With the SCI fix and the reference timer at 250 kHz, the next run produced the two loop-rate measurements below. Both measured-factor checks passed, while both default checks failed.
