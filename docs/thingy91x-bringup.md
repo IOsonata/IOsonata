@@ -4,6 +4,26 @@ Use Nordic Thingy:91 X (PCA20065, nRF9151 + nRF5340), not the older
 Thingy:91 (nRF9160 + nRF52840). These are IOsonata applications using the
 existing nRF91x1 library and managed IOcomposer projects.
 
+## Existing board validation
+
+Thingy:91 X was tested before `bringup_wildthing51`. The new `BOARD=THINGY91X`
+example selections do not restart board or driver validation. Use its established
+results as the reference when comparing WildThing51.
+
+| Recorded result | Evidence |
+| --- | --- |
+| CoreClockTest: two runs, zero failures | [November 24, 2026 hardware results](../ARM/Nordic/nRF91/POWER_CLOCK_014.md#bare-metal-hardware-results-november-24) |
+| CorePowerTest: 94 checks across four boots, zero failures; three System OFF button wakes; 8 KiB RAM retained after all three wakes | Same November 24 record; standby resumes also checked clocks, UART rate and static/stack RAM |
+| Matching library, CoreClockTest and CorePowerTest builds in Debug and Release | Same November 24 record; the board UART logs do not identify their build configuration |
+| Powered-modem System OFF refusal, followed by a successful AT response | [Thingy:91 X modem result](../ARM/Nordic/nRF91/POWER_CLOCK_014.md#nrf91x1-on-thingy91-x), recorded in [3819cfd](https://github.com/IOsonata/IOsonata/commit/3819cfdb1da0366fd2345d20322a702a3f225c8d); modem firmware 2.0.2, functional mode 0 |
+| Later nRF9151 clock, all five timer and power results | [Core clock and power validation](architecture/core-clock-power-validation.md#nrf9151-hardware-results) |
+
+HciController also already supplies the Thingy:91 X nRF5340 network-core
+controller and IPC transport. IOsonata supplies the application-core IPC host.
+The [gateway connection below](#bleltegateway-companion-requirement) explains
+the additional link needed when the BLE host instead runs on the nRF9151.
+Existing controller and host implementations are not pending implementation.
+
 ## Select and program
 
 Import `ARM/Nordic/nRF91/nRF91x1/lib/ioc` and the desired example's `ioc`
@@ -94,9 +114,9 @@ PMIC configuration owner on the companion at the same time.
 ## Antenna setup before LTE comparison
 
 Thingy uses an LTE MIPI RFFE antenna tuner and a COEX0-controlled GNSS LNA.
-The modem needs their board settings before RF activity. Run **LteAtClient
-with `BOARD=THINGY91X` once before the other LTE examples**, and repeat after
-erasing/replacing modem configuration. Its optional `MODEM_INIT_CMDS` array
+Keep the working modem settings from the tested board. When provisioning a
+board or after erasing/replacing modem configuration, run **LteAtClient with
+`BOARD=THINGY91X` before the other LTE examples**. Its optional `MODEM_INIT_CMDS` array
 in `board.h` supplies the Nordic tuner/LNA values. After local PMIC and modem
 initialization, it applies the commands and finishes with `AT+CFUN=0` to save
 them in modem nonvolatile storage. It does not attach automatically.
@@ -115,7 +135,8 @@ to WildThing51.
 
 ## Comparison sequence
 
-1. Run LteAtClient to set up the antenna and verify the PMIC banner, modem
+1. Reuse the tested antenna settings, or provision them as described above.
+   Run LteAtClient when checking the new terminal, PMIC banner, modem
    firmware and AT responses. Record modem firmware and application/library
    revision for both boards.
 2. Run LteUdp. Use the same SIM/network settings, endpoint, location and power
@@ -130,9 +151,10 @@ to WildThing51.
    CorePowerTest deliberately enters System OFF; use the Thingy button to wake
    it. A test's deliberate power-off must not be recorded as an LTE reboot.
 
-Keep the existing [WildThing51 LteUdp result](wildthing51-bringup.md) as its
-own hardware evidence. No Thingy hardware pass is implied by the pin-map or
-host tests.
+Keep the earlier Thingy:91 X results above and the
+[WildThing51 LteUdp result](wildthing51-bringup.md) as their respective hardware
+evidence. Comparison runs exercise the selected examples under the same
+conditions; they are not a requirement to repeat completed Thingy board tests.
 
 ## BleLteGateway companion requirement
 
@@ -140,12 +162,27 @@ The Thingy selection routes HCI to nRF9151 UART1, RX P0.04/TX P0.05 at
 1000000 baud without flow control. Its nRF5340 peer uses UART1 TX P1.08/RX
 P1.06. The console is a separate link: nRF5340 UART0 TX P0.29/RX P1.04.
 
-The stock Thingy connectivity bridge is a serial bridge, not a BLE HCI
-controller. A matching nRF5340 controller/bridge firmware integration is
-still needed to test BLE advertisements or GATT notifications on this board.
-This change supplies the nRF9151 gateway pin selection only. Do not flash the
-WildThing51 nRF52840 HciController image onto the nRF5340. LTE, GNSS and
-AssetTracker can be compared using the stock USB bridge without this work.
+The existing implementations have different host connections:
+
+| Repository implementation | Host connection |
+| --- | --- |
+| [HciController nRF5340_Net](https://github.com/IOsonata/HciController/blob/2769ada0dedeac4238a44b9ee9077d102180ada0/nRF5340_Net/src/board.h), `BOARD=THINGY91X_NRF5340` | Network-core controller, IPC to the application core; `HCI_BOARD_HAS_UART=0` |
+| [IOsonata IPC controller port](../src/bluetooth/bt_hci_ctlr_ipc.cpp) | BLE host on the nRF5340 application core, attaching to the controller's packet rings |
+| [BleLteGateway board selection](../ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/src/board.h), `BOARD=THINGY91X` | BLE host on the nRF9151, H:4 over UART1 |
+
+For this nRF9151-hosted gateway, the nRF5340 application core must forward
+HCI packets between UART1 and the existing network-core IPC controller,
+while retaining the separate UART0-to-USB console bridge. This relay is the
+specific integration still needed by the new gateway selection; neither
+the controller nor IOsonata's IPC host needs to be implemented again. The
+current application-core IPC host terminates HCI at that core and does not
+relay it to the nRF9151. The stock connectivity bridge does not supply this
+H:4-to-IOsonata-IPC relay either.
+
+The application core must also enable the short-range RF front end (P0.18
+active low), as specified by HciController's board configuration. Do not flash
+the WildThing51 nRF52840 image onto the nRF5340. LTE, GNSS and AssetTracker
+can use the existing USB console bridge independently of this BLE relay.
 
 ## Validation and references
 
@@ -162,8 +199,11 @@ Host validation on 2026-12-29 passed for all 25 selections with PMIC enabled,
 disabled and unchanged input limit. The existing default and WildThing51 board
 macros matched the previous branch revision in 50 configurations. LteAtClient,
 AssetTracker and BleLteGateway host runs passed at O0/O2 with ASan/UBSan,
-including failure of each antenna-setup command. Firmware builds and hardware
-validation remain pending.
+including failure of each antenna-setup command. These results cover the new
+example selections and changed startup behavior. Keep their build and board
+results separate from the completed Thingy:91 X validation above. Remaining
+checks concern the new LteAtClient, AssetTracker and BleLteGateway behavior,
+including the gateway relay; they do not reopen the earlier core tests.
 
 These check physical pin selections, managed include paths, optional PMIC
 configuration, AT setup ordering/failure handling and existing tracker/gateway

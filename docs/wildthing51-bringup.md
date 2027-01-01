@@ -33,8 +33,9 @@ following examples include the WildThing51 selection:
 
 For a reference-board comparison, select `BOARD=THINGY91X` in the nRF91x1
 examples and follow the [Thingy:91 X bring-up guide](thingy91x-bringup.md),
-including its one-time antenna setup. The WildThing51 pin map and hardware
-results below remain unchanged.
+reusing its tested antenna settings. Thingy:91 X already has recorded hardware
+validation; see the guide's [existing results](thingy91x-bringup.md#existing-board-validation).
+The WildThing51 pin map and hardware results below remain unchanged.
 
 ## Pin map
 
@@ -459,8 +460,10 @@ forwarding and power behavior still need observation on the board.
 
 The branch contains the board selections, optional local PMIC initialization,
 LteAtClient, BleLteGateway, AssetTracker and the fix for canceling pending GAP
-connections.
-The following results or integration work remain outstanding:
+connections. The following work concerns WildThing51 and the new examples.
+Thingy:91 X is an already-tested reference board; its earlier core, power,
+modem and managed-build results remain valid for their recorded revisions.
+See [existing Thingy validation](thingy91x-bringup.md#existing-board-validation).
 
 | Area | Remaining work |
 | --- | --- |
@@ -468,10 +471,10 @@ The following results or integration work remain outstanding:
 | Pending BLE connection | Remove a peripheral while initiation is pending. Verify cancellation after about 45 seconds, scan recovery without reset, retry when the peer returns, and continued operation of established links. The GAP/HCI host regressions already pass. |
 | LteAtClient | Record a managed firmware build and board results for short AT commands with CR/LF/CRLF, complete replies and registration notifications through the updated UART libraries. |
 | AssetTracker | Record a managed firmware build, verified broker TLS connection, QoS 1 acknowledgements, GNSS antenna operation and fixes, stale-fix handling, reconnect/modem recovery and sustained LTE/GNSS operation. |
-| Core, peripherals and power | Record the first-test results above for LEDs/button, clocks, timers, sleep/wake, UART and PMIC inspection. Measure the supply during LTE activity and sustained operation; the successful LteUdp capture remains the existing data-path evidence. |
-| Thingy:91 X comparison | Build and run its selected examples, beginning with LteAtClient antenna setup, then compare LTE UDP and GNSS/AssetTracker using the same test conditions. No Thingy board pass is recorded yet. |
-| Thingy:91 X BLE companion | Integrate matching nRF5340 HCI/controller and console-bridge firmware before testing its gateway. This remains implementation work; the stock bridge can already serve the LTE/GNSS/AssetTracker comparison. |
-| Build records | Record matching library/example configuration and revision for subsequent results. The reported gateway build is complete; other configurations and example selections need their own results. |
+| WildThing51 core, peripherals and power | Record the first-test results above for its LEDs/button, clocks, timers, sleep/wake, UART and PMIC inspection. Measure its supply during LTE activity and sustained operation; the successful LteUdp capture remains the existing data-path evidence. Existing MCU and Thingy results are retained. |
+| Thingy:91 X comparison | Use the previously tested board and saved antenna settings as a reference for the new examples when useful. Compare LTE UDP and GNSS/AssetTracker under the same conditions; do not repeat baseline board validation solely for the new selections. |
+| Thingy:91 X nRF9151-hosted gateway | HciController's network-core controller and IOsonata's application-core IPC host already exist. The new gateway requires an application-core H:4 UART-to-IPC relay plus its console bridge. This is the [specific integration requirement](thingy91x-bringup.md#bleltegateway-companion-requirement), not missing controller implementation or a reset of Thingy validation. |
+| Build records | Record matching library/example configuration and revision for new results. Retain the reported gateway build and earlier Thingy Debug/Release core-test builds; record additional configurations only for the new or changed examples being tested. |
 
 Battery charging/NTC settings, PMIC interrupt use, low-power tracking and
 persistent offline history are later product work. The current examples retain
