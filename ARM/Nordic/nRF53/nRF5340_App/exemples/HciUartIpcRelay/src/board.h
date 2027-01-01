@@ -13,16 +13,18 @@
 
 // Both UARTs belong to the application core. Directions below are relative
 // to nRF5340. The network-core controller uses IPC only.
-#define HCI_UART_DEVNO			1
-#define HCI_UART_RATE			1000000
-#define HCI_UART_PINS { \
+#define UART_FLOWCTRL			UART_FLWCTRL_NONE
+#define HCI_UART_BRIDGE			1
+#define UART_DEVNO			1
+#define UART_RATE			1000000
+#define UART_PINS { \
 	{1, 6, 1, IOPINDIR_INPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 	{1, 8, 1, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 }
 
-#define CONSOLE_UART_DEVNO		0
-#define CONSOLE_UART_RATE		115200
-#define CONSOLE_UART_PINS { \
+#define HCI_BRIDGE_UART_DEVNO		0
+#define HCI_BRIDGE_UART_RATE		115200
+#define HCI_BRIDGE_UART_PINS { \
 	{1, 4, 1, IOPINDIR_INPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 	{0, 29, 1, IOPINDIR_OUTPUT, IOPINRES_NONE, IOPINTYPE_NORMAL}, \
 }

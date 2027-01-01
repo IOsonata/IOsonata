@@ -172,26 +172,31 @@ The existing implementations have different host connections:
 | [IOsonata IPC controller port](../src/bluetooth/bt_hci_ctlr_ipc.cpp) | BLE host on the nRF5340 application core, attaching to the controller's packet rings |
 | [BleLteGateway board selection](../ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/src/board.h), `BOARD=THINGY91X` | BLE host on the nRF9151, H:4 over UART1 |
 
-The self-contained
+The
 [HciUartIpcRelay example](../ARM/Nordic/nRF53/nRF5340_App/exemples/HciUartIpcRelay/README.md)
-now supplies the nRF5340 application-core image. It uses the existing
-`BtHciH4` framing and `IpcIntrf` packet rings, preserving packet order and
-retaining blocked transfers until UART or IPC has room. BLE connection
-handling remains in the nRF9151 stack. The relay retains a separate
-UART0-to-USB CDC console, with terminal baud changes confined to UART0.
+selects `BtHciIpcIntrf::Data()` as the controller input to the existing
+`HciControllerInit()`. HciController already supplies the UART H:4 framing,
+packet routing and retries. Its `hci_host_uart.cpp`, `hci_host_usb.cpp` and
+worker are linked unchanged; there is no separate forwarding or console
+implementation in the example. BLE connection handling stays on nRF9151.
 
-Build the matching `IOsonata_nRF5340_App` library and `HciUartIpcRelay`
-managed projects, then program the application core through SWD. Program
-HciController `nRF5340_Net`, `BOARD=THINGY91X_NRF5340`, on the network core.
+Use sibling HciController and TaktOS checkouts and matching Debug/Release
+libraries as described in the example README. The application core runs the
+existing HciController worker with its 5 ms USB retry interval. The network
+core runs HciController `nRF5340_Net`, `BOARD=THINGY91X_NRF5340`, unchanged.
 Its current managed configuration has one central link: start with
-`GATEWAY_GATT_MAX_PEERS=1`, or increase `HCI_SDC_CENTRAL_COUNT` to 2 in the
-controller project and verify network-core RAM use before testing two peers.
+`GATEWAY_GATT_MAX_PEERS=1`, or increase `HCI_SDC_CENTRAL_COUNT` to 2 and check
+network-core RAM use before testing two peers.
 
-The relay replaces the stock connectivity bridge and exposes one new USB
-console port, **115200 baud, 8-N-1, DTR asserted**. It has no factory bridge
-USB DFU interface; retain SWD access. The existing application-core IPC BLE
-host is not used alongside the relay. The relay itself sends no HCI reset
-or console text and does not configure the PMIC.
+The existing USB module provides a diagnostic CDC port followed by the
+nRF9151 console CDC port. Open the second at **115200 baud, 8-N-1, DTR
+asserted**. Its identity and console behavior come from HciController.
+The duplicate console and all USB driver/library-project changes from the
+earlier relay commit have been removed. The restored application library
+project does not list USB sources; a firmware link must use the existing
+validated USB library/project setup. This cleanup does not supply a new USB
+port. The existing application-core IPC BLE host is not run alongside this
+UART host configuration.
 
 The relay enables the short-range RF front end (P0.18 active low), holds
 LFCLK, then initializes IPC through the existing MCU port to release the
@@ -220,14 +225,13 @@ results separate from the completed Thingy:91 X validation above. Remaining
 checks concern the new LteAtClient, AssetTracker and BleLteGateway behavior,
 including the gateway relay; they do not reopen the earlier core tests.
 
-The relay's O0/O2 host tests with ASan/UBSan passed on 2027-01-02: real H4,
-IPC and USB CDC forwarding with simulated peripherals, congestion, startup,
-packet order, queue retry, baud isolation and USB reattachment. The nRF5340
-USB regulator tests, syntax checks against Nordic's real MDK registers and
-existing nRF52 USB regressions passed. See the relay README for commands.
-The new relay's managed ARM links and combined HCI/console checks remain to be
-recorded. These concern the relay revision; the earlier nRF5340 USB validation
-above remains valid.
+The host integration check now exercises unchanged HciController routing and
+USB modules with IOsonata IPC and simulated UART/USB hardware. O0/O2 runs
+passed on 2027-01-02 with ASan/UBSan; the README records host limitations. Its command
+and scope are in the example README. Previous results for the removed custom
+console and regulator handler do not validate this revised integration.
+The managed ARM link and combined HCI/console board check remain pending;
+earlier Thingy and nRF5340 USB hardware validation remains valid.
 
 These check physical pin selections, managed include paths, optional PMIC
 configuration, AT setup ordering/failure handling and existing tracker/gateway

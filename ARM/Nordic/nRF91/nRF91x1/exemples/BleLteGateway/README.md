@@ -6,7 +6,8 @@ validation stands. HciController already supports the nRF5340 network core
 over IPC, and IOsonata already has the application-core IPC host. This new
 nRF9151-hosted gateway uses the new
 [HciUartIpcRelay](../../../../../../ARM/Nordic/nRF53/nRF5340_App/exemples/HciUartIpcRelay/README.md)
-application-core image with its separate USB console bridge; see the guide's
+application-core image using HciController's unchanged UART routing and USB
+console, with IPC selected as the controller DeviceIntrf; see the guide's
 [connection details](../../../../../../docs/thingy91x-bringup.md#bleltegateway-companion-requirement).
 The nRF52840 firmware described below is for WildThing51. The Thingy selection
 includes its console, UART1 HCI pins and optional local nPM1300 initialization
