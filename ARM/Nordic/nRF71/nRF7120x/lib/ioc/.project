@@ -706,6 +706,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/converters/adc_ltc2495.h</locationURI>
 		</link>
 		<link>
+			<name>include/converters/adc_nrf71_saadc.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/include/adc_nrf71_saadc.h</locationURI>
+		</link>
+		<link>
 			<name>include/converters/adc_nau7802.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/converters/adc_nau7802.h</locationURI>
@@ -1539,6 +1544,11 @@
 			<name>src/converters/adc_ltc2495.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/converters/adc_ltc2495.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/converters/adc_nrf71_saadc.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/adc_nrf71_saadc.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/converters/adc_nau7802.cpp</name>
