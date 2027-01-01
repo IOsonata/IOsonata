@@ -64,7 +64,7 @@ by MCU and selected radio stack.
 | [nRF91x1](../ARM/Nordic/nRF91/nRF91x1/lib/ioc/) | Shared nRF91 peripheral, LTE/socket and GNSS implementations | [Examples](../ARM/Nordic/nRF91/nRF91x1/exemples/): LTE/GNSS, ADC, NVM, watchdog, crypto, I2C/SPI, EEPROM, environmental sensors, PWM, UART/SLIP and timers | Hardware tested on nRF9161: `LteUdpTaktOS` LTE-M registration and UDP echo confirmed by the maintainer. Debug/Release currently select `NRF9120_XXAA`. Select and verify the intended part and modem firmware. |
 | [nRF52805](../ARM/Nordic/nRF52/nRF52805/lib/ioc/), [nRF52810](../ARM/Nordic/nRF52/nRF52810/lib/ioc/) | Shared nRF52 startup, GPIO, UART, I2C, SPI, RTC/TIMER, RNG and Bluetooth sources | Blinky and DFU projects in each target directory | RTC/TIMER drivers included in both library projects. Timer compile/link checks pass for both MCUs; hardware validation is pending. |
 | nRF54H20 [application](../ARM/Nordic/nRF54/nRF54H20/nRF54H20_App/lib/ioc/), [network](../ARM/Nordic/nRF54/nRF54H20/nRF54H20_Net/lib/ioc/) and [RISC-V](../RISCV/Nordic/nRF54/nRF54H20/lib/ioc/) | Application and network libraries: startup, GPIO (application core) and software crypto; RISC-V: skeleton project | See [H20 development notes](../ARM/Nordic/nRF54/nRF54H20/README.md) | Deferred until the chip is available. The application and network libraries build against nrfx v4; not run on hardware. Incomplete ports: UART and timer drivers, peripheral pin routing, secure domain entropy, NRFS USB, MPSL and inter-core HCI work remains. The RISC-V project has no MCU sources and the installer library build skips it. |
-| [nRF7120](../ARM/Nordic/nRF71/nRF7120x/lib/ioc/) | Startup, GPIO, UART/UARTE, I2C and SPI master/slave, GRTC and TIMER, HF and LF clock requests, Standby, System OFF, pin wake, GPREGRET and RAM retention, MRAM through NvmMcuIntrf, SAADC, PWM20 through PWM22, WDT30 and WDT31, soft SPI and LVGL display drivers | [Examples](../ARM/Nordic/nRF71/nRF7120x/exemples/) include Blinky, CoreClockTest, CorePowerTest, TimerTest, UartPrbsTxTest, UartLoopbackTest, I2CScan, I2CMasterSlave, SPIMasterSlave, NvmDemo, NvmRecordDemo, [AdcDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/AdcDemo/), [PwmDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/PwmDemo/), [WdtDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/WdtDemo/) and LvglDisplay | nRF7120E managed builds and core register tests passed. Bus, [MRAM](nvm-user-guide.md#nrf7120-dk-mram), SAADC, PWM and watchdog register tests passed on nRF7120 and nRF7120E. Hardware checks and delay measurements are pending. No radio support. See the [power and clock notes](architecture/core-power-clock-ports.md#nrf7120-power-and-clock-port-014). |
+| [nRF7120](../ARM/Nordic/nRF71/nRF7120x/lib/ioc/) | Startup, GPIO, UART/UARTE, I2C and SPI master/slave, GRTC and TIMER, HF and LF clock requests, Standby, System OFF, pin wake, GPREGRET and RAM retention, MRAM through NvmMcuIntrf, SAADC, PWM20 through PWM22, WDT30 and WDT31, PDM20 and PDM21, soft SPI and LVGL display drivers | [Examples](../ARM/Nordic/nRF71/nRF7120x/exemples/) include Blinky, CoreClockTest, CorePowerTest, TimerTest, UartPrbsTxTest, UartLoopbackTest, I2CScan, I2CMasterSlave, SPIMasterSlave, NvmDemo, NvmRecordDemo, [AdcDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/AdcDemo/), [PwmDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/PwmDemo/), [WdtDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/WdtDemo/), [PdmMicLevel](../ARM/Nordic/nRF71/nRF7120x/exemples/PdmMicLevel/) and LvglDisplay | nRF7120E managed builds and core register tests passed. Bus, [MRAM](nvm-user-guide.md#nrf7120-dk-mram), SAADC, PWM, watchdog and PDM register tests passed on nRF7120 and nRF7120E. Hardware checks and delay measurements are pending. No radio support. See the [power and clock notes](architecture/core-power-clock-ports.md#nrf7120-power-and-clock-port-014). |
 
 ### Nordic implementation details
 
@@ -88,8 +88,14 @@ has eight hardware reload channels. When taking over a running watchdog,
 the driver maps logical channels to its enabled reload registers in order.
 See the [nRF7120 DK watchdog check](../ARM/Nordic/nRF71/nRF7120x/exemples/WdtDemo/).
 
-The [PDM driver](../ARM/Nordic/src/pdm_nrfx.cpp) captures microphone blocks into
-a FIFO, and the [NFC driver](../ARM/Nordic/src/nfct_nrfx.cpp) handles target-mode
+The [nRF71 PDM driver](../ARM/Nordic/nRF71/src/pdm_nrf71.cpp) assigns PDM20
+and PDM21 in order. Each uses its own pins and FIFO. EasyDMA counts bytes
+and the driver reports completed blocks in 16-bit samples. The
+[nRF7120 DK microphone example](../ARM/Nordic/nRF71/nRF7120x/exemples/PdmMicLevel/)
+uses an external microphone on P1.04 and P1.05.
+
+The [nRF52, nRF53 and nRF91 PDM driver](../ARM/Nordic/src/pdm_nrfx.cpp)
+captures microphone blocks into a FIFO. The [NFC driver](../ARM/Nordic/src/nfct_nrfx.cpp) handles target-mode
 frames. These are distinct from the unfinished
 [I2S transfer implementation](../ARM/Nordic/src/i2s_nrfx.cpp), which is not
 included in the supported features above.

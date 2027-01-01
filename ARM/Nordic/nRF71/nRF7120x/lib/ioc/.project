@@ -1576,6 +1576,11 @@
 			<locationURI>PARENT-4-PROJECT_LOC/src/iopincfg_nrfx.c</locationURI>
 		</link>
 		<link>
+			<name>src/coredev/pdm_nrf71.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/pdm_nrf71.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/coredev/pwm_nrfx.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-4-PROJECT_LOC/src/pwm_nrfx.cpp</locationURI>
