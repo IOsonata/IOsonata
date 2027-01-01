@@ -791,9 +791,19 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/ba414ep.h</locationURI>
 		</link>
 		<link>
+			<name>include/crypto/cracen_intrf.h</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/include/cracen_intrf.h</locationURI>
+		</link>
+		<link>
 			<name>include/crypto/crypto.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/crypto.h</locationURI>
+		</link>
+		<link>
+			<name>include/crypto/crypto_rng_nrf.h</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/include/crypto_rng_nrf.h</locationURI>
 		</link>
 		<link>
 			<name>include/crypto/crypto_softaes.h</name>
@@ -1641,6 +1651,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/ba414ep.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/crypto/cracen_intrf.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/cracen_intrf.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/crypto/crypto.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/crypto.cpp</locationURI>
@@ -1689,6 +1704,11 @@
 			<name>src/crypto/cryptomaster.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/cryptomaster.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/rng_nrfx.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/rng_nrfx.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/dfu/dfu_boot.cpp</name>

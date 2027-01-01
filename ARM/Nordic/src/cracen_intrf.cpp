@@ -15,9 +15,7 @@
 		operand memory uses target-appropriate accesses.
 
 		On CRACEN Lite, PKE operand memory accesses use aligned 32-bit
-		transfers. This is
-		required by CRACEN Lite (nRF54LM20); the source/destination buffers
-		themselves may remain byte aligned.
+		transfers. The caller buffers may remain byte aligned.
 
 		Every transfer is self-addressing through the DevAddr module
 		selector, so no cross-operation state lives here. Module power is
@@ -61,7 +59,11 @@ SOFTWARE.
 #include "nrf.h"
 
 #include "cracen_intrf.h"
+#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || defined(NRF71_SERIES)
+#define CRACEN_LITE	1
+#else
 #include "cracen_ba414e_ucode.h"
+#endif
 #include "crypto/ba414ep.h"
 #include "crypto/cryptomaster.h"
 
@@ -183,7 +185,7 @@ static int CracenTxData(DevIntrf_t * const pIntrf, const uint8_t *pData, int Dat
 	const uint8_t *p = &pData[consumed];
 	if (xfer->bXferMem)
 	{
-#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(CRACEN_LITE)
 		// CRACEN Lite requires word-aligned, word-sized PKE RAM accesses.
 		// All BA414EP operands currently start on a word boundary. Preserve
 		// bytes outside a partial final word rather than issuing byte stores.
@@ -443,7 +445,7 @@ static int CracenRxData(DevIntrf_t * const pIntrf, uint8_t *pBuff, int BuffLen)
 
 	if (xfer->bXferMem)
 	{
-#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(CRACEN_LITE)
 		if ((xfer->Offset & 3U) != 0U)
 		{
 			return 0;
@@ -511,13 +513,11 @@ static void CracenStopRx(DevIntrf_t * const pIntrf)
 
 // CRACEN Base devices that use writable PKE code RAM require the BA414EP
 // microcode at NRF_CRACENCORE + BA414EP_CODE_OFFSET. Initialization verifies
-// the complete retained image before taking the fast path. CRACEN Lite
-// (nRF54LM20) does not use this upload path.
+// the complete retained image before taking the fast path.
 static bool CracenLoadPkeMicrocode(void)
 {
-#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
-	// nRF54LM20 is CRACEN Lite. Nordic's driver only enables microcode
-	// loading for CRACEN Base; the Lite PKE does not use this upload path.
+#if defined(CRACEN_LITE)
+	// The nRF54LM20 and nRF71 Lite PKE needs no microcode upload.
 	return true;
 #else
 	volatile uint32_t *pCode = (volatile uint32_t *)

@@ -14,7 +14,10 @@ VARIANTS = [
     ("nrf5340_app", ["NRF5340_XXAA_APPLICATION"]),
     ("nrf91", ["NRF91_SERIES"]),
     ("nrf54l15", ["NRF54L15_XXAA"]),
-    ("nrf54lm20", ["NRF54LM20A_XXAA"]),
+    ("nrf54lm20a", ["NRF54LM20A_XXAA"]),
+    ("nrf54lm20b", ["NRF54LM20B_XXAA"]),
+    ("nrf7120", ["NRF7120_XXAA", "NRF71_SERIES", "NRF_APPLICATION"]),
+    ("nrf7120e", ["NRF7120E_XXAA", "NRF71_SERIES", "NRF_APPLICATION"]),
     ("stm32h753", ["STM32H753xx", "IOSONATA_STM32_HAS_RNG=1"]),
     ("stm32wba65", ["STM32WBA65xx", "IOSONATA_STM32_HAS_RNG=1"]),
     ("stm32l4s9", ["STM32L4S9xx", "IOSONATA_STM32_HAS_RNG=1"]),
@@ -46,6 +49,10 @@ with tempfile.TemporaryDirectory(prefix="crypto-targets-") as temp:
             assert "CryptoCc3xxSym::Cipher" in symbols
             assert "CryptoCc3xxSym::HashUpdate" in symbols
             assert "CryptoCc3xx::Agree" in symbols
+        if name in ("nrf54l15", "nrf54lm20a", "nrf54lm20b", "nrf7120", "nrf7120e"):
+            for symbol in ("CryptoRngNrfInstance()", "CracenIntrfInstance()",
+                           "CryptoMaster::Cipher(", "Ba414ep::Agree("):
+                assert symbol in symbols, (name, symbol)
         assert "CryptoCreate" not in symbols
         assert "CryptoCipherInstance" not in symbols
         print(name, "direct object and target Init compile")

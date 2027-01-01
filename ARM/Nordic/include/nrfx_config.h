@@ -103,6 +103,8 @@
     #include <nrfx_config_nrf54lv10a_enga_application.h>
 #elif defined(NRF54LV10A_ENGA_XXAA) && defined(NRF_FLPR)
     #include <nrfx_config_nrf54lv10a_enga_flpr.h>
+#elif (defined(NRF7120_XXAA) || defined(NRF7120E_XXAA)) && defined(NRF_APPLICATION)
+    // The nRF71 application uses the inline HAL with nrfx_config_common.h.
 #elif defined(NRF7120_ENGA_XXAA) && defined(NRF_APPLICATION)
     #include <nrfx_config_nrf7120_application.h>
 #elif defined(NRF7120_ENGA_XXAA) && defined(NRF_FLPR)

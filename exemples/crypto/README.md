@@ -2,8 +2,9 @@
 
 Import the MCU library project and its CryptoTest project into IOcomposer.
 Rebuild the library and application in matching Debug or Release configurations.
-The nine configured examples (nRF52832, nRF52840, nRF5340 application/network, nRF9160, nRF91x1,
-STM32H753, STM32WBA65 and STM32L476) link the same `crypto_engine_test.cpp`.
+The managed projects, including the
+[nRF7120 DK example](../../ARM/Nordic/nRF71/nRF7120x/exemples/CryptoTest/),
+link the same `crypto_engine_test.cpp`.
 
 The test declares `Crypto s_Crypto` and calls `s_Crypto.Init()`. The MCU library
 binds its internal hardware implementation; `board.h` supplies console configuration only. Software objects in the test are independent comparison references.
@@ -88,6 +89,7 @@ Port review after the App-core import failure:
 | CC3xx: nRF52840, nRF5340 App, nRF91 | Hardware public-key import/key generation/ECDH; software ECDSA | Audio DK App core, 2026-10-25: mixed-coordinate optimization `4fdd11e` passed 101, failed 0, skipped 0; other targets retain host-model coverage |
 | BA414EP: nRF54 | Software import/ECDSA; hardware key generation/ECDH | Host model; board rerun pending |
 | CryptoMaster: nRF54 | Hardware AES-128/256 encryption/decryption; shared CMAC/CCM/GCM composition | DMA register model; board rerun pending |
+| nRF7120 and nRF7120E | CRACEN Lite RNG, CryptoMaster AES and BA414EP P-256 key generation and ECDH. Software SHA, HMAC and ECDSA | Debug and Release register tests with simulated FIFO data and accelerator results. DK check pending |
 | nRF5340 Net ECB | Inherits software modes and AES-256 | Audio DK, 2026-10-24: 101 passed, 0 failed, 0 skipped after the AES/CMAC/CCM size reductions |
 | STM32WBA65 | Hardware P-256; software AES-256 and SHA | Production-driver host link and initialization-failure checks; ARM emulator/board rerun pending |
 | STM32H753 | Hardware AES-128/256 and one-shot hash/HMAC; software P-256 and streaming hash | Host register model; board rerun pending |

@@ -6,9 +6,10 @@
 		Declares CryptoRngNrf, the Nordic implementation of the RngEngine facet.
 		It is security grade (IsSecure() returns true). The engine is a thin
 		policy object with no hardware knowledge; entropy is read through the
-		DeviceIntrf it is constructed on. On nRF54 parts that is CracenIntrf
-		(conditioned TRNG, or the SoftDevice entropy pool when an S115/S145 stack is
-		enabled at run time). On nRF52/nRF53 it is RngPeriphIntrf over the RNG
+		DeviceIntrf it is constructed on. On nRF54L and nRF71, CracenIntrf
+		reads the conditioned TRNG. On nRF54L it uses the SoftDevice entropy
+		pool when an S115/S145 stack is enabled at run time.
+		On nRF52/nRF53 it is RngPeriphIntrf over the RNG
 		peripheral registers, or the SoftDevice entropy pool when a stack is
 		enabled. The SoftDevice check is made inside the interface on every
 		draw. The nRF91 has no RNG peripheral: there it is Cc3xxIntrf, the
@@ -54,11 +55,16 @@ SOFTWARE.
 #include "device_intrf.h"
 #include "crypto/icrypto.h"
 
+#if defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || \
+	(defined(NRF71_SERIES) && defined(NRF_APPLICATION))
+#define NRF_CRYPTO_USE_CRACEN	1
+#endif
+
 /** @addtogroup Crypto
   * @{
   */
 
-#if !defined(NRF54H20_XXAA) && !defined(NRF54L15_XXAA) && !defined(NRF91_SERIES)
+#if !defined(NRF54H20_XXAA) && !defined(NRF_CRYPTO_USE_CRACEN) && !defined(NRF91_SERIES)
 /// @brief	Entropy interface over the RNG peripheral (nRF52 / nRF53).
 class RngPeriphIntrf : public DeviceIntrf {
 public:
