@@ -25,8 +25,8 @@ parser.add_argument('--regular-out', action='store_true',
 args = parser.parse_args()
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE_SOURCE = ROOT / 'ARM/Nordic/nRF52/src/usb_ctrlr_nrf52.cpp'
-ISO_SOURCE = ROOT / 'ARM/Nordic/nRF52/src/usb_ctrlr_nrf52_iso.cpp'
+BASE_SOURCE = ROOT / 'ARM/Nordic/src/usb_nrf5x.cpp'
+ISO_SOURCE = ROOT / 'ARM/Nordic/src/usb_nrf5x_iso.cpp'
 HEADER_SOURCE = ROOT / 'ARM/Nordic/include/usb_ctrlr.h'
 header = HEADER_SOURCE.read_text()
 base = BASE_SOURCE.read_text()

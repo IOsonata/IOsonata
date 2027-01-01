@@ -252,7 +252,7 @@ class DemoDriverOwnership(unittest.TestCase):
 			ROOT / "ARM/Nordic/src/nrf_mpsl.cpp",
 			ROOT / "ARM/Nordic/src/timer_hf_nrfx.cpp",
 			ROOT / "ARM/Nordic/src/timer_lf_nrfx.cpp",
-			ROOT / "ARM/Nordic/nRF52/src/usb_ctrlr_nrf52.cpp",
+			ROOT / "ARM/Nordic/src/usb_nrf5x.cpp",
 			ROOT / "docs/architecture/system-clock-timer-lifecycle.md",
 			ROOT / "docs/architecture/nordic-clock-ownership-review-014.md",
 		)

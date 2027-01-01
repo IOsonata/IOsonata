@@ -191,12 +191,12 @@ network-core RAM use before testing two peers.
 The existing USB module provides a diagnostic CDC port followed by the
 nRF9151 console CDC port. Open the second at **115200 baud, 8-N-1, DTR
 asserted**. Its identity and console behavior come from HciController.
-The duplicate console and all USB driver/library-project changes from the
-earlier relay commit have been removed. The restored application library
-project does not list USB sources; a firmware link must use the existing
-validated USB library/project setup. This cleanup does not supply a new USB
-port. The existing application-core IPC BLE host is not run alongside this
-UART host configuration.
+The duplicate console remains removed. The nRF5340 application-core library
+links the existing generic USB classes and shared Nordic full-speed driver,
+with nRF5340 regulator handling in `usb_nrf53.cpp`. The `UsbCtrlr` API,
+generic USB and HciController implementations are unchanged. Both managed
+relay configurations now link successfully. The existing application-core
+IPC BLE host is not run alongside this UART host configuration.
 
 The relay enables the short-range RF front end (P0.18 active low), holds
 LFCLK, then initializes IPC through the existing MCU port to release the
@@ -230,8 +230,9 @@ USB modules with IOsonata IPC and simulated UART/USB hardware. O0/O2 runs
 passed on 2027-01-02 with ASan/UBSan; the README records host limitations. Its command
 and scope are in the example README. Previous results for the removed custom
 console and regulator handler do not validate this revised integration.
-The managed ARM link and combined HCI/console board check remain pending;
-earlier Thingy and nRF5340 USB hardware validation remains valid.
+The managed ARM links now pass as recorded below. The combined HCI/console
+board check remains pending; earlier Thingy and nRF5340 USB hardware
+validation remains valid.
 
 These check physical pin selections, managed include paths, optional PMIC
 configuration, AT setup ordering/failure handling and existing tracker/gateway
@@ -248,3 +249,78 @@ define the peer UARTs. These are wiring references, not application dependencies
 
 - [Nordic Thingy:91 X user guide](https://docs.nordicsemi.com/r/bundle/ug_thingy91x/)
 - [Nordic MIPI RFFE configuration and persistence](https://docs.nordicsemi.com/r/bundle/nwp_055/page/wp/nwp_034/config_mipirffe_ext.html)
+
+## nRF5340 USB restoration, 2027-01-02
+
+This restoration follows the existing Nordic shared-driver arrangement. It
+reuses the full-speed USBD transfer engine for nRF52 and nRF53 and preserves
+the public `UsbCtrlr` names. The source layout is:
+
+| Source | Responsibility |
+| --- | --- |
+| `ARM/Nordic/src/usb_nrf5x.cpp` | Shared full-speed USBD endpoint and DMA implementation |
+| `ARM/Nordic/src/usb_nrf5x_iso.cpp` | Optional full-speed isochronous archive member |
+| `ARM/Nordic/nRF52/src/usb_nrf52.cpp` | Existing nRF52 POWER_CLOCK/SoftDevice cable events |
+| `ARM/Nordic/nRF53/src/usb_nrf53.cpp` | nRF5340 application-core USBREGULATOR events |
+| `ARM/Nordic/nRF54/src/usb_nrf54.cpp` | Existing USBHS implementation, renamed only |
+
+The nRF5340 path uses the target's existing secure/nonsecure peripheral
+selection, reads VBUS and OUTPUTRDY from USBREGULATOR, and queues USB
+processing on cable or power-ready events. It uses RAM for DMA ownership
+instead of the nRF52 errata-199 register. nRF52 enable errata do not run on
+nRF5340. The existing controller-relative EP0 disarm sequence is retained.
+There are no generic USB, HCI, console, IPC or relay application changes.
+
+The application-core library project now includes the existing USB sources.
+Nordic managed projects and source-based checks reference the renamed files.
+The relay Debug linker flags use the same IOsonata startup stubs as Release,
+without pulling in `nosys` first.
+
+Builds used Eclipse Embedded CDT, xPack GNU Arm 15.2.1, nrfx 4.7.1,
+HciController `2769ada0dedeac4238a44b9ee9077d102180ada0` and TaktOS
+`86002a6c3fee280ac0e978283919630f99e3b53d`. IOsonata was based on
+`246c1e2d519297ea13ebdc0dbd5e64f541fecb59` with the restoration changes
+recorded in the commit containing this entry.
+
+| Managed build | Result |
+| --- | --- |
+| IOsonata_nRF5340_App Debug / Release | PASS, no build warnings |
+| TaktOS_M33 Debug_FPU / Release_FPU | PASS, no build warnings |
+| HciUartIpcRelay Debug / Release | PASS, no build warnings |
+| IOsonata_nRF52840 Release | PASS; three existing warnings also present at baseline |
+| UsbDualCdcStress nRF52840 Release | PASS |
+| IOsonata_nRF54LM20B Release | PASS |
+
+GNU size output for `HciUartIpcRelay.elf`:
+
+| Configuration | text | data | bss | dec | hex |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Debug | 102720 | 1364 | 282836 | 386920 | 5e768 |
+| Release | 45992 | 1348 | 282824 | 330164 | 509b4 |
+
+The nRF52 Release controller, ISO and cable-event objects have identical
+machine-code disassembly and relocations before and after the change.
+All 138 USB/relay links checked in the affected projects resolve. Optional
+ISO archive extraction was checked for nRF5340 in both object orders.
+Generic USB, HCI and existing application source files are byte-identical
+to the baseline; HciController source files match the revision above.
+
+`python3 tests/usb/nrf53_usb_test.py` passes regulator-event clearing and
+coalescing, VBUS status, controller/regulator timeout handling and DMA
+ownership in RAM. Existing nRF52 control-event, DMA-policy, ISO-DMA,
+ISO-policy, lifecycle, suspend and cable-event tests pass, as does the nRF54
+data test. These host tests use register stand-ins and do not establish
+physical enumeration or transfer performance. The older
+`nrf_usb_queue_dma_test.py` fails an obsolete source assertion at both the
+baseline and this revision; its result is not counted as a pass.
+
+The existing relay integration test also passes at O0/O2 with ASan/UBSan,
+with leak checking disabled because LeakSanitizer cannot run under ptrace.
+The test retains its documented host alignment limitation.
+
+Remaining checks for this revision: enumerate both CDC ports on the nRF5340
+application-core USB connector, exercise the nRF9151 console in both
+directions and across close/reopen and unplug/replug, then forward HCI
+traffic through UART-to-IPC while the console is active. These checks apply
+to the restored build and relay integration; they do not invalidate the
+maintainer's earlier nRF5340 USB or Thingy:91 X validation.

@@ -63,15 +63,15 @@ is copied into IOsonata.
 4. Program both nRF5340 cores and the nRF9151 gateway through SWD, then
    power-cycle. Keep the working modem configuration and SIM settings.
 
-All USB changes from the earlier relay implementation have been removed,
-including its nRF5340 USBREGULATOR handler, shared Nordic USBD edits and
-library project additions. The established nRF5340 USB implementation and
-its maintainer-confirmed hardware validation remain the baseline.
+The application-core library now links the existing generic USB classes,
+`usb_nrf5x.cpp`, `usb_nrf5x_iso.cpp` and the nRF5340 regulator interrupt file
+`usb_nrf53.cpp`. The controller API remains `UsbCtrlr`. Generic USB and
+HciController implementations are unchanged. The duplicate console remains
+removed; the existing `hci_host_usb.cpp` supplies both CDC ports.
 
-The restored library project in this branch does not list USB sources. A
-managed firmware link has not been run here; resolving the console's USB
-symbols must use the existing validated library/project setup. This example
-does not add a replacement USB port to compensate for missing build links.
+Debug and Release use IOsonata's existing startup system-call stubs. Debug
+no longer links `nosys` stubs ahead of the IOsonata library. Rebuild the
+library before the example in the matching configuration.
 
 ## Operation
 
@@ -119,10 +119,15 @@ pointers in the target-word-aligned CFifo records. Leak checking was disabled
 in this ptrace-based execution environment. Source links and matching
 Debug/Release IOsonata/TaktOS paths also passed inspection.
 
-The duplicate console's earlier results and added regulator tests no longer
-describe this implementation. A managed ARM link and a board check of this
-specific UART-to-IPC integration remain pending. Earlier Thingy:91 X and
-USB hardware validation stands.
+On 2027-01-02, the nRF5340 application-core library and this example passed
+Eclipse Embedded CDT managed builds in Debug and Release with GNU Arm
+15.2.1. The existing HciController sources were checked against `2769ada0`;
+TaktOS `86002a6` was built in matching Debug_FPU/Release_FPU configurations.
+The [USB restoration record](../../../../../../docs/thingy91x-bringup.md#nrf5340-usb-restoration-2027-01-02)
+contains image sizes, target tests and remaining board checks.
+
+A board check of this particular UART-to-IPC integration remains pending.
+Earlier Thingy:91 X and nRF5340 USB hardware validation stands.
 
 For the gateway test sequence, see the
 [Thingy:91 X guide](../../../../../../docs/thingy91x-bringup.md). Use

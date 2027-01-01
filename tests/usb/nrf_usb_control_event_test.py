@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-source = (ROOT / 'ARM/Nordic/nRF52/src/usb_ctrlr_nrf52.cpp').read_text()
+source = (ROOT / 'ARM/Nordic/src/usb_nrf5x.cpp').read_text()
 header = (ROOT / 'ARM/Nordic/include/usb_ctrlr.h').read_text()
 
 

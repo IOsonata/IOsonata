@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CLOCK = ROOT / "ARM/Nordic/src/system_clock_nrfx.cpp"
 RTC = ROOT / "ARM/Nordic/src/timer_lf_nrfx.cpp"
 TIMER = ROOT / "ARM/Nordic/src/timer_hf_nrfx.cpp"
-USB = ROOT / "ARM/Nordic/nRF52/src/usb_ctrlr_nrf52.cpp"
+USB = ROOT / "ARM/Nordic/src/usb_nrf5x.cpp"
 
 
 class NordicClockOwnership(unittest.TestCase):

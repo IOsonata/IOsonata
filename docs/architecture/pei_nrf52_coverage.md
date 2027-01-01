@@ -67,7 +67,7 @@ Status keys:
 | WDT / `wdt_nrfx.cpp` | Hardware TIMEOUT exists | START is irreversible; RR[n] are not PPI tasks | **Intentionally excluded**: TIMEOUT already resets the MCU; PEI cannot reload the watchdog. Removed event-only wrapper; Wdt HAL unchanged. |
 | POWER / CLOCK | Peripheral POWER and CLOCK events exist | Clock/power tasks stay with platform owners, not PEI | **Intentionally excluded** for 0.14: passive one-time state signals have no demonstrated repetitive automation, and ownership remains with USB, MPSL and SoftDevice. Removed event-only wrappers. |
 | NFCT / `nfct_nrfx.cpp` | Field, frame, TX/RX and other device-supported events | Supported NFCT tasks | **Restricted**; nrfx NFCT stack owns its configured transfer state |
-| USBD / `usb_ctrlr_nrf52.cpp` | SOF, endpoint, bus and USB state events | Endpoint/task triggers where actually supported | **Restricted**; only nRF52820/33/40, with endpoint-buffer ownership |
+| USBD / `usb_nrf5x.cpp` | SOF, endpoint, bus and USB state events | Endpoint/task triggers where actually supported | **Restricted**; only nRF52820/33/40, with endpoint-buffer ownership |
 | QSPI / `qspi_nrfx.cpp` | READY and supported device events | ACTIVATE, DEACTIVATE, transfer/erase tasks | **Restricted**; nRF52840 only; never infer DMA/command descriptor from a PEI link |
 | RADIO / AAR / CCM / ECB | Radio, cryptography and packet processing events actually exposed in the selected MCU | Supported hardware tasks | **Restricted**; leave SoftDevice/SDC resources untouched. Only allow explicitly standalone-owned operations |
 | MWU and other supported event-generating blocks | Hardware events present on the selected MCU | Real hardware task registers, if any | **Pending**; do not invent tasks for event-only blocks |
@@ -192,7 +192,7 @@ it. `counter_nrfx.cpp` uses the TIMER table of `timer_hf_nrfx.cpp`; the timer
 interrupt handler calls `nRFxCounterIrq` for a TIMER in counter mode. The
 timer driver has an empty weak `nRFxCounterIrq` that `counter_nrfx.cpp`
 replaces, so an application without `CounterInit` links no counter code, the
-same way the USB ISO support is kept out of `usb_ctrlr_nrf52.cpp`.
+same way the USB ISO support is kept out of `usb_nrf5x.cpp`.
 
 The counted events reach the COUNT task with PEI. An input pin is routed by
 the application with the existing GPIO and PEI calls:

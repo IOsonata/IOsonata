@@ -2336,9 +2336,9 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/usb/usb.cpp</locationURI>
 		</link>
 		<link>
-			<name>src/usb/usb_ctrlr_nrf54.cpp</name>
+			<name>src/usb/usb_nrf54.cpp</name>
 			<type>1</type>
-			<locationURI>PARENT-3-PROJECT_LOC/src/usb_ctrlr_nrf54.cpp</locationURI>
+			<locationURI>PARENT-3-PROJECT_LOC/src/usb_nrf54.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/usb/usb_int.cpp</name>

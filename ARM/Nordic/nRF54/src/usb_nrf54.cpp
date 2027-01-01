@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	usb_ctrlr_nrf54.cpp
+@file	usb_nrf54.cpp
 
 @brief	USB device controller for Nordic nRF54LM20x USBHS.
 
@@ -144,7 +144,7 @@ static void nRF54UsbTraceFlush(void)
 
 
 #ifndef USBHSCORE_PRESENT
-#error "usb_ctrlr_nrf54: this part has no USBHS core"
+#error "usb_nrf54: this part has no USBHS core"
 #endif
 
 #define NRF54_USBD_EP_COUNT				16U

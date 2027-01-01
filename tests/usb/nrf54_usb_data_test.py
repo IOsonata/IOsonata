@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-source = (ROOT / 'ARM/Nordic/nRF54/src/usb_ctrlr_nrf54.cpp').read_text()
+source = (ROOT / 'ARM/Nordic/nRF54/src/usb_nrf54.cpp').read_text()
 source, count = re.subn(r'#define NRF54_USBD_REG\(ofs\) \\\n[^\n]+',
                        '#define NRF54_USBD_REG(ofs) reg(ofs)', source)
 assert count == 1

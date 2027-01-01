@@ -178,7 +178,7 @@ class HfxoSourceChecks(unittest.TestCase):
             encoding="utf-8")
         rtc = (ROOT / "ARM/Nordic/src/timer_lf_nrfx.cpp").read_text(
             encoding="utf-8")
-        usb = (ROOT / "ARM/Nordic/nRF52/src/usb_ctrlr_nrf52.cpp").read_text(
+        usb = (ROOT / "ARM/Nordic/src/usb_nrf5x.cpp").read_text(
             encoding="utf-8")
         dtm = (ROOT / "ARM/Nordic/nRF52/src/ble_dtm.c").read_text(
             encoding="utf-8")
