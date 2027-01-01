@@ -120,10 +120,17 @@ The generic driver and the controller interface are distinct objects.
 `NvmMcuDevIntrf()`. Multiple wrappers do not provide independent instances
 of controller state or callback ownership.
 
-[Nordic nvm_nrfx.cpp](../../ARM/Nordic/src/nvm_nrfx.cpp) contains NVMC and
-RRAM paths and integrates direct, SoftDevice and MPSL-timeslot operation as
-supported by the selected build. Geometry comes from the target; RRAM's
-no-erase behavior must not be replaced with a flash assumption.
+[Nordic nvm_nrfx.cpp](../../ARM/Nordic/src/nvm_nrfx.cpp) supports NVMC flash,
+nRF54L RRAMC and nRF71 MRAMC. The selected build determines whether a
+SoftDevice or MPSL timeslot arbiter can handle a request. Both RRAM and
+MRAM support overwrites and report `EraseSize = 0`.
+
+On nRF71 the application core uses MRAMC direct writes. One frame programs
+one aligned 16-byte word. The interface waits for completion, restores the
+controller configuration and checks the data. Both explicit allocations and
+raw transfers must fit inside a single linker-declared NVM region within
+application MRAM. The 4096-byte sector size is logical. `NvmRecord` writes
+the erased pattern when reclaiming a sector.
 
 [ESP32-C6](../../RISCV/Espressif/src/nvm_esp32c6.cpp) accepts whole sectors
 within linker-declared NVM0 or NVM1, including for explicit subranges.

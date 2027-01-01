@@ -2101,6 +2101,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm_record.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/storage/nvm_nrfx.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/nvm_nrfx.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/storage/nvm_region.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/storage/nvm_region.cpp</locationURI>

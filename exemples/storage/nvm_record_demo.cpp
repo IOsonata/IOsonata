@@ -3,8 +3,8 @@
 
 @brief	Store and retrieve records with NvmRecord.
 
-Use a dedicated two-sector NVM1 region. The first run replaces any raw
-test pattern. Later boots check the saved records without updating them.
+Use two dedicated sectors in the board's test region. The first run replaces
+any raw test pattern. Later boots check the saved records without updating them.
 
 @author	Hoang Nguyen Hoan
 @date	July 23, 2026
@@ -41,6 +41,10 @@ SOFTWARE.
 #include "storage/nvm_mcu_intrf.h"
 #include "storage/nvm_record.h"
 #include "board.h"
+
+#ifndef NVM_RECORD_DEMO_REGION_NO
+#define NVM_RECORD_DEMO_REGION_NO	1
+#endif
 
 #include "coredev/interrupt.h"
 #include "syslog.h"
@@ -239,21 +243,32 @@ static int TestRecords(void)
 static int NvmRecordTest(void)
 {
 	NvmCfg_t cfg = {};
+	uint64_t size;
 
-	// The demo shares NVM1 with the raw flash test. Never mount NVM0.
-	if (!NvmMcuCfgInit(cfg, 1) || cfg.EraseSize != 4096 || cfg.TotalSize != 8192)
+	if (!NvmMcuCfgInit(cfg, NVM_RECORD_DEMO_REGION_NO))
 	{
-		SysLogPrintf(SysLogGet(), "NvmRecord demo requires two 4096-byte sectors in NVM1\r\n");
+		SysLogPrintf(SysLogGet(), "NvmRecord test region unavailable\r\n");
 		return 1;
 	}
-	if (!s_MemIntrf.Init() || !s_Nvm.Init(cfg, &s_MemIntrf, 0, cfg.TotalSize))
+#ifdef NVM_RECORD_DEMO_SIZE
+	size = NVM_RECORD_DEMO_SIZE;
+#else
+	size = cfg.TotalSize;
+#endif
+	if ((cfg.EraseSize ? cfg.EraseSize : cfg.SectorSize) != 4096 ||
+		size != 8192 || size > cfg.TotalSize)
+	{
+		SysLogPrintf(SysLogGet(), "NvmRecord demo requires two 4096-byte sectors\r\n");
+		return 1;
+	}
+	if (!s_MemIntrf.Init() || !s_Nvm.Init(cfg, &s_MemIntrf, 0, size))
 	{
 		SysLogPrintf(SysLogGet(), "NVM init failed\r\n");
 		return 1;
 	}
 
 	SysLogPrintf(SysLogGet(), "NvmRecord test region 0x%08lX, %lu bytes\r\n",
-			 (unsigned long)cfg.BaseAddr, (unsigned long)cfg.TotalSize);
+			 (unsigned long)cfg.BaseAddr, (unsigned long)size);
 	return TestRecords();
 }
 
