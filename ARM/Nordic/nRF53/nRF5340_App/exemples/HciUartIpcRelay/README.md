@@ -46,9 +46,9 @@ not configure the nPM1300, nPM6001, sensor rails or modem antenna settings.
    `ARM/Nordic/nRF53/nRF5340_App/lib/ioc` and this example's `ioc` directory
    into IOcomposer/Eclipse Embedded CDT.
 2. Clean and rebuild `IOsonata_nRF5340_App`, then `HciUartIpcRelay`, with
-   matching Debug or Release configurations. The library now includes the
-   existing USB stack, shared Nordic USBD endpoint driver and the nRF5340
-   USBREGULATOR interrupt implementation. No external USB stack is needed.
+   matching Debug or Release configurations. The relay uses the existing
+   IOsonata USB stack and shared Nordic USBD driver through the application-core
+   library, with nRF5340 USBREGULATOR handling.
 3. Build HciController `nRF5340_Net/ioc` for `THINGY91X_NRF5340`, using its
    matching IOsonata network-core and TaktOS libraries as documented there.
    Its current managed project selects **one central connection**. For an
@@ -102,6 +102,15 @@ gateway example's configured H4 bound.
 
 ## Validation
 
+nRF5340 USB was already implemented and hardware-tested before this example
+(maintainer-confirmed). Its existing validation is retained.
+
+Relay commit [9f62b53](https://github.com/IOsonata/IOsonata/commit/9f62b530afc640d20568b5128a4b16f9f24dfa90)
+also changed USB project links and nRF5340 register handling in the shared Nordic
+driver, and added a USBREGULATOR interrupt source. These
+changes belong to the relay revision's review and integration checks; they do
+not establish that nRF5340 USB support was previously missing.
+
 From the IOsonata root:
 
 ```sh
@@ -125,7 +134,8 @@ cable, control-event, suspend, DMA and endpoint regression tests passed.
 Managed project links and matching Debug/Release library selection passed.
 
 An ARM firmware link and the following new integration checks remain to be
-recorded on the board; earlier Thingy:91 X validation remains valid:
+recorded on the board for this relay revision; earlier Thingy:91 X and nRF5340
+USB validation remains valid:
 
 1. Confirm USB enumeration and the nRF9151 console after cold boot, terminal
    close/reopen and cable unplug/replug with the battery connected.

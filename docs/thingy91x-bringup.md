@@ -17,6 +17,7 @@ results as the reference when comparing WildThing51.
 | Matching library, CoreClockTest and CorePowerTest builds in Debug and Release | Same November 24 record; the board UART logs do not identify their build configuration |
 | Powered-modem System OFF refusal, followed by a successful AT response | [Thingy:91 X modem result](../ARM/Nordic/nRF91/POWER_CLOCK_014.md#nrf91x1-on-thingy91-x), recorded in [3819cfd](https://github.com/IOsonata/IOsonata/commit/3819cfdb1da0366fd2345d20322a702a3f225c8d); modem firmware 2.0.2, functional mode 0 |
 | Later nRF9151 clock, all five timer and power results | [Core clock and power validation](architecture/core-clock-power-validation.md#nrf9151-hardware-results) |
+| nRF5340 USB implementation and hardware testing | Maintainer-confirmed before the UART-to-IPC relay work; existing support and validation are retained. |
 
 HciController also already supplies the Thingy:91 X nRF5340 network-core
 controller and IPC transport. IOsonata supplies the application-core IPC host.
@@ -224,7 +225,9 @@ IPC and USB CDC forwarding with simulated peripherals, congestion, startup,
 packet order, queue retry, baud isolation and USB reattachment. The nRF5340
 USB regulator tests, syntax checks against Nordic's real MDK registers and
 existing nRF52 USB regressions passed. See the relay README for commands.
-Its managed ARM links and physical gateway/USB checks remain to be recorded.
+The new relay's managed ARM links and combined HCI/console checks remain to be
+recorded. These concern the relay revision; the earlier nRF5340 USB validation
+above remains valid.
 
 These check physical pin selections, managed include paths, optional PMIC
 configuration, AT setup ordering/failure handling and existing tracker/gateway

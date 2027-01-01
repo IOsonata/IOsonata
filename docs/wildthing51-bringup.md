@@ -463,6 +463,8 @@ LteAtClient, BleLteGateway, AssetTracker and the fix for canceling pending GAP
 connections. The following work concerns WildThing51 and the new examples.
 Thingy:91 X is an already-tested reference board; its earlier core, power,
 modem and managed-build results remain valid for their recorded revisions.
+The maintainer also confirmed that nRF5340 USB was implemented and hardware-tested
+before the relay work. This existing support is not a new feature of this branch.
 See [existing Thingy validation](thingy91x-bringup.md#existing-board-validation).
 
 | Area | Remaining work |
@@ -473,7 +475,7 @@ See [existing Thingy validation](thingy91x-bringup.md#existing-board-validation)
 | AssetTracker | Record a managed firmware build, verified broker TLS connection, QoS 1 acknowledgements, GNSS antenna operation and fixes, stale-fix handling, reconnect/modem recovery and sustained LTE/GNSS operation. |
 | WildThing51 core, peripherals and power | Record the first-test results above for its LEDs/button, clocks, timers, sleep/wake, UART and PMIC inspection. Measure its supply during LTE activity and sustained operation; the successful LteUdp capture remains the existing data-path evidence. Existing MCU and Thingy results are retained. |
 | Thingy:91 X comparison | Use the previously tested board and saved antenna settings as a reference for the new examples when useful. Compare LTE UDP and GNSS/AssetTracker under the same conditions; do not repeat baseline board validation solely for the new selections. |
-| Thingy:91 X nRF9151-hosted gateway | `HciUartIpcRelay` now implements application-core UART H:4-to-IPC forwarding and the USB console using the existing interfaces. Host forwarding, congestion, startup and USB tests pass. Record matching ARM firmware links, then test the [three-image gateway setup](thingy91x-bringup.md#bleltegateway-companion-requirement) with the existing network-core HciController. Earlier Thingy validation is retained. |
+| Thingy:91 X nRF9151-hosted gateway | `HciUartIpcRelay` now implements application-core UART H:4-to-IPC forwarding and the USB console using the existing interfaces. Host forwarding, congestion, startup and USB tests pass. Record matching ARM firmware links, then test the [three-image gateway setup](thingy91x-bringup.md#bleltegateway-companion-requirement) with the existing network-core HciController. Earlier Thingy and nRF5340 USB validation is retained; the pending checks concern the new relay integration. |
 | Build records | Record matching library/example configuration and revision for new results. Retain the reported gateway build and earlier Thingy Debug/Release core-test builds; record additional configurations only for the new or changed examples being tested. |
 
 Battery charging/NTC settings, PMIC interrupt use, low-power tracking and
