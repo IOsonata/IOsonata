@@ -37,12 +37,86 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_thingy91x.h"
+#include "board_wildthing51.h"
+
 #include "coredev/iopincfg.h"
 
 #define LTE_UDP_HOST		"echo.u-blox.com"
 #define LTE_UDP_PORT		7
 #define LTE_UDP_RAI			0
 
+#if defined(BOARD) && (BOARD == WILDTHING51 || BOARD == THINGY91X)
+
+// The nRF9151 configures the shared PMIC before starting the modem.
+// Set PMIC_ENABLE to 0 to omit this example's PMIC initialization.
+#ifndef PMIC_ENABLE
+#define PMIC_ENABLE			1
+#endif
+#if PMIC_ENABLE
+#include "pwrmgnt/pm_npm1300.h"
+#define PMIC_DEV			PmnPM1300
+#if BOARD == THINGY91X
+#define PMIC_I2C_DEVNO		THINGY91X_PMIC_I2C_DEVNO
+#define PMIC_I2C_PINS		THINGY91X_PMIC_PINS_CFG
+#else
+#define PMIC_I2C_DEVNO		WILDTHING51_PMIC_I2C_DEVNO
+#define PMIC_I2C_PINS		WILDTHING51_PMIC_PINS_CFG
+#endif
+
+// USB source must support this current. Set 0 to keep the existing limit.
+#ifndef PMIC_INPUT_CURRENT_MA
+#define PMIC_INPUT_CURRENT_MA	500
+#endif
+
+// USB-only bring-up: keep the regulator voltages and disable charging.
+// Supply the actual battery profile before enabling charging.
+#define PMIC_CFG { \
+	.DevAddr = NPM1300_I2C_7BITS_ADDR, \
+	.pVout = nullptr, \
+	.NbVout = 0, \
+	.VEndChrg = 0, \
+	.ChrgCurr = 0, \
+	.ChrgTimeout = 0, \
+	.pBatProf = nullptr, \
+	.bIntEn = false, \
+	.IntPrio = 6, \
+	.OffSwPin = -1, \
+	.OffSwHold = 0, \
+	.pLed = nullptr, \
+	.NbLed = 0, \
+	.pEvtHandler = nullptr, \
+}
+#endif
+
+#if BOARD == THINGY91X
+#define UART_DEVNO	THINGY91X_UART_DEVNO
+#define UART_RX_PORT	THINGY91X_UART_RX_PORT
+#define UART_RX_PIN	THINGY91X_UART_RX_PIN
+#define UART_RX_PINOP	THINGY91X_UART_RX_PINOP
+#define UART_TX_PORT	THINGY91X_UART_TX_PORT
+#define UART_TX_PIN	THINGY91X_UART_TX_PIN
+#define UART_TX_PINOP	THINGY91X_UART_TX_PINOP
+#define UART_PINS	THINGY91X_UART_PINS_CFG
+#define UART_FLOWCTRL	UART_FLWCTRL_NONE
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	115200
+#endif
+#else
+#define UART_DEVNO	WILDTHING51_UART_DEVNO
+#define UART_RX_PORT	WILDTHING51_UART_RX_PORT
+#define UART_RX_PIN	WILDTHING51_UART_RX_PIN
+#define UART_RX_PINOP	WILDTHING51_UART_RX_PINOP
+#define UART_TX_PORT	WILDTHING51_UART_TX_PORT
+#define UART_TX_PIN	WILDTHING51_UART_TX_PIN
+#define UART_TX_PINOP	WILDTHING51_UART_TX_PINOP
+#define UART_PINS	WILDTHING51_UART_PINS_CFG
+#define UART_FLOWCTRL	UART_FLWCTRL_NONE
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	115200
+#endif
+#endif
+#else
 // Console, UART0 to the interface MCU (VCOM0)
 #define UART_DEVNO			0
 #define UART_RX_PORT		0
@@ -51,6 +125,7 @@ SOFTWARE.
 #define UART_TX_PORT		0
 #define UART_TX_PIN			27
 #define UART_TX_PINOP		1
+#endif
 
 // Timer of the modem waits and of the send interval. The Bluetooth host
 // over the HCI link has no timer of its own.

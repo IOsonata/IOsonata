@@ -36,6 +36,11 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_thingy91x.h"
+#if defined(BOARD) && BOARD == THINGY91X
+#error "Thingy91X: configure an external analog input; DK ADC pins overlap onboard SPI"
+#endif
+
 #include "coredev/iopincfg.h"
 
 // Console, UART0 to the interface MCU (VCOM0)

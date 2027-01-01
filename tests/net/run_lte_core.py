@@ -5,7 +5,9 @@
 
 Builds src/lte/lte.cpp with the CFIFO and a host test that feeds URCs and
 faults the way a modem port reports them. Checked with and without the socket
-port linked. No SDK, modem or cellular network is needed.
+port linked, and with the optional signal diagnostics logger absent. Signal
+queries use scripted +CESQ responses and AT errors. No SDK, modem or cellular
+network is needed.
 """
 import argparse
 import os
@@ -31,7 +33,7 @@ def main():
             subprocess.run(['gcc', '-std=gnu17', '-Wall', '-Wextra', '-Werror', opt, *san,
                             '-I' + str(ROOT / 'include'), '-c',
                             str(ROOT / 'src/cfifo.c'), '-o', str(cfifo)], check=True)
-            for variant in ((), ('-DLTE_TEST_NO_SOCKETS',)):
+            for variant in ((), ('-DLTE_TEST_NO_SOCKETS',), ('-DLTE_TEST_NO_LOG',)):
                 binary = Path(tmp, 'lte_core_test')
                 subprocess.run(['g++', '-std=gnu++17', '-Wall', '-Wextra', '-Werror',
                                 '-Wno-missing-field-initializers', '-fno-exceptions',

@@ -39,6 +39,16 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_thingy91x.h"
+
+#if defined(BOARD) && BOARD == THINGY91X
+// Fade the red and green LEDs. Both are active high.
+#define PWM_DEVNO	0
+#define PWM_CHAN_CFG \
+	{.Chan = 0, .Pol = PWM_POL_HIGH, .Port = THINGY91X_LEDR_PORT, .Pin = THINGY91X_LEDR_PIN}, \
+	{.Chan = 1, .Pol = PWM_POL_HIGH, .Port = THINGY91X_LEDG_PORT, .Pin = THINGY91X_LEDG_PIN},
+#else
+
 #include "blueio_board.h"
 
 // Nordic DK
@@ -95,5 +105,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 	{1, 0, 0}, {1, 1, 0}, {1, 2, 0}, {1, 3, 0}, {1, 4, 0}, {1, 5, 0}, {1, 6, 0}, {1, 7, 0}, \
 	{1, 8, 0}, {1, 9, 0}, {1, 10, 0}, {1, 11, 0}, {1, 12, 0}, {1, 13, 0}, {1, 14, 0}, {1, 15, 0}, \
 }
+
+#endif // Board selection
 
 #endif // __BOARD_H__

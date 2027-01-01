@@ -1,5 +1,5 @@
 /**-------------------------------------------------------------------------
-@file	usb_ctrlr_nrf52_vbus.cpp
+@file	usb_nrf52.cpp
 
 @brief	USB cable attach and removal interrupt of the nRF52
 
@@ -45,7 +45,7 @@ SOFTWARE.
 #include "usb/usb.h"
 #include "power_clock_irq_nrf52.h"
 
-// Same test as usb_ctrlr_nrf52.cpp
+// Same test as usb_nrf5x.cpp
 #if defined(NRF52_SERIES) && \
 	(defined(SOFTDEVICE_PRESENT) || defined(S140))
 #define SOFTDEVICE_PRESENT			1
@@ -57,7 +57,7 @@ SOFTWARE.
 #include "nrf_sdh_soc.h"
 #endif
 
-// Called by UsbCtrlrInit of usb_ctrlr_nrf52.cpp
+// Called by UsbCtrlrInit of usb_nrf5x.cpp
 void nRFUsbdVbusIntInit(uint32_t Prio);
 
 // Shared vector part, without a SoftDevice. Interrupt context.

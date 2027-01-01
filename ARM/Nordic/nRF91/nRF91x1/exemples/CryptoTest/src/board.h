@@ -36,6 +36,23 @@ SOFTWARE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_thingy91x.h"
+
+#if defined(BOARD) && BOARD == THINGY91X
+#define UART_DEVNO	THINGY91X_UART_DEVNO
+#define UART_RX_PORT	THINGY91X_UART_RX_PORT
+#define UART_RX_PIN	THINGY91X_UART_RX_PIN
+#define UART_RX_PINOP	THINGY91X_UART_RX_PINOP
+#define UART_TX_PORT	THINGY91X_UART_TX_PORT
+#define UART_TX_PIN	THINGY91X_UART_TX_PIN
+#define UART_TX_PINOP	THINGY91X_UART_TX_PINOP
+#define UART_PINS	THINGY91X_UART_PINS_CFG
+#define UART_FLOWCTRL	UART_FLWCTRL_NONE
+#ifndef UART_BAUDRATE
+#define UART_BAUDRATE	115200
+#endif
+#else
+
 #include "coredev/iopincfg.h"
 
 // Console, UART0 to the interface MCU (VCOM0)
@@ -47,5 +64,7 @@ SOFTWARE.
 #define UART_TX_PORT		0
 #define UART_TX_PIN			27
 #define UART_TX_PINOP		1
+
+#endif // Board selection
 
 #endif

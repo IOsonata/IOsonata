@@ -69,6 +69,9 @@ static bool s_Connected[2];
 #if defined(TEST_CENTRAL)
 static bool s_Scanning;
 static bool s_Initiating;
+static uint32_t s_CentralMs;
+static unsigned s_Cancels;
+static unsigned s_ConnectFailures;
 static unsigned s_Discoveries;
 static char s_LinkTiming[96];
 static uint16_t s_Timeout;
@@ -175,6 +178,12 @@ static void Command(const uint8_t *pkt)
 		case BT_HCI_CMD_CTLR_SET_EXT_SCAN_ENABLE:
 			assert(pkt[2] == 6 && !s_Initiating);
 			s_Scanning = pkt[3] != 0;
+			break;
+		case BT_HCI_CMD_CTLR_CREATE_CONN_CANCEL:
+			assert(s_Initiating && pkt[2] == 0);
+			s_Cancels++;
+			// Acknowledgment does not finish the procedure. The test supplies
+			// the separate LE Connection Complete event after this command.
 			break;
 		case BT_HCI_CMD_CTLR_EXT_CREATE_CONN:
 			assert(!s_Scanning && !s_Initiating && pkt[2] == 26);
@@ -456,6 +465,17 @@ void Dispatch()
 }
 
 #if defined(TEST_CENTRAL)
+uint32_t BtGattMsTick(void)
+{
+	return s_CentralMs;
+}
+
+void BtAppEvtConnectFailed(void)
+{
+	s_ConnectFailures++;
+	BtAppScan();
+}
+
 bool BtAppScanReport(int8_t Rssi, uint8_t Type, uint8_t Addr[6], size_t Len, uint8_t *pData)
 {
 	BtGapPeerAddr_t peer = {};
@@ -544,6 +564,41 @@ static void TestCentral()
 		Dispatch();
 		assert(!s_Connected[0] && s_Scanning && !s_Advertising);
 	}
+
+	// The production application status path must drive GAP cancellation.
+	// Scan can resume only after the controller's terminal failure callback.
+	BtAppScanStop();
+	scan.Param.Timeout = 1;
+	assert(BtAppScanInit(&scan));
+	BtAppScan();
+	assert(!s_Event(report, s_CtlrCtx));
+	Dispatch();
+	assert(s_Initiating && !s_Scanning);
+	s_CentralMs = 999;
+	BtAppCheckStatus();
+	assert(s_Cancels == 0);
+	s_CentralMs = 1000;
+	BtAppCheckStatus();
+	assert(s_Cancels == 1 && s_ConnectFailures == 0 && !s_Scanning);
+	s_CentralMs = 2000;
+	BtAppCheckStatus();
+	assert(s_Cancels == 1 && s_Initiating);
+	connected[3] = 2;
+	s_Initiating = false;
+	assert(!s_Event(connected, s_CtlrCtx));
+	Dispatch();
+	assert(s_ConnectFailures == 1 && s_Scanning && !s_Connected[0]);
+	assert(!s_Event(report, s_CtlrCtx));
+	Dispatch();
+	assert(s_Initiating);
+	connected[3] = 0;
+	s_Initiating = false;
+	assert(!s_Event(connected, s_CtlrCtx));
+	Dispatch();
+	assert(s_Connected[0]);
+	assert(!s_Event(disconnected, s_CtlrCtx));
+	Dispatch();
+	assert(s_Scanning && !s_Connected[0]);
 }
 #elif defined(ESP32C6)
 static void Connect(uint8_t Handle, uint8_t Peer)

@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
-@file	usb_ctrlr_nrf52_iso.cpp
+@file	usb_nrf5x_iso.cpp
 
-@brief	Optional nRF52 USBD isochronous endpoint support.
+@brief	Optional nRF52/nRF53 USBD isochronous endpoint support.
 
 This implementation is kept in its own archive member so applications without
 UsbIsoIntrf do not pull the ISO scheduler, SOF processing or ISR

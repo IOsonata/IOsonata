@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """USB cable interrupt of the nRF52 and its shared POWER_CLOCK vector.
 
-Builds the production power_clock_irq_nrf52.cpp and usb_ctrlr_nrf52_vbus.cpp
+Builds the production power_clock_irq_nrf52.cpp and usb_nrf52.cpp
 against a register stand-in and checks that:
 - the USB port enables the cable events and the shared vector,
 - a cable edge clears its event and queues the USB process event once,
@@ -167,7 +167,7 @@ with tempfile.TemporaryDirectory() as directory:
         sources = [str(d / 'harness.cpp'),
                    str(ROOT / 'ARM/Nordic/nRF52/src/power_clock_irq_nrf52.cpp')]
         if usb:
-            sources.append(str(ROOT / 'ARM/Nordic/nRF52/src/usb_ctrlr_nrf52_vbus.cpp'))
+            sources.append(str(ROOT / 'ARM/Nordic/nRF52/src/usb_nrf52.cpp'))
         target = d / 'vbus'
         subprocess.run([os.environ.get('CXX', 'g++'), '-std=c++17', '-O1',
                         '-Wall', '-Wextra', '-fsanitize=undefined',

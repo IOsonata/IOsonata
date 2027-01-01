@@ -20,8 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
 HEADER = ROOT / "ARM/Nordic/include/usb_ctrlr.h"
-BASE = ROOT / "ARM/Nordic/nRF52/src/usb_ctrlr_nrf52.cpp"
-ISO = ROOT / "ARM/Nordic/nRF52/src/usb_ctrlr_nrf52_iso.cpp"
+BASE = ROOT / "ARM/Nordic/src/usb_nrf5x.cpp"
+ISO = ROOT / "ARM/Nordic/src/usb_nrf5x_iso.cpp"
 CORE = ROOT / "src/usb/usb.cpp"
 INTRF = ROOT / "src/usb/usb_intrf.cpp"
 ISO_INTRF = ROOT / "src/usb/usb_iso.cpp"

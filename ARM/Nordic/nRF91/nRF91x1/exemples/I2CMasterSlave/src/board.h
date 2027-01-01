@@ -39,6 +39,11 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_thingy91x.h"
+#if defined(BOARD) && BOARD == THINGY91X
+#error "Thingy91X: configure external master/slave test wiring; do not use the DK pin map"
+#endif
+
 #include "nrf.h"
 
 #include "blueio_board.h"

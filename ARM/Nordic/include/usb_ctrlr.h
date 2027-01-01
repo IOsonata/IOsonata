@@ -8,7 +8,7 @@ Every target that has a USB controller provides a usb_ctrlr.h of its own on its
 include path, the same way it provides iopinctrl.h. Generic USB code includes
 it by plain name and never switches on a vendor macro.
 
-This file also declares the UsbCtrlr entry points usb_ctrlr_<target>.cpp
+This file also declares the UsbCtrlr entry points usb_<mcu>.cpp
 implements, so the port describes both what it is and what it provides.
 
 The values here describe the silicon, not a class or a configuration. They are
@@ -60,6 +60,10 @@ SOFTWARE.
 
 #include "nrf.h"
 #include "nrf_peripherals.h"
+#if defined(NRF5340_XXAA_APPLICATION)
+// The application-core configuration selects secure/nonsecure peripherals.
+#include "nrfx_config.h"
+#endif
 #include "coredev/iopincfg.h"
 #include "usb/usb_def.h"
 
@@ -153,7 +157,7 @@ enum {
 
 
 //////////////////////////////////////////////////////////////////////////////
-// Public. What the generic USB layer sees and what usb_ctrlr_<target>.cpp
+// Public. What the generic USB layer sees and what usb_<mcu>.cpp
 // must implement. Helpers private to the port stay in the port source, or in
 // a private section below when several port files share them.
 //////////////////////////////////////////////////////////////////////////////
@@ -235,8 +239,13 @@ void UsbCtrlrProcess(int DevNo);
 static inline bool UsbCtrlrVbusDetected(int DevNo)
 {
 	(void)DevNo;
+#if defined(NRF5340_XXAA_APPLICATION)
+	return (NRF_USBREGULATOR->USBREGSTATUS &
+		USBREG_USBREGSTATUS_VBUSDETECT_Msk) != 0;
+#else
 	return (NRF_POWER->USBREGSTATUS &
 		POWER_USBREGSTATUS_VBUSDETECT_Msk) != 0;
+#endif
 }
 #else
 bool UsbCtrlrVbusDetected(int DevNo);
@@ -347,7 +356,7 @@ size_t UsbCtrlrGetSerial(int DevNo, char *pBuff, size_t BuffLen);
 
 #if defined(USBD_PRESENT)
 
-// Shared nRF52 USBD implementation state used by the base and optional ISO
+// Shared nRF52/nRF53 USBD implementation state used by the base and optional ISO
 // archive members. This is a target-family header; nRF54 USBHS does not see it.
 enum
 {

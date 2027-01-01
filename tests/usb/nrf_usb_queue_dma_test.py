@@ -20,7 +20,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 source = Path(os.environ.get('USB_CTRLR_SOURCE',
-    ROOT / 'ARM/Nordic/nRF52/src/usb_ctrlr_nrf52.cpp')).read_text()
+    ROOT / 'ARM/Nordic/src/usb_nrf5x.cpp')).read_text()
 intrf_source = Path(os.environ.get('USB_INTRF_SOURCE',
     ROOT / 'src/usb/usb_intrf.cpp')).read_text()
 header = (ROOT / 'ARM/Nordic/include/usb_ctrlr.h').read_text()
@@ -233,7 +233,7 @@ code += '\n'.join(function(name, intrf_source) for name in [
 code += 'struct {int DevNo;uint8_t *CtrlData;uint16_t CtrlDataLen,CtrlActual;} s_Core;\n'
 code += function('UsbCoreSendIn', (ROOT / 'src/usb/usb.cpp').read_text())
 # Check the other native controller callback contract against the same core event.
-nrf54_source = (ROOT / 'ARM/Nordic/nRF54/src/usb_ctrlr_nrf54.cpp').read_text()
+nrf54_source = (ROOT / 'ARM/Nordic/nRF54/src/usb_nrf54.cpp').read_text()
 code += r'''
 namespace nrf54 {
 constexpr unsigned NRF_USB_EP_COUNT=16;

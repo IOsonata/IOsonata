@@ -21,6 +21,16 @@ Before changing a subsystem:
 7. Check recent merged work touching the same subsystem.
 8. State which existing pattern the change follows.
 
+Before adding a feature, complete this review of the existing implementation,
+managed project links, examples, documentation, history and validation records.
+Include related repositories where the implementation spans them, such as
+HciController for BLE controller and transport work. Identify what already
+works, the exact missing behavior, and which existing interfaces will be reused.
+A missing source link in one project or an absent test record does not establish
+that a feature is unimplemented or untested. Preserve maintainer-confirmed
+results; scope additional validation to the changed behavior and record tested
+revisions when known without inventing one.
+
 For changes to `Device`, `DeviceIntrf`, common configuration structures, return
 semantics, lifecycle, interrupt behavior, DMA behavior, or asynchronous behavior,
 a Nordic-only review is never sufficient. At minimum, search and inspect the
@@ -36,7 +46,8 @@ available implementations across:
 
 Do not change a shared base API without explicit authorization.
 
-Hardware build and test output from the maintainer is authoritative.
+Hardware build and test output, and explicit validation confirmations, from the
+maintainer are authoritative.
 
 ## Host tests and hardware-tested drivers
 

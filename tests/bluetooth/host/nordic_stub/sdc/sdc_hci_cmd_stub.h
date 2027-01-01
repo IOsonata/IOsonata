@@ -14,6 +14,7 @@ extern "C" {
 typedef struct { uint8_t Opaque; } sdc_hci_cmd_stub_param_t;
 
 uint8_t sdc_hci_cmd_cb_reset(void);
+uint8_t sdc_hci_cmd_le_create_conn_cancel(void);
 uint8_t sdc_hci_cmd_le_clear_periodic_adv_list(void);
 uint8_t sdc_hci_cmd_le_periodic_adv_create_sync_cancel(void);
 typedef sdc_hci_cmd_stub_param_t sdc_hci_cmd_le_read_max_data_length_return_t;

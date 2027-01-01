@@ -37,6 +37,11 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_thingy91x.h"
+#if defined(BOARD) && BOARD == THINGY91X
+#error "Thingy91X: use BME688Test for the onboard sensor or configure an external TPH sensor"
+#endif
+
 #include "blueio_board.h"
 
 

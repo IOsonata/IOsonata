@@ -815,6 +815,17 @@ void TestExtendedConnectionCommand(void)
 		parameters, sizeof(parameters), nullptr, 0) == 0x12);
 	CHECK(s_Basepri == 0);
 	g_SdcHciCmdStatus = 0;
+	before = g_SdcHciCmdCount;
+	CHECK(BtHciCtlrCommand(nullptr, BT_HCI_CMD_CTLR_CREATE_CONN_CANCEL,
+		nullptr, 0, nullptr, 0) == 0);
+	CHECK(g_SdcHciCmdCount == before + 1);
+	CHECK(g_SdcHciCmdLast != nullptr && std::strcmp(g_SdcHciCmdLast, "le_create_conn_cancel") == 0);
+	CHECK(s_Basepri == 0);
+	g_SdcHciCmdStatus = BT_HCI_ERR_COMMAND_DISALLOWED;
+	CHECK(BtHciCtlrCommand(nullptr, BT_HCI_CMD_CTLR_CREATE_CONN_CANCEL,
+		nullptr, 0, nullptr, 0) == BT_HCI_ERR_COMMAND_DISALLOWED);
+	CHECK(s_Basepri == 0);
+	g_SdcHciCmdStatus = 0;
 }
 
 void TestControllerSerialization(void)

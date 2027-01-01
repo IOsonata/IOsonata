@@ -73,6 +73,7 @@ TEST_NAMES := \
 	bt_att_client_transaction_test \
 	bt_peer_pool_test \
 	bt_gap_hci_test \
+	bt_gap_connect_test \
 	bt_gap_srvc_test \
 	bt_gap_gatt_init_test \
 	bt_ead_test \
@@ -350,6 +351,11 @@ bt_att_client_transaction_test_SOURCES := \
 bt_peer_pool_test_SOURCES := \
 	bt_peer_pool_test.cpp \
 	$(ROOT)/src/bluetooth/bt_peer.cpp
+
+bt_gap_connect_test_SOURCES := \
+	bt_gap_connect_test.cpp \
+	$(ROOT)/src/bluetooth/bt_gap_hci.cpp \
+	$(ROOT)/src/bluetooth/bt_hci_host.cpp
 
 bt_gap_hci_test_SOURCES := \
 	bt_gap_hci_test.cpp \

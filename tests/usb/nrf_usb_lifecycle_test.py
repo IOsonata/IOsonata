@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-src = (ROOT / 'ARM/Nordic/nRF52/src/usb_ctrlr_nrf52.cpp').read_text()
+src = (ROOT / 'ARM/Nordic/src/usb_nrf5x.cpp').read_text()
 
 # Start/stop pairing ownership moved to the usb core: UsbCtrlrStart is not
 # idempotent and UsbCtrlrStop pairs with one successful start, so the core

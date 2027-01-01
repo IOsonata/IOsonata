@@ -19,10 +19,18 @@ Working baseline: `prerelease_0.13_4`. This is a hardware inventory and implemen
 
 ## Thingy:91 X (PCA20065)
 
+The nRF91x1 core, console, LTE/GNSS and networking examples now accept
+`BOARD=THINGY91X`. See [bring-up and WildThing51 comparison](thingy91x-bringup.md)
+for the exact example list, PMIC startup, antenna provisioning and the new
+nRF9151 gateway's UART-to-IPC relay. Thingy:91 X was already
+hardware-tested before this branch; the guide preserves its
+[November 24 core, power, modem and managed-build results](thingy91x-bringup.md#existing-board-validation).
+The component-specific test entries below do not reset that board validation.
+
 | Device | Interface | IOsonata status |
 | --- | --- | --- |
-| nRF9151 LTE/GNSS | Modem | nRF91x1 library uses MCU target nRF9120 (`NRF9120_XXAA`, `gcc_nrf9120_xxaa.ld`) |
-| nRF5340 application/network cores | IPC/radio | BleSecurity has run on the application core (maintainer-confirmed); Thingy:91 X board integration remains separate |
+| nRF9151 LTE/GNSS | Modem | Existing Thingy core, power and modem validation is recorded above. The nRF91x1 library uses MCU target nRF9120 (`NRF9120_XXAA`, `gcc_nrf9120_xxaa.ld`). New example checks are recorded separately. |
+| nRF5340 application/network cores | IPC/radio/USB | HciController has `THINGY91X_NRF5340` network-core IPC support; IOsonata has the application-core IPC host. BleSecurity has run on the application core (maintainer-confirmed). nRF5340 USB was already implemented and hardware-tested (maintainer-confirmed). `HciUartIpcRelay` selects IPC as the controller DeviceIntrf of the existing HciController UART routing and links its USB console unchanged. The duplicate console and relay USB driver changes are removed. This integration's ARM link and physical gateway check remain pending. |
 | nRF7002 Wi-Fi | SPI/coexistence | Unsupported. Keep chip select inactive when using SPI3 |
 | ADXL367 low-power accelerometer | I2C | `accel_adxl367` integrated in the nRF91x1 library; Thingy:91 X sensor-rail-aware test project added; hardware validation pending |
 | BMI270 six-axis IMU | SPI | `ag_bmi270` hardware-tested on the experimental BlueIO board (maintainer-confirmed); production-driver host regression and Thingy:91 X SPI3 project present; Thingy:91 X wiring validation pending |

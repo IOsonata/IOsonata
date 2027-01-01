@@ -39,6 +39,27 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef __BOARD_H__
 #define __BOARD_H__
 
+#include "board_wildthing51.h"
+
+// Select BOARD=WILDTHING51 in the IOcomposer preprocessor symbols.
+#if defined(BOARD) && BOARD == WILDTHING51
+
+#define UART_DEVNO	WILDTHING51_UART_DEVNO
+#define UART_RX_PORT	WILDTHING51_UART_RX_PORT
+#define UART_RX_PIN	WILDTHING51_UART_RX_PIN
+#define UART_RX_PINOP	WILDTHING51_UART_RX_PINOP
+#define UART_TX_PORT	WILDTHING51_UART_TX_PORT
+#define UART_TX_PIN	WILDTHING51_UART_TX_PIN
+#define UART_TX_PINOP	WILDTHING51_UART_TX_PINOP
+#define UART_PINS	WILDTHING51_UART_PINS_CFG
+#define UART_FLOWCTRL	UART_FLWCTRL_NONE
+#define UART_RETARGET
+#define I2C_DEVNO	WILDTHING51_PMIC_I2C_DEVNO
+#define I2C_PINS	WILDTHING51_PMIC_PINS_CFG
+#define I2C_SCAN_READ_PROBE	true
+
+#else
+
 #include "nrf.h"
 #include "blueio_board.h"
 
@@ -69,5 +90,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 }
 // Nordic StartTx selects the address; an actual read is needed to probe it.
 #define I2C_SCAN_READ_PROBE true
+
+#endif // BOARD == WILDTHING51
 
 #endif // __BOARD_H__

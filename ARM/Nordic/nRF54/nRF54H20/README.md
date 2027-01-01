@@ -52,7 +52,7 @@ Nothing has been run on nRF54H20 hardware.
 - H20 has USB hardware. The application project includes the generic USB
   device classes and HCI USB transport, but an H20 `UsbCtrlr` implementation
   still needs its NRFS power/clock/VBUS integration. The LM20 implementation
-  in `ARM/Nordic/nRF54/src/usb_ctrlr_nrf54.cpp` accesses VREGUSB and clocks
+  in `ARM/Nordic/nRF54/src/usb_nrf54.cpp` accesses VREGUSB and clocks
   directly and is deliberately not linked into either H20 project.
 - The radio project still needs H20 MPSL integration. The shared
   `ARM/Nordic/src/nrf_mpsl.cpp` selects nRF54L or older Nordic interrupt

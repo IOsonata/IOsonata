@@ -150,7 +150,13 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define NRFX_UART_MAXDEV			UARTE_COUNT
 
 // Default fifo size if one is not provided in the config.
+#if defined(NRF91_SERIES) || defined(NRF52840_XXAA)
+// These UARTEs have no frame-idle event to complete a partial DMA block.
+// Publish each byte so terminal commands and replies do not wait for padding.
+#define NRFX_UART_RXDMA_SIZE		1
+#else
 #define NRFX_UART_RXDMA_SIZE		(NRFX_UART_HWFIFO_SIZE)
+#endif
 #define NRFX_UART_TXDMA_SIZE		(4 * NRFX_UART_HWFIFO_SIZE)
 
 #define NRFX_UART_CFIFO_SIZE		CFIFO_MEMSIZE(4 * NRFX_UART_HWFIFO_SIZE)
@@ -181,7 +187,8 @@ typedef struct __nRF_UART_Dev {
 #endif
 	uint8_t RxFifoMem[NRFX_UART_CFIFO_SIZE];
 	uint8_t TxFifoMem[NRFX_UART_CFIFO_SIZE];
-	uint8_t RxDmaMem[NRFX_UART_RXDMA_SIZE];
+	// Retain the existing DMA storage when transfers use one byte at a time.
+	uint8_t RxDmaMem[NRFX_UART_HWFIFO_SIZE];
 	uint8_t TxDmaMem[NRFX_UART_TXDMA_SIZE];
 	bool bPeiTxPrepared;		// TX EasyDMA reserved for hardware PEI
 } nRFUartDev_t;

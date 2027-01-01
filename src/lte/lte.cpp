@@ -51,6 +51,11 @@ SOFTWARE.
 #include "app_evt_handler.h"
 #include "coredev/interrupt.h"
 #include "lte/lte.h"
+#include "syslog.h"
+
+// As in the modem port, diagnostics use the application's logger when linked.
+#pragma weak SysLogGet
+#pragma weak SysLogPrintf
 
 /** @addtogroup LTE
   * @{
@@ -896,39 +901,69 @@ bool LteRegistered(void)
 // +CESQ: <rxlev>,<ber>,<rscp>,<ecno>,<rsrq>,<rsrp>
 bool LteGetSignal(int *pRsrp, int *pRsrq)
 {
-	char resp[64];
+	char resp[64] = {};
+	char *p;
+	char *e;
+	char *f[LTE_FIELD_MAX];
+	int res;
+	int n;
+	int rsrq;
+	int rsrp;
 
-	if (pRsrp == nullptr || LteAtCmd("AT+CESQ", resp, sizeof(resp)) != 0)
+	if (pRsrp == nullptr)
 	{
 		return false;
 	}
 
-	char *p = strstr(resp, "+CESQ:");
+	res = LteAtCmd("AT+CESQ", resp, sizeof(resp));
+	resp[sizeof(resp) - 1] = 0;
+	if (res != 0)
+	{
+		if (SysLogGet != nullptr && SysLogPrintf != nullptr)
+		{
+			SysLogPrintf(SysLogGet(), "LTE signal: AT+CESQ failed (%d), response: %s\r\n", res, resp);
+		}
+		return false;
+	}
+
+	p = strstr(resp, "+CESQ:");
 
 	if (p == nullptr)
 	{
+		if (SysLogGet != nullptr && SysLogPrintf != nullptr)
+		{
+			SysLogPrintf(SysLogGet(), "LTE signal: missing +CESQ response: %s\r\n", resp);
+		}
 		return false;
 	}
 
-	char *e = strpbrk(p, "\r\n");
+	e = strpbrk(p, "\r\n");
 
 	if (e != nullptr)
 	{
 		*e = 0;
 	}
 
-	char *f[LTE_FIELD_MAX];
-
-	if (LteSplit(p + 6, f) < 6)
+	n = LteSplit(p + 6, f);
+	if (n < 6)
 	{
+		if (SysLogGet != nullptr && SysLogPrintf != nullptr)
+		{
+			SysLogPrintf(SysLogGet(), "LTE signal: incomplete +CESQ response (%d fields)\r\n", n);
+		}
 		return false;
 	}
 
-	int rsrq = (int)strtol(f[4], nullptr, 10);
-	int rsrp = (int)strtol(f[5], nullptr, 10);
+	rsrq = (int)strtol(f[4], nullptr, 10);
+	rsrp = (int)strtol(f[5], nullptr, 10);
 
 	if (rsrp == LTE_CESQ_UNKNOWN || (pRsrq != nullptr && rsrq == LTE_CESQ_UNKNOWN))
 	{
+		if (SysLogGet != nullptr && SysLogPrintf != nullptr)
+		{
+			SysLogPrintf(SysLogGet(), "LTE signal: measurement unavailable (CESQ rsrp=%d rsrq=%d, RRC %s)\r\n",
+					rsrp, rsrq, s_Lte.Status.bRrcConnected ? "connected" : "idle");
+		}
 		return false;
 	}
 
