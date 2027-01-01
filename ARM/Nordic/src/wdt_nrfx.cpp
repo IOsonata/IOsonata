@@ -1,16 +1,16 @@
 /**-------------------------------------------------------------------------
 @file	wdt_nrfx.cpp
 
-@brief	Watchdog timer implementation on Nordic nRF52 and nRF91
+@brief	Watchdog timer implementation on Nordic MCUs
 
 The WDT counts down from CRV on the 32.768 kHz low frequency clock, which it
 starts on its own (LFRC) when nothing else runs it. The timeout is
 (CRV + 1) / 32768 s. Each enabled reload request register (RR[0] to RR[7])
 is a channel: the counter reloads once every enabled one was written.
 
-Once started, the WDT only stops with a reset, and CRV, RREN and CONFIG
-cannot be written while it runs. The reset follows the TIMEOUT event by two
-low frequency clock cycles.
+The driver leaves the optional STOP task disabled. CRV, RREN and CONFIG
+are locked while the watchdog runs. A timeout handler has only a few low
+frequency clock cycles before reset.
 
 @author	Hoang Nguyen Hoan
 @date	Oct. 7, 2026
@@ -46,30 +46,6 @@ SOFTWARE.
 #include "nrf.h"
 #include "coredev/wdt.h"
 
-// Peripherals are named by security state and instance on nRF91 and nRF53. The
-// firmware runs secure on the application cores and the nRF5340 network core
-// is non secure only. The application core of the nRF5340 uses WDT0.
-#if !defined(NRF_WDT)
-#if defined(NRF_WDT0_S)
-#define NRF_WDT				NRF_WDT0_S
-#define WDT_NRFX_IRQn		WDT0_IRQn
-#define WDT_NRFX_IRQHandler	WDT0_IRQHandler
-#elif defined(NRF_WDT_S)
-#define NRF_WDT				NRF_WDT_S
-#elif defined(NRF_WDT_NS)
-#define NRF_WDT				NRF_WDT_NS
-#endif
-#endif
-
-#ifndef NRF_WDT
-#error "wdt_nrfx: no single WDT instance on this MCU"
-#endif
-
-#ifndef WDT_NRFX_IRQn
-#define WDT_NRFX_IRQn		WDT_IRQn
-#define WDT_NRFX_IRQHandler	WDT_IRQHandler
-#endif
-
 // Reload request registers
 #define WDT_NRFX_CHAN_MAX	8
 
@@ -86,9 +62,33 @@ SOFTWARE.
 #define WDT_NRFX_RUNNING	WDT_RUNSTATUS_RUNSTATUS_Msk
 #endif
 
-static WdtDev_t *s_pWdtnRFDev = NULL;
+typedef struct {
+	NRF_WDT_Type *pReg;
+	IRQn_Type IrqNo;
+	WdtDev_t *pDev;
+	uint8_t Rr[WDT_NRFX_CHAN_MAX];	// Reload register for each channel
+} nRFWdtDev_t;
 
-extern "C" void WDT_NRFX_IRQHandler(void);
+// The nRF71 application runs secure. Keep the existing single watchdog
+// selection on nRF52, nRF53 (WDT0 on the application core) and nRF91.
+static nRFWdtDev_t s_nRFWdtDev[] = {
+#if defined(NRF_WDT30_S) && defined(NRF_WDT31_S)
+	{ NRF_WDT30_S, WDT30_IRQn, },
+	{ NRF_WDT31_S, WDT31_IRQn, },
+#elif defined(NRF_WDT0_S)
+	{ NRF_WDT0_S, WDT0_IRQn, },
+#elif defined(NRF_WDT)
+	{ NRF_WDT, WDT_IRQn, },
+#elif defined(NRF_WDT_S)
+	{ NRF_WDT_S, WDT_IRQn, },
+#elif defined(NRF_WDT_NS)
+	{ NRF_WDT_NS, WDT_IRQn, },
+#else
+#error "wdt_nrfx: no WDT instance on this MCU"
+#endif
+};
+
+#define WDT_NRFX_DEV_COUNT	(sizeof(s_nRFWdtDev) / sizeof(s_nRFWdtDev[0]))
 
 // Timeout of a CRV value in msec, rounded up
 static uint32_t WdtnRFCrvToMs(uint32_t Crv)
@@ -98,38 +98,41 @@ static uint32_t WdtnRFCrvToMs(uint32_t Crv)
 
 bool WdtInit(WdtDev_t * const pDev, const WdtCfg_t * const pCfg)
 {
+	nRFWdtDev_t *dev;
+	NRF_WDT_Type *reg;
+	uint64_t crv;
+	uint32_t rren;
+	int nbchan;
+	int i;
+
 	// No window on this WDT
-	if (pDev == NULL || pCfg == NULL || pCfg->DevNo != 0 || pCfg->msTimeout == 0 ||
-		pCfg->msWindow != 0)
+	if (pDev == NULL || pCfg == NULL || (unsigned)pCfg->DevNo >= WDT_NRFX_DEV_COUNT ||
+		pCfg->msTimeout == 0 || pCfg->msWindow != 0 ||
+		pCfg->NbChan < 0 || pCfg->NbChan > WDT_NRFX_CHAN_MAX)
 	{
 		return false;
 	}
 
-	int nbchan = pCfg->NbChan > 0 ? pCfg->NbChan : 1;
+	dev = &s_nRFWdtDev[pCfg->DevNo];
+	reg = dev->pReg;
+	reg->INTENCLR = WDT_INTENSET_TIMEOUT_Msk;
+	NVIC_DisableIRQ(dev->IrqNo);
 
-	if (nbchan > WDT_NRFX_CHAN_MAX)
-	{
-		return false;
-	}
-
-	pDev->DevNo = 0;
+	pDev->DevNo = pCfg->DevNo;
 	pDev->EvtHandler = pCfg->EvtHandler;
-	pDev->pDevData = (void *)NRF_WDT;
+	pDev->pDevData = dev;
 
-	NRF_WDT->INTENCLR = WDT_INTENSET_TIMEOUT_Msk;
-	NVIC_DisableIRQ(WDT_NRFX_IRQn);
-
-	if (NRF_WDT->RUNSTATUS & WDT_NRFX_RUNNING)
+	if (reg->RUNSTATUS & WDT_NRFX_RUNNING)
 	{
-		// Started before: its configuration is locked until a reset, report it
-		uint32_t rren = NRF_WDT->RREN & ((1UL << WDT_NRFX_CHAN_MAX) - 1);
-
-		pDev->NbChan = rren != 0 ? 32 - __CLZ(rren) : 0;
-		pDev->msTimeout = WdtnRFCrvToMs(NRF_WDT->CRV);
+		// A watchdog started before the application may use any set of RR registers.
+		rren = reg->RREN;
+		crv = reg->CRV;
 	}
 	else
 	{
-		uint64_t crv = ((uint64_t)pCfg->msTimeout * WDT_NRFX_CLK) / 1000ULL;
+		nbchan = pCfg->NbChan > 0 ? pCfg->NbChan : 1;
+		rren = (1UL << nbchan) - 1;
+		crv = ((uint64_t)pCfg->msTimeout * WDT_NRFX_CLK) / 1000ULL;
 
 		// Timeout is (CRV + 1) clock cycles
 		crv = crv > 0 ? crv - 1 : 0;
@@ -142,25 +145,33 @@ bool WdtInit(WdtDev_t * const pDev, const WdtCfg_t * const pCfg)
 			crv = 0xFFFFFFFFULL;
 		}
 
-		NRF_WDT->CRV = (uint32_t)crv;
-		NRF_WDT->RREN = (1UL << nbchan) - 1;
-		NRF_WDT->CONFIG = (pCfg->bRunSleep ? (WDT_CONFIG_SLEEP_Run << WDT_CONFIG_SLEEP_Pos) : 0) |
-						  (pCfg->bRunHalt ? (WDT_CONFIG_HALT_Run << WDT_CONFIG_HALT_Pos) : 0);
-
-		pDev->NbChan = nbchan;
-		pDev->msTimeout = WdtnRFCrvToMs((uint32_t)crv);
+		reg->CRV = (uint32_t)crv;
+		reg->RREN = rren;
+		reg->CONFIG = (pCfg->bRunSleep ? (WDT_CONFIG_SLEEP_Run << WDT_CONFIG_SLEEP_Pos) : 0) |
+					  (pCfg->bRunHalt ? (WDT_CONFIG_HALT_Run << WDT_CONFIG_HALT_Pos) : 0);
 	}
 
-	s_pWdtnRFDev = pDev;
+	nbchan = 0;
+	for (i = 0; i < WDT_NRFX_CHAN_MAX; i++)
+	{
+		if (rren & (1UL << i))
+		{
+			dev->Rr[nbchan] = i;
+			nbchan++;
+		}
+	}
+	pDev->NbChan = nbchan;
+	pDev->msTimeout = WdtnRFCrvToMs((uint32_t)crv);
+	dev->pDev = pDev;
 
-	NRF_WDT->EVENTS_TIMEOUT = 0;
-	NVIC_ClearPendingIRQ(WDT_NRFX_IRQn);
+	reg->EVENTS_TIMEOUT = 0;
+	NVIC_ClearPendingIRQ(dev->IrqNo);
 
 	if (pCfg->EvtHandler != NULL)
 	{
-		NVIC_SetPriority(WDT_NRFX_IRQn, pCfg->IntPrio);
-		NRF_WDT->INTENSET = WDT_INTENSET_TIMEOUT_Msk;
-		NVIC_EnableIRQ(WDT_NRFX_IRQn);
+		NVIC_SetPriority(dev->IrqNo, pCfg->IntPrio);
+		reg->INTENSET = WDT_INTENSET_TIMEOUT_Msk;
+		NVIC_EnableIRQ(dev->IrqNo);
 	}
 
 	return true;
@@ -168,14 +179,17 @@ bool WdtInit(WdtDev_t * const pDev, const WdtCfg_t * const pCfg)
 
 bool WdtStart(WdtDev_t * const pDev)
 {
+	nRFWdtDev_t *dev;
+
 	if (pDev == NULL || pDev->pDevData == NULL)
 	{
 		return false;
 	}
 
-	if ((NRF_WDT->RUNSTATUS & WDT_NRFX_RUNNING) == 0)
+	dev = (nRFWdtDev_t*)pDev->pDevData;
+	if ((dev->pReg->RUNSTATUS & WDT_NRFX_RUNNING) == 0)
 	{
-		NRF_WDT->TASKS_START = 1;
+		dev->pReg->TASKS_START = 1;
 	}
 
 	return true;
@@ -183,30 +197,65 @@ bool WdtStart(WdtDev_t * const pDev)
 
 void WdtReload(WdtDev_t * const pDev, int Chan)
 {
-	if (pDev == NULL || Chan < 0 || Chan >= WDT_NRFX_CHAN_MAX)
+	nRFWdtDev_t *dev;
+
+	if (pDev == NULL || pDev->pDevData == NULL || Chan < 0 || Chan >= pDev->NbChan)
 	{
 		return;
 	}
 
-	NRF_WDT->RR[Chan] = WDT_RR_RR_Reload;
+	dev = (nRFWdtDev_t*)pDev->pDevData;
+	dev->pReg->RR[dev->Rr[Chan]] = WDT_RR_RR_Reload;
 }
 
 bool WdtRunning(WdtDev_t * const pDev)
 {
-	(void)pDev;
+	int devno = 0;
 
-	return (NRF_WDT->RUNSTATUS & WDT_NRFX_RUNNING) != 0;
+	// On single watchdog parts the run state can be read before WdtInit.
+	if (WDT_NRFX_DEV_COUNT > 1)
+	{
+		if (pDev == NULL || (unsigned)pDev->DevNo >= WDT_NRFX_DEV_COUNT)
+		{
+			return false;
+		}
+		devno = pDev->DevNo;
+	}
+	return (s_nRFWdtDev[devno].pReg->RUNSTATUS & WDT_NRFX_RUNNING) != 0;
 }
 
-void WDT_NRFX_IRQHandler(void)
+static void WdtnRFIrqHandler(int DevNo)
 {
-	if (NRF_WDT->EVENTS_TIMEOUT)
-	{
-		NRF_WDT->EVENTS_TIMEOUT = 0;
+	nRFWdtDev_t *dev = &s_nRFWdtDev[DevNo];
+	WdtDev_t *wdt = dev->pDev;
 
-		if (s_pWdtnRFDev != NULL && s_pWdtnRFDev->EvtHandler != NULL)
+	if (dev->pReg->EVENTS_TIMEOUT)
+	{
+		dev->pReg->EVENTS_TIMEOUT = 0;
+
+		if (wdt != NULL && wdt->pDevData == dev && wdt->EvtHandler != NULL)
 		{
-			s_pWdtnRFDev->EvtHandler(s_pWdtnRFDev);
+			wdt->EvtHandler(wdt);
 		}
 	}
+}
+
+extern "C" {
+
+#if defined(NRF_WDT30_S) && defined(NRF_WDT31_S)
+void WDT31_IRQHandler(void)
+{
+	WdtnRFIrqHandler(1);
+}
+
+void WDT30_IRQHandler(void)
+#elif defined(NRF_WDT0_S)
+void WDT0_IRQHandler(void)
+#else
+void WDT_IRQHandler(void)
+#endif
+{
+	WdtnRFIrqHandler(0);
+}
+
 }

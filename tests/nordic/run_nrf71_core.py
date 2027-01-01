@@ -233,6 +233,16 @@ def wake(mode):
 
 
 def power(mode):
+    # Either watchdog reset is reported as SYSTEM_RESET_WDT and stays
+    # available after RESETREAS has been cleared.
+    for dog in (0x02, 0x04):
+        board = Board(mode)
+        board.write(RESET, dog)
+        board.boot()
+        assert board.call("SystemResetReason") == 0x04
+        board.write(RESET, 0)
+        assert board.call("SystemResetReason") == 0x04
+
     board = Board(mode)
     board.boot()
     assert board.call("SystemPowerCapabilitiesGet") == 0x3F
