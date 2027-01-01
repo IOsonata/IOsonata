@@ -66,7 +66,10 @@ class Board:
         self.write(VPR, 0xE)
         self.events = []
         self.cpu.hook_add(UC_HOOK_INTR, semihost)
-        self.cpu.hook_add(UC_HOOK_MEM_WRITE, self.event, begin=0x40000000)
+        # Model peripherals and reset only. In Unicorn 2.1.4, a write hook
+        # on NVIC priority bytes can disturb subsequent Thumb IT execution.
+        self.cpu.hook_add(UC_HOOK_MEM_WRITE, self.event, begin=0x40000000, end=0x5FFFFFFF)
+        self.cpu.hook_add(UC_HOOK_MEM_WRITE, self.event, begin=AIRCR, end=AIRCR)
 
     def read(self, addr):
         return int.from_bytes(self.cpu.mem_read(addr, 4), "little")

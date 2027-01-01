@@ -4,9 +4,14 @@
 #include "coredev/spi.h"
 #include "coredev/shared_intrf.h"
 #include "iopinctrl.h"
+#include "idelay.h"
 #include <stddef.h>
+#if defined(NRF71_SERIES)
+uint32_t SystemCoreClock = 256000000;
+#else
 uint32_t SystemCoreClock = 128000000;
-extern "C" uint32_t SystemMicroSecLoopCnt = 0;
+#endif
+uint32_t SystemMicroSecLoopCnt = 0;
 extern "C" void IOPinConfig(int, int, int, IOPINDIR, IOPINRES, IOPINTYPE) {}
 extern "C" void IOPinDisable(int, int) {}
 extern "C" NRF_GPIO_Type *nRFGpioGetReg(int) { return NRF_P1_S; }
@@ -19,6 +24,18 @@ static SPIDev_t spi;
 static uint8_t buffer[65540];
 static IOPinCfg_t pins[4] = {};
 static int completed, lastLength, armed;
+// Use the production interrupt dispatch for each serial instance.
+static void (* const serialIrq[])(void) = {
+	SERIAL30_IRQHandler, SERIAL20_IRQHandler, SERIAL21_IRQHandler,
+	SERIAL22_IRQHandler, SERIAL00_IRQHandler,
+#if defined(NRF_SPIM23_S)
+	SERIAL23_IRQHandler, SERIAL24_IRQHandler,
+#endif
+#if defined(NRF71_SERIES)
+	SERIAL01_IRQHandler,
+#endif
+};
+static_assert(sizeof(serialIrq) / sizeof(serialIrq[0]) == MAX_NB_DEV);
 static int Event(DevIntrf_t *, DEVINTRF_EVT evt, uint8_t *, int len)
 {
 	if (evt == DEVINTRF_EVT_COMPLETED) { ++completed; lastLength = len; }
@@ -62,15 +79,15 @@ extern "C" int slave_test(unsigned bus, unsigned dev)
 		auto r = s_nRFxI2CDev[dev].pDmaSReg;
 		i2c.pTRBuff[0] = buffer; i2c.TRBuffLen[0] = sizeof(buffer);
 		r->EVENTS_WRITE = 1;
-		g_SharedIntrf[dev].Handler(dev, &i2c.DevIntrf);
+		serialIrq[dev]();
 		if (r->DMA.RX.PTR != (unsigned)buffer || r->DMA.RX.MAXCNT != 65535) return 2;
 		r->EVENTS_DMA.RX.READY = 1;
 		*(volatile uint32_t *)&r->DMA.RX.AMOUNT = 17;
 		r->EVENTS_STOPPED = 1;
-		g_SharedIntrf[dev].Handler(dev, &i2c.DevIntrf);
+		serialIrq[dev]();
 		if (completed != 1 || lastLength != 17) return 3;
 		r->EVENTS_READ = 1;
-		g_SharedIntrf[dev].Handler(dev, &i2c.DevIntrf);
+		serialIrq[dev]();
 		if (r->DMA.TX.PTR != (unsigned)buffer || r->DMA.TX.MAXCNT != 65535) return 4;
 	}
 	else
@@ -79,12 +96,12 @@ extern "C" int slave_test(unsigned bus, unsigned dev)
 		spi.pRxBuff[0] = buffer; spi.RxBuffLen[0] = sizeof(buffer);
 		spi.pTxData[0] = buffer; spi.TxDataLen[0] = sizeof(buffer);
 		r->EVENTS_ACQUIRED = 1;
-		g_SharedIntrf[dev].Handler(dev, &spi.DevIntrf);
+		serialIrq[dev]();
 		if (armed != 1 || r->DMA.RX.PTR != (unsigned)buffer || r->DMA.TX.PTR != (unsigned)buffer ||
 			r->DMA.RX.MAXCNT != 65535 || r->DMA.TX.MAXCNT != 65535) return 5;
 		*(volatile uint32_t *)&r->DMA.RX.AMOUNT = 17;
 		r->EVENTS_END = 1;
-		g_SharedIntrf[dev].Handler(dev, &spi.DevIntrf);
+		serialIrq[dev]();
 		if (completed != 1 || lastLength != 17) return 6;
 	}
 	return 0;

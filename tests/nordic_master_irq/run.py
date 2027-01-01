@@ -41,7 +41,7 @@ def setup(name, args, sp):
     u.reg_write(UC_ARM_REG_SP, sp)
     u.reg_write(UC_ARM_REG_LR, 0xF0001)
 
-def call(name, *args, sp=0x200FF000):
+def call(name, *args, sp=0x200F8000):
     setup(name, args, sp)
     u.emu_start(symbols[name] | 1, 0xF0000, count=10000000)
     assert u.reg_read(UC_ARM_REG_PC) == 0xF0000, (name, 'did not return')
@@ -54,6 +54,9 @@ S = [get(symbols['spi_legacy'] + i * 4) for i in range(9 if get(symbols['spi_leg
 if CHIP.startswith('NRF52832'):
     put(0x10000130, 0x06)      # FICR INFO.PART, nRF52832
     put(0x10000134, 0x05)      # FICR INFO.VARIANT, revision 3
+if CHIP.startswith('NRF71'):
+    u.mem_map(0x00FFC000, 0x1000)
+    put(0x00FFC340, 0x42 if CHIP == 'NRF7120_XXAA' else 0x2C)
 TWIM_MAX, SH_TX_SUSPEND, SH_TX_STOP, SH_RX_STOP, TWIM_INTEN = [get(symbols['twim'] + i * 4) for i in range(5)]
 DMA_MAX = get(symbols['dma_max'])
 BUF = call('buffer_address')
@@ -162,6 +165,8 @@ def write(uc, access, addr, size, value, data):
     base = BASE[active]
     offset = addr - base
     if active == 1 and offset == o[0]:
+        if CHIP.startswith('NRF71'):
+            assert get(base + 0xC80) == 0x82
         rx, tx = base + o[4], base + o[5]
         if get(rx + 4) == 0 and get(tx + 4) == 0:
             # Empty start of the nRF52 anomaly 109 workaround
@@ -194,8 +199,10 @@ def write(uc, access, addr, size, value, data):
 u.hook_add(UC_HOOK_MEM_WRITE, write)
 u.hook_add(UC_HOOK_MEM_READ, read)
 
+spi_dev = 0
+
 def isr(bus):
-    call('isr', bus, 0, sp=0x200F0000)
+    call('isr', bus, spi_dev if bus else 0, sp=0x200F0000)
 
 def check(cond, *info):
     assert cond, info
@@ -228,7 +235,7 @@ def irq_pending():
 def run_served(name, args, step, bus=0):
     """Call name and serve it each time it waits. Returns what it returned,
     the number of controller steps served and of interrupts run."""
-    setup(name, args, 0x200FF000)
+    setup(name, args, 0x200F8000)
     pc = symbols[name] | 1
     steps = irqs = 0
     while True:
@@ -273,7 +280,7 @@ def spi_step():
 
 def spi_init():
     pending.clear(); blocks_seen.clear(); sent.clear(); rx_done[0] = 0
-    check(call('init', 1, 0, 1, 1) == 1, 'spi init')
+    check(call('init', 1, spi_dev, 1, 1) == 1, 'spi init')
     check(inten[0] & (1 << ((o[1] - 0x100) // 4)), 'SPIM interrupt mask', hex(inten[0]))
 
 active = 1
@@ -593,4 +600,20 @@ for bus in (1, 0):
         check(call('busy', bus) == 0 and not pending, 'polled end', bus, kind, call('busy', bus), pending)
     active = None
 polled = False
+if CHIP.startswith('NRF71'):
+    # SPI-only SERIAL01 uses a separate interrupt from SERIAL00.
+    spi_dev = 7
+    base = call('address', 1, spi_dev)
+    check(base == 0x5005D000, 'SPIM01 base', hex(base))
+    BASE[0] = BASE[1] = base
+    inten[0] = 0
+    active = 1
+    spi_init()
+    check(get(0xE000E108) == 1 << 29, 'SERIAL01 IRQ enable')
+    put(0xE000E288, 0)
+    r, steps, irqs = run_served('read_reg', (1, 8), spi_step, bus=1)
+    check(r == 8 and steps == 2 and irqs >= 2, 'SPIM01 read', r, steps, irqs)
+    check(bytes(u.mem_read(BUF, 8)) == bytes(rx_value(i) for i in range(8)), 'SPIM01 data')
+    check(get(0xE000E288) == 1 << 29, 'SERIAL01 IRQ clear')
+    check(get(base + 0xC80) == 0, 'SPIM01 anomaly 55 cleanup')
 print('PASS: %s master interrupt transfers: SPIM, TWIM%s' % (CHIP, ', TWI, SPI' if T[0] and S[0] else ''))
