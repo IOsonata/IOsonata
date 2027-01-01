@@ -279,8 +279,10 @@ Use the existing UartUsbBridge at 115200 baud for the console. BLE is not
 required. See [AssetTracker/README.md](../ARM/Nordic/nRF91/nRF91x1/exemples/AssetTracker/README.md)
 for broker/CA setup, receiver settings, report fields and the bench sequence.
 Host checks use the production MQTT, generic LTE and GNSS code with simulated
-hardware. Firmware linking, the actual TLS connection, GNSS antenna control
-and acquisition, LTE/GNSS coexistence and power measurements remain pending.
+hardware. Debug and Release firmware links now pass for both boards; see the
+[software completion checks](#software-completion-checks-2027-01-02). The actual
+TLS connection, GNSS antenna control and acquisition, LTE/GNSS coexistence and
+power measurements still require hardware.
 
 ## AT command terminal
 
@@ -456,6 +458,83 @@ WildThing51 bring-up work; it does not establish both configurations or a
 Thingy:91 X firmware build. BLE scanning, notifications, cancellation, LTE
 forwarding and power behavior still need observation on the board.
 
+### Software completion checks, 2027-01-02
+
+The requested bring-up applications and relay integration are implemented.
+This pass found no additional implementation change required for the current
+USB-powered bring-up scope. The remaining work is the board testing below
+and any corrections those results reveal. Charging, low-power tracking and
+persistent history remain separate product work.
+
+All builds and host checks in this section used IOsonata
+[`78068b72af6c5410625b2c1a3c2ae6ca619b85b9`](https://github.com/IOsonata/IOsonata/commit/78068b72af6c5410625b2c1a3c2ae6ca619b85b9).
+The documentation update does not change application, library, USB or HCI code.
+The nRF5340 relay Debug/Release results remain in the
+[USB restoration record](thingy91x-bringup.md#nrf5340-usb-restoration-2027-01-02).
+
+Managed builds used Eclipse Embedded CDT and xPack GNU Arm 15.2.1,
+with nrfx `5822caf07442042310103c391dd91cbcaaaa1beb` (4.7.1) and
+sdk-nrfxlib `17f4b2d128bb01358a0727e0126b580cf7e56d53`.
+The nRF91x1 library passed Debug and Release with no warnings. Each example
+used its matching library configuration and the existing nRF9120 hard-float
+cellular modem archive. All sixteen builds below passed with no warnings.
+
+Each size entry is GNU size **text / data / BSS**, in bytes:
+
+| Board selection | Example | Debug | Release |
+| --- | --- | ---: | ---: |
+| WILDTHING51 | LteAtClient | 72506 / 892 / 61052 | 39718 / 880 / 61048 |
+| WILDTHING51 | AssetTracker | 119324 / 976 / 51272 | 71368 / 964 / 51268 |
+| WILDTHING51 | BleLteGateway | 173382 / 2184 / 85184 | 91606 / 2172 / 85180 |
+| WILDTHING51 | LteUdp | 92238 / 896 / 49072 | 52858 / 884 / 49068 |
+| THINGY91X | LteAtClient | 73062 / 892 / 61052 | 40230 / 880 / 61048 |
+| THINGY91X | AssetTracker | 119352 / 976 / 51272 | 71396 / 964 / 51268 |
+| THINGY91X | BleLteGateway | 173382 / 2184 / 85184 | 91606 / 2172 / 85180 |
+| THINGY91X | LteUdp | 92238 / 896 / 49072 | 52858 / 884 / 49068 |
+
+PMIC initialization was enabled at the default 500 mA limit. The board was
+selected with `BOARD=WILDTHING51` or `BOARD=THINGY91X`. AssetTracker used the
+build-only host `tracker.example.invalid`, leaving CA selection at its default
+of an already-provisioned modem tag. This keeps the GNSS, LTE, MQTT and TLS
+paths in both images; their symbols were checked in the resulting ELFs.
+The checked-in host remains empty. Set a real broker and its CA before a board
+test. No broker connection or TLS handshake was attempted by these builds.
+
+The gateway size rows retain the two-peer example default. For the existing
+Thingy network-core controller, select `GATEWAY_GATT_MAX_PEERS=1` as described
+in the [companion setup](thingy91x-bringup.md#bleltegateway-companion-requirement).
+That single-peer configuration also passed Debug and Release without warnings:
+173382 / 2184 / 83984 bytes and 91478 / 2172 / 83980 bytes respectively.
+Sizes do not measure runtime stack use, radio behavior or supply headroom.
+The maintainer's earlier firmware result above is retained independently.
+
+Host regression results at this revision:
+
+| Check | Result |
+| --- | --- |
+| AssetTracker | PASS, 68 cases per optimization at O0/O2 with ASan/UBSan; both boards, optional PMIC, credentials, MQTT acknowledgements/recovery, GNSS freshness and LTE-owned modem recovery |
+| LteAtClient | PASS, eight selections at O0/O2 with ASan/UBSan; command editing, short lines, notifications, startup/failure paths and Thingy antenna setup |
+| BleLteGateway | PASS, six selections at O0/O2 with ASan/UBSan; advertisements, GATT notifications, recovery and queue handling |
+| LTE core | PASS at O0/O2 with ASan/UBSan; network loss, modem recovery, signal availability/errors, optional socket and logger linkage |
+| BLE connection cancellation | PASS, 504 checks with the production GAP/HCI code and ASan/UBSan |
+| Thingy board selections | PASS, 25 supported examples with PMIC enabled, disabled and unchanged limit; seven unsupported wiring/boot selections reject explicitly |
+
+Run the existing checks from the repository root:
+
+```sh
+python3 tests/nordic/run_asset_tracker.py
+python3 tests/nordic/run_lte_at_client.py
+python3 tests/nordic/run_ble_lte_gateway.py
+python3 tests/net/run_lte_core.py
+python3 tests/nordic/run_thingy91x_boards.py
+make -C tests/bluetooth/host build/bt_gap_connect_test
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 tests/bluetooth/host/build/bt_gap_connect_test
+```
+
+These tests simulate hardware. They do not replace the maintainer's existing
+WildThing51 LteUdp and earlier Thingy hardware results, or establish new radio,
+antenna, USB enumeration, TLS or power results.
+
 ### Remaining bring-up work
 
 The branch contains the board selections, optional local PMIC initialization,
@@ -471,12 +550,12 @@ See [existing Thingy validation](thingy91x-bringup.md#existing-board-validation)
 | --- | --- |
 | BleLteGateway on WildThing51 | Run HciController on the nRF52840 and the gateway on the nRF9151. Verify TPHSensorTag advertisement forwarding, UartBleDemo or BlueIOThingy notifications, two active peers, repeated LTE sends and recovery after LTE loss. |
 | Pending BLE connection | Remove a peripheral while initiation is pending. Verify cancellation after about 45 seconds, scan recovery without reset, retry when the peer returns, and continued operation of established links. The GAP/HCI host regressions already pass. |
-| LteAtClient | Record a managed firmware build and board results for short AT commands with CR/LF/CRLF, complete replies and registration notifications through the updated UART libraries. |
-| AssetTracker | Record a managed firmware build, verified broker TLS connection, QoS 1 acknowledgements, GNSS antenna operation and fixes, stale-fix handling, reconnect/modem recovery and sustained LTE/GNSS operation. |
+| LteAtClient | Firmware builds pass for both boards and configurations. Check short AT commands with CR/LF/CRLF, complete replies and registration notifications through the updated UART libraries on hardware. |
+| AssetTracker | Firmware builds pass for both boards and configurations. Verify the real broker TLS connection and certificate/hostname rejection, QoS 1 acknowledgements, GNSS antenna operation and fixes, stale-fix handling, reconnect/modem recovery and sustained LTE/GNSS operation. |
 | WildThing51 core, peripherals and power | Record the first-test results above for its LEDs/button, clocks, timers, sleep/wake, UART and PMIC inspection. Measure its supply during LTE activity and sustained operation; the successful LteUdp capture remains the existing data-path evidence. Existing MCU and Thingy results are retained. |
 | Thingy:91 X comparison | Use the previously tested board and saved antenna settings as a reference for the new examples when useful. Compare LTE UDP and GNSS/AssetTracker under the same conditions; do not repeat baseline board validation solely for the new selections. |
 | Thingy:91 X nRF9151-hosted gateway | `HciUartIpcRelay` selects IPC as the controller `DeviceIntrf` of the existing HciController UART routing. HciController's USB console and worker are linked unchanged. The duplicate console remains removed. The nRF5340 library links and target USB support are restored; library and relay Debug/Release managed builds pass in the [USB restoration record](thingy91x-bringup.md#nrf5340-usb-restoration-2027-01-02). Check the [three-image gateway setup](thingy91x-bringup.md#bleltegateway-companion-requirement) on hardware next. Earlier Thingy and nRF5340 USB validation stands. |
-| Build records | Record matching library/example configuration and revision for new results. Retain the reported gateway build and earlier Thingy Debug/Release core-test builds; record additional configurations only for the new or changed examples being tested. |
+| Build records | The new application Debug/Release matrix is recorded above. Record firmware/library revisions and configuration with each future board result; preserve the earlier maintainer results. |
 
 Battery charging/NTC settings, PMIC interrupt use, low-power tracking and
 persistent offline history are later product work. The current examples retain

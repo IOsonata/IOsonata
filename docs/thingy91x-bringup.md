@@ -250,6 +250,19 @@ define the peer UARTs. These are wiring references, not application dependencies
 - [Nordic Thingy:91 X user guide](https://docs.nordicsemi.com/r/bundle/ug_thingy91x/)
 - [Nordic MIPI RFFE configuration and persistence](https://docs.nordicsemi.com/r/bundle/nwp_055/page/wp/nwp_034/config_mipirffe_ext.html)
 
+## nRF9151 application builds, 2027-01-02
+
+The nRF91x1 library and LteAtClient, AssetTracker, BleLteGateway and LteUdp
+passed Debug and Release managed builds at IOsonata `78068b7`, with
+`BOARD=THINGY91X` for the applications. Matching WildThing51 builds also pass.
+BleLteGateway also passed both configurations with `GATEWAY_GATT_MAX_PEERS=1`
+for the existing network-core controller resources.
+The [software completion record](wildthing51-bringup.md#software-completion-checks-2027-01-02)
+lists compiler/SDK revisions, build-only AssetTracker settings, GNU sizes
+and the passing host regression checks. Applications, USB and HCI were
+unchanged in this validation pass. The new examples' physical tests remain
+pending; the earlier Thingy validation above stands.
+
 ## nRF5340 USB restoration, 2027-01-02
 
 This restoration follows the existing Nordic shared-driver arrangement. It

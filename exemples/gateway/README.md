@@ -10,10 +10,23 @@ WildThing51 pins, optional nPM1300 initialization, server and BLE filters.
 PMIC startup precedes LTE. It uses the existing IOsonata HCI host, discovery
 callbacks, socket interface and `AppRun`; HciController runs on the nRF52840.
 
-Host checks pass; firmware builds and WildThing51 radio validation are pending.
-The earlier Thingy:91 milestones and their recorded hardware results follow.
+Host checks and Debug/Release firmware builds pass for WildThing51 and
+Thingy:91 X. Radio validation of this gateway remains pending. See the
+[build and validation record](../../docs/wildthing51-bringup.md#software-completion-checks-2027-01-02).
 
+## AssetTracker on nRF9151
 
+The self-contained
+[AssetTracker](../../ARM/Nordic/nRF91/nRF91x1/exemples/AssetTracker/README.md)
+is implemented for WildThing51 and Thingy:91 X. It combines the existing GNSS,
+LTE and MQTT/TLS interfaces, optional PMIC initialization before the modem,
+QoS 1 reports and bounded reconnect. One report is retained in RAM; there is
+no persistent offline history. Both configurations build and host checks pass.
+Configure the broker and CA before testing GNSS acquisition and real delivery.
+
+## Earlier Thingy:91 work
+
+The following record concerns the original nRF9160 Thingy:91 examples.
 Development branch: `ble_gateway_asset_tracker_udp` (based on IOsonata main).
 These examples reuse the IOsonata LTE, UDP socket and BLE host implementations;
 HciController runs independently on the companion nRF52840 of Thingy:91.
@@ -47,9 +60,10 @@ persistence and secure cloud delivery are not implemented by this milestone.
 An observer reports advertisements; it is not equivalent to a connected
 sensor gateway yet.
 
-## AssetTracker: next application
+## Earlier nRF9160 tracker proposal
 
-The tracker should reuse `exemples/lte/lte_udp.cpp` for LTE/UDP and
+This historical proposal is separate from the implemented nRF9151 MQTT/TLS
+example above. The proposed UDP tracker would reuse `exemples/lte/lte_udp.cpp` for LTE/UDP and
 `exemples/gnss/gnss_demo.cpp` for GNSS. It will need timestamped location
 records, fix validity, location acquisition scheduling and an offline queue.
 Do not assume that the Thingy:91 nRF9160 supports GNSS: revision 1 with

@@ -314,6 +314,12 @@ application/library revisions. This records the supplied image's build pass;
 the bench checks above remain pending. See the
 [full build record and remaining work](../../../../../../docs/wildthing51-bringup.md#bleltegateway-firmware-build-reported-2027-01-02).
 
+Separate Debug and Release managed builds now pass for both board selections
+at IOsonata `78068b7`, with matching nRF91x1 libraries and no warnings. The
+[software completion record](../../../../../../docs/wildthing51-bringup.md#software-completion-checks-2027-01-02)
+contains configurations, dependencies and sizes. This does not replace the
+maintainer's reported build or the board checks above.
+
 ## Host checks
 
 From the IOsonata root:

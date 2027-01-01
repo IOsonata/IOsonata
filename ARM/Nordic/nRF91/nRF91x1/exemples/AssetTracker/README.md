@@ -177,6 +177,10 @@ and LTE-owned modem recovery. O0/O2 runs use AddressSanitizer and
 UndefinedBehaviorSanitizer; syntax checks include the real nPM1300 header.
 Managed source links and Debug/Release library selections are checked too.
 
-These checks do not perform a TLS handshake, an Arm firmware link or a board
-test. IOcomposer builds, actual CA/hostname rejection, GNSS acquisition,
-LTE/GNSS coexistence and power behavior remain to be verified on WildThing51 and Thingy:91 X.
+These host checks do not perform a TLS handshake, an Arm firmware link or a
+board test. Separate Debug and Release managed firmware builds passed for
+WildThing51 and Thingy:91 X at IOsonata `78068b7`, with a build-only broker
+setting to retain the complete GNSS/MQTT/TLS path. See the
+[software completion record](../../../../../../docs/wildthing51-bringup.md#software-completion-checks-2027-01-02).
+Actual broker connectivity and CA/hostname rejection, GNSS acquisition,
+LTE/GNSS coexistence and power behavior remain to be verified on hardware.

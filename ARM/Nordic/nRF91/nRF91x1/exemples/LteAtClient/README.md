@@ -129,5 +129,7 @@ are host checks, not firmware builds or measurements on a board.
 On WildThing51, verify `AT` with CR alone, LF alone and CRLF, then `AT+CGMR`
 with the same endings. Confirm notifications during registration and repeat
 `AT+CESQ` after RRC becomes idle. Also build once with `PMIC_ENABLE=0` and check
-that no PMIC startup message appears. IOcomposer and hardware results remain
-pending.
+that no PMIC startup message appears. Debug and Release managed builds passed
+for WildThing51 and Thingy:91 X at IOsonata `78068b7`; see the
+[software completion record](../../../../../../docs/wildthing51-bringup.md#software-completion-checks-2027-01-02).
+The physical terminal checks remain pending.
