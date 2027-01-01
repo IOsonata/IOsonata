@@ -64,14 +64,15 @@ Observe the counter advancing in nRF Connect Desktop during the NVM test
 and continuing after PASS. The callback demonstrates that the controller
 continued its advertising-duration lifecycle; verifying each transmitted
 advertising event still requires an independent receiver/sniffer.
-Supplied `NvmDemo/ioc` projects include STM32L476, LPC54628, nRF9160,
+Supplied `NvmDemo/ioc` projects include STM32L476, LPC54628, [nRF7120](../ARM/Nordic/nRF71/nRF7120x/exemples/NvmDemo/), nRF9160,
 nRF91x1, RA4M1, [Pico and Pico 2](../ARM/RPI/README.md#flash-storage) and [ESP32-C6](../RISCV/Espressif/ESP32C/ESP32C6/exemples/NvmDemo/). Inspect each project's linked source and medium selection:
 the RA4M1 project uses [data_nvm_demo.cpp](../exemples/storage/data_nvm_demo.cpp)
 for data flash, while other projects may use the shared demo or target-specific
 setup. A matching project name does not imply the same physical memory.
 
-The hardware demo writes and erases scratch storage. Its internal-memory
-mode uses the linker-reserved NVM1 test region and fails if it is absent.
+The hardware demo writes scratch storage. Its internal-memory mode defaults
+to NVM1 and fails if the selected linker region is absent. The nRF7120 DK
+uses [separate test areas in NVM0](#nrf7120-dk-mram).
 Never run the destructive checks against NVM0 bond storage or program flash.
 
 Build the MCU library and application with matching target/stack settings.
@@ -125,8 +126,31 @@ outside the MCU memory controller's address range, or incorrectly aligned.
 For a separately reserved allocation, such as a DFU upload slot,
 `NvmMcuCfgInit(cfg, BaseAddr, Size)` provides the same geometry and range
 checks without misidentifying the allocation as NVM0/NVM1.
-The function clears the config before filling it. Do not copy nRF52 erase
-geometry to nRF54 RRAM, which overwrites without an erase step.
+The function clears the config before filling it. On nRF71 even an explicit
+allocation must fit inside a linker-reserved NVM region. Both nRF54L RRAM
+and nRF71 MRAM overwrite without an erase step.
+
+### nRF7120 DK MRAM
+
+The [application linker script](../ARM/Nordic/nRF71/ldscript/gcc_nrf7120_xxaa.ld)
+reserves 12 KiB for NVM0 at `0x002BD000`. Use `NvmMcuCfgInit(cfg, 0)`.
+Reads accept byte offsets. Writes require a 16-byte aligned offset and
+length. `Nvm::Erase()` leaves the data unchanged. To clear a range, write
+`0xFF` bytes to it.
+
+**Both demos overwrite test data.** Use a board with these areas free.
+Build the library and the selected application with the same IOcomposer
+configuration. Open the first virtual COM port at 1000000 baud, 8N1.
+
+| Project | Reserved test area | Check after cycling power without reflashing |
+|---|---|---|
+| [NvmDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/NvmDemo/ioc/) | `0x002BFE00` through `0x002BFFFF` | The initial read finds all 128 pattern bytes before the next write. |
+| [NvmRecordDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/NvmRecordDemo/ioc/) | `0x002BD000` through `0x002BEFFF` | Both 168-byte records and the deleted ID verify without repeating the 48 updates. |
+
+After building both projects in Debug and Release, run
+`python3 tests/nordic/run_nrf71_nvm.py` with Unicorn 2 and pyelftools.
+The model carries MRAM contents across resets. Physical retention requires
+the power-cycle check above.
 
 For external memory, use the actual part's geometry and supported protocol.
 The generic serial-NOR erase path currently selects 4 KiB, 32 KiB or 64 KiB
@@ -298,7 +322,7 @@ Internal-memory implementations differ by MCU and memory type:
 
 | Port | Memory |
 |---|---|
-| [Nordic](../ARM/Nordic/src/nvm_nrfx.cpp) | Target flash or RRAM, with stack-specific arbitration |
+| [Nordic](../ARM/Nordic/src/nvm_nrfx.cpp) | Flash, RRAM or MRAM, with stack arbitration where supported |
 | [STM32 WBA/L4/H753](../ARM/ST/src/nvm_stm32.cpp) | Internal flash |
 | [STM32L152](../ARM/ST/STM32L1xx/src/nvm_stm32l1xx.cpp) | True data EEPROM; byte overwrite, no erase step |
 | [RP2040 and RP235x](../ARM/RPI/src/nvm_rp2.cpp) | Core 0 boot flash, 4-byte writes, 256-byte pages, 4 KiB erase |
@@ -488,15 +512,15 @@ between stores and retention across remounts.
 Import the target library and its `exemples/NvmRecordDemo/ioc` project in IOcomposer.
 Build both in `Release`. The [generic NvmRecordDemo](../exemples/storage/nvm_record_demo.cpp)
 uses `NvmRecord::Write`, `Read` and `Delete` to manage records by ID.
-`NvmDemo` demonstrates raw reads, writes and erases in the same region.
-Running either example can replace the other example's data.
-Use only boards with the following 8 KiB NVM1 test region reserved.
-The first run replaces the raw NvmDemo pattern.
+On Pico 2 and ESP32-C6, reserve the following 8 KiB NVM1 region. The first
+run replaces the raw NvmDemo pattern. The [nRF7120 DK](#nrf7120-dk-mram)
+keeps the two demos in separate areas of NVM0.
 
-| Board | NVM1 base | Console |
+| Board | Record test base | Console |
 |---|---|---|
 | Pico 2, Arm or Hazard3 | `0x103FE000` | USB CDC with DTR enabled |
 | ESP32-C6, direct boot | `0x421FA000` | UART0 at 1000000 baud, 8N1 |
+| nRF7120 DK | `0x002BD000` | UARTE20 at 1000000 baud, 8N1 |
 
 NvmRecordDemo prints one report per boot through SysLog. For a debugger console,
 enable `NVM_RECORD_DEMO_SEMIHOST` in the project's `board.h` and enable semihosting
@@ -504,7 +528,7 @@ in the debugger before starting the target. Leave it disabled for standalone
 tests. RISC-V cannot detect a missing debugger.
 
 1. Flash without a full chip erase. On Pico 2, open USB CDC to start the test.
-   On ESP32-C6, open UART before reset so the terminal captures startup.
+   On ESP32-C6 and nRF7120 DK, open UART before reset to capture startup.
 2. On the first run, look for `Starting 48 updates`. The demo keeps ID 1
    unchanged, writes and deletes ID 3, then updates ID 2. The updates
    exceed the capacity of one sector twice. After remounting, the demo
@@ -514,9 +538,9 @@ tests. RISC-V cannot detect a missing debugger.
    `Checking saved NVM records without updating them.` and the same PASS.
    If the demo starts 48 updates again, retention is unconfirmed.
 
-To repeat the write test, run the raw
-NvmDemo once in `Release_USB` on Pico 2 or `Release` on ESP32-C6, then
-flash NvmRecordDemo again. The raw test erases both scratch sectors.
+To repeat the write test on Pico 2 or ESP32-C6, run NvmDemo once in
+`Release_USB` or `Release` respectively, then flash NvmRecordDemo again.
+On the nRF7120 DK, NvmDemo leaves both record sectors intact.
 
 The [Pico 2 hardware results](../ARM/RPI/README.md#pico-2-nvmrecord-hardware-results)
 cover the full update and retention sequence on Arm and Hazard3.

@@ -1,8 +1,9 @@
 # Nordic master interrupt transfers
 
 Register level checks of the SPIM and TWIM master drivers with `bIntEn = true`
-and EasyDMA, built for each MCU register layout (nRF9160, nRF52832, nRF54L15 and
-nRF54LM20A by default, `--chip NRFxxxx_XXAA` to select). They run the production
+and EasyDMA run by default on nRF9160, nRF52832, nRF54L15, nRF54LM20A,
+nRF7120 and nRF7120E. Use `--chip NRFxxxx_XXAA` to select one target.
+The tests run the production
 `spi_nrfx.cpp`, `i2c_nrfx.cpp`, `shared_intrf_nrfx.cpp` and `device_intrf.cpp`
 in an Arm emulator. Each START task is recorded; the test then raises the
 completion events and runs the shared interrupt handler. An I2C or SPI
@@ -10,7 +11,12 @@ master transfer is synchronous and waits for its interrupt: each time the
 firmware has run for a while without returning, the test ends what the
 controller was doing and runs the handler when the event is enabled in INTEN.
 
-Checks cover:
+On nRF71 the tests call the shared `SERIAL30_IRQHandler` for both buses. A
+separate SPI register read on device 7 checks interrupt 93, the
+`SERIAL01_IRQHandler` route, the returned data and cleanup of the SPIM
+anomaly 55 workaround.
+
+## Transfer checks
 
 - SPI master with `bIntEn` (SPIM, and SPI on nRF52832): transmit, receive,
   register read and combined write return their byte count, the DMA blocks

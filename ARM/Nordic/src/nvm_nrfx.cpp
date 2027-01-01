@@ -41,10 +41,7 @@ SOFTWARE.
 
 #include "idelay.h"
 
-// The family test below turns on NRF52_SERIES, NRF53_SERIES, NRF54L_SERIES and NRF91_SERIES,
-// all of which nrf.h derives from the part define. Include it first so the test
-// works off what the MDK says rather than off whatever the project happened to
-// put on the command line.
+// The MDK derives the family from the part selected by the project.
 #include "nrf.h"
 
 #if defined(NRF52_SERIES) || defined(NRF53_SERIES) || defined(NRF91_SERIES)
@@ -52,6 +49,10 @@ SOFTWARE.
 #include "hal/nrf_ficr.h"
 #elif defined(NRF54L_SERIES) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
 #include "hal/nrf_rramc.h"
+#elif defined(NRF71_SERIES) && defined(NRF_APPLICATION)
+#include "nrf_mem.h"
+#include "nrf_peripherals.h"
+#define NVM_INTRF_MRAMC			1
 #else
 #error "nvm_nrfx: unsupported MCU model"
 #endif
@@ -101,11 +102,8 @@ SOFTWARE.
 #if defined(NRFXLIB_SDC) || defined(NVM_INTRF_SLOT_RUNTIME)
 #endif
 
-// The nRF52 and the nRF91 both drive an NVMC: page erased flash, a mode
-// register, a READY flag and the geometry in FICR. The nRF54L drives an RRAMC,
-// which overwrites in place and has no erase at all. That is the split the
-// controller code below turns on, so it is named once here rather than
-// repeating the family test at every site.
+// The nRF52, nRF53 and nRF91 use NVMC and page-erased flash. The nRF54L
+// RRAMC and nRF71 MRAMC can update a word in place.
 //
 // Two details differ inside the NVMC family and the HAL absorbs both. The
 // nRF91 has no ERASEPAGE register, so nrf_nvmc_page_erase_start writes the
@@ -128,8 +126,12 @@ SOFTWARE.
 // Address bytes on the frame. Internal memory is 32 bit addressed.
 #define NVM_INTRF_ADDR_SIZE		4
 
-// The controller writes 32 bit words.
+// Each nRF71 MRAM word is transferred as four consecutive 32-bit stores.
+#if defined(NVM_INTRF_MRAMC)
+#define NVM_INTRF_WRITE_GRAN	(MRAMC_NMRAMWORDSIZE / 8U)
+#else
 #define NVM_INTRF_WRITE_GRAN	4
+#endif
 
 // ---------------------------------------------------------------------------
 // What follows from the MCU model
@@ -150,6 +152,14 @@ SOFTWARE.
 // Erase slice per timeslot, in msec, and the worst case for one step.
 #ifndef NVM_INTRF_ERASE_SLICE_MS
 #define NVM_INTRF_ERASE_SLICE_MS	2
+#endif
+
+#elif defined(NVM_INTRF_MRAMC)
+
+#define NVM_INTRF_MAX_XFER			NVM_INTRF_WRITE_GRAN
+#define NVM_INTRF_ERASE_SIZE		(MRAMC_NMRAMPAGESIZE * 1024U)
+#ifndef NVM_INTRF_STEP_BUDGET_US
+#define NVM_INTRF_STEP_BUDGET_US	3000UL
 #endif
 
 #else	// nRF54L
@@ -338,6 +348,13 @@ static void NvmArbDone(void *pCtx, int Res)
 {
 	(void)pCtx;
 
+#if defined(NVM_INTRF_MRAMC)
+	// A completed slot can still have a controller or readback error.
+	if (Res == 0)
+	{
+		Res = s_CtrlRes;
+	}
+#endif
 	CtrlFinish(Res);
 }
 
@@ -384,6 +401,12 @@ static int ArbiterIssue(uint32_t (*Step)(void *), void *pCtx)
 		s_CtrlState = NVM_CTRL_FREE;
 	}
 
+#if defined(NVM_INTRF_MRAMC)
+	if (r == 0)
+	{
+		return s_CtrlRes;
+	}
+#endif
 	return r;
 }
 
@@ -421,7 +444,7 @@ static NvmMcuIntrfErCtx_t *OpCtxEr(uintptr_t Addr)
 
 
 // ---------------------------------------------------------------------------
-// The controller. One of these two, chosen by the MCU model.
+// Memory controller selected by the MCU model.
 // ---------------------------------------------------------------------------
 #if defined(NVM_INTRF_NVMC)
 
@@ -485,6 +508,120 @@ static void CtrlRelease(void)
 static uint32_t CtrlEraseSize(void)
 {
 	return nrf_ficr_codepagesize_get(NRF_FICR);
+}
+
+#elif defined(NVM_INTRF_MRAMC)
+
+// The application shares the die with other cores. Check both the linker
+// reservation and the application boundary, including on raw frames.
+static bool MramRange(uintptr_t Addr, size_t Len)
+{
+	uint64_t ceiling = NvmMcuCeiling();
+	uintptr_t base;
+	size_t size;
+	int i;
+
+	for (i = 0; i < NVM_REGION_MAX; i++)
+	{
+		base = NvmRegionAddr(i);
+		size = NvmRegionSize(i);
+		if (base && (uint64_t)base + size <= ceiling &&
+			Addr >= base && Addr - base < size && Len <= size - (Addr - base))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool NvmMcuIsReady(void)
+{
+	return (NRF_MRAMC->READY & MRAMC_READY_READY_Msk) != 0;
+}
+
+static bool MramWaitReady(void)
+{
+	uint32_t count = 10000;
+
+	while (count--)
+	{
+		if (NvmMcuIsReady())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+static int CtrlWriteWords(uintptr_t Addr, const uint32_t *pSrc, uint32_t WordCnt)
+{
+	volatile uint32_t *pDst = (volatile uint32_t *)Addr;
+	uint32_t cfg;
+	uint32_t direct;
+	uint32_t i;
+	int res = 0;
+
+	if (Addr % NVM_INTRF_WRITE_GRAN ||
+		WordCnt != NVM_INTRF_WRITE_GRAN / sizeof(uint32_t) ||
+		!MramRange(Addr, NVM_INTRF_WRITE_GRAN))
+	{
+		return -EINVAL;
+	}
+	if (!MramWaitReady())
+	{
+		return -ETIMEDOUT;
+	}
+
+	// Direct mode permits updates to previously programmed MRAM words.
+	cfg = NRF_MRAMC->CONFIG;
+	direct = (cfg & ~(MRAMC_CONFIG_WEN_Msk | MRAMC_CONFIG_EEN_Msk)) |
+			 (MRAMC_CONFIG_WEN_EnableDirectWrite << MRAMC_CONFIG_WEN_Pos);
+	NRF_MRAMC->EVENTS_ACCESSERR = 0;
+	NRF_MRAMC->EVENTS_ECCERROR = 0;
+	NRF_MRAMC->CONFIG = direct;
+	__DSB();
+	if (!MramWaitReady())
+	{
+		res = -ETIMEDOUT;
+	}
+	else if (NRF_MRAMC->CONFIG != direct || NRF_MRAMC->EVENTS_ACCESSERR)
+	{
+		res = -EIO;
+	}
+	else
+	{
+		for (i = 0; i < WordCnt; i++)
+		{
+			pDst[i] = pSrc[i];
+			__DMB();
+		}
+		if (!MramWaitReady())
+		{
+			res = -ETIMEDOUT;
+		}
+	}
+	NRF_MRAMC->CONFIG = cfg;
+	__DSB();
+	if (res)
+	{
+		return res;
+	}
+	if (!MramWaitReady())
+	{
+		return -ETIMEDOUT;
+	}
+	if (NRF_MRAMC->CONFIG != cfg || NRF_MRAMC->EVENTS_ACCESSERR)
+	{
+		return -EIO;
+	}
+	for (i = 0; i < WordCnt; i++)
+	{
+		if (pDst[i] != pSrc[i])
+		{
+			return -EIO;
+		}
+	}
+	return NRF_MRAMC->EVENTS_ACCESSERR || NRF_MRAMC->EVENTS_ECCERROR ? -EIO : 0;
 }
 
 #else	// nRF54L
@@ -774,7 +911,11 @@ static uint32_t SlotWriteStep(void *pv)
 {
 	NvmMcuIntrfWrCtx_t *c = (NvmMcuIntrfWrCtx_t *)pv;
 
+#if defined(NVM_INTRF_MRAMC)
+	s_CtrlRes = CtrlWriteWords(c->Addr, c->pSrc, c->Words);
+#else
 	CtrlWriteWords(c->Addr, c->pSrc, c->Words);
+#endif
 
 	return 0;					// done in one step
 }
@@ -891,9 +1032,13 @@ static int NvmSubmit(uintptr_t Addr, const uint32_t *pSrc, uint32_t WordCnt)
 
 	// Nobody claimed the memory, so it is ours.
 	s_Stat.Direct++;
+#if defined(NVM_INTRF_MRAMC)
+	return CtrlWriteWords(Addr, pSrc, WordCnt);
+#else
 	CtrlWriteWords(Addr, pSrc, WordCnt);
 
 	return 0;
+#endif
 }
 
 #if defined(NVM_INTRF_NVMC)
@@ -994,9 +1139,9 @@ static int NvmEraseUnit(uintptr_t Addr)
 
 	return NvmEraseBare(Addr, page);
 
-#else	// nRF54L
+#else	// nRF54L, nRF71
 
-	// RRAM rewrites in place, so it has no erase and the config reports none.
+	// RRAM and MRAM rewrite in place. The config reports no erase.
 	// Nvm answers an erase on such a medium itself and never frames one, so
 	// this is unreachable. An application that wants the region to read as
 	// ones writes ones, the way it would on an EEPROM or an FRAM.
@@ -1053,7 +1198,7 @@ static int NvmFlush(NvmDevIntrf_t *pXfer)
 		return -EINVAL;
 	}
 
-	uint32_t words = (uint32_t)pXfer->DataLen / NVM_INTRF_WRITE_GRAN;
+	uint32_t words = (uint32_t)pXfer->DataLen / sizeof(uint32_t);
 	int res = NvmSubmit(FrameAddr(pXfer), (const uint32_t *)pXfer->Data, words);
 
 	// Started counts as issued. Ops is how many operations the memory was
@@ -1107,6 +1252,12 @@ static int NvmTxData(DevIntrf_t *pIntrf, const uint8_t *pData, int Len)
 		return Len;				// a read frame, served by RxData
 	}
 
+#if defined(NVM_INTRF_MRAMC)
+	if (Len - n > (int)NVM_INTRF_MAX_XFER)
+	{
+		return 0;
+	}
+#endif
 	while (n < Len)
 	{
 		int room = (int)sizeof(dev->Data) - dev->DataLen;
@@ -1169,7 +1320,23 @@ static int NvmRxData(DevIntrf_t *pIntrf, uint8_t *pBuff, int Len)
 		return 0;
 	}
 
+#if defined(NVM_INTRF_MRAMC)
+	if (Len <= 0 || !pBuff || !MramRange(FrameAddr(dev), (size_t)Len))
+	{
+		return 0;
+	}
+	NRF_MRAMC->EVENTS_ACCESSERR = 0;
+	NRF_MRAMC->EVENTS_ECCERROR = 0;
+	__DMB();
+#endif
 	memcpy(pBuff, (const void *)FrameAddr(dev), (size_t)Len);
+#if defined(NVM_INTRF_MRAMC)
+	__DSB();
+	if (NRF_MRAMC->EVENTS_ACCESSERR || NRF_MRAMC->EVENTS_ECCERROR)
+	{
+		return 0;
+	}
+#endif
 
 	return Len;
 }
@@ -1311,6 +1478,13 @@ bool NvmMcuCfgInit(NvmCfg_t &Cfg, uintptr_t BaseAddr, size_t Size)
 
 		return false;
 	}
+#elif defined(NVM_INTRF_MRAMC)
+	if (!MramRange(BaseAddr, Size))
+	{
+		Cfg = {};
+		return false;
+	}
+	deviceSize = NvmMcuCeiling();
 #else
 	deviceSize = NVM_INTRF_TOTAL_SIZE;
 #endif
@@ -1336,7 +1510,7 @@ bool NvmMcuCfgInit(NvmCfg_t &Cfg, uintptr_t BaseAddr, size_t Size)
 	// Physical erase geometry was read above for validation.
 	Cfg.EraseSize = pageSize;
 #else
-	// RRAM overwrites in place: a direct read write medium with no erase.
+	// RRAM and MRAM overwrite in place without a separate erase step.
 	// The logical sector is what a block consumer replaces at once.
 	Cfg.EraseSize = 0;
 	Cfg.SectorSize = NVM_INTRF_ERASE_SIZE;
@@ -1371,6 +1545,15 @@ __attribute__((weak)) uint64_t NvmMcuCeiling(void)
 #if defined(NVM_INTRF_NVMC)
 	return (uint64_t)nrf_ficr_codepagesize_get(NRF_FICR) *
 		   (uint64_t)nrf_ficr_codesize_get(NRF_FICR);
+#elif defined(NVM_INTRF_MRAMC)
+	uint32_t kb = NRF_FICR->INFO.MRAM;
+	uint64_t size = NRF_MEMORY_FLASH_SIZE;
+
+	if (kb != FICR_INFO_MRAM_MRAM_Unspecified && (uint64_t)kb * 1024U < size)
+	{
+		size = (uint64_t)kb * 1024U;
+	}
+	return NRF_MEMORY_FLASH_BASE + size;
 #else
 	return NVM_INTRF_TOTAL_SIZE;
 #endif

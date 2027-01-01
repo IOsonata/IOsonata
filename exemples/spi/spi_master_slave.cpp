@@ -219,7 +219,7 @@ static int SlaveEvent(DevIntrf_t * const pDev, DEVINTRF_EVT Event,
 	(void)pBuffer;
 	if (Event == DEVINTRF_EVT_STATECHG)
 	{
-		++s_Arms;
+		s_Arms = s_Arms + 1;
 		g_SpiSlave.SetSlaveRxBuffer(0, s_SlaveRx,
 			SPI_MASTER_SOFTWARE ? s_FrameLength : sizeof(s_SlaveRx));
 		g_SpiSlave.SetSlaveTxData(0, s_SlaveTx,
@@ -228,7 +228,7 @@ static int SlaveEvent(DevIntrf_t * const pDev, DEVINTRF_EVT Event,
 	else if (Event == DEVINTRF_EVT_COMPLETED)
 	{
 		s_Count = Length;
-		++s_Completions;
+		s_Completions = s_Completions + 1;
 		s_Done = true;
 	}
 	return 0;

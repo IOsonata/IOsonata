@@ -41,10 +41,8 @@
 // CRACEN; the secure domain owns them. The nRF54H20 libraries do not link this
 // file.
 #error "rng_nrfx.cpp: no RNG peripheral or CRACEN on the nRF54H20 application and radio cores"
-#elif defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#elif defined(NRF_CRYPTO_USE_CRACEN)
 #include "cracen_intrf.h"
-
-#define RNG_USE_CRACEN	1
 #elif defined(NRF91_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 // nRF91 and the nRF5340 application core have no RNG peripheral: entropy comes from the true random
 // generator of the CryptoCell, through its interface
@@ -64,7 +62,7 @@
 #define RNG_NRF_POLL_LIMIT	1000000U
 #endif
 
-#if !defined(RNG_USE_CRACEN) && !defined(RNG_USE_CC3XX)
+#if !defined(NRF_CRYPTO_USE_CRACEN) && !defined(RNG_USE_CC3XX)
 
 static bool s_bPeriphSdXfer;
 
@@ -274,7 +272,7 @@ RngPeriphIntrf *RngPeriphIntrfInstance(void)
 	return initialized ? &instance : nullptr;
 }
 
-#endif // !RNG_USE_CRACEN && !RNG_USE_CC3XX
+#endif // !NRF_CRYPTO_USE_CRACEN && !RNG_USE_CC3XX
 
 bool CryptoRngNrf::Init(DeviceIntrf * const pIntrf)
 {
@@ -290,7 +288,7 @@ bool CryptoRngNrf::Init(DeviceIntrf * const pIntrf)
 	DrbgClear();
 #endif
 	Interface(pIntrf);
-#if defined(RNG_USE_CRACEN)
+#if defined(NRF_CRYPTO_USE_CRACEN)
 	DeviceAddress(CRACEN_ADDR_RNG);
 #elif defined(RNG_USE_CC3XX)
 	DeviceAddress(CC3XX_ADDR_RNG);
@@ -355,7 +353,7 @@ void CryptoRngNrf::Reset(void)
 #endif
 	if (vbIntrfEnabled && Interface() != nullptr)
 	{
-#if !defined(RNG_USE_CRACEN)
+#if !defined(NRF_CRYPTO_USE_CRACEN)
 		Interface()->Reset();
 #endif
 		vbValid = true;
@@ -566,7 +564,7 @@ CryptoRngNrf *CryptoRngNrfInstance(void)
 	static bool initialized = false;
 	if (!initialized)
 	{
-#if defined(RNG_USE_CRACEN)
+#if defined(NRF_CRYPTO_USE_CRACEN)
 		initialized = instance.Init(CracenIntrfInstance());
 #elif defined(RNG_USE_CC3XX)
 		initialized = instance.Init(Cc3xxIntrfInstance());

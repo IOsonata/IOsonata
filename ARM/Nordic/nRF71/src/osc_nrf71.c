@@ -57,10 +57,18 @@ __WEAK McuOsc_t g_McuOsc = {
 
 void SystemOscInit(void)
 {
-	// LoadCap is in 10 x pF, 0 for a crystal with external capacitors
-	uint32_t cap = (g_McuOsc.LowPwrOsc.LoadCap + 5UL) / 10UL;
+	uint32_t cap;
 	uint32_t cload = 0;
 
+	// Never change the load of an oscillator already running at handover.
+	if (g_McuOsc.LowPwrOsc.Type != OSC_TYPE_XTAL ||
+		(NRF_LFXO->STATUS & LFXO_STATUS_RUNNING_Msk) != 0U)
+	{
+		return;
+	}
+
+	// LoadCap is in tenths of a pF. Zero selects external capacitors.
+	cap = (g_McuOsc.LowPwrOsc.LoadCap + 5UL) / 10UL;
 	if (cap > NRF71_LFXO_CLOAD_MAX)
 	{
 		cap = NRF71_LFXO_CLOAD_MAX;
@@ -74,5 +82,8 @@ void SystemOscInit(void)
 
 	cload |= (cap << LFXO_CLOAD_VAL0_Pos) & LFXO_CLOAD_VAL0_Msk;
 
-	NRF_LFXO->CLOAD = cload;
+	if (NRF_LFXO->CLOAD != cload)
+	{
+		NRF_LFXO->CLOAD = cload;
+	}
 }

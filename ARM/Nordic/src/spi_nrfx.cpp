@@ -69,7 +69,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #pragma weak PeiDisconnectTask
 #endif
 
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 #define NRFX_SPI_RX(reg) ((reg)->DMA.RX)
 #define NRFX_SPI_TX(reg) ((reg)->DMA.TX)
 #define NRFX_SPI_ENDRX(reg) ((reg)->EVENTS_DMA.RX.END)
@@ -81,14 +81,14 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define NRFX_SPI_ENDTX(reg) ((reg)->EVENTS_ENDTX)
 #endif
 
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 #define NRFX_SPI_RX_LIST 0
 #define NRFX_SPI_TX_LIST 0
 #else
 #define NRFX_SPI_RX_LIST (SPIM_RXD_LIST_LIST_ArrayList << SPIM_RXD_LIST_LIST_Pos)
 #define NRFX_SPI_TX_LIST (SPIM_TXD_LIST_LIST_ArrayList << SPIM_TXD_LIST_LIST_Pos)
 #endif
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 #define NRFX_SPIS_RX_INT SPIS_INTENSET_DMARXEND_Msk
 #else
 #define NRFX_SPIS_RX_INT SPIS_INTENSET_ENDRX_Msk
@@ -99,7 +99,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 bool nRFxQSPIInit(SPIDev_t * const pDev);
 //void SPIIrqHandler(int DevNo, DevIntrf_t * const pDev);
 
-#ifndef NRF54L_SERIES
+#if !defined(NRF54L_SERIES) && !defined(NRF71_SERIES)
 alignas(4) static const nRFSpiFreq_t s_nRFxSPIFreq[] = {
 #ifdef SPIM_PRESENT
 		{125000, SPIM_FREQUENCY_FREQUENCY_K125},
@@ -129,15 +129,18 @@ static const int s_NbnRFxSPIFreq = sizeof(s_nRFxSPIFreq) / sizeof(nRFSpiFreq_t);
 #endif
 
 alignas(4) nRFSpiDev_t g_nRFxSPIDev[NRFX_SPI_MAXDEV] = {
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	{ 0, NULL, NRF_SPIM30_S },
 	{ 1, NULL, NRF_SPIM20_S },
 	{ 2, NULL, NRF_SPIM21_S },
 	{ 3, NULL, NRF_SPIM22_S },
 	{ 4, NULL, NRF_SPIM00_S },
-#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || defined(NRF71_SERIES)
 	{ 5, NULL, NRF_SPIM23_S },
 	{ 6, NULL, NRF_SPIM24_S },
+#endif
+#if defined(NRF71_SERIES)
+	{ 7, NULL, NRF_SPIM01_S },
 #endif
 #elif defined(NRF91_SERIES) || defined(NRF53_SERIES)
 #ifdef NRF5340_XXAA_NETWORK
@@ -239,7 +242,7 @@ bool nRFxSPIWaitDMA(nRFSpiDev_t * const pDev, uint32_t Timeout)
 		}
 	} while (Timeout-- > 0);
 
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 	// Finish or abort DMA before the caller can reuse its buffer.
 	pDev->pDmaReg->EVENTS_STOPPED = 0;
 	pDev->pDmaReg->TASKS_STOP = 1;
@@ -250,6 +253,31 @@ bool nRFxSPIWaitDMA(nRFSpiDev_t * const pDev, uint32_t Timeout)
 #endif
 
 	return false;
+}
+
+static inline bool nRFxSPITransferDMA(nRFSpiDev_t * const pDev, uint32_t Timeout)
+{
+	bool done;
+#if defined(NRF71_SERIES) && NRF71_ERRATA_55_ENABLE_WORKAROUND
+	// nRF71 anomaly 55. Apply Nordic's SPIM END workaround for one DMA
+	// block, including the abort path if the transfer times out.
+	volatile uint32_t *reg = (volatile uint32_t *)((uintptr_t)pDev->pDmaReg + 0xC80UL);
+	bool workaround = nrf71_errata_55();
+
+	if (workaround)
+	{
+		*reg = 0x82U;
+	}
+#endif
+	pDev->pDmaReg->TASKS_START = 1;
+	done = nRFxSPIWaitDMA(pDev, Timeout);
+#if defined(NRF71_SERIES) && NRF71_ERRATA_55_ENABLE_WORKAROUND
+	if (workaround)
+	{
+		*reg = 0U;
+	}
+#endif
+	return done;
 }
 #endif
 
@@ -308,7 +336,7 @@ static uint32_t nRFxSPIGetRate(DevIntrf_t * const pDev)
 uint32_t nRFxSPISetRate(DevIntrf_t * const pDev, uint32_t Rate)
 {
 	nRFSpiDev_t *dev = (nRFSpiDev_t *)pDev->pDevData;
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	uint32_t clock;
 	uint32_t first;
 	uint32_t divisor;
@@ -327,11 +355,23 @@ uint32_t nRFxSPISetRate(DevIntrf_t * const pDev, uint32_t Rate)
 	{
 		return dev->pSpiDev->Cfg.Rate;
 	}
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	clock = (dev->DevNo == 4 ? SPIM00_CORE_FREQUENCY :
 		SPIM20_CORE_FREQUENCY) * 1000000U;
 	first = dev->DevNo == 4 ? SPIM00_PRESCALER_DIVISOR_RANGE_MIN :
 		SPIM20_PRESCALER_DIVISOR_RANGE_MIN;
+#if defined(NRF71_SERIES)
+	if (dev->DevNo == 7)
+	{
+		clock = SPIM01_CORE_FREQUENCY * 1000000U;
+		first = SPIM01_PRESCALER_DIVISOR_RANGE_MIN;
+	}
+	// Nordic specifies a maximum SCK of 32 MHz for SPIM00 and SPIM01.
+	if (clock / first > 32000000U)
+	{
+		first = clock / 32000000U;
+	}
+#endif
 	divisor = first;
 	error = UINT32_MAX;
 	for (uint32_t d = first; d <= SPIM20_PRESCALER_DIVISOR_RANGE_MAX; d += 2)
@@ -466,7 +506,7 @@ void nRFxSPIPowerOff(DevIntrf_t * const pDev)
 	nRFSpiDev_t *dev = (nRFSpiDev_t *)pDev->pDevData;
 
 	// Undocumented Power down.  Nordic Bug with DMA causing high current consumption
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 	nRFxSPIDisable(pDev);
 #else
 #ifdef SPIM_PRESENT
@@ -640,29 +680,29 @@ int nRFxSPIRxDataDma(DevIntrf_t * const pDev, uint8_t *pBuff, int BuffLen)
 	while (BuffLen > 0)
 	{
 		int l = nRFxSPIRxBlockSize(BuffLen);
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 		uint32_t timeout = nRFxSPIDmaTimeout(l, dev->pSpiDev->Cfg.Rate);
 #else
 		uint32_t timeout = NRFSPI_TIMEOUT;
 #endif
 
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 		NRFX_SPI_RX(dev->pDmaReg).PTR = (uint32_t)pBuff;
 #endif
 		NRFX_SPI_RX(dev->pDmaReg).MAXCNT = l;
 		dev->pDmaReg->EVENTS_END = 0;
 		NRFX_SPI_ENDRX(dev->pDmaReg) = 0;
-		dev->pDmaReg->TASKS_START = 1;
 
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
-		if (nRFxSPIWaitDMA(dev, timeout) == false)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+		if (nRFxSPITransferDMA(dev, timeout) == false)
 #else
+		dev->pDmaReg->TASKS_START = 1;
 		if (nRFxSPIWaitRX(dev, timeout) == false)
 #endif
 			break;
 
 		l = NRFX_SPI_RX(dev->pDmaReg).AMOUNT;
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 		if (l <= 0)
 			break;
 #endif
@@ -788,12 +828,12 @@ int nRFxSPITxDataDma(DevIntrf_t * const pDev, const uint8_t *pData, int DataLen)
 		l = min(l, NRFX_SPI_TXBUF_SIZE);
 		memcpy(dev->TxBuf, pData, l);
 #endif
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 		uint32_t timeout = nRFxSPIDmaTimeout(l, dev->pSpiDev->Cfg.Rate);
 #else
 		uint32_t timeout = NRFSPI_TIMEOUT;
 #endif
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 #ifdef NRF5340_XXAA_APPLICATION
 		NRFX_SPI_TX(dev->pDmaReg).PTR = (uint32_t)dev->TxBuf;
 #else
@@ -803,15 +843,14 @@ int nRFxSPITxDataDma(DevIntrf_t * const pDev, const uint8_t *pData, int DataLen)
 		NRFX_SPI_TX(dev->pDmaReg).MAXCNT = l;
 		dev->pDmaReg->EVENTS_END = 0;
 		NRFX_SPI_ENDTX(dev->pDmaReg) = 0;
-		dev->pDmaReg->TASKS_START = 1;
 
-		if (nRFxSPIWaitDMA(dev, timeout) == false)
+		if (nRFxSPITransferDMA(dev, timeout) == false)
 		{
 			break;
 		}
 
 		l = NRFX_SPI_TX(dev->pDmaReg).AMOUNT;
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 		if (l <= 0)
 			break;
 #endif
@@ -898,13 +937,13 @@ void SPI_IRQHandler(int DevNo, DevIntrf_t * const pDev)//DevIntrf_t * const pDev
 
 #ifdef SPIM_PRESENT
 			NRFX_SPI_RX(dev->pDmaSReg).PTR = (uint32_t)dev->pSpiDev->pRxBuff[0];
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 			NRFX_SPI_RX(dev->pDmaSReg).MAXCNT = min(max(dev->pSpiDev->RxBuffLen[0], 0), NRFX_SPI_DMA_MAXCNT);
 #else
 			NRFX_SPI_RX(dev->pDmaSReg).MAXCNT = dev->pSpiDev->RxBuffLen[0];
 #endif
 			NRFX_SPI_TX(dev->pDmaSReg).PTR = (uint32_t)dev->pSpiDev->pTxData[0];
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 			NRFX_SPI_TX(dev->pDmaSReg).MAXCNT = min(max(dev->pSpiDev->TxDataLen[0], 0), NRFX_SPI_DMA_MAXCNT);
 #else
 			NRFX_SPI_TX(dev->pDmaSReg).MAXCNT = dev->pSpiDev->TxDataLen[0];
@@ -950,7 +989,7 @@ static bool nRFxSPIInit(SPIDev_t * const pDev)
 #endif
 
 	// Force power on in case it was powered off previously
-#if !defined(NRF54L_SERIES) && !defined(NRF5340_XXAA_APPLICATION)
+#if !defined(NRF54L_SERIES) && !defined(NRF71_SERIES) && !defined(NRF5340_XXAA_APPLICATION)
 	*(volatile uint32_t *)((uint32_t)reg + 0xFFC);
 	*(volatile uint32_t *)((uint32_t)reg + 0xFFC) = 1;
 #else
@@ -1186,7 +1225,7 @@ bool SPIInit(SPIDev_t * const pDev, const SPICfg_t *pCfgData)
 		return false;
 	}
 
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_APPLICATION)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_APPLICATION)
 	if (pCfgData->pIOPinMap == NULL || pCfgData->DataSize != 8 ||
 		((pCfgData->Mode == SPIMODE_SLAVE || pCfgData->ChipSel == SPICSEL_AUTO) && pCfgData->NbIOPins < 4))
 		return false;
@@ -1244,7 +1283,7 @@ bool SPIInit(SPIDev_t * const pDev, const SPICfg_t *pCfgData)
 
     	switch (pCfgData->DevNo)
     	{
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 			case 0:
 				NVIC_ClearPendingIRQ(SERIAL30_IRQn);
 				NVIC_SetPriority(SERIAL30_IRQn, pCfgData->IntPrio);
@@ -1270,7 +1309,7 @@ bool SPIInit(SPIDev_t * const pDev, const SPICfg_t *pCfgData)
 				NVIC_SetPriority(SERIAL00_IRQn, pCfgData->IntPrio);
 				NVIC_EnableIRQ(SERIAL00_IRQn);
 				break;
-#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || defined(NRF71_SERIES)
 			case 5:
 				NVIC_ClearPendingIRQ(SERIAL23_IRQn);
 				NVIC_SetPriority(SERIAL23_IRQn, pCfgData->IntPrio);
@@ -1280,6 +1319,13 @@ bool SPIInit(SPIDev_t * const pDev, const SPICfg_t *pCfgData)
 				NVIC_ClearPendingIRQ(SERIAL24_IRQn);
 				NVIC_SetPriority(SERIAL24_IRQn, pCfgData->IntPrio);
 				NVIC_EnableIRQ(SERIAL24_IRQn);
+				break;
+#endif
+#if defined(NRF71_SERIES)
+			case 7:
+				NVIC_ClearPendingIRQ(SERIAL01_IRQn);
+				NVIC_SetPriority(SERIAL01_IRQn, pCfgData->IntPrio);
+				NVIC_EnableIRQ(SERIAL01_IRQn);
 				break;
 #endif
 #elif defined(NRF52805_XXAA) || defined(NRF52810_XXAA)

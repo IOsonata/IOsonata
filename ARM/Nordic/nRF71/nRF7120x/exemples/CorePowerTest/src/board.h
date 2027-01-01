@@ -52,8 +52,18 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define UART_TX_PIN			0
 #define UART_TX_PINOP		1
 
-// The GPIOTE mapping of the DK buttons is not confirmed, so there is no wake
-// up button: the test wakes from Standby with its timer. The RAM retention
-// blocks of this part are not described, so the retention test is off.
+// DK button 0, active low. GPIOTE20 wakes Standby, SENSE wakes System OFF.
+#define WAKE_BUT_PORT		4
+#define WAKE_BUT_PIN		0
+#define WAKE_BUT_PINOP		0
+#define WAKE_BUT_SYSTEM_OFF	1
+
+// The linker places .data, .bss and the stack in RAM. Use two independent
+// 32 KB sections of RAM1 for the System OFF retention check.
+#define POWER_DEMO_RAM_RET_TEST	1
+#define POWER_DEMO_RAM_RET_ADDR	0x20080000UL
+#define POWER_DEMO_RAM_RET_SIZE	32768UL
+#define POWER_DEMO_RAM_DROP_ADDR	0x20088000UL
+#define POWER_DEMO_RAM_DROP_SIZE	32768UL
 
 #endif // __BOARD_H__

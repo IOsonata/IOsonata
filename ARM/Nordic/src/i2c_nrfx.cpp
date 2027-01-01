@@ -68,7 +68,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #pragma weak PeiDisconnectTask
 #endif
 
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 #define NRFX_TWI_RX(reg) ((reg)->DMA.RX)
 #define NRFX_TWI_STARTRX(reg) ((reg)->TASKS_DMA.RX.START)
 #define NRFX_TWI_STARTTX(reg) ((reg)->TASKS_DMA.TX.START)
@@ -86,7 +86,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #define I2C_TIMEOUT_CNT				100000
 
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 // Keep the SERIAL00 slot so DevNo agrees with UART/SPI and shared IRQs.
 #define NRFX_I2C_MAXDEV (TWIM_COUNT + 1)
 #elif defined(TWIM_PRESENT)
@@ -95,7 +95,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define NRFX_I2C_MAXDEV				TWI_COUNT
 #endif
 
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 #define NRFX_I2CSLAVE_MAXDEV (TWIS_COUNT + 1)
 #elif defined(TWIS_PRESENT)
 #define NRFX_I2CSLAVE_MAXDEV		TWIS_COUNT
@@ -103,7 +103,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define NRFX_I2CSLAVE_MAXDEV		0
 #endif
 
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 #define NRFX_I2C_DMA_MAXCNT ((1 << TWIS30_EASYDMA_MAXCNT_SIZE) - 1)
 #else
 #define NRFX_I2C_DMA_MAXCNT ((1 << TWIS0_EASYDMA_MAXCNT_SIZE) - 1)
@@ -161,13 +161,13 @@ static const nRFTwiFreq_t s_nRFxI2CFreq[] = {
 static const int s_NbI2CFreq = sizeof(s_nRFxI2CFreq) / sizeof(nRFTwiFreq_t);
 
 alignas(4) static nRFTwiDev_t s_nRFxI2CDev[NRFX_I2C_MAXDEV] = {
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	{ 0, NULL, NRF_TWIM30_S },
 	{ 1, NULL, NRF_TWIM20_S },
 	{ 2, NULL, NRF_TWIM21_S },
 	{ 3, NULL, NRF_TWIM22_S },
 	{ 4, NULL, NULL },
-#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || defined(NRF71_SERIES)
 	{ 5, NULL, NRF_TWIM23_S },
 	{ 6, NULL, NRF_TWIM24_S },
 #endif
@@ -291,7 +291,7 @@ bool nRFxI2CWaitRxComplete(nRFTwiDev_t * const pDev, int Timeout)
 #ifdef TWIM_PRESENT
         if (pDev->pI2cDev->DevIntrf.bDma)
         {
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 			if (pDev->pDmaReg->EVENTS_STOPPED)
 #else
 			if (pDev->pDmaReg->EVENTS_LASTRX)
@@ -347,7 +347,7 @@ bool nRFxI2CWaitTxComplete(nRFTwiDev_t * const pDev, int Timeout)
 #ifdef TWIM_PRESENT
         if (pDev->pI2cDev->DevIntrf.bDma)
         {
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 			if (pDev->pDmaReg->EVENTS_SUSPENDED)
 #else
 			if (pDev->pDmaReg->EVENTS_LASTTX)
@@ -421,7 +421,7 @@ void nRFxI2CPowerOff(DevIntrf_t * const pDev)
 	nRFTwiDev_t *dev = (nRFTwiDev_t*)pDev->pDevData;
 
 	// Undocumented Power down I2C.  Nordic Bug with DMA causing high current consumption
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	nRFxI2CDisable(pDev);
 #else
 #ifdef TWIM_PRESENT
@@ -450,7 +450,7 @@ uint32_t nRFxI2CGetRate(DevIntrf_t * const pDev)
 uint32_t nRFxI2CSetRate(DevIntrf_t * const pDev, uint32_t RateHz)
 {
 	nRFTwiDev_t *dev = (nRFTwiDev_t*)pDev->pDevData;
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	uint32_t best = 0;
 	uint32_t error = UINT32_MAX;
 #else
@@ -461,7 +461,7 @@ uint32_t nRFxI2CSetRate(DevIntrf_t * const pDev, uint32_t RateHz)
 	{
 		return dev->pI2cDev->Cfg.Rate;
 	}
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	for (int i = 0; i < s_NbI2CFreq; ++i)
 	{
 		uint32_t freq = s_nRFxI2CFreq[i].Freq;
@@ -540,7 +540,7 @@ int nRFxI2CRxDataDMA(DevIntrf_t * const pDev, uint8_t *pBuff, int BuffLen)
 	while (BuffLen > 0)
 	{
 		int l = min(BuffLen, NRFX_I2C_DMA_MAXCNT);
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 		uint32_t timeout = nRFxI2CDmaTimeout(l, dev->pI2cDev->Cfg.Rate);
 #else
 		uint32_t timeout = I2C_TIMEOUT_CNT;
@@ -559,7 +559,7 @@ int nRFxI2CRxDataDMA(DevIntrf_t * const pDev, uint8_t *pBuff, int BuffLen)
 		{
 			break;
 		}
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 		l = NRFX_TWI_RX(dev->pDmaReg).AMOUNT;
 		if (l <= 0)
 			break;
@@ -680,7 +680,7 @@ int nRFxI2CTxDataDMA(DevIntrf_t * const pDev, const uint8_t *pData, int DataLen)
 	while (DataLen > 0)
 	{
 		int l = min(DataLen, NRFX_I2C_DMA_MAXCNT);
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 		uint32_t timeout = nRFxI2CDmaTimeout(l, dev->pI2cDev->Cfg.Rate);
 #else
 		uint32_t timeout = I2C_TIMEOUT_CNT;
@@ -705,7 +705,7 @@ int nRFxI2CTxDataDMA(DevIntrf_t * const pDev, const uint8_t *pData, int DataLen)
 		{
 			break;
 		}
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 		l = NRFX_TWI_TX(dev->pDmaReg).AMOUNT;
 		if (l <= 0)
 			break;
@@ -966,7 +966,7 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfgData)
 		return false;
 	}
 
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	if (pCfgData->DevNo == 4 || pCfgData->pIOPinMap == NULL ||
 		pCfgData->NbIOPins < 2 || pCfgData->AddrType != I2CADDR_TYPE_NORMAL)
 		return false;
@@ -980,7 +980,7 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfgData)
 #endif
 
 	// Force power on in case it was powered off previously
-#ifndef NRF54L_SERIES
+#if !defined(NRF54L_SERIES) && !defined(NRF71_SERIES)
 	*(volatile uint32_t *)((uint32_t)reg + 0xFFC);
 	*(volatile uint32_t *)((uint32_t)reg + 0xFFC) = 1;
 #else
@@ -1032,7 +1032,7 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfgData)
 	pDev->DevIntrf.StartRx = nRFxI2CStartRx;
 	pDev->DevIntrf.StopRx = nRFxI2CStopRx;
 	pDev->DevIntrf.StartTx = nRFxI2CStartTx;
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	pDev->DevIntrf.TxSrData = NULL;
 #endif
 
@@ -1072,7 +1072,7 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfgData)
 
     usDelay(1000);
 
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	if (pCfgData->Mode == I2CMODE_MASTER)
 	{
 #endif
@@ -1085,7 +1085,7 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfgData)
     reg->EVENTS_SUSPENDED = 0;
     reg->EVENTS_STOPPED = 0;
 
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	}
 #endif
 
@@ -1185,7 +1185,7 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfgData)
 
     	switch (pCfgData->DevNo)
     	{
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 			case 0:
 				NVIC_ClearPendingIRQ(SERIAL30_IRQn);
 				NVIC_SetPriority(SERIAL30_IRQn, pCfgData->IntPrio);
@@ -1206,7 +1206,7 @@ bool I2CInit(I2CDev_t * const pDev, const I2CCfg_t *pCfgData)
 				NVIC_SetPriority(SERIAL22_IRQn, pCfgData->IntPrio);
 				NVIC_EnableIRQ(SERIAL22_IRQn);
 				break;
-#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || defined(NRF71_SERIES)
 			case 5:
 				NVIC_ClearPendingIRQ(SERIAL23_IRQn);
 				NVIC_SetPriority(SERIAL23_IRQn, pCfgData->IntPrio);

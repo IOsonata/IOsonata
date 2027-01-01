@@ -8,6 +8,8 @@ and prints each in volt. board.h gives:
 
 	ADC_DRIVER_HEADER	header of the ADC implementation of the MCU
 	ADC_DRIVER			its class
+	ADC_REF_TYPE		optional reference source, defaults to supply
+	ADC_INPUT_GAIN		optional gain in AdcChanCfg_t format, defaults to 1
 	ADC_REF_VOLTAGE		voltage of the ADC reference, the supply in most
 						boards
 	ADC_INPUTS			list of the inputs to read, the input numbers of the
@@ -68,6 +70,14 @@ McuOsc_t g_McuOsc = MCUOSC;
 #define ADC_OVERSAMPLE			0
 #endif
 
+#ifndef ADC_REF_TYPE
+#define ADC_REF_TYPE			ADC_REFVOLT_TYPE_SUPPLY
+#endif
+
+#ifndef ADC_INPUT_GAIN
+#define ADC_INPUT_GAIN			0x100
+#endif
+
 #define ADC_DEMO_PERIOD_MS		1000
 
 #ifdef UART_RETARGET
@@ -106,7 +116,7 @@ static const int s_Inputs[] = ADC_INPUTS;
 #define ADC_DEMO_NB_INPUT		((int)(sizeof(s_Inputs) / sizeof(s_Inputs[0])))
 
 static const AdcRefVolt_t s_AdcRef[] = {
-	{ ADC_REFVOLT_TYPE_SUPPLY, ADC_REF_VOLTAGE, -1 },
+	{ ADC_REF_TYPE, ADC_REF_VOLTAGE, -1 },
 };
 
 static const AdcCfg_t s_AdcCfg = {
@@ -169,7 +179,7 @@ int main()
 			.Chan = i,
 			.RefVoltIdx = 0,
 			.Type = ADC_CHAN_TYPE_SINGLE_ENDED,
-			.Gain = 0x100,
+			.Gain = ADC_INPUT_GAIN,
 			.AcqTime = 0,
 			.BurstMode = false,
 			.PinP = { .PinNo = s_Inputs[i], .Conn = ADC_PIN_CONN_NONE },

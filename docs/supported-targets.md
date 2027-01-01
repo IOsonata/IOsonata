@@ -64,7 +64,7 @@ by MCU and selected radio stack.
 | [nRF91x1](../ARM/Nordic/nRF91/nRF91x1/lib/ioc/) | Shared nRF91 peripheral, LTE/socket and GNSS implementations | [Examples](../ARM/Nordic/nRF91/nRF91x1/exemples/): LTE/GNSS, ADC, NVM, watchdog, crypto, I2C/SPI, EEPROM, environmental sensors, PWM, UART/SLIP and timers | Hardware tested on nRF9161: `LteUdpTaktOS` LTE-M registration and UDP echo confirmed by the maintainer. Debug/Release currently select `NRF9120_XXAA`. Select and verify the intended part and modem firmware. |
 | [nRF52805](../ARM/Nordic/nRF52/nRF52805/lib/ioc/), [nRF52810](../ARM/Nordic/nRF52/nRF52810/lib/ioc/) | Shared nRF52 startup, GPIO, UART, I2C, SPI, RTC/TIMER, RNG and Bluetooth sources | Blinky and DFU projects in each target directory | RTC/TIMER drivers included in both library projects. Timer compile/link checks pass for both MCUs; hardware validation is pending. |
 | nRF54H20 [application](../ARM/Nordic/nRF54/nRF54H20/nRF54H20_App/lib/ioc/), [network](../ARM/Nordic/nRF54/nRF54H20/nRF54H20_Net/lib/ioc/) and [RISC-V](../RISCV/Nordic/nRF54/nRF54H20/lib/ioc/) | Application and network libraries: startup, GPIO (application core) and software crypto; RISC-V: skeleton project | See [H20 development notes](../ARM/Nordic/nRF54/nRF54H20/README.md) | Deferred until the chip is available. The application and network libraries build against nrfx v4; not run on hardware. Incomplete ports: UART and timer drivers, peripheral pin routing, secure domain entropy, NRFS USB, MPSL and inter-core HCI work remains. The RISC-V project has no MCU sources and the installer library build skips it. |
-| [nRF7120](../ARM/Nordic/nRF71/nRF7120x/lib/ioc/) | Startup, GPIO, UART/UARTE, GRTC and TIMER, HF and LF clock requests, Standby and System OFF through the shared Nordic clock and power code, soft SPI and the LVGL display drivers | [Examples](../ARM/Nordic/nRF71/nRF7120x/exemples/): Blinky, CoreClockTest, CorePowerTest, TimerTest, UartPrbsTxTest and LvglDisplay | Builds checked; host startup register tests pass. Not run on hardware. RAM retention is not configured. No radio support. See the [power and clock notes](architecture/core-power-clock-ports.md#nrf7120-power-and-clock-port-014). |
+| [nRF7120](../ARM/Nordic/nRF71/nRF7120x/lib/ioc/) | Startup, GPIO, UART/UARTE, I2C and SPI master/slave, GRTC and TIMER, HF and LF clock requests, Standby, System OFF, pin wake, GPREGRET and RAM retention, MRAM through NvmMcuIntrf, SAADC, PWM20 through PWM22, WDT30 and WDT31, PDM20 and PDM21, CRACEN Lite RNG, AES and P-256 ECDH, soft SPI and LVGL display drivers | [Examples](../ARM/Nordic/nRF71/nRF7120x/exemples/) include Blinky, CoreClockTest, CorePowerTest, TimerTest, UartPrbsTxTest, UartLoopbackTest, I2CScan, I2CMasterSlave, SPIMasterSlave, NvmDemo, NvmRecordDemo, [AdcDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/AdcDemo/), [PwmDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/PwmDemo/), [WdtDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/WdtDemo/), [PdmMicLevel](../ARM/Nordic/nRF71/nRF7120x/exemples/PdmMicLevel/), [CryptoTest](../ARM/Nordic/nRF71/nRF7120x/exemples/CryptoTest/) and LvglDisplay | nRF7120E managed builds and core register tests passed. Bus, [MRAM](nvm-user-guide.md#nrf7120-dk-mram), SAADC, PWM, watchdog, PDM and CRACEN Lite register tests passed on nRF7120 and nRF7120E. Hardware checks and delay measurements are pending. No radio support. See the [power and clock notes](architecture/core-power-clock-ports.md#nrf7120-power-and-clock-port-014). |
 
 ### Nordic implementation details
 
@@ -72,10 +72,30 @@ The shared [UART](../ARM/Nordic/src/uart_nrfx.cpp),
 [I2C](../ARM/Nordic/src/i2c_nrfx.cpp) and
 [SPI](../ARM/Nordic/src/spi_nrfx.cpp) drivers provide actual transfer paths,
 including UART FIFO/DMA operation and bus master/slave support where the
-selected MCU has those controllers. I2C master transfers use polling, with
-EasyDMA when configured; asynchronous master interrupt handling is unfinished.
-The [PDM driver](../ARM/Nordic/src/pdm_nrfx.cpp) captures microphone blocks into
-a FIFO, and the [NFC driver](../ARM/Nordic/src/nfct_nrfx.cpp) handles target-mode
+selected MCU has those controllers. I2C and SPI masters return the byte count
+when the transfer finishes. With `bIntEn` set, the master waits for the
+interrupt. Otherwise it polls the peripheral events.
+
+The [PWM driver](../ARM/Nordic/src/pwm_nrfx.cpp) keeps the duty percentage
+when the frequency changes. Edge and center modes use the same compare
+calculation. The nRF54L and nRF71 EasyDMA registers count bytes. On nRF52,
+nRF53 and nRF91 the sequence count is in 16-bit values. See the
+[nRF7120 DK pin assignments and board check](../ARM/Nordic/nRF71/nRF7120x/exemples/PwmDemo/).
+
+The [watchdog driver](../ARM/Nordic/src/wdt_nrfx.cpp) supports two independent
+watchdogs on nRF71 and one per application on nRF52, nRF53 and nRF91. Each
+has eight hardware reload channels. When taking over a running watchdog,
+the driver maps logical channels to its enabled reload registers in order.
+See the [nRF7120 DK watchdog check](../ARM/Nordic/nRF71/nRF7120x/exemples/WdtDemo/).
+
+The [nRF71 PDM driver](../ARM/Nordic/nRF71/src/pdm_nrf71.cpp) assigns PDM20
+and PDM21 in order. Each uses its own pins and FIFO. EasyDMA counts bytes
+and the driver reports completed blocks in 16-bit samples. The
+[nRF7120 DK microphone example](../ARM/Nordic/nRF71/nRF7120x/exemples/PdmMicLevel/)
+uses an external microphone on P1.04 and P1.05.
+
+The [nRF52, nRF53 and nRF91 PDM driver](../ARM/Nordic/src/pdm_nrfx.cpp)
+captures microphone blocks into a FIFO. The [NFC driver](../ARM/Nordic/src/nfct_nrfx.cpp) handles target-mode
 frames. These are distinct from the unfinished
 [I2S transfer implementation](../ARM/Nordic/src/i2s_nrfx.cpp), which is not
 included in the supported features above.
@@ -90,31 +110,31 @@ The timer sources compile and link at `-O0` and `-Os` with Arm GNU 14.3.1
 for both MCUs. These are timer-only checks, not full IOC application builds.
 No hardware board is available for validation.
 
-The nRF54L15/LM20 library projects include `i2c_nrfx.cpp` and `spi_nrfx.cpp`.
-Both support EasyDMA masters, polled or interrupt driven (`bIntEn`), and
-interrupt-driven slaves. I2C uses 7-bit addresses and selects the closest
-100, 250, 400 or 1000 kbit/s rate. SPI uses 8-bit words and selects the closest
-rate available from the instance's prescaler. Requests below or above the
-available rates return the closest rate; the application decides whether to use
-it. Slave clocks come from the external master.
+The nRF54L and nRF71 libraries use EasyDMA for I2C and SPI. Masters support
+polling and interrupts. Slaves require interrupts and use the clock supplied by
+the external master. I2C uses 7-bit addresses and supports 100, 250 and 400 kbit/s
+on both families. nRF54L also supports 1000 kbit/s. SPI uses 8-bit words.
+Both drivers select the closest supported master rate.
 
-Device numbers follow the same serial-instance order as UART:
+Device numbers 0 through 6 follow UART numbering where available. Device 7
+on nRF71 is reserved for SPI.
 
 | DevNo | Serial instance | I2C | SPI | MCU |
 |---|---|---|---|---|
-| 0 | SERIAL30 | TWIM/TWIS30 | SPIM/SPIS30 | L15, LM20A/B |
-| 1 | SERIAL20 | TWIM/TWIS20 | SPIM/SPIS20 | L15, LM20A/B |
-| 2 | SERIAL21 | TWIM/TWIS21 | SPIM/SPIS21 | L15, LM20A/B |
-| 3 | SERIAL22 | TWIM/TWIS22 | SPIM/SPIS22 | L15, LM20A/B |
-| 4 | SERIAL00 | Not available | SPIM/SPIS00 | L15, LM20A/B |
-| 5 | SERIAL23 | TWIM/TWIS23 | SPIM/SPIS23 | LM20A/B |
-| 6 | SERIAL24 | TWIM/TWIS24 | SPIM/SPIS24 | LM20A/B |
+| 0 | SERIAL30 | TWIM/TWIS30 | SPIM/SPIS30 | L15, LM20A/B, nRF7120/E |
+| 1 | SERIAL20 | TWIM/TWIS20 | SPIM/SPIS20 | L15, LM20A/B, nRF7120/E |
+| 2 | SERIAL21 | TWIM/TWIS21 | SPIM/SPIS21 | L15, LM20A/B, nRF7120/E |
+| 3 | SERIAL22 | TWIM/TWIS22 | SPIM/SPIS22 | L15, LM20A/B, nRF7120/E |
+| 4 | SERIAL00 | Not available | SPIM/SPIS00 | L15, LM20A/B, nRF7120/E |
+| 5 | SERIAL23 | TWIM/TWIS23 | SPIM/SPIS23 | LM20A/B, nRF7120/E |
+| 6 | SERIAL24 | TWIM/TWIS24 | SPIM/SPIS24 | LM20A/B, nRF7120/E |
+| 7 | SERIAL01 | Not available | SPIM/SPIS01 | nRF7120/E |
 
 Do not use the same serial instance for UART, I2C and SPI at the same time.
 Choose pins supported by the selected instance in the application's `board.h`.
-The new bus code passes Arm compilation and register tests for L15, LM20A and
-LM20B; physical I2C/SPI tests are still needed. See the
-[bus test instructions](../tests/nrf54_buses/README.md).
+Arm compilation and register tests passed for L15, LM20A, LM20B, nRF7120
+and nRF7120E. Physical I2C and SPI checks remain pending. See the
+[bus test instructions and loopback wiring](../tests/nrf54_buses/README.md).
 
 The nRF52832 has no native USB controller, and LM20 USB support does not apply
 to nRF54L15.

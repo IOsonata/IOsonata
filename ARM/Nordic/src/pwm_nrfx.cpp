@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
-@file	pwm_nrf5x.cpp
+@file	pwm_nrfx.cpp
 
-@brief	Generic implementation of PWM (Pulse Width Modulation) on nRF5x
+@brief	PWM (Pulse Width Modulation) on Nordic MCUs
 
 @author	Hoang Nguyen Hoan
 @date	May 15, 2018
@@ -54,7 +54,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define NRF_PWM1		NRF_PWM1_S
 #define NRF_PWM2		NRF_PWM2_S
 #define NRF_PWM3		NRF_PWM3_S
-#elif defined(NRF54H20_XXAA) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#elif defined(NRF_PWM20_S)
 #define NRF_PWM0		NRF_PWM20_S
 #define NRF_PWM1		NRF_PWM21_S
 #define NRF_PWM2		NRF_PWM22_S
@@ -72,14 +72,15 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define PWM_NRF5_MAX_DEV		1
 #endif
 #define PWM_NRF5_MAX_CHAN		4
+#define PWM_SEQSTARTED_MASK		(PWM_INTEN_SEQSTARTED0_Msk | PWM_INTEN_SEQSTARTED1_Msk)
 
 #pragma pack(push,4)
 typedef struct {
 	NRF_PWM_Type *pReg;					//!< PWM device register pointer
 	PwmDev_t	*pDev;						//!< PWM device handle
-	uint32_t Clk;						//!< Base clock frequency
+	uint32_t Clk;						//!< Counter clock divided by two in up/down mode
 	uint32_t TopCount;					//!< Top counter value for PWM freq
-	PWM_POL Pol[PWM_NRF5_MAX_CHAN];		//!< Polarity 0 - active 0, 1 - active high
+	uint8_t Duty[PWM_NRF5_MAX_CHAN];	//!< Duty in percent, independent of COUNTERTOP
 	uint16_t Seq0[PWM_NRF5_MAX_CHAN];
 	uint16_t Seq1[PWM_NRF5_MAX_CHAN];
 	volatile bool bStarted;
@@ -98,6 +99,15 @@ alignas(4) static nRFPwmDev_t s_PwmnRFDev[PWM_NRF5_MAX_DEV] = {
 	{NRF_PWM3, },
 #endif
 };
+
+static inline void PwmSequenceStart(NRF_PWM_Type *pReg, int Seq)
+{
+#if defined(PWM_TASKS_DMA_SEQ_START_START_Msk)
+	pReg->TASKS_DMA.SEQ[Seq].START = 1;
+#else
+	pReg->TASKS_SEQSTART[Seq] = 1;
+#endif
+}
 
 bool nRF52PWMWWaitForSTop(nRFPwmDev_t *pDev, int Timeout)
 {
@@ -118,6 +128,8 @@ bool nRF52PWMWWaitForSTop(nRFPwmDev_t *pDev, int Timeout)
 bool PWMInit(PwmDev_t *pDev, const PwmCfg_t *pCfg)
 {
 	nRFPwmDev_t *dev = NULL;
+	IRQn_Type irqno;
+	int i;
 
 	if (pDev == NULL || pCfg == NULL)
 	{
@@ -139,8 +151,10 @@ bool PWMInit(PwmDev_t *pDev, const PwmCfg_t *pCfg)
 
 	// Release previous pin assignments before reinitializing this peripheral.
 	dev->pReg->ENABLE = PWM_ENABLE_ENABLE_Disabled;
-	for (int i = 0; i < PWM_NRF5_MAX_CHAN; i++)
+	for (i = 0; i < PWM_NRF5_MAX_CHAN; i++)
+	{
 		dev->pReg->PSEL.OUT[i] = PWM_PSEL_OUT_CONNECT_Msk;
+	}
 	dev->OpenMask = 0;
 
 	// Release any playback shortcuts, loop or interrupts left from
@@ -161,14 +175,16 @@ bool PWMInit(PwmDev_t *pDev, const PwmCfg_t *pCfg)
 
 	PWMSetFrequency(pDev, pCfg->Freq);
 
-	memset(dev->Seq0, 0, sizeof(uint16_t) * PWM_NRF5_MAX_CHAN);
-	memset(dev->Seq1, 0, sizeof(uint16_t) * PWM_NRF5_MAX_CHAN);
+	memset(dev->Duty, 0, sizeof(dev->Duty));
+	memset(dev->Seq0, 0, sizeof(dev->Seq0));
+	memset(dev->Seq1, 0, sizeof(dev->Seq1));
 
 	dev->pReg->DECODER = PWM_DECODER_LOAD_Individual << PWM_DECODER_LOAD_Pos;
 
-#if defined(NRF54H20_XXAA) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+	// DMA.SEQ counts bytes. SEQ.CNT on earlier parts counts 16-bit values.
+#if defined(PWM_DMA_SEQ_PTR_PTR_Msk)
 	dev->pReg->DMA.SEQ[0].PTR = (uint32_t)dev->Seq0;
-	dev->pReg->DMA.SEQ[0].MAXCNT = PWM_NRF5_MAX_CHAN;
+	dev->pReg->DMA.SEQ[0].MAXCNT = sizeof(dev->Seq0);
 #else
 	dev->pReg->SEQ[0].PTR = (uint32_t)dev->Seq0;
 	dev->pReg->SEQ[0].CNT = PWM_NRF5_MAX_CHAN;
@@ -176,9 +192,9 @@ bool PWMInit(PwmDev_t *pDev, const PwmCfg_t *pCfg)
 	dev->pReg->SEQ[0].REFRESH = 0;
 	dev->pReg->SEQ[0].ENDDELAY = 0;
 
-#if defined(NRF54H20_XXAA) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(PWM_DMA_SEQ_PTR_PTR_Msk)
 	dev->pReg->DMA.SEQ[1].PTR = (uint32_t)dev->Seq1;
-	dev->pReg->DMA.SEQ[1].MAXCNT = PWM_NRF5_MAX_CHAN;
+	dev->pReg->DMA.SEQ[1].MAXCNT = sizeof(dev->Seq1);
 #else
 	dev->pReg->SEQ[1].PTR = (uint32_t)dev->Seq1;
 	dev->pReg->SEQ[1].CNT = PWM_NRF5_MAX_CHAN;
@@ -188,12 +204,7 @@ bool PWMInit(PwmDev_t *pDev, const PwmCfg_t *pCfg)
 
 	if (pCfg->bIntEn)
 	{
-		IRQn_Type irqno;
-
-		dev->pReg->INTEN = PWM_INTEN_LOOPSDONE_Msk | PWM_INTEN_PWMPERIODEND_Msk |
-						   //PWM_INTEN_SEQEND1_Msk | PWM_INTEN_SEQEND0_Msk |
-						   //PWM_INTEN_SEQSTARTED1_Msk | PWM_INTEN_SEQSTARTED0_Msk |
-						   PWM_INTEN_STOPPED_Msk;
+		dev->pReg->INTEN = PWM_INTEN_PWMPERIODEND_Msk | PWM_INTEN_STOPPED_Msk;
 
 		switch (pCfg->DevNo)
 		{
@@ -224,94 +235,78 @@ bool PWMInit(PwmDev_t *pDev, const PwmCfg_t *pCfg)
 	return true;
 }
 
+static void PwmUpdateCompare(nRFPwmDev_t *pDev, int Chan)
+{
+	uint16_t value = pDev->TopCount * pDev->Duty[Chan] / 100U;
+
+	if (pDev->Channel[Chan].Pol == PWM_POL_HIGH)
+	{
+		value |= 0x8000;
+	}
+	pDev->Seq0[Chan] = value;
+	pDev->Seq1[Chan] = value;
+}
+
 bool PWMSetFrequency(PwmDev_t *pDev, uint32_t Freq)
 {
-	if (pDev == NULL || Freq == 0U)
+	nRFPwmDev_t *dev;
+	uint32_t prescaler = PWM_PRESCALER_PRESCALER_DIV_1;
+	uint32_t top;
+	uint32_t remainder;
+	int i;
+
+	if (pDev == NULL || pDev->pDevData == NULL || Freq == 0U)
+	{
 		return false;
+	}
+	dev = (nRFPwmDev_t*)pDev->pDevData;
 
-	nRFPwmDev_t *dev = (nRFPwmDev_t*)pDev->pDevData;
+	// A center-aligned period counts up and down through the same compare.
+	dev->Clk = pDev->Mode == PWM_MODE_CENTER ? 8000000U : 16000000U;
+	top = dev->Clk / Freq;
+	while (top > PWM_COUNTERTOP_COUNTERTOP_Msk && prescaler < PWM_PRESCALER_PRESCALER_DIV_128)
+	{
+		prescaler++;
+		dev->Clk >>= 1;
+		top >>= 1;
+	}
 
-	if (dev == NULL)
-		return false;
-
-	uint32_t f = Freq * 0x7FFF; // Get max resolution
-
-	if (f < 250000)
+	// COUNTERTOP ranges from 3 to 32767. Pick the closer frequency
+	// of the two neighboring divisors, keeping the highest resolution.
+	if (top < 3)
 	{
-		// 125 KHz
-		dev->pReg->PRESCALER = PWM_PRESCALER_PRESCALER_DIV_128;
-		dev->Clk = 125000;
+		top = 3;
 	}
-	else if (f < 500000)
+	else if (top >= PWM_COUNTERTOP_COUNTERTOP_Msk)
 	{
-		// 250 KHz
-		dev->pReg->PRESCALER = PWM_PRESCALER_PRESCALER_DIV_64;
-		dev->Clk = 250000;
-	}
-	else if (f < 1000000)
-	{
-		// 500 KHz
-		dev->pReg->PRESCALER = PWM_PRESCALER_PRESCALER_DIV_32;
-		dev->Clk = 500000;
-	}
-	else if (f < 2000000)
-	{
-		// 1 MHz
-		dev->pReg->PRESCALER = PWM_PRESCALER_PRESCALER_DIV_16;
-		dev->Clk = 1000000;
-	}
-	else if (f < 4000000)
-	{
-		// 2 MHz
-		dev->pReg->PRESCALER = PWM_PRESCALER_PRESCALER_DIV_8;
-		dev->Clk = 2000000;
-	}
-	else if (f < 8000000)
-	{
-		// 4 MHz
-		dev->pReg->PRESCALER = PWM_PRESCALER_PRESCALER_DIV_4;
-		dev->Clk = 4000000;
-	}
-	else if (f < 16000000)
-	{
-		// 8 MHz
-		dev->pReg->PRESCALER = PWM_PRESCALER_PRESCALER_DIV_2;
-		dev->Clk = 8000000;
+		top = PWM_COUNTERTOP_COUNTERTOP_Msk;
 	}
 	else
 	{
-		// 16 MHz
-		dev->pReg->PRESCALER = PWM_PRESCALER_PRESCALER_DIV_1;
-		dev->Clk = 16000000;
+		remainder = dev->Clk - top * Freq;
+		if (remainder * (top + 1) > (Freq - remainder) * top)
+		{
+			top++;
+		}
 	}
 
-	// Calculate top counter based on selected clock frequency
-	uint32_t ct = (dev->Clk + (Freq >> 1)) / Freq;
+	dev->TopCount = top;
+	pDev->Freq = (dev->Clk + top / 2) / top;
+	dev->pReg->MODE = pDev->Mode == PWM_MODE_CENTER ? PWM_MODE_UPDOWN_UpAndDown : PWM_MODE_UPDOWN_Up;
+	dev->pReg->PRESCALER = prescaler;
+	dev->pReg->COUNTERTOP = top;
 
-	pDev->Freq = (dev->Clk + (ct >> 1)) / ct;
-
-	if (pDev->Mode == PWM_MODE_CENTER)
+	for (i = 0; i < PWM_NRF5_MAX_CHAN; i++)
 	{
-		dev->pReg->MODE = PWM_MODE_UPDOWN_UpAndDown;
-		ct >>= 1;
+		if (dev->OpenMask & (1UL << i))
+		{
+			PwmUpdateCompare(dev, i);
+		}
 	}
-	else
-	{
-		dev->pReg->MODE = PWM_MODE_UPDOWN_Up;
-	}
-
-	dev->TopCount = ct;
-	dev->pReg->COUNTERTOP = ct;
-
 	if (dev->bStarted)
 	{
-#if defined(NRF54H20_XXAA) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
-		dev->pReg->TASKS_DMA.SEQ[0].START = 1;
-#else
-		dev->pReg->TASKS_SEQSTART[0] = 1;
-#endif
+		PwmSequenceStart(dev->pReg, 0);
 	}
-
 	return true;
 }
 
@@ -343,28 +338,68 @@ static void PwmPinIdle(const PwmChanCfg_t &Chan)
 		IOPinSet(Chan.Port, Chan.Pin);
 }
 
+static inline uint32_t PwmPinSelect(const PwmChanCfg_t &Chan)
+{
+#ifdef PWM_PSEL_OUT_PORT_Msk
+	return Chan.Pin | ((Chan.Port << PWM_PSEL_OUT_PORT_Pos) & PWM_PSEL_OUT_PORT_Msk);
+#else
+	return Chan.Pin;
+#endif
+}
+
 bool PWMOpenChannel(PwmDev_t *pDev, const PwmChanCfg_t *pChanCfg, int NbChan)
 {
-	if (!pDev || !pDev->pDevData || !pChanCfg || NbChan <= 0 ||
-		NbChan > PWM_NRF5_MAX_CHAN) return false;
-	nRFPwmDev_t *dev = (nRFPwmDev_t*)pDev->pDevData;
-	for (int i = 0; i < NbChan; i++)
+	nRFPwmDev_t *dev;
+	const PwmChanCfg_t *cfg;
+	int i;
+
+	if (!pDev || !pDev->pDevData || !pChanCfg || NbChan <= 0 || NbChan > PWM_NRF5_MAX_CHAN)
 	{
-		const PwmChanCfg_t &cfg = pChanCfg[i];
-		if (cfg.Chan < 0 || cfg.Chan >= PWM_NRF5_MAX_CHAN ||
-			cfg.Pin < 0 || cfg.Pin >= 32 || !nRFGpioGetReg(cfg.Port)) return false;
+		return false;
 	}
-	for (int i = 0; i < NbChan; i++)
+	dev = (nRFPwmDev_t*)pDev->pDevData;
+	for (i = 0; i < NbChan; i++)
 	{
-		const PwmChanCfg_t &cfg = pChanCfg[i];
-		if (dev->OpenMask & (1UL << cfg.Chan)) PWMCloseChannel(pDev, cfg.Chan);
-		dev->Channel[cfg.Chan] = cfg;
-		dev->Pol[cfg.Chan] = cfg.Pol;
-		PwmPinIdle(cfg);
-		IOPinConfig(cfg.Port, cfg.Pin, IOPINOP_GPIO, IOPINDIR_OUTPUT,
+		cfg = &pChanCfg[i];
+		if (cfg->Chan < 0 || cfg->Chan >= PWM_NRF5_MAX_CHAN ||
+			cfg->Pin < 0 || cfg->Pin >= 32 || !nRFGpioGetReg(cfg->Port))
+		{
+			return false;
+		}
+#if defined(NRF71_SERIES)
+		// PWM20 through PWM22 can drive P1, P3 and P4.
+		if (!((cfg->Port == 1 && cfg->Pin < IOPIN_P1_MAXCOUNT) ||
+			  (cfg->Port == 3 && cfg->Pin < IOPIN_P3_MAXCOUNT) ||
+			  (cfg->Port == 4 && cfg->Pin < IOPIN_P4_MAXCOUNT)))
+		{
+			return false;
+		}
+#endif
+	}
+	for (i = 0; i < NbChan; i++)
+	{
+		cfg = &pChanCfg[i];
+		if (dev->OpenMask & (1UL << cfg->Chan))
+		{
+			PWMCloseChannel(pDev, cfg->Chan);
+		}
+		dev->Channel[cfg->Chan] = *cfg;
+		PwmUpdateCompare(dev, cfg->Chan);
+		PwmPinIdle(*cfg);
+		IOPinConfig(cfg->Port, cfg->Pin, IOPINOP_GPIO, IOPINDIR_OUTPUT,
 					IOPINRES_NONE, IOPINTYPE_NORMAL);
-		dev->OpenMask |= 1UL << cfg.Chan;
-		dev->pReg->PSEL.OUT[cfg.Chan] = (cfg.Pin & 0x1f) | ((cfg.Port & 1) << 5);
+#ifdef PWM_IDLEOUT_VAL0_Msk
+		if (cfg->Pol == PWM_POL_LOW)
+		{
+			dev->pReg->IDLEOUT |= 1UL << cfg->Chan;
+		}
+		else
+		{
+			dev->pReg->IDLEOUT &= ~(1UL << cfg->Chan);
+		}
+#endif
+		dev->OpenMask |= 1UL << cfg->Chan;
+		dev->pReg->PSEL.OUT[cfg->Chan] = PwmPinSelect(*cfg);
 	}
 	return true;
 }
@@ -380,44 +415,53 @@ void PWMCloseChannel(PwmDev_t *pDev, int Chan)
 
 bool PWMStart(PwmDev_t *pDev, uint32_t msDur)
 {
-	if (pDev == NULL)
-		return false;
+	nRFPwmDev_t *dev;
+	uint64_t periods = 0;
+	uint32_t scale;
+	int i;
 
-	nRFPwmDev_t *dev = (nRFPwmDev_t*)pDev->pDevData;
-
-	if (dev == NULL)
-		return false;
-
-	for (int i = 0; i < PWM_NRF5_MAX_CHAN; i++)
+	if (pDev == NULL || pDev->pDevData == NULL)
 	{
-		if (!(dev->OpenMask & (1UL << i))) continue;
-		const PwmChanCfg_t &cfg = dev->Channel[i];
-		PwmPinIdle(cfg);
-		dev->pReg->PSEL.OUT[i] = (cfg.Pin & 0x1f) | ((cfg.Port & 1) << 5);
+		return false;
 	}
-	dev->pReg->ENABLE = PWM_ENABLE_ENABLE_Enabled;
-
-	dev->pReg->EVENTS_STOPPED = 0;
+	dev = (nRFPwmDev_t*)pDev->pDevData;
 
 	if (msDur)
 	{
-		uint32_t c = msDur * pDev->Freq / 1000UL;
-
-		dev->pReg->SHORTS = PWM_SHORTS_LOOPSDONE_STOP_Enabled << PWM_SHORTS_LOOPSDONE_STOP_Pos;
-		dev->pReg->LOOP = c >> 1;
+		// One loop plays both sequences. Start on sequence 1 for an odd count.
+		scale = dev->TopCount * 1000U;
+		periods = ((uint64_t)msDur * dev->Clk + scale / 2) / scale;
+		if (periods == 0)
+		{
+			periods = 1;
+		}
+		if (periods > 2U * PWM_LOOP_CNT_Msk)
+		{
+			return false;
+		}
 	}
-	else
+
+	for (i = 0; i < PWM_NRF5_MAX_CHAN; i++)
 	{
-		dev->pReg->SHORTS = 0;
-		dev->pReg->LOOP = 0;
+		if (dev->OpenMask & (1UL << i))
+		{
+			PwmPinIdle(dev->Channel[i]);
+			dev->pReg->PSEL.OUT[i] = PwmPinSelect(dev->Channel[i]);
+		}
 	}
-
-#if defined(NRF54H20_XXAA) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
-	dev->pReg->TASKS_DMA.SEQ[0].START = 1;
-#else
-	dev->pReg->TASKS_SEQSTART[0] = 1;
-#endif
+	dev->pReg->ENABLE = PWM_ENABLE_ENABLE_Enabled;
+	dev->pReg->EVENTS_STOPPED = 0;
+	dev->pReg->EVENTS_LOOPSDONE = 0;
+	if (dev->pReg->INTEN & PWM_INTEN_STOPPED_Msk)
+	{
+		dev->pReg->EVENTS_SEQSTARTED[0] = 0;
+		dev->pReg->EVENTS_SEQSTARTED[1] = 0;
+		dev->pReg->INTENSET = PWM_SEQSTARTED_MASK;
+	}
+	dev->pReg->SHORTS = msDur ? PWM_SHORTS_LOOPSDONE_STOP_Msk : 0;
+	dev->pReg->LOOP = (periods + 1) >> 1;
 	dev->bStarted = true;
+	PwmSequenceStart(dev->pReg, periods & 1);
 
 	return true;
 }
@@ -444,39 +488,19 @@ void PWMStop(PwmDev_t *pDev)
 
 bool PWMSetDutyCycle(PwmDev_t *pDev, int Chan, int DutyCycle)
 {
-	if (pDev == NULL)
-		return false;
+	nRFPwmDev_t *dev;
 
-	if (Chan < 0 || Chan >= PWM_NRF5_MAX_CHAN)
-		return false;
-
-	nRFPwmDev_t *dev = (nRFPwmDev_t*)pDev->pDevData;
-
-	uint32_t x = dev->TopCount * DutyCycle / 100;
-
-	if (pDev->Mode == PWM_MODE_CENTER)
+	if (pDev == NULL || pDev->pDevData == NULL || Chan < 0 || Chan >= PWM_NRF5_MAX_CHAN)
 	{
-		x >>= 1;
+		return false;
 	}
-
-	if (dev->Pol[Chan] == PWM_POL_HIGH)
-	{
-		x |= 0x8000;
-	}
-
-
-	dev->Seq0[Chan] = x;
-	dev->Seq1[Chan] = x;
-
+	dev = (nRFPwmDev_t*)pDev->pDevData;
+	dev->Duty[Chan] = DutyCycle < 0 ? 0 : DutyCycle > 100 ? 100 : DutyCycle;
+	PwmUpdateCompare(dev, Chan);
 	if (dev->bStarted)
 	{
-#if defined(NRF54H20_XXAA) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
-	dev->pReg->TASKS_DMA.SEQ[0].START = 1;
-#else
-	dev->pReg->TASKS_SEQSTART[0] = 1;
-#endif
+		PwmSequenceStart(dev->pReg, 0);
 	}
-
 	return true;
 }
 
@@ -495,7 +519,7 @@ bool PWMPlay(PwmDev_t *pDev, int Chan, uint32_t Freq, uint32_t Dur)
 
 	uint32_t x = (pDev->Freq / Freq) & 0x7FFF;
 
-	if (dev->Pol[Chan] == PWM_POL_LOW)
+	if (dev->Channel[Chan].Pol == PWM_POL_LOW)
 	{
 		x |= 0x8000;
 	}
@@ -508,11 +532,7 @@ bool PWMPlay(PwmDev_t *pDev, int Chan, uint32_t Freq, uint32_t Dur)
 
 	dev->pReg->SHORTS = PWM_SHORTS_LOOPSDONE_STOP_Msk;
 
-#if defined(NRF54H20_XXAA) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
-	dev->pReg->TASKS_DMA.SEQ[0].START = 1;
-#else
-	dev->pReg->TASKS_SEQSTART[0] = 1;
-#endif
+	PwmSequenceStart(dev->pReg, 0);
 
 	return true;
 }
@@ -520,31 +540,35 @@ bool PWMPlay(PwmDev_t *pDev, int Chan, uint32_t Freq, uint32_t Dur)
 void nRF52PWMIrqHandler(int PwmNo)
 {
 	nRFPwmDev_t *dev = &s_PwmnRFDev[PwmNo];
-	PWM_EVT evt = PWM_EVT_STOPPED;
-	bool bEvt = false;
+	PWM_EVT evt;
 
-	if (dev->pReg->EVENTS_LOOPSDONE == 1)
+	// Each loop starts two sequences. Notify only on the first one after
+	// PWMStart. Leave simultaneous period and stop events pending.
+	if ((dev->pReg->INTEN & PWM_SEQSTARTED_MASK) &&
+		(dev->pReg->EVENTS_SEQSTARTED[0] || dev->pReg->EVENTS_SEQSTARTED[1]))
 	{
+		dev->pReg->INTENCLR = PWM_SEQSTARTED_MASK;
+		dev->pReg->EVENTS_SEQSTARTED[0] = 0;
+		dev->pReg->EVENTS_SEQSTARTED[1] = 0;
 		evt = PWM_EVT_STARTED;
-		bEvt = true;
-		dev->pReg->EVENTS_LOOPSDONE = 0;
 	}
-
-	if (dev->pReg->EVENTS_PWMPERIODEND == 1)
+	else if (dev->pReg->EVENTS_PWMPERIODEND)
 	{
-		evt = PWM_EVT_PERIOD;
-		bEvt = true;
 		dev->pReg->EVENTS_PWMPERIODEND = 0;
+		evt = PWM_EVT_PERIOD;
 	}
-	if (dev->pReg->EVENTS_STOPPED == 1)
+	else if (dev->pReg->EVENTS_STOPPED)
 	{
-		evt = PWM_EVT_STOPPED;
-		bEvt = true;
 		dev->pReg->EVENTS_STOPPED = 0;
 		dev->bStarted = false;
+		evt = PWM_EVT_STOPPED;
+	}
+	else
+	{
+		return;
 	}
 
-	if (bEvt && dev->pDev->pEvtHandler)
+	if (dev->pDev->pEvtHandler)
 	{
 		dev->pDev->pEvtHandler(dev->pDev, evt);
 	}
@@ -552,7 +576,7 @@ void nRF52PWMIrqHandler(int PwmNo)
 
 extern "C" {
 
-#if defined(NRF54H20_XXAA) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(NRF_PWM20_S)
 void PWM20_IRQHandler()
 #else
 void PWM0_IRQHandler()
@@ -562,7 +586,7 @@ void PWM0_IRQHandler()
 }
 
 #ifdef NRF_PWM1
-#if defined(NRF54H20_XXAA) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(NRF_PWM20_S)
 void PWM21_IRQHandler()
 #else
 void PWM1_IRQHandler()
@@ -571,7 +595,7 @@ void PWM1_IRQHandler()
 	nRF52PWMIrqHandler(1);
 }
 
-#if defined(NRF54H20_XXAA) || defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
+#if defined(NRF_PWM20_S)
 void PWM22_IRQHandler()
 #else
 void PWM2_IRQHandler()

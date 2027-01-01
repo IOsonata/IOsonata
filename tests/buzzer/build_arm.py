@@ -16,6 +16,7 @@ includes=[root/'include',root/'ARM/include',root/'ARM/Nordic/include',
           *[x for x in a.mdk.rglob('*') if x.is_dir()]]
 common=['src/audio/buzzer.cpp','src/coredev/timer.cpp',
         'ARM/Nordic/src/pwm_nrfx.cpp','ARM/Nordic/src/iopincfg_nrfx.c',
+        'ARM/Nordic/src/system_clock_nrfx.cpp',
         'ARM/Nordic/src/timer_nrfx.cpp','ARM/Nordic/src/timer_lf_nrfx.cpp',
         'ARM/Nordic/src/timer_hf_nrfx.cpp','ARM/Nordic/nRF52/src/system_nrf52.c',
         'ARM/src/ResetEntry.c','ARM/Nordic/nRF52/nRF52840/lib/src/Vectors_nRF52840.c']

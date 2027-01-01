@@ -1,7 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	shared_intrf_nrfx.cpp
 
-@brief	Shared serial interface dispatch for nRF5x, nRF54L and nRF91 series
+@brief	Shared serial interface dispatch for nRF5x, nRF54L, nRF71 and nRF91 series
 
 UARTE / SPIM / SPIS / TWIM / TWIS on these parts share a single peripheral
 instance and a single interrupt line. This file routes each shared line to the
@@ -44,9 +44,11 @@ SOFTWARE.
 
 #ifdef NRF52840_XXAA
 #define MAX_NB_DEV		4
-#elif defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || defined(NRF71_SERIES)
+#elif defined(NRF71_SERIES)
+#define MAX_NB_DEV		8
+#elif defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA)
 #define MAX_NB_DEV		7
-#elif defined(NRF54L15_XXAA) || defined(NRF54LM20A_XXAA) || defined(NRF54LM20B_XXAA) || defined(NRF71_SERIES)
+#elif defined(NRF54L15_XXAA)
 #define MAX_NB_DEV		5
 #elif defined(NRF91_SERIES)
 #define MAX_NB_DEV		4
@@ -162,6 +164,17 @@ void SERIAL24_IRQHandler(void)
 		g_SharedIntrf[6].Handler(6, g_SharedIntrf[6].pIntrf);
 	}
 	NVIC_ClearPendingIRQ(SERIAL24_IRQn);
+}
+#endif
+#if defined(NRF71_SERIES)
+// SERIAL01 is shared by SPIM01 and SPIS01 only.
+void SERIAL01_IRQHandler(void)
+{
+	if (g_SharedIntrf[7].pIntrf != NULL)
+	{
+		g_SharedIntrf[7].Handler(7, g_SharedIntrf[7].pIntrf);
+	}
+	NVIC_ClearPendingIRQ(SERIAL01_IRQn);
 }
 #endif
 #endif

@@ -91,7 +91,21 @@ extern "C" int init(unsigned bus, unsigned dev, unsigned dma, unsigned irq)
 	cfg.DummyByte = 0xA5; cfg.ChipSel = SPICSEL_AUTO;
 	return SPIInit(&spi, &cfg);
 }
-extern "C" void isr(unsigned bus, unsigned dev) { g_SharedIntrf[dev].Handler(dev, intrf(bus)); }
+extern "C" void isr(unsigned bus, unsigned dev)
+{
+#if defined(NRF71_SERIES)
+	if (dev == 7)
+	{
+		SERIAL01_IRQHandler();
+	}
+	else
+	{
+		SERIAL30_IRQHandler();
+	}
+#else
+	g_SharedIntrf[dev].Handler(dev, intrf(bus));
+#endif
+}
 extern "C" int tx(unsigned bus, unsigned length) { return DeviceIntrfTx(intrf(bus), bus ? 0 : 0x22, buffer, length); }
 extern "C" int rx(unsigned bus, unsigned length) { return DeviceIntrfRx(intrf(bus), bus ? 0 : 0x22, buffer, length); }
 extern "C" int read_reg(unsigned bus, unsigned length)
@@ -124,7 +138,7 @@ extern "C" const unsigned dma_max = NRFX_SPI_DMA_MAXCNT;
 
 // Export offsets from the real MDK instead of hand-written register layouts.
 #define OFS(type, field) offsetof(type, field)
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 #define SPIM_EV_ENDRX	EVENTS_DMA.RX.END
 #define SPIM_EV_ENDTX	EVENTS_DMA.TX.END
 #define TWIM_TK_STARTRX	TASKS_DMA.RX.START

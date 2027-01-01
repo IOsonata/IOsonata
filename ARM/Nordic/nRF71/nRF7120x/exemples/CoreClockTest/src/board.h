@@ -52,7 +52,19 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define UART_TX_PIN			0
 #define UART_TX_PINOP		1
 
-// Test core oscillator selection. Shared HFXO ownership has its own test.
+// Select 64000000, 128000000 or 256000000 Hz for CoreClockTest.
+#ifndef CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ
+#define CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ	256000000UL
+#endif
+
+#define MCUOSC	{ \
+	{ OSC_TYPE_XTAL, 64000000, 20, 0 }, \
+	{ OSC_TYPE_XTAL, 32768, 20, 140 }, \
+	false, \
+	0, \
+	CORE_CLOCK_TEST_EXPECTED_STARTUP_HZ \
+}
+
 #define CLOCK_DEMO_IRQ_PRIORITY 1
 
 // UART interrupts are enabled by the shared test; this board uses EasyDMA.

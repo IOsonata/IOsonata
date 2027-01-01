@@ -107,22 +107,33 @@ shared core power and clock implementation for both build targets.
 
 ## nRF7120 power and clock port (0.14)
 
-The nRF7120 uses the shared Nordic clock code (`system_clock_nrfx.cpp`) and
-the shared power code (`system_power_nrfx.cpp`) with the nRF54L style CLOCK,
-GRTC and REGULATORS blocks. The library provides the counted HF and LF clock
-requests, `SystemPowerModeSet`, `SystemSleep` (Standby with a timer or pin
-wake), System OFF with wake pins and the retention registers.
+The nRF7120E application core uses the nRF54L startup sequence for the PLL
+and instruction cache. `g_McuOsc.CoreFreq` selects 64, 128 or 256 MHz at boot.
+Zero and `UINT32_MAX` select 256 MHz. A request below the retained PLL setting
+writes the lower setting and resets the CPU. Use the same selection in a
+bootloader and its application to avoid repeated resets. The CPU stays at
+the boot frequency during normal operation. PCLK0 is fixed at 16 MHz.
 
-RAM retention is not configured. The MEMCONF block has RET and RET2 registers,
-but the size of a retention block is not documented for this part, so System
-OFF keeps the reset state and `SystemRamRetain` returns false. The DK button
-GPIOTE mapping is not confirmed either, so the CorePowerTest board.h has no
-wake button and the test wakes from Standby with its timer.
+After factory trim, `SystemOscInit` sets the load of a stopped 32.768 kHz
+crystal from `g_McuOsc.LowPwrOsc.LoadCap` in tenths of a pF. The DK uses
+14 pF. The shared Nordic clock code counts HF and LF requests independently.
+`SystemCoreClockUpdate` reads `PLL.CURRENTFREQ` and updates both delay factors
+with `CalcDelayFactor`. The initial estimates use six cycles per microsecond
+loop iteration and three per nanosecond loop iteration. The rates at 64 and
+256 MHz still need measurement on the DK.
 
-CoreClockTest, CorePowerTest and TimerTest are in
-[nRF7120x/exemples](../ARM/Nordic/nRF71/nRF7120x/exemples/). The library and
-the three tests build in Debug and Release with zero errors and warnings.
-They are not run on hardware.
+`SystemSleep` supports Standby with GRTC or pin wake. System OFF requires
+the last HFXO user to release its request. The shared Nordic power code
+provides two GPREGRET bytes and applies the RAM sections requested through
+`SystemRamRetain` to both `MEMCONF.POWER[0].RET` and `RET2` at System OFF.
+Nordic nrfx v4.7.1 defines 32 sections of 32 KiB. The port reads the RAM
+size from FICR and uses the nRF7120 memory map if the field is unspecified.
+Of the 1016 KiB of usable RAM, 24 KiB fall in section 31. Only the nRF54L
+code changes the VPR retention setting.
+
+The [managed examples](../../ARM/Nordic/nRF71/nRF7120x/exemples/) and
+library use `NRF7120E_XXAA`. See the [nRF7120 DK validation procedure](core-clock-power-validation.md#nrf7120-dk)
+for the register tests and outstanding timing, wake and retention checks.
 
 During the SAM D refactor, `system_samd.c` went from 4,466 to
 2,366 bytes at `-Os`, and the SAM D11 `CoreClockTest` Release image from
@@ -402,7 +413,7 @@ of every clock mode. Existing clock code still needs a family-by-family review.
 | --- | --- | --- |
 | nRF52 | Existing dedicated implementation | Preserve SoftDevice/MPSL ownership and tested HFXO requests |
 | nRF53, nRF54L, nRF91 | Existing shared implementation, with per-core restrictions | Verify per-core and SDK configurations |
-| nRF7120 | Shared implementation: Standby, System OFF, wake pins, retention registers; no RAM retention | Build checked; MEMCONF block size and DK button wake mapping to confirm, hardware pending |
+| nRF7120 | Standby, System OFF, wake pins, GPREGRET and RAM retention | Debug and Release builds and register tests passed. DK validation pending. |
 | STM32 L1 | Existing shared implementation | Audit selectors, ready waits and active clock users |
 | STM32 WBA | WBA65I Standby, GPIO wake, reset reason, backup registers and bank-wide SRAM retention on working branch | Validate radio ownership, SRAM bank retention and target build |
 | SAM4E | Reset, Backup mode, wake pins, GPBR; no SRAM retention in Backup | Slow clock and the main clock and PLLA set once in SystemInit from g_McuOsc, with CoreFreq; shared clock requests; hardware validation pending |

@@ -15,14 +15,15 @@ p.add_argument('--chip', action='append', help='MCU define, can be repeated (def
 a = p.parse_args()
 includes = [a.mdk, root/'include', root/'include/coredev', root/'ARM/Nordic/include',
             root/'ARM/include', a.cmsis]
-chips = a.chip or ['NRF9160_XXAA', 'NRF52832_XXAA', 'NRF54L15_XXAA', 'NRF54LM20A_XXAA']
+chips = a.chip or ['NRF9160_XXAA', 'NRF52832_XXAA', 'NRF54L15_XXAA', 'NRF54LM20A_XXAA',
+                   'NRF7120_XXAA', 'NRF7120E_XXAA']
 with tempfile.TemporaryDirectory() as tmp:
     for chip in chips:
         cpu = 'cortex-m4' if chip.startswith('NRF52') else 'cortex-m33'
         flags = [a.cxx, '-std=gnu++17', '-mcpu='+cpu, '-mthumb', '-O1', '-g',
                  '-fno-inline-functions-called-once',
                  '-fno-exceptions', '-fno-rtti', '-ffunction-sections', '-fdata-sections', '-D'+chip]
-        if chip.startswith('NRF54'):
+        if chip.startswith(('NRF54', 'NRF71')):
             flags += ['-DNRF_APPLICATION']
         flags += ['-I'+str(i) for i in includes]
         output = f'{tmp}/{chip}.elf'
