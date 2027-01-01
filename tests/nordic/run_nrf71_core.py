@@ -68,7 +68,8 @@ class Board:
         self.cpu.hook_add(UC_HOOK_INTR, semihost)
         # Model peripherals and reset only. In Unicorn 2.1.4, a write hook
         # on NVIC priority bytes can disturb subsequent Thumb IT execution.
-        self.cpu.hook_add(UC_HOOK_MEM_WRITE, self.event, begin=0x40000000, end=0x5FFFFFFF)
+        self.peripheral_hook = self.cpu.hook_add(UC_HOOK_MEM_WRITE, self.event,
+                                                 begin=0x40000000, end=0x5FFFFFFF)
         self.cpu.hook_add(UC_HOOK_MEM_WRITE, self.event, begin=AIRCR, end=AIRCR)
 
     def read(self, addr):
