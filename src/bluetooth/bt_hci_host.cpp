@@ -56,6 +56,9 @@ SOFTWARE.
 
 // Advertising remains optional in a host used only as a central.
 extern void BtAdvHciStopped(void) __attribute__((weak));
+// GAP owns an outgoing attempt; peripheral events must not release it.
+extern void BtGapHciConnectComplete(BtHciDevice_t *pDev, uint8_t Status,
+	uint8_t Role) __attribute__((weak));
 // Raw send on set 0 ended. Returns true when the event belongs to it.
 extern bool BtAdvHciRawDone(uint8_t Status) __attribute__((weak));
 
@@ -446,12 +449,16 @@ void BtHciProcessLeEvent(BtHciDevice_t * const pDev, BtHciLeEvtPacket_t *pLeEvtP
 					break;
 				}
 				BtHciLeEvtConnComplete_t *p = (BtHciLeEvtConnComplete_t*)pLeEvtPkt->Data;
+				if (BtGapHciConnectComplete != nullptr)
+				{
+					BtGapHciConnectComplete(pDev, p->Status, p->Role);
+				}
 				if (p->Status != 0)
 				{
 					SysLogPrintf(SysLogGet(),
 							 "HCI: LE Connection Complete failed status=0x%02x\r\n",
 							 (unsigned)p->Status);
-					if (pDev->ConnectFailed != nullptr)
+					if (p->Status != BT_HCI_ERR_ADV_TIMEOUT && pDev->ConnectFailed != nullptr)
 					{
 						pDev->ConnectFailed();
 					}
@@ -587,6 +594,10 @@ void BtHciProcessLeEvent(BtHciDevice_t * const pDev, BtHciLeEvtPacket_t *pLeEvtP
 					break;
 				}
 				BtHciLeEvtEnhConnComplete_t *p = (BtHciLeEvtEnhConnComplete_t*)pLeEvtPkt->Data;
+				if (BtGapHciConnectComplete != nullptr)
+				{
+					BtGapHciConnectComplete(pDev, p->Status, p->Role);
+				}
 
 //				DEBUG_PRINTF("BT_HCI_EVT_LE_ENHANCED_CONN_COMPLETE : hdl %x, role:%d\n", p->ConnHdl, p->Role);
 
@@ -595,7 +606,7 @@ void BtHciProcessLeEvent(BtHciDevice_t * const pDev, BtHciLeEvtPacket_t *pLeEvtP
 					SysLogPrintf(SysLogGet(),
 							 "HCI: LE Enhanced Connection Complete failed status=0x%02x\r\n",
 							 (unsigned)p->Status);
-					if (pDev->ConnectFailed != nullptr)
+					if (p->Status != BT_HCI_ERR_ADV_TIMEOUT && pDev->ConnectFailed != nullptr)
 					{
 						pDev->ConnectFailed();
 					}

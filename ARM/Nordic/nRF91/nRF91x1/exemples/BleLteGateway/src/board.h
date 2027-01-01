@@ -172,6 +172,11 @@ SOFTWARE.
 #define GATEWAY_GATT_NAME "BlueIOThingy"
 #endif
 #define GATEWAY_GATT_RETRY_MS 30000U
+// GAP cancels an unanswered connection attempt before another can start.
+// Zero keeps an unlimited attempt. Discovery has a separate timeout below.
+#ifndef GATEWAY_GATT_CONNECT_TIMEOUT_SEC
+#define GATEWAY_GATT_CONNECT_TIMEOUT_SEC 45U
+#endif
 #define GATEWAY_GATT_SETUP_MS 45000U
 #define GATEWAY_SCAN_INTERVAL_MS	200
 #define GATEWAY_SCAN_WINDOW_MS	50

@@ -254,7 +254,7 @@ static BtGapScanCfg_t s_ScanCfg = {
 		.Phy = BT_GAP_PHY_1MBITS,
 		.Interval = GATEWAY_SCAN_INTERVAL_MS,
 		.Duration = GATEWAY_SCAN_WINDOW_MS,
-		.Timeout = 0,
+		.Timeout = GATEWAY_GATT_CONNECT_TIMEOUT_SEC,
 	},
 };
 static const LteCfg_t s_LteCfg = {
@@ -299,6 +299,13 @@ static uint32_t s_Oversized;
 static uint32_t s_SendMask;
 static bool s_ReadSignal;
 static char s_Signal[16];
+
+// Supply the existing BLE timeout clock. The stack owns initiation and GATT
+// transaction timeouts; the BLE maintenance trigger already wakes every second.
+uint32_t BtGattMsTick(void)
+{
+	return TimerGetMilisecond(&s_Timer);
+}
 
 // Called by timer/socket interrupts and application code. A queue refusal
 // leaves the pending bits intact; AppCheckStatus retries the submission.

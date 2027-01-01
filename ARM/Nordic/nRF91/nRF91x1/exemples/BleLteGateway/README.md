@@ -68,6 +68,7 @@ the shared PMIC.
 | `GATEWAY_MAX_REPORTS` | `16` | Total records: one per address/type/company for advertisements, one per address/type/characteristic for notifications. |
 | `GATEWAY_COMPANY_ID` | `0x0177` | Manufacturer advertisement filter; `-1` accepts any company. |
 | `GATEWAY_GATT_MAX_PEERS` | `2` | Simultaneous GATT sensor connections, configurable from 1 to 4. |
+| `GATEWAY_GATT_CONNECT_TIMEOUT_SEC` | `45` | GAP initiation timeout in seconds; `0` leaves it unlimited. |
 | `GATEWAY_GATT_SERVICE` | `0x0200` | Environmental service identifier used for discovery. |
 | `GATEWAY_GATT_CHARACTERISTICS` | `{0x0201, 0x0202, 0x0203}` | Temperature, pressure and humidity notification identifiers. |
 | `GATEWAY_GATT_NAME` | `"BlueIOThingy"` | Exact advertised name selecting a GATT peer; `""` disables name selection. |
@@ -106,10 +107,26 @@ or discovery/setup timeout disconnects that peer. Other links keep running.
 A disconnected peer may be retried after 30 seconds and a new matching report.
 
 Connection initiation follows the existing `BtGapConnect()` completion/failure
-callbacks. The current public GAP API has no cancellation operation: if a selected
-sensor disappears while a connection is pending, keep it powered and in range
-or reset the gateway to abandon that attempt. The 45-second setup timeout starts
-**after connection**, and covers discovery and subscription only.
+callbacks. `GATEWAY_GATT_CONNECT_TIMEOUT_SEC` in `board.h` defaults to 45 seconds;
+0 leaves initiation unlimited. The example passes this through the existing
+`BtGapScanCfg_t.Param.Timeout` and supplies `BtGattMsTick()` from its timer.
+The one-second BLE maintenance trigger wakes the existing status checks.
+Rebuild the matching nRF91x1 library as well as the example to include the GAP
+change. HciController already dispatches the standard cancellation command.
+
+GAP owns the pending attempt and sends LE Create Connection Cancel on expiry.
+It waits for the controller's terminal connection event before reporting failure
+and permitting another attempt. The gateway's failure callback then resumes
+scanning; a fresh matching report can retry the sensor after 30 seconds.
+A connection that succeeds during cancellation proceeds through normal discovery.
+Other established links remain active. A rejected cancel is logged and retried
+at most once per second; a controller that stops responding still needs separate
+HCI recovery.
+
+The 45-second `GATEWAY_GATT_SETUP_MS` timeout starts **after connection** and
+covers discovery and subscription. The 4000 ms connection parameter is link
+supervision, independent of both timeouts. Cancellation state and controller
+commands stay in the BLE stack; the example only configures the timeout and clock.
 
 ## Test with existing BLE examples
 
@@ -266,9 +283,18 @@ maintenance timer remain active.
 4. Turn one connected peripheral off. Confirm other active sources keep
    reporting; restore it and check discovery/subscription after the retry
    interval. Send new UART input after subscription resumes.
-5. Interrupt LTE service and restore it. Check that recent readings resume,
+5. Remove a selected GATT peripheral while `GATT connecting` is still pending.
+   After about 45 seconds, expect an HCI connection failure with status `0x02`
+   and `GATT connection failed`. GAP logs that it is waiting for cancellation
+   if the terminal event has not yet arrived. Scanning must resume without a
+   gateway reset.
+   Restore the peripheral after the 30-second retry interval and verify a new
+   connection and notifications. If connection completed before removal, this
+   tests link supervision instead; repeat to exercise the pending attempt.
+   Keep a second source active and confirm it continues reporting.
+6. Interrupt LTE service and restore it. Check that recent readings resume,
    expired readings are omitted and failed RSRP queries show `unavailable`.
-6. Run both BLE paths through repeated LTE sends while watching the controller
+7. Run both BLE paths through repeated LTE sends while watching the controller
    and application logs for UART/HCI errors and unexpected resets.
 
 ## Host checks
@@ -288,3 +314,10 @@ and matching Debug/Release library paths are checked as well.
 
 These checks do not establish firmware-link, radio, USB, power or over-the-air
 results. IOcomposer builds and the bench checks above remain required.
+
+Pending-connection regression coverage also runs with the real GAP and HCI
+parser in `tests/bluetooth/host/bt_gap_connect_test.cpp`. It checks terminal-event
+ordering, legacy/enhanced completion events, rejected commands, cancellation
+races, callback restart, clock rollover and unrelated links. The ESP32-C6 central
+host test exercises the shared `BtAppCheckStatus()` path through the existing
+completion callbacks. These host checks do not replace the bench checks above.

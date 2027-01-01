@@ -13,6 +13,8 @@
 #include "bluetooth/bt_hci.h"
 #include "bluetooth/bt_gap.h"
 #include "bluetooth/bt_app.h"
+#include "bluetooth/bt_gatt.h"
+
 
 static BtHciDevice_t *s_pController;
 
@@ -696,6 +698,11 @@ int main()
 	}
 
 	std::printf("GAP HCI host tests: PASS (%d checks)\n", s_Checks);
+	return 0;
+}
+
+uint32_t BtGattMsTick(void)
+{
 	return 0;
 }
 

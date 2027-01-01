@@ -26,6 +26,7 @@ Copyright (c) 2024 I-SYST inc. All rights reserved.
 #include "bluetooth/bt_app.h"
 #include "bluetooth/bt_hci.h"
 #include "bluetooth/bt_gap.h"
+#include "bluetooth/bt_gatt.h"
 #include "bluetooth/bt_smp.h"
 #include "syslog.h"
 
@@ -118,6 +119,72 @@ typedef struct {
 
 BtGapScanParam_t s_ScanParams;
 static bool s_bScanFilterDup = false;
+
+// One controller can initiate only one connection at a time. This procedure
+// has no connection handle until the controller reports success.
+enum BT_GAP_CONNECT_STATE {
+	BT_GAP_CONNECT_IDLE,
+	BT_GAP_CONNECT_STARTING,
+	BT_GAP_CONNECT_WAITING,
+	BT_GAP_CONNECT_CANCELING,
+};
+
+static BT_GAP_CONNECT_STATE s_ConnectState;
+static BtHciDevice_t *s_pConnectDev;
+static uint32_t s_ConnectSequence;
+static uint32_t s_ConnectStartMs;
+static uint32_t s_ConnectTimeoutMs;
+
+// Internal host hooks. Completion is processed before the application callback,
+// so that callback may request the next connection without owning GAP state.
+void BtGapHciConnectComplete(BtHciDevice_t *pDev, uint8_t Status, uint8_t Role)
+{
+	if (pDev == s_pConnectDev && Status != BT_HCI_ERR_ADV_TIMEOUT &&
+		(Status != BT_HCI_SUCCESS || Role == BT_CONN_ROLE_CENTRAL))
+	{
+		s_ConnectState = BT_GAP_CONNECT_IDLE;
+		s_pConnectDev = nullptr;
+	}
+}
+
+void BtGapHciConnectCheckStatus(void)
+{
+	uint32_t sequence;
+	uint8_t status;
+
+	if (s_ConnectState != BT_GAP_CONNECT_WAITING || s_ConnectTimeoutMs == 0 ||
+		(uint32_t)(BtGattMsTick() - s_ConnectStartMs) < s_ConnectTimeoutMs)
+	{
+		return;
+	}
+
+	sequence = s_ConnectSequence;
+	s_ConnectState = BT_GAP_CONNECT_CANCELING;
+	status = BtHciCommand(s_pConnectDev, BT_HCI_CMD_CTLR_CREATE_CONN_CANCEL,
+		nullptr, 0, nullptr, 0);
+	// A transport may deliver the terminal event while waiting for the command
+	// response. Its callback may even start another attempt. Do not overwrite it.
+	if (sequence != s_ConnectSequence || s_ConnectState != BT_GAP_CONNECT_CANCELING)
+	{
+		return;
+	}
+	if (status != BT_HCI_SUCCESS)
+	{
+		// Busy transport or controller: retain ownership and retry at most once
+		// a second. In particular, Command Disallowed can race with success.
+		s_ConnectStartMs = BtGattMsTick();
+		s_ConnectTimeoutMs = 1000;
+		s_ConnectState = BT_GAP_CONNECT_WAITING;
+		SysLogPrintf(SysLogGet(), "GAP connection cancel failed status=0x%02x; retrying\r\n",
+			(unsigned)status);
+	}
+	else
+	{
+		// Command Complete only acknowledges cancellation. Wait for the LE
+		// Connection Complete event before reporting failure or starting again.
+		SysLogPrintf(SysLogGet(), "GAP connection timed out; waiting for cancellation\r\n");
+	}
+}
 
 static inline void BtGapWr16(uint8_t *p, uint16_t v)
 {
@@ -330,13 +397,28 @@ bool BtGapScanNext(uint8_t * const pBuff, uint16_t Len)
 
 bool BtGapConnect(BtGapPeerAddr_t * const pPeerAddr, BtGapConnParams_t * const pConnParam)
 {
+	BtHciDevice_t *pDev;
+	BtHciLeExtCreateConn1_t p = {};
+	uint16_t connIntervalMin;
+	uint16_t connIntervalMax;
+	uint16_t supTimeout;
+	uint16_t scanInterval;
+	uint16_t scanWindow;
+	uint32_t sequence;
+	uint8_t ownAddrType;
+	uint8_t res;
+
+	if (s_ConnectState != BT_GAP_CONNECT_IDLE)
+	{
+		return false;
+	}
 	if (pPeerAddr == nullptr || pConnParam == nullptr)
 	{
 		SysLogPrintf(SysLogGet(), "GAP connect: missing parameters\r\n");
 		return false;
 	}
 
-	BtHciDevice_t *pDev = BtGapHciDev();
+	pDev = BtGapHciDev();
 	if (pDev == nullptr)
 	{
 		SysLogPrintf(SysLogGet(), "GAP connect: HCI unavailable\r\n");
@@ -351,9 +433,9 @@ bool BtGapConnect(BtGapPeerAddr_t * const pPeerAddr, BtGapConnParams_t * const p
 		return false;
 	}
 
-	uint16_t connIntervalMin = mSecTo1_25(pConnParam->IntervalMin);
-	uint16_t connIntervalMax = mSecTo1_25(pConnParam->IntervalMax);
-	uint16_t supTimeout      = (uint16_t)(pConnParam->Timeout / 10);
+	connIntervalMin = mSecTo1_25(pConnParam->IntervalMin);
+	connIntervalMax = mSecTo1_25(pConnParam->IntervalMax);
+	supTimeout = (uint16_t)(pConnParam->Timeout / 10);
 
 	if (BtGapCreateConnParamValid(connIntervalMin, connIntervalMax,
 								  pConnParam->Latency, supTimeout) == false)
@@ -365,16 +447,22 @@ bool BtGapConnect(BtGapPeerAddr_t * const pPeerAddr, BtGapConnParams_t * const p
 	// Extended scanning is already selected by BtGapScanInit. Bluetooth HCI
 	// forbids mixing it with the legacy LE Create Connection command.
 	// This implementation initiates on the same single primary scan PHY.
-	BtHciLeExtCreateConn1_t p = {};
-	uint16_t scanInterval = mSecTo0_625(s_ScanParams.Interval);
-	uint16_t scanWindow = mSecTo0_625(s_ScanParams.Duration);
+	scanInterval = mSecTo0_625(s_ScanParams.Interval);
+	scanWindow = mSecTo0_625(s_ScanParams.Duration);
 	BtGapClampScanParams(&scanInterval, &scanWindow);
 	p.FilterPolicy = 0;
 	p.PeerAddrType = pPeerAddr->Type;
 	memcpy(p.PeerAddr, pPeerAddr->Addr, sizeof(p.PeerAddr));
-	uint8_t ownAddrType = BtGapResolveOwnAddr(pDev);
+	// Reserve initiation before the first command, but only cancel after the
+	// create command's status has accepted the procedure.
+	sequence = ++s_ConnectSequence;
+	s_pConnectDev = pDev;
+	s_ConnectState = BT_GAP_CONNECT_STARTING;
+	ownAddrType = BtGapResolveOwnAddr(pDev);
 	if (ownAddrType == 0xFF)
 	{
+		s_ConnectState = BT_GAP_CONNECT_IDLE;
+		s_pConnectDev = nullptr;
 		SysLogPrintf(SysLogGet(), "GAP connect: local address unavailable\r\n");
 		return false;
 	}
@@ -389,8 +477,22 @@ bool BtGapConnect(BtGapPeerAddr_t * const pPeerAddr, BtGapConnParams_t * const p
 	BtGapWr16(p.MinCeLength, 0);
 	BtGapWr16(p.MaxCeLength, 0);
 
-	uint8_t res = BtHciCommand(pDev, BT_HCI_CMD_CTLR_EXT_CREATE_CONN,
-							  &p, sizeof(p), NULL, 0);
+	// The scan configuration also supplies the initiation timeout, as on the
+	// SoftDevice port. Zero keeps an unlimited attempt. Avoid seconds-to-ms
+	// overflow; the millisecond clock and status checks are shared with GATT.
+	s_ConnectTimeoutMs = s_ScanParams.Timeout > INT32_MAX / 1000U ?
+		INT32_MAX : s_ScanParams.Timeout * 1000U;
+	s_ConnectStartMs = BtGattMsTick();
+	res = BtHciCommand(pDev, BT_HCI_CMD_CTLR_EXT_CREATE_CONN,
+		&p, sizeof(p), nullptr, 0);
+	if (sequence == s_ConnectSequence && s_ConnectState == BT_GAP_CONNECT_STARTING)
+	{
+		s_ConnectState = res == BT_HCI_SUCCESS ? BT_GAP_CONNECT_WAITING : BT_GAP_CONNECT_IDLE;
+		if (res != BT_HCI_SUCCESS)
+		{
+			s_pConnectDev = nullptr;
+		}
+	}
 	if (res != 0)
 	{
 		SysLogPrintf(SysLogGet(), "GAP: LE Extended Create Connection failed, status=0x%02x\r\n",

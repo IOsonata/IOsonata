@@ -57,6 +57,17 @@ These source names are under `src/bluetooth/`. Generic security obtains
 cryptographic operations through the existing crypto-engine interfaces.
 Vendor-host ports retain their vendor pairing and storage integration.
 
+The HCI GAP layer also owns the single pending outgoing connection procedure.
+`BtGapConnect()` uses the scan configuration's `Param.Timeout` in seconds as
+its initiation limit (0: unlimited), independently of link supervision. It reads
+the existing `BtGattMsTick()` clock and checks expiry from `BtAppCheckStatus()`;
+the port/application supplies a running clock and regular wakes. On expiry GAP
+sends LE Create Connection Cancel, retains ownership through Command Complete,
+and releases it only on the terminal LE connection event. The existing connected
+or connect-failed callback then reports the result. No application cancellation
+state or new callback is required. This behavior belongs to the generic HCI
+host; vendor-host adapters continue to use their own connection procedures.
+
 ## Per-link state
 
 `BtDevice_t` and the peer pool represent remote links. Connection handles

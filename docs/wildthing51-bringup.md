@@ -240,10 +240,23 @@ and BLE library configuration.
 See the gateway README's [existing-example test instructions](../ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/README.md#test-with-existing-ble-examples)
 for the source links and optional BlueIOThingy GATT checks.
 
-The existing GAP API cannot cancel a pending connection attempt. Keep the
-selected GATT peripheral powered and in range while it connects; reset the
-gateway if that attempt remains pending. Test removal after notifications have
-been enabled. The gateway README describes the other current limits.
+Pending GATT connection attempts now have a 45-second timeout, selected by
+`GATEWAY_GATT_CONNECT_TIMEOUT_SEC` in the gateway's `board.h` (0: unlimited).
+GAP sends LE Create Connection Cancel and retains the pending procedure until
+the controller's terminal connection event. The existing failure callback resumes
+scanning and applies the 30-second sensor retry interval. A connection that wins
+the cancellation race is handled normally; established links are not disconnected.
+The example supplies the timeout clock from its existing timer and leaves
+connection/cancellation handling inside the BLE stack.
+
+Host regression checks cover the GAP/HCI event ordering, cancellation retries,
+legacy and enhanced completion events, clock rollover and the shared host status
+path. WildThing51 hardware confirmation remains pending: remove a peripheral
+while `GATT connecting` is still pending, verify timeout/failure followed by scan
+recovery without reset, then restore it and check notifications after retry.
+Keep another source active to check that it continues reporting. The gateway
+README gives the expected logs and distinguishes this from removal after a
+connection has already succeeded. The LteUdp hardware result above is unchanged.
 
 ## GNSS asset tracker
 

@@ -21,7 +21,8 @@ Data all come from the controller over HCI, so nothing here names an MCU.
 The host has no timer of its own. The SMP and GATT transaction timeouts read
 BtSmpMsTick and BtGattMsTick, whose library defaults return 0 and leave the
 timeouts inert; a controller port (the SoftDevice Controller port does) or
-the application defines them from a timer it has. The once a second work of
+the application defines them from a timer it has. GAP initiation also uses
+BtGattMsTick and is checked by BtAppCheckStatus. The once a second work of
 a link (indication timeout, pairing timeout, bond save retry) runs from
 BtAppCheckStatus.
 
@@ -145,6 +146,7 @@ static struct {
 
 // A connection/init event must not force the optional scan object into the image.
 extern void BtScanEnded(void) __attribute__((weak));
+extern void BtGapHciConnectCheckStatus(void) __attribute__((weak));
 
 void BtAppEvtHandler(BtHciDevice_t * const pDev, uint32_t Evt);
 void BtAppConnected(uint16_t ConnHdl, uint8_t Role, uint8_t AddrType, uint8_t PeerAddr[6]);
@@ -333,6 +335,10 @@ void BtAppCheckStatus(void)
 	uint32_t ms;
 
 	BtHciCtlrCheckStatus();
+	if (BtGapHciConnectCheckStatus != nullptr)
+	{
+		BtGapHciConnectCheckStatus();
+	}
 	if (BtHciTxCheckStatus)
 	{
 		BtHciTxCheckStatus(&s_BtHciDev);

@@ -461,7 +461,17 @@ void BtGapServiceInit(void);//BtGattSrvc_t * const pSrvc);
 void BtGapSetDevName(const char *pName);
 void BtGapSetAppearance(uint16_t Val);
 void BtGapSetPreferedConnParam(BtGattPreferedConnParams_t *pVal);
-bool BtGapConnect(BtGapPeerAddr_t * const pPeerAddr, BtGapConnParams_t * const pConnParam);//, BtGapScanParam_t * const pScanParam);
+/**
+ * @brief Start an outgoing connection using the configured scan parameters.
+ *
+ * On the HCI host, Param.Timeout from BtGapScanInit bounds initiation in
+ * seconds (0: unlimited). This uses BtGattMsTick and BtAppCheckStatus; provide
+ * a running clock and regular status checks as for GATT timeouts. A pending
+ * attempt, including cancellation awaiting its terminal event, rejects another
+ * request. Completion uses the existing connected/connect-failed callbacks.
+ * pConnParam->Timeout is the established link's supervision timeout in ms.
+ */
+bool BtGapConnect(BtGapPeerAddr_t * const pPeerAddr, BtGapConnParams_t * const pConnParam);
 bool BtGapScanInit(BtGapScanCfg_t * const pCfg);
 bool BtGapScanStart(uint8_t * const pBuff, uint16_t Len);
 bool BtGapScanNext(uint8_t * const pBuff, uint16_t Len);

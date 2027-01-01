@@ -136,7 +136,7 @@ bool BtAppInit(const BtAppCfg_t *Cfg)
 bool BtAppConnInit() { return Step("conn"); }
 bool BtAppScanInit(BtGapScanCfg_t *Cfg)
 {
-	assert(Cfg->Param.Phy == BT_GAP_PHY_1MBITS && Cfg->Param.Timeout == 0);
+	assert(Cfg->Param.Phy == BT_GAP_PHY_1MBITS && Cfg->Param.Timeout == GATEWAY_GATT_CONNECT_TIMEOUT_SEC);
 	return Step("scan-init");
 }
 bool BtGapScanStart(uint8_t *, uint16_t) { return Step("scan-start"); }
@@ -264,6 +264,7 @@ static void Reset()
 	console.clear();
 	failAt.clear();
 	nowMs = 1000;
+	assert(BtGattMsTick() == nowMs);
 	openDelayMs = 0;
 	txResult = -1;
 	registered = false;
