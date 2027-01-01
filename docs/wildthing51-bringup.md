@@ -157,8 +157,10 @@ service/characteristic identifiers are configurable in the example's `board.h`.
 See [BleLteGateway/README.md](../ARM/Nordic/nRF91/nRF91x1/exemples/BleLteGateway/README.md)
 for both firmware builds, pin assignments, packet format, limits and bench
 checks. Host tests cover both BLE paths, two peers, PMIC options, retry/expiry
-handling and the managed project. Firmware builds and WildThing51 gateway
-hardware validation remain to be performed.
+handling and the managed project. The maintainer has reported a successful
+BleLteGateway firmware build; its ELF sizes are recorded under
+[Validation](#bleltegateway-firmware-build-reported-2027-01-02). WildThing51
+gateway hardware validation remains pending.
 
 ### Next bench test after LteUdp
 
@@ -371,9 +373,10 @@ References:
   Run `python3 tests/nordic/run_asset_tracker.py`. The 2026-12-29 run used
   sdk-nrfxlib public headers from `17f4b2d128bb01358a0727e0126b580cf7e56d53`.
 
-These host checks do not constitute firmware links or power measurements.
-The maintainer's LteUdp board observations are recorded below. BleLteGateway
-firmware builds and simultaneous BLE/LTE hardware validation remain pending.
+These host checks are separate from the maintainer's firmware and board results
+below. LteUdp has a recorded board pass and BleLteGateway now has a recorded
+firmware build pass. Simultaneous BLE/LTE operation and the pending-connection
+cancellation still require gateway hardware validation.
 
 ### LTE UDP board capture reported 2026-12-28
 
@@ -424,3 +427,52 @@ not a supply-current measurement. Application/library revisions and the build
 configuration are not shown in the capture. This result applies to LteUdp;
 BleLteGateway still needs its own hardware test.
 
+### BleLteGateway firmware build reported 2027-01-02
+
+**Maintainer-reported result: PASS for the supplied build.** The managed Arm
+build produced `BleLteGateway.elf` and completed its GNU size step:
+
+```text
+arm-none-eabi-size --format=berkeley "BleLteGateway.elf"
+
+   text    data     bss     dec     hex  filename
+ 173362    2184   85184  260730   3fa7a  BleLteGateway.elf
+
+Finished building: BleLteGateway.siz
+```
+
+| ELF accounting | Bytes | KiB |
+| --- | ---: | ---: |
+| Text + initialized data | 175546 | 171.4 |
+| Static RAM, data + BSS | 87368 | 85.3 |
+
+The raw `dec` column is text + data + BSS. Static RAM here is section accounting,
+not a measurement of runtime stack use or total RAM headroom.
+
+The excerpt does not identify Debug/Release, the board-selection symbol or the
+application/library revisions. It records one successful firmware build in the
+WildThing51 bring-up work; it does not establish both configurations or a
+Thingy:91 X firmware build. BLE scanning, notifications, cancellation, LTE
+forwarding and power behavior still need observation on the board.
+
+### Remaining bring-up work
+
+The branch contains the board selections, optional local PMIC initialization,
+LteAtClient, BleLteGateway, AssetTracker and the fix for canceling pending GAP
+connections.
+The following results or integration work remain outstanding:
+
+| Area | Remaining work |
+| --- | --- |
+| BleLteGateway on WildThing51 | Run HciController on the nRF52840 and the gateway on the nRF9151. Verify TPHSensorTag advertisement forwarding, UartBleDemo or BlueIOThingy notifications, two active peers, repeated LTE sends and recovery after LTE loss. |
+| Pending BLE connection | Remove a peripheral while initiation is pending. Verify cancellation after about 45 seconds, scan recovery without reset, retry when the peer returns, and continued operation of established links. The GAP/HCI host regressions already pass. |
+| LteAtClient | Record a managed firmware build and board results for short AT commands with CR/LF/CRLF, complete replies and registration notifications through the updated UART libraries. |
+| AssetTracker | Record a managed firmware build, verified broker TLS connection, QoS 1 acknowledgements, GNSS antenna operation and fixes, stale-fix handling, reconnect/modem recovery and sustained LTE/GNSS operation. |
+| Core, peripherals and power | Record the first-test results above for LEDs/button, clocks, timers, sleep/wake, UART and PMIC inspection. Measure the supply during LTE activity and sustained operation; the successful LteUdp capture remains the existing data-path evidence. |
+| Thingy:91 X comparison | Build and run its selected examples, beginning with LteAtClient antenna setup, then compare LTE UDP and GNSS/AssetTracker using the same test conditions. No Thingy board pass is recorded yet. |
+| Thingy:91 X BLE companion | Integrate matching nRF5340 HCI/controller and console-bridge firmware before testing its gateway. This remains implementation work; the stock bridge can already serve the LTE/GNSS/AssetTracker comparison. |
+| Build records | Record matching library/example configuration and revision for subsequent results. The reported gateway build is complete; other configurations and example selections need their own results. |
+
+Battery charging/NTC settings, PMIC interrupt use, low-power tracking and
+persistent offline history are later product work. The current examples retain
+their documented USB bring-up settings and keep a limited number of reports in RAM.

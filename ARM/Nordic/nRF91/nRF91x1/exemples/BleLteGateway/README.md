@@ -297,6 +297,17 @@ maintenance timer remain active.
 7. Run both BLE paths through repeated LTE sends while watching the controller
    and application logs for UART/HCI errors and unexpected resets.
 
+## Reported firmware build
+
+The maintainer reported a successful managed `BleLteGateway.elf` build on
+2027-01-02. GNU size reported text 173362, data 2184 and BSS 85184 bytes:
+171.4 KiB for text + data and 85.3 KiB for data + BSS. The size step completed.
+
+The excerpt does not identify Debug/Release, the board-selection symbol or
+application/library revisions. This records the supplied image's build pass;
+the bench checks above remain pending. See the
+[full build record and remaining work](../../../../../../docs/wildthing51-bringup.md#bleltegateway-firmware-build-reported-2027-01-02).
+
 ## Host checks
 
 From the IOsonata root:
@@ -312,8 +323,8 @@ selections are checked at `-O0` and `-O2` with address and undefined-behavior
 sanitizers. Separate syntax checks use the real nPM1300 header. The project XML
 and matching Debug/Release library paths are checked as well.
 
-These checks do not establish firmware-link, radio, USB, power or over-the-air
-results. IOcomposer builds and the bench checks above remain required.
+These host checks are separate from the reported firmware build above. Radio,
+USB, power and over-the-air results still require the bench checks.
 
 Pending-connection regression coverage also runs with the real GAP and HCI
 parser in `tests/bluetooth/host/bt_gap_connect_test.cpp`. It checks terminal-event
