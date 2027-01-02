@@ -59,6 +59,7 @@ your MCU; controller speed and endpoint limits differ.
 |---|---|
 | nRF52840 | Full-speed native USB; projects listed above |
 | nRF54LM20 | [USBHS guide](usb-nrf54lm20x.md), full/high speed |
+| nRF7120 and nRF7120E | [nRF7120 DK USBHS examples](../ARM/Nordic/nRF71/nRF7120x/exemples/UsbCdcLoopback/), full/high speed |
 | SAM4L | [SAM4L setup](#sam4l), full speed |
 | STM32 L4, H753 and WBA65 | [STM32 USB](../ARM/ST/USB.md) and each target's examples |
 | Renesas RA4M1 | [RA4M1](../ARM/Renesas/RA4/RA4M1/README.md), USBFS |
@@ -836,10 +837,12 @@ guide explains thread priorities, USB work ownership and the hardware checks.
 ## Suspend, reset and reconnect
 
 Keep the queue running (`AppRun()`, the application loop or the USB thread).
-The USB port owns its cable interrupt: VREGUSB on the nRF54LM20, the POWER
-USBDETECTED and USBREMOVED events on the nRF52 (through the SoftDevice SoC
-events when a SoftDevice is enabled, otherwise on the POWER_CLOCK vector it
-shares with the clock). A cable edge queues the process event, which reports
+The USB port handles the VREGUSB interrupt on nRF54LM20 and nRF71. On
+nRF71, the driver waits for both VBUS and the 3.3 V supply before starting
+the PHY. On nRF52, the port receives the POWER USBDETECTED and USBREMOVED
+events through the SoftDevice SoC events when a SoftDevice is enabled.
+Otherwise it shares the POWER_CLOCK vector with the clock driver.
+A cable edge queues the process event, which reports
 the change, runs class work and retries device connection when a board
 started without a cable. On VBUS
 removal, the core calls each device class `Detach()` before reporting the cable

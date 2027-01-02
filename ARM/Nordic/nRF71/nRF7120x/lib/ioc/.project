@@ -256,6 +256,11 @@
 			<locationURI>virtual:/virtual</locationURI>
 		</link>
 		<link>
+			<name>include/usb_ctrlr.h</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/include/usb_ctrlr.h</locationURI>
+		</link>
+		<link>
 			<name>include/utf8.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/utf8.h</locationURI>
@@ -2174,6 +2179,16 @@
 			<name>src/storage/stdfs_littlefs.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/storage/stdfs_littlefs.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/usb/usb_nrf54.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/nRF54/src/usb_nrf54.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/usb/usb_nrf71.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/usb_nrf71.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/usb/usb.cpp</name>

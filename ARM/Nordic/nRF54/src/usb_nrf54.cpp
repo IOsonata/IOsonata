@@ -1,10 +1,10 @@
 /**-------------------------------------------------------------------------
 @file	usb_nrf54.cpp
 
-@brief	USB device controller for Nordic nRF54LM20x USBHS.
+@brief	USBHS device controller for Nordic nRF54LM20x and nRF71.
 
-Direct register implementation for the high-speed USBHS peripheral. The port
-owns VREGUSB, HFCLK24M, the USBHS core and its endpoint DMA/FIFO configuration.
+Both families use the same USBHS wrapper and DWC2 endpoint DMA and FIFOs.
+The nRF71 regulator and 24 MHz clock functions are in usb_nrf71.cpp.
 
 DevNo selects the controller. Every nRF part has exactly one, USB_CTRLR_CNT is
 1, so the entry points validate DevNo and the state stays a singleton. Arraying
@@ -56,7 +56,7 @@ SOFTWARE.
 #include "usb/usb.h"
 
 #ifndef NRF54_USB_TRACE
-#ifdef NDEBUG
+#if defined(NDEBUG) || defined(NRF71_SERIES)
 #define NRF54_USB_TRACE	0
 #else
 #define NRF54_USB_TRACE	1
@@ -134,6 +134,7 @@ static void nRF54UsbTraceFlush(void)
 #endif
 
 
+#if !defined(NRF71_SERIES)
 // Undocumented VREGUSB status register. The events below report the edges and
 // are in the MDK, but the level is not, and something has to answer what the
 // state is at start up before any edge has happened. Offset and bit are as
@@ -141,6 +142,7 @@ static void nRF54UsbTraceFlush(void)
 // that the register is not part of NRF_VREGUSB_Type.
 #define NRFX_USBD_VREGUSB_STATUS_OFS		0x400UL
 #define NRFX_USBD_VREGUSB_STATUS_VBUSDET	(1UL << 2)
+#endif
 
 
 #ifndef USBHSCORE_PRESENT
@@ -349,7 +351,7 @@ static bool s_UsbdRestart;
 static bool s_UsbdDetached;
 
 
-// The nRF54 reports VBUS edges, so retain the resulting level here.
+// VREGUSB reports cable edges. Keep the resulting level for USBHS_IRQHandler.
 static bool s_UsbdVbusLevel = false;
 
 static nRF54UsbdCtrlr_t s_Ctrlr;
@@ -362,6 +364,14 @@ static uint32_t s_Ep0Bounce[(NRF54_USBD_EP0_MPS +
 static uint32_t s_Ep0In[NRF54_USBD_EP0_MPS / sizeof(uint32_t)]
 	__attribute__((aligned(4)));
 static UsbSetupData_t s_Setup;
+
+#if defined(NRF71_SERIES)
+void nRF71UsbVbusInit(void);
+bool nRF71UsbVbusPoll(bool &bRemoved);
+bool nRF71UsbPhyReady(void);
+bool UsbdXtalRequest(void);
+void UsbdXtalRelease(void);
+#endif
 
 
 static bool nRFUsbRegEpXfer(uint8_t EpAddr, uint8_t *pBuffer, uint16_t TotalBytes);
@@ -396,6 +406,7 @@ void nRFUsbEpRegisteredEvent(uint8_t EpAddr, UsbCtrlrEvtType_t Event,
 		pReg->Handler(Event, Length, pReg->pContext);
 }
 
+#if !defined(NRF71_SERIES)
 __attribute__((weak)) bool UsbdXtalRequest(void)
 {
 	// The USBHS PHY runs from the 24 MHz clock, not from the radio crystal.
@@ -425,6 +436,7 @@ __attribute__((weak)) void UsbdXtalRelease(void)
 	// Left running. Other peripherals take this clock without
 	// counting, so stopping one here would stop it under them.
 }
+#endif
 
 
 // A lost PHY clock or failed DMA shutdown must not leave a caller-owned
@@ -449,6 +461,11 @@ static void nRFUsbAbortCore(void)
  */
 static bool UsbdVbusPoll(void)
 {
+#if defined(NRF71_SERIES)
+	bool removed;
+
+	s_UsbdVbusLevel = nRF71UsbVbusPoll(removed);
+#else
 	const bool detected = nrf_vregusb_event_check(NRF_VREGUSB, NRF_VREGUSB_EVENT_VBUS_DETECTED);
 	const bool removed = nrf_vregusb_event_check(NRF_VREGUSB, NRF_VREGUSB_EVENT_VBUS_REMOVED);
 	if (detected)
@@ -463,9 +480,13 @@ static bool UsbdVbusPoll(void)
 			NRFX_USBD_VREGUSB_STATUS_OFS) & NRFX_USBD_VREGUSB_STATUS_VBUSDET) != 0U;
 		USB_TRACE("USB VBUS detected=%lu removed=%lu level=%lu\n",
 			detected, removed, s_UsbdVbusLevel);
-		if (removed && s_Ctrlr.Started)
-			nRFUsbAbortCore();
 	}
+#endif
+	if (removed && s_Ctrlr.Started)
+	{
+		nRFUsbAbortCore();
+	}
+
 	return s_UsbdVbusLevel;
 }
 
@@ -500,7 +521,16 @@ static bool UsbdStartCtrlr(void)
 	NRF_USBHS->TASKS_START = USBHS_TASKS_START_TASKS_START_Trigger;
 
 	// Settle before anything reads a core register
+#if defined(NRF71_SERIES)
+	if (!nRF71UsbPhyReady())
+	{
+		NRF_USBHS->ENABLE = 0;
+		__DSB();
+		return false;
+	}
+#else
 	nrfx_coredep_delay_us(2);
+#endif
 
 	// Keep the pull-up suppressed until UsbCtrlrConnect.
 
@@ -579,6 +609,9 @@ static bool nRFUsbPowerInit(const UsbCtrlrCfg_t *pCfg)
 	// Start the regulator here so VBUS state is available before the native
 	// controller is enabled. The wrapper/core power sequence happens later in
 	// UsbdStart(), before nRFUsbRegStart() reads the DesignWare registers.
+#if defined(NRF71_SERIES)
+	nRF71UsbVbusInit();
+#else
 	nrf_vregusb_event_clear(NRF_VREGUSB, NRF_VREGUSB_EVENT_VBUS_DETECTED);
 	nrf_vregusb_event_clear(NRF_VREGUSB, NRF_VREGUSB_EVENT_VBUS_REMOVED);
 	nrf_vregusb_task_trigger(NRF_VREGUSB, NRF_VREGUSB_TASK_START);
@@ -593,6 +626,7 @@ static bool nRFUsbPowerInit(const UsbCtrlrCfg_t *pCfg)
 	// connects or disconnects.
 	nrf_vregusb_int_enable(NRF_VREGUSB, NRF_VREGUSB_INT_VBUS_DETECTED_MASK |
 										NRF_VREGUSB_INT_VBUS_REMOVED_MASK);
+#endif
 	NVIC_ClearPendingIRQ(VREGUSB_IRQn);
 	NVIC_SetPriority(VREGUSB_IRQn, s_UsbdIntPrio);
 	NVIC_EnableIRQ(VREGUSB_IRQn);
@@ -1494,7 +1528,7 @@ static bool nRFUsbRegHighSpeed(void)
 
 static void nRFUsbRegIntEnable(void)
 {
-	// LM20x routes the DWC2 interrupt directly to USBHS_IRQn. Its wrapper
+	// Both parts route the DWC2 interrupt directly to USBHS_IRQn. The wrapper
 	// has no CORE event or INTEN registers (USBHS_HAS_CORE_EVENT is zero).
 	NRF54_USBD_GAHBCFG |= NRF54_USBD_GAHBCFG_GINT;
 	NVIC_ClearPendingIRQ(USBHS_IRQn);

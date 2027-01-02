@@ -1,14 +1,15 @@
 """ -------------------------------------------------------------------------
 @file   usb_cdc_packet_boundary.py
 
-@brief  USB CDC full-speed packet-boundary loopback regression test
+@brief  USB CDC full-speed and high-speed packet boundary test
 
-The target must run exemples/usb/usb_cdc_loopback.cpp. The test writes a
-sequence of payload sizes around the 64-byte full-speed bulk maximum packet
-size and verifies that each payload is echoed exactly.
+The target must run exemples/usb/usb_cdc_loopback.cpp. The test writes
+payloads near one and two bulk packets and checks every echoed byte.
+Select the packet size for the negotiated bus speed.
 
 @param  --port       CDC serial port
         --baud       CDC line coding value (default 1000000)
+        --mps        Bulk packet size, 64 for full speed or 512 for high speed
         --repeat     Number of complete boundary-size cycles (default 100)
         --timeout    Per-case echo timeout in seconds (default 2)
 
@@ -50,7 +51,10 @@ import serial
 
 
 CDC_BANNER = b"IOsonata USB CDC Loopback"
-BOUNDARY_SIZES = (1, 7, 63, 64, 65, 127, 128, 129)
+
+
+def boundary_sizes(mps):
+    return (1, 7, mps - 1, mps, mps + 1, 2 * mps - 1, 2 * mps, 2 * mps + 1)
 
 
 def prbs8(curval):
@@ -77,6 +81,9 @@ def parse_args():
     parser.add_argument(
         "--baud", type=int, default=1_000_000,
         help="CDC line coding value (default: 1000000)")
+    parser.add_argument(
+        "--mps", type=int, choices=(64, 512), default=64,
+        help="bulk packet size, 64 for full speed or 512 for high speed")
     parser.add_argument(
         "--repeat", type=int, default=100,
         help="complete boundary-size cycles (default: 100)")
@@ -152,13 +159,14 @@ def first_mismatch(expected, actual):
     return count if len(expected) != len(actual) else -1
 
 
-def run_boundary_test(comm, repeat, timeout):
+def run_boundary_test(comm, repeat, timeout, mps=64):
+    sizes = boundary_sizes(mps)
     state = 0xff
     total_bytes = 0
     total_cases = 0
 
     for cycle in range(repeat):
-        for size in BOUNDARY_SIZES:
+        for size in sizes:
             payload, state = make_prbs_block(state, size)
             write_all(comm, payload)
             echoed = read_exact(comm, size, timeout)
@@ -216,12 +224,12 @@ def main():
             print("WARNING: loopback banner not detected")
 
         print("Packet sizes    : %s" %
-              ", ".join(str(size) for size in BOUNDARY_SIZES))
+              ", ".join(str(size) for size in boundary_sizes(args.mps)))
         print("Cycles          : %d" % args.repeat)
 
         try:
             passed, cases, byte_count = run_boundary_test(
-                comm, args.repeat, args.timeout)
+                comm, args.repeat, args.timeout, args.mps)
         except (OSError, serial.SerialException,
                 serial.SerialTimeoutException) as error:
             print("Serial error    : %s" % error)
