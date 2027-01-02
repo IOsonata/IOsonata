@@ -10,7 +10,7 @@ import struct
 
 from unicorn import UC_HOOK_MEM_WRITE, UC_MEM_WRITE
 
-from run_nrf71_core import Board
+from run_nrf71_core import Board, P0, SWITCH_PIN, SWITCH_POWER
 
 WICR, READY, PAGE, TIMEOUT = 0x3FD000, 0x5004E400, 0x5004E580, 0x5004E50C
 LMAC, UMAC, POWER = 0x48000800, 0x48004800, 0x4800B490
@@ -351,6 +351,25 @@ def queues(mode):
 	print(mode, 'queue refusal, late and incorrect command acknowledgements PASS')
 
 
+def antenna(mode):
+	b = WifiBoard(mode)
+	b.write(0xFFC340, 0x2C if b.part == 0x7120E else 0x42)  # Erratum 159
+	b.write(SWITCH_PIN, 2)  # P0.05 reset value
+	assert b.call('WifiInit', STA, CFG)
+	assert b.read(SWITCH_POWER) & 3 == 3
+	assert b.read(P0 + 8) == 1 << 5 and b.read(SWITCH_PIN) == 3
+	assert b.call('WifiClose', STA)
+
+	# MPSL can switch P0.05 between GPIO and ANTSWC during Wi-Fi startup.
+	for pin in (0x50000003, 3):
+		b.write(SWITCH_PIN, pin)
+		b.events.clear()
+		assert b.call('WifiInit', STA, CFG)
+		assert b.call('WifiClose', STA)
+		assert b.read(SWITCH_PIN) == pin and SWITCH_PIN not in b.events
+	print(mode, 'Wi-Fi startup and restart preserve the BLE antenna switch PASS')
+
+
 def restart(mode):
 	b = WifiBoard(mode)
 	b.write(LMAC, 1)
@@ -471,6 +490,6 @@ if __name__ == '__main__':
 	parser.add_argument('--part', choices=('nrf7120e', 'nrf7120'), default='nrf7120e')
 	WifiBoard.part = 0x7120E if parser.parse_args().part == 'nrf7120e' else 0x71200
 	for config in ('Debug', 'Release'):
-		for test in (example, scan, repeats, errors, queues, restart, startup_errors,
+		for test in (example, scan, repeats, errors, queues, antenna, restart, startup_errors,
 					 timeout, address, rx_buffers):
 			test(config)

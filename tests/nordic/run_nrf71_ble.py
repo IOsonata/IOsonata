@@ -11,15 +11,13 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2
 
-from run_nrf71_core import CLOCK, RAM, XO_START
+from run_nrf71_core import CLOCK, P0, RAM, SWITCH_PIN, SWITCH_POWER, XO_START
 from run_nrf71_crypto import CryptoBoard, PROBE, UART
 from run_nrf71_nvm import CONFIG, END, FICR_MRAM, READY, SAVED_CONFIG, START
 
 # nRF7120/E secure application peripherals and interrupt numbers.
 GRTC, TEMP, LFRC = 0x500E2000, 0x500D7000, 0x50123000
 ECB, AUTOPOWERDOWN = 0x5004B000, 0x5004E524
-SWITCH_POWER, P0 = 0x5010F780, 0x5010A000
-SWITCH_PIN = P0 + 0x80 + 5 * 4
 ISER, IPR = 0xE000E100, 0xE000E400
 VECTORS = {28: 'SWI00', 133: 'TIMER10', 138: 'RADIO_0', 229: 'GRTC_3',
 		   270: 'CLOCK_POWER', 291: 'LFRC'}

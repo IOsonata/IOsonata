@@ -44,8 +44,9 @@ receive the IOsonata buffer addresses.
 The linker reserves 64 KiB of RAM2 at `0x200C0000` through `0x200CFFFF`
 when the Wi-Fi driver is linked. The driver uses BELLBOARD interrupt group
 0, event 0, and GRTC compares 14 and 15 with interrupts 4 and 5. P0.05
-selects the antenna. Parts affected by erratum 159 also use P0.09 for the
-antenna switch supply.
+selects the antenna. MPSL controls P0.05 during BLE events. Starting or
+restarting Wi-Fi leaves that selection in place until MPSL releases it.
+Parts affected by erratum 159 also use P0.09 for the antenna switch supply.
 
 ## Board check
 
@@ -87,9 +88,11 @@ python3 tests/nordic/run_nrf71_wifi.py --part nrf7120e
 
 The test runs the application ELF files with simulated firmware replies.
 It checks startup, mailbox wrap over 140 scans per build, queue retry,
-receive buffer return, invalid replies, timeouts and restart. Debug and
-Release passed on the model for both parts. ROM execution and reception
-on both bands still need a DK. See [nRF71 Wi-Fi](../../../../../../docs/networking.md#nrf71-wi-fi)
+receive buffer return, invalid replies, timeouts and restart. It also
+checks P0.05 with GPIO and BLE antenna control selected. Debug and Release
+passed on the model for both parts. ROM execution, reception on both bands
+and simultaneous BLE and Wi-Fi operation still need a DK.
+See [nRF71 Wi-Fi](../../../../../../docs/networking.md#nrf71-wi-fi)
 for the station driver status.
 
 For WPA2-Personal, DHCP and a ping test, see
