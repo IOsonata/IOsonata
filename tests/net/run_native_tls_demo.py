@@ -24,7 +24,7 @@ ROOT = clients.ROOT
 UECC = Path(os.environ.get('UECC_ROOT', ROOT / 'micro-ecc'))
 # The MqttTlsDemo projects that use the TLS of IOsonata. The nRF91 ones use the
 # TLS of the modem and are checked by run_mqtt_tls_demo.py.
-NATIVE = ('stm32h753', 'esp32c6', 'esp32c61', 'esp32c5', 'esp32c3')
+NATIVE = ('stm32h753', 'nrf7120', 'esp32c6', 'esp32c61', 'esp32c5', 'esp32c3')
 
 
 def project(target):

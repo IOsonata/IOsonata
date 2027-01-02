@@ -57,6 +57,9 @@ SOFTWARE.
 #include "coredev/system_core_clock.h"
 #include "nrf_mpsl.h"
 
+// Applications using only timers do not link MPSL.
+#pragma weak nRFxMpslActive
+
 // Timers the radio stack, SoftDevice or MPSL, uses directly while it runs.
 // The stack does not take them with TimerInit.
 #if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
@@ -245,7 +248,7 @@ static bool nRFxTimerStackHeld(int DevNo)
 	{
 		return false;
 	}
-	if (nRFxMpslActive())
+	if (nRFxMpslActive != nullptr && nRFxMpslActive())
 	{
 		return true;
 	}

@@ -186,6 +186,11 @@
 			<locationURI>PARENT-4-PROJECT_LOC/include/nrf_mpsl.h</locationURI>
 		</link>
 		<link>
+			<name>include/radio_nrf71.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/include/radio_nrf71.h</locationURI>
+		</link>
+		<link>
 			<name>include/prbs.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/prbs.h</locationURI>
@@ -1476,6 +1481,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_ctlr.cpp</locationURI>
 		</link>
 		<link>
+			<name>src/bluetooth/bt_hci_ctlr_sdc.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/bt_hci_ctlr_sdc.cpp</locationURI>
+		</link>
+		<link>
 			<name>src/bluetooth/bt_hci_host.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_hci_host.cpp</locationURI>
@@ -1564,6 +1574,11 @@
 			<name>src/bluetooth/bt_uuid.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/bluetooth/bt_uuid.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/bluetooth/nrf_mpsl.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/nrf_mpsl.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/bluetooth/services</name>
@@ -1744,6 +1759,11 @@
 			<name>src/dfu/dfu_mgr.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/dfu/dfu_mgr.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/dfu/dfu_nrfx.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-4-PROJECT_LOC/src/dfu_nrfx.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/dfu/dfu_compressed.cpp</name>
@@ -2874,6 +2894,101 @@
 			<name>include/net/wifi.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/net/wifi.h</locationURI>
+		</link>
+		<link>
+			<name>include/crypto/x509.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/crypto/x509.h</locationURI>
+		</link>
+		<link>
+			<name>src/crypto/x509.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/crypto/x509.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/net/http_server.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/http_server.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/http_server.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/http_server.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/net/mqtt.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/mqtt.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/mqtt.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/mqtt.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/net/coap.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/coap.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/coap.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/coap.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/net/tls.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/tls.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/tls.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/tls.cpp</locationURI>
+		</link>
+		<link>
+			<name>include/net/wifi_wpa.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/net/wifi_wpa.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_wpa.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/net/wifi_wpa.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/nrfx_kmu.c</name>
+			<type>1</type>
+			<locationURI>PARENT-7-PROJECT_LOC/external/nrfx/drivers/src/nrfx_kmu.c</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_nrf71.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/wifi_nrf71.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_frame_nrf71.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/wifi_frame_nrf71.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_kmu_nrf71.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/wifi_kmu_nrf71.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_ipc_nrf71.h</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/wifi_ipc_nrf71.h</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_ipc_nrf71.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/wifi_ipc_nrf71.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/net/wifi_nrf71.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-3-PROJECT_LOC/src/wifi_nrf71.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/net/wifi_evt.cpp</name>

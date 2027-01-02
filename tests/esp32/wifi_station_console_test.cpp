@@ -44,8 +44,8 @@ static void DisableTrigger(TimerDev_t *, int Trigger)
 static uint64_t EnableTrigger(TimerDev_t *, int Trigger, uint64_t Period,
 	TIMER_TRIG_TYPE Type, TimerTrigEvtHandler_t Handler, void *)
 {
-	// Match the C6's supported alarm number. Never accept an invented trigger 1.
-	if (Trigger != 0)
+	// There is one alarm. A second owner cannot replace an armed trigger.
+	if (Trigger != 0 || s_TestAlarm)
 	{
 		return 0;
 	}

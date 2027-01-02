@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ENV = dict(os.environ, ASAN_OPTIONS='detect_leaks=0:abort_on_error=1',
 	UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1')
 TARGETS = {
+	'nrf7120': 'ARM/Nordic/nRF71/nRF7120x',
 	'nrf9160': 'ARM/Nordic/nRF91/nRF9160',
 	'nrf91x1': 'ARM/Nordic/nRF91/nRF91x1',
 	'stm32h753': 'ARM/ST/STM32H7xx/STM32H753',
@@ -91,11 +92,14 @@ def board_flags(tmp, board_dir, target):
 		flags += ['-DSTM32H753xx=1', '-I' + str(ROOT / 'ARM/ST/include')]
 	elif target == 'lpc54628':
 		flags += ['-DLPC54628_SERIES=1']
+	elif target == 'nrf7120':
+		flags += ['-DNRF71_SERIES=1', '-DNRF_APPLICATION=1', '-I' + str(ROOT / 'ARM/Nordic/include')]
 	elif target.startswith('esp32'):
 		# Radio RNG header of the Wi-Fi boards
 		flags += ['-D' + target.upper(), '-I' + str(ROOT / 'RISCV/Espressif/include')]
 	else:
 		flags += ['-DNRF91_SERIES=1', '-I' + str(ROOT / 'ARM/Nordic/include')]
+		flags += ['-isystem', str(ROOT / 'ARM/Nordic/nRF91/include')]
 	return flags
 
 

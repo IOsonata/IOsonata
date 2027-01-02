@@ -163,7 +163,7 @@ The internal memory is read memory mapped. Shared helpers:
 
 | File | Families |
 |---|---|
-| `ARM/Nordic/src/dfu_nrfx.cpp` | nRF52, nRF53, nRF91 (NVMC), nRF54L (RRAMC), nRF54H (MRAM) |
+| `ARM/Nordic/src/dfu_nrfx.cpp` | nRF52, nRF53, nRF91 (NVMC), nRF54L (RRAMC), nRF54H, nRF71 (MRAM) |
 | `ARM/ST/src/dfu_stm32.cpp` | STM32F0, F4, L4, L4+, WBA |
 | `ARM/Microchip/SAM4E/src/dfu_sam4e.cpp` | SAM4E (EEFC) |
 | `ARM/Microchip/SAM4L/src/dfu_sam4l.cpp` | SAM4L (FLASHCALW) |
@@ -172,7 +172,7 @@ The internal memory is read memory mapped. Shared helpers:
 | `ARM/Renesas/RE01/src/dfu_re01.cpp` | RE01 (flash sequencer) |
 | `RISCV/Renesas/R9A02/src/dfu_r9a02.cpp` | R9A02G021 (FLCN flash sequencer) |
 
-On nRF52 with a SoftDevice, and on nRF54L with MPSL, the application writes
+On nRF52 with a SoftDevice and on nRF54L and nRF71 with MPSL, the application writes
 slot 1 through `Nvm` and `NvmMcuIntrf` so the radio arbitrates each operation
 (`DfuStoreNvm`). Everywhere else the application writes through the target
 layer (`DfuStoreTgt`), as the boot does.
@@ -209,6 +209,7 @@ and application scripts both stop their RAM at `__dfu_flag`.
 | nRF5340 network | 0x1000000, 36 KB | 106 KB | 110 KB | BLE, wire |
 | nRF54L15 S145 | 0x0, 48 KB | 0xD000, 660 KB | 666 KB | BLE, wire |
 | nRF54LM20A S145 | 0x0, 48 KB | 0xD000, 916 KB | 922 KB | BLE, wire (supplied DfuBoot selects UART) |
+| [nRF7120 / nRF7120E SDC](../../ARM/Nordic/nRF71/nRF7120x/exemples/BleOta/) | 0x0, 64 KiB | 0x11000, 1364 KiB | 1372 KiB | BLE SMP, UART wire |
 | nRF54H20 application | 0xE0A0000, 40 KB | 212 KB | none | wire |
 | nRF54H20 radio core | 0xE120000, 48 KB | 228 KB | 232 KB | BLE |
 | nRF9160, nRF91x1 | 0x0, 48 KB | 0xD000, 484 KB | 488 KB | LTE, wire |
@@ -425,6 +426,7 @@ the boot and the SoftDevice.
 | `make serial` | stage 0 recovery with DFU_PROTO_SMP driven by `smpclient` over its serial transport, on a pty |
 | `make http` | download from Python's `http.server` with dropped connections |
 | Boot machine code | `tests/dfu/boot_emu*.py`: the cross built `DfuBoot` ELF run in an ARM or RISC-V emulator with a model of the memory controller, per family (Nordic, STM32, SAM4, LPC, Renesas) |
+| nRF7120 and nRF7120E | [run_nrf71_ota.py](../../tests/nordic/run_nrf71_ota.py) checks SMP upload, signed installation, restart, damaged image rejection, NVM0 preservation and UART recovery selection on the Cortex-M33 model. |
 | Boot recovery, machine code | `tests/dfu/boot_emu_wire.py`: the nRF52832 `DfuBoot` ELF in the emulator with its UART interrupt, driven by `Python/dfu_wire.py` on a pty: refused images, upload, start, button, application request, power lost during an upload |
 
 On nRF52840 with S140 7.2.0 and Release builds, hardware tests covered

@@ -557,8 +557,9 @@ static bool PrepareTls()
 		SysLogPrintf(SysLogGet(), "Native TLS crypto initialization failed\r\n");
 		return false;
 	}
-	// Polled from the pump without waiting
-	((DevIntrf_t *)s_Uart)->MaxRetry = 0;
+	// Keep console reads short. SysLog shares this UART and the Nordic
+	// DMA transmitter needs at least one attempt to queue the output.
+	((DevIntrf_t *)s_Uart)->MaxRetry = 1;
 	s_UtcTick = NowMs();
 	SysLogPrintf(SysLogGet(), "Native TLS waiting for UTC: time <Unix seconds>\r\n");
 	return true;

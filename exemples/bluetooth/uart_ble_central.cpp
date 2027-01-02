@@ -643,7 +643,7 @@ void BtGattClientNotified(uint16_t ConnHdl, uint16_t ValHdl, uint8_t *pData, uin
 		{
 			s_BleFirstRxMs = BtGattMsTick();
 		}
-		s_BleNotifications++;
+		s_BleNotifications = s_BleNotifications + 1;
 		if (Len < s_BleNotifyMinLen)
 		{
 			s_BleNotifyMinLen = Len;

@@ -2,7 +2,7 @@
 @file	dfu_nrfx.cpp
 
 @brief	DFU target layer for Nordic: NVMC (nRF52, nRF53, nRF91), RRAMC
-		(nRF54L) and MRAM (nRF54H).
+		(nRF54L) and MRAM (nRF54H, nRF71).
 
 On nRF52 with an MBR and a SoftDevice, the application is started the way
 the nRF5 SDK bootloader starts it: MBR interrupt forwarding set to the
@@ -50,6 +50,14 @@ SOFTWARE.
 #define DFU_TGT_RRAMC			1
 #elif defined(NRF54H_SERIES) || defined(NRF54H20_XXAA)
 #define DFU_TGT_MRAM			1
+#elif defined(NRF71_SERIES) && defined(NRF_APPLICATION)
+#include <string.h>
+
+#include "nrf_mem.h"
+#include "nrf_peripherals.h"
+#include "storage/nvm_mcu_intrf.h"
+#include "dfu/dfu_boot.h"
+#define DFU_TGT_MRAMC			1
 #else
 #error "dfu_nrfx: unsupported MCU model"
 #endif
@@ -65,6 +73,18 @@ SOFTWARE.
 /// ready fails the operation instead of hanging the boot. A page erase takes
 /// under 100 ms on these parts; this is seconds at the fastest core clock.
 #define DFU_TGT_WAIT_MAX		0x04000000UL
+
+#if defined(DFU_TGT_MRAMC)
+// The boot reserves the record and both slots as NVM1. The BLE application
+// reserves only slot 1 and writes it through its own DfuStoreNvm.
+#define DFU_MRAM_REGION			1
+#define DFU_MRAM_WRITE_UNIT		(MRAMC_NMRAMWORDSIZE / 8U)
+#define DFU_MRAM_ERASE_UNIT		(MRAMC_NMRAMPAGESIZE * 1024U)
+
+static NvmMcuIntrf s_DfuMramIntrf;
+static Nvm s_DfuMram;
+static uintptr_t s_DfuMramBase;
+#endif
 
 // ---------------------------------------------------------------------------
 // Internal memory
@@ -175,6 +195,72 @@ bool DfuTgtWrite(uintptr_t Addr, const void *pData, uint32_t Len)
 	DfuTgtMode(NVMC_CONFIG_WEN_Ren);
 
 	return res;
+}
+
+#elif defined(DFU_TGT_MRAMC)
+
+uint32_t DfuTgtWriteUnit(void)
+{
+	return DFU_MRAM_WRITE_UNIT;
+}
+
+uint32_t DfuTgtEraseUnit(uintptr_t Addr)
+{
+	(void)Addr;
+
+	return DFU_MRAM_ERASE_UNIT;
+}
+
+bool DfuTgtWrite(uintptr_t Addr, const void *pData, uint32_t Len)
+{
+	NvmCfg_t cfg;
+	DfuLayout_t lay;
+
+	if (pData == nullptr || Addr % DFU_MRAM_WRITE_UNIT || Len % DFU_MRAM_WRITE_UNIT)
+	{
+		return false;
+	}
+	if (s_DfuMramBase == 0)
+	{
+		if (!DfuLayoutGet(&lay) || !NvmMcuCfgInit(cfg, DFU_MRAM_REGION) ||
+			cfg.BaseAddr != lay.Rec ||
+			cfg.BaseAddr + cfg.TotalSize != lay.Slot1 + lay.Slot1Size ||
+			!s_DfuMramIntrf.Init() || !s_DfuMram.Init(cfg, &s_DfuMramIntrf))
+		{
+			return false;
+		}
+		s_DfuMramBase = cfg.BaseAddr;
+	}
+	if (Addr < s_DfuMramBase || Len > s_DfuMram.Size() ||
+		Addr - s_DfuMramBase > s_DfuMram.Size() - Len)
+	{
+		return false;
+	}
+
+	return s_DfuMram.Write(Addr - s_DfuMramBase, pData, Len) == (int)Len;
+}
+
+bool DfuTgtErase(uintptr_t Addr)
+{
+	uint8_t erased[128];
+	uint32_t off;
+
+	if (Addr % DFU_MRAM_ERASE_UNIT)
+	{
+		return false;
+	}
+
+	// MRAM supports direct overwrite. DFU expects an erased page to read as ones.
+	memset(erased, 0xFF, sizeof(erased));
+	for (off = 0; off < DFU_MRAM_ERASE_UNIT; off += sizeof(erased))
+	{
+		if (!DfuTgtWrite(Addr + off, erased, sizeof(erased)))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 #else	// RRAMC, MRAM
@@ -334,8 +420,13 @@ bool DfuTgtWrite(uintptr_t Addr, const void *pData, uint32_t Len)
 
 bool DfuTgtEntryValid(const void *pImg, uintptr_t RunAddr, uint32_t ImgSize)
 {
+#if defined(DFU_TGT_MRAMC)
+	return DfuCmEntryValid(pImg, RunAddr, ImgSize, NRF_MEMORY_RAM0_BASE,
+						   NRF_MEMORY_RAM3_BASE + NRF_MEMORY_RAM3_SIZE);
+#else
 	return DfuCmEntryValid(pImg, RunAddr, ImgSize, DFU_CM_SRAM_START,
 						   DFU_CM_SRAM_END);
+#endif
 }
 
 void DfuTgtReset(void)

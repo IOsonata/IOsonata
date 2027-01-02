@@ -28,7 +28,7 @@ def main():
     start = source.index('#ifndef MPSL_NVM_TIMEOUT_MS')
     end = source.index('static void MpslAssert(', start)
     arbiter = source[start:end]
-    irq = re.search(r'void MPSL_LOW_PRIO_IRQHandler\(void\)\s*#endif\s*\{(.*?)\n\}',
+    irq = re.search(r'void MPSL_LOW_PRIO_IRQHandler\(void\)\s*(?:#endif\s*)?\{(.*?)\n\}',
                     source, re.S)
     if irq is None:
         raise RuntimeError('MPSL low-priority IRQ definition not found')

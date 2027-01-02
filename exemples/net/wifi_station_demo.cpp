@@ -74,7 +74,7 @@ static const UARTCfg_t s_UartCfg = {
 	.FlowControl = UART_FLWCTRL_NONE,
 	.bIntMode = true,
 	.IntPrio = 2,
-	.bFifoBlocking = false,
+	.bFifoBlocking = true,	// SysLog retries unsent scan output on TX_READY.
 	.RxMemSize = sizeof(s_UartRx),
 	.pRxMem = s_UartRx,
 	.TxMemSize = sizeof(s_UartTx),
@@ -605,9 +605,9 @@ int main()
 	{
 		SysLogPrintf(SysLogGet(), "IP timer device initialization failed\r\n");
 	}
-	else if (TimerGetMaxTrigger(&s_IpTimer) < 1 || !ResumeConsoleTimer())
+	else if (TimerGetMaxTrigger(&s_IpTimer) < 1)
 	{
-		SysLogPrintf(SysLogGet(), "Console timer trigger 0 initialization failed\r\n");
+		SysLogPrintf(SysLogGet(), "Timer trigger 0 unavailable\r\n");
 	}
 	else if (!s_Wifi.Init(s_WifiCfg))
 	{
@@ -631,7 +631,9 @@ int main()
 			SysLogPrintf(SysLogGet(), "Initial scan failed; r=connect\r\n");
 		}
 	}
-	if (timerReady && TimerGetMaxTrigger(&s_IpTimer) > 0 && !ResumeConsoleTimer())
+	// IpInit arms trigger 0 for both IP and the console. A separate console
+	// alarm is only needed if startup failed or IP has been closed.
+	if (timerReady && !s_IpStarted && TimerGetMaxTrigger(&s_IpTimer) > 0 && !ResumeConsoleTimer())
 	{
 		SysLogPrintf(SysLogGet(), "Console timer restart failed; reset required\r\n");
 	}

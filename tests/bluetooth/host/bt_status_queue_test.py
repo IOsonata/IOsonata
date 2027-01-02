@@ -37,7 +37,7 @@ hci_source = (ROOT / 'src/bluetooth/bt_app_hci.cpp').read_text()
 hci = COMMON + r"""
 #define BT_APP_HCI_TICK_MSEC 1000
 struct Conn { void (*Tick)(); void (*DiscoveryRetry)(); };
-static unsigned ticks, polls, ctlrChecks, discoveryChecks;
+static unsigned ticks, polls, ctlrChecks, connectChecks, discoveryChecks;
 static uint32_t clock;
 static void tick() { ++ticks; }
 static void poll() { ++polls; }
@@ -48,6 +48,10 @@ static void (*s_pBtAppSecPoll)() = poll;
 static uint32_t s_BtAppTickMs = 0;
 extern "C" uint32_t BtSmpMsTick(void) { return clock; }
 extern "C" void BtHciCtlrCheckStatus(void) { ++ctlrChecks; }
+void BtGapHciConnectCheckStatus(void)
+{
+	++connectChecks;
+}
 extern "C" void BtSmpCheckStatus(void) __attribute__((weak));
 extern "C" void BtSmpBondNvmCheckStatus(void) __attribute__((weak));
 extern void BtDfuSmpCheckStatus(void) __attribute__((weak));
@@ -69,6 +73,7 @@ int main() {
 	clock = 10;
 	for (int i = 0; i < 100; ++i) BtAppCheckStatus();
 	assert(ticks == 2 && polls == 2 && ctlrChecks == 102);
+	assert(connectChecks == ctlrChecks);
 	assert(discoveryChecks == ctlrChecks);
 	clock = BT_APP_HCI_TICK_MSEC - 1;
 	BtAppCheckStatus();

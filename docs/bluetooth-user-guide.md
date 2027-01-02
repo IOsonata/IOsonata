@@ -1,6 +1,6 @@
 # Bluetooth User Guide
 
-Use this guide to build BLE applications with IOsonata 0.13. It covers the
+Use this guide to build BLE applications with IOsonata. It covers the
 application API, GATT data paths, security, memory configuration and examples.
 See [Bluetooth architecture](architecture/bluetooth.md) for the host,
 controller and port boundaries.
@@ -15,7 +15,8 @@ host supports it.
 
 | Configuration family | Host implementation | Starting point |
 |---|---|---|
-| Nordic SDC | IOsonata HCI host (`bt_app_hci.cpp`) above the SoftDevice Controller linked into the image | Matching `Debug_SDC` or `Release_SDC` project |
+| [nRF7120 and nRF7120E](../ARM/Nordic/nRF71/nRF7120x/exemples/BleAdvertiser/) | IOsonata HCI host with the Nordic SoftDevice Controller and MPSL | Matching `Debug` or `Release` projects. The BLE examples link the nRF71 controller archives. |
+| Other Nordic SDC targets | IOsonata HCI host (`bt_app_hci.cpp`) above the SoftDevice Controller linked into the image | Matching `Debug_SDC` or `Release_SDC` project |
 | MCU without a radio (nRF91, STM32, ...) | The same IOsonata HCI host, HCI over UART to an nRF5x running HciController | nRF9160 or nRF91x1 library, see [HCI host over a link](#hci-host-over-a-link) |
 | nRF5340 application core | The same IOsonata HCI host, HCI over the IPC rings to HciController on the network core | nRF5340_App library and examples, see [HCI host over a link](#hci-host-over-a-link) |
 | nRF52 SoftDevice | Nordic host/controller, adapted by IOsonata | Selected target's SoftDevice configuration |

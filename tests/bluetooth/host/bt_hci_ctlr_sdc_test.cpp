@@ -327,6 +327,8 @@ void TestSupportCallsFollowTheRole(void)
 	CHECK(Supported("peripheral"));
 	CHECK(Supported("le_periodic_adv"));
 	CHECK(Supported("le_periodic_adv_with_rsp"));
+	CHECK(Supported("periodic_adv_sync_transfer_sender_peripheral"));
+	CHECK(Supported("periodic_adv_sync_transfer_sender_central") == false);
 	// Nothing from the scanning side.
 	CHECK(Supported("scan") == false);
 	CHECK(Supported("ext_scan") == false);
@@ -363,14 +365,25 @@ void TestSupportCallsFollowTheRole(void)
 // out of order is accepted and does nothing.
 void TestSupportOrderMeetsThePrerequisites(void)
 {
-	Reset();
+	BtHciCtlrCfg_t cfg;
+	int peripheral;
+	int central;
+	int pawr;
 
-	BtHciCtlrCfg_t cfg = MakeCfg(BT_GAP_ROLE_PERIPHERAL | BT_GAP_ROLE_CENTRAL);
+	Reset();
+	cfg = MakeCfg(BT_GAP_ROLE_PERIPHERAL | BT_GAP_ROLE_CENTRAL);
 	CHECK(Start(&cfg));
 
+	peripheral = SupportIndex("periodic_adv_sync_transfer_sender_peripheral");
+	central = SupportIndex("periodic_adv_sync_transfer_sender_central");
+	pawr = SupportIndex("le_periodic_adv_with_rsp");
 	CHECK(SupportIndex("ext_adv") >= 0);
 	CHECK(SupportIndex("le_periodic_adv") > SupportIndex("ext_adv"));
-	CHECK(SupportIndex("le_periodic_adv_with_rsp") > SupportIndex("ext_adv"));
+	CHECK(peripheral > SupportIndex("peripheral"));
+	CHECK(central > SupportIndex("central"));
+	CHECK(pawr > SupportIndex("le_periodic_adv"));
+	CHECK(pawr > peripheral);
+	CHECK(pawr > central);
 	CHECK(SupportIndex("ext_scan") >= 0);
 	CHECK(SupportIndex("le_periodic_sync") > SupportIndex("ext_scan"));
 	CHECK(SupportIndex("le_periodic_sync_with_rsp") > SupportIndex("ext_scan"));
@@ -455,7 +468,7 @@ void TestPawrResourcesAreReservedOnRequest(void)
 		// Two transmit buffers so one can be filled while the other is on air,
 		// and a data size that holds the largest single subevent response.
 		CHECK(c->Cfg.periodic_adv_rsp_buffer_cfg.tx_buffer_count == 2);
-		CHECK(c->Cfg.periodic_adv_rsp_buffer_cfg.max_tx_data_size == 251);
+		CHECK(c->Cfg.periodic_adv_rsp_buffer_cfg.max_tx_data_size == 249);
 		CHECK(c->Cfg.periodic_adv_rsp_buffer_cfg.rx_buffer_count == 2);
 	}
 
@@ -1075,6 +1088,8 @@ SDC_SUPPORT_STUB(le_conn_cte_rsp_peripheral)
 SDC_SUPPORT_STUB(le_conn_cte_rsp_central)
 SDC_SUPPORT_STUB(le_periodic_adv)
 SDC_SUPPORT_STUB(le_periodic_sync)
+SDC_SUPPORT_STUB(periodic_adv_sync_transfer_sender_peripheral)
+SDC_SUPPORT_STUB(periodic_adv_sync_transfer_sender_central)
 SDC_SUPPORT_STUB(le_periodic_adv_with_rsp)
 SDC_SUPPORT_STUB(le_periodic_sync_with_rsp)
 

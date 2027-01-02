@@ -42,6 +42,8 @@ def semihost(cpu, number, user):
 
 
 class Board:
+    instruction_limit = 180000
+
     def __init__(self, mode, name="CorePowerTest"):
         self.cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         self.cpu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M33)
@@ -95,22 +97,28 @@ class Board:
                 self.write(CLOCK + 0x108, 1)
         self.events.append(addr)
 
-    def run(self, entry, end=RETURN, stop=None):
+    def run(self, entry, end=RETURN, stop=None, count=None):
+        if count is None:
+            count = self.instruction_limit
         self.stop = None
         self.cpu.reg_write(UC_ARM_REG_LR, RETURN | 1)
-        self.cpu.emu_start(entry | 1, end & ~1, count=180000)
+        self.cpu.emu_start(entry | 1, end & ~1, count=count)
         pc = self.cpu.reg_read(UC_ARM_REG_PC)
         assert self.stop == stop, (self.stop, stop, hex(pc))
         if stop is None:
             assert pc == end & ~1, (hex(entry), hex(pc), hex(end))
 
     def boot(self, stop=None):
-        self.cpu.reg_write(UC_ARM_REG_SP, self.read(0))
-        assert self.read(4) == self.sym["ResetEntry"]
-        self.run(self.read(4), self.sym["main"], stop)
+        vector = self.sym["__isr_vector"]
+        if vector:
+            self.write(0xE000ED08, vector)  # VTOR set by DfuBoot
+        self.cpu.reg_write(UC_ARM_REG_SP, self.read(vector))
+        assert self.read(vector + 4) == self.sym["ResetEntry"]
+        # Allow for the data copy and BSS clear in the BLE and MQTT TLS images.
+        self.run(self.read(vector + 4), self.sym["main"], stop, count=1000000)
 
     def call(self, name, *args, stop=None):
-        sp = self.read(0) - 32
+        sp = self.read(self.sym["__isr_vector"]) - 32
         self.cpu.reg_write(UC_ARM_REG_SP, sp)
         for i, value in enumerate(args):
             if i < 4:

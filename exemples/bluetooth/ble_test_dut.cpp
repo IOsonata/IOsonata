@@ -109,7 +109,11 @@ SOFTWARE.
 
 #include "board.h"
 
-// Console rate, board.h can give another one
+// The board selects the console UART and baud rate.
+#ifndef UART_DEVNO
+#define UART_DEVNO			0
+#endif
+
 #ifndef UART_BAUDRATE
 #define UART_BAUDRATE		1000000
 #endif
@@ -176,11 +180,11 @@ McuOsc_t g_McuOsc = MCU_OSC;
 #define DUT_PAWR_SUBEVENT_DATA	32
 #define DUT_PAWR_RSP_SLOT_CNT	4
 
-// PAwR timing. The subevent interval has to leave room for the response slot
-// delay plus every response slot, so the three are picked together.
+// Four 25 ms subevents fit the 100 ms minimum advertising interval.
+// Each subevent allows a 10 ms delay and four 2 ms response slots.
 #define DUT_PAWR_INTERVAL_MIN	0x0050
 #define DUT_PAWR_INTERVAL_MAX	0x0060
-#define DUT_PAWR_SUBEVT_INTERVAL	0x20
+#define DUT_PAWR_SUBEVT_INTERVAL	0x14
 #define DUT_PAWR_RSP_SLOT_DELAY	0x08
 #define DUT_PAWR_RSP_SLOT_SPACING	0x10
 
@@ -242,7 +246,7 @@ static void HandleCommand(const char *pLine);
 static bool DutEadKeyAuthorize(uint16_t ConnHdl);
 
 static const UARTCfg_t s_UartCfg = {
-	.DevNo = 0,
+	.DevNo = UART_DEVNO,
 	.pIOPinMap = s_UartPins,
 	.NbIOPins = sizeof(s_UartPins) / sizeof(IOPinCfg_t),
 	.Rate = UART_BAUDRATE,
@@ -549,6 +553,9 @@ __attribute__((weak)) bool BtSmpBonded(uint16_t ConnHdl)
 	return false;
 }
 
+// SDC needs bt_padv_hci.cpp to reserve PAwR buffers. Weak definitions
+// here would satisfy the references before the linker searches the library.
+#if DUT_PAWR_ADV_COUNT == 0 || !defined(NRFXLIB_SDC)
 __attribute__((weak)) bool BtPadvInit(const BtPadvCfg_t * const pCfg)
 {
 	(void)pCfg;
@@ -596,6 +603,8 @@ __attribute__((weak)) bool BtPadvSubeventDataSet(uint8_t AdvHdl,
 
 	return false;
 }
+
+#endif
 
 // The controller bring-up record lives in bt_hci_ctlr.cpp, which the nRF5 SDK
 // configurations do not build: those ports bring the SoftDevice up themselves
@@ -1308,10 +1317,10 @@ static void DutDataLen(uint32_t Octets, uint32_t Time)
 static void DutPeriodicInit(void)
 {
 	BtPadvCfg_t cfg = {};
+
 	cfg.AdvHdl = DUT_ADV_HDL;
 	cfg.IntervalMin = DUT_PERIODIC_INTERVAL_MIN;
 	cfg.IntervalMax = DUT_PERIODIC_INTERVAL_MAX;
-	cfg.Properties = BTPADV_PROP_TXPWR;
 	cfg.NbSubevents = 0;
 
 	if (BtPadvInit(&cfg) == false)
@@ -1408,10 +1417,11 @@ static void DutPeriodicStop(void)
 static void DutPawrInit(void)
 {
 	BtPadvCfg_t cfg = {};
+	uint8_t i;
+
 	cfg.AdvHdl = DUT_ADV_HDL;
 	cfg.IntervalMin = DUT_PAWR_INTERVAL_MIN;
 	cfg.IntervalMax = DUT_PAWR_INTERVAL_MAX;
-	cfg.Properties = BTPADV_PROP_TXPWR;
 	cfg.NbSubevents = DUT_PAWR_SUBEVENT_CNT;
 	cfg.SubeventInterval = DUT_PAWR_SUBEVT_INTERVAL;
 	cfg.RspSlotDelay = DUT_PAWR_RSP_SLOT_DELAY;
@@ -1428,7 +1438,7 @@ static void DutPawrInit(void)
 
 	// Give every subevent a payload that names itself, so a scanner reading
 	// one subevent can tell which it landed in without being told.
-	for (uint8_t i = 0; i < DUT_PAWR_SUBEVENT_CNT; i++)
+	for (i = 0; i < DUT_PAWR_SUBEVENT_CNT; i++)
 	{
 		s_PawrData[i][0] = 'S';
 		s_PawrData[i][1] = i;

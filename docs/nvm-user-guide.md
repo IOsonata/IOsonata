@@ -138,6 +138,9 @@ Reads accept byte offsets. Writes require a 16-byte aligned offset and
 length. `Nvm::Erase()` leaves the data unchanged. To clear a range, write
 `0xFF` bytes to it.
 
+[BleOta](../ARM/Nordic/nRF71/nRF7120x/exemples/BleOta/) reserves NVM1 for
+the incoming image in slot 1. A firmware update preserves NVM0.
+
 **Both demos overwrite test data.** Use a board with these areas free.
 Build the library and the selected application with the same IOcomposer
 configuration. Open the first virtual COM port at 1000000 baud, 8N1.

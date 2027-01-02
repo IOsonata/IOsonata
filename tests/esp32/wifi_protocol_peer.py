@@ -11,7 +11,9 @@ PEER_IP = bytes((192, 168, 1, 10))
 
 
 def checksum(data):
-    data += bytes(len(data) % 2)
+    # Pad the checksum input without extending a caller's packet buffer.
+    if len(data) & 1:
+        data = data + b'\0'
     value = sum(struct.unpack('!' + 'H' * (len(data) // 2), data))
     while value >> 16:
         value = (value & 65535) + (value >> 16)
@@ -54,6 +56,7 @@ class Peer:
         for name in ('offers', 'acks', 'releases', 'echoes', 'pings', 'dns', 'tcp_echoes'):
             setattr(self, name, 0)
         self.replies = []  # (sequence, data) of the replies of the station to echo_request
+        self.naks = []  # Addresses refused on DHCPREQUEST
         self.dhcp = True
         self.dhcp_broadcast = True
         self.tcp_sequence = {}
@@ -124,15 +127,19 @@ class Peer:
             self.releases += 1
             return None
         assert kind in (1, 3), kind
-        self.offers += kind == 1
-        self.acks += kind == 3
         response = bytearray(240)
         response[:4] = b'\x02\x01\x06\x00'
         response[4:8] = data[4:8]
-        response[16:20] = IP
-        response[20:24] = PEER_IP
         response[28:44] = data[28:44]
         response[236:240] = data[236:240]
+        if kind == 3 and options.get(50, IP) != IP:
+            self.naks.append(options[50])
+            response += bytes((53, 1, 6, 54, 4)) + PEER_IP + b'\xff'
+            return udp(67, 68, response, True)
+        self.offers += kind == 1
+        self.acks += kind == 3
+        response[16:20] = IP
+        response[20:24] = PEER_IP
         response += bytes((53, 1, 2 if kind == 1 else 5, 54, 4)) + PEER_IP
         response += b'\x33\x04' + struct.pack('!I', 3600)
         response += bytes.fromhex('0104ffffff000304c0a801010604') + PEER_IP + b'\xff'

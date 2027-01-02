@@ -39,6 +39,7 @@ LAYOUT_VERSION := \
 LAYOUT := $(LAYOUT_BASE) $(LAYOUT_VERSION)
 
 CRYPTO_SRC := \
+	$(ROOT)/src/crypto/crypto_softsha1.cpp \
 	$(ROOT)/src/crypto/crypto_softsha256.cpp \
 	$(ROOT)/src/crypto/crypto_p256.cpp \
 	$(ROOT)/src/crypto/crypto_uecc.cpp
@@ -57,7 +58,7 @@ HOST_SRC := \
 
 # C sources, built as C.
 UECC_OBJ := $(BUILD_DIR)/uECC.o $(BUILD_DIR)/cbor.o $(BUILD_DIR)/crc.o \
-	$(BUILD_DIR)/base64.o
+	$(BUILD_DIR)/base64.o $(BUILD_DIR)/isha1.o
 
 TESTS := $(BUILD_DIR)/dfu_image_test $(BUILD_DIR)/dfu_boot_test \
 	$(BUILD_DIR)/dfu_version_test $(BUILD_DIR)/dfu_version_noarea_test \
@@ -81,6 +82,9 @@ $(IMG_DIR)/v1.bin: mkimages.py $(ROOT)/Python/dfu_group.py | $(BUILD_DIR)
 
 $(BUILD_DIR)/uECC.o: $(ROOT)/micro-ecc/uECC.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) -std=gnu17 -O2 -g $(SANITIZERS) -c $< -o $@
+
+$(BUILD_DIR)/isha1.o: $(ROOT)/src/isha1.c $(ROOT)/include/isha1.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) -c $< -o $@
 
 $(BUILD_DIR)/base64.o: $(ROOT)/src/base64.c $(ROOT)/include/base64.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SANITIZERS) -include stdint.h -include stddef.h -c $< -o $@

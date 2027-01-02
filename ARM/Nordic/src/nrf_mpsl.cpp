@@ -1,9 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	nrf_mpsl.cpp
 
-@brief	MPSL configuration.
-
-MPSL configuration & initialization.
+@brief	Nordic MPSL initialization, interrupt handlers and NVM timeslots.
 
 @author	Nguyen Hoan Hoang
 @date	Dec. 21, 2024
@@ -48,6 +46,11 @@ SOFTWARE.
 #endif
 
 #include "nrf_mpsl.h"
+
+#if defined(NRF71_SERIES)
+static uint32_t s_MramAutoPowerDown;
+static bool s_bRadioLatency;
+#endif
 
 #if defined(NRF52_SERIES)
 #include "mpsl_clock.h"
@@ -131,7 +134,12 @@ static const mpsl_clock_hfclk_ctrl_source_t s_MpslExternalHf = {
 #include "power_clock_irq_nrf52.h"
 #endif
 #include "mpsl_fem_init.h"
+#if defined(NRF71_SERIES)
+#include "hal/nrf_power.h"
+#include "radio_nrf71.h"
+#else
 #include "nrfx_power.h"
+#endif
 
 #include "coredev/uart.h"
 #include "coredev/system_core_clock.h"
@@ -202,7 +210,7 @@ static volatile uint32_t s_NvmSigAbnormal = 0;
 // arbitrate, and the driver and its data then stay out.
 __attribute__((weak)) void NvmMcuIntrfSetArbiter(NvmMcuIntrfArb_t pArb);
 
-#if defined(NRF54L_SERIES) && NRF_POWER_HAS_CONST_LATENCY
+#if (defined(NRF54L_SERIES) || defined(NRF71_SERIES)) && NRF_POWER_HAS_CONST_LATENCY
 static volatile uint8_t s_ConstLatRefs = 0;
 #endif
 
@@ -496,15 +504,21 @@ static void MpslAssert(const char * const file, const uint32_t line)
 
 bool MpslInit(void)
 {
-	int32_t res = 0;
-
-	mpsl_clock_lfclk_cfg_t lfclk = {MPSL_CLOCK_LF_SRC_RC, 0,};
+	int32_t res;
+	mpsl_clock_lfclk_cfg_t lfclk = {};
 	OscDesc_t const *lfosc = GetLowFreqOscDesc();
 #if defined(NRF52_SERIES)
 	bool externalClock;
 #endif
-#if defined(NRF54L_SERIES)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 	uint32_t grtcWakeTime;
+#endif
+
+#if defined(NRF71_SERIES)
+	if (mpsl_is_initialized())
+	{
+		return false;
+	}
 #endif
 
 	// Set default clock based on system oscillator settings
@@ -513,6 +527,10 @@ bool MpslInit(void)
 		lfclk.source = MPSL_CLOCK_LF_SRC_RC;
 		lfclk.rc_ctiv = MPSL_RECOMMENDED_RC_CTIV;
 		lfclk.rc_temp_ctiv = MPSL_RECOMMENDED_RC_TEMP_CTIV;
+#if defined(NRF71_SERIES)
+		lfclk.accuracy_ppm = lfosc->Accuracy != 0U ? lfosc->Accuracy :
+			MPSL_DEFAULT_CLOCK_ACCURACY_PPM;
+#endif
 	}
 	else
 	{
@@ -548,13 +566,9 @@ bool MpslInit(void)
 
 	DEBUG_PRINTF("mpsl_init\r\n");
 
-	// Initialize Nordic multi-protocol support library (MPSL)
-#ifdef NRF54L_SERIES
-	// MPSL requires SYSCOUNTER to remain active while the CPU is awake.
-	// TIMEOUT must exceed WAKETIME; the reset values (0 and 1) can
-	// make GRTC miss compare events. Use at least the
-	// nrfx default wake time of four LFCLK cycles, with one cycle of
-	// guard time. Preserve longer settings from an existing GRTC user.
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
+	// Keep SYSCOUNTER running while the CPU is awake. Allow at least
+	// four LFCLK cycles for wakeup and one more cycle before timeout.
 	grtcWakeTime = NRF_GRTC->WAKETIME;
 	if (grtcWakeTime < 4U)
 	{
@@ -569,40 +583,21 @@ bool MpslInit(void)
 	NRF_GRTC->MODE |= GRTC_MODE_SYSCOUNTEREN_Msk |
 		(GRTC_MODE_AUTOEN_CpuActive << GRTC_MODE_AUTOEN_Pos);
 	NRF_GRTC->TASKS_START = 1U;
+#endif
 
-	// Check mpsl_init before the latency call, which used to overwrite res and
-	// leave the check below testing the wrong result: a failed mpsl_init went
-	// through as success on this part.
-	res = mpsl_init(&lfclk, SWI00_IRQn, MpslAssert);
-	if (res < 0)
-	{
-		DEBUG_PRINTF("mpsl_init failed %d\r\n", (int)res);
+#if defined(NRF71_SERIES)
+	nRF71RadioAntennaInit();
 
-		return false;
-	}
+	// MPSL enables both clock interrupts during initialization.
+	NVIC_SetPriority(LFRC_IRQn, MPSL_HIGH_IRQ_PRIORITY + 4);
+	NVIC_SetPriority(CLOCK_POWER_IRQn, MPSL_HIGH_IRQ_PRIORITY + 4);
+#endif
 
-	// Latency is a tuning hint. A refusal leaves the default in place, so
-	// report it rather than fail the whole bring-up. This one reports its
-	// error as 1, not as a negative errno, so test against zero.
-	int32_t lat = mpsl_clock_hfclk_latency_set(MPSL_CLOCK_HF_LATENCY_TYPICAL);
-	if (lat != 0)
-	{
-		DEBUG_PRINTF("mpsl_clock_hfclk_latency_set failed %d\r\n", (int)lat);
-	}
-//	mpsl_pan_rfu();
-#else
-	// The low priority line must be a real NVIC interrupt: MPSL pends it
-	// through the NVIC, and CMSIS silently ignores that for a system
-	// exception, so with PendSV the low priority processing never ran. Every
-	// signal delivered through it starved: BLOCKED, CANCELLED and the session
-	// idle transition, which is why a timeslot session worked exactly once
-	// and every request after the first failed.
 #if defined(NRF52_SERIES)
 	res = mpsl_init(externalClock ? nullptr : &lfclk,
 		MPSL_LOW_PRIO_IRQn, MpslAssert);
 #else
 	res = mpsl_init(&lfclk, MPSL_LOW_PRIO_IRQn, MpslAssert);
-#endif
 #endif
 	DEBUG_PRINTF("mpsl_init res = %x\r\n", res);
 
@@ -624,21 +619,26 @@ bool MpslInit(void)
 	nRFPowerClockIrqEnable(MPSL_HIGH_IRQ_PRIORITY + 4);
 #endif
 
-#if 0
-	static uint8_t timeslot_context = 0;
-	res = mpsl_timeslot_session_count_set((void *) timeslot_context,
-			MPSL_TIMESLOT_SESSION_COUNT);
-#endif
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
+	// MPSL keeps its default HFXO startup time on error.
+	res = mpsl_clock_hfclk_latency_set(MPSL_CLOCK_HF_LATENCY_TYPICAL);
+	if (res != 0)
+	{
+		DEBUG_PRINTF("mpsl_clock_hfclk_latency_set failed %d\r\n", (int)res);
+	}
 
-
-#ifdef NRF54L_SERIES
-	NVIC_SetPriority(SWI00_IRQn, MPSL_HIGH_IRQ_PRIORITY + 4);
-	NVIC_EnableIRQ(SWI00_IRQn);
+	NVIC_SetPriority(MPSL_LOW_PRIO_IRQn, MPSL_HIGH_IRQ_PRIORITY + 4);
+	NVIC_EnableIRQ(MPSL_LOW_PRIO_IRQn);
+#if defined(NRF71_SERIES)
+	NVIC_EnableIRQ(LFRC_IRQn);
+	NVIC_SetPriority(GRTC_3_IRQn, MPSL_HIGH_IRQ_PRIORITY);
+	NVIC_EnableIRQ(GRTC_3_IRQn);
+	NVIC_SetPriority(TIMER10_IRQn, MPSL_HIGH_IRQ_PRIORITY);
+	NVIC_EnableIRQ(TIMER10_IRQn);
+#else
 	NVIC_SetPriority(CLOCK_POWER_IRQn, MPSL_HIGH_IRQ_PRIORITY + 4);
+#endif
 	NVIC_EnableIRQ(CLOCK_POWER_IRQn);
-
-	//NVIC_SetPriority(TIMER10_IRQn, MPSL_HIGH_IRQ_PRIORITY);
-	//NVIC_EnableIRQ(TIMER10_IRQn);
 	NVIC_SetPriority(RADIO_0_IRQn, MPSL_HIGH_IRQ_PRIORITY);
 	NVIC_EnableIRQ(RADIO_0_IRQn);
 #else
@@ -720,18 +720,14 @@ int nRFxMpslHfxo(bool bOn)
 
 extern "C" {
 
-#ifdef NRF54L_SERIES
-void SWI00_IRQHandler(void)
-#else
 void MPSL_LOW_PRIO_IRQHandler(void)
-#endif
 {
 	DEBUG_PRINTF("mpsl_low_priority_process\r\n");
 	mpsl_low_priority_process();
 	NvmTimeslotRequest();
 }
 
-#ifdef NRF54L_SERIES
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 void RADIO_0_IRQHandler(void)
 #else
 void RADIO_IRQHandler(void)
@@ -741,10 +737,7 @@ void RADIO_IRQHandler(void)
 	MPSL_IRQ_RADIO_Handler();
 }
 
-// The nRF5340 network core names the vector CLOCK_POWER, as the nRF54L does.
-// Under any other name the vector stays on the default handler, MPSL never
-// sees the HFCLK started event and the radio never gets its clock.
-#if defined(NRF54L_SERIES) || defined(NRF5340_XXAA_NETWORK)
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES) || defined(NRF5340_XXAA_NETWORK)
 void CLOCK_POWER_IRQHandler(void)
 #elif defined(NRF52_SERIES)
 // The nRF52 vector is shared with the USB cable events, see
@@ -761,7 +754,14 @@ void POWER_CLOCK_IRQHandler()
 	MPSL_IRQ_CLOCK_Handler();
 }
 
-#ifdef NRF54L_SERIES
+#if defined(NRF71_SERIES)
+void LFRC_IRQHandler(void)
+{
+	MPSL_IRQ_CLOCK_Handler();
+}
+#endif
+
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
 void GRTC_3_IRQHandler(void)
 #else
 void RTC0_IRQHandler(void)
@@ -771,7 +771,7 @@ void RTC0_IRQHandler(void)
 	MPSL_IRQ_RTC0_Handler();
 }
 
-#ifdef NRF54L15_XXAA
+#if defined(NRF54L15_XXAA) || defined(NRF71_SERIES)
 void TIMER10_IRQHandler(void)
 #else
 void TIMER0_IRQHandler(void)
@@ -781,17 +781,15 @@ void TIMER0_IRQHandler(void)
 	MPSL_IRQ_TIMER0_Handler();
 }
 
-#if defined(NRF54L_SERIES)
-// Constant latency is driven straight through the POWER HAL here rather than
-// through nrfx_power. The only reason nrfx_power was linked into this build was
-// these two register pokes, and on this nrfx it also defines its own
-// CLOCK_POWER_IRQHandler, which collides with the MPSL one above. Talking to the
-// HAL keeps the constant latency behaviour and lets nrfx_power stay out of the
-// SDC library, so MPSL owns the shared interrupt vector.
+#if defined(NRF54L_SERIES) || defined(NRF71_SERIES)
+// Use the POWER tasks directly. MPSL owns CLOCK_POWER_IRQHandler.
 #if NRF_POWER_HAS_CONST_LATENCY
 static void ConstLatRequest(void)
 {
-	if (s_ConstLatRefs++ == 0)
+	uint8_t refs = s_ConstLatRefs;
+
+	s_ConstLatRefs = refs + 1;
+	if (refs == 0)
 	{
 		nrf_power_task_trigger(NRF_POWER, NRF_POWER_TASK_CONSTLAT);
 	}
@@ -799,7 +797,14 @@ static void ConstLatRequest(void)
 
 static void ConstLatFree(void)
 {
-	if (s_ConstLatRefs > 0 && --s_ConstLatRefs == 0)
+	uint8_t refs = s_ConstLatRefs;
+
+	if (refs == 0)
+	{
+		return;
+	}
+	s_ConstLatRefs = refs - 1;
+	if (refs == 1)
 	{
 		nrf_power_task_trigger(NRF_POWER, NRF_POWER_TASK_LOWPWR);
 	}
@@ -832,11 +837,31 @@ void mpsl_lowpower_request_callback(void)
  */
 void mpsl_low_latency_acquire_callback(void)
 {
+#if defined(NRF71_SERIES)
+	// MPSL may issue a single release for consecutive radio events.
+	if (s_bRadioLatency)
+	{
+		return;
+	}
+	s_bRadioLatency = true;
+	s_MramAutoPowerDown = NRF_MRAMC->POWER.AUTOPOWERDOWN;
+	NRF_MRAMC->POWER.AUTOPOWERDOWN = s_MramAutoPowerDown & ~MRAMC_POWER_AUTOPOWERDOWN_ENABLE_Msk;
+	nRF71RadioAntennaSelect(true);
+#endif
 	ConstLatRequest();
 }
 
 void mpsl_low_latency_release_callback(void)
 {
+#if defined(NRF71_SERIES)
+	if (!s_bRadioLatency)
+	{
+		return;
+	}
+	nRF71RadioAntennaSelect(false);
+	NRF_MRAMC->POWER.AUTOPOWERDOWN = s_MramAutoPowerDown;
+	s_bRadioLatency = false;
+#endif
 	ConstLatFree();
 }
 #endif

@@ -32,6 +32,14 @@ SECTIONS
 		. = ORIGIN(NVM0) + LENGTH(NVM0);
 		__stop_nvm0 = .;
 	} > NVM0
+
+	/* Wi-Fi core mailboxes, RF data and packet buffers. Empty without Wi-Fi. */
+	.wifi (NOLOAD) :
+	{
+		*(.wifi)
+		. = ALIGN(0x10000);
+	} > RAM2
+	ASSERT(SIZEOF(.wifi) <= 0x10000, "Wi-Fi buffers exceed the shared RAM2 region")
 }
 
 INCLUDE "gcc_arm_flash.ld"

@@ -32,9 +32,8 @@ def slot(index, size):
 
 
 class CryptoBoard(Board):
-    def __init__(self, mode):
-        super().__init__(mode, 'CryptoTest')
-        self.crypto = self.sym['_ZL8s_Crypto']
+    def __init__(self, mode, name='CryptoTest'):
+        super().__init__(mode, name)
         self.words = 0
         self.fail_after = None
         self.commands = []
@@ -46,6 +45,10 @@ class CryptoBoard(Board):
         self.cpu.hook_add(UC_HOOK_MEM_READ, self.fifo, begin=RNG + 0x80, end=RNG + 0xFF)
         self.cpu.hook_add(UC_HOOK_MEM_WRITE, self.task, begin=CM, end=PK + 8)
         self.boot()
+
+    @property
+    def crypto(self):
+        return self.sym['_ZL8s_Crypto']
 
     def memory(self, cpu, access, addr, size, value, user):
         # Lite only permits word access to operand RAM. No code RAM upload.

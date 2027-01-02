@@ -108,6 +108,8 @@ void sdc_support_le_conn_cte_rsp_peripheral(void);
 void sdc_support_le_conn_cte_rsp_central(void);
 void sdc_support_le_periodic_adv(void);
 void sdc_support_le_periodic_sync(void);
+void sdc_support_periodic_adv_sync_transfer_sender_peripheral(void);
+void sdc_support_periodic_adv_sync_transfer_sender_central(void);
 void sdc_support_le_periodic_adv_with_rsp(void);
 void sdc_support_le_periodic_sync_with_rsp(void);
 

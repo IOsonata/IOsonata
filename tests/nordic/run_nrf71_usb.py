@@ -9,9 +9,9 @@ import argparse
 import struct
 
 from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
-from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0
+from unicorn.arm_const import UC_ARM_REG_R0
 
-from run_nrf71_core import Board, CLOCK, PIN4, RETURN
+from run_nrf71_core import Board, CLOCK, PIN4
 
 VREG = 0x50121000
 WRAPPER = 0x5005A000
@@ -36,6 +36,7 @@ IMAGES = ('UsbCdcLoopback', 'UsbCdcPrbsTx', 'UsbComboStress', 'UsbCustomBulkLoop
 
 
 class UsbBoard(Board):
+	instruction_limit = 30000000
 	part = 0x7120E
 
 	def __init__(self, mode, image='UsbCdcLoopback'):
@@ -105,13 +106,6 @@ class UsbBoard(Board):
 			self.write(addr, 1 << 31)
 		elif addr in self.pending:
 			self.write(addr, self.pending[addr])
-
-	def run(self, entry, end=RETURN, stop=None):
-		self.stop = None
-		self.cpu.reg_write(UC_ARM_REG_LR, RETURN | 1)
-		self.cpu.emu_start(entry | 1, end & ~1, count=30000000)
-		pc = self.cpu.reg_read(UC_ARM_REG_PC)
-		assert self.stop == stop and pc == end & ~1, (self.image, hex(pc), hex(end))
 
 	def start(self, status=POWER):
 		self.write(STATUS, status)

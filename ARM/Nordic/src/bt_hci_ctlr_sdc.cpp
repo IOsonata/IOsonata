@@ -1,9 +1,7 @@
 /**-------------------------------------------------------------------------
 @file	bt_hci_ctlr_sdc.cpp
 
-@brief	Generic implementation of Bluetooth controller device.
-
-Implementation of Bluetooth controller using Nordic Softdevice Controller
+@brief	Bluetooth HCI driver for the Nordic SoftDevice Controller.
 
 @author	Hoang Nguyen Hoan
 @date	Nov. 30, 2022
@@ -63,7 +61,7 @@ SOFTWARE.
 #include "crypto_rng_nrf.h"
 #include "crypto/crypto_uecc.h"
 
-#if defined(NRF54L15_XXAA)
+#if defined(NRF54L15_XXAA) || defined(NRF71_SERIES)
 #include "cracen_intrf.h"
 #include "crypto/ba414ep.h"
 #elif defined(NRF52840_XXAA)
@@ -110,11 +108,7 @@ static BtHciCtlrDev_t *s_pBtHciCtlrSdc = nullptr;
 // the controller and must defer their work to application context.
 static bool BtHciSdcEnter(uint32_t *pState)
 {
-#if defined(NRF54L_SERIES)
-	IRQn_Type irq = SWI00_IRQn;
-#else
 	IRQn_Type irq = MPSL_LOW_PRIO_IRQn;
-#endif
 	uint32_t priority = NVIC_GetPriority(irq);
 	uint32_t exception = __get_IPSR();
 
@@ -644,11 +638,12 @@ uint8_t BtHciCtlrCommand(BtHciDevice_t * const pDev, uint16_t OpCode, const void
 // when the application asks for a non zero set or sync count.
 //
 // Two response transmit buffers let one be filled while the other is on air.
-// The data size is the largest a single subevent response holds, 7.8.126.
+// The 255-byte HCI command has a two-byte header and four bytes of
+// parameters per subevent, leaving 249 bytes for a single payload.
 // The receive counts are one periodic advertising event's worth, since a report
 // is consumed before the next event.
 #define BT_SDC_PAWR_TX_BUFFER_COUNT		2
-#define BT_SDC_PAWR_TX_DATA_SIZE		251
+#define BT_SDC_PAWR_TX_DATA_SIZE		249
 #define BT_SDC_PAWR_RX_BUFFER_COUNT		2
 #define BT_SDC_PSYNC_BUFFER_COUNT		2
 
@@ -694,10 +689,12 @@ void BtHciCtlrPeriodicAdvSupport(void)
 
 	// Periodic advertising in the Advertising state.
 	sdc_support_le_periodic_adv();
-	// Periodic advertising with responses, the advertiser half. Separate
-	// from the line above: enabling plain periodic advertising leaves the
-	// four PAwR commands refused, which is what made a train run while a
-	// subevent could never be configured.
+	// PAwR requires sync transfer sender support before it is enabled.
+	sdc_support_periodic_adv_sync_transfer_sender_peripheral();
+	if (s_pBtHciCmdSdcScan != nullptr)
+	{
+		sdc_support_periodic_adv_sync_transfer_sender_central();
+	}
 	sdc_support_le_periodic_adv_with_rsp();
 }
 
@@ -766,7 +763,7 @@ void BtHciCtlrLinkSupport(void)
 
 // P-256 key agreement for LE Secure Connections. The SDC runs on several
 // families with different P-256 hardware, selected at compile time:
-//   nRF54L15            : CRACEN            -> Ba414ep (hardware)
+//   nRF54L15, nRF71     : CRACEN            -> Ba414ep (hardware)
 //   nRF52840            : CryptoCell CC310  -> CryptoCc3xx (hardware)
 //   nRF52832            : no accelerator    -> CryptoUecc (software)
 //   nRF5340 (net core)  : CC312 is on the app core secure domain, not
@@ -777,7 +774,7 @@ void BtHciCtlrLinkSupport(void)
 KeyAgreeEngine *BtHciCtlrKeyAgreeEngine(void)
 {
 	KeyAgreeEngine *pEcdh = nullptr;
-#if defined(NRF54L15_XXAA)
+#if defined(NRF54L15_XXAA) || defined(NRF71_SERIES)
 	static Ba414ep s_Ecdh;								// CRACEN engine object
 	if (s_Ecdh.Init(CracenIntrfInstance(), CryptoRngNrfInstance()))
 	{
@@ -911,6 +908,15 @@ static void BtHciCtlrSdcEventConfig(void)
 // starts from a device that is already wired.
 bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 {
+	sdc_rand_source_t randSrc = {
+		.rand_poll = BtStackRandPrioLowGetBlocking
+	};
+	sdc_cfg_t cfg;
+	int32_t ram = 0;
+	int32_t res;
+	int arb;
+	uint32_t state;
+
 	if (pDev == nullptr || pCfg == nullptr)
 	{
 		return false;
@@ -919,10 +925,7 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	pDev->Send = BtHciCtlrSendData;		// SDC ACL transmit
 	s_pBtHciCtlrSdc = pDev;
 
-	// MPSL first. sdc_init answers -NRF_EPERM when MPSL is not up, and it used
-	// to run 188 lines ahead of MpslInit, so it had been returning that error
-	// on every boot. The result was assigned and never read, which is why
-	// nothing showed until the result was checked.
+	// MPSL supplies the controller clocks and radio interrupts.
 	SDC_INIT_PRINTF("SDC: MpslInit\r\n");
 	if (MpslInit() == false)
 	{
@@ -932,12 +935,8 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		return false;
 	}
 
-	// sdc_init returns -NRF_EINVAL or -NRF_EPERM (MPSL not up, or the low
-	// frequency clock accuracy is not good enough). Everything below operates
-	// on a controller that was never initialised, so stop here rather than
-	// carry on and fail somewhere less obvious.
 	SDC_INIT_PRINTF("SDC: sdc_init\r\n");
-	int32_t res = sdc_init(BtStackSdcAssert);
+	res = sdc_init(BtStackSdcAssert);
 	if (res != 0)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CTLR_INIT, res);
@@ -946,17 +945,11 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		return false;
 	}
 
-	//sdc_hci_cmd_cb_reset();
-
-	sdc_rand_source_t rand_functions = {
-		.rand_poll = BtStackRandPrioLowGetBlocking
-	};
-
 	// Without an entropy source the controller cannot produce the random
 	// numbers pairing and private addresses need. sdc_enable does refuse to
 	// start in that case, but failing here names the cause.
 	SDC_INIT_PRINTF("SDC: random source register\r\n");
-	res = sdc_rand_source_register(&rand_functions);
+	res = sdc_rand_source_register(&randSrc);
 	if (res != 0)
 	{
 		SDC_INIT_PRINTF("sdc_rand_source_register failed %d\r\n", (int)res);
@@ -964,29 +957,15 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		return false;
 	}
 
-	// The sdc_support_* calls below are not checked. What they document is a
-	// call order error, returned when they run after sdc_cfg_set or
-	// sdc_enable, and the order here is fixed. Their return type also differs
-	// between nrfxlib versions, so nothing should depend on the value.
+	// Select controller features before the first sdc_cfg_set call.
 	sdc_support_le_2m_phy();
 	sdc_support_le_coded_phy();
-	//sdc_support_le_power_control();
 
 	if (pCfg->Role & (BT_GAP_ROLE_PERIPHERAL | BT_GAP_ROLE_BROADCASTER))
 	{
 		// Config for peripheral role
 		sdc_support_adv();
 		sdc_support_ext_adv();
-		// Periodic advertising is enabled by BtHciCtlrPeriodicAdvSupport,
-		// reached only through the pointer the periodic advertising module
-		// defines. An application that advertises periodically calls
-		// BtPadvInit, which links that module. Without it the reference stays
-		// unresolved and the controller code for it is not linked. sdc.h
-		// requires sdc_support_ext_adv() first, which is the line above.
-		if (&g_pBtHciCtlrPeriodicAdvSupport != nullptr)
-		{
-			g_pBtHciCtlrPeriodicAdvSupport();
-		}
 		if (pCfg->Role & BT_GAP_ROLE_PERIPHERAL)
 		{
 			// Link features are enabled only when connection support asked
@@ -1001,15 +980,11 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 			s_pBtHciCtlrSdcPeripheral();
 		}
 	}
+
+	s_pBtHciCmdSdcScan = nullptr;
 	if (pCfg->Role & (BT_GAP_ROLE_CENTRAL | BT_GAP_ROLE_OBSERVER))
 	{
-		// Config for central role.
-		// The scan, sync and central features of the controller are enabled
-		// by BtHciCtlrCentralSupport, reached only through the pointer the
-		// scan module defines. A central or observer application calls
-		// BtAppScanInit, which links that module. Without it this is a weak
-		// reference that stays unresolved, and the controller code for these
-		// features is not linked at all.
+		// The scan module supplies central and observer support.
 		if (&g_pBtHciCtlrCentralSupport == nullptr)
 		{
 			BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_CENTRAL_SUPPORT, (int32_t)pCfg->Role);
@@ -1020,10 +995,15 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		g_pBtHciCtlrCentralSupport();
 	}
 
-    int32_t ram = 0;
-	sdc_cfg_t cfg;
+	// BtPadvInit links the periodic advertiser. Configure it after the
+	// connection roles so PAwR can enable sync transfer for each role.
+	if ((pCfg->Role & (BT_GAP_ROLE_PERIPHERAL | BT_GAP_ROLE_BROADCASTER)) &&
+		&g_pBtHciCtlrPeriodicAdvSupport != nullptr)
+	{
+		g_pBtHciCtlrPeriodicAdvSupport();
+	}
 
-	// Reserve max always. It seems sdc lib is not capable of changing it in runtime
+	// Set the ACL buffer sizes before enabling the controller.
 	cfg.buffer_cfg.rx_packet_size = pCfg->MaxDataLen;
 	cfg.buffer_cfg.tx_packet_size = pCfg->MaxDataLen;
 	cfg.buffer_cfg.rx_packet_count = pCfg->RxPktCount;
@@ -1242,11 +1222,9 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		return false;
 	}
 
-	// The radio is about to run, so the memory controller stops being ours
-	// alone. Offer the timeslot session as its arbiter; without this a write
-	// would go straight at the controller while the link is live.
+	// Reserve an MPSL timeslot session for NVM writes.
 	SDC_INIT_PRINTF("SDC: MpslNvmArbiterStart\r\n");
-	int arb = MpslNvmArbiterStart();
+	arb = MpslNvmArbiterStart();
 	if (arb != 0)
 	{
 		BtHciCtlrErrorSet(BT_HCI_CTLR_ERROR_ARBITER, (int32_t)arb);
@@ -1255,11 +1233,8 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 		return false;
 	}
 
-	// Enable BLE stack.
-
 	SDC_INIT_PRINTF("sdc_enable\r\n");
 
-	uint32_t state;
 	if (!BtHciSdcEnter(&state))
 	{
 		MpslNvmArbiterStop();
@@ -1294,9 +1269,9 @@ bool BtHciCtlrStart(BtHciCtlrDev_t * const pDev, const BtHciCtlrCfg_t *pCfg)
 	sdc_default_tx_power_set(pCfg->TxPower);
 	BtHciSdcLeave(state);
 
-// No FPU exception interrupt on the nRF54L and on the nRF54H20 radio core
+// No FPU exception interrupt on nRF54L, the nRF54H20 radio core or nRF71.
 #if !defined(NRF54L15_XXAA) && !defined(NRF54LM20A_XXAA) && !defined(NRF54LM20B_XXAA) && \
-	!defined(NRF54H20_XXAA)
+	!defined(NRF54H20_XXAA) && !defined(NRF71_SERIES)
 #if (__FPU_USED == 1)
 	// Patch for the controller and an RTOS to sleep properly when the FPU is
 	// in use: a pending FPU exception keeps the core from entering sleep.

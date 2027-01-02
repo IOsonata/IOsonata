@@ -21,5 +21,27 @@
   ],
   "linker_script": "${iosonata}/ARM/Nordic/nRF71/ldscript/gcc_nrf7120_xxaa.ld",
   "lib_path": "${iosonata}/ARM/Nordic/nRF71/nRF7120x/lib/ioc/${config}",
-  "lib": "IOsonata_nRF7120x"
+  "lib": "IOsonata_nRF7120x",
+  "features": {
+    "ble": {
+      "defines": [
+        "NRFXLIB_SDC"
+      ],
+      "extra_includes": [
+        "${external}/sdk-nrfxlib/mpsl/include",
+        "${external}/sdk-nrfxlib/mpsl/fem/include",
+        "${external}/sdk-nrfxlib/softdevice_controller/include"
+      ],
+      "extra_lib_paths": [
+        "${external}/sdk-nrfxlib/softdevice_controller/lib/nrf71/hard-float",
+        "${external}/sdk-nrfxlib/mpsl/lib/nrf71/hard-float",
+        "${external}/sdk-nrfxlib/mpsl/fem/common/lib/nrf71/hard-float"
+      ],
+      "extra_libs": [
+        "softdevice_controller_multirole",
+        "mpsl",
+        "mpsl_fem_common"
+      ]
+    }
+  }
 }

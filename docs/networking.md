@@ -215,10 +215,12 @@ Applications overriding the status check include `net/wifi.h` and call the
 public check from their Wi-Fi owner. They do not include a vendor callback
 table or call a chip's private processor.
 
-The C6 and nRF7120x managed libraries include the public header and default
-queue implementation. nRF71 still needs its station driver and status-check
-implementation. These event hooks do not provide station configuration,
-startup, scanning or association.
+The ESP32-C6 and nRF7120x managed libraries use the default queue. On
+[nRF71](../ARM/Nordic/nRF71/src/wifi_ipc_nrf71.cpp), the BELLBOARD
+interrupt calls `WifiCheckStatus()` to queue work for the receive mailbox.
+If the queue is full, the next status check retries. The
+[station driver](../ARM/Nordic/nRF71/src/wifi_nrf71.cpp) handles scans,
+association and reconnect on the same foreground owner.
 
 ## ESP32-C6 Wi-Fi
 
@@ -535,16 +537,58 @@ C6 and C61 words and do not. Not yet run on a C3 board.
 
 ## nRF71 Wi-Fi
 
-The first Nordic Wi-Fi target is the nRF7120x project (`NRF7120E_XXAA`).
-Its managed Debug and Release library builds include the shared IPv4 and
-socket implementation. Both require lwIP 2.2.0 in `external/lwip` beside
-the IOsonata checkout.
+On nRF7120 and nRF7120E, start with
+[WifiScan](../ARM/Nordic/nRF71/nRF7120x/exemples/WifiScan/README.md)
+for a passive scan of 2.4 and 5 GHz or
+[WifiStationDemo](../ARM/Nordic/nRF71/nRF7120x/exemples/WifiStationDemo/README.md)
+for a WPA2-Personal connection and DHCP. Install lwIP 2.2.0 in
+`external/lwip` beside IOsonata. Run `python3 Installer/install_nrf71_wifi.py`
+and clean and rebuild the nRF7120x library.
 
-The station driver still needs to initialize radio firmware, scan, associate
-and transfer frames. It will report link readiness through `NetIntrf` once
-the station can exchange data. DHCP and sockets stay in the shared IP layer.
-Proceed with nRF71 driver implementation, cross-compilation and host tests
-without a board. Only on-board testing waits for nRF71 hardware.
+`WifiInit` starts the LMAC and UMAC ROM firmware. It writes changed Wi-Fi
+settings to WICR page 0, including the shared RAM addresses. **These
+settings persist across resets.** The linker reserves 64 KiB of RAM2 for
+the mailboxes, scan list and frame buffers. Reserve KMU slots 128 through
+179 for Wi-Fi. The key loader uses empty slots, transfers keys to the radio
+and revokes the slots it provisioned. See the
+[board notes](../ARM/Nordic/nRF71/nRF7120x/exemples/WifiStationDemo/README.md#before-flashing)
+before flashing.
+
+Set device 0 and a two-letter country code or `00`. With `WifiCfg_t.Network`
+empty, call `Scan()` when the station is idle. BELLBOARD interrupts queue
+work through `WifiEvtQue`. After the `WIFI_EVT_SCAN_DONE` callback returns,
+call `ScanResults()` to read or discard up to 32 results before another
+scan or a connection request.
+
+`Connect()` runs a directed scan and selects the strongest compatible
+access point matching the SSID and optional BSSID and channel. The driver
+handles authentication and association. The shared `WifiWpa` code handles
+WPA2-Personal with CCMP, PSK or PSK-SHA256 and protected management frames
+with BIP-CMAC. The driver reserves one of four transmit buffers for EAPOL.
+The link comes up after the four-way exchange, key transfer, controlled
+port authorization and firmware carrier indication. The driver returns
+received Ethernet frames through `NetIntrf`. DHCP and sockets use the
+shared IP layer.
+
+Supply `WifiCfg_t.Network` to connect on startup and rejoin after a lost
+link. The IP service calls `NetIntrfPollLink` every 250 ms. This checks
+timeouts and retries after 2, 4, 8, 16, 32 and then 60 seconds. A successful
+connection resets the interval. For manual reconnection, leave the startup
+network empty and use `Connect()` and `Disconnect()`. Close IP before
+`Close()` stops the Wi-Fi cores and releases shared RAM access.
+
+The [scan](../tests/nordic/run_nrf71_wifi.py),
+[station](../tests/nordic/run_nrf71_wifi_station.py) and
+[application](../tests/nordic/run_nrf71_wifi_apps.py) tests passed in Debug
+and Release for both parts with simulated firmware and network peers.
+The UART tests cover a full 32-entry scan, credential entry, DHCP and ping
+before and after manual reconnect. The automatic reconnect test drops the
+link on channel 44, leaves the first scan empty and returns the access
+point on channel 6. The DHCP server refuses the old address. With the new
+lease, the HTTP server answers requests again, CoAP completes a second GET
+and MQTT repeats the QoS 1 echo over TCP and
+[TLS 1.3](../ARM/Nordic/nRF71/nRF7120x/exemples/MqttTlsDemo/README.md#register-test).
+Board tests on both bands and live server checks are pending.
 
 ## Current limits
 
@@ -831,8 +875,8 @@ for authentication before MQTT initialization. It uses a generated local
 P-256 CA/server certificate and runtime UTC provisioning through the physical
 console. A missing CA header or missing UTC prevents connection startup;
 there is no plaintext or time-validation fallback. The example layers native
-TLS over LTE TCP and Wi-Fi TCP the same way; the `MqttTlsDemo` projects of
-ESP32-C6, C61, C5 and C3 run it over the Wi-Fi station, with the radio RNG.
+TLS over LTE TCP and Wi-Fi TCP the same way. The nRF7120x Wi-Fi project
+uses CRACEN Lite for random numbers. ESP32-C6, C61, C5 and C3 use the radio RNG.
 Both nRF91 library projects include native TLS/X.509 source links, while their
 existing `MqttTlsDemo` projects continue selecting modem TLS.
 
@@ -858,8 +902,10 @@ on `SockIntrf`. It knows nothing of Ethernet: a network needs only a `SockIntrf`
 port that implements `SockIntrfListen`. The application gives a table of routes
 and the memory; it uses no heap. `exemples/net/http_server.cpp` is the example,
 with the projects `EthernetHttpServer` for NUCLEO-H753ZI and LPCXpresso54628, and
-[WifiHttpServer](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiHttpServer/README.md)
-for the ESP32-C6 Wi-Fi station. `board.h` picks the network interface:
+`WifiHttpServer` for the
+[nRF7120 DK](../ARM/Nordic/nRF71/nRF7120x/exemples/WifiHttpServer/README.md)
+and [ESP32-C6](../RISCV/Espressif/ESP32C/ESP32C6/exemples/WifiHttpServer/README.md)
+Wi-Fi stations. The network selection in `board.h` uses
 `WIFI_DEVNO` for the Wi-Fi station, with its access point in `wifi_config.h`,
 `ETHERNET_PINS` for Ethernet. The rest of the example is the same for both,
 and its `/status` gives `Rate()` of either as `link_mbps`.
