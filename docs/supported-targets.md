@@ -88,6 +88,12 @@ has eight hardware reload channels. When taking over a running watchdog,
 the driver maps logical channels to its enabled reload registers in order.
 See the [nRF7120 DK watchdog check](../ARM/Nordic/nRF71/nRF7120x/exemples/WdtDemo/).
 
+The [nRF71 USBHS driver](../ARM/Nordic/nRF71/src/usb_nrf71.cpp) controls
+VREGUSB and the 24 MHz PHY clock. It shares the endpoint and DMA code with
+nRF54LM20x. The [nRF7120 DK USB examples](../ARM/Nordic/nRF71/nRF7120x/exemples/UsbCdcLoopback/)
+build for nRF7120 and nRF7120E. Full-speed and high-speed CDC loopback
+passed in the register model. Board tests are pending.
+
 The [nRF71 PDM driver](../ARM/Nordic/nRF71/src/pdm_nrf71.cpp) assigns PDM20
 and PDM21 in order. Each uses its own pins and FIFO. EasyDMA counts bytes
 and the driver reports completed blocks in 16-bit samples. The

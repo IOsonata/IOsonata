@@ -58,6 +58,10 @@ static const IOPinCfg_t s_UsbPins[] = USB_PINS;
 #ifndef USB_DEVNO
 #define USB_DEVNO			0
 #endif
+#ifndef HID_LED_LOGIC
+#define HID_LED_LOGIC			0
+#endif
+
 #define HID_STR_INTERFACE	4U
 #define HID_KEY_A			0x04U
 #define HID_KEY_CAPS_LOCK	0x39U
@@ -149,13 +153,15 @@ static void KeyboardReportUpdate(bool APressed, bool CapsPressed)
 
 static void KeyboardLedApply(uint8_t Report)
 {
-	if ((Report & HID_LED_CAPS_LOCK) != 0U)
+	const bool caps = (Report & HID_LED_CAPS_LOCK) != 0U;
+
+	if (caps == (HID_LED_LOGIC != 0))
 	{
-		IOPinClear(HID_LED_PORT, HID_LED_PIN);
+		IOPinSet(HID_LED_PORT, HID_LED_PIN);
 	}
 	else
 	{
-		IOPinSet(HID_LED_PORT, HID_LED_PIN);
+		IOPinClear(HID_LED_PORT, HID_LED_PIN);
 	}
 }
 

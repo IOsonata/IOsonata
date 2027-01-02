@@ -113,7 +113,7 @@ enum {
 
 #elif defined(USBHS_PRESENT)
 
-// nRF54 USBHS. High speed capable, so the bulk and interrupt bounds are the
+// nRF54LM20x and nRF71 USBHS. The bulk and interrupt bounds are the
 // high-speed maxima. A full-speed host negotiates smaller packets and buffers
 // sized from these constants still fit.
 enum {
