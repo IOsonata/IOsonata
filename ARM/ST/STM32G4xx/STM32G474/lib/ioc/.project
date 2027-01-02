@@ -826,6 +826,11 @@
 			<locationURI>PARENT-6-PROJECT_LOC/include/sensors/ag_bmi160.h</locationURI>
 		</link>
 		<link>
+			<name>include/sensors/ag_lsm6dsv.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/sensors/ag_lsm6dsv.h</locationURI>
+		</link>
+		<link>
 			<name>include/sensors/agm_icm20948.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/sensors/agm_icm20948.h</locationURI>
@@ -899,6 +904,11 @@
 			<name>include/sensors/mag_bmm150.h</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/include/sensors/mag_bmm150.h</locationURI>
+		</link>
+		<link>
+			<name>include/sensors/mag_mmc5983ma.h</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/include/sensors/mag_mmc5983ma.h</locationURI>
 		</link>
 		<link>
 			<name>include/sensors/mag_sensor.h</name>
@@ -1209,6 +1219,11 @@
 			<name>src/sensors/mag_bmm350.cpp</name>
 			<type>1</type>
 			<locationURI>PARENT-6-PROJECT_LOC/src/sensors/mag_bmm350.cpp</locationURI>
+		</link>
+		<link>
+			<name>src/sensors/mag_mmc5983ma.cpp</name>
+			<type>1</type>
+			<locationURI>PARENT-6-PROJECT_LOC/src/sensors/mag_mmc5983ma.cpp</locationURI>
 		</link>
 		<link>
 			<name>src/sensors/mag_sensor.cpp</name>

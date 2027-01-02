@@ -1,7 +1,19 @@
 /**-------------------------------------------------------------------------
 @file	ag_lsm6dsv.h
 
-@brief	Definitions for LMS6x accel & gyro sensor
+@brief	Definitions for the ST LSM6DSV family of accel & gyro sensors
+
+One driver for the LSM6DSV16X, LSM6DSV32X, LSM6DSV80X and LSM6DSV320X. They
+share the registers and differ by their full scales:
+
+	Model		WHO_AM_I	Accelerometer		High-g channel		Gyroscope
+	16X			0x70		2 to 16 g			none				125 to 4000 dps
+	32X			0x70		4 to 32 g			none				125 to 4000 dps
+	80X			0x73		2 to 16 g			32, 64, 80 g		250 to 4000 dps
+	320X		0x73		2 to 16 g			32 to 320 g			250 to 4000 dps
+
+WHO_AM_I does not tell the 16X from the 32X, nor the 80X from the 320X: the
+application gives the model to the constructor.
 
 
 @author	Hoang Nguyen Hoan
@@ -164,7 +176,8 @@ SOFTWARE.
 #define LSM6DSV_INT2_CTRL_EMB_FUNC_ENDOP_EN								(1<<7)	//!< Enable routing the embedded function end of operation interrupt 2
 
 #define LSM6DSV_WHO_AM_I_REG					0xF
-#define LSM6DSV_WHO_AM_I_VALUE											0x70
+#define LSM6DSV_WHO_AM_I_VALUE											0x70	//!< LSM6DSV16X, LSM6DSV32X
+#define LSM6DSV_WHO_AM_I_VALUE_HG										0x73	//!< LSM6DSV80X, LSM6DSV320X
 
 #define LSM6DSV_CTRL1_REG						0x10
 #define LSM6DSV_CTRL1_ODR_XL_MASK										(0xF<<0)
@@ -240,19 +253,25 @@ SOFTWARE.
 #define LSM6DSV_CTRL6_FS_G_1000DPS										(3<<0)	//!< Full scale +-1000 dps
 #define LSM6DSV_CTRL6_FS_G_2000DPS										(4<<0)	//!< Full scale +-2000 dps
 #define LSM6DSV_CTRL6_FS_G_4000DPS										(0xC<<0)	//!< Full scale +-4000 dps
+#define LSM6DSV_CTRL6_FS_G_4000DPS_HG									(5<<0)	//!< Full scale +-4000 dps, LSM6DSV80X and LSM6DSV320X
 #define LSM6DSV_CTRL6_LPF1_G_MASK										(7<<4)
 
 #define LSM6DSV_CTRL7_REG						0x16
 #define LSM6DSV_CTRL7_LPF1_G_EN											(1<<0)	//!< Enable gyro digital LPF1 filter
+#define LSM6DSV_CTRL7_INT2_DRDY_XL_HG									(1<<6)	//!< High-g accel data ready on INT2, LSM6DSV80X and LSM6DSV320X
+#define LSM6DSV_CTRL7_INT1_DRDY_XL_HG									(1<<7)	//!< High-g accel data ready on INT1, LSM6DSV80X and LSM6DSV320X
 
 #define LSM6DSV_CTRL8_REG						0x17
 #define LSM6DSV_CTRL8_FS_XL_MASK										(3<<0)
+// Accel full scales of the LSM6DSV16X, LSM6DSV80X and LSM6DSV320X. On the
+// LSM6DSV32X the same codes are 4, 8, 16 and 32 g.
 #define LSM6DSV_CTRL8_FS_XL_2G											(0<<0)	//!< Accel full scale 2g
 #define LSM6DSV_CTRL8_FS_XL_4G											(1<<0)	//!< Accel full scale 4g
 #define LSM6DSV_CTRL8_FS_XL_8G											(2<<0)	//!< Accel full scale 8g
 #define LSM6DSV_CTRL8_FS_XL_16G											(3<<0)	//!< Accel full scale 16g
 #define LSM6DSV_CTRL8_XL_DUALC_EN										(1<<3)	//!< Enable dual-chan
-#define LSM6DSV_CTRL8_HP_LPF2_XL_BW_MASK								(7<<5)
+#define LSM6DSV_CTRL8_HP_LPF2_XL_BW_MASK								(7<<5)	//!< LPF2 cutoff, ODR / 4, 10, 20, 45, 100, 200, 400, 800
+#define LSM6DSV_CTRL8_HP_LPF2_XL_BW_POS									(5)
 
 #define LSM6DSV_CTRL9_REG						0x18
 #define LSM6DSV_CTRL9_USR_OFF_ON_OUT									(1<<0)	//!< Enable accel user offset correction block
@@ -299,6 +318,7 @@ SOFTWARE.
 #define LSM6DSV_STATUS_XLDA												(1<<0)	//!< Accelerometer new data available
 #define LSM6DSV_STATUS_GDA												(1<<1)	//!< Gyroscope new data available
 #define LSM6DSV_STATUS_TDA												(1<<2)	//!< Temperature new data available
+#define LSM6DSV_STATUS_XLHGDA											(1<<3)	//!< High-g accelerometer new data available, LSM6DSV80X and LSM6DSV320X
 #define LSM6DSV_STATUS_GDA_EIS											(1<<4)	//!< Enhanced EIS gyroscope new data available
 #define LSM6DSV_STATUS_OIS_DRDY											(1<<5)	//!< Accelerometer OIS or gyroscope OIS new output data available
 #define LSM6DSV_STATUS_TIMESTAMP_ENDCOUNT								(1<<7)	//!< Alerts timestamp overflow within 5.6 ms
@@ -386,6 +406,16 @@ SOFTWARE.
 #define LSM6DSV_FSM_STATUS_MAINPAGE_IS_FSM6								(1<<5)
 #define LSM6DSV_FSM_STATUS_MAINPAGE_IS_FSM7								(1<<6)
 #define LSM6DSV_FSM_STATUS_MAINPAGE_IS_FSM8								(1<<7)
+
+// High-g accelerometer channel, LSM6DSV80X and LSM6DSV320X. Its outputs are in
+// the registers LSM6DSV_UI_OUTX_L_A_OIS_DUALC_REG to
+// LSM6DSV_UI_OUTZ_H_A_OIS_DUALC_REG.
+#define LSM6DSV_CTRL1_XL_HG_REG						0x4E
+#define LSM6DSV_CTRL1_XL_HG_FS_MASK										(7<<0)	//!< 32, 64, 128 (80X : 80), 256, 320 g
+#define LSM6DSV_CTRL1_XL_HG_ODR_MASK									(7<<3)	//!< 0 powers down, 3 to 7 for 480 to 7680 Hz
+#define LSM6DSV_CTRL1_XL_HG_ODR_POS										(3)
+#define LSM6DSV_CTRL1_XL_HG_USR_OFF_ON_OUT								(1<<6)	//!< User offset on the outputs
+#define LSM6DSV_CTRL1_XL_HG_REGOUT_EN									(1<<7)	//!< High-g data in the output registers
 
 #define LSM6DSV_INTERNAL_FREQ_FINE_REG				0x4F	// Read only
 
@@ -1059,60 +1089,138 @@ SOFTWARE.
 #define LSM6DSV_STATUS_MASTER_WR_ONCE_DONE								(1<<7)
 
 
+// Raw value of the full scale. The accelerometer sensitivity is 0.061 mg per
+// LSB at 2 g. The gyroscope sensitivity is 4.375 mdps per LSB at 125 dps up to
+// 140 mdps at 4000 dps, a full scale of 28571 LSB.
+#define LSM6DSV_ACCEL_ADC_RANGE			32768
+#define LSM6DSV_GYRO_ADC_RANGE			28571
+
+// Temperature : 256 LSB per degree C, 0 at 25 C
+#define LSM6DSV_TEMP_SENSITIVITY		256
+#define LSM6DSV_TEMP_OFFSET				25
+
+#define LSM6DSV_HIGHG_SCALE_MAX			5		//!< Most full scales of a high-g channel
+
+/// Device models of the family
+typedef enum __Lsm6dsv_Model {
+	LSM6DSV_MODEL_16X,			//!< LSM6DSV16X, 2 to 16 g
+	LSM6DSV_MODEL_32X,			//!< LSM6DSV32X, 4 to 32 g
+	LSM6DSV_MODEL_80X,			//!< LSM6DSV80X, 2 to 80 g
+	LSM6DSV_MODEL_320X,			//!< LSM6DSV320X, 2 to 320 g
+} LSM6DSV_MODEL;
+
+/// Full scale of the high-g channel. Two of them do not use the whole 16 bits:
+/// the output is multiplied by Mul / Div to have LSM6DSV_ACCEL_ADC_RANGE at the
+/// full scale.
+typedef struct __Lsm6dsv_HighG_Scale {
+	uint16_t Scale;				//!< Full scale in g
+	uint8_t Mul;
+	uint8_t Div;
+} Lsm6dsvHighGScale_t;
+
+/// What differs from one model to the other
+typedef struct __Lsm6dsv_Model_Data {
+	uint8_t WhoAmI;				//!< WHO_AM_I value
+	uint8_t AccelScaleMin;		//!< Full scale in g of FS_XL code 0, doubles at each code
+	uint8_t GyroCodeMin;		//!< First FS_G code, 125 dps << code
+	uint8_t GyroCode4000;		//!< FS_G code of 4000 dps
+	uint8_t NbHighGScale;		//!< Number of full scales of the high-g channel, 0 - no channel
+	Lsm6dsvHighGScale_t HighGScale[LSM6DSV_HIGHG_SCALE_MAX];	//!< By FS_XL_HG code
+} Lsm6dsvModelData_t;
 
 #ifdef __cplusplus
 
 class AccelLsm6dsv : public AccelSensor {
 public:
 	virtual bool Init(const AccelSensorCfg_t &Cfg, DeviceIntrf * const pIntrf, Timer * const pTimer = NULL);
+
+	/**
+	 * @brief	Set the output data rate
+	 *
+	 * 7.5 Hz to 7680 Hz. On the LSM6DSV80X and LSM6DSV320X, 480 Hz to 7680 Hz
+	 * when the full scale is above 16 g.
+	 *
+	 * @param	Freq : Frequency in mHz
+	 *
+	 * @return	Actual frequency in mHz, the closest one
+	 */
 	virtual uint32_t SamplingFrequency(uint32_t Freq);
+
+	/**
+	 * @brief	Set the full scale
+	 *
+	 * On the LSM6DSV80X and LSM6DSV320X, a full scale above 16 g selects the
+	 * high-g channel of the device. The data rate and the filter are set again
+	 * for the channel, from the values last asked for.
+	 *
+	 * @param	Value : Full scale in g
+	 *
+	 * @return	Actual full scale in g, the lowest one that covers Value
+	 */
 	virtual uint16_t Scale(uint16_t Value);
 
 	/**
 	 * @brief	Set and enable filter cutoff frequency
 	 *
-	 * Optional implementation can override this to implement filtering supported by the device
+	 * Low pass filter LPF2, a fraction of the data rate. The high-g channel
+	 * does not have it.
 	 *
-	 * @param	Freq : Filter frequency in mHz
+	 * @param	Freq : Filter frequency in mHz, 0 - filter off
 	 *
-	 * @return	Actual frequency in mHz
+	 * @return	Actual frequency in mHz, 0 - filter off
 	 */
 	virtual uint32_t FilterFreq(uint32_t Freq);
 	virtual bool Enable();
 	virtual void Disable();
 
+protected:
+	AccelLsm6dsv();
+
+	bool vbHighG;				//!< true - the data comes from the high-g channel
+	uint8_t vHighGCode;			//!< FS_XL_HG code of the high-g channel
+
 private:
-	virtual bool Init(uint32_t DevAddr, DeviceIntrf * const pIntrf, Timer * const pTimer = NULL) = 0;
-	virtual uint8_t FifoDataFlag() = 0;
-	virtual void FifoDataFlagSet(uint8_t Flag) = 0;
-	virtual void FifoDataFlagClr(uint8_t Flag) = 0;
+	virtual bool Init(uint32_t DevAddr, DeviceIntrf * const pIntrf, uint8_t Inter, DEVINTR_POL IntPol, Timer * const pTimer) = 0;
+	virtual const Lsm6dsvModelData_t &Model() = 0;
+	bool ChannelRun(bool bHighG, uint8_t Odr);
+
+	uint8_t vOdr;				//!< Rate code of the channel in use, written by Enable
+	uint32_t vReqFreq;			//!< Data rate asked for, in mHz
+	uint32_t vReqFilter;		//!< Filter frequency asked for, in mHz
 };
 
 class GyroLsm6dsv : public GyroSensor {
 public:
 	virtual bool Init(const GyroSensorCfg_t &Cfg, DeviceIntrf * const pIntrf, Timer * const pTimer = NULL);
-	virtual uint32_t SamplingFrequency(uint32_t Freq);
-	virtual uint16_t Sensitivity(uint16_t Value);
 
 	/**
-	 * @brief	Set and enable filter cutoff frequency
+	 * @brief	Set the output data rate
 	 *
-	 * Optional implementation can override this to implement filtering supported by the device
+	 * @param	Freq : Frequency in mHz, 7.5 Hz to 7680 Hz
 	 *
-	 * @param	Freq : Filter frequency in mHz
-	 *
-	 * @return	Actual frequency in mHz
+	 * @return	Actual frequency in mHz, the closest one
 	 */
-	virtual uint32_t FilterFreq(uint32_t Freq);
+	virtual uint32_t SamplingFrequency(uint32_t Freq);
+
+	/**
+	 * @brief	Set the full scale
+	 *
+	 * @param	Value : Full scale in dps
+	 *
+	 * @return	Actual full scale in dps, the lowest one that covers Value
+	 */
+	virtual uint16_t Sensitivity(uint16_t Value);
 	virtual bool Enable();
 	virtual void Disable();
-	virtual void Reset() {}
+
+protected:
+	GyroLsm6dsv();
 
 private:
-	virtual bool Init(uint32_t DevAddr, DeviceIntrf * const pIntrf, Timer * const pTimer = NULL) = 0;
-	virtual uint8_t FifoDataFlag() = 0;
-	virtual void FifoDataFlagSet(uint8_t Flag) = 0;
-	virtual void FifoDataFlagClr(uint8_t Flag) = 0;
+	virtual bool Init(uint32_t DevAddr, DeviceIntrf * const pIntrf, uint8_t Inter, DEVINTR_POL IntPol, Timer * const pTimer) = 0;
+	virtual const Lsm6dsvModelData_t &Model() = 0;
+
+	uint8_t vOdr;				//!< ODR_G code written by Enable
 };
 
 class TempLsm6dsv : public TempSensor {
@@ -1135,8 +1243,12 @@ public:
 	 * 			- false	: Failed
 	 */
 	virtual bool Init(const TempSensorCfg_t &CfgData, DeviceIntrf * const pIntrf = NULL, Timer * const pTimer = NULL);
+
 	/**
 	 * @brief	Power on or wake up device
+	 *
+	 * The temperature is measured while the accelerometer or the gyroscope
+	 * is enabled.
 	 *
 	 * @return	true - If success
 	 */
@@ -1150,15 +1262,16 @@ public:
 	virtual void Disable();
 
 private:
-	virtual bool Init(uint32_t DevAddr, DeviceIntrf * const pIntrf, Timer * const pTimer = NULL) = 0;
-	virtual uint8_t FifoDataFlag() = 0;
-	virtual void FifoDataFlagSet(uint8_t Flag) = 0;
-	virtual void FifoDataFlagClr(uint8_t Flag) = 0;
+	virtual bool Init(uint32_t DevAddr, DeviceIntrf * const pIntrf, uint8_t Inter, DEVINTR_POL IntPol, Timer * const pTimer) = 0;
 };
 
 class AgLsm6dsv : public AccelLsm6dsv, public GyroLsm6dsv, public TempLsm6dsv {
 public:
-	AgLsm6dsv();
+	/**
+	 * @param	Model : Device model. Init fails when WHO_AM_I is not the one of
+	 * 					the model.
+	 */
+	AgLsm6dsv(LSM6DSV_MODEL Model = LSM6DSV_MODEL_16X);
 
 	virtual bool Init(const AccelSensorCfg_t &Cfg, DeviceIntrf * const pIntrf, Timer * const pTimer = NULL) {
 		vbSensorEnabled[0] = AccelLsm6dsv::Init(Cfg, pIntrf, pTimer); return vbSensorEnabled[0];
@@ -1178,32 +1291,40 @@ public:
 	virtual bool Read(AccelSensorData_t &Data) { return AccelSensor::Read(Data); }
 	virtual bool Read(GyroSensorRawData_t &Data) { return GyroSensor::Read(Data); }
 	virtual bool Read(GyroSensorData_t &Data) { return GyroSensor::Read(Data); }
+	virtual void Read(TempSensorData_t &Data) { TempSensor::Read(Data); }
 	virtual void IntHandler();
 	virtual bool StartSampling() { return true; }
 
-	bool UpdateData();
+	/**
+	 * @brief	Read the new data
+	 *
+	 * Reads the status then the output registers, and updates the data of
+	 * each sensor that has a new sample.
+	 *
+	 * @return	true - New data was read
+	 */
+	virtual bool UpdateData();
+
+	/**
+	 * @brief	Internal pull-up resistors of the auxiliary I2C pins
+	 *
+	 * For a board where these pins are not connected, so that they do not
+	 * float. Call it after Init.
+	 *
+	 * @param	bEnable : true - pull-up resistors on
+	 *
+	 * @return	true - Success
+	 */
+	bool AuxPullUp(bool bEnable);
+
 protected:
-	virtual bool Init(uint32_t DevAddr, DeviceIntrf * const pIntrf, Timer * const pTimer = NULL);
-
-	int Read(uint8_t *pCmdAddr, int CmdAddrLen, uint8_t *pBuff, int BuffLen);
-	int Write(uint8_t *pCmdAddr, int CmdAddrLen, const uint8_t *pData, int DataLen) {
-		return Device::Write(pCmdAddr, CmdAddrLen, pData, DataLen);
-	}
-
-	bool vbInitialized;
 	bool vbSensorEnabled[3];
 
 private:
-	virtual uint8_t FifoDataFlag() { return vFifoDataFlag; }
-	virtual void FifoDataFlagSet(uint8_t Flag);//  { vFifoDataFlag = (vFifoDataFlag & ~Flag) | Flag; }
-	virtual void FifoDataFlagClr(uint8_t Flag);//  { vFifoDataFlag = (vFifoDataFlag & ~Flag); }
-	bool LoadConfig(const uint8_t *pData, size_t DataLen);
+	bool Init(uint32_t DevAddr, DeviceIntrf * const pIntrf, uint8_t Inter, DEVINTR_POL IntPol, Timer * const pTimer);
+	virtual const Lsm6dsvModelData_t &Model() { return vModel; }
 
-	uint8_t vFifoDataFlag;	// Fifo frame is dependent on enabled features
-	size_t vFifoFrameSize;	// Data word count
-	uint16_t vPrevTime;
-	uint64_t vRollover;
-	SENSOR_TYPE vType;	//!< Bit field indicating the sensors contain within
+	const Lsm6dsvModelData_t &vModel;
 };
 
 extern "C" {

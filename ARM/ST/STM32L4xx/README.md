@@ -291,6 +291,15 @@ reads 23.88 to 24.25 C in steps of 0.125 C, the 8 LSB per C of the device. At
 rest in a first position 49 readings give a magnitude of 38.30 to 40.36 uT,
 19 readings while the board is turned give 33.63 to 44.78 uT, then 27
 readings at rest in a second position 39.41 to 40.98 uT.
+The STM32L476 example MotMagSensorDemo (`exemples/sensor/mot_mag_sensor_demo.cpp`)
+reads an I-SYST SM-LSM6DSV32X-MMC5983MA module wired to the Arduino connectors,
+set as shipped: the LSM6DSV32X (`src/sensors/ag_lsm6dsv.cpp`) on SPI1 and the
+MMC5983MA (`src/sensors/mag_mmc5983ma.cpp`) on I2C1. It prints the
+acceleration, the rotation and the field, the field in the axes of the
+accelerometer. `board.h` lists the wiring. The same driver is for the
+LSM6DSV16X, LSM6DSV80X and LSM6DSV320X, `IMU_MODEL` in `board.h`.
+`tests/sensors/run.py` runs both drivers against register models. Not run on
+hardware yet.
 The STM32L476 example DistSensorDemo (`exemples/sensor/dist_sensor_demo.cpp`)
 reads the onboard VL53L0X time of flight sensor (`src/sensors/dist_vl53l0x.cpp`,
 on the new `DistSensor` base, `include/sensors/dist_sensor.h`) on the same bus

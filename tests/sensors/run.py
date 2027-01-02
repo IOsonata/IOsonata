@@ -45,9 +45,12 @@ COMMON = ['src/device.cpp', 'src/device_intrf.cpp']
 TESTS = {
 	'lsm6dsl': ['src/sensors/ag_lsm6dsl.cpp', 'src/sensors/accel_sensor.cpp',
 				'src/sensors/gyro_sensor.cpp'],
+	'lsm6dsv': ['src/sensors/ag_lsm6dsv.cpp', 'src/sensors/accel_sensor.cpp',
+				'src/sensors/gyro_sensor.cpp'],
 	'hts221': ['src/sensors/humi_hts221.cpp'],
 	'lps22hb': ['src/sensors/press_lps22hb.cpp'],
 	'lis3mdl': ['src/sensors/mag_lis3mdl.cpp', 'src/sensors/mag_sensor.cpp'],
+	'mmc5983ma': ['src/sensors/mag_mmc5983ma.cpp', 'src/sensors/mag_sensor.cpp'],
 	'vl53l0x': ['src/sensors/dist_vl53l0x.cpp'],
 }
 
@@ -61,7 +64,8 @@ def main():
 				exe = Path(tmp) / f'{name}{opt}'
 				cmd = [cxx, '-std=gnu++23', opt, '-g', *WARN, '-fno-exceptions', '-fno-rtti',
 					   '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
-					   '-I' + str(ROOT / 'include'), str(ROOT / 'tests/sensors' / f'{name}_test.cpp')]
+					   '-I' + str(ROOT / 'tests/sensors/shim'), '-I' + str(ROOT / 'include'),
+					   str(ROOT / 'tests/sensors' / f'{name}_test.cpp')]
 				cmd += [str(ROOT / s) for s in sources + COMMON]
 				subprocess.run(cmd + ['-o', str(exe)], check=True)
 				out = subprocess.run([str(exe)], capture_output=True, text=True)
